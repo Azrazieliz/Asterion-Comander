@@ -70,7 +70,8 @@ def locate(label,attempts=8):
         try:
             root=dump()
             for node in root.iter("node"):
-                if label not in (node.get("text"),node.get("content-desc")):
+                labels=(node.get("text",""),node.get("content-desc",""))
+                if label.casefold() not in (value.casefold() for value in labels):
                     continue
                 coords=list(map(int,re.findall(r"\d+",node.get("bounds",""))))
                 if len(coords)==4 and coords[2]>coords[0] and coords[3]>coords[1]:
