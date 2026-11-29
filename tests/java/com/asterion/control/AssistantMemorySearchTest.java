@@ -21,6 +21,16 @@ public final class AssistantMemorySearchTest {
         ranked.add("recent","General","note","database",100,false);
         ranked.add("specific","Project","note","database encryption",1,true);
         require(ranked.render().indexOf("specific")<ranked.render().indexOf("recent"),"relevance before recency");
+        AssistantMemorySearch japanese=new AssistantMemorySearch("木曜に利用できる倉庫を教えて");
+        japanese.add("unrelated","Logistics","資料","火曜日の貨物便の予定",200,true);
+        String original="木曜は倉庫Ｂが休館。木曜は倉庫Ａを利用できます。";
+        japanese.add("approved-hours","Logistics","資料",original,100,true);
+        String hours=japanese.render();
+        require(hours.contains("Memory ID: approved-hours")&&hours.contains(original),"Japanese matching and literal excerpt");
+        require(!hours.contains("Memory ID: unrelated"),"unrelated Japanese source");
+        AssistantMemorySearch mixed=new AssistantMemorySearch("CL-19の état?");
+        mixed.add("normalized","Support","receipt","ＣＬ-１９の E\u0301tat est confirmé。",100,true);
+        require(mixed.render().contains("ＣＬ-１９の E\u0301tat"),"width and combining accent with exact source");
         System.out.println("Memory search behavior passed");
     }
 }
