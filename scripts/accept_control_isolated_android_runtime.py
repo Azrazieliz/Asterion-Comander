@@ -114,6 +114,20 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(body)
     def log_message(self,*args):pass
 
+def launch_dashboard():
+    start=adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
+    if "Status: ok" not in start:
+        raise AssertionError("Control dashboard launch failed: "+start)
+    try:
+        locate("ASTERION",4)
+    except AssertionError:
+        # Android 35 can put the freshly booted Pixel Launcher ANR above an
+        # already resumed Control activity. Dismiss only that emulator dialog.
+        locate("Pixel Launcher isn't responding",1)
+        tap("Close app",1)
+        evidence["emulator_launcher_anr_dismissed"]=True
+        locate("ASTERION")
+
 def main():
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":
         raise RuntimeError("Refusing to run outside disposable Android emulator")
@@ -125,8 +139,7 @@ def main():
         adb("reverse","tcp:"+str(PORT),"tcp:"+str(PORT))
         for setting in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
             adb("shell","settings","put","global",setting,"0")
-        adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
-        locate("ASTERION")
+        launch_dashboard()
         screens={"Screen":"Remote control","Health":"Health & performance",
                  "Connect":"Connections","Tools":"Tools","Home":"Devices"}
         evidence["main_navigation"]=[]
