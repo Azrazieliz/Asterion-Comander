@@ -29,7 +29,7 @@ class PhoneHeadTests(unittest.TestCase):
         self.assertIn("llama_model_load_from_file",NATIVE)
         self.assertIn("llama_process",NATIVE)
         self.assertIn("LLAMA_SOURCE_DIR",CMAKE)
-        self.assertIn('stageArtifact(context,folder,profile.file,profile.bytes,profile.sha256,request)',LOCAL)
+        self.assertIn('stageArtifact(context,folder,profile.file,profile.bytes,profile.sha256,request,!profile.externalModelPack)',LOCAL)
         self.assertIn('received!=length||!sha.equals(hex(digest.digest()))',LOCAL)
         self.assertEqual(PROFILE["bytes"],484220288)
         self.assertEqual(PROFILE["sha256"],"373db06783953f0981572d008f183eb2167b93304f5adbf7c4ce6ed6a91ee437")
@@ -87,7 +87,7 @@ class PhoneHeadTests(unittest.TestCase):
 
     def test_phone_ai_can_cancel_expensive_decode(self):
         self.assertIn("session.cancel()",WORKSPACE)
-        self.assertIn('c.running()?"Stop":"Send"',WORKSPACE)
+        self.assertIn('c.running()||session.importingModel()?"Stop":"Send"',WORKSPACE)
         self.assertIn("OnDeviceLlm.cancel(activeRequest)",SESSION)
         self.assertIn("OnDeviceLlm.cancel(job.request)",JOBS)
         self.assertIn("nativeCancel()",LOCAL)

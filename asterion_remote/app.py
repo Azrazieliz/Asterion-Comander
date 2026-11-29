@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .command_contract import PC_COMMAND_MAX_CHARS
 from .security import configured_token, require_token
 from .native_routes import router as phone_router
 from .diagnostic_routes import router as diagnostic_router
@@ -336,7 +337,7 @@ def search_files(q: str = Query(min_length=1, max_length=120), path: str = '.', 
 
 
 class CommandRequest(BaseModel):
-    command: str = Field(min_length=1, max_length=4000)
+    command: str = Field(min_length=1, max_length=PC_COMMAND_MAX_CHARS)
     cwd: str = '.'
 
 

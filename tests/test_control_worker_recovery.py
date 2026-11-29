@@ -32,6 +32,20 @@ def test_native_private_ip_resolves_dynamically(tmp_path, monkeypatch):
     assert control.agent_host() == "http://10.2.0.23:8911"
 
 
+def test_shell_queue_rejects_native_oversized_command_before_dispatch(monkeypatch):
+    from asterion_remote import github_bridge
+    from asterion_remote.command_contract import PC_COMMAND_MAX_CHARS
+
+    calls = []
+    monkeypatch.setattr(github_bridge, "pc", lambda *args, **kwargs: calls.append(args[3]))
+    valid = "x" * PC_COMMAND_MAX_CHARS
+    github_bridge.run({"op": "pc_command", "params": {"command": valid}}, "fixture-key")
+    for invalid in ("", valid + "x"):
+        with pytest.raises(ValueError, match="4000 characters"):
+            github_bridge.run({"op": "pc_command", "params": {"command": invalid}}, "fixture-key")
+    assert calls == [{"command": valid}]
+
+
 @pytest.mark.parametrize("url", [
     "http://0.0.0.0:8911", "http://1.2.3.4:8911",
     "https://192.168.1.2:8911", "http://192.168.1.2:9999",

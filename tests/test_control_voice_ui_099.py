@@ -48,3 +48,29 @@ def test_owner_operated_cycle_remains_acknowledged_before_next_step():
     assert 'if("acknowledged".equals(current))' in cycle
     assert 'submitted_unverified' in ledger and 'acknowledge(' in ledger
     assert 'requires_manual_review' in ledger
+
+
+@pytest.mark.parametrize("tag,canonical", [
+    ("zh-hant-tw", "zh-Hant-TW"), ("fil-PH", "fil-PH"),
+    ("es-419", "es-419"), ("iw-il", "he-IL"), ("fr", "fr"),
+])
+def test_windows_forwards_android_voice_tags(tag, canonical, monkeypatch):
+    sent = []
+    class Response:
+        def json(self):
+            return {"ok": True}
+    def request(path, method, payload, **kwargs):
+        sent.append((path, method, payload))
+        return Response()
+    monkeypatch.setattr(native_routes, "request", request)
+    native_routes.phone_voice_command(native_routes.VoiceCommand(locale=tag))
+    native_routes.phone_voice_say(native_routes.VoiceSay(text="Text",locale=tag))
+    native_routes.phone_voice_question(native_routes.VoiceQuestion(text="Text",locale=tag))
+    native_routes.phone_voice_command(native_routes.VoiceCommand())
+    assert [payload.get("locale") for _, _, payload in sent] == [canonical] * 3 + [None]
+
+
+@pytest.mark.parametrize("tag", ["und", "en_US", "en-US-x-test", "en/US", "🇫🇷"])
+def test_windows_rejects_tags_android_cannot_use(tag):
+    with pytest.raises(ValueError, match="Invalid speech language tag"):
+        native_routes.VoiceCommand(locale=tag)

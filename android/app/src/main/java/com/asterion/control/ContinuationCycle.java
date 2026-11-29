@@ -22,12 +22,14 @@ final class ContinuationCycle {
   private static volatile ContinuationCycle singleton;
   private final AtomicFile disk;
   private final ContinuationLedger ledger;
+  private final Context app;
   private JSONObject state;
   static synchronized ContinuationCycle get(Context context) {
     if(singleton==null)singleton=new ContinuationCycle(context.getApplicationContext());
     return singleton;
   }
   private ContinuationCycle(Context context) {
+    app=context;
     disk=new AtomicFile(new File(context.getNoBackupFilesDir(),"continuation-cycle.json"));
     ledger=ContinuationLedger.get(context);
     try(FileInputStream in=disk.openRead()) {
@@ -71,7 +73,7 @@ final class ContinuationCycle {
     String tier=input.optString("priority_tier","").trim();
     String instruction=input.optString("message","").trim();
     String conversation=input.optString("conversation","same");
-    String voiceLocale=input.optString("voice_locale","en-US");
+    String voiceLocale=VoiceReplyPolicy.canonicalLocale(input.optString("voice_locale",VoiceLanguageSettings.locale(app)));
     int maximum=input.optInt("max_cycles",0);
     // Zero is intentionally unbounded: an overnight development cycle continues
     // until the project is complete, the owner stops it, or a safety-critical
@@ -83,7 +85,6 @@ final class ContinuationCycle {
        instruction.length()<1||instruction.length()>3000||
        !(tier.equals("5*")||tier.equals("6*")||tier.equals("7*"))||
        !("same".equals(conversation)||"new".equals(conversation))||
-       !VoiceReplyPolicy.englishLocale(voiceLocale)||
        maximum<0||maximum>1000000)
       throw new IllegalArgumentException("Invalid canonical Control cycle parameters");
     if(id.equals(state.optString("cycle_id","")))

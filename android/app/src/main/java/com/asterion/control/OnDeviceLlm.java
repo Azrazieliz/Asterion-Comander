@@ -23,6 +23,7 @@ final class OnDeviceLlm {
     private static final Object LOCK=new Object();
     private static final boolean LIBRARY_LOADED;
     private static volatile boolean modelReady=false;
+    private static volatile boolean cpuFallback=false;
     private static volatile String lastFailure="";
     private static volatile JSONObject lastCompletedGeneration;
     static {
@@ -130,7 +131,8 @@ final class OnDeviceLlm {
                     .put("base_sha256",profile.base.sha).put("projector_sha256",profile.projector.sha)
                     .put("input_width",image.width).put("input_height",image.height)
                     .put("finish_reason",stream.finishReason).put("generated_tokens",stream.generatedTokens)
-                    .put("elapsed_ms",(System.nanoTime()-started)/1000000L);
+                    .put("elapsed_ms",(System.nanoTime()-started)/1000000L)
+                    .put("resource_observation",resourceGuard.evidence(new OnDeviceModelResources(c)));
                 return new VisualAnswer(answer,evidence);
             }
         }finally{try{if(resourceGuard!=null)resourceGuard.close();}finally{GATE.end(request);}}
@@ -223,7 +225,7 @@ final class OnDeviceLlm {
         final Stream listener;
         int promptTokens,omittedMessages,omittedReferences,pieces,generatedTokens;
         String finishReason="unknown";
-        long firstPieceNanos,lastPieceNanos,firstVisibleNanos;
+        long firstPieceNanos,lastPieceNanos,firstVisibleNanos,prefillMicros;
         NativeStream(Stream listener){this.listener=listener;}
         public void onStart(boolean thinking,int tokens,int omitted,int dropped){
             promptTokens=tokens;
@@ -235,6 +237,7 @@ final class OnDeviceLlm {
             generatedTokens=tokens;
             finishReason=endOfGeneration?"end_of_generation":"length_limit";
         }
+        public void onPrefill(long micros){prefillMicros=micros;}
         public void onToken(byte[] bytes){
             lastPieceNanos=System.nanoTime();
             if(pieces++==0)firstPieceNanos=lastPieceNanos;
@@ -269,6 +272,7 @@ final class OnDeviceLlm {
             .put("configured_backend",!profile.backendDevice.isEmpty()?profile.backendDevice:
                 ControlAssistantPreferences.vulkanLayers(context,profile)>0?"Vulkan":"CPU")
             .put("configured_offload_layers",ControlAssistantPreferences.vulkanLayers(context,profile))
+            .put("cpu_fallback_after_optional_vulkan_failure",modelReady&&cpuFallback)
             .put("signed_max_vulkan_layers",profile.maxVulkanLayers)
             .put("mapped_no_repack",profile.mappedNoRepack)
             .put("last_vulkan_probe",lastVulkanProbe==null?JSONObject.NULL:lastVulkanProbe)
@@ -300,7 +304,7 @@ final class OnDeviceLlm {
             return false;
         }
     }
-    private static boolean ensureLoaded(Context context,InferenceGate.Request request) {
+    private static boolean ensureLoaded(Context context,InferenceGate.Request request,InferenceResourceGuard resourceGuard) {
         synchronized(LOCK) {
             if(!LIBRARY_LOADED){lastFailure="native_library_missing";return false;}
             try{
@@ -314,6 +318,7 @@ final class OnDeviceLlm {
                 if(request.isCancelled())throw new InterruptedException("user_cancelled");
                 int layers=ControlAssistantPreferences.vulkanLayers(context,profile);
                 String backend=profile.backendDevice.isEmpty()&&layers>0?"Vulkan":profile.backendDevice;
+                cpuFallback=false;
                 if(profile.adapterFile.isEmpty()&&backend.isEmpty()&&!profile.mappedNoRepack){
                     modelReady=nativeLoad(file.getAbsolutePath());
                 }else{
@@ -323,6 +328,13 @@ final class OnDeviceLlm {
                             profile.adapterSha256,request,!profile.externalModelPack).getAbsolutePath();
                     if(request.isCancelled())throw new InterruptedException("user_cancelled");
                     modelReady=nativeLoadProfile(file.getAbsolutePath(),adapter,backend,layers,profile.mappedNoRepack);
+                    if(!modelReady&&layers>0&&profile.backendDevice.isEmpty()&&!request.isCancelled()){
+                        resourceGuard.check();
+                        OnDeviceModelResources current=new OnDeviceModelResources(context);
+                        current.contextTokens(profile,ControlAssistantPreferences.outputTokens(context,profile),false);
+                        modelReady=nativeLoadProfile(file.getAbsolutePath(),adapter,"",0,profile.mappedNoRepack);
+                        cpuFallback=modelReady;
+                    }
                 }
                 lastFailure=modelReady?"":"native_model_load_failed";
                 return modelReady;
@@ -452,7 +464,7 @@ final class OnDeviceLlm {
             int outputBudget=ControlAssistantPreferences.outputTokens(context,profile);
             new OnDeviceModelResources(context).contextTokens(profile,outputBudget,modelReady);
             resourceGuard=new InferenceResourceGuard(context,GATE,request);
-            boolean loaded=ensureLoaded(context,request);
+            boolean loaded=ensureLoaded(context,request,resourceGuard);
             resourceGuard.check();
             if(!loaded)throw new IllegalStateException(lastFailure);
             if(request.isCancelled())throw new InterruptedException("user_cancelled");
@@ -583,6 +595,7 @@ final class OnDeviceLlm {
                 .put("configured_backend",!profile.backendDevice.isEmpty()?profile.backendDevice:
                     ControlAssistantPreferences.vulkanLayers(context,profile)>0?"Vulkan":"CPU")
                 .put("configured_offload_layers",ControlAssistantPreferences.vulkanLayers(context,profile))
+                .put("cpu_fallback_after_optional_vulkan_failure",cpuFallback)
                 .put("mapped_no_repack",profile.mappedNoRepack)
                 .put("model_already_loaded",warm)
                 .put("context_tokens",contextBudget)
@@ -601,8 +614,14 @@ final class OnDeviceLlm {
                 .put("request_total_ms",(answerReady-requestStarted)/1_000_000)
                 .put("request_to_first_piece_ms",(stream.firstPieceNanos-requestStarted)/1_000_000)
                 .put("inference_to_first_piece_ms",(stream.firstPieceNanos-inferenceStarted)/1_000_000)
+                .put("prefill_ms",stream.prefillMicros/1000.0)
+                .put("prefill_tokens_per_second",stream.prefillMicros>0?
+                    stream.promptTokens*1_000_000.0/stream.prefillMicros:JSONObject.NULL)
                 .put("decode_between_pieces_ms",(stream.lastPieceNanos-stream.firstPieceNanos)/1_000_000)
+                .put("decode_tokens_per_second",stream.generatedTokens>1&&stream.lastPieceNanos>stream.firstPieceNanos?
+                    (stream.generatedTokens-1)*1_000_000_000.0/(stream.lastPieceNanos-stream.firstPieceNanos):JSONObject.NULL)
                 .put("process_pss_kib_after",android.os.Debug.getPss())
+                .put("resource_observation",resourceGuard.evidence(after))
                 .put("available_bytes_before_context",resources.memory.availMem)
                 .put("available_bytes_after",after.memory.availMem)
                 .put("thermal_before",resources.thermalStatus)

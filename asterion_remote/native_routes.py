@@ -1,7 +1,10 @@
 """Read-only phone telemetry and explicit input proxy over private network/VPN."""
+import re
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from .security import require_token
 from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
 from .native_transfer import TransferRequest, ResumeTransferRequest, start_transfer, resume_transfer, transfer_status, cancel_transfer
@@ -181,9 +184,6 @@ def stop_control_session(key: str):
     return cancel_session(key)
 
 # Checkpoint messages are stored and sent by the Android head, never by PC AI.
-from pydantic import BaseModel, Field
-from typing import Literal
-
 class ContinuationRequest(BaseModel):
     project: str = Field(min_length=3,max_length=70)
     checkpoint_id: str = Field(min_length=3,max_length=100)
@@ -203,6 +203,28 @@ def phone_continuation_queue(data:ContinuationRequest):
 def phone_continuation_dispatch():
     return request('/continuation/dispatch','POST',{},timeout=15.0).json()
 
+_VOICE_TAG=re.compile(r"([a-z]{2,3})(?:-([a-z]{4}))?(?:-([a-z]{2}|[0-9]{3}))?",re.I|re.ASCII)
+
+
+def canonical_voice_locale(tag: str) -> str:
+    """Match Android VoiceReplyPolicy's language, optional script and region."""
+    match=_VOICE_TAG.fullmatch(tag)
+    if not match or match[1].lower()=="und":
+        raise ValueError("Invalid speech language tag")
+    language,script,region=match.groups()
+    language=language.lower()
+    language={"iw":"he","in":"id","ji":"yi"}.get(language,language)
+    parts=[language]
+    if script:
+        parts.append(script.title())
+    if region:
+        parts.append(region.upper())
+    return "-".join(parts)
+
+
+VoiceLocale=Annotated[str,AfterValidator(canonical_voice_locale)]
+
+
 class CycleRequest(BaseModel):
     project: str = Field(min_length=3,max_length=70)
     priority_tier: Literal['5*','6*','7*']
@@ -210,7 +232,7 @@ class CycleRequest(BaseModel):
     message: str = Field(min_length=1,max_length=3000)
     cycle_id: str = Field(min_length=3,max_length=66)
     conversation: Literal['same','new'] = 'same'
-    voice_locale: str = Field(default='en-US',min_length=2,max_length=5)
+    voice_locale: VoiceLocale | None = None
     max_cycles: int = Field(default=0,ge=0,le=1000000)
 
 class NewChatVerification(BaseModel):
@@ -241,7 +263,7 @@ def phone_cycle_status():
 
 @router.post('/phone/cycles/start')
 def phone_cycle_start(data: CycleRequest):
-    return request('/cycles/start','POST',data.model_dump(),timeout=6).json()
+    return request('/cycles/start','POST',data.model_dump(exclude_none=True),timeout=6).json()
 
 @router.post('/phone/cycles/pause')
 def phone_cycle_pause():
@@ -275,14 +297,14 @@ def phone_observation_frame():
 class VoiceQuestion(BaseModel):
     text: str = Field(min_length=1,max_length=700)
     question_id: str = Field(default='',max_length=100)
-    locale: str = Field(default='en-US',pattern=r'^[a-z]{2}(-[A-Z]{2})?$')
+    locale: VoiceLocale | None = None
 
 class VoiceCommand(BaseModel):
-    locale: str = Field(default='en-US',pattern=r'^[a-z]{2}(-[A-Z]{2})?$')
+    locale: VoiceLocale | None = None
 
 class VoiceSay(BaseModel):
     text: str = Field(min_length=1,max_length=700)
-    locale: str = Field(default='en-US',pattern=r'^[a-z]{2}(-[A-Z]{2})?$')
+    locale: VoiceLocale | None = None
 
 class VoiceAcknowledgment(BaseModel):
     question_id: str = Field(min_length=3,max_length=100)
@@ -317,15 +339,15 @@ def phone_voice_status():
 
 @router.post('/phone/voice/command')
 def phone_voice_command(data:VoiceCommand):
-    return request('/voice/command','POST',data.model_dump(),timeout=10.0).json()
+    return request('/voice/command','POST',data.model_dump(exclude_none=True),timeout=10.0).json()
 
 @router.post('/phone/voice/say')
 def phone_voice_say(data:VoiceSay):
-    return request('/voice/say','POST',data.model_dump(),timeout=10.0).json()
+    return request('/voice/say','POST',data.model_dump(exclude_none=True),timeout=10.0).json()
 
 @router.post('/phone/voice/question')
 def phone_voice_question(data:VoiceQuestion):
-    return request('/voice/question','POST',data.model_dump(),timeout=10.0).json()
+    return request('/voice/question','POST',data.model_dump(exclude_none=True),timeout=10.0).json()
 
 class DirectChatMessage(BaseModel):
     message: str = Field(min_length=1,max_length=3000)
