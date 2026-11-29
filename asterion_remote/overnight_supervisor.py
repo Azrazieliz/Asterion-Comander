@@ -271,7 +271,7 @@ def _prompt(row: sqlite3.Row, n: int, request_id: str,
     )
 
 
-def claim(cycle_id: str) -> dict:
+def claim(cycle_id: str, *, reserve=None) -> dict | None:
     """Durably reserve ONE turn before any provider/tool call.
 
     An uncertain caller crash after claiming prevents automatic re-submission.
@@ -290,6 +290,9 @@ def claim(cycle_id: str) -> dict:
             number = row["turn_index"] + 1
             if row["max_turns"] and number > row["max_turns"]:
                 raise RuntimeError("cycle_turn_limit_reached")
+            if reserve is not None and reserve(con) is None:
+                con.execute("COMMIT")
+                return None
             ident = f"{cycle_id}-turn-{number}"
             previous = con.execute("""SELECT work_summary,evidence_sha256 FROM turns
                 WHERE cycle_id=? AND state='verified'
@@ -318,7 +321,7 @@ def claim(cycle_id: str) -> dict:
 
 
 def response(cycle_id: str, request_id: str, *, provider_receipt: str,
-             content: str) -> dict:
+             content: str, replaces_sha256: str | None = None) -> dict:
     """Record an actual provider's uniquely identified response, not its content."""
     _require_id(cycle_id)
     if not isinstance(request_id,str) or len(request_id) > 100:
@@ -328,14 +331,22 @@ def response(cycle_id: str, request_id: str, *, provider_receipt: str,
     if not isinstance(content,str) or not 1 <= len(content) <= 500000:
         raise ValueError("invalid_provider_response")
     sha = _digest(content)
+    if replaces_sha256 is not None and not _HASH.fullmatch(replaces_sha256):
+        raise ValueError("invalid_previous_response_identity")
     with _LOCK:
         con = _db()
         try:
             con.execute("BEGIN IMMEDIATE")
-            cur=con.execute("""UPDATE turns SET state='awaiting_verification',
-                 provider_receipt=?,response_sha256=?,updated_ms=?
-                 WHERE cycle_id=? AND request_id=? AND state='dispatch_uncertain'""",
-                 (provider_receipt, sha, _now(), cycle_id, request_id))
+            if replaces_sha256 is None:
+                cur=con.execute("""UPDATE turns SET state='awaiting_verification',
+                     provider_receipt=?,response_sha256=?,updated_ms=?
+                     WHERE cycle_id=? AND request_id=? AND state='dispatch_uncertain'""",
+                    (provider_receipt, sha, _now(), cycle_id, request_id))
+            else:
+                cur=con.execute("""UPDATE turns SET provider_receipt=?,response_sha256=?,updated_ms=?
+                    WHERE cycle_id=? AND request_id=? AND state='awaiting_verification'
+                    AND response_sha256=?""",
+                    (provider_receipt,sha,_now(),cycle_id,request_id,replaces_sha256))
             if cur.rowcount != 1:
                 raise RuntimeError("no_matching_uncertain_turn")
             con.execute("""UPDATE cycles SET state='awaiting_verification',
@@ -447,7 +458,8 @@ def verify(cycle_id: str, request_id: str, *,
 
 def advance_once(cycle_id: str,
                  provider: Callable[[str,str],dict],
-                 executor: Callable[[str,str,str],dict] | None = None) -> dict:
+                 executor: Callable[[str,str,str],dict] | None = None,
+                 *, reserve=None) -> dict:
     """Run one owner-authorized development turn using injected real adapters.
 
     Provider(prompt,request_id) -> {message_id,content}. Executor(content,
@@ -455,7 +467,9 @@ def advance_once(cycle_id: str,
     done?,acceptance_verified?}. Neither adapter is silently simulated here.
     No executor: the cycle correctly stops at awaiting_verification.
     """
-    turn = claim(cycle_id)
+    turn = claim(cycle_id,reserve=reserve)
+    if turn is None:
+        return {**status(cycle_id),"no_dependency_ready_task":True}
     ident=turn["request_id"]
     try:
         output=provider(turn["prompt"],ident)

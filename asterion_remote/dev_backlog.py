@@ -131,6 +131,38 @@ def snapshot(cycle_id):
     return rows
 
 
+def verified_candidate_head(cycle_id):
+    db=_database()
+    try:
+        row=db.execute("""SELECT b.candidate_commit FROM turns t
+            JOIN dev_backlog b ON b.cycle_id=t.cycle_id AND b.evidence_sha256=t.evidence_sha256
+            WHERE t.cycle_id=? AND t.state='verified' AND b.verification_level='source_tested'
+            ORDER BY t.turn_index DESC LIMIT 1""",(cycle_id,)).fetchone()
+        return row["candidate_commit"] if row else None
+    finally:
+        db.close()
+
+
+def reserve_pending(db,cycle_id):
+    """Reserve a task inside an already-running SQLite write transaction."""
+    rows=[dict(r) for r in db.execute(
+        "SELECT * FROM dev_backlog WHERE cycle_id=? ORDER BY priority,task_id",(cycle_id,))]
+    if any(r["state"]=="claimed" for r in rows):
+        return None
+    done={r["task_id"] for r in rows if r["state"] in ("source_tested","device_verified")}
+    chosen=next((r for r in rows if r["state"]=="pending"
+                 and set(json.loads(r["dependencies"])) <= done),None)
+    if chosen is None:
+        return None
+    db.execute("""UPDATE dev_backlog SET state='claimed',attempt=attempt+1,
+        updated_ms=? WHERE task_id=? AND state='pending'""",
+        (time.time_ns()//1_000_000,chosen["task_id"]))
+    chosen["state"]="claimed"
+    chosen["attempt"]+=1
+    chosen["dependencies"]=json.loads(chosen["dependencies"])
+    return chosen
+
+
 def claim(cycle_id):
     """Choose lowest priority number with all dependencies source-verified.
 
@@ -140,26 +172,8 @@ def claim(cycle_id):
     db=_database()
     try:
         db.execute("BEGIN IMMEDIATE")
-        rows=[dict(r) for r in db.execute(
-            "SELECT * FROM dev_backlog WHERE cycle_id=? ORDER BY priority,task_id",
-            (cycle_id,))]
-        if any(r["state"]=="claimed" for r in rows):
-            db.execute("COMMIT")
-            return None
-        done={r["task_id"] for r in rows if r["state"] in
-              ("source_tested","device_verified")}
-        chosen=next((r for r in rows if r["state"]=="pending"
-                     and set(json.loads(r["dependencies"])) <= done),None)
-        if chosen is None:
-            db.execute("COMMIT")
-            return None
-        db.execute("""UPDATE dev_backlog SET state='claimed',attempt=attempt+1,
-            updated_ms=? WHERE task_id=? AND state='pending'""",
-            (time.time_ns()//1_000_000,chosen["task_id"]))
+        chosen=reserve_pending(db,cycle_id)
         db.execute("COMMIT")
-        chosen["state"]="claimed"
-        chosen["attempt"]+=1
-        chosen["dependencies"]=json.loads(chosen["dependencies"])
         return chosen
     except BaseException:
         db.execute("ROLLBACK")

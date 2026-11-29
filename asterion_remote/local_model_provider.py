@@ -22,6 +22,11 @@ _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$")
 _LOCAL = {"127.0.0.1", "::1", "localhost"}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 @dataclass(frozen=True)
 class LocalModelConfig:
     endpoint: str = "http://127.0.0.1:8080/v1/chat/completions"
@@ -56,7 +61,7 @@ class LocalModelProvider:
         # Never honor HTTP(S)_PROXY, which could turn a local request into an
         # unexpected external paid/privacy-sensitive network operation.
         self.opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}), urllib.request.HTTPHandler())
+            urllib.request.ProxyHandler({}), urllib.request.HTTPHandler(), _NoRedirect())
 
     def __call__(self, prompt: str, request_id: str) -> dict:
         if not isinstance(prompt, str) or not 20 <= len(prompt) <= 24000:

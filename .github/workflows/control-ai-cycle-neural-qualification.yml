@@ -1,0 +1,63 @@
+name: Control real 7B cycle qualification
+on:
+  push:
+    branches: ['ai-candidate/cycle-recovery-20261129']
+    paths: ['.github/workflows/control-ai-cycle-neural-qualification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: control-cycle-neural-qualification
+  cancel-in-progress: false
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  TOKENIZERS_PARALLELISM: 'false'
+  OMP_NUM_THREADS: '4'
+jobs:
+  qualified-cycle:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run cycle persistence and scoped candidate regressions
+        run: |
+          python -m pip install pytest
+          python -m pytest -q tests/test_control_ai_executor.py tests/test_control_ai_dev_backlog.py tests/test_control_ai_daemon.py tests/test_overnight_supervisor.py
+      - name: Restore exact retained OLMo 3 7B and reviewed adapter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/15246313817/zip" --output parent.zip
+          echo '927bca9757373dc8a01a4d8011cb4a165637da66d22fa61e83799d3805bf1f2d  parent.zip' | sha256sum -c -
+          python -m pip install huggingface-hub==0.34.4
+          python -m scripts.control_ai_applied_candidate parent.zip retained --weights
+      - name: Prepare the same CPU model stack and an isolated test image
+        run: |
+          python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install transformers==4.57.1 peft==0.17.1 accelerate==1.10.1 bitsandbytes==0.48.2
+          docker pull python:3.11-slim
+          BASE=$(docker image inspect python:3.11-slim --format '{{index .RepoDigests 0}}')
+          DIR=$(mktemp -d)
+          printf 'FROM %s\nRUN pip install --no-cache-dir pytest==8.4.2\n' "$BASE" > "$DIR/Dockerfile"
+          docker build --tag asterion-ci-cycle "$DIR"
+          echo "CONTROL_CYCLE_TEST_IMAGE=$(docker image inspect asterion-ci-cycle --format '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Execute two dependent turns using real inference and isolated tests
+        timeout-minutes: 45
+        run: |
+          PYTHONPATH=. python tests/qualify_control_cycle_neural.py --base retained/base --candidate retained/candidate --image "$CONTROL_CYCLE_TEST_IMAGE" --out cycle-evidence
+      - name: Keep raw generations, actual receipts and durable state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-cycle-neural-evidence
+          retention-days: 30
+          if-no-files-found: warn
+          path: cycle-evidence/

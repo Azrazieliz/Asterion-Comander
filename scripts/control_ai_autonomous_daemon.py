@@ -27,7 +27,7 @@ from asterion_remote import overnight_supervisor
 from asterion_remote.bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
 from asterion_remote.isolated_test_runner import IsolatedContainerTests
 from asterion_remote.local_model_provider import LocalModelConfig
-from scripts.control_ai_independent_dev import attempt_once, initialize
+from scripts.control_ai_independent_dev import attempt_once, initialize, recover_verified_turn
 
 _STOP=False
 
@@ -93,6 +93,9 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
         raise ValueError("autonomy_state_must_not_write_canonical_source")
     while not _STOP:
         state=overnight_supervisor.status(cycle)
+        if state["state"]=="awaiting_verification":
+            recovered=recover_verified_turn(cycle,home,source_root)
+            if recovered is not None:state=recovered
         status={"state":state["state"],"cycle_id":cycle,
                 "verified_turns":state["verified_turns"],
                 "updated_ms":time.time_ns()//1_000_000}
