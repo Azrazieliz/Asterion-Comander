@@ -16,8 +16,10 @@ def snapshot():
     root = dump()
     text = [node.get("text", "") for node in root.iter("node")]
     state = [value for value in text if value.startswith("Tor") or "No direct fallback" in value]
+    # The verified Tor Project page also contains a language form's "Go" button.
+    # Match the native toolbar control's accessibility label.
     go = [node.get("enabled") == "true" for node in root.iter("node")
-          if node.get("text", "").strip().casefold() == "go"]
+          if node.get("content-desc") == "Go" and node.get("class") == "android.widget.TextView"]
     return state, go
 
 
