@@ -14,27 +14,28 @@ final class OnDeviceVisualInput {
     private final Uri document;
     private final int page;
     private final boolean audio;
+    private final boolean transcription;
 
-    private OnDeviceVisualInput(List<Uri> images,Uri document,int page,boolean audio){
-        this.images=images;this.document=document;this.page=page;this.audio=audio;
+    private OnDeviceVisualInput(List<Uri> images,Uri document,int page,boolean audio,boolean transcription){
+        this.images=images;this.document=document;this.page=page;this.audio=audio;this.transcription=transcription;
     }
     static OnDeviceVisualInput images(List<Uri> selected){
         if(selected.isEmpty()||selected.size()>4)throw new IllegalArgumentException("visual_input_count");
         for(Uri uri:selected)requireDocument(uri);
-        return new OnDeviceVisualInput(Collections.unmodifiableList(new ArrayList<>(selected)),null,0,false);
+        return new OnDeviceVisualInput(Collections.unmodifiableList(new ArrayList<>(selected)),null,0,false,false);
     }
     static OnDeviceVisualInput video(Uri uri){
         requireDocument(uri);
-        return new OnDeviceVisualInput(Collections.emptyList(),uri,0,false);
+        return new OnDeviceVisualInput(Collections.emptyList(),uri,0,false,false);
     }
     static OnDeviceVisualInput pdf(Uri uri,int page){
         requireDocument(uri);
         if(page<1||page>100000)throw new IllegalArgumentException("invalid_pdf_page");
-        return new OnDeviceVisualInput(Collections.emptyList(),uri,page,false);
+        return new OnDeviceVisualInput(Collections.emptyList(),uri,page,false,false);
     }
-    static OnDeviceVisualInput audio(Uri uri){
+    static OnDeviceVisualInput audio(Uri uri,boolean transcription){
         requireDocument(uri);
-        return new OnDeviceVisualInput(Collections.emptyList(),uri,0,true);
+        return new OnDeviceVisualInput(Collections.emptyList(),uri,0,true,transcription);
     }
     private static void requireDocument(Uri uri){
         if(uri==null||!"content".equals(uri.getScheme()))
@@ -42,6 +43,7 @@ final class OnDeviceVisualInput {
     }
     boolean isVideo(){return document!=null&&page==0&&!audio;}
     boolean isAudio(){return audio;}
+    boolean isTranscription(){return transcription;}
     OnDeviceAudioInput decodeAudio(Context context,OnDeviceVisionProfile profile,InferenceGate.Request request)throws Exception{
         return OnDeviceAudioInput.read(context,document,profile.maxAudioSeconds,request);
     }

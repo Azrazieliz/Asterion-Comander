@@ -13,13 +13,13 @@ bool cancelled(void *data){return (*static_cast<const VisionCancel*>(data))();}
 }
 static bool run_native_media(const std::string &model_path,const std::string &projector_path,
                        const std::vector<VisionFrame>& frames,const std::vector<float>* audio,
-                       const std::string &question,int context_tokens,int output_tokens,int threads,
+                       const std::string &question,bool transcribe,int context_tokens,int output_tokens,int threads,
                        const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
                        VisionResult &out,std::string &error) {
     auto fail=[&](const char *why){error=why;return false;};
     out=VisionResult{};
     if((audio?(!frames.empty()||audio->size()<1600||audio->size()>60*16000):frames.empty()||frames.size()>4)||
-        question.empty()||question.size()>8192||
+        (!transcribe&&question.empty())||question.size()>8192||
         context_tokens<512||context_tokens>4096||output_tokens<1||output_tokens>1024||
         output_tokens+128>context_tokens||threads<1||threads>8)
         return fail("vision_input_invalid");
@@ -52,6 +52,7 @@ static bool run_native_media(const std::string &model_path,const std::string &pr
     const char *tmpl=llama_model_chat_template(model.get(),nullptr);
     if(!marker||!*marker||!tmpl||question.find(marker)!=std::string::npos)
         return fail("vision_template_invalid");
+    const llama_vocab *vocab=llama_model_get_vocab(model.get());
     std::vector<owned<mtmd_bitmap,mtmd_bitmap_free>> owners;
     std::vector<const mtmd_bitmap*> bitmaps;
     std::string user;
@@ -72,11 +73,22 @@ static bool run_native_media(const std::string &model_path,const std::string &pr
     user+=question;
     const char *system=audio?"Use the supplied audio to answer. Mark uncertain or unclear speech and do not invent words or events.":
         "Answer using the actual supplied images in order. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
-    llama_chat_message messages[]={{"system",system},{"user",user.c_str()}};
-    std::vector<char> rendered(user.size()*3+4096);
-    int size=llama_chat_apply_template(tmpl,messages,2,true,rendered.data(),rendered.size());
-    if(size<1||static_cast<size_t>(size)>=rendered.size())return fail("vision_template_render_failed");
-    std::string prompt(rendered.data(),size);
+    std::string prompt;
+    if(transcribe){
+        // Voxtral Instruct expects an audio-only turn followed by its transcription token.
+        // mtmd expands the marker into BEGIN_AUDIO and the acoustic embeddings.
+        llama_token control;
+        if(!audio||llama_tokenize(vocab,"[TRANSCRIBE]",12,&control,1,false,true)!=1||
+            !llama_vocab_is_control(vocab,control))
+            return fail("audio_transcription_protocol_unavailable");
+        prompt=std::string("[INST]")+marker+"[/INST][TRANSCRIBE]";
+    }else{
+        llama_chat_message messages[]={{"system",system},{"user",user.c_str()}};
+        std::vector<char> rendered(user.size()*3+4096);
+        int size=llama_chat_apply_template(tmpl,messages,2,true,rendered.data(),rendered.size());
+        if(size<1||static_cast<size_t>(size)>=rendered.size())return fail("vision_template_render_failed");
+        prompt.assign(rendered.data(),size);
+    }
     mtmd_input_text input{prompt.c_str(),prompt.size(),true,true};
     owned<mtmd_input_chunks,mtmd_input_chunks_free> chunks(mtmd_input_chunks_init(),mtmd_input_chunks_free);
     if(!chunks||mtmd_tokenize(visual.get(),chunks.get(),&input,bitmaps.data(),bitmaps.size())!=0)
@@ -103,7 +115,6 @@ static bool run_native_media(const std::string &model_path,const std::string &pr
     llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
     owned<llama_batch_ext,llama_batch_ext_free> batch(llama_batch_ext_init(ctx.get()),llama_batch_ext_free);
     if(!batch)return fail("vision_batch_failed");
-    const llama_vocab *vocab=llama_model_get_vocab(model.get());
     for(int i=0;i<output_tokens;i++){
         if(cancel())return fail("vision_cancelled");
         llama_token token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
@@ -127,13 +138,13 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
                        const std::vector<VisionFrame>& frames,const std::string &question,
                        int context_tokens,int output_tokens,int threads,const VisionCancel &cancel,
                        const VisionStart &start,const VisionPiece &piece,VisionResult &out,std::string &error){
-    return run_native_media(model_path,projector_path,frames,nullptr,question,context_tokens,output_tokens,
+    return run_native_media(model_path,projector_path,frames,nullptr,question,false,context_tokens,output_tokens,
                             threads,cancel,start,piece,out,error);
 }
 bool run_native_audio(const std::string &model_path,const std::string &projector_path,
-                      const std::vector<float>& samples,const std::string &question,
+                      const std::vector<float>& samples,const std::string &question,bool transcribe,
                       int context_tokens,int output_tokens,int threads,const VisionCancel &cancel,
                       const VisionStart &start,const VisionPiece &piece,VisionResult &out,std::string &error){
-    return run_native_media(model_path,projector_path,{},&samples,question,context_tokens,output_tokens,
+    return run_native_media(model_path,projector_path,{},&samples,question,transcribe,context_tokens,output_tokens,
                             threads,cancel,start,piece,out,error);
 }

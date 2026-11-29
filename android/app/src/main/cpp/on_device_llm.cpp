@@ -370,7 +370,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_asterion_control_OnDeviceLlm_nati
 #ifdef ASTERION_VISION
 static jbyteArray analyze_media(JNIEnv *env,jstring jmodel,jstring jprojector,
     jbyteArray jquestion,int context,int limit,int threads,jobject stream,
-    const std::vector<VisionFrame>& frames,const std::vector<float>* audio){
+    const std::vector<VisionFrame>& frames,const std::vector<float>* audio,bool transcribe){
     if(!jmodel||!jprojector||!jquestion||!stream)return nullptr;
     std::lock_guard<std::mutex> lock(guard);
     if(model||cancel_generation.load())return nullptr;
@@ -399,7 +399,7 @@ static jbyteArray analyze_media(JNIEnv *env,jstring jmodel,jstring jprojector,
         env->CallVoidMethod(stream,token,data);env->DeleteLocalRef(data);
         return !env->ExceptionCheck();
     };
-    bool ok=audio?run_native_audio(path,projection,*audio,question,context,limit,threads,stopped,start,piece,result,error):
+    bool ok=audio?run_native_audio(path,projection,*audio,question,transcribe,context,limit,threads,stopped,start,piece,result,error):
         run_native_vision(path,projection,frames,question,context,limit,threads,stopped,start,piece,result,error);
     if(!ok||stopped())return nullptr;
     env->CallVoidMethod(stream,finished,static_cast<jboolean>(result.end_of_generation),static_cast<jint>(result.generated_tokens));
@@ -438,7 +438,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_na
             if(size!=w*h*3||env->ExceptionCheck())return nullptr;
             frames.push_back({w,h,decoded[i].data(),decoded[i].size()});
         }
-        return analyze_media(env,jmodel,jprojector,jquestion,context,limit,threads,stream,frames,nullptr);
+        return analyze_media(env,jmodel,jprojector,jquestion,context,limit,threads,stream,frames,nullptr,false);
     }catch(...){return nullptr;}
 #else
     return nullptr;
@@ -447,7 +447,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_na
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_nativeAnalyzeAudio(
     JNIEnv *env,jclass,jstring jmodel,jstring jprojector,jfloatArray jpcm,
-    jbyteArray jquestion,jint context,jint limit,jint threads,jobject stream){
+    jbyteArray jquestion,jboolean transcribe,jint context,jint limit,jint threads,jobject stream){
 #ifdef ASTERION_VISION
     if(!jpcm)return nullptr;
     jsize count=env->GetArrayLength(jpcm);
@@ -456,7 +456,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_na
         std::vector<float> samples(count);
         env->GetFloatArrayRegion(jpcm,0,count,samples.data());
         if(env->ExceptionCheck())return nullptr;
-        return analyze_media(env,jmodel,jprojector,jquestion,context,limit,threads,stream,{},&samples);
+        return analyze_media(env,jmodel,jprojector,jquestion,context,limit,threads,stream,{},&samples,transcribe==JNI_TRUE);
     }catch(...){return nullptr;}
 #else
     return nullptr;

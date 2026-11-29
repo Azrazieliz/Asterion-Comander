@@ -79,26 +79,34 @@ jobs:
           for code in en fr; do
             /usr/bin/time -v -o "audio-evidence/$code.resources" host-media/asterion_vision_probe \
               audio-model/Voxtral-Mini-3B-2507-Q4_K_M.gguf audio-model/mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf \
-              --pcm16k "audio-evidence/$code.f32" 'Transcribe the speech exactly in the language spoken. Output the spoken words only.' \
+              --transcribe-pcm16k "audio-evidence/$code.f32" \
               > "audio-evidence/$code.txt" 2> "audio-evidence/$code.log"
           done
+          /usr/bin/time -v -o audio-evidence/en-question.resources host-media/asterion_vision_probe \
+            audio-model/Voxtral-Mini-3B-2507-Q4_K_M.gguf audio-model/mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf \
+            --pcm16k audio-evidence/en.f32 'What object hangs beside the blue door? Answer briefly.' \
+            > audio-evidence/en-question.txt 2> audio-evidence/en-question.log
           python - <<'PY'
           from pathlib import Path
           import hashlib,json,re
           root=Path("audio-evidence")
           cases=[]
-          for code,expected in (("en",["yellow","lantern","blue","door"]),("fr",["train","mardi","huit","heures"])):
+          for code,expected in (("en","the yellow lantern hangs beside the blue door"),
+                                ("fr","le train arrive mardi à huit heures")):
               answer=(root/(code+".txt")).read_text()
               pcm=(root/(code+".f32")).read_bytes()
               metrics=(root/(code+".resources")).read_text()
-              cases.append({"language":code,"expected_words":expected,"answer":answer,
+              normalized=re.sub(r"[^\w\s]","",answer.lower()).split()
+              cases.append({"language":code,"expected_transcript":expected,"answer":answer,
                   "pcm_sha256":hashlib.sha256(pcm).hexdigest(),"pcm_samples":len(pcm)//4,
-                  "matches":all(word in answer.lower() for word in expected),
+                  "matches":normalized==expected.split(),
                   "peak_rss_kib":int(re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)",metrics)[1])})
-          report={"cases":cases,"actual_pcm_inference":True,"device_verified":False,"production_promoted":False}
+          answer=(root/"en-question.txt").read_text()
+          comprehension={"answer":answer,"matches":"yellow lantern" in answer.lower()}
+          report={"cases":cases,"comprehension":comprehension,"actual_pcm_inference":True,"device_verified":False,"production_promoted":False}
           (root/"audio-evaluation.json").write_text(json.dumps(report,indent=2)+"\n")
           print(json.dumps(report,indent=2))
-          assert all(case["matches"] for case in cases) and cases[0]["answer"]!=cases[1]["answer"]
+          assert all(case["matches"] for case in cases) and comprehension["matches"]
           PY
       - name: Retain actual audio inputs, outputs and resource evidence
         if: always()

@@ -453,13 +453,15 @@ public final class AssistantActivity extends Activity {
     }
     private void chooseVisual(){
         if(!idle())return;
-        new AlertDialog.Builder(this).setTitle("Select visual media")
-            .setItems(new String[]{"Images","Video keyframes","PDF page","Audio"},(dialog,which)->chooseVisual(219+which))
+        int[] requests={219,220,221,222,225};
+        new AlertDialog.Builder(this).setTitle("Select media")
+            .setItems(new String[]{"Images","Video keyframes","PDF page","Ask about audio","Transcribe audio"},
+                (dialog,which)->chooseVisual(requests[which]))
             .setNegativeButton("Cancel",null).show();
     }
     private void chooseVisual(int request){
         if(!idle())return;
-        boolean video=request==220,pdf=request==221,audio=request==222;
+        boolean video=request==220,pdf=request==221,audio=request==222||request==225;
         try{
             OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this,audio);
             if(!OnDeviceLlm.hasNativeVision()){notice("Native visual engine unavailable.");return;}
@@ -477,10 +479,10 @@ public final class AssistantActivity extends Activity {
     private void attach(){
         if(!idle())return;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze images","Analyze video keyframes","Analyze a PDF page","Transcribe or analyze audio"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze images","Analyze video keyframes","Analyze a PDF page","Ask about audio","Transcribe audio"},(dialog,which)->{
                 if(!idle())return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
-                if(which>=4){chooseVisual(219+which-4);return;}
+                if(which>=4){chooseVisual(which==8?225:219+which-4);return;}
                 if(which==3){
                     if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
                     pendingSourceProject=session.conversation.project;
@@ -525,11 +527,11 @@ public final class AssistantActivity extends Activity {
         });
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
-        if(request>=219&&request<=222){
+        if((request>=219&&request<=222)||request==225){
             String conversationId=pendingSourceProject;pendingSourceProject=null;
             if(result!=RESULT_OK||data==null||!idle()||conversationId==null||
                 !conversationId.equals(session.conversation.id))return;
-            boolean video=request==220,pdf=request==221,audio=request==222;
+            boolean video=request==220,pdf=request==221,transcribe=request==225,audio=request==222||transcribe;
             try{
                 OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this,audio);
                 java.util.ArrayList<android.net.Uri> documents=new java.util.ArrayList<>();
@@ -541,9 +543,18 @@ public final class AssistantActivity extends Activity {
                     for(int i=0;i<clips.getItemCount();i++)documents.add(clips.getItemAt(i).getUri());
                 }else if(data.getData()!=null)documents.add(data.getData());
                 if(documents.isEmpty())return;
-                OnDeviceVisualInput media=audio?OnDeviceVisualInput.audio(documents.get(0)):pdf?null:video?OnDeviceVisualInput.video(documents.get(0)):OnDeviceVisualInput.images(documents);
+                OnDeviceVisualInput media=audio?OnDeviceVisualInput.audio(documents.get(0),transcribe):
+                    pdf?null:video?OnDeviceVisualInput.video(documents.get(0)):OnDeviceVisualInput.images(documents);
+                if(transcribe){
+                    new AlertDialog.Builder(this).setTitle("Transcribe audio")
+                        .setMessage("Transcribe the selected recording locally. This model accepts up to "+profile.maxAudioSeconds+" seconds.")
+                        .setPositiveButton("Transcribe",(dialog,which)->{
+                            if(idle()&&conversationId.equals(session.conversation.id))session.sendVisual(this,"Transcribe the selected audio.",media);
+                        }).setNegativeButton("Cancel",null).show();
+                    return;
+                }
                 EditText question=new EditText(this);question.setText(composer.getText().toString().strip());
-                if(question.length()==0)question.setText(audio?"Transcribe the spoken words. Mark unclear passages.":pdf?"Read the visible page, including any diagrams or tables.":video?"Describe the visible sequence and changes.":
+                if(question.length()==0)question.setText(audio?"Summarize what you hear and flag unclear passages.":pdf?"Read the visible page, including any diagrams or tables.":video?"Describe the visible sequence and changes.":
                     documents.size()>1?"Compare the visible content of the selected images.":"Describe the image and answer what can be determined from it.");
                 LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
                 fields.addView(label(audio?"Analyze up to "+profile.maxAudioSeconds+" seconds of audio locally.":pdf?"Render the selected page locally.":
