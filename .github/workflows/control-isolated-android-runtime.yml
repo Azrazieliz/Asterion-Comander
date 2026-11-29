@@ -5,6 +5,7 @@ on:
       - 'work/control-non-ai-runtime-acceptance-*'
     paths:
       - 'scripts/accept_control_isolated_android_runtime.py'
+      - 'scripts/accept_control_embedded_tor.py'
       - '.github/workflows/control-isolated-android-runtime.yml'
       - 'android/app/src/main/**'
   workflow_dispatch:
@@ -40,7 +41,7 @@ jobs:
       - name: Build temporary unsigned-owner debug package for emulator only
         working-directory: android
         run: gradle --no-daemon --console=plain :app:assembleDebug
-      - name: Actual app launch, navigation, fixture rendering and browser tab lifecycle
+      - name: Exercise the selected real Android runtime route
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -51,7 +52,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install android/app/build/outputs/apk/debug/app-debug.apk
-            python scripts/accept_control_isolated_android_runtime.py
+            if [ "$GITHUB_REF_NAME" = work/control-non-ai-runtime-acceptance-tor-20261129 ]; then
+              python scripts/accept_control_embedded_tor.py
+            else
+              python scripts/accept_control_isolated_android_runtime.py
+            fi
       - name: Retain isolated emulator acceptance and failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
