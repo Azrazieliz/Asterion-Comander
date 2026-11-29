@@ -1,0 +1,69 @@
+name: Control approved mobile model reference diagnostics
+on:
+  push:
+    branches: [ai-candidate/continuity-curriculum-20261129]
+    paths: ['.github/workflows/control-ai-smollm-mobile-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  PYTHONUNBUFFERED: '1'
+jobs:
+  compare:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Restore the existing approved compact reference and exact tokenizer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd engine && sha256sum -c engine.sha256 && tar -xzf engine.tar.gz)
+          python -m pip install huggingface-hub==0.34.4 tokenizers==0.22.1 jinja2==3.1.6 psutil==7.0.0
+          python - <<'PY'
+          from huggingface_hub import hf_hub_download
+          hf_hub_download("ggml-org/SmolLM3-3B-GGUF","SmolLM3-Q4_K_M.gguf",
+             revision="4965cb60b150737b68a0408c36aeefb65078f894",local_dir="candidate",token=False)
+          for name in ("chat_template.jinja","tokenizer.json"):
+              hf_hub_download("HuggingFaceTB/SmolLM3-3B",name,
+                  revision="a07cc9a04f16550a088caea529712d1d335b0ac1",local_dir="candidate",token=False)
+          PY
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/15320432872/zip" -o independent.zip
+          echo 'ec9b6b3e6a6b7b87a78963cf8985aaee62c3927821177c4e47ad9a3bd6f4194f  independent.zip' | sha256sum -c -
+          unzip -p independent.zip holdout.jsonl > independent-holdout.jsonl
+          docker pull python:3.11-slim
+          echo "CONTROL_TEST_IMAGE=$(docker image inspect python:3.11-slim --format '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Compare real native generations across the same objective cases
+        timeout-minutes: 27
+        run: |
+          python -m scripts.control_ai_mobile_reference --server engine/llama-server --model candidate/SmolLM3-Q4_K_M.gguf \
+            --template candidate/chat_template.jinja --tokenizer candidate/tokenizer.json --holdout independent-holdout.jsonl \
+            --image "$CONTROL_TEST_IMAGE" --out evaluation
+      - name: Retain the native outputs and measured process memory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-approved-mobile-reference-evidence
+          path: evaluation/
+          if-no-files-found: warn
+          retention-days: 30
