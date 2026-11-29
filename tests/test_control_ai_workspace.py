@@ -226,7 +226,8 @@ def test_native_image_mode_uses_actual_pixels_signed_weights_and_same_inference_
     profile=(JAVA/"OnDeviceVisionProfile.java").read_text(encoding="utf-8")
     assert 'mtmd_bitmap_init(frame.width,frame.height,frame.rgb)' in native
     assert 'bitmaps.data(),bitmaps.size()' in native
-    assert 'mtmd_helper_eval_chunks(visual.get(),ctx.get(),chunks.get()' in native
+    assert 'mtmd_helper_eval_chunks(visual,ctx.get(),chunks.get()' in native
+    assert 'infer(model.get(),visual.get(),{frames[i]},' in native
     assert 'llama_sampler_sample(sampler.get(),ctx.get(),-1)' in native
     assert 'target_link_libraries(asterion_llm PRIVATE asterion_vision_core)' in cmake
     assert 'target_link_libraries(asterion_vision_probe PRIVATE asterion_vision_core)' in cmake
