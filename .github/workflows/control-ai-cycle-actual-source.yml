@@ -1,0 +1,97 @@
+name: Control Cycle on the actual Android requirements asset
+on:
+  push:
+    branches: [ai-candidate/cycle-actual-repository-20261129]
+    paths: ['.github/workflows/control-ai-cycle-actual-source.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bounded-source-repair:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Restore the same native Cycle pair and trusted test image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/asterion-real-cycle/pack evidence
+          echo "ASTERION_OVERNIGHT_ROOT=$RUNNER_TEMP/control-cycle-actual-evidence" >> "$GITHUB_ENV"
+          (cd engine && sha256sum -c engine.sha256 && tar -xzf engine.tar.gz)
+          for id in 15309718582 15320432872; do
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "/tmp/asterion-real-cycle/$id.zip"
+          done
+          cd /tmp/asterion-real-cycle
+          echo '94ef721762e781148736fe6e89c904b3b2c398cae6871228b1406638a145efa9  15309718582.zip' | sha256sum -c -
+          echo 'ec9b6b3e6a6b7b87a78963cf8985aaee62c3927821177c4e47ad9a3bd6f4194f  15320432872.zip' | sha256sum -c -
+          unzip -q 15309718582.zip -d pack
+          unzip -p 15320432872.zip olmo-original.jinja > original.jinja
+          printf '{%%- set tools = tools | default(none) -%%}' > guarded.jinja
+          cat original.jinja >> guarded.jinja
+          docker pull python:3.11-slim
+          base=$(docker image inspect python:3.11-slim --format '{{index .RepoDigests 0}}')
+          test_context=$(mktemp -d)
+          printf 'FROM %s\nRUN pip install --no-cache-dir pytest==8.4.2\n' "$base" > "$test_context/Dockerfile"
+          docker build --tag control-actual-cycle-tests "$test_context"
+          echo "CONTROL_CYCLE_TEST_IMAGE=$(docker image inspect control-actual-cycle-tests --format '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Use actual neural inference and trusted tests in an isolated candidate worktree
+        timeout-minutes: 25
+        run: |
+          source=/tmp/asterion-real-cycle
+          engine/llama-server --host 127.0.0.1 --port 8091 --alias retained-olmo-3-7b-instruct \
+            --model "$source/pack/Asterion-OLMo3-7B-Q3_K_S.gguf" --lora "$source/pack/Asterion-OLMo3-7B-adapter.gguf" \
+            --chat-template-file "$source/guarded.jinja" --load-mode mmap --no-repack -ngl 0 -t 4 \
+            --ctx-size 4096 --parallel 1 -b 128 -ub 64 --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on \
+            > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8091/health >/dev/null; then break; fi
+            kill -0 "$pid"
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8091/health >/dev/null
+          options=(--repo "$PWD" --cycle real-android-requirement-asset --tasks docs/CONTROL_CYCLE_ASSET_STAGING_20261129.json
+            --isolated-root "$source/isolated" --endpoint http://127.0.0.1:8091/v1/chat/completions
+            --model retained-olmo-3-7b-instruct --image "$CONTROL_CYCLE_TEST_IMAGE")
+          python -m scripts.control_ai_independent_dev init "${options[@]}"
+          python -m scripts.control_ai_independent_dev run "${options[@]}" > evidence/cycle-result.json
+          cp -r "$source/isolated/cycle-receipts" evidence/
+          python - <<'PY'
+          from asterion_remote import overnight_supervisor,dev_backlog
+          from pathlib import Path
+          import json,subprocess
+          name="real-android-requirement-asset"
+          state=overnight_supervisor.status(name)
+          rows=dev_backlog.snapshot(name)
+          assert state["verified_turns"]==1 and len(rows)==1 and rows[0]["state"]=="source_tested"
+          candidate=rows[0]["candidate_commit"]
+          assert subprocess.check_output(["git","rev-parse",candidate+"^"],text=True).strip()==subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          changed=subprocess.check_output(["git","diff","--name-only","HEAD",candidate],text=True).splitlines()
+          assert changed==["scripts/control_ai_android_requirements.py"]
+          (Path("evidence")/"candidate.patch").write_bytes(subprocess.check_output(["git","show","--format=fuller",candidate]))
+          (Path("evidence")/"qualified.json").write_text(json.dumps({"state":state,"backlog":rows,"canonical_written":False},indent=2))
+          PY
+      - name: Preserve actual isolated receipts and candidate patch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-cycle-actual-repository-candidate
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30

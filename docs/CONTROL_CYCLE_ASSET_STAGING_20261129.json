@@ -1,0 +1,15 @@
+{
+  "tasks": [
+    {
+      "id": "requirements_asset_staging",
+      "priority": 0,
+      "component": "Android release preparation",
+      "goal": "Fix the real Android requirements asset CLI. Compute and JSON-serialize the asset completely before opening the staged destination. If snapshot creation or JSON serialization fails, leave no destination file. Continue requiring an exclusive new output path and leave an existing file untouched. Keep flags, schema and UTF-8 output.",
+      "target_path": "scripts/control_ai_android_requirements.py",
+      "depends_on": []
+    }
+  ],
+  "trusted_tests": {
+    "requirements_asset_staging": ["tests/test_control_android_requirements_staging.py", "tests/test_control_ai_requirements_snapshot.py"]
+  }
+}
