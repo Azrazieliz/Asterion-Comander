@@ -24,6 +24,8 @@ DOMAINS = frozenset(("reasoning","coding","tools","research","documents","device
                      "cross_app","voice","diagnostics","cycles","creative","memory",
                      "multimodal","automation","content_behavior","artifacts","education"))
 ROLES = {"system","user","assistant"}
+RESUME_FILES = frozenset({"adapter_config.json", "adapter_model.safetensors",
+    "optimizer.pt", "scheduler.pt", "rng_state.pth", "trainer_state.json"})
 
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,
@@ -105,6 +107,53 @@ def file_hash(path):
         for chunk in iter(lambda:f.read(1024*1024),b""):h.update(chunk)
     return h.hexdigest()
 
+def atomic_json(path, value):
+    temporary=path.with_suffix(".tmp")
+    with temporary.open("w",encoding="utf-8") as destination:
+        json.dump(value,destination,indent=2)
+        destination.write("\n")
+        destination.flush()
+        os.fsync(destination.fileno())
+    os.replace(temporary,path)
+
+def checkpoint_files(checkpoint):
+    names=RESUME_FILES | ({"scaler.pt"} if (checkpoint/"scaler.pt").exists() else set())
+    if checkpoint.is_symlink() or any((checkpoint/name).is_symlink() or
+            not (checkpoint/name).is_file() for name in names):
+        raise ValueError("incomplete_local_training_checkpoint")
+    return {name:file_hash(checkpoint/name) for name in sorted(names)}
+
+def seal_checkpoint(checkpoint, step, plan_sha):
+    files=checkpoint_files(checkpoint)
+    state=json.loads((checkpoint/"trainer_state.json").read_text(encoding="utf-8"))
+    if checkpoint.name!=f"checkpoint-{step}" or state.get("global_step")!=step:
+        raise ValueError("training_checkpoint_step_mismatch")
+    atomic_json(checkpoint/"checkpoint-receipt.json",{"step":step,"plan_sha256":plan_sha,"files":files})
+
+def resume_checkpoint(out, plan):
+    # Only resume state produced in this trusted training workspace for the
+    # identical run. Imported completed adapters still use safetensors alone.
+    path=out/"training-plan.json"
+    if path.is_symlink() or json.loads(path.read_text(encoding="utf-8"))!=plan:
+        raise ValueError("resume_training_plan_mismatch")
+    checkpoints=out/"checkpoints"
+    if checkpoints.is_symlink() or not checkpoints.is_dir():
+        raise ValueError("no_complete_local_training_checkpoint")
+    directories=sorted((p for p in checkpoints.iterdir()
+        if re.fullmatch(r"checkpoint-[1-9][0-9]*",p.name)),
+        key=lambda p:int(p.name.removeprefix("checkpoint-")),reverse=True)
+    for checkpoint in directories:
+        receipt=checkpoint/"checkpoint-receipt.json"
+        if checkpoint.is_symlink() or receipt.is_symlink() or not receipt.is_file():
+            continue
+        verified=json.loads(receipt.read_text(encoding="utf-8"))
+        step=int(checkpoint.name.removeprefix("checkpoint-"))
+        if (verified.get("step")!=step or verified.get("plan_sha256")!=digest(plan) or
+                verified.get("files")!=checkpoint_files(checkpoint)):
+            raise ValueError("training_checkpoint_integrity_mismatch")
+        return checkpoint
+    raise ValueError("no_complete_local_training_checkpoint")
+
 def trainable_hash(model):
     import torch
     h=hashlib.sha256()
@@ -144,7 +193,7 @@ def train_adapter(args):
     os.environ["HF_HUB_OFFLINE"]="1"
     os.environ["TRANSFORMERS_OFFLINE"]="1"
     import torch
-    from transformers import AutoConfig,AutoModelForCausalLM,AutoTokenizer,BitsAndBytesConfig,Trainer,TrainingArguments
+    from transformers import AutoConfig,AutoModelForCausalLM,AutoTokenizer,BitsAndBytesConfig,Trainer,TrainerCallback,TrainingArguments
     from peft import LoraConfig,PeftModel,get_peft_model,prepare_model_for_kbit_training
     device=training_device(getattr(args,"device","auto"),torch.cuda.is_available())
     torch.manual_seed(42)
@@ -167,8 +216,11 @@ def train_adapter(args):
                 h.update(chunk)
         hashes[p.relative_to(base).as_posix()]=h.hexdigest()
     out=Path(args.output)
-    if out.exists():
-        raise ValueError("candidate output must not already exist")
+    resuming=getattr(args,"resume",False)
+    if out.is_symlink() or (resuming and (not out.is_dir() or (out/"candidate.json").exists())):
+        raise ValueError("resume_requires_unfinished_local_training_output")
+    if not resuming and out.exists():
+        raise ValueError("candidate output already exists; resume explicitly if unfinished")
     tokenizer=AutoTokenizer.from_pretrained(str(base),local_files_only=True,
                                              trust_remote_code=False)
     if tokenizer.pad_token_id is None:
@@ -233,13 +285,29 @@ def train_adapter(args):
             return torch.tensor([r[key]+[pad]*(width-len(r[key])) for r in rows])
         return {"input_ids":padded("input_ids",tokenizer.pad_token_id),
                 "attention_mask":padded("attention_mask",0),"labels":padded("labels",-100)}
-    out.mkdir(parents=True,exist_ok=False)
-    # Retain exact training plan before the first step, and bounded checkpoint
-    # weights during long runs; an interrupted checkpoint is not a certified adapter.
+    arguments={key:value for key,value in vars(args).items() if key!="resume"}
+    runtime_versions={p:importlib.metadata.version(p) for p in
+        ("torch","transformers","peft","accelerate")}
     plan={**manifest,"base_revision_declared":args.revision,"base_files_sha256":hashes,
-          "training_arguments":vars(args),"trainable_sha256_before":before,
+          "training_arguments":arguments,"trainable_sha256_before":before,
+          "trainer_source_sha256":file_hash(__file__),"runtime_versions":runtime_versions,
+          "preferences_sha256":digest(preferences),"training_device":device,
           "status":"training_started","parent_adapter":parent,"production_replaced":False,"maturity_certified":False}
-    (out/"training-plan.json").write_text(json.dumps(plan,indent=2),encoding="utf-8")
+    if resuming:
+        checkpoint=resume_checkpoint(out,plan)
+    else:
+        out.mkdir(parents=True,exist_ok=False)
+        atomic_json(out/"training-plan.json",plan)
+        checkpoint=None
+    plan_sha=digest(plan)
+
+    class VerifiedCheckpoint(TrainerCallback):
+        def on_save(self,training_args,state,control,**kwargs):
+            if state.is_world_process_zero:
+                step=state.global_step
+                seal_checkpoint(out/"checkpoints"/f"checkpoint-{step}",step,plan_sha)
+            return control
+
     checkpoint_steps=getattr(args,"save_steps",0)
     if getattr(args,"preference_only",False):
         if not parent or not preferences:
@@ -248,6 +316,7 @@ def train_adapter(args):
         after_sft=before
     else:
         trainer=Trainer(model=model,train_dataset=encoded,data_collator=collate,
+            callbacks=[VerifiedCheckpoint()],
             args=TrainingArguments(output_dir=str(out/"checkpoints"),
                 per_device_train_batch_size=1,gradient_accumulation_steps=getattr(args,"accumulate",8),
                 gradient_checkpointing=True,num_train_epochs=args.epochs,
@@ -255,7 +324,8 @@ def train_adapter(args):
                 learning_rate=getattr(args,"learning_rate",1e-4),bf16=bf16,fp16=device=="cuda" and not bf16,logging_steps=1,
                 save_strategy="steps" if checkpoint_steps else "epoch",save_steps=checkpoint_steps or 500,save_total_limit=2,report_to=[],
                 remove_unused_columns=False,seed=42))
-        metrics=trainer.train().metrics
+        metrics=trainer.train(resume_from_checkpoint=str(checkpoint) if checkpoint else None).metrics
+        metrics["supervised_updates"]=trainer.state.global_step
         del trainer
         after_sft=trainable_hash(model)
         if before==after_sft:
@@ -281,10 +351,11 @@ def train_adapter(args):
         "artifact_sha256":{p.relative_to(out).as_posix():file_hash(p) for p in sorted((out/"adapter").rglob("*")) if p.is_file()},
         "training_device":device,"elapsed_s":time.time()-started,
         "parameters_trainable":sum(p.numel() for p in model.parameters() if p.requires_grad),
-        "seed":42,"training_arguments":vars(args),
-        "runtime_versions":{p:importlib.metadata.version(p) for p in ("torch","transformers","peft","accelerate")},
+        "seed":42,"training_arguments":arguments,"training_plan_sha256":plan_sha,
+        "resumed_checkpoint":checkpoint.name if checkpoint else None,
+        "runtime_versions":runtime_versions,
         "platform":platform.platform()})
-    (out/"candidate.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    atomic_json(out/"candidate.json",manifest)
     print(json.dumps(manifest,indent=2))
 
 def selftest():
@@ -341,6 +412,7 @@ def main():
             q.add_argument("--target-modules",default="all-linear")
             q.add_argument("--preferences")
             q.add_argument("--start-candidate",help="Continue verified completed local adapter weights; reset optimizer")
+            q.add_argument("--resume",action="store_true",help="Restore optimizer, scheduler and RNG from a verified checkpoint of this same unfinished local run")
             q.add_argument("--preference-only",action="store_true")
             q.add_argument("--preference-steps",type=int,default=0)
             q.add_argument("--preference-learning-rate",type=float,default=5e-6)
@@ -354,6 +426,8 @@ def main():
         if not 1<=a.threads<=8 or not 1<=a.rank<=128 or not 1<=a.accumulate<=32 or not 0<a.learning_rate<=0.01:
             raise ValueError("invalid_training_resource_budget")
         if not 0<=a.save_steps<=10000:raise ValueError("invalid_checkpoint_interval")
+        if a.resume and (a.preference_only or a.preferences):
+            raise ValueError("resume_supported_for_supervised_runs_only")
         if not re.fullmatch(r"(?:all-linear|[A-Za-z_][A-Za-z0-9_]*(?:,[A-Za-z_][A-Za-z0-9_]*)*)",a.target_modules):
             raise ValueError("invalid_adapter_modules")
         if a.preference_only and (not a.start_candidate or not a.preferences):raise ValueError("preference_only_requires_verified_parent_and_pairs")
