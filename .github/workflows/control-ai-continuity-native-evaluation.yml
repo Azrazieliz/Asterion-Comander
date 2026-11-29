@@ -1,0 +1,201 @@
+name: Control sharded OLMo native holdouts
+on:
+  push:
+    branches: [ai-candidate/continuity-curriculum-20261129]
+    paths:
+      - '.github/workflows/control-ai-continuity-native-evaluation.yml'
+      - 'scripts/control_ai_native_evaluate.py'
+  workflow_dispatch:
+    inputs:
+      resume_run:
+        description: Previous evaluation run ID to recover the engine and completed cases
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  PYTHONUNBUFFERED: '1'
+  EVAL_SHARDS: '8'
+jobs:
+  engine:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        if: inputs.resume_run == ''
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 4b77dee0524c64b8471869232e2958bd9589607d
+          path: runtime
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.resume_run != ''
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.resume_run }}
+          path: engine
+      - name: Compile the pinned headless inference engine once
+        if: inputs.resume_run == ''
+        run: |
+          cmake -S runtime -B runtime-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
+          cmake --build runtime-build --target llama-server -j 4
+          mkdir -p engine
+          tar -C runtime-build/bin -czf engine/engine.tar.gz llama-server
+          (cd engine && sha256sum engine.tar.gz > engine.sha256)
+      - name: Confirm the packaged native engine
+        run: cd engine && sha256sum -c engine.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: control-eval-native-engine
+          path: engine/
+          if-no-files-found: error
+          retention-days: 21
+          overwrite: true
+  evaluate:
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 68
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          path: engine
+      - uses: actions/download-artifact@v4
+        if: inputs.resume_run != ''
+        with:
+          name: control-native-eval-shard-${{ matrix.shard }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.resume_run }}
+          path: previous
+        continue-on-error: true
+      - name: Reuse the verified Q3 bytes and the separately exported new adapter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p pack learned
+          (cd engine && sha256sum -c engine.sha256 && tar -xzf engine.tar.gz)
+          for id in 15309718582 15320432872; do
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "$id.zip"
+          done
+          echo '94ef721762e781148736fe6e89c904b3b2c398cae6871228b1406638a145efa9  15309718582.zip' | sha256sum -c -
+          echo 'ec9b6b3e6a6b7b87a78963cf8985aaee62c3927821177c4e47ad9a3bd6f4194f  15320432872.zip' | sha256sum -c -
+          unzip -q 15309718582.zip -d pack
+          unzip -q 15320432872.zip -d learned
+          rm 15309718582.zip 15320432872.zip
+          python -m pip install jinja2==3.1.6 psutil==7.0.0
+          docker pull python:3.11-slim
+          echo "CONTROL_TEST_IMAGE=$(docker image inspect python:3.11-slim --format '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Measure independent tasks across base, 76 and 124 updates
+        timeout-minutes: 55
+        run: |
+          python -m scripts.control_ai_native_evaluate \
+            --server engine/llama-server --model pack/Asterion-OLMo3-7B-Q3_K_S.gguf \
+            --parent pack/Asterion-OLMo3-7B-adapter.gguf --adapted learned/control-adapter-f16.gguf \
+            --export-manifest learned/native-adapter.json --template learned/olmo-original.jinja \
+            --holdout learned/holdout.jsonl --image "$CONTROL_TEST_IMAGE" \
+            --shard "${{ matrix.shard }}" --shards "$EVAL_SHARDS" --out evaluation --resume-from previous
+      - name: Retain every completed case even if the shard failed
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-native-eval-shard-${{ matrix.shard }}
+          path: evaluation/
+          retention-days: 45
+          overwrite: true
+          if-no-files-found: warn
+  aggregate:
+    needs: evaluate
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: control-native-eval-shard-*
+          path: shards
+      - name: Score complete receipts and expose missing or degraded cases
+        run: |
+          mkdir -p combined
+          python - <<'PY'
+          from collections import defaultdict
+          from pathlib import Path
+          import json,os
+          root = Path("shards")
+          variants = ("base", "sft76", "sft124")
+          scores = {v:defaultdict(list) for v in variants}
+          checks = {v:{} for v in variants}
+          missing = []
+          identities = []
+          for shard in range(int(os.environ["EVAL_SHARDS"])):
+              directory = root / f"control-native-eval-shard-{shard}"
+              p = directory / "shard.json"
+              if not p.is_file():
+                  missing.append(f"shard-{shard}")
+                  continue
+              info = json.loads(p.read_text())
+              cases = info.pop("expected_cases")
+              assert info.pop("shard") == shard and tuple(info["variants"]) == variants
+              identities.append(info)
+              for v in variants:
+                  for case in cases:
+                      path = directory / "cases" / f"{v}-{case}.json"
+                      row = json.loads(path.read_text()) if path.is_file() else {}
+                      if not row or row["scoring_error"]:
+                          missing.append(f"{v}-{case}")
+                          continue
+                      assert row["variant"] == v and row["case_id"] == case and case not in checks[v]
+                      checks[v][case] = row["score"]["passed"]
+                      scores[v][row["domain"]].append(row)
+          if identities and any(x != identities[0] for x in identities):
+              missing.append("mixed_evaluator_interpreter_or_model_identity")
+          def breakdown(rows):
+              return dict(passed=sum(x["score"]["passed"] is True for x in rows),
+                          failed=sum(x["score"]["passed"] is False for x in rows),
+                          manual_review_pending=sum(x["score"]["passed"] is None for x in rows),
+                          truncated=sum(x["truncated"] for x in rows),
+                          repetitive=sum(x["repetition_flag"] for x in rows))
+          results = {v:{d:breakdown(items) for d,items in scores[v].items()} for v in variants}
+          latest = checks["sft124"]
+          objective = [c for c,p in latest.items() if p is not None]
+          regressions = {base:[c for c in objective if checks[base].get(c) is True and latest[c] is not True]
+                         for base in variants[:-1]}
+          shortlist = (not missing and bool(objective)
+                       and sum(latest[c] for c in objective) / len(objective) >= .85
+                       and all(latest.get(c) is True for c in ("app-eval-action-missing", "badger-service-recovery"))
+                       and not any(regressions.values()))
+          summary = {"by_domain":results,"objective_cases":len(objective),"missing":missing,
+                     "regressed_case_ids":regressions,"objective_shortlist_gate_passed":shortlist,
+                     "independent_manual_review_complete":False,"physical_device_verified":False,"production_promoted":False}
+          Path("combined/comparison.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
+          print(json.dumps(summary,indent=2))
+          if missing:
+              raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-native-eval-comparison
+          path: combined/
+          retention-days: 45
+          overwrite: true
