@@ -70,13 +70,14 @@ def test_candidate_formatting_is_a_resolved_rejection_before_execution(prepared)
     from asterion_remote.independent_dev_executor import CandidateRejected
 
     repo,scratch,task,target=prepared
+    original=target.read_bytes()
     def must_not_run(*args):
         pytest.fail("candidate with bad formatting reached execution")
     executor=CandidateExecutor(repo,scratch,sandbox_test=must_not_run)
     with pytest.raises(CandidateRejected,match="candidate_formatting_failed") as rejection:
         executor.run(proposal(task,target,value="value = 2 \n"),"testcycle01","formatting-turn-01",task)
     assert "trailing whitespace" in rejection.value.diagnostic
-    assert target.read_bytes() == b"value = 1\n"
+    assert target.read_bytes() == original
 
 
 def test_real_candidate_commit_with_synthetic_test_gate(prepared):
