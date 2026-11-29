@@ -31,6 +31,10 @@ def save(path, value):
     temporary.replace(path)
 
 
+def receipt_digest(original, operation, exit_code, output):
+    return hashlib.sha256((original + "\0" + operation + "\0" + str(exit_code) + "\0" + output).encode()).hexdigest()
+
+
 def calculate(args, model, key, original):
     prompt = ("Use the existing local calculator. Express the whole arithmetic task as a single expression "
               "with decimal numbers and + - * / % ^ parentheses. Return the requested JSON for the Calculate "
@@ -46,8 +50,7 @@ def calculate(args, model, key, original):
     tool = subprocess.run(["java", "-cp", str(args.classes.resolve()),
                            "com.asterion.control.VerifiedCalculationStudy"],
                           input=operation, text=True, capture_output=True, timeout=5, check=False)
-    record_id = hashlib.sha256((original + "\0" + operation + "\0"
-                                + str(tool.returncode) + "\0" + tool.stdout).encode()).hexdigest()
+    record_id = receipt_digest(original, operation, tool.returncode, tool.stdout)
     path = args.out / (key + "-calculator.json")
     save(path, {"case": key, "original": original, "receipt_sha256": record_id, "request": output,
                 "encoded_operation": operation, "tool_output": tool.stdout, "tool_exit": tool.returncode})
@@ -58,7 +61,10 @@ def answer(model, original, pattern, receipt=None):
     prompt = ("Answer the original question in the requested exact number format. Return the number in the "
               "answer field.\n" + original)
     if receipt is not None:
-        if receipt["original"] != original or receipt["tool_exit"] != 0:
+        expected = receipt_digest(original, receipt["encoded_operation"],
+                                  receipt["tool_exit"], receipt["tool_output"])
+        if (receipt["original"] != original or receipt["tool_exit"] != 0 or
+                receipt["receipt_sha256"] != expected):
             raise ValueError("calculator_receipt_not_verified")
         prompt += "\nActual verified arithmetic tool result with the same task provenance:\n" + receipt["tool_output"]
     result = model.infer(prompt, schema({"answer": {"type": "string", "pattern": pattern}}))
