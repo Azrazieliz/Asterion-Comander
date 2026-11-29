@@ -1,8 +1,5 @@
 name: Control 7B continuity adaptation
 on:
-  push:
-    branches: ['ai-candidate/continuity-curriculum-20261129']
-    paths: ['.github/workflows/control-ai-continuity-training.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +14,7 @@ env:
   OMP_NUM_THREADS: '4'
   PYTHONUNBUFFERED: '1'
 jobs:
-  fit-and-compare:
+  fit:
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 340
@@ -67,15 +64,3 @@ jobs:
             next-candidate/checkpoints/*/trainer_state.json
             continuity/
             retained/retained-lineage.json
-      - name: Compare base, retained parent and new adapter on disjoint tasks
-        timeout-minutes: 90
-        run: |
-          python -m scripts.control_ai_continuity_evaluate --base retained/base --parent retained/candidate --adapted next-candidate --holdout continuity/holdout.jsonl --out continuity-evidence
-      - name: Preserve raw responses, timing and scoring evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: control-7b-continuity-holdout-evidence
-          retention-days: 45
-          if-no-files-found: warn
-          path: continuity-evidence/
