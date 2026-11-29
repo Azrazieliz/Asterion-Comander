@@ -16,7 +16,7 @@ jobs:
   speech:
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    timeout-minutes: 44
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +47,7 @@ jobs:
           mkdir -p evidence
           unzip -q audio-source.zip 'en.f32' 'fr.f32' 'en.wav' 'fr.wav' -d evidence
       - name: Build the pinned specialist with the original Control native libraries
+        id: build
         run: |
           cmake -S android/app/src/main/cpp -B speech-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DLLAMA_SOURCE_DIR="$PWD/runtime" -DWHISPER_SOURCE_DIR="$PWD/whisper" \
@@ -83,6 +84,21 @@ jobs:
           print(json.dumps(result,indent=2))
           assert all(x["correct"] for x in cases if x["case"]!="fr-auto")
           PY
+      - name: Compare compact variants on licensed human speech and the original PCM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          curl -fsSL --retry 2 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin' -o ggml-small-q5_1.bin
+          echo 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb  ggml-small-q5_1.bin' | sha256sum -c -
+          echo '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898  ggml-base-q5_1.bin' | sha256sum -c -
+          ROOT='https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/fr_fr'
+          curl -fsSL --retry 2 "$ROOT/test.tsv" -o fr-test.tsv
+          curl -fsSL --retry 2 "$ROOT/audio/test.tar.gz" -o fr-test.tar.gz
+          echo '5d06d338b242e00786fcf12c4c92008b9f399d5a5c872c91dca90572e7869c0d  fr-test.tsv' | sha256sum -c -
+          echo 'd23690e102f373554d1b544cd2ff1e76e4fedeb04953c0b72751a1b7c518cfdd  fr-test.tar.gz' | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python tests/native/evaluate_transcription.py
       - name: Retain the actual transcripts and measurements
         if: always()
         uses: actions/upload-artifact@v4
