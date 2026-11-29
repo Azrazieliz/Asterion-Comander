@@ -2,7 +2,10 @@ name: Control native vision pixel qualification
 on:
   push:
     branches: [ai-candidate/native-vision-20261128, ai-candidate/multimodal-visual-sequences-20261129]
-    paths: ['.github/workflows/control-ai-native-vision-qualification.yml']
+    paths:
+      - '.github/workflows/control-ai-native-vision-qualification.yml'
+      - 'android/app/src/main/cpp/native_vision.cpp'
+      - 'tests/native/vision_probe.cpp'
   workflow_dispatch:
 permissions:
   contents: read
