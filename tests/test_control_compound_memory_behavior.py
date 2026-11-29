@@ -4,6 +4,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "android/app/src/main/java/com/asterion/control/AssistantMemorySearch.java"
+LEGACY = ROOT / "tests/java/com/asterion/control/AssistantMemorySearchTest.java"
 
 
 def test_japanese_retrieval_retains_exact_source(tmp_path):
@@ -23,7 +24,9 @@ final class RecallProbe {
     }
 }
 """, encoding="utf-8")
-    subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path), str(JAVA), str(source)],
+    subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path), str(JAVA), str(LEGACY), str(source)],
                    check=True, timeout=30)
+    subprocess.run(["java", "-cp", str(tmp_path), "com.asterion.control.AssistantMemorySearchTest"],
+                   check=True, timeout=25)
     subprocess.run(["java", "-cp", str(tmp_path), "com.asterion.control.RecallProbe"],
                    check=True, timeout=25)

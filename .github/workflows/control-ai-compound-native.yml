@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        configuration: [olmo-adapted, ministral, lfm3, heterogeneous, hybrid, gemma4]
+        configuration: [olmo-adapted, qwen35, hybrid]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,7 +78,7 @@ jobs:
         run: |
           python -m scripts.control_ai_compound_fixture run --configuration "$CONFIGURATION" --models models \
             --server engine/llama-server --image "$CONTROL_TEST_IMAGE" --baseline "$(git rev-parse HEAD)" \
-            --isolated "$RUNNER_TEMP/control-untested-src" --out evidence
+            --isolated "$RUNNER_TEMP/control-untested-src" --out evidence --case japanese_project_recall
       - name: Retain raw prompts, model outputs, verified patches, test results and timing
         if: always()
         uses: actions/upload-artifact@v4

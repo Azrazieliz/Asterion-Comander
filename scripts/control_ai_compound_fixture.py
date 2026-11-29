@@ -193,7 +193,7 @@ def run(args):
     args.out.mkdir(parents=True, exist_ok=True)
     configuration = args.configuration
     trials = {}
-    for case in CASES:
+    for case in args.case or CASES:
         if configuration == "shared":
             with resident(args, "olmo", case + "-shared", lora="switch") as endpoint:
                 events = execute(args, case, "olmo-base", endpoint, 2, "--yield-on-read")
@@ -245,6 +245,7 @@ def main():
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--server", type=Path)
     cli.add_argument("--image")
+    cli.add_argument("--case", action="append", choices=CASES)
     cli.add_argument("--baseline")
     cli.add_argument("--isolated", type=Path)
     args = cli.parse_args()
