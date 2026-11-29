@@ -170,14 +170,14 @@ public final class AssistantActivity extends Activity {
                     LinearLayout tools=DesignSystem.horizontal(this);
                     tools.addView(control("Copy",()->((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Asterion",m.text))));
                     if(m.role.equals("user")){
-                        if(i+1<c.messages.size()&&c.messages.get(i+1).visual)tools.addView(control("New image question",this::chooseImage));
+                        if(i+1<c.messages.size()&&c.messages.get(i+1).visual)tools.addView(control("New visual question",this::chooseVisual));
                         else tools.addView(control("Edit",()->edit(index)));
                     }
                     else{
                         tools.addView(control("Read",()->readAnswer(m)));
                         if(m.visual){
                             if(!m.visualEvidence.isBlank())turn.addView(label(m.visualEvidence,12,muted,false));
-                            tools.addView(control("Analyze image again",this::chooseImage));
+                            tools.addView(control("Analyze media again",this::chooseVisual));
                         }else if(i==c.messages.size()-1){
                             turn.addView(tools);tools=DesignSystem.horizontal(this);
                             tools.addView(control("Retry",this::retry));
@@ -254,7 +254,7 @@ public final class AssistantActivity extends Activity {
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{String value=field.getText().toString().trim();if(value.isEmpty()||value.length()>12000){field.setError("Enter 1–12,000 characters");return;}accept.accept(value);dialog.dismiss();}));dialog.show();
     }
     private void edit(int index){if(!idle())return;input("Edit message",session.conversation.messages.get(index).text,value->{session.save(this);session.conversation=session.conversation.fork();session.conversation.editFrom(index,value);session.send(this,value);});}
-    private void retry(){if(!idle())return;if(!session.conversation.messages.isEmpty()&&session.conversation.messages.get(session.conversation.messages.size()-1).visual){chooseImage();return;}try{session.save(this);session.conversation=session.conversation.fork();session.send(this,session.conversation.retry());}catch(Exception failure){notice("This conversation has no response to regenerate.");}}
+    private void retry(){if(!idle())return;if(!session.conversation.messages.isEmpty()&&session.conversation.messages.get(session.conversation.messages.size()-1).visual){chooseVisual();return;}try{session.save(this);session.conversation=session.conversation.fork();session.send(this,session.conversation.retry());}catch(Exception failure){notice("This conversation has no response to regenerate.");}}
     private void history(){historyPage(0);}
     private void historyPage(int offset){
         if(!idle())return;notice("Opening encrypted history");
@@ -450,6 +450,12 @@ public final class AssistantActivity extends Activity {
                     }catch(Exception unavailable){notice("Document provider unavailable.");}
                 }).setNegativeButton("Cancel",null).show();
         }catch(Exception missing){notice("No signed visual model profile in this release.");}
+    }
+    private void chooseVisual(){
+        if(!idle())return;
+        new AlertDialog.Builder(this).setTitle("Select visual media")
+            .setItems(new String[]{"Images","Video keyframes"},(dialog,which)->chooseVisual(which==1))
+            .setNegativeButton("Cancel",null).show();
     }
     private void chooseVisual(boolean video){
         if(!idle())return;
