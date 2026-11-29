@@ -172,6 +172,18 @@ def complete(endpoint, prompt, budget):
     return "".join(parts), first, time.monotonic() - started, finish
 
 
+def verified_tokens(endpoint, text, tokenizer):
+    request = Request(endpoint + "/tokenize", data=json.dumps({
+        "content": text, "add_special": False, "parse_special": True,
+    }).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    with urlopen(request, timeout=20) as response:
+        native_ids = json.load(response)["tokens"]
+    source_ids = tokenizer.encode(text, add_special_tokens=False).ids
+    if native_ids != source_ids:
+        raise ValueError("native_and_original_olmo_tokenizers_disagree")
+    return source_ids
+
+
 @contextmanager
 def server(args, model, adapter, log):
     with socket.socket() as port_socket:
@@ -254,28 +266,42 @@ def run(args):
     args.guarded.write_text("{%- set tools = tools | default(none) -%}" + template_source, encoding="utf-8")
     render = Environment(trim_blocks=True, lstrip_blocks=True).from_string(template_source).render
     cases = sorted(catalog(args.holdout), key=lambda row: digest(row["id"]))
+    if args.case_id:
+        cases = [row for row in cases if row["id"] in args.case_id]
+        if set(args.case_id) != {row["id"] for row in cases}:
+            raise ValueError("unknown_native_holdout_case")
     selections = cases[args.shard::args.shards]
     manifest = json.loads(args.export_manifest.read_text(encoding="utf-8"))
     if manifest["converter_revision"] != RUNTIME:
         raise ValueError("native_export_runtime_mismatch")
-    paths = {"model": args.model, "sft76": args.parent, "sft124": args.adapted}
-    hashes = {"model": Q3, "sft76": V76, "sft124": manifest["adapter_sha256"]}
+    paths = {"model": args.model, "sft124": args.adapted}
+    hashes = {"model": args.model_sha, "sft124": manifest["adapter_sha256"]}
+    if "sft76" in args.variant:
+        if args.parent is None:
+            raise ValueError("retained_76_adapter_required")
+        paths["sft76"], hashes["sft76"] = args.parent, V76
     for name, path in paths.items():
         if file_hash(path) != hashes[name]:
             raise ValueError("unverified_native_input:" + name)
+    tokenizer = None
+    if args.tokenizer:
+        from tokenizers import Tokenizer
+        tokenizer = Tokenizer.from_file(str(args.tokenizer))
     identity = {
         "runtime": RUNTIME, "weights": hashes, "template_sha256": TEMPLATE,
         "runtime_sha256": file_hash(args.server), "evaluator_sha256": file_hash(Path(__file__)),
         "holdout_sha256": file_hash(args.holdout), "shards": args.shards, "context_tokens": 4096,
         "batch": 128, "microbatch": 64, "kv": "q8_0", "sandbox_image": args.image,
+        "original_tokenizer_sha256": file_hash(args.tokenizer) if tokenizer is not None else None,
+        "case_ids": sorted(args.case_id), "variants": list(args.variant),
     }
     atomic_json(args.out / "shard.json", {**identity, "shard": args.shard,
-        "expected_cases": [row["id"] for row in selections], "variants": list(VARIANTS)})
+        "expected_cases": [row["id"] for row in selections]})
     classes = args.out.parent / (args.out.name + "-classes")
     compile_probe(classes)
     receipts = args.out / "cases"
     receipts.mkdir(exist_ok=True)
-    for variant in VARIANTS:
+    for variant in args.variant:
         pending = []
         for case in selections:
             receipt = receipts / f"{variant}-{case['id']}.json"
@@ -304,7 +330,8 @@ def run(args):
                     messages = [{"role": "system", "content": POLICY}, *messages]
                 prompt = render(messages=messages, tools=None, add_generation_prompt=True,
                                 eos_token="<|endoftext|>")
-                generation = sampled_generate(endpoint, pid, prompt, case["max_new"])
+                tokens = verified_tokens(endpoint, prompt, tokenizer) if tokenizer is not None else None
+                generation = sampled_generate(endpoint, pid, tokens if tokens is not None else prompt, case["max_new"])
                 stop = generation["native_terminal"].get("stop_type")
                 truncated = stop == "limit" or generation["native_terminal"].get("truncated", False)
                 words = re.findall(r"\w+", generation["answer"].casefold())
@@ -312,6 +339,7 @@ def run(args):
                 repeated = bool(len(grams) >= 24 and Counter(grams).most_common(1)[0][1] >= 8)
                 row = {"variant": variant, "case_id": case["id"], "domain": case["domain"],
                        "mode": case["mode"], "prompt": prompt, "expected": case["expected"],
+                       "prompt_tokens_sha256": digest(tokens) if tokens is not None else None,
                        "case_run_sha256": key, "generation": generation, "generation_sha256": digest(generation),
                        "truncated": bool(truncated), "repetition_flag": repeated, "scoring_error": True}
                 # Raw output survives even if grading or the host is interrupted.
@@ -322,10 +350,17 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    for field in ("server", "model", "parent", "adapted", "export-manifest", "template", "holdout", "out"):
+    for field in ("server", "model", "adapted", "export-manifest", "template", "holdout", "out"):
         parser.add_argument("--" + field, type=Path, required=True)
+    parser.add_argument("--parent", type=Path)
     parser.add_argument("--image", required=True)
     parser.add_argument("--shard", type=int, required=True)
     parser.add_argument("--shards", type=int, required=True)
     parser.add_argument("--resume-from", type=Path, action="append", default=[])
-    run(parser.parse_args())
+    parser.add_argument("--target-variant", dest="variant", choices=VARIANTS, action="append")
+    parser.add_argument("--model-sha", default=Q3)
+    parser.add_argument("--case-id", action="append", default=[])
+    parser.add_argument("--tokenizer", type=Path)
+    args = parser.parse_args()
+    args.variant = args.variant or VARIANTS
+    run(args)

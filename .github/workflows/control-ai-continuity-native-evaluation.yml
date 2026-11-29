@@ -1,10 +1,5 @@
 name: Control sharded OLMo native holdouts
 on:
-  push:
-    branches: [ai-candidate/continuity-curriculum-20261129]
-    paths:
-      - '.github/workflows/control-ai-continuity-native-evaluation.yml'
-      - 'scripts/control_ai_native_evaluate.py'
   workflow_dispatch:
     inputs:
       resume_run:
