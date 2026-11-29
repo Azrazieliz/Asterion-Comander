@@ -9,6 +9,7 @@
 // qualification executable. No filename-derived answer or simulated model.
 struct VisionResult {
     std::string text;
+    std::vector<std::string> frame_observations;
     int prompt_tokens=0, generated_tokens=0;
     bool end_of_generation=false;
 };

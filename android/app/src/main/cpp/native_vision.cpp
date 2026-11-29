@@ -10,6 +10,72 @@ namespace {
 template<class T,void(*Free)(T*)> using owned=std::unique_ptr<T,decltype(Free)>;
 bool cancelled(void *data){return (*static_cast<const VisionCancel*>(data))();}
 }
+static bool infer(llama_model *model,mtmd_context *visual,const std::vector<VisionFrame>& frames,
+                  const char *system,const std::string &user,int context_tokens,int output_tokens,int threads,
+                  const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
+                  VisionResult &out,std::string &error){
+    auto fail=[&](const char *why){error=why;return false;};
+    const char *tmpl=llama_model_chat_template(model,nullptr);
+    if(!tmpl)return fail("vision_template_invalid");
+    std::vector<owned<mtmd_bitmap,mtmd_bitmap_free>> owners;
+    std::vector<const mtmd_bitmap*> bitmaps;
+    for(const auto &frame:frames){
+        if(cancel())return fail("vision_cancelled");
+        owners.emplace_back(mtmd_bitmap_init(frame.width,frame.height,frame.rgb),mtmd_bitmap_free);
+        if(!owners.back())return fail("vision_bitmap_failed");
+        bitmaps.push_back(owners.back().get());
+    }
+    llama_chat_message messages[]={{"system",system},{"user",user.c_str()}};
+    std::vector<char> rendered(user.size()*3+4096);
+    int size=llama_chat_apply_template(tmpl,messages,2,true,rendered.data(),rendered.size());
+    if(size<1||static_cast<size_t>(size)>=rendered.size())return fail("vision_template_render_failed");
+    std::string prompt(rendered.data(),size);
+    mtmd_input_text input{prompt.c_str(),prompt.size(),true,true};
+    owned<mtmd_input_chunks,mtmd_input_chunks_free> chunks(mtmd_input_chunks_init(),mtmd_input_chunks_free);
+    if(!chunks||mtmd_tokenize(visual,chunks.get(),&input,bitmaps.data(),bitmaps.size())!=0)
+        return fail("vision_tokenization_failed");
+    size_t tokens=mtmd_helper_get_n_tokens(chunks.get());
+    llama_pos positions=mtmd_helper_get_n_pos(chunks.get());
+    if(tokens==0||positions<=0||tokens+output_tokens+32>static_cast<size_t>(context_tokens)||
+        static_cast<int64_t>(positions)+output_tokens+32>context_tokens)
+        return fail("vision_context_budget_exceeded");
+    out.prompt_tokens=static_cast<int>(tokens);
+    if(cancel()||!start(out.prompt_tokens))return fail("vision_cancelled");
+    auto cp=llama_context_default_params();
+    cp.n_ctx=context_tokens;cp.n_batch=128;cp.n_ubatch=64;cp.n_threads=threads;cp.n_threads_batch=threads;
+    cp.offload_kqv=false;cp.op_offload=false;
+    cp.abort_callback=cancelled;cp.abort_callback_data=const_cast<VisionCancel*>(&cancel);
+    owned<llama_context,llama_free> ctx(llama_init_from_model(model,cp),llama_free);
+    if(!ctx)return fail("vision_context_failed");
+    llama_pos pos=0;
+    // Evaluates actual image embeddings through the model; no OCR or text surrogate.
+    if(mtmd_helper_eval_chunks(visual,ctx.get(),chunks.get(),0,0,64,true,&pos)!=0||cancel())
+        return fail("vision_prefill_failed");
+    owned<llama_sampler,llama_sampler_free> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
+    if(!sampler)return fail("vision_sampler_failed");
+    llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
+    owned<llama_batch_ext,llama_batch_ext_free> batch(llama_batch_ext_init(ctx.get()),llama_batch_ext_free);
+    if(!batch)return fail("vision_batch_failed");
+    const llama_vocab *vocab=llama_model_get_vocab(model);
+    for(int i=0;i<output_tokens;i++){
+        if(cancel())return fail("vision_cancelled");
+        llama_token token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
+        if(llama_vocab_is_eog(vocab,token)){out.end_of_generation=true;break;}
+        std::vector<char> bytes(1024);
+        int n=llama_token_to_piece(vocab,token,bytes.data(),bytes.size(),0,true);
+        if(n<0){if(n< -65536)return fail("vision_piece_too_large");bytes.resize(-n);n=llama_token_to_piece(vocab,token,bytes.data(),bytes.size(),0,true);}
+        if(n<0||n>65536||out.text.size()+n>262144)return fail("vision_output_budget");
+        out.text.append(bytes.data(),n);out.generated_tokens++;
+        if(!piece(bytes.data(),n))return fail("vision_stream_failed");
+        if(i+1==output_tokens)break;
+        llama_batch_ext_clear(batch.get());
+        int at=llama_batch_ext_add_token(batch.get(),0,token);
+        llama_batch_ext_set_pos(batch.get(),at,&pos);++pos;
+        llama_batch_ext_set_output_logits(batch.get(),0,true);
+        if(llama_process(ctx.get(),LLAMA_PROCESS_TYPE_DECODE,batch.get())!=0)return fail("vision_decode_failed");
+    }
+    return !out.text.empty()||fail("vision_empty_output");
+}
 bool run_native_vision(const std::string &model_path,const std::string &projector_path,
                        const std::vector<VisionFrame>& frames,
                        const std::string &question,int context_tokens,int output_tokens,int threads,
@@ -42,70 +108,44 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
     owned<mtmd_context,mtmd_free> visual(mtmd_init_from_file(projector_path.c_str(),model.get(),vp),mtmd_free);
     if(!visual||!mtmd_support_vision(visual.get())||cancel())return fail("vision_projector_load_failed");
     const char *marker=mtmd_get_marker(visual.get());
-    const char *tmpl=llama_model_chat_template(model.get(),nullptr);
-    if(!marker||!*marker||!tmpl||question.find(marker)!=std::string::npos)
+    if(!marker||!*marker||question.find(marker)!=std::string::npos)
         return fail("vision_template_invalid");
-    std::vector<owned<mtmd_bitmap,mtmd_bitmap_free>> owners;
-    std::vector<const mtmd_bitmap*> bitmaps;
-    std::string user;
-    for(const auto &frame:frames){
-        if(cancel())return fail("vision_cancelled");
-        owners.emplace_back(mtmd_bitmap_init(frame.width,frame.height,frame.rgb),mtmd_bitmap_free);
-        if(!owners.back())return fail("vision_bitmap_failed");
-        bitmaps.push_back(owners.back().get());
-        if(frames.size()>1)user+="Input "+std::to_string(bitmaps.size())+"\n";
-        user+=std::string(marker)+"\n";
+    const char *system="Describe actual supplied images and distinguish visible evidence from uncertainty.";
+    if(frames.size()<3){
+        std::string user;
+        for(size_t i=0;i<frames.size();i++){
+            if(frames.size()>1)user+="Input "+std::to_string(i+1)+"\n";
+            user+=std::string(marker)+"\n";
+        }
+        return infer(model.get(),visual.get(),frames,system,user+question,context_tokens,output_tokens,
+            threads,cancel,start,piece,out,error);
     }
-    user+=question;
-    const char *system="Answer using the actual supplied images in order. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
-    llama_chat_message messages[]={{"system",system},{"user",user.c_str()}};
-    std::vector<char> rendered(user.size()*3+4096);
-    int size=llama_chat_apply_template(tmpl,messages,2,true,rendered.data(),rendered.size());
-    if(size<1||static_cast<size_t>(size)>=rendered.size())return fail("vision_template_render_failed");
-    std::string prompt(rendered.data(),size);
-    mtmd_input_text input{prompt.c_str(),prompt.size(),true,true};
-    owned<mtmd_input_chunks,mtmd_input_chunks_free> chunks(mtmd_input_chunks_init(),mtmd_input_chunks_free);
-    if(!chunks||mtmd_tokenize(visual.get(),chunks.get(),&input,bitmaps.data(),bitmaps.size())!=0)
-        return fail("vision_tokenization_failed");
-    size_t tokens=mtmd_helper_get_n_tokens(chunks.get());
-    llama_pos positions=mtmd_helper_get_n_pos(chunks.get());
-    if(tokens==0||positions<=0||tokens+output_tokens+32>static_cast<size_t>(context_tokens)||
-        static_cast<int64_t>(positions)+output_tokens+32>context_tokens)
-        return fail("vision_context_budget_exceeded");
-    out.prompt_tokens=static_cast<int>(tokens);
-    if(cancel()||!start(out.prompt_tokens))return fail("vision_cancelled");
-    auto cp=llama_context_default_params();
-    cp.n_ctx=context_tokens;cp.n_batch=128;cp.n_ubatch=64;cp.n_threads=threads;cp.n_threads_batch=threads;
-    cp.offload_kqv=false;cp.op_offload=false;
-    cp.abort_callback=cancelled;cp.abort_callback_data=const_cast<VisionCancel*>(&cancel);
-    owned<llama_context,llama_free> ctx(llama_init_from_model(model.get(),cp),llama_free);
-    if(!ctx)return fail("vision_context_failed");
-    llama_pos pos=0;
-    // Evaluates actual image embeddings through the model; no OCR or text surrogate.
-    if(mtmd_helper_eval_chunks(visual.get(),ctx.get(),chunks.get(),0,0,64,true,&pos)!=0||cancel())
-        return fail("vision_prefill_failed");
-    owned<llama_sampler,llama_sampler_free> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
-    if(!sampler)return fail("vision_sampler_failed");
-    llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
-    owned<llama_batch_ext,llama_batch_ext_free> batch(llama_batch_ext_init(ctx.get()),llama_batch_ext_free);
-    if(!batch)return fail("vision_batch_failed");
-    const llama_vocab *vocab=llama_model_get_vocab(model.get());
-    for(int i=0;i<output_tokens;i++){
+
+    // A single visual attention context with four equal placeholders can lose their order.
+    // Keep the model and projector resident, but inspect each actual frame independently.
+    std::vector<std::string> observations;
+    for(size_t i=0;i<frames.size();i++){
         if(cancel())return fail("vision_cancelled");
-        llama_token token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
-        if(llama_vocab_is_eog(vocab,token)){out.end_of_generation=true;break;}
-        std::vector<char> bytes(1024);
-        int n=llama_token_to_piece(vocab,token,bytes.data(),bytes.size(),0,true);
-        if(n<0){if(n< -65536)return fail("vision_piece_too_large");bytes.resize(-n);n=llama_token_to_piece(vocab,token,bytes.data(),bytes.size(),0,true);}
-        if(n<0||n>65536||out.text.size()+n>262144)return fail("vision_output_budget");
-        out.text.append(bytes.data(),n);out.generated_tokens++;
-        if(!piece(bytes.data(),n))return fail("vision_stream_failed");
-        if(i+1==output_tokens)break;
-        llama_batch_ext_clear(batch.get());
-        int at=llama_batch_ext_add_token(batch.get(),0,token);
-        llama_batch_ext_set_pos(batch.get(),at,&pos);++pos;
-        llama_batch_ext_set_output_logits(batch.get(),0,true);
-        if(llama_process(ctx.get(),LLAMA_PROCESS_TYPE_DECODE,batch.get())!=0)return fail("vision_decode_failed");
+        VisionResult observation;
+        std::string prompt=std::string(marker)+"\nDescribe this picture alone. Include visible objects, text, "
+            "and changes in state that are relevant to the question. Give one short factual description. "
+            "This is input "+std::to_string(i+1)+" of "+std::to_string(frames.size())+".";
+        prompt+="\nQuestion about the group: "+question;
+        if(!infer(model.get(),visual.get(),{frames[i]},system,prompt,context_tokens,
+            std::min(56,output_tokens),threads,cancel,[](int){return true;},[](const char*,int){return true;},
+            observation,error))return false;
+        // Deactivate visual placeholders and embedded model tokens in observations before synthesis.
+        std::replace(observation.text.begin(),observation.text.end(),'<',' ');
+        observations.emplace_back(std::move(observation.text));
     }
-    return !out.text.empty()||fail("vision_empty_output");
+    std::string ordered="These observations come from independent visual processing of the inputs, in order.\n";
+    for(size_t i=0;i<observations.size();i++)
+        ordered+="Input "+std::to_string(i+1)+": "+observations[i]+"\n";
+    ordered+="\nQuestion: "+question;
+    const char *synthesis="Answer from the numbered observations. Keep their ordering and preserve the relevant details. "
+        "Use every input when the question asks about the whole sequence. If a detail is missing, say so.";
+    bool ok=infer(model.get(),visual.get(),{},synthesis,ordered,context_tokens,output_tokens,
+        threads,cancel,start,piece,out,error);
+    out.frame_observations=std::move(observations);
+    return ok;
 }

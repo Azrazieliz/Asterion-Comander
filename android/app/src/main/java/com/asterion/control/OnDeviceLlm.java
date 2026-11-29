@@ -147,6 +147,7 @@ final class OnDeviceLlm {
                 lastCompletedGeneration=new JSONObject().put("engine","native_mtmd_image")
                     .put("base_sha256",profile.base.sha).put("projector_sha256",profile.projector.sha)
                     .put("input_width",widths[0]).put("input_height",heights[0]).put("input_count",count)
+                    .put("visual_processing",count>=3?"ordered_observation_synthesis":"direct_visual_attention")
                     .put("video_keyframes",input.isVideo()).put("audio_used",false)
                     .put("pdf_page",frames.pdfPage>0?frames.pdfPage:JSONObject.NULL)
                     .put("finish_reason",stream.finishReason).put("generated_tokens",stream.generatedTokens)

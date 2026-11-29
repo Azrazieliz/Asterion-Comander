@@ -76,6 +76,15 @@ jobs:
           for i,line in enumerate(("Invoice 712","Subtotal: $24","Tax: $3","Total: $27")):
               draw.text((36,44+i*65),line,font=font,fill="black")
           (evidence/"invoice.rgb").write_bytes(invoice.tobytes())
+          for step,(state,progress) in enumerate((("Waiting",0),("Running",48),("Failed",48),("Recovered",100)),1):
+              screen=Image.new("RGB",(384,384),"#101826")
+              draw=ImageDraw.Draw(screen)
+              draw.rounded_rectangle((19,54,365,304),radius=16,fill="#f2f4f8")
+              for row,text in enumerate(("File transfer","Backup job 721","State: "+state,"Progress: "+str(progress)+"%")):
+                  draw.text((38,71+row*49),text,font=ImageFont.load_default(size=24),fill="#172233")
+              draw.rectangle((38,275,338,285),fill="#a8aec0")
+              draw.rectangle((38,275,38+progress*3,285),fill="#509976")
+              (evidence/f"transfer-{step}.rgb").write_bytes(screen.tobytes())
           PY
       - name: Compile the same native vision core used by Android
         run: |
@@ -94,7 +103,10 @@ jobs:
             "red-blue":(["red-square","blue-circle"],"Describe the object in each of the two numbered inputs in order. Give exactly two numbered lines, one per input, with color and shape.",["red","blue"]),
             "blue-red":(["blue-circle","red-square"],"Describe the object in each of the two numbered inputs in order. Give exactly two numbered lines, one per input, with color and shape.",["blue","red"]),
             "four-inputs":(["red-square","blue-circle","red-square","blue-circle"],"There are four numbered inputs. Give four lines, one per input in order. Report each object's color and shape. Include every input.",["red","blue","red","blue"]),
-            "invoice":(["invoice"],"Read the displayed invoice. What is its total amount in dollars? Give only the number.",["27"])}
+            "invoice":(["invoice"],"Read the displayed invoice. What is its total amount in dollars? Give only the number.",["27"]),
+            "transfer-state-sequence":([f"transfer-{n}" for n in range(1,5)],
+              "Read the State field from the screenshots. Give four lines with the states in sequence. Report every screenshot including any failure and recovery.",
+              ["waiting","running","failed","recovered"])}
           verdicts={}
           for variant in ("500m","2.2b"):
               output=p/variant
@@ -107,12 +119,15 @@ jobs:
                   with (output/(name+".txt")).open("w") as answer,(output/(name+".log")).open("w") as log:
                       run=subprocess.run(["/usr/bin/time","-v","-o",str(output/(name+".resources")),
                           "host-vision/asterion_vision_probe",str(base),str(projector),"384","384",
-                          *map(str,files),question],stdout=answer,stderr=log,timeout=120)
+                          *map(str,files),question],stdout=answer,stderr=log,timeout=240)
                   answer=(output/(name+".txt")).read_text()
                   stats=(output/(name+".resources")).read_text()
                   peak=re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)",stats)
                   colors=re.findall(r"\b(?:red|blue)\b",answer.lower())
-                  if len(images)>1:
+                  if name=="transfer-state-sequence":
+                      states=re.findall(r"\b(?:waiting|running|failed|recovered)\b",answer.lower())
+                      passed=states==expected
+                  elif len(images)>1:
                       passed=colors==expected
                   else:
                       passed=all(re.search(r"\b"+word+r"\b",answer.lower()) for word in expected)
