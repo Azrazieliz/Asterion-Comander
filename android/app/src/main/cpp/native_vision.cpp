@@ -110,7 +110,7 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
     const char *marker=mtmd_get_marker(visual.get());
     if(!marker||!*marker||question.find(marker)!=std::string::npos)
         return fail("vision_template_invalid");
-    const char *system="Describe actual supplied images and distinguish visible evidence from uncertainty.";
+    const char *system="Answer using the actual supplied images in order. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
     if(frames.size()<3){
         std::string user;
         for(size_t i=0;i<frames.size();i++){
@@ -127,23 +127,26 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
     for(size_t i=0;i<frames.size();i++){
         if(cancel())return fail("vision_cancelled");
         VisionResult observation;
-        std::string prompt=std::string(marker)+"\nDescribe this picture alone. Include visible objects, text, "
-            "and changes in state that are relevant to the question. Give one short factual description. "
-            "This is input "+std::to_string(i+1)+" of "+std::to_string(frames.size())+".";
-        prompt+="\nQuestion about the group: "+question;
-        if(!infer(model.get(),visual.get(),{frames[i]},system,prompt,context_tokens,
+        std::string prompt=std::string(marker)+"\nThis is just one image. The following request is for several "
+            "images. Identify the visible value or object relevant to the request in this image alone. "
+            "Do not enumerate the other images. Report the visible value or object once.\nRequest context:\n"+question+
+            "\nProvide one short observation for this image.";
+        const char *one_image="Read and describe the single image in view. If asked about text or a visible field, quote its value.";
+        if(!infer(model.get(),visual.get(),{frames[i]},one_image,prompt,context_tokens,
             std::min(56,output_tokens),threads,cancel,[](int){return true;},[](const char*,int){return true;},
             observation,error))return false;
         // Deactivate visual placeholders and embedded model tokens in observations before synthesis.
         std::replace(observation.text.begin(),observation.text.end(),'<',' ');
+        std::replace(observation.text.begin(),observation.text.end(),'\n',' ');
         observations.emplace_back(std::move(observation.text));
     }
-    std::string ordered="These observations come from independent visual processing of the inputs, in order.\n";
+    std::string ordered="Here is one source observation per input. The order is authoritative.\n";
     for(size_t i=0;i<observations.size();i++)
-        ordered+="Input "+std::to_string(i+1)+": "+observations[i]+"\n";
+        ordered+="Input "+std::to_string(i+1)+": ["+observations[i]+"]\n";
     ordered+="\nQuestion: "+question;
-    const char *synthesis="Answer from the numbered observations. Keep their ordering and preserve the relevant details. "
-        "Use every input when the question asks about the whole sequence. If a detail is missing, say so.";
+    const char *synthesis="Use each numbered source separately. If asked to list values in order, copy the relevant "
+        "value or detail from each matching source number. Do not shift values between inputs or omit a source. "
+        "If asked about changes, identify the exact input numbers that support the answer.";
     bool ok=infer(model.get(),visual.get(),{},synthesis,ordered,context_tokens,output_tokens,
         threads,cancel,start,piece,out,error);
     out.frame_observations=std::move(observations);
