@@ -25,7 +25,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    # A staged destination permits explicit diff and review before replacing a signed asset.
-    with args.output.open("x", encoding="utf-8", newline="\n") as file:
-        json.dump(asset(ROOT), file, ensure_ascii=False, indent=2)
-        file.write("\n")
+    rendered = (json.dumps(asset(ROOT), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    # Only create a staged destination once the complete asset is ready for review.
+    with args.output.open("xb") as file:
+        file.write(rendered)
