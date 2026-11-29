@@ -36,10 +36,16 @@ CANDIDATES = {
         "Qwen3.5-4B-Q4_K_M.gguf", 3032091584,
         "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
     ),
+    "lfm3": (
+        "LiquidAI/LFM3-1.7B", "1da06bec6a819da10b54c67e5c90972b46d81871",
+        "LiquidAI/LFM3-1.7B-GGUF", "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+        "LFM3-1.7B-Q5_K_M.gguf", 1258663200,
+        "41e51fb0be5f472d323055f2734d986d5a2429570973508fa6322f3f07f6d7f3",
+    ),
 }
 CONFIGURATIONS = {
     "olmo-base": ("olmo",), "olmo-adapted": ("olmo",),
-    "coder": ("coder",), "ministral": ("ministral",), "qwen35": ("qwen35",),
+    "coder": ("coder",), "ministral": ("ministral",), "qwen35": ("qwen35",), "lfm3": ("lfm3",),
     "shared": ("olmo",), "heterogeneous": ("ministral", "coder"),
     "hybrid": ("coder", "qwen35"),
 }
@@ -77,15 +83,24 @@ def prepare(args):
         original, original_revision, repo, revision, filename, length, sha = CANDIDATES[name]
         original_meta = api.model_info(original, revision=original_revision)
         source = api.model_info(repo, revision=revision, files_metadata=True)
-        if any((item.card_data or {}).get("license") != "apache-2.0" for item in (original_meta, source)):
+        license_tag = "other" if name == "lfm3" else "apache-2.0"
+        if any((item.card_data or {}).get("license") != license_tag for item in (original_meta, source)):
             raise ValueError("candidate_license_mismatch")
+        license_name = license_tag
+        if name == "lfm3":
+            license_hash = "4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c"
+            for model_repo, model_revision in ((original, original_revision), (repo, revision)):
+                license_file = Path(hf_hub_download(model_repo, "LICENSE", revision=model_revision, token=False))
+                if hashlib.sha256(license_file.read_bytes()).hexdigest() != license_hash:
+                    raise ValueError("lfm_research_license_integrity_failed")
+            license_name = "LFM Open License v1.0 (research evaluation)"
         metadata = {f.rfilename: f for f in source.siblings}[filename]
         if metadata.size != length or metadata.lfs.sha256 != sha:
             raise ValueError("pinned_candidate_file_metadata_mismatch")
         hf_hub_download(repo, filename, revision=revision, local_dir=args.models, token=False)
         path = verified(args.models, (filename, length, sha))
         records[name] = {"source": original + "@" + original_revision, "conversion": repo + "@" + revision,
-                         "file": path.name, "bytes": length, "sha256": sha}
+                         "file": path.name, "bytes": length, "sha256": sha, "license": license_name}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "model-provenance.json").write_text(json.dumps(records, indent=2) + "\n")
 

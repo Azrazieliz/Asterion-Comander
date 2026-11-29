@@ -1,7 +1,7 @@
 name: Control compound native coding comparison
 on:
   push:
-    branches: [ai-candidate/compound-intelligence-20261129]
+    branches: [ai-candidate/compound-intelligence-20261129, ai-candidate/compound-tool-state-20261129]
     paths:
       - '.github/workflows/control-ai-compound-native.yml'
       - 'scripts/control_ai_compound*'
@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        configuration: [olmo-base, olmo-adapted, coder, ministral, qwen35, shared, heterogeneous, hybrid]
+        configuration: [olmo-base, olmo-adapted, coder, ministral, qwen35, lfm3, shared, heterogeneous, hybrid]
     steps:
       - uses: actions/checkout@v4
         with:

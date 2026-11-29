@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.control_ai_compound import RepositoryContext, TrialLedger, digest, render
+from scripts.control_ai_compound import RepositoryContext, TrialLedger, available_actions, digest, render
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE = "scripts/control_ai_android_requirements.py"
@@ -21,13 +21,28 @@ def test_original_source_and_scope():
         context.read("private")
     with pytest.raises(ValueError, match="outside_reviewed_scope"):
         context.read("dependency", 24, 24)
-    edit = {"operation": "edit", "first_line": 2, "last_line": 2,
+    edit = {"operation": "edit", "source": "target", "first_line": 2, "last_line": 2,
             "replacement": "from pathlib import Path\n"}
     with pytest.raises(ValueError, match="before_editing"):
         context.candidate(edit, [raw], "requirements_asset_staging")
     proposal = context.candidate(edit, [raw, context.read("dependency")], "requirements_asset_staging")
     assert context.catalog()["target"]["blob_sha256"] in proposal
     assert CASE["constraints"][0] in render(CASE, context, [])
+
+
+def test_already_read_sources_are_not_offered_and_edit_is_scoped():
+    context = RepositoryContext(ROOT, None, CASE)
+    schema, remaining = available_actions(context, [])
+    assert schema["properties"]["operation"]["const"] == "read"
+    assert remaining == ["target", "dependency"]
+    observed = [{"phase": "observed", "item": context.read("target")}]
+    schema, remaining = available_actions(context, observed)
+    assert schema["properties"]["source"]["enum"] == ["dependency"]
+    observed.append({"phase": "observed", "item": context.read("dependency")})
+    schema, remaining = available_actions(context, observed)
+    assert schema["properties"]["operation"]["const"] == "edit"
+    assert schema["properties"]["source"]["const"] == "target"
+    assert not remaining
 
 
 def test_new_expert_recovers_prior_bytes_from_existing_cycle_storage(tmp_path, monkeypatch):
