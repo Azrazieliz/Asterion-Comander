@@ -52,21 +52,19 @@ jobs:
           rm q3-pack.zip
           echo '551dc458122e53881589d9094de5084a6eec9963920c7c485e7f25d423a98b71  measured-pack/pack/Asterion-OLMo3-7B-Q3_K_S.gguf' | sha256sum -c -
           echo 'da61ab70d66cc2b424d052019a3715de285892cffd388892ede2b519a745169e  measured-pack/pack/Asterion-OLMo3-7B-adapter.gguf' | sha256sum -c -
-      - name: Build only the headless runtime and compare original and guarded chat rendering
-        timeout-minutes: 30
+      - name: Verify the original chat template and compare the guarded rendering
         run: |
-          cmake -S runtime -B runtime-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
-          cmake --build runtime-build --target llama-server -j 4
           python -m pip install jinja2==3.1.6
-          curl -fsSL 'https://huggingface.co/allenai/Olmo-3-7B-Instruct/resolve/6e5971d9eba42665f5bd5a0fcf047f299ce1dccc/tokenizer_config.json' -o tokenizer_config.json
+          SOURCE='https://huggingface.co/allenai/Olmo-3-7B-Instruct/resolve/6e5971d9eba42665f5bd5a0fcf047f299ce1dccc'
+          curl -fsSL "$SOURCE/tokenizer_config.json" -o tokenizer_config.json
+          curl -fsSL "$SOURCE/chat_template.jinja" -o olmo-original.jinja
+          echo 'f5186d42d99c8a0445d37fd8a6c7ccf07fe3e24a29ce622d8bd245da9507b12b  olmo-original.jinja' | sha256sum -c -
           python - <<'PY'
           from pathlib import Path
           import hashlib,json
           from jinja2 import Environment
           config=json.loads(Path("tokenizer_config.json").read_text())
-          original=config.get("chat_template")
-          if not isinstance(original,str) or "tools is" not in original:
-              raise RuntimeError("original_olmo_chat_template_unavailable")
+          original=Path("olmo-original.jinja").read_text(encoding="utf-8")
           patched="{%- set tools = tools | default(none) -%}"+original
           env=Environment(trim_blocks=True,lstrip_blocks=True)
           for messages in ([{"role":"user","content":"Bonjour"}],
@@ -80,6 +78,11 @@ jobs:
           print("Original and server template SHA-256",hashlib.sha256(original.encode()).hexdigest(),
                 hashlib.sha256(patched.encode()).hexdigest())
           PY
+      - name: Build only the pinned headless native runtime
+        timeout-minutes: 30
+        run: |
+          cmake -S runtime -B runtime-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
+          cmake --build runtime-build --target llama-server -j 4
       - name: Prepare an isolated test image
         run: |
           docker pull python:3.11-slim
