@@ -15,7 +15,7 @@ final class OnDeviceModelProfile {
     final long bytes;
     final int inputChars,outputTokens,contextTokens;
     final String precision,backendDevice,adapterFile,adapterSha256;
-    final int offloadLayers,kvBits,maxVulkanLayers,prefillBatch,prefillMicrobatch;
+    final int offloadLayers,kvBits,kvKeyBits,kvValueBits,maxVulkanLayers,prefillBatch,prefillMicrobatch;
     final boolean mappedNoRepack;
     final long adapterBytes,residentBytes,workspaceBytes,kvBytesPerToken;
     final boolean allowSmallerContext,externalModelPack;
@@ -54,12 +54,18 @@ final class OnDeviceModelProfile {
         mappedNoRepack=j.optBoolean("mapped_no_repack",false);
         kvBits=j.optInt("kv_precision_bits",16);
         if(kvBits!=8&&kvBits!=16)throw new IllegalArgumentException("invalid_kv_precision");
+        kvKeyBits=j.optInt("kv_key_precision_bits",kvBits);
+        kvValueBits=j.optInt("kv_value_precision_bits",kvBits);
+        if(!validKvBits(kvKeyBits)||!validKvBits(kvValueBits))
+            throw new IllegalArgumentException("invalid_kv_storage_type");
         prefillBatch=j.optInt("prefill_batch_tokens",512);
         prefillMicrobatch=j.optInt("prefill_microbatch_tokens",256);
         if(prefillBatch<32||prefillBatch>512||prefillBatch%32!=0||
            prefillMicrobatch<32||prefillMicrobatch>prefillBatch||prefillMicrobatch%32!=0)
             throw new IllegalArgumentException("invalid_prefill_budget");
         JSONObject memory=j.optJSONObject("memory_budget");
+        if((kvKeyBits!=kvBits||kvValueBits!=kvBits)&&(memory==null||memory.optLong("kv_bytes_per_token",0)<=0))
+            throw new IllegalArgumentException("explicit_kv_memory_budget_required");
         residentBytes=boundBytes(memory,"resident_weight_bytes",bytes);
         workspaceBytes=boundBytes(memory,"workspace_bytes",512L<<20);
         kvBytesPerToken=boundBytes(memory,"kv_bytes_per_token",256L<<10);
@@ -78,6 +84,7 @@ final class OnDeviceModelProfile {
         if(systemText.length()>4096 || systemText.isBlank())
             throw new IllegalArgumentException("invalid_system_text");
     }
+    private static boolean validKvBits(int bits){return bits==4||bits==8||bits==16;}
     private static long boundBytes(JSONObject value,String key,long fallback) {
         long bytes=value==null?fallback:value.optLong(key,fallback);
         if(bytes<0||bytes>(64L<<30))throw new IllegalArgumentException("invalid_memory_estimate");

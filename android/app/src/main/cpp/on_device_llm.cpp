@@ -27,7 +27,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_asterion_control_OnDeviceLlm_nativeCa
 extern "C" JNIEXPORT void JNICALL Java_com_asterion_control_OnDeviceLlm_nativeResetCancel(JNIEnv *,jclass){cancel_generation.store(false);}
 static llama_adapter_lora *active_adapter=nullptr;
 static int context_threads=4;
-static int kv_bits=16;
+static ggml_type kv_key_type=GGML_TYPE_F16,kv_value_type=GGML_TYPE_F16;
 static int prefill_batch=512,prefill_microbatch=256;
 static std::string loaded_backend="unloaded";
 static int requested_layers=0;
@@ -190,13 +190,26 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_asterion_control_OnDeviceLlm_nati
     if(file)env->ReleaseStringUTFChars(path,file);
     return ok?JNI_TRUE:JNI_FALSE;
 }
+static ggml_type kv_storage(int bits){
+    if(bits==4)return GGML_TYPE_Q4_0;
+    if(bits==8)return GGML_TYPE_Q8_0;
+    return GGML_TYPE_F16;
+}
+static void configure_context(int threads,int key_bits,int value_bits,int batch,int microbatch){
+    std::lock_guard<std::mutex> lock(guard);
+    context_threads=std::clamp(threads,1,8);
+    kv_key_type=kv_storage(key_bits);
+    kv_value_type=kv_storage(value_bits);
+    prefill_batch=std::clamp(batch,32,512);
+    prefill_microbatch=std::clamp(microbatch,32,prefill_batch);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_asterion_control_OnDeviceLlm_nativeConfigureContext(
     JNIEnv *,jclass,jint threads,jint bits,jint batch,jint microbatch){
-    std::lock_guard<std::mutex> lock(guard);
-    context_threads=std::clamp(static_cast<int>(threads),1,8);
-    kv_bits=bits==8?8:16;
-    prefill_batch=std::clamp(static_cast<int>(batch),32,512);
-    prefill_microbatch=std::clamp(static_cast<int>(microbatch),32,prefill_batch);
+    configure_context(threads,bits,bits,batch,microbatch);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_asterion_control_OnDeviceLlm_nativeConfigureKvContext(
+    JNIEnv *,jclass,jint threads,jint key_bits,jint value_bits,jint batch,jint microbatch){
+    configure_context(threads,key_bits,value_bits,batch,microbatch);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_asterion_control_OnDeviceLlm_nativeReady(JNIEnv *,jclass){return model_loaded.load()?JNI_TRUE:JNI_FALSE;}
 extern "C" JNIEXPORT void JNICALL Java_com_asterion_control_OnDeviceLlm_nativeUnload(JNIEnv *,jclass){
@@ -298,9 +311,9 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_na
     if(env->ExceptionCheck())return nullptr;
     llama_context_params cp=llama_context_default_params();
     cp.n_ctx=context_limit;cp.n_batch=prefill_batch;cp.n_ubatch=prefill_microbatch;cp.n_threads=context_threads;cp.n_threads_batch=context_threads;
-    if(kv_bits==8){
-        cp.type_k=GGML_TYPE_Q8_0;
-        cp.type_v=GGML_TYPE_Q8_0;
+    if(kv_key_type!=GGML_TYPE_F16||kv_value_type!=GGML_TYPE_F16){
+        cp.type_k=kv_key_type;
+        cp.type_v=kv_value_type;
         cp.flash_attn_type=LLAMA_FLASH_ATTN_TYPE_ENABLED;
     }
     cp.offload_kqv=requested_layers>0;

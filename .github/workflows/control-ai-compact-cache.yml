@@ -1,0 +1,55 @@
+name: Control compact native cache measurements
+on:
+  push:
+    branches: [ai-candidate/compact-cache-20261129]
+    paths:
+      - '.github/workflows/control-ai-compact-cache.yml'
+      - 'tests/measure_control_kv_profiles.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Restore exact inspected model and adapter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p pack learned
+          (cd engine && sha256sum -c engine.sha256 && tar -xzf engine.tar.gz)
+          for id in 15309718582 15320432872; do
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "$id.zip"
+          done
+          echo '94ef721762e781148736fe6e89c904b3b2c398cae6871228b1406638a145efa9  15309718582.zip' | sha256sum -c -
+          echo 'ec9b6b3e6a6b7b87a78963cf8985aaee62c3927821177c4e47ad9a3bd6f4194f  15320432872.zip' | sha256sum -c -
+          unzip -q 15309718582.zip -d pack
+          unzip -q 15320432872.zip -d learned
+          rm 15309718582.zip 15320432872.zip
+          python -m pip install jinja2==3.1.6 psutil==7.0.0
+      - name: Measure resident memory, actual KV allocation, and independent generations
+        timeout-minutes: 23
+        run: python tests/measure_control_kv_profiles.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-native-compact-cache-evidence
+          retention-days: 30
+          if-no-files-found: warn
+          path: compact-evidence/

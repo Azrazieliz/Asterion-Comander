@@ -38,6 +38,7 @@ final class OnDeviceLlm {
     private static native boolean nativeLoad(String privateFile);
     private static native boolean nativeLoadProfile(String file,String adapter,String backend,int layers,boolean mappedNoRepack);
     private static native void nativeConfigureContext(int threads,int kvBits,int batch,int microbatch);
+    private static native void nativeConfigureKvContext(int threads,int keyBits,int valueBits,int batch,int microbatch);
     private static native boolean nativeReady();
     private static native boolean nativeVisionAvailable();
     private static native byte[] nativeAnalyzeImage(String model,String projector,int width,int height,byte[] rgb,
@@ -279,6 +280,8 @@ final class OnDeviceLlm {
             .put("native_backend_report",runtimeBackends())
             .put("vision",visionStatus(context))
             .put("configured_kv_bits",profile.kvBits)
+            .put("kv_key_bits",profile.kvKeyBits)
+            .put("kv_value_bits",profile.kvValueBits)
             .put("prefill_batch_tokens",profile.prefillBatch)
             .put("prefill_microbatch_tokens",profile.prefillMicrobatch)
             .put("configured_adapter_sha256",profile.adapterSha256)
@@ -533,7 +536,10 @@ final class OnDeviceLlm {
             if(researchEvidence!=null)systemText+="\n"+researchEvidence.reference;
             OnDeviceModelResources resources=new OnDeviceModelResources(context);
             int contextBudget=resources.contextTokens(profile,outputBudget,true);
-            nativeConfigureContext(resources.threads(),profile.kvBits,profile.prefillBatch,profile.prefillMicrobatch);
+            if(profile.kvKeyBits==profile.kvBits&&profile.kvValueBits==profile.kvBits)
+                nativeConfigureContext(resources.threads(),profile.kvBits,profile.prefillBatch,profile.prefillMicrobatch);
+            else nativeConfigureKvContext(resources.threads(),profile.kvKeyBits,profile.kvValueBits,
+                profile.prefillBatch,profile.prefillMicrobatch);
             String[] roles=new String[messages.size()];
             byte[][] content=new byte[messages.size()][];
             for(int i=0;i<messages.size();i++){
@@ -592,6 +598,8 @@ final class OnDeviceLlm {
                 .put("adapter_sha256",profile.adapterSha256)
                 .put("weight_precision",profile.precision)
                 .put("kv_bits",profile.kvBits)
+                .put("kv_key_bits",profile.kvKeyBits)
+                .put("kv_value_bits",profile.kvValueBits)
                 .put("configured_backend",!profile.backendDevice.isEmpty()?profile.backendDevice:
                     ControlAssistantPreferences.vulkanLayers(context,profile)>0?"Vulkan":"CPU")
                 .put("configured_offload_layers",ControlAssistantPreferences.vulkanLayers(context,profile))
