@@ -1,0 +1,61 @@
+name: Control retained OLMo native export
+on:
+  push:
+    branches: [ai-candidate/continuity-curriculum-20261129]
+    paths:
+      - '.github/workflows/control-ai-continuity-native-export.yml'
+      - 'scripts/control_ai_continuity_checkpoint.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+jobs:
+  native-export:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore the verified checkpoint and exact foundation metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install huggingface-hub==0.34.4
+          for id in 15246313817 15310704918; do
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "$id.zip"
+          done
+          python -m scripts.control_ai_applied_candidate 15246313817.zip retained
+          python -m scripts.control_ai_continuity_checkpoint 15310704918.zip restored
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 4b77dee0524c64b8471869232e2958bd9589607d
+          path: runtime
+          persist-credentials: false
+      - name: Export the learned adapter and keep tokenizer and source lineage
+        run: |
+          python -m pip install -r runtime/requirements/requirements-convert_hf_to_gguf.txt
+          python -m pip install ./runtime/gguf-py
+          python -m pip install -r runtime/requirements/requirements-convert_lora_to_gguf.txt
+          python -m scripts.control_ai_native_adapter_export --candidate restored/next-candidate \
+            --base retained/base --runtime runtime --output native-evidence
+          cp restored/verified-checkpoint.json native-evidence/
+          cp restored/continuity/holdout.jsonl native-evidence/
+          curl -fsSL 'https://huggingface.co/allenai/Olmo-3-7B-Instruct/resolve/6e5971d9eba42665f5bd5a0fcf047f299ce1dccc/chat_template.jinja' \
+            -o native-evidence/olmo-original.jinja
+          echo 'f5186d42d99c8a0445d37fd8a6c7ccf07fe3e24a29ce622d8bd245da9507b12b  native-evidence/olmo-original.jinja' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: control-124-olmo-native-adapter
+          retention-days: 45
+          if-no-files-found: error
+          path: native-evidence/
