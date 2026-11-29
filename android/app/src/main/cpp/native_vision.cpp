@@ -81,7 +81,12 @@ static bool run_native_media(const std::string &model_path,const std::string &pr
         if(!audio||llama_tokenize(vocab,"[TRANSCRIBE]",12,&control,1,false,true)!=1||
             !llama_vocab_is_control(vocab,control))
             return fail("audio_transcription_protocol_unavailable");
-        prompt=std::string("[INST]")+marker+"[/INST][TRANSCRIBE]";
+        if(!question.empty()&&(question.size()<2||question.size()>3||
+            !std::all_of(question.begin(),question.end(),[](char ch){return ch>='a'&&ch<='z';})))
+            return fail("audio_transcription_language_invalid");
+        prompt=std::string("[INST]")+marker+"[/INST]";
+        if(!question.empty())prompt+="lang:"+question;
+        prompt+="[TRANSCRIBE]";
     }else{
         llama_chat_message messages[]={{"system",system},{"user",user.c_str()}};
         std::vector<char> rendered(user.size()*3+4096);

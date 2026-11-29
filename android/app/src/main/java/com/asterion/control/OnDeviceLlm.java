@@ -130,13 +130,15 @@ final class OnDeviceLlm {
             if(input.isAudio()){
                 try(OnDeviceAudioInput speech=input.decodeAudio(c,profile,request)){
                     resourceGuard.check();
+                    String condition=input.isTranscription()?input.transcriptionLanguage():question;
                     output=nativeAnalyzeAudio(model.getAbsolutePath(),projection.getAbsolutePath(),speech.samples,
-                        question.getBytes(StandardCharsets.UTF_8),input.isTranscription(),
+                        condition.getBytes(StandardCharsets.UTF_8),input.isTranscription(),
                         profile.contextTokens,profile.outputTokens,resources.threads(),stream);
                     evidence.append("Local speech observation · ").append(speech.durationMs)
                         .append(" ms · decoded PCM SHA-256: ").append(speech.sha256);
                     observation.put("engine","native_mtmd_audio").put("audio_used",true)
                         .put("audio_mode",input.isTranscription()?"transcribe":"comprehension")
+                        .put("audio_language_hint",input.isTranscription()&&!condition.isEmpty()?condition:JSONObject.NULL)
                         .put("audio_duration_ms",speech.durationMs).put("audio_sample_rate",OnDeviceAudioInput.SAMPLE_RATE);
                 }
             }else try(OnDeviceVisualInput.Frames frames=input.decode(c,profile,request)){

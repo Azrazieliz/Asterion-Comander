@@ -543,13 +543,16 @@ public final class AssistantActivity extends Activity {
                     for(int i=0;i<clips.getItemCount();i++)documents.add(clips.getItemAt(i).getUri());
                 }else if(data.getData()!=null)documents.add(data.getData());
                 if(documents.isEmpty())return;
-                OnDeviceVisualInput media=audio?OnDeviceVisualInput.audio(documents.get(0),transcribe):
+                OnDeviceVisualInput media=audio?OnDeviceVisualInput.audio(documents.get(0),null):
                     pdf?null:video?OnDeviceVisualInput.video(documents.get(0)):OnDeviceVisualInput.images(documents);
                 if(transcribe){
+                    String[] speechLanguages={"Automatic","English","Français","Español","Português","हिन्दी","Deutsch","Nederlands","Italiano"};
+                    String[] languageCodes={"","en","fr","es","pt","hi","de","nl","it"};
                     new AlertDialog.Builder(this).setTitle("Transcribe audio")
-                        .setMessage("Transcribe the selected recording locally. This model accepts up to "+profile.maxAudioSeconds+" seconds.")
-                        .setPositiveButton("Transcribe",(dialog,which)->{
-                            if(idle()&&conversationId.equals(session.conversation.id))session.sendVisual(this,"Transcribe the selected audio.",media);
+                        .setItems(speechLanguages,(dialog,which)->{
+                            if(idle()&&conversationId.equals(session.conversation.id))
+                                session.sendVisual(this,"Transcribe the selected audio.",
+                                    OnDeviceVisualInput.audio(documents.get(0),languageCodes[which]));
                         }).setNegativeButton("Cancel",null).show();
                     return;
                 }

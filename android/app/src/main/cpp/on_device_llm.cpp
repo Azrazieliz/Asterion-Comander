@@ -381,7 +381,8 @@ static jbyteArray analyze_media(JNIEnv *env,jstring jmodel,jstring jprojector,
     const char *p=env->GetStringUTFChars(jprojector,nullptr);
     if(!p)return nullptr;
     std::string projection(p);env->ReleaseStringUTFChars(jprojector,p);
-    std::string question;if(!read_utf8(env,jquestion,question))return nullptr;
+    std::string question;
+    if(!(transcribe&&env->GetArrayLength(jquestion)==0)&&!read_utf8(env,jquestion,question))return nullptr;
     jclass cls=env->GetObjectClass(stream);
     jmethodID started=env->GetMethodID(cls,"onStart","(ZIII)V"),token=env->GetMethodID(cls,"onToken","([B)V"),
         finished=env->GetMethodID(cls,"onFinish","(ZI)V");

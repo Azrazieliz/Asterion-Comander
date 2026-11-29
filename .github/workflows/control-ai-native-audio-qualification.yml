@@ -77,9 +77,11 @@ jobs:
         timeout-minutes: 15
         run: |
           for code in en fr; do
+            language=()
+            if [ "$code" = fr ]; then language=(fr); fi
             /usr/bin/time -v -o "audio-evidence/$code.resources" host-media/asterion_vision_probe \
               audio-model/Voxtral-Mini-3B-2507-Q4_K_M.gguf audio-model/mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf \
-              --transcribe-pcm16k "audio-evidence/$code.f32" \
+              --transcribe-pcm16k "audio-evidence/$code.f32" "${language[@]}" \
               > "audio-evidence/$code.txt" 2> "audio-evidence/$code.log"
           done
           /usr/bin/time -v -o audio-evidence/en-question.resources host-media/asterion_vision_probe \
@@ -97,7 +99,8 @@ jobs:
               pcm=(root/(code+".f32")).read_bytes()
               metrics=(root/(code+".resources")).read_text()
               normalized=re.sub(r"[^\w\s]","",answer.lower()).split()
-              cases.append({"language":code,"expected_transcript":expected,"answer":answer,
+              cases.append({"language":code,"language_hint":"fr" if code=="fr" else None,
+                  "expected_transcript":expected,"answer":answer,
                   "pcm_sha256":hashlib.sha256(pcm).hexdigest(),"pcm_samples":len(pcm)//4,
                   "matches":normalized==expected.split(),
                   "peak_rss_kib":int(re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)",metrics)[1])})

@@ -6,8 +6,8 @@
 #include <cstdlib>
 int main(int argc,char **argv){
     if((argc==6&&std::string(argv[3])=="--pcm16k")||
-       (argc==5&&std::string(argv[3])=="--transcribe-pcm16k")){
-        bool transcribe=argc==5;
+       ((argc==5||argc==6)&&std::string(argv[3])=="--transcribe-pcm16k")){
+        bool transcribe=std::string(argv[3])=="--transcribe-pcm16k";
         std::ifstream audio(argv[4],std::ios::binary|std::ios::ate);
         auto length=audio.tellg();
         if(length<6400||length>60*16000*4||length%sizeof(float)!=0)return 2;
@@ -16,7 +16,7 @@ int main(int argc,char **argv){
         if(!audio.read(reinterpret_cast<char*>(pcm.data()),length))return 2;
         llama_backend_init();
         VisionResult result;std::string error;
-        bool ok=run_native_audio(argv[1],argv[2],pcm,transcribe?"":argv[5],transcribe,4096,192,4,
+        bool ok=run_native_audio(argv[1],argv[2],pcm,argc==5?"":argv[5],transcribe,4096,192,4,
             [](){return false;},[](int n){std::cerr<<"prompt_tokens="<<n<<"\n";return true;},
             [](const char*,int){return true;},result,error);
         if(ok){std::cout<<result.text<<"\n";
