@@ -367,12 +367,13 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_asterion_control_OnDeviceLlm_nati
     return JNI_FALSE;
 #endif
 }
-extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_nativeAnalyzeImage(
-    JNIEnv *env,jclass,jstring jmodel,jstring jprojector,jint width,jint height,jbyteArray jrgb,
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_nativeAnalyzeImages(
+    JNIEnv *env,jclass,jstring jmodel,jstring jprojector,jintArray jw,jintArray jh,jobjectArray jrgb,
     jbyteArray jquestion,jint context,jint limit,jint threads,jobject stream){
 #ifdef ASTERION_VISION
-    if(!jmodel||!jprojector||!jrgb||!jquestion||!stream||
-        width<1||height<1||width>1024||height>1024||env->GetArrayLength(jrgb)!=width*height*3)return nullptr;
+    if(!jmodel||!jprojector||!jrgb||!jw||!jh||!jquestion||!stream)return nullptr;
+    jsize count=env->GetArrayLength(jrgb);
+    if(count<1||count>4||env->GetArrayLength(jw)!=count||env->GetArrayLength(jh)!=count)return nullptr;
     std::lock_guard<std::mutex> lock(guard);
     if(model||cancel_generation.load())return nullptr;
     init_runtime();
@@ -383,8 +384,10 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_na
     if(!p)return nullptr;
     std::string projection(p);env->ReleaseStringUTFChars(jprojector,p);
     std::string question;if(!read_utf8(env,jquestion,question))return nullptr;
-    std::vector<uint8_t> rgb(width*height*3);
-    env->GetByteArrayRegion(jrgb,0,rgb.size(),reinterpret_cast<jbyte*>(rgb.data()));
+    jint widths[4],heights[4];
+    env->GetIntArrayRegion(jw,0,count,widths);
+    env->GetIntArrayRegion(jh,0,count,heights);
+    if(env->ExceptionCheck())return nullptr;
     jclass cls=env->GetObjectClass(stream);
     jmethodID started=env->GetMethodID(cls,"onStart","(ZIII)V"),token=env->GetMethodID(cls,"onToken","([B)V"),
         finished=env->GetMethodID(cls,"onFinish","(ZI)V");
@@ -392,7 +395,23 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_na
     if(!started||!token||!finished||env->ExceptionCheck())return nullptr;
     VisionResult result;std::string error;
     try{
-        bool ok=run_native_vision(path,projection,width,height,rgb,question,context,limit,threads,
+        std::vector<std::vector<uint8_t>> decoded(count);
+        std::vector<VisionFrame> frames;
+        for(jsize i=0;i<count;++i){
+            int w=widths[i],h=heights[i];
+            if(w<1||h<1||w>1024||h>1024||cancel_generation.load())return nullptr;
+            auto array=static_cast<jbyteArray>(env->GetObjectArrayElement(jrgb,i));
+            if(!array||env->ExceptionCheck())return nullptr;
+            jsize size=env->GetArrayLength(array);
+            if(size==w*h*3){
+                decoded[i].resize(size);
+                env->GetByteArrayRegion(array,0,size,reinterpret_cast<jbyte*>(decoded[i].data()));
+            }
+            env->DeleteLocalRef(array);
+            if(size!=w*h*3||env->ExceptionCheck())return nullptr;
+            frames.push_back({w,h,decoded[i].data(),decoded[i].size()});
+        }
+        bool ok=run_native_vision(path,projection,frames,question,context,limit,threads,
             [](){return cancel_generation.load();},
             [&](int tokens){
                 env->CallVoidMethod(stream,started,JNI_FALSE,static_cast<jint>(tokens),0,0);

@@ -451,26 +451,29 @@ public final class AssistantActivity extends Activity {
                 }).setNegativeButton("Cancel",null).show();
         }catch(Exception missing){notice("No signed visual model profile in this release.");}
     }
-    private void chooseImage(){
+    private void chooseVisual(boolean video){
         if(!idle())return;
         try{
-            OnDeviceVisionProfile.read(this);
+            OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this);
             if(!OnDeviceLlm.hasNativeVision()){notice("Native visual engine unavailable.");return;}
+            if(video&&profile.maxInputs<2){notice("The signed visual profile permits one image per request.");return;}
             if(session.conversation.researchSelection!=null){
-                notice("Open a new conversation for visual analysis; selected browser captures are not read by the visual model.");return;
+                notice("Open a new conversation for visual analysis.");return;
             }
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(video?"video/*":"image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE);
+            if(!video&&profile.maxInputs>1)picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
             pendingSourceProject=session.conversation.id;
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
-                .addCategory(Intent.CATEGORY_OPENABLE),219);
-        }catch(Exception unavailable){pendingSourceProject=null;notice("Signed visual profile or image picker unavailable.");}
+            startActivityForResult(picker,video?220:219);
+        }catch(Exception unavailable){pendingSourceProject=null;notice("Signed visual profile or media picker unavailable.");}
     }
     private void attach(){
         if(!idle())return;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze images","Analyze video keyframes"},(dialog,which)->{
                 if(!idle())return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
-                if(which==4){chooseImage();return;}
+                if(which==4||which==5){chooseVisual(which==5);return;}
                 if(which==3){
                     if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
                     pendingSourceProject=session.conversation.project;
@@ -515,25 +518,41 @@ public final class AssistantActivity extends Activity {
         });
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
-        if(request==219){
+        if(request==219||request==220){
             String conversationId=pendingSourceProject;pendingSourceProject=null;
-            if(result!=RESULT_OK||data==null||data.getData()==null||!idle()||
-                conversationId==null||!conversationId.equals(session.conversation.id))return;
-            android.net.Uri uri=data.getData();
-            if(!"content".equals(uri.getScheme())){notice("Document provider required.");return;}
-            EditText question=new EditText(this);question.setText(composer.getText().toString().strip());
-            if(question.length()==0)question.setText("Describe the image and answer what can be determined from it.");
-            LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-            fields.addView(label("Actual decoded image pixels will be analyzed on this phone by the signed visual model. The image is resized to its budget; no pixel copy is kept in chat history. Model observations may be wrong.",14,muted,false));
-            fields.addView(question);
-            new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
-                .setPositiveButton("Analyze locally",(d,w)->{
-                    String prompt=question.getText().toString().strip();
-                    if(!idle()||!conversationId.equals(session.conversation.id))return;
-                    if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){notice("Enter a question up to 8192 UTF-8 bytes.");return;}
-                    if(composer.getText().toString().strip().equals(prompt))composer.setText("");
-                    session.sendImage(this,prompt,uri);
-                }).setNegativeButton("Cancel",null).show();
+            if(result!=RESULT_OK||data==null||!idle()||conversationId==null||
+                !conversationId.equals(session.conversation.id))return;
+            boolean video=request==220;
+            try{
+                OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this);
+                java.util.ArrayList<android.net.Uri> documents=new java.util.ArrayList<>();
+                ClipData clips=data.getClipData();
+                if(!video&&clips!=null){
+                    if(clips.getItemCount()>profile.maxInputs){
+                        notice("Select up to "+profile.maxInputs+" images in one request.");return;
+                    }
+                    for(int i=0;i<clips.getItemCount();i++)documents.add(clips.getItemAt(i).getUri());
+                }else if(data.getData()!=null)documents.add(data.getData());
+                if(documents.isEmpty())return;
+                OnDeviceVisualInput input=video?OnDeviceVisualInput.video(documents.get(0)):OnDeviceVisualInput.images(documents);
+                EditText question=new EditText(this);question.setText(composer.getText().toString().strip());
+                if(question.length()==0)question.setText(video?"Describe the visible sequence and changes.":
+                    documents.size()>1?"Compare the visible content of the selected images.":"Describe the image and answer what can be determined from it.");
+                LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
+                fields.addView(label(video?"Analyze "+profile.maxInputs+" visual keyframes. Times are approximate.":
+                    "Analyze "+documents.size()+" selected image(s) in picker order.",14,muted,false));
+                fields.addView(question);
+                new AlertDialog.Builder(this).setTitle(video?"Ask about the video":"Ask about the selected images").setView(fields)
+                    .setPositiveButton("Analyze locally",(d,w)->{
+                        String prompt=question.getText().toString().strip();
+                        if(!idle()||!conversationId.equals(session.conversation.id))return;
+                        if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>(video?7700:8192)){
+                            notice("Shorten the question to fit the visual context.");return;
+                        }
+                        if(composer.getText().toString().strip().equals(prompt))composer.setText("");
+                        session.sendVisual(this,prompt,input);
+                    }).setNegativeButton("Cancel",null).show();
+            }catch(Exception invalid){notice("Open the media through an Android document provider.");}
             return;
         }
         if(request==215||request==216||request==217||request==218){

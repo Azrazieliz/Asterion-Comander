@@ -11,17 +11,21 @@ template<class T,void(*Free)(T*)> using owned=std::unique_ptr<T,decltype(Free)>;
 bool cancelled(void *data){return (*static_cast<const VisionCancel*>(data))();}
 }
 bool run_native_vision(const std::string &model_path,const std::string &projector_path,
-                       int width,int height,const std::vector<uint8_t>& rgb,
+                       const std::vector<VisionFrame>& frames,
                        const std::string &question,int context_tokens,int output_tokens,int threads,
                        const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
                        VisionResult &out,std::string &error) {
     auto fail=[&](const char *why){error=why;return false;};
     out=VisionResult{};
-    if(width<1||height<1||width>1024||height>1024||
-        rgb.size()!=static_cast<size_t>(width)*height*3||question.empty()||question.size()>8192||
+    if(frames.empty()||frames.size()>4||question.empty()||question.size()>8192||
         context_tokens<512||context_tokens>4096||output_tokens<1||output_tokens>1024||
         output_tokens+128>context_tokens||threads<1||threads>8)
         return fail("vision_input_invalid");
+    for(const auto &frame:frames){
+        if(!frame.rgb||frame.width<1||frame.height<1||frame.width>1024||frame.height>1024||
+            frame.size!=static_cast<size_t>(frame.width)*frame.height*3)
+            return fail("vision_input_invalid");
+    }
     if(cancel())return fail("vision_cancelled");
     // All allocations are local to this invocation; no simultaneous 7B text model.
     auto mp=llama_model_default_params();
@@ -37,23 +41,31 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
     vp.progress_callback_user_data=const_cast<VisionCancel*>(&cancel);
     owned<mtmd_context,mtmd_free> visual(mtmd_init_from_file(projector_path.c_str(),model.get(),vp),mtmd_free);
     if(!visual||!mtmd_support_vision(visual.get())||cancel())return fail("vision_projector_load_failed");
-    owned<mtmd_bitmap,mtmd_bitmap_free> bitmap(mtmd_bitmap_init(width,height,rgb.data()),mtmd_bitmap_free);
-    if(!bitmap)return fail("vision_bitmap_failed");
     const char *marker=mtmd_get_marker(visual.get());
     const char *tmpl=llama_model_chat_template(model.get(),nullptr);
     if(!marker||!*marker||!tmpl||question.find(marker)!=std::string::npos)
         return fail("vision_template_invalid");
-    std::string user=std::string(marker)+"\n"+question;
-    const char *system="Answer the question using the actual supplied image. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
+    std::vector<owned<mtmd_bitmap,mtmd_bitmap_free>> owners;
+    std::vector<const mtmd_bitmap*> bitmaps;
+    std::string user;
+    for(const auto &frame:frames){
+        if(cancel())return fail("vision_cancelled");
+        owners.emplace_back(mtmd_bitmap_init(frame.width,frame.height,frame.rgb),mtmd_bitmap_free);
+        if(!owners.back())return fail("vision_bitmap_failed");
+        bitmaps.push_back(owners.back().get());
+        if(frames.size()>1)user+="Input "+std::to_string(bitmaps.size())+"\n";
+        user+=std::string(marker)+"\n";
+    }
+    user+=question;
+    const char *system="Answer using the actual supplied images in order. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
     llama_chat_message messages[]={{"system",system},{"user",user.c_str()}};
     std::vector<char> rendered(user.size()*3+4096);
     int size=llama_chat_apply_template(tmpl,messages,2,true,rendered.data(),rendered.size());
     if(size<1||static_cast<size_t>(size)>=rendered.size())return fail("vision_template_render_failed");
     std::string prompt(rendered.data(),size);
     mtmd_input_text input{prompt.c_str(),prompt.size(),true,true};
-    const mtmd_bitmap *bitmaps[]={bitmap.get()};
     owned<mtmd_input_chunks,mtmd_input_chunks_free> chunks(mtmd_input_chunks_init(),mtmd_input_chunks_free);
-    if(!chunks||mtmd_tokenize(visual.get(),chunks.get(),&input,bitmaps,1)!=0)
+    if(!chunks||mtmd_tokenize(visual.get(),chunks.get(),&input,bitmaps.data(),bitmaps.size())!=0)
         return fail("vision_tokenization_failed");
     size_t tokens=mtmd_helper_get_n_tokens(chunks.get());
     llama_pos positions=mtmd_helper_get_n_pos(chunks.get());

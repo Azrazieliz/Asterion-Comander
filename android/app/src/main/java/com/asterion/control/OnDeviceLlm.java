@@ -40,16 +40,19 @@ final class OnDeviceLlm {
     private static native void nativeConfigureContext(int threads,int kvBits,int batch,int microbatch);
     private static native boolean nativeReady();
     private static native boolean nativeVisionAvailable();
-    private static native byte[] nativeAnalyzeImage(String model,String projector,int width,int height,byte[] rgb,
+    private static native byte[] nativeAnalyzeImages(String model,String projector,int[] widths,int[] heights,byte[][] rgb,
         byte[] question,int context,int output,int threads,NativeStream stream);
     static boolean hasNativeVision(){
         try{return LIBRARY_LOADED&&nativeVisionAvailable();}
         catch(LinkageError oldRuntime){return false;}
     }
     static JSONObject visionStatus(Context c)throws Exception{
-        JSONObject report=new JSONObject().put("native_image_engine_compiled",hasNativeVision());
+        boolean engine=hasNativeVision();
+        JSONObject report=new JSONObject().put("native_image_engine_compiled",engine);
+        int maxInputs=0;
         try{
             OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(c);
+            maxInputs=profile.maxInputs;
             File folder=new File(c.getFilesDir(),"models");
             report.put("signed_visual_profile_present",true).put("source",profile.source)
                 .put("base_private_bytes_present",new File(folder,profile.base.file).length()==profile.base.bytes)
@@ -58,7 +61,9 @@ final class OnDeviceLlm {
         }catch(Exception missing){
             report.put("signed_visual_profile_present",false).put("reason","signed_vision_model_not_selected");
         }
-        return report.put("video_analysis_supported",false).put("audio_analysis_supported",false);
+        return report.put("max_signed_image_inputs",maxInputs)
+            .put("video_keyframe_analysis_supported",engine&&maxInputs>1)
+            .put("video_analysis_supported",false).put("audio_analysis_supported",false);
     }
     static final class VisualAnswer {
         final String text,evidence;
@@ -85,7 +90,7 @@ final class OnDeviceLlm {
             }
         }finally{GATE.end(request);}
     }
-    static VisualAnswer generateImage(Context c,android.net.Uri uri,String question,Stream listener,
+    static VisualAnswer generateVisual(Context c,OnDeviceVisualInput input,String question,Stream listener,
                                       InferenceGate.Request request)throws Exception{
         if(!hasNativeVision())throw new IllegalStateException("native_vision_library_missing");
         OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(c);
@@ -112,28 +117,40 @@ final class OnDeviceLlm {
             File model=stageArtifact(c,folder,profile.base.file,profile.base.bytes,profile.base.sha,request,!profile.external);
             File projection=stageArtifact(c,folder,profile.projector.file,profile.projector.bytes,profile.projector.sha,request,!profile.external);
             resourceGuard.check();
-            try(OnDeviceVisionImage image=OnDeviceVisionImage.read(c,uri,profile.maxSide,request)){
+            try(OnDeviceVisualInput.Frames frames=input.decode(c,profile,request)){
                 NativeStream stream=new NativeStream(listener);
                 long started=System.nanoTime();
-                byte[] output=nativeAnalyzeImage(model.getAbsolutePath(),projection.getAbsolutePath(),image.width,image.height,
-                    image.rgb,question.getBytes(StandardCharsets.UTF_8),profile.contextTokens,profile.outputTokens,resources.threads(),stream);
+                int count=frames.images.size();
+                int[] widths=new int[count],heights=new int[count];byte[][] rgb=new byte[count][];
+                StringBuilder evidence=new StringBuilder(input.isVideo()?"Local video keyframe observation":"Local image observation");
+                for(int i=0;i<count;i++){
+                    OnDeviceVisionImage image=frames.images.get(i);
+                    widths[i]=image.width;heights[i]=image.height;rgb[i]=image.rgb;
+                    evidence.append("\nInput ").append(i+1).append(" · RGB ").append(image.width).append("×").append(image.height);
+                    if(input.isVideo())evidence.append(" · requested near ").append(frames.requestedTimesMs.get(i)).append(" ms");
+                    evidence.append(" · decoded SHA-256: ").append(image.sha256);
+                }
+                byte[] prompt=frames.question(question).getBytes(StandardCharsets.UTF_8);
+                if(prompt.length>8192)throw new IllegalArgumentException("vision_question_budget");
+                byte[] output=nativeAnalyzeImages(model.getAbsolutePath(),projection.getAbsolutePath(),widths,heights,rgb,
+                    prompt,profile.contextTokens,profile.outputTokens,resources.threads(),stream);
                 resourceGuard.check();
                 if(request.isCancelled())throw new InterruptedException("user_cancelled");
                 if(output==null||output.length==0)throw new IllegalStateException("native_image_inference_failed");
                 String answer=stream.output.finish(output);
                 if(answer.isBlank())throw new IllegalStateException("native_image_empty_answer");
                 request.recordFinishReason(stream.finishReason);
-                String evidence="Local visual model observation · RGB "+image.width+"×"+image.height+
-                    " · SHA-256 (dimensions + decoded RGB): "+image.sha256+
-                    " · model SHA-256: "+profile.base.sha+" · projector SHA-256: "+profile.projector.sha+
-                    ". Image resized to signed budget; image pixels are not retained. Model interpretation is not independently verified.";
+                evidence.append("\nModel SHA-256: ").append(profile.base.sha)
+                    .append(" · Projector SHA-256: ").append(profile.projector.sha)
+                    .append(". The model examined scaled inputs. Treat its interpretation as an observation.");
                 lastCompletedGeneration=new JSONObject().put("engine","native_mtmd_image")
                     .put("base_sha256",profile.base.sha).put("projector_sha256",profile.projector.sha)
-                    .put("input_width",image.width).put("input_height",image.height)
+                    .put("input_width",widths[0]).put("input_height",heights[0]).put("input_count",count)
+                    .put("video_keyframes",input.isVideo()).put("audio_used",false)
                     .put("finish_reason",stream.finishReason).put("generated_tokens",stream.generatedTokens)
                     .put("elapsed_ms",(System.nanoTime()-started)/1000000L)
                     .put("resource_observation",resourceGuard.evidence(new OnDeviceModelResources(c)));
-                return new VisualAnswer(answer,evidence);
+                return new VisualAnswer(answer,evidence.toString());
             }
         }finally{try{if(resourceGuard!=null)resourceGuard.close();}finally{GATE.end(request);}}
     }

@@ -31,23 +31,22 @@ final class AssistantSession {
     }
     void send(Context context,String prompt){send(context,prompt,"",null);}
     void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null);}
-    void sendImage(Context context,String prompt,android.net.Uri uri){
-        if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
-        send(context,prompt,"",uri);
+    void sendVisual(Context context,String prompt,OnDeviceVisualInput input){
+        send(context,prompt,"",input);
     }
-    private void send(Context context,String prompt,String responseLocale,android.net.Uri image){
+    private void send(Context context,String prompt,String responseLocale,OnDeviceVisualInput input){
         if(busy())return;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
         long generation=target.begin(prompt);
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
-        response.visual=image!=null;
+        response.visual=input!=null;
         InferenceGate.Request request=new InferenceGate.Request();
         activeRequest=request;
         String project=target.project;
         AssistantResearchSelection research=target.researchSelection;
         java.util.List<AssistantConversation.Message> messages=target.modelMessages();
-        status=image==null?"Preparing local model":"Preparing local visual model";save(app);changed();
+        status=input==null?"Preparing local model":"Preparing local visual model";save(app);changed();
         work.execute(()->{
             String[] finalText={""};
             try{
@@ -67,8 +66,8 @@ final class AssistantSession {
                         main.post(()->{if(target.update(generation,text,"running"))changed();});
                     }
                 };
-                OnDeviceLlm.VisualAnswer visual=image==null?null:OnDeviceLlm.generateImage(app,image,prompt,listener,request);
-                String answer=image==null?OnDeviceLlm.generate(app,project,messages,listener,request,research,responseLocale):visual.text;
+                OnDeviceLlm.VisualAnswer visual=input==null?null:OnDeviceLlm.generateVisual(app,input,prompt,listener,request);
+                String answer=input==null?OnDeviceLlm.generate(app,project,messages,listener,request,research,responseLocale):visual.text;
                 main.post(()->{
                     if(activeRequest!=request)return;
                     activeRequest=null;
@@ -77,8 +76,8 @@ final class AssistantSession {
                         "end_of_generation".equals(reason)?"completed":"truncated";
                     if(visual!=null)response.visualEvidence=visual.evidence;
                     target.update(generation,answer,terminal);
-                    status=request.isCancelled()?"Stopped":image!=null&&!"completed".equals(terminal)?
-                        "Visual answer incomplete. Reattach the image to analyze it again.":"length_limit".equals(reason)?
+                    status=request.isCancelled()?"Stopped":input!=null&&!"completed".equals(terminal)?
+                        "Visual answer incomplete. Reattach the media to analyze it again.":"length_limit".equals(reason)?
                         "Output limit reached. Continue to extend the retained answer.":
                         "unknown".equals(reason)?"Answer end was not confirmed. Continue or retry.":"";
                     save(app);changed();
@@ -92,7 +91,7 @@ final class AssistantSession {
                     status=request.isCancelled()?"Stopped":
                         "android_memory_pressure".equals(reason)?"Stopped because Android reported memory pressure. Partial response retained.":
                         "android_thermal_pressure".equals(reason)?"Stopped because Android reported severe thermal pressure. Partial response retained.":
-                        image!=null?"Image analysis did not complete. Check signed visual files, image size and available memory; reattach the image to retry.":
+                        input!=null?"Visual analysis did not complete. Check the signed model files, media and available memory.":
                         reason!=null&&reason.startsWith("selected_research_source")?"A selected research capture is missing or changed. Reopen the research board to review the selection.":
                         "The local model could not finish. Your message is retained; you can retry.";
                     save(app);changed();

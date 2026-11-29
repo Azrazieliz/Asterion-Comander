@@ -18,7 +18,7 @@ final class OnDeviceVisionProfile {
     final Artifact base,projector;
     final String source;
     final boolean external;
-    final int contextTokens,outputTokens,maxSide;
+    final int contextTokens,outputTokens,maxSide,maxInputs;
     final long workspace;
     private OnDeviceVisionProfile(JSONObject j)throws Exception{
         if(j.getInt("schema_version")!=1)throw new IllegalArgumentException("invalid_vision_schema");
@@ -32,9 +32,11 @@ final class OnDeviceVisionProfile {
         source=j.getString("source");
         contextTokens=j.getInt("context_tokens");outputTokens=j.getInt("max_new_tokens");
         maxSide=j.getInt("max_image_side");workspace=j.getLong("workspace_bytes");
+        maxInputs=j.optInt("max_image_inputs",1);
         if(source.isBlank()||source.length()>200||contextTokens<512||contextTokens>4096||
             outputTokens<1||outputTokens>1024||outputTokens+128>contextTokens||maxSide<128||maxSide>1024||
-            workspace<(256L<<20)||workspace>(4L<<30))throw new IllegalArgumentException("invalid_vision_budget");
+            maxInputs<1||maxInputs>4||workspace<(256L<<20)||workspace>(4L<<30))
+            throw new IllegalArgumentException("invalid_vision_budget");
     }
     static OnDeviceVisionProfile read(Context c)throws Exception{
         try(InputStream in=c.getAssets().open("models/control-vision.json")){
