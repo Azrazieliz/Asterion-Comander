@@ -111,7 +111,9 @@ final class AppBridge {
     provider(ctx,pkg);
     String expected=prefs(ctx).getString("approved:"+pkg,"");
     if(expected.isEmpty()||!expected.equals(signer(ctx,pkg)))
-      throw new SecurityException("Partner is not locally approved or signing identity changed");
+      return new JSONObject().put("ok",false).put("package",pkg).put("protocol","asterion.v1")
+          .put("owner_approved",false).put("capabilities_available",false)
+          .put("requires_local_approval",true).put("reason","signed_partner_local_approval_required");
     Bundle arg=new Bundle();
     arg.putInt("protocol_version",1);
     Bundle response;
@@ -224,28 +226,43 @@ final class AppBridge {
       throw new IllegalArgumentException("Invalid app action or idempotency request ID");
     JSONObject data=input.optJSONObject("payload");
     if(data==null)data=new JSONObject();
-    if(data.toString().length()>4096)throw new IllegalArgumentException("Payload exceeds 4096 characters");
+    String payload=data.toString();
+    if(payload.length()>4096)throw new IllegalArgumentException("Payload exceeds 4096 characters");
+    byte[] payloadBytes=MessageDigest.getInstance("SHA-256").digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    StringBuilder payloadHash=new StringBuilder(64);
+    for(byte part:payloadBytes)payloadHash.append(String.format(java.util.Locale.ROOT,"%02x",part&255));
     provider(ctx,pkg);
     String expected=prefs(ctx).getString("approved:"+pkg,"");
     if(expected.isEmpty()||!expected.equals(signer(ctx,pkg)))
       throw new SecurityException("App bridge not approved on device or its signature has changed");
     String receiptKey="request:"+requestId;
+    String payloadKey="request_payload:"+requestId;
     String binding=pkg+"/"+action;
     synchronized(LOCK){
       String old=prefs(ctx).getString(receiptKey,"");
-      if(!old.isEmpty())return new JSONObject().put("ok",false)
-        .put("duplicate",true).put("status",old.startsWith(binding+"|")?
-          old.substring(binding.length()+1):"request_id_collision")
-        .put("request_id",requestId);
+      String oldPayload=prefs(ctx).getString(payloadKey,"");
+      if(!old.isEmpty()){
+        boolean sameAction=old.startsWith(binding+"|");
+        boolean samePayload=payloadHash.toString().equals(oldPayload);
+        if(!sameAction||!oldPayload.isEmpty()&&!samePayload)
+          return new JSONObject().put("ok",false).put("duplicate",true)
+              .put("status","request_id_collision").put("request_id",requestId);
+        String oldStatus=old.substring(binding.length()+1);
+        // Legacy, terminal and uncertain sends are queryable but never dispatched again.
+        if(!samePayload||!"not_dispatched".equals(oldStatus))
+          return new JSONObject().put("ok",false).put("duplicate",true)
+              .put("status",oldStatus).put("request_id",requestId);
+      }
       // Commit prior to Binder call: an uncertain timeout MUST NOT replay a side effect.
-      if(!prefs(ctx).edit().putString(receiptKey,binding+"|submitted_unknown").commit())
+      if(!prefs(ctx).edit().putString(receiptKey,binding+"|submitted_unknown")
+          .putString(payloadKey,payloadHash.toString()).commit())
         throw new IllegalStateException("Unable to save durable operation receipt");
     }
     Bundle args=new Bundle();
     args.putInt("protocol_version",1);
     args.putString("request_id",requestId);
     args.putString("action",action);
-    args.putString("payload_json",data.toString());
+    args.putString("payload_json",payload);
     String status="outcome_unknown";
     try{
       Future<Bundle> executing;
@@ -255,7 +272,7 @@ final class AppBridge {
         synchronized(LOCK){saved=prefs(ctx).edit().putString(receiptKey,binding+"|not_dispatched").commit();}
         return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
             .put("status",saved?"not_dispatched":"outcome_unknown")
-            .put("reason","partner_queue_busy").put("dispatch_attempted",false).put("retry_safe",false);
+            .put("reason","partner_queue_busy").put("dispatch_attempted",false).put("retry_safe",saved);
       }
       Bundle result;
       try{result=executing.get(7L,TimeUnit.SECONDS);}
