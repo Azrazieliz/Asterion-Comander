@@ -1,0 +1,93 @@
+name: Control smaller multilingual native transcription
+on:
+  push:
+    branches: [ai-candidate/native-audio-20261129]
+    paths:
+      - '.github/workflows/control-ai-native-transcription.yml'
+      - 'android/app/src/main/cpp/native_transcription.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+jobs:
+  speech:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 4b77dee0524c64b8471869232e2958bd9589607d
+          path: runtime
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: 2eeeba56e9edd762b4b38467bab96c2517163158
+          path: whisper
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Restore the exact French and English samples from the preceding run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/15321607836/zip" -o audio-source.zip
+          echo '3d3ed908a14e3ff8cb2ab3320c2dd9bed1fed3f7fdc69a74e425765de29bb262  audio-source.zip' | sha256sum -c -
+          mkdir -p evidence
+          unzip -q audio-source.zip 'en.f32' 'fr.f32' 'en.wav' 'fr.wav' -d evidence
+      - name: Build the pinned specialist with the original Control native libraries
+        run: |
+          cmake -S android/app/src/main/cpp -B speech-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_SOURCE_DIR="$PWD/runtime" -DWHISPER_SOURCE_DIR="$PWD/whisper" \
+            -DGGML_VULKAN=OFF -DASTERION_BUILD_VISION_PROBE=ON
+          cmake --build speech-build --target asterion_transcription_probe asterion_llm -j 4
+      - name: Measure the exact multilingual candidate on the unchanged PCM recordings
+        run: |
+          curl -fsSL --retry 2 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin' -o ggml-base-q5_1.bin
+          echo '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898  ggml-base-q5_1.bin' | sha256sum -c -
+          test "$(stat -c %s ggml-base-q5_1.bin)" = 59707625
+          /usr/bin/time -v -o evidence/en.resources speech-build/asterion_transcription_probe ggml-base-q5_1.bin evidence/en.f32 en > evidence/en.txt 2> evidence/en.log
+          /usr/bin/time -v -o evidence/fr.resources speech-build/asterion_transcription_probe ggml-base-q5_1.bin evidence/fr.f32 fr > evidence/fr.txt 2> evidence/fr.log
+          /usr/bin/time -v -o evidence/fr-auto.resources speech-build/asterion_transcription_probe ggml-base-q5_1.bin evidence/fr.f32 "" > evidence/fr-auto.txt 2> evidence/fr-auto.log
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json,re,unicodedata
+          root=Path("evidence")
+          cases=[]
+          for label, lang, expected in (("en","en","the yellow lantern hangs beside the blue door"),
+              ("fr","fr","le train arrive mardi à huit heures"),
+              ("fr-auto","fr","le train arrive mardi à huit heures")):
+              ps=(root/(lang+".f32")).read_bytes()
+              output=(root/(label+".txt")).read_text()
+              normalized=re.findall(r"\w+",unicodedata.normalize("NFC",output).casefold())
+              normalized=["huit" if x=="8" and lang=="fr" else x for x in normalized]
+              wall=(root/(label+".resources")).read_text()
+              peak=int(re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)",wall)[1])
+              cases.append({"case":label,"expected":expected,"actual":output.strip(),"correct":normalized==expected.split(),
+                            "pcm_sha256":hashlib.sha256(ps).hexdigest(),"peak_rss_kib":peak})
+          result={"native_work_executed":True,"source":"OpenAI Whisper Base, ggml conversion pinned to the verified artifact",
+                  "model_sha256":"422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+                  "cases":cases,"device_verified":False,"production_promoted":False}
+          (root/"transcription-results.json").write_text(json.dumps(result,indent=2)+"\n")
+          print(json.dumps(result,indent=2))
+          assert all(x["correct"] for x in cases if x["case"]!="fr-auto")
+          PY
+      - name: Retain the actual transcripts and measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-native-transcription-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
