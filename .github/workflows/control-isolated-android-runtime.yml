@@ -52,3 +52,11 @@ jobs:
           script: |
             adb install android/app/build/outputs/apk/debug/app-debug.apk
             python scripts/accept_control_isolated_android_runtime.py
+      - name: Retain isolated emulator acceptance and failure diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-isolated-android-runtime-evidence
+          if-no-files-found: warn
+          retention-days: 14
+          path: control-android-runtime-evidence/

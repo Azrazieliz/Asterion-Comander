@@ -13,10 +13,12 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 PACKAGE="com.asterion.control"
 MARKER="Control runtime fixture"
 PORT=18765
+EVIDENCE=Path("control-android-runtime-evidence")
 observed=[]
 evidence={}
 
@@ -24,10 +26,44 @@ def adb(*args,timeout=30):
     return subprocess.check_output(["adb",*args],stderr=subprocess.STDOUT,
                                    timeout=timeout).decode("utf8",errors="replace")
 
-def dump():
+def hierarchy():
     adb("shell","uiautomator","dump","/sdcard/control-acceptance-ui.xml",timeout=20)
     raw=adb("shell","cat","/sdcard/control-acceptance-ui.xml",timeout=10)
-    return ET.fromstring(raw[raw.index("<?xml"):])
+    return raw[raw.index("<?xml"):]
+
+def dump():
+    return ET.fromstring(hierarchy())
+
+def wait_for_browser():
+    browser=PACKAGE+"/.BrowserActivity"
+    for _ in range(20):
+        state=adb("shell","dumpsys","activity","activities")
+        resumed=[line.strip() for line in state.splitlines()
+                 if "topResumedActivity=" in line or "mResumedActivity:" in line]
+        if any(browser in line.split() for line in resumed):
+            evidence["browser_foreground_verified"]=True
+            return
+        time.sleep(0.5)
+    raise AssertionError("Browser card did not open the native Browser activity")
+
+def record_failure():
+    # The emulator is disposable and contains only the app and this synthetic fixture.
+    for name,read in (
+        ("last-ui.xml",hierarchy),
+        ("activities.txt",lambda:adb("shell","dumpsys","activity","activities")),
+        ("crashes.txt",lambda:adb("logcat","-d","-b","crash")),
+        ("activity-log.txt",lambda:adb("logcat","-d","-t","400",
+            "ActivityTaskManager:I","AndroidRuntime:E","chromium:E","*:S")),
+    ):
+        try:
+            (EVIDENCE/name).write_text(read(),encoding="utf-8")
+        except (subprocess.SubprocessError,ValueError) as error:
+            print(f"Could not capture {name}: {error}",flush=True)
+    try:
+        (EVIDENCE/"last-screen.png").write_bytes(subprocess.check_output(
+            ["adb","exec-out","screencap","-p"],timeout=10))
+    except subprocess.SubprocessError as error:
+        print(f"Could not capture screenshot: {error}",flush=True)
 
 def locate(label,attempts=8):
     for _ in range(attempts):
@@ -80,6 +116,8 @@ class Fixture(BaseHTTPRequestHandler):
 def main():
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":
         raise RuntimeError("Refusing to run outside disposable Android emulator")
+    EVIDENCE.mkdir(exist_ok=True)
+    adb("logcat","-b","crash","-c")
     server=ThreadingHTTPServer(("127.0.0.1",PORT),Fixture)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
@@ -97,6 +135,7 @@ def main():
             evidence["main_navigation"].append(name)
         find_by_scroll("Asterion Browser")
         tap("Asterion Browser")
+        wait_for_browser()
         locate("Address and search")
         locate("Browser menu")
         evidence["browser_opened"]=True
@@ -133,12 +172,18 @@ def main():
         evidence["owner_signed"]=False
         evidence["ai_exercised"]=False
         evidence["ok"]=True
+    except Exception as error:
+        evidence.update(ok=False,error=type(error).__name__,reason=str(error))
+        record_failure()
+        raise
     finally:
         server.shutdown()
         server.server_close()
         try:adb("reverse","--remove","tcp:"+str(PORT))
         except subprocess.SubprocessError:pass
-        print(json.dumps(evidence,sort_keys=True),flush=True)
+        receipt=json.dumps(evidence,sort_keys=True)
+        (EVIDENCE/"receipt.json").write_text(receipt+"\n",encoding="utf-8")
+        print(receipt,flush=True)
 
 if __name__=="__main__":
     main()
