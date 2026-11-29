@@ -52,11 +52,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install android/app/build/outputs/apk/debug/app-debug.apk
-            if [ "$GITHUB_REF_NAME" = work/control-non-ai-runtime-acceptance-tor-20261129 ]; then
-              python scripts/accept_control_embedded_tor.py
-            else
-              python scripts/accept_control_isolated_android_runtime.py
-            fi
+            case "$GITHUB_REF_NAME" in work/control-non-ai-runtime-acceptance-tor-20261129) python scripts/accept_control_embedded_tor.py ;; *) python scripts/accept_control_isolated_android_runtime.py ;; esac
       - name: Retain isolated emulator acceptance and failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
