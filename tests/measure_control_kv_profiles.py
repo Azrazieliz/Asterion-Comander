@@ -81,7 +81,7 @@ def run():
         address = f"http://127.0.0.1:{port}"
         log = output / (name + ".log")
         with log.open("w", encoding="utf-8") as stderr:
-            args = ["engine/llama-server", "--model", str(base), "--lora", str(adapter),
+            args = ["engine/llama-server", "--verbose", "--model", str(base), "--lora", str(adapter),
                 "--port", str(port), "--host", "127.0.0.1", "--chat-template-file", str(template),
                 "--load-mode", "mmap", "--no-repack", "--no-warmup", "--no-context-shift",
                 "--parallel", "1", "--ctx-size", "2048", "-ngl", "0", "-t", "4",
