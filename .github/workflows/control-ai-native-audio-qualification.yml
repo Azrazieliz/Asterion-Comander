@@ -1,0 +1,121 @@
+name: Control native audio speech qualification
+on:
+  push:
+    branches: [ai-candidate/native-audio-20261129]
+    paths: ['.github/workflows/control-ai-native-audio-qualification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+jobs:
+  audio-inference:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 4b77dee0524c64b8471869232e2958bd9589607d
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify exact model and projector and generate distinct original speech fixtures
+        run: |
+          python -m pip install huggingface-hub==0.34.4
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
+          mkdir -p audio-evidence
+          python - <<'PY'
+          from pathlib import Path
+          from huggingface_hub import HfApi,hf_hub_download
+          import hashlib,json
+          foundation="mistralai/Voxtral-Mini-3B-2507"
+          foundation_rev="3060fe34b35ba5d44202ce9ff3c097642914f8f3"
+          repo="ggml-org/Voxtral-Mini-3B-2507-GGUF"
+          revision="20616573013f28229fff61de74359d3eeff61f6a"
+          api=HfApi(token=False)
+          original=api.model_info(foundation,revision=foundation_rev)
+          assert original.sha==foundation_rev and (original.card_data or {}).get("license")=="apache-2.0"
+          artifacts=[]
+          for filename,size,digest in (
+            ("Voxtral-Mini-3B-2507-Q4_K_M.gguf",2473001920,"4705be8ec22ca23d12632f4b4a3691faa95917d90a06d3cf3c3ec0e91958f1a8"),
+            ("mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf",715714080,"4f24c4ef3ce929d02ed9d1cfb050ae9a7365f057c0ddec0d489580982ebe0d02")):
+              path=Path(hf_hub_download(repo,filename,revision=revision,local_dir="audio-model",token=False))
+              with path.open("rb") as stream:actual=hashlib.file_digest(stream,"sha256").hexdigest()
+              assert actual==digest and path.stat().st_size==size
+              artifacts.append({"file":filename,"bytes":size,"sha256":digest})
+          base,projector=artifacts
+          projector["base_sha256"]=base["sha256"]
+          profile={"schema_version":1,"distribution":"owner_import","source":repo+"@"+revision,
+              "foundation":foundation+"@"+foundation_rev,"license":"apache-2.0","base":base,"projector":projector,
+              "context_tokens":4096,"max_new_tokens":384,"workspace_bytes":805306368,
+              "max_image_side":1024,"max_audio_seconds":45}
+          Path("audio-evidence/control-audio.candidate.json").write_text(json.dumps(profile,indent=2)+"\n")
+          PY
+          espeak-ng -v en-us -s 130 -w audio-evidence/en.wav 'The yellow lantern hangs beside the blue door.'
+          espeak-ng -v fr-fr -s 130 -w audio-evidence/fr.wav 'Le train arrive mardi à huit heures.'
+          for code in en fr; do
+            ffmpeg -hide_banner -loglevel error -i "audio-evidence/$code.wav" -ar 16000 -ac 1 -f f32le "audio-evidence/$code.f32"
+          done
+      - name: Build the original native mtmd runtime and its auditable host probe
+        run: |
+          cmake -S android/app/src/main/cpp -B host-media -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_SOURCE_DIR="$PWD/runtime" -DGGML_VULKAN=OFF -DASTERION_BUILD_VISION_PROBE=ON
+          cmake --build host-media --target asterion_vision_probe asterion_llm -j 4
+      - name: Evaluate raw English and French speech through PCM audio embeddings
+        timeout-minutes: 15
+        run: |
+          for code in en fr; do
+            language=()
+            if [ "$code" = fr ]; then language=(fr); fi
+            /usr/bin/time -v -o "audio-evidence/$code.resources" host-media/asterion_vision_probe \
+              audio-model/Voxtral-Mini-3B-2507-Q4_K_M.gguf audio-model/mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf \
+              --transcribe-pcm16k "audio-evidence/$code.f32" "${language[@]}" \
+              > "audio-evidence/$code.txt" 2> "audio-evidence/$code.log"
+          done
+          /usr/bin/time -v -o audio-evidence/en-question.resources host-media/asterion_vision_probe \
+            audio-model/Voxtral-Mini-3B-2507-Q4_K_M.gguf audio-model/mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf \
+            --pcm16k audio-evidence/en.f32 'What object hangs beside the blue door? Answer briefly.' \
+            > audio-evidence/en-question.txt 2> audio-evidence/en-question.log
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json,re
+          root=Path("audio-evidence")
+          cases=[]
+          for code,expected in (("en","the yellow lantern hangs beside the blue door"),
+                                ("fr","le train arrive mardi à huit heures")):
+              answer=(root/(code+".txt")).read_text()
+              pcm=(root/(code+".f32")).read_bytes()
+              metrics=(root/(code+".resources")).read_text()
+              normalized=re.sub(r"[^\w\s]","",answer.lower()).split()
+              cases.append({"language":code,"language_hint":"fr" if code=="fr" else None,
+                  "expected_transcript":expected,"answer":answer,
+                  "pcm_sha256":hashlib.sha256(pcm).hexdigest(),"pcm_samples":len(pcm)//4,
+                  "matches":normalized==expected.split(),
+                  "peak_rss_kib":int(re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)",metrics)[1])})
+          answer=(root/"en-question.txt").read_text()
+          comprehension={"answer":answer,"matches":"yellow lantern" in answer.lower()}
+          report={"cases":cases,"comprehension":comprehension,"actual_pcm_inference":True,"device_verified":False,"production_promoted":False}
+          (root/"audio-evaluation.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
+          assert all(case["matches"] for case in cases) and comprehension["matches"]
+          PY
+      - name: Retain actual audio inputs, outputs and resource evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-native-audio-evidence
+          retention-days: 30
+          path: audio-evidence/
+          if-no-files-found: warn

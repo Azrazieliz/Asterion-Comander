@@ -284,14 +284,14 @@ public final class AssistantActivity extends Activity {
     }
     private void deleteConversation(){if(!idle())return;AssistantConversation original=session.conversation;new AlertDialog.Builder(this).setTitle("Delete this conversation?").setMessage("Saved memories remain under Memory controls.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{if(!idle()||session.conversation!=original)return;ControlAssistantMemory.deleteConversation(this,session.conversation.id);session.conversation=new AssistantConversation();session.status="";render();}).show();}
     private void modelSettings(){
-        String[] modes={"Fast","Balanced","Deep","Memory and assistant settings","Installed model details","Import signed model files","GPU acceleration","Voice language","Visual model files"};
+        String[] modes={"Fast","Balanced","Deep","Memory and assistant settings","Installed model details","Import signed model files","GPU acceleration","Voice language","Visual model files","Audio model files"};
         new AlertDialog.Builder(this).setTitle("Model and reasoning").setItems(modes,(d,index)->{
             if(index<3){ControlAssistantPreferences.save(this,new String[]{"fast","balanced","deep"}[index],ControlAssistantPreferences.guidance(this));render();}
             else if(index==3){startActivity(new Intent(this,MainActivity.class).putExtra("assistant_settings",true));}
             else if(index==5){chooseModelArtifact();}
             else if(index==6){showAcceleration();}
             else if(index==7){VoiceLanguageSettings.show(this,()->notice("Voice language saved"));}
-            else if(index==8){chooseVisionArtifact();}
+            else if(index>=8){chooseVisionArtifact(index==9);}
             else session.work.execute(()->{try{JSONObject p=OnDeviceLlm.status(this);runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Installed model").setMessage(p.optString("model_name")+"\n"+(p.optBoolean("model_loaded")?"Loaded":"Not loaded")+"\nContext: "+p.optInt("model_context_tokens")+" tokens\n"+p.optString("model_source")).setPositiveButton("Close",null).show());}catch(Exception e){runOnUiThread(()->notice("Model details unavailable."));}});
         }).setNegativeButton("Close",null).show();
     }
@@ -434,42 +434,44 @@ public final class AssistantActivity extends Activity {
             startActivityForResult(intent,212);
         }catch(Exception unavailable){session.pendingArtifact=null;notice("No document provider is available for this file.");}
     }
-    private void chooseVisionArtifact(){
+    private void chooseVisionArtifact(boolean audio){
         if(!idle())return;
         try{
-            OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this);
+            OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this,audio);
             if(!OnDeviceLlm.hasNativeVision()){notice("Native visual engine unavailable in this build.");return;}
             if(!profile.external){notice("Visual model and projector are supplied by the signed APK.");return;}
-            new AlertDialog.Builder(this).setTitle("Import signed visual model files")
-                .setItems(new String[]{"Visual model · "+profile.base.file,"Visual projector · "+profile.projector.file},(d,i)->{
+            new AlertDialog.Builder(this).setTitle(audio?"Import signed audio model files":"Import signed visual model files")
+                .setItems(new String[]{"Base model · "+profile.base.file,"Projector · "+profile.projector.file},(d,i)->{
                     if(!idle())return;
                     try{
                         Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
                             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
-                        startActivityForResult(picker,217+i);
+                        startActivityForResult(picker,(audio?223:217)+i);
                     }catch(Exception unavailable){notice("Document provider unavailable.");}
                 }).setNegativeButton("Cancel",null).show();
-        }catch(Exception missing){notice("No signed visual model profile in this release.");}
+        }catch(Exception missing){notice("The signed media profile is unavailable.");}
     }
     private void chooseVisual(){
         if(!idle())return;
-        new AlertDialog.Builder(this).setTitle("Select visual media")
-            .setItems(new String[]{"Images","Video keyframes","PDF page"},(dialog,which)->chooseVisual(219+which))
+        int[] requests={219,220,221,222,225};
+        new AlertDialog.Builder(this).setTitle("Select media")
+            .setItems(new String[]{"Images","Video keyframes","PDF page","Ask about audio","Transcribe audio"},
+                (dialog,which)->chooseVisual(requests[which]))
             .setNegativeButton("Cancel",null).show();
     }
     private void chooseVisual(int request){
         if(!idle())return;
-        boolean video=request==220,pdf=request==221;
+        boolean video=request==220,pdf=request==221,audio=request==222||request==225;
         try{
-            OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this);
+            OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this,audio);
             if(!OnDeviceLlm.hasNativeVision()){notice("Native visual engine unavailable.");return;}
             if(video&&profile.maxInputs<2){notice("The signed visual profile permits one image per request.");return;}
             if(session.conversation.researchSelection!=null){
                 notice("Open a new conversation for visual analysis.");return;
             }
-            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(pdf?"application/pdf":video?"video/*":"image/*")
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(audio?"audio/*":pdf?"application/pdf":video?"video/*":"image/*")
                 .addCategory(Intent.CATEGORY_OPENABLE);
-            if(!video&&!pdf&&profile.maxInputs>1)picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+            if(request==219&&profile.maxInputs>1)picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
             pendingSourceProject=session.conversation.id;
             startActivityForResult(picker,request);
         }catch(Exception unavailable){pendingSourceProject=null;notice("Signed visual profile or media picker unavailable.");}
@@ -477,10 +479,10 @@ public final class AssistantActivity extends Activity {
     private void attach(){
         if(!idle())return;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze images","Analyze video keyframes","Analyze a PDF page"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze images","Analyze video keyframes","Analyze a PDF page","Ask about audio","Transcribe audio"},(dialog,which)->{
                 if(!idle())return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
-                if(which>=4){chooseVisual(219+which-4);return;}
+                if(which>=4){chooseVisual(which==8?225:219+which-4);return;}
                 if(which==3){
                     if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
                     pendingSourceProject=session.conversation.project;
@@ -525,34 +527,46 @@ public final class AssistantActivity extends Activity {
         });
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
-        if(request>=219&&request<=221){
+        if((request>=219&&request<=222)||request==225){
             String conversationId=pendingSourceProject;pendingSourceProject=null;
             if(result!=RESULT_OK||data==null||!idle()||conversationId==null||
                 !conversationId.equals(session.conversation.id))return;
-            boolean video=request==220,pdf=request==221;
+            boolean video=request==220,pdf=request==221,transcribe=request==225,audio=request==222||transcribe;
             try{
-                OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this);
+                OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this,audio);
                 java.util.ArrayList<android.net.Uri> documents=new java.util.ArrayList<>();
                 ClipData clips=data.getClipData();
-                if(!video&&!pdf&&clips!=null){
+                if(request==219&&clips!=null){
                     if(clips.getItemCount()>profile.maxInputs){
                         notice("Select up to "+profile.maxInputs+" images in one request.");return;
                     }
                     for(int i=0;i<clips.getItemCount();i++)documents.add(clips.getItemAt(i).getUri());
                 }else if(data.getData()!=null)documents.add(data.getData());
                 if(documents.isEmpty())return;
-                OnDeviceVisualInput media=pdf?null:video?OnDeviceVisualInput.video(documents.get(0)):OnDeviceVisualInput.images(documents);
+                OnDeviceVisualInput media=audio?OnDeviceVisualInput.audio(documents.get(0),null):
+                    pdf?null:video?OnDeviceVisualInput.video(documents.get(0)):OnDeviceVisualInput.images(documents);
+                if(transcribe){
+                    String[] speechLanguages={"Automatic","English","Français","Español","Português","हिन्दी","Deutsch","Nederlands","Italiano"};
+                    String[] languageCodes={"","en","fr","es","pt","hi","de","nl","it"};
+                    new AlertDialog.Builder(this).setTitle("Transcribe audio")
+                        .setItems(speechLanguages,(dialog,which)->{
+                            if(idle()&&conversationId.equals(session.conversation.id))
+                                session.sendVisual(this,"Transcribe the selected audio.",
+                                    OnDeviceVisualInput.audio(documents.get(0),languageCodes[which]));
+                        }).setNegativeButton("Cancel",null).show();
+                    return;
+                }
                 EditText question=new EditText(this);question.setText(composer.getText().toString().strip());
-                if(question.length()==0)question.setText(pdf?"Read the visible page, including any diagrams or tables.":video?"Describe the visible sequence and changes.":
+                if(question.length()==0)question.setText(audio?"Summarize what you hear and flag unclear passages.":pdf?"Read the visible page, including any diagrams or tables.":video?"Describe the visible sequence and changes.":
                     documents.size()>1?"Compare the visible content of the selected images.":"Describe the image and answer what can be determined from it.");
                 LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-                fields.addView(label(pdf?"Render the selected page locally.":
+                fields.addView(label(audio?"Analyze up to "+profile.maxAudioSeconds+" seconds of audio locally.":pdf?"Render the selected page locally.":
                     video?"Analyze "+profile.maxInputs+" visual keyframes. Times are approximate.":
                     "Analyze "+documents.size()+" selected images in picker order.",14,muted,false));
                 EditText page=new EditText(this);
                 if(pdf){page.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);page.setHint("Page number");page.setText("1");fields.addView(page);}
                 fields.addView(question);
-                new AlertDialog.Builder(this).setTitle(pdf?"Ask about a PDF page":video?"Ask about the video":"Ask about the selected images").setView(fields)
+                new AlertDialog.Builder(this).setTitle(audio?"Ask about the audio":pdf?"Ask about a PDF page":video?"Ask about the video":"Ask about the selected images").setView(fields)
                     .setPositiveButton("Analyze locally",(d,w)->{
                         String prompt=question.getText().toString().strip();
                         if(!idle()||!conversationId.equals(session.conversation.id))return;
@@ -568,7 +582,7 @@ public final class AssistantActivity extends Activity {
             }catch(Exception invalid){notice("Open the media through an Android document provider.");}
             return;
         }
-        if(request==215||request==216||request==217||request==218){
+        if((request>=215&&request<=218)||request==223||request==224){
             if(result!=RESULT_OK||data==null||!idle())return;
             java.util.ArrayList<android.net.Uri> documents=new java.util.ArrayList<>();
             ClipData clips=data.getClipData();
@@ -577,11 +591,11 @@ public final class AssistantActivity extends Activity {
                 for(int i=0;i<clips.getItemCount();i++)documents.add(clips.getItemAt(i).getUri());
             }else if(data.getData()!=null)documents.add(data.getData());
             if(documents.isEmpty())return;
-            boolean vision=request>=217,adapter=request==216||request==218;
-            new AlertDialog.Builder(this).setTitle(vision?(adapter?"Import verified visual projector":"Import verified visual model"):(adapter?"Import verified adapter":"Import verified base model"))
+            boolean vision=request>=217,adapter=request==216||request==218||request==224,audio=request>=223;
+            new AlertDialog.Builder(this).setTitle(vision?(adapter?"Import verified media projector":"Import verified media model"):(adapter?"Import verified adapter":"Import verified base model"))
                 .setMessage("Import "+documents.size()+" selected document(s) and verify the assembled bytes against the signed profile? The originals are not changed.")
                 .setPositiveButton("Import",(d,w)->{if(idle()){
-                    if(vision)session.importVisionModel(this,documents,adapter);
+                    if(vision)session.importVisionModel(this,documents,adapter,audio);
                     else session.importModel(this,documents,adapter);
                 }})
                 .setNegativeButton("Cancel",null).show();
