@@ -46,7 +46,7 @@ final class AssistantSession {
         String project=target.project;
         AssistantResearchSelection research=target.researchSelection;
         java.util.List<AssistantConversation.Message> messages=target.modelMessages();
-        status=input==null?"Preparing local model":"Preparing local visual model";save(app);changed();
+        status=input==null?"Preparing local model":"Preparing local media model";save(app);changed();
         work.execute(()->{
             String[] finalText={""};
             try{
@@ -77,7 +77,7 @@ final class AssistantSession {
                     if(visual!=null)response.visualEvidence=visual.evidence;
                     target.update(generation,answer,terminal);
                     status=request.isCancelled()?"Stopped":input!=null&&!"completed".equals(terminal)?
-                        "Visual answer incomplete. Reattach the media to analyze it again.":"length_limit".equals(reason)?
+                        "Media answer incomplete. Reattach the media to analyze it again.":"length_limit".equals(reason)?
                         "Output limit reached. Continue to extend the retained answer.":
                         "unknown".equals(reason)?"Answer end was not confirmed. Continue or retry.":"";
                     save(app);changed();
@@ -91,7 +91,7 @@ final class AssistantSession {
                     status=request.isCancelled()?"Stopped":
                         "android_memory_pressure".equals(reason)?"Stopped because Android reported memory pressure. Partial response retained.":
                         "android_thermal_pressure".equals(reason)?"Stopped because Android reported severe thermal pressure. Partial response retained.":
-                        input!=null?"Visual analysis did not complete. Check the signed model files, media and available memory.":
+                        input!=null?"Media analysis did not complete. Check the signed model files, media and available memory.":
                         reason!=null&&reason.startsWith("selected_research_source")?"A selected research capture is missing or changed. Reopen the research board to review the selection.":
                         "The local model could not finish. Your message is retained; you can retry.";
                     save(app);changed();
@@ -176,9 +176,9 @@ final class AssistantSession {
             main.post(()->{actionBusy=false;status=report;changed();});
         });
     }
-    void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter){importModel(context,documents,adapter,false);}
-    void importVisionModel(Context context,java.util.List<android.net.Uri> documents,boolean projector){importModel(context,documents,projector,true);}
-    private void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter,boolean vision){
+    void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter){importModel(context,documents,adapter,false,false);}
+    void importVisionModel(Context context,java.util.List<android.net.Uri> documents,boolean projector,boolean audio){importModel(context,documents,projector,true,audio);}
+    private void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter,boolean vision,boolean audio){
         if(busy())return;
         Context app=context.getApplicationContext();
         InferenceGate.Request request=new InferenceGate.Request();
@@ -188,7 +188,7 @@ final class AssistantSession {
             try{
                 long total;
                 if(vision){
-                    OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(app);
+                    OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(app,audio);
                     total=(adapter?profile.projector:profile.base).bytes;
                 }else{
                     OnDeviceModelProfile profile=OnDeviceModelProfile.read(app);
@@ -196,12 +196,12 @@ final class AssistantSession {
                 }
                 java.util.function.LongConsumer progress=received->main.post(()->{
                     if(modelImportRequest!=request||request.isCancelled())return;
-                    status="Verifying "+(vision?(adapter?"projector":"visual model"):(adapter?"adapter":"model"))+" · "+(received*100/total)+"%";
+                    status="Verifying "+(vision?(adapter?"projector":"media model"):(adapter?"adapter":"model"))+" · "+(received*100/total)+"%";
                     changed();
                 });
-                if(vision)OnDeviceLlm.importVisionArtifact(app,documents,adapter,request,progress);
+                if(vision)OnDeviceLlm.importVisionArtifact(app,documents,adapter,audio,request,progress);
                 else OnDeviceLlm.importOwnerModelArtifact(app,documents,adapter,request,progress);
-                result=(vision?(adapter?"Visual projector":"Visual model"):(adapter?"Adapter":"Model"))+" imported and SHA-256 verified. Other required files must also be present before inference.";
+                result=(vision?(adapter?"Media projector":"Media model"):(adapter?"Adapter":"Model"))+" imported and SHA-256 verified. Other required files must also be present before inference.";
             }catch(InterruptedException stopped){result="Model import cancelled; previous files retained.";}
             catch(Exception|LinkageError failure){
                 result="Model import did not complete. Check the signed profile, exact file identity and available storage.";

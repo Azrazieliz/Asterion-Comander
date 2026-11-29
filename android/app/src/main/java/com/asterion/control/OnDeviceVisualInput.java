@@ -13,29 +13,38 @@ final class OnDeviceVisualInput {
     private final List<Uri> images;
     private final Uri document;
     private final int page;
+    private final boolean audio;
 
-    private OnDeviceVisualInput(List<Uri> images,Uri document,int page){
-        this.images=images;this.document=document;this.page=page;
+    private OnDeviceVisualInput(List<Uri> images,Uri document,int page,boolean audio){
+        this.images=images;this.document=document;this.page=page;this.audio=audio;
     }
     static OnDeviceVisualInput images(List<Uri> selected){
         if(selected.isEmpty()||selected.size()>4)throw new IllegalArgumentException("visual_input_count");
         for(Uri uri:selected)requireDocument(uri);
-        return new OnDeviceVisualInput(Collections.unmodifiableList(new ArrayList<>(selected)),null,0);
+        return new OnDeviceVisualInput(Collections.unmodifiableList(new ArrayList<>(selected)),null,0,false);
     }
     static OnDeviceVisualInput video(Uri uri){
         requireDocument(uri);
-        return new OnDeviceVisualInput(Collections.emptyList(),uri,0);
+        return new OnDeviceVisualInput(Collections.emptyList(),uri,0,false);
     }
     static OnDeviceVisualInput pdf(Uri uri,int page){
         requireDocument(uri);
         if(page<1||page>100000)throw new IllegalArgumentException("invalid_pdf_page");
-        return new OnDeviceVisualInput(Collections.emptyList(),uri,page);
+        return new OnDeviceVisualInput(Collections.emptyList(),uri,page,false);
+    }
+    static OnDeviceVisualInput audio(Uri uri){
+        requireDocument(uri);
+        return new OnDeviceVisualInput(Collections.emptyList(),uri,0,true);
     }
     private static void requireDocument(Uri uri){
         if(uri==null||!"content".equals(uri.getScheme()))
             throw new IllegalArgumentException("document_provider_required");
     }
-    boolean isVideo(){return document!=null&&page==0;}
+    boolean isVideo(){return document!=null&&page==0&&!audio;}
+    boolean isAudio(){return audio;}
+    OnDeviceAudioInput decodeAudio(Context context,OnDeviceVisionProfile profile,InferenceGate.Request request)throws Exception{
+        return OnDeviceAudioInput.read(context,document,profile.maxAudioSeconds,request);
+    }
 
     static final class Frames implements AutoCloseable {
         final List<OnDeviceVisionImage> images=new ArrayList<>();

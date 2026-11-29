@@ -25,3 +25,8 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
                        const std::string &question,int context_tokens,int output_tokens,int threads,
                        const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
                        VisionResult &out,std::string &error);
+bool run_native_audio(const std::string &model_path,const std::string &projector_path,
+                      const std::vector<float>& samples,const std::string &question,
+                      int context_tokens,int output_tokens,int threads,
+                      const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
+                      VisionResult &out,std::string &error);

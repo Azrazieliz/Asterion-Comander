@@ -4,20 +4,22 @@
 #include "mtmd.h"
 #include "mtmd-helper.h"
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace {
 template<class T,void(*Free)(T*)> using owned=std::unique_ptr<T,decltype(Free)>;
 bool cancelled(void *data){return (*static_cast<const VisionCancel*>(data))();}
 }
-bool run_native_vision(const std::string &model_path,const std::string &projector_path,
-                       const std::vector<VisionFrame>& frames,
+static bool run_native_media(const std::string &model_path,const std::string &projector_path,
+                       const std::vector<VisionFrame>& frames,const std::vector<float>* audio,
                        const std::string &question,int context_tokens,int output_tokens,int threads,
                        const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
                        VisionResult &out,std::string &error) {
     auto fail=[&](const char *why){error=why;return false;};
     out=VisionResult{};
-    if(frames.empty()||frames.size()>4||question.empty()||question.size()>8192||
+    if((audio?(!frames.empty()||audio->size()<1600||audio->size()>60*16000):frames.empty()||frames.size()>4)||
+        question.empty()||question.size()>8192||
         context_tokens<512||context_tokens>4096||output_tokens<1||output_tokens>1024||
         output_tokens+128>context_tokens||threads<1||threads>8)
         return fail("vision_input_invalid");
@@ -26,6 +28,8 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
             frame.size!=static_cast<size_t>(frame.width)*frame.height*3)
             return fail("vision_input_invalid");
     }
+    if(audio&&std::any_of(audio->begin(),audio->end(),[](float x){return !std::isfinite(x)||x<-1.f||x>1.f;}))
+        return fail("audio_pcm_invalid");
     if(cancel())return fail("vision_cancelled");
     // All allocations are local to this invocation; no simultaneous 7B text model.
     auto mp=llama_model_default_params();
@@ -40,7 +44,10 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
     vp.progress_callback=[](float,void *data){return !cancelled(data);};
     vp.progress_callback_user_data=const_cast<VisionCancel*>(&cancel);
     owned<mtmd_context,mtmd_free> visual(mtmd_init_from_file(projector_path.c_str(),model.get(),vp),mtmd_free);
-    if(!visual||!mtmd_support_vision(visual.get())||cancel())return fail("vision_projector_load_failed");
+    if(!visual||cancel())return fail("media_projector_load_failed");
+    if(audio&&(!mtmd_support_audio(visual.get())||mtmd_get_audio_sample_rate(visual.get())!=16000))
+        return fail("audio_model_pcm_format_mismatch");
+    if(!audio&&!mtmd_support_vision(visual.get()))return fail("vision_projector_load_failed");
     const char *marker=mtmd_get_marker(visual.get());
     const char *tmpl=llama_model_chat_template(model.get(),nullptr);
     if(!marker||!*marker||!tmpl||question.find(marker)!=std::string::npos)
@@ -48,6 +55,12 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
     std::vector<owned<mtmd_bitmap,mtmd_bitmap_free>> owners;
     std::vector<const mtmd_bitmap*> bitmaps;
     std::string user;
+    if(audio){
+        owners.emplace_back(mtmd_bitmap_init_from_audio(audio->size(),audio->data()),mtmd_bitmap_free);
+        if(!owners.back())return fail("audio_bitmap_failed");
+        bitmaps.push_back(owners.back().get());
+        user=std::string(marker)+"\n";
+    }
     for(const auto &frame:frames){
         if(cancel())return fail("vision_cancelled");
         owners.emplace_back(mtmd_bitmap_init(frame.width,frame.height,frame.rgb),mtmd_bitmap_free);
@@ -57,7 +70,8 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
         user+=std::string(marker)+"\n";
     }
     user+=question;
-    const char *system="Answer using the actual supplied images in order. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
+    const char *system=audio?"Use the supplied audio to answer. Mark uncertain or unclear speech and do not invent words or events.":
+        "Answer using the actual supplied images in order. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
     llama_chat_message messages[]={{"system",system},{"user",user.c_str()}};
     std::vector<char> rendered(user.size()*3+4096);
     int size=llama_chat_apply_template(tmpl,messages,2,true,rendered.data(),rendered.size());
@@ -108,4 +122,18 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
         if(llama_process(ctx.get(),LLAMA_PROCESS_TYPE_DECODE,batch.get())!=0)return fail("vision_decode_failed");
     }
     return !out.text.empty()||fail("vision_empty_output");
+}
+bool run_native_vision(const std::string &model_path,const std::string &projector_path,
+                       const std::vector<VisionFrame>& frames,const std::string &question,
+                       int context_tokens,int output_tokens,int threads,const VisionCancel &cancel,
+                       const VisionStart &start,const VisionPiece &piece,VisionResult &out,std::string &error){
+    return run_native_media(model_path,projector_path,frames,nullptr,question,context_tokens,output_tokens,
+                            threads,cancel,start,piece,out,error);
+}
+bool run_native_audio(const std::string &model_path,const std::string &projector_path,
+                      const std::vector<float>& samples,const std::string &question,
+                      int context_tokens,int output_tokens,int threads,const VisionCancel &cancel,
+                      const VisionStart &start,const VisionPiece &piece,VisionResult &out,std::string &error){
+    return run_native_media(model_path,projector_path,{},&samples,question,context_tokens,output_tokens,
+                            threads,cancel,start,piece,out,error);
 }
