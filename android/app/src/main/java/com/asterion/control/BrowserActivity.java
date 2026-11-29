@@ -177,6 +177,7 @@ public final class BrowserActivity extends Activity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);getWindow().setNavigationBarColor(Color.TRANSPARENT);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root=DesignSystem.vertical(this);root.setBackgroundColor(DesignSystem.BG);root.setFocusableInTouchMode(true);
+        setContentView(root);
         if(Build.VERSION.SDK_INT>=30){
             getWindow().setDecorFitsSystemWindows(false);
             android.view.WindowInsetsController controller=getWindow().getInsetsController();
@@ -197,7 +198,6 @@ public final class BrowserActivity extends Activity {
             getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
             root.setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
-        setContentView(root);
         LinearLayout search=DesignSystem.horizontal(this);search.setPadding(dp(8),dp(4),dp(8),dp(4));
         search.setBackgroundColor(DesignSystem.SURFACE);
         site=control("Site",this::showSiteInfo);site.setMinWidth(dp(48));site.setPadding(dp(5),0,dp(5),0);
