@@ -1,4 +1,5 @@
 {
+  "edit_protocol": "source_region",
   "tasks": [
     {
       "id": "requirements_asset_staging",

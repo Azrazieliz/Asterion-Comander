@@ -2,7 +2,11 @@ name: Control Cycle on the actual Android requirements asset
 on:
   push:
     branches: [ai-candidate/cycle-actual-repository-20261129]
-    paths: ['.github/workflows/control-ai-cycle-actual-source.yml']
+    paths:
+      - '.github/workflows/control-ai-cycle-actual-source.yml'
+      - 'asterion_remote/independent_dev_executor.py'
+      - 'scripts/control_ai_independent_dev.py'
+      - 'docs/CONTROL_CYCLE_ASSET_STAGING_20261129.json'
   workflow_dispatch:
 permissions:
   contents: read

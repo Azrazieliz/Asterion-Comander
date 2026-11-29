@@ -1,7 +1,7 @@
 """Fail-closed isolated source candidate executor for existing overnight cycles.
 
-An independent local model may propose exactly ONE file replacement with a
-baseline SHA. It cannot choose paths, commands, credentials, branches, tests or
+An independent local model may propose a replacement within exactly one reviewed
+file. It cannot choose paths, commands, credentials, branches, tests or
 production promotion. All work happens in an isolated git worktree. Tests that
 execute candidate code require an external configured sandbox; without one,
 only static checks run and the candidate is explicitly NOT source-tested.
@@ -56,9 +56,10 @@ def _committed_source(root, commit, relative):
 
 
 class CandidateRejected(ValueError):
-    def __init__(self,reason,test=None):
+    def __init__(self,reason,test=None,diagnostic=None):
         super().__init__(reason)
         self.test=test or {}
+        self.diagnostic=diagnostic
 
 
 class CandidateExecutor:
@@ -76,22 +77,22 @@ class CandidateExecutor:
         # No sandbox: syntax/diff checks only; no functional certification.
         self.sandbox_test = sandbox_test
 
-    def _check_candidate(self, content: str, task: dict) -> tuple[Path, bytes, str]:
+    def _check_candidate(self, content: str, task: dict, *, region_baseline=None) -> tuple[Path, bytes, str, str]:
         if not isinstance(content, str) or len(content) > 500000:
             raise ValueError("invalid_local_model_edit")
         try:
             edit = json.loads(content)
         except json.JSONDecodeError as exc:
             raise CandidateRejected("model_must_return_machine_readable_json") from exc
-        if not isinstance(edit, dict) or set(edit) != {
-            "task_id","target_path","expected_sha256","replacement","next_work"}:
+        fields=({"task_id","target_path","expected_sha256","replacement","next_work"}
+                if region_baseline is None else {"before","after","next_work"})
+        if not isinstance(edit, dict) or set(edit) != fields:
             raise CandidateRejected("model_candidate_schema_mismatch")
-        if edit["task_id"] != task["task_id"] or edit["target_path"] != task["target_path"]:
+        if region_baseline is None and (
+                edit["task_id"] != task["task_id"] or edit["target_path"] != task["target_path"]):
             raise ValueError("model_attempted_out_of_scope_edit")
-        if not isinstance(edit["replacement"], str) or not 1 <= len(edit["replacement"]) <= 200000:
-            raise ValueError("invalid_replacement_size")
         if not isinstance(edit["next_work"], str) or not 3 <= len(edit["next_work"]) <= 2000:
-            raise ValueError("invalid_next_work")
+            raise CandidateRejected("invalid_next_work")
         path = Path(task["target_path"])
         if path.is_absolute() or ".." in path.parts or path.suffix not in _ALLOWED_EXT:
             raise ValueError("target_not_in_verified_source_allowlist")
@@ -107,35 +108,61 @@ class CandidateExecutor:
             raise ValueError("privileged_development_infrastructure_locked")
         if path.as_posix() != task["target_path"]:
             raise ValueError("noncanonical_target_path")
-        if not _HASH.fullmatch(edit["expected_sha256"]):
-            raise ValueError("expected_sha256_required")
-        replacement = edit["replacement"].encode("utf-8")
+        if region_baseline is None:
+            expected_sha=edit["expected_sha256"]
+            source=edit["replacement"]
+            if not isinstance(expected_sha,str) or not _HASH.fullmatch(expected_sha):
+                raise ValueError("expected_sha256_required")
+        else:
+            before,after=edit["before"],edit["after"]
+            if (not isinstance(before,str) or not 1<=len(before)<=20000 or
+                    not isinstance(after,str) or len(after)>20000):
+                raise CandidateRejected("candidate_source_region_size_invalid")
+            prior=_committed_source(self.canonical,region_baseline,path.as_posix())
+            exact=prior.decode("utf-8")
+            start=exact.find(before)
+            if start<0:
+                raise CandidateRejected("candidate_source_region_not_found")
+            if exact.find(before,start+1)>=0:
+                raise CandidateRejected("candidate_source_region_ambiguous")
+            source=exact[:start]+after+exact[start+len(before):]
+            expected_sha=_sha(prior)
+        if not isinstance(source,str) or not 1<=len(source)<=200000:
+            raise ValueError("invalid_replacement_size")
         try:
+            replacement=source.encode("utf-8")
             if path.suffix==".py":
-                ast.parse(edit["replacement"],filename=str(path))
+                ast.parse(source,filename=str(path))
             elif path.suffix==".json":
-                json.loads(edit["replacement"])
+                json.loads(source)
         except (SyntaxError,json.JSONDecodeError) as invalid:
-            raise CandidateRejected("candidate_source_syntax_failed") from invalid
-        return path,replacement,edit["next_work"]
+            raise CandidateRejected("candidate_source_syntax_failed",
+                diagnostic={"line":invalid.lineno,
+                            "column":getattr(invalid,"offset",getattr(invalid,"colno",None))}) from invalid
+        except UnicodeEncodeError as invalid:
+            raise CandidateRejected("candidate_source_not_valid_utf8") from invalid
+        if len(replacement)>200000:
+            raise CandidateRejected("candidate_source_exceeds_byte_budget")
+        return path,replacement,expected_sha,edit["next_work"]
 
-    def run(self, content: str, cycle_id: str, request_id: str, task: dict, *, baseline=None) -> dict:
+    def run(self, content: str, cycle_id: str, request_id: str, task: dict, *, baseline=None,
+            source_region=False) -> dict:
         if not _SAFE_ID.fullmatch(request_id):
             raise ValueError("invalid_unique_turn_id")
-        rel, replacement, next_work = self._check_candidate(content, task)
-        proposal = json.loads(content)
+        exact_baseline=baseline is not None or source_region
+        baseline=verified_commit(self.canonical,baseline)
+        rel,replacement,expected_sha,next_work=self._check_candidate(
+            content,task,region_baseline=baseline if source_region else None)
         candidate_dir = self.isolated / request_id
         if candidate_dir.exists():
             raise RuntimeError("candidate_worktree_exists_outcome_uncertain")
-        exact_baseline=baseline is not None
-        baseline=verified_commit(self.canonical,baseline)
         _git(self.canonical,"worktree","add","--detach",
              str(candidate_dir),baseline,timeout=90)
         target=candidate_dir / rel
         if target.is_symlink() or not target.is_file() or candidate_dir not in target.resolve().parents:
             raise ValueError("candidate_target_missing_or_unsafe")
         prior=_committed_source(self.canonical,baseline,rel.as_posix()) if exact_baseline else target.read_bytes()
-        if _sha(prior)!=proposal["expected_sha256"]:
+        if _sha(prior)!=expected_sha:
             raise ValueError("candidate_outdated_source_sha")
         if prior==replacement:
             raise CandidateRejected("candidate_has_no_changes")

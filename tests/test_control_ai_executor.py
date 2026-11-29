@@ -91,6 +91,40 @@ def test_grounded_context_contains_exact_sha(prepared):
     assert payload["source"]==target.read_bytes().decode("utf-8")
 
 
+def test_cycle_source_region_requires_one_exact_match_and_preserves_other_bytes(prepared):
+    repo,scratch,task,target=prepared
+    original=b"value = 1\n\n# Keep this exact comment\nother = 1\n"
+    target.write_bytes(original)
+    git(repo,"add",".")
+    git(repo,"commit","-m","Add an untouched source region")
+    baseline=git(repo,"rev-parse","HEAD")
+    expected=original.replace(b"value = 1",b"value = 2",1)
+
+    def verify_candidate(path,_task_id):
+        assert (path/task["target_path"]).read_bytes()==expected
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA}
+
+    executor=CandidateExecutor(repo,scratch,sandbox_test=verify_candidate)
+    def edit(before,after,run,**foreign_fields):
+        content=json.dumps({"before":before,"after":after,"next_work":"Inspect the next task.",
+                            **foreign_fields})
+        return executor.run(content,"testcycle01",run,task,baseline=baseline,source_region=True)
+
+    with pytest.raises(ValueError,match="region_ambiguous"):
+        edit("= 1","= 2","region-ambiguous")
+    with pytest.raises(ValueError,match="region_not_found"):
+        edit("Value = 1","value = 2","region-missing")
+    with pytest.raises(ValueError,match="schema_mismatch"):
+        edit("value = 1","value = 2","region-extra",target_path="scripts/foreign.py")
+    with pytest.raises(ValueError,match="source_syntax_failed") as error:
+        edit("value = 1","value = (","region-invalid")
+    assert error.value.diagnostic["line"]
+    assert not list(scratch.glob("region-*"))
+    result=edit("value = 1\n","value = 2\n","region-verified")
+    assert result["proof"]["baseline"]==baseline
+    assert target.read_bytes()==original
+
+
 def test_cycle_repairs_failed_candidate_then_continues_from_verified_commit(prepared, monkeypatch):
     from asterion_remote import dev_backlog, overnight_supervisor
     from scripts import control_ai_independent_dev as cycle_dev
