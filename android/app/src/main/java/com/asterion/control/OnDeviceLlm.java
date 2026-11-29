@@ -110,8 +110,8 @@ final class OnDeviceLlm {
     }
     static VisualAnswer generateVisual(Context c,OnDeviceVisualInput input,String question,Stream listener,
                                       InferenceGate.Request request)throws Exception{
-        OnDeviceTranscriptionProfile speech=input.isTranscription()?transcriptionProfile(c):null;
-        if(speech!=null)return transcribeSpeech(c,input,speech,request);
+        OnDeviceTranscriptionProfile offlineSpeech=input.isTranscription()?transcriptionProfile(c):null;
+        if(offlineSpeech!=null)return transcribeSpeech(c,input,offlineSpeech,request);
         if(!hasNativeVision())throw new IllegalStateException("native_vision_library_missing");
         OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(c,input.isAudio());
         if(question==null||question.isBlank()||question.getBytes(StandardCharsets.UTF_8).length>8192)
