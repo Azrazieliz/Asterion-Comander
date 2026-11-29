@@ -47,8 +47,8 @@ final class OnDeviceVisualInput {
     boolean isAudio(){return audio;}
     boolean isTranscription(){return transcriptionLanguage!=null;}
     String transcriptionLanguage(){return transcriptionLanguage;}
-    OnDeviceAudioInput decodeAudio(Context context,OnDeviceVisionProfile profile,InferenceGate.Request request)throws Exception{
-        return OnDeviceAudioInput.read(context,document,profile.maxAudioSeconds,request);
+    OnDeviceAudioInput decodeAudio(Context context,int maxSeconds,InferenceGate.Request request)throws Exception{
+        return OnDeviceAudioInput.read(context,document,maxSeconds,request);
     }
 
     static final class Frames implements AutoCloseable {

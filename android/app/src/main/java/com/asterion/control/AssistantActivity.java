@@ -463,8 +463,9 @@ public final class AssistantActivity extends Activity {
         if(!idle())return;
         boolean video=request==220,pdf=request==221,audio=request==222||request==225;
         try{
-            OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this,audio);
-            if(!OnDeviceLlm.hasNativeVision()){notice("Native visual engine unavailable.");return;}
+            OnDeviceTranscriptionProfile speech=request==225?OnDeviceLlm.transcriptionProfile(this):null;
+            OnDeviceVisionProfile profile=speech==null?OnDeviceVisionProfile.read(this,audio):null;
+            if(speech==null&&!OnDeviceLlm.hasNativeVision()){notice("Native media engine unavailable.");return;}
             if(video&&profile.maxInputs<2){notice("The signed visual profile permits one image per request.");return;}
             if(session.conversation.researchSelection!=null){
                 notice("Open a new conversation for visual analysis.");return;
@@ -533,7 +534,8 @@ public final class AssistantActivity extends Activity {
                 !conversationId.equals(session.conversation.id))return;
             boolean video=request==220,pdf=request==221,transcribe=request==225,audio=request==222||transcribe;
             try{
-                OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this,audio);
+                OnDeviceTranscriptionProfile speech=transcribe?OnDeviceLlm.transcriptionProfile(this):null;
+                OnDeviceVisionProfile profile=speech==null?OnDeviceVisionProfile.read(this,audio):null;
                 java.util.ArrayList<android.net.Uri> documents=new java.util.ArrayList<>();
                 ClipData clips=data.getClipData();
                 if(request==219&&clips!=null){

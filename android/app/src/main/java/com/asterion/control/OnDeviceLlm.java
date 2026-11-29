@@ -44,6 +44,20 @@ final class OnDeviceLlm {
         byte[] question,int context,int output,int threads,NativeStream stream);
     private static native byte[] nativeAnalyzeAudio(String model,String projector,float[] pcm,byte[] question,
         boolean transcribe,int context,int output,int threads,NativeStream stream);
+    private static native boolean nativeTranscriptionAvailable();
+    private static native byte[] nativeTranscribeSpeech(String model,float[] pcm,String language,int threads);
+    static OnDeviceTranscriptionProfile transcriptionProfile(Context context)throws Exception{
+        OnDeviceTranscriptionProfile profile=OnDeviceTranscriptionProfile.optional(context);
+        if(profile!=null){
+            try{
+                if(!LIBRARY_LOADED||!nativeTranscriptionAvailable())
+                    throw new IllegalStateException("signed_speech_runtime_missing");
+            }catch(LinkageError oldRuntime){
+                throw new IllegalStateException("signed_speech_runtime_missing",oldRuntime);
+            }
+        }
+        return profile;
+    }
     static boolean hasNativeVision(){
         try{return LIBRARY_LOADED&&nativeVisionAvailable();}
         catch(LinkageError oldRuntime){return false;}
@@ -96,6 +110,8 @@ final class OnDeviceLlm {
     }
     static VisualAnswer generateVisual(Context c,OnDeviceVisualInput input,String question,Stream listener,
                                       InferenceGate.Request request)throws Exception{
+        OnDeviceTranscriptionProfile speech=input.isTranscription()?transcriptionProfile(c):null;
+        if(speech!=null)return transcribeSpeech(c,input,speech,request);
         if(!hasNativeVision())throw new IllegalStateException("native_vision_library_missing");
         OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(c,input.isAudio());
         if(question==null||question.isBlank()||question.getBytes(StandardCharsets.UTF_8).length>8192)
@@ -128,7 +144,7 @@ final class OnDeviceLlm {
             StringBuilder evidence=new StringBuilder();
             byte[] output;
             if(input.isAudio()){
-                try(OnDeviceAudioInput speech=input.decodeAudio(c,profile,request)){
+                try(OnDeviceAudioInput speech=input.decodeAudio(c,profile.maxAudioSeconds,request)){
                     resourceGuard.check();
                     String condition=input.isTranscription()?input.transcriptionLanguage():question;
                     output=nativeAnalyzeAudio(model.getAbsolutePath(),projection.getAbsolutePath(),speech.samples,
@@ -176,6 +192,43 @@ final class OnDeviceLlm {
                 .put("resource_observation",resourceGuard.evidence(new OnDeviceModelResources(c)));
             return new VisualAnswer(answer,evidence.toString());
         }finally{try{if(resourceGuard!=null)resourceGuard.close();}finally{GATE.end(request);}}
+    }
+    private static VisualAnswer transcribeSpeech(Context c,OnDeviceVisualInput input,
+            OnDeviceTranscriptionProfile profile,InferenceGate.Request request)throws Exception{
+        GATE.begin(request);
+        try(InferenceResourceGuard guard=new InferenceResourceGuard(c,GATE,request)){
+            synchronized(LOCK){
+                if(modelReady||nativeReady())nativeUnload();
+                modelReady=false;cachedBackendReport=null;
+            }
+            OnDeviceModelResources resources=new OnDeviceModelResources(c);
+            long required=profile.bytes+profile.workspace+Math.max(resources.memory.threshold,384L<<20);
+            guard.check();
+            if(resources.memory.availMem<required)throw new IllegalStateException("speech_memory_budget_exceeded");
+            File folder=new File(c.getFilesDir(),"models");
+            if(!folder.isDirectory()&&!folder.mkdirs())throw new java.io.IOException("private_model_storage_unavailable");
+            File model=stageArtifact(c,folder,profile.file,profile.bytes,profile.sha,request,true);
+            try(OnDeviceAudioInput audio=input.decodeAudio(c,profile.maxSeconds,request)){
+                guard.check();
+                long started=System.nanoTime();
+                byte[] output=nativeTranscribeSpeech(model.getAbsolutePath(),audio.samples,
+                    input.transcriptionLanguage(),resources.threads());
+                guard.check();
+                if(request.isCancelled())throw new InterruptedException("user_cancelled");
+                if(output==null||output.length==0)throw new IllegalStateException("native_transcription_failed");
+                String answer=new String(output,StandardCharsets.UTF_8).strip();
+                if(answer.isEmpty())throw new IllegalStateException("native_transcription_empty");
+                request.recordFinishReason("completed");
+                lastCompletedGeneration=new JSONObject().put("engine","whisper_cpp")
+                    .put("audio_used",true).put("mode","transcribe")
+                    .put("model_sha256",profile.sha).put("pcm_sha256",audio.sha256)
+                    .put("audio_duration_ms",audio.durationMs)
+                    .put("elapsed_ms",(System.nanoTime()-started)/1000000L)
+                    .put("resource_observation",guard.evidence(new OnDeviceModelResources(c)));
+                return new VisualAnswer(answer,"Local speech transcript · "+audio.durationMs+
+                    " ms · decoded PCM SHA-256 "+audio.sha256+"\nModel SHA-256 "+profile.sha);
+            }
+        }finally{GATE.end(request);}
     }
     private static native String nativeBackendReport();
     private static native String nativeVulkanProbe();

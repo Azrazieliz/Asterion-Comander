@@ -17,6 +17,9 @@
 #ifdef ASTERION_VISION
 #include "native_vision.h"
 #endif
+#ifdef ASTERION_TRANSCRIPTION
+#include "native_transcription.h"
+#endif
 
 static std::mutex guard;
 static llama_model *model=nullptr;
@@ -25,6 +28,13 @@ static std::atomic<bool> model_loaded{false};
 static std::atomic<bool> cancel_generation{false};
 extern "C" JNIEXPORT void JNICALL Java_com_asterion_control_OnDeviceLlm_nativeCancel(JNIEnv *,jclass){cancel_generation.store(true);}
 extern "C" JNIEXPORT void JNICALL Java_com_asterion_control_OnDeviceLlm_nativeResetCancel(JNIEnv *,jclass){cancel_generation.store(false);}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_asterion_control_OnDeviceLlm_nativeTranscriptionAvailable(JNIEnv *,jclass){
+#ifdef ASTERION_TRANSCRIPTION
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+}
 static llama_adapter_lora *active_adapter=nullptr;
 static int context_threads=4;
 static int kv_bits=16;
@@ -33,6 +43,36 @@ static std::string loaded_backend="unloaded";
 static int requested_layers=0;
 static void init_runtime(){
     if(!initialized){llama_backend_init();initialized=true;}
+}
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_nativeTranscribeSpeech(
+    JNIEnv *env,jclass,jstring jmodel,jfloatArray jpcm,jstring jlanguage,jint threads){
+#ifdef ASTERION_TRANSCRIPTION
+    if(!jmodel||!jpcm||!jlanguage)return nullptr;
+    jsize count=env->GetArrayLength(jpcm);
+    if(count<1600||count>60*16000)return nullptr;
+    try{
+        std::lock_guard<std::mutex> lock(guard);
+        if(model||cancel_generation.load())return nullptr;
+        init_runtime();
+        const char *file=env->GetStringUTFChars(jmodel,nullptr);
+        if(!file)return nullptr;
+        std::string path(file);env->ReleaseStringUTFChars(jmodel,file);
+        const char *hint=env->GetStringUTFChars(jlanguage,nullptr);
+        if(!hint)return nullptr;
+        std::string language(hint);env->ReleaseStringUTFChars(jlanguage,hint);
+        std::vector<float> pcm(count);
+        env->GetFloatArrayRegion(jpcm,0,count,pcm.data());
+        if(env->ExceptionCheck())return nullptr;
+        std::string answer,error;
+        if(!transcribe_pcm(path,pcm,language,threads,[](){return cancel_generation.load();},answer,error))
+            return nullptr;
+        jbyteArray out=env->NewByteArray(static_cast<jsize>(answer.size()));
+        if(out)env->SetByteArrayRegion(out,0,static_cast<jsize>(answer.size()),reinterpret_cast<const jbyte*>(answer.data()));
+        return out;
+    }catch(...){return nullptr;}
+#else
+    return nullptr;
+#endif
 }
 static bool is_gpu(ggml_backend_dev_t d){
     if(!d)return false;
