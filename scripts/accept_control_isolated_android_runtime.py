@@ -147,8 +147,10 @@ def main():
             raise AssertionError("Fixture rendered without actual HTTP receipt")
         evidence["fixture_http_requests"]=len(observed)
         evidence["webview_render_verified"]=True
-        tap("Site")
+        locate("HTTP")
+        tap("Site information and protection")
         locate("Site information")
+        locate("Shields")
         tap("Close")
         tap("1 tab")
         tap("New tab")
