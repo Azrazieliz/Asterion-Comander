@@ -123,6 +123,7 @@ final class OnDeviceLlm {
                 int count=frames.images.size();
                 int[] widths=new int[count],heights=new int[count];byte[][] rgb=new byte[count][];
                 StringBuilder evidence=new StringBuilder(input.isVideo()?"Local video keyframe observation":"Local image observation");
+                if(frames.pdfPage>0)evidence.append("\nPDF page ").append(frames.pdfPage).append(" · Original PDF SHA-256: ").append(frames.pdfSha);
                 for(int i=0;i<count;i++){
                     OnDeviceVisionImage image=frames.images.get(i);
                     widths[i]=image.width;heights[i]=image.height;rgb[i]=image.rgb;
@@ -147,6 +148,7 @@ final class OnDeviceLlm {
                     .put("base_sha256",profile.base.sha).put("projector_sha256",profile.projector.sha)
                     .put("input_width",widths[0]).put("input_height",heights[0]).put("input_count",count)
                     .put("video_keyframes",input.isVideo()).put("audio_used",false)
+                    .put("pdf_page",frames.pdfPage>0?frames.pdfPage:JSONObject.NULL)
                     .put("finish_reason",stream.finishReason).put("generated_tokens",stream.generatedTokens)
                     .put("elapsed_ms",(System.nanoTime()-started)/1000000L)
                     .put("resource_observation",resourceGuard.evidence(new OnDeviceModelResources(c)));

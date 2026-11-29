@@ -454,11 +454,12 @@ public final class AssistantActivity extends Activity {
     private void chooseVisual(){
         if(!idle())return;
         new AlertDialog.Builder(this).setTitle("Select visual media")
-            .setItems(new String[]{"Images","Video keyframes"},(dialog,which)->chooseVisual(which==1))
+            .setItems(new String[]{"Images","Video keyframes","PDF page"},(dialog,which)->chooseVisual(219+which))
             .setNegativeButton("Cancel",null).show();
     }
-    private void chooseVisual(boolean video){
+    private void chooseVisual(int request){
         if(!idle())return;
+        boolean video=request==220,pdf=request==221;
         try{
             OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this);
             if(!OnDeviceLlm.hasNativeVision()){notice("Native visual engine unavailable.");return;}
@@ -466,20 +467,20 @@ public final class AssistantActivity extends Activity {
             if(session.conversation.researchSelection!=null){
                 notice("Open a new conversation for visual analysis.");return;
             }
-            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(video?"video/*":"image/*")
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(pdf?"application/pdf":video?"video/*":"image/*")
                 .addCategory(Intent.CATEGORY_OPENABLE);
-            if(!video&&profile.maxInputs>1)picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+            if(!video&&!pdf&&profile.maxInputs>1)picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
             pendingSourceProject=session.conversation.id;
-            startActivityForResult(picker,video?220:219);
+            startActivityForResult(picker,request);
         }catch(Exception unavailable){pendingSourceProject=null;notice("Signed visual profile or media picker unavailable.");}
     }
     private void attach(){
         if(!idle())return;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze images","Analyze video keyframes"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze images","Analyze video keyframes","Analyze a PDF page"},(dialog,which)->{
                 if(!idle())return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
-                if(which==4||which==5){chooseVisual(which==5);return;}
+                if(which>=4){chooseVisual(219+which-4);return;}
                 if(which==3){
                     if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
                     pendingSourceProject=session.conversation.project;
@@ -524,37 +525,43 @@ public final class AssistantActivity extends Activity {
         });
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
-        if(request==219||request==220){
+        if(request>=219&&request<=221){
             String conversationId=pendingSourceProject;pendingSourceProject=null;
             if(result!=RESULT_OK||data==null||!idle()||conversationId==null||
                 !conversationId.equals(session.conversation.id))return;
-            boolean video=request==220;
+            boolean video=request==220,pdf=request==221;
             try{
                 OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(this);
                 java.util.ArrayList<android.net.Uri> documents=new java.util.ArrayList<>();
                 ClipData clips=data.getClipData();
-                if(!video&&clips!=null){
+                if(!video&&!pdf&&clips!=null){
                     if(clips.getItemCount()>profile.maxInputs){
                         notice("Select up to "+profile.maxInputs+" images in one request.");return;
                     }
                     for(int i=0;i<clips.getItemCount();i++)documents.add(clips.getItemAt(i).getUri());
                 }else if(data.getData()!=null)documents.add(data.getData());
                 if(documents.isEmpty())return;
-                OnDeviceVisualInput input=video?OnDeviceVisualInput.video(documents.get(0)):OnDeviceVisualInput.images(documents);
+                OnDeviceVisualInput media=pdf?null:video?OnDeviceVisualInput.video(documents.get(0)):OnDeviceVisualInput.images(documents);
                 EditText question=new EditText(this);question.setText(composer.getText().toString().strip());
-                if(question.length()==0)question.setText(video?"Describe the visible sequence and changes.":
+                if(question.length()==0)question.setText(pdf?"Read the visible page, including any diagrams or tables.":video?"Describe the visible sequence and changes.":
                     documents.size()>1?"Compare the visible content of the selected images.":"Describe the image and answer what can be determined from it.");
                 LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-                fields.addView(label(video?"Analyze "+profile.maxInputs+" visual keyframes. Times are approximate.":
-                    "Analyze "+documents.size()+" selected image(s) in picker order.",14,muted,false));
+                fields.addView(label(pdf?"Render the selected page locally.":
+                    video?"Analyze "+profile.maxInputs+" visual keyframes. Times are approximate.":
+                    "Analyze "+documents.size()+" selected images in picker order.",14,muted,false));
+                EditText page=new EditText(this);
+                if(pdf){page.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);page.setHint("Page number");page.setText("1");fields.addView(page);}
                 fields.addView(question);
-                new AlertDialog.Builder(this).setTitle(video?"Ask about the video":"Ask about the selected images").setView(fields)
+                new AlertDialog.Builder(this).setTitle(pdf?"Ask about a PDF page":video?"Ask about the video":"Ask about the selected images").setView(fields)
                     .setPositiveButton("Analyze locally",(d,w)->{
                         String prompt=question.getText().toString().strip();
                         if(!idle()||!conversationId.equals(session.conversation.id))return;
-                        if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>(video?7700:8192)){
+                        if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>(video||pdf?7700:8192)){
                             notice("Shorten the question to fit the visual context.");return;
                         }
+                        OnDeviceVisualInput input=media;
+                        if(pdf)try{input=OnDeviceVisualInput.pdf(documents.get(0),Integer.parseInt(page.getText().toString().strip()));}
+                        catch(IllegalArgumentException invalid){notice("Enter a valid page number.");return;}
                         if(composer.getText().toString().strip().equals(prompt))composer.setText("");
                         session.sendVisual(this,prompt,input);
                     }).setNegativeButton("Cancel",null).show();

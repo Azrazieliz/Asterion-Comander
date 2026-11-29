@@ -11,31 +11,41 @@ import java.util.List;
 /** Owner-selected visual inputs. Raw media and URIs stay outside assistant history. */
 final class OnDeviceVisualInput {
     private final List<Uri> images;
-    private final Uri video;
+    private final Uri document;
+    private final int page;
 
-    private OnDeviceVisualInput(List<Uri> images,Uri video){
-        this.images=images;this.video=video;
+    private OnDeviceVisualInput(List<Uri> images,Uri document,int page){
+        this.images=images;this.document=document;this.page=page;
     }
     static OnDeviceVisualInput images(List<Uri> selected){
         if(selected.isEmpty()||selected.size()>4)throw new IllegalArgumentException("visual_input_count");
         for(Uri uri:selected)requireDocument(uri);
-        return new OnDeviceVisualInput(Collections.unmodifiableList(new ArrayList<>(selected)),null);
+        return new OnDeviceVisualInput(Collections.unmodifiableList(new ArrayList<>(selected)),null,0);
     }
     static OnDeviceVisualInput video(Uri uri){
         requireDocument(uri);
-        return new OnDeviceVisualInput(Collections.emptyList(),uri);
+        return new OnDeviceVisualInput(Collections.emptyList(),uri,0);
+    }
+    static OnDeviceVisualInput pdf(Uri uri,int page){
+        requireDocument(uri);
+        if(page<1||page>100000)throw new IllegalArgumentException("invalid_pdf_page");
+        return new OnDeviceVisualInput(Collections.emptyList(),uri,page);
     }
     private static void requireDocument(Uri uri){
         if(uri==null||!"content".equals(uri.getScheme()))
             throw new IllegalArgumentException("document_provider_required");
     }
-    boolean isVideo(){return video!=null;}
+    boolean isVideo(){return document!=null&&page==0;}
 
     static final class Frames implements AutoCloseable {
         final List<OnDeviceVisionImage> images=new ArrayList<>();
         final List<Long> requestedTimesMs=new ArrayList<>();
+        int pdfPage;
+        String pdfSha="";
 
         String question(String question){
+            if(pdfPage>0)return "This image is rendered from page "+pdfPage+
+                " of a selected PDF. Cite that page when reporting visible evidence.\n"+question;
             if(requestedTimesMs.isEmpty())return question;
             StringBuilder prompt=new StringBuilder(
                 "The numbered inputs are frames from one video, in time order. Frames were requested near the following times. Describe visible changes and make uncertainty clear. Audio was not supplied.\n");
@@ -53,6 +63,10 @@ final class OnDeviceVisualInput {
         boolean complete=false;
         try{
             if(isVideo())decodeVideo(context,profile,request,frames);
+            else if(page>0){
+                AssistantPdfImport.RenderedPage rendered=AssistantPdfImport.render(context,document,page,profile.maxSide,request);
+                frames.images.add(rendered.image);frames.pdfPage=rendered.page;frames.pdfSha=rendered.sourceSha256;
+            }
             else for(Uri image:images)frames.images.add(OnDeviceVisionImage.read(context,image,profile.maxSide,request));
             complete=true;
             return frames;
@@ -63,7 +77,7 @@ final class OnDeviceVisualInput {
         MediaMetadataRetriever decoder=new MediaMetadataRetriever();
         try{
             if(request.isCancelled())throw new InterruptedException("user_cancelled");
-            decoder.setDataSource(context,video);
+            decoder.setDataSource(context,document);
             long duration=Long.parseLong(decoder.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
             int width=Integer.parseInt(decoder.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
             int height=Integer.parseInt(decoder.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
