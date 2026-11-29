@@ -108,8 +108,11 @@ public final class TorActivity extends Activity {
                 label.equals("Verify")?()->{if(ready){suspendNavigation();probe();}}:this::finish;
             nav.addView(button(label,action),new LinearLayout.LayoutParams(0,dp(48),1));
         }root.addView(nav);setContentView(root);root.requestApplyInsets();
-        if(!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)||!BrowserPrivateProfiles.supported()){
-            fail("This WebView cannot isolate Tor proxy and storage");return;
+        if(!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)){
+            fail("Tor proxy isolation requires an updated Android System WebView");return;
+        }
+        if(!BrowserPrivateProfiles.supported()){
+            fail("Tor private storage requires an updated Android System WebView");return;
         }
         try{
             web=new WebView(this);

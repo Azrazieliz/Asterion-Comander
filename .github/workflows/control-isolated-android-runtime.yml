@@ -44,7 +44,7 @@ jobs:
       - name: Exercise the selected real Android runtime route
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ github.ref_name == 'work/control-non-ai-runtime-acceptance-tor-20261129' && '36' || '35' }}
           target: google_apis
           arch: x86_64
           profile: pixel_7

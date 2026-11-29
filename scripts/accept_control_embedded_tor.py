@@ -46,6 +46,7 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     evidence = {"real_tor_route_verified": False, "owner_phone_verified": False}
     try:
+        (EVIDENCE / "webview-provider.txt").write_text(adb("shell", "dumpsys", "webviewupdate"))
         launch_dashboard()
         find_by_scroll("Asterion Browser")
         tap("Asterion Browser")
