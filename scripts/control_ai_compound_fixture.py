@@ -42,10 +42,17 @@ CANDIDATES = {
         "LFM3-1.7B-Q5_K_M.gguf", 1258663200,
         "41e51fb0be5f472d323055f2734d986d5a2429570973508fa6322f3f07f6d7f3",
     ),
+    "gemma4": (
+        "google/gemma-4-E2B-it", "4adf15748de9e1a0097b6274cee9c15836c41c37",
+        "ggml-org/gemma-4-E2B-it-GGUF", "2a8538c2e2d4687953a86c422c7c623cfd022880",
+        "gemma-4-E2B-it-Q4_0.gguf", 2841481184,
+        "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+    ),
 }
 CONFIGURATIONS = {
     "olmo-base": ("olmo",), "olmo-adapted": ("olmo",),
     "coder": ("coder",), "ministral": ("ministral",), "qwen35": ("qwen35",), "lfm3": ("lfm3",),
+    "gemma4": ("gemma4",),
     "shared": ("olmo",), "heterogeneous": ("ministral", "coder"),
     "hybrid": ("coder", "qwen35"),
 }
@@ -204,7 +211,7 @@ def run(args):
         elif configuration == "hybrid":
             with resident(args, "coder", case + "-attempt") as endpoint:
                 events = execute(args, case, "coder", endpoint, 6, "--yield-on-test-failure")
-            if events[-1]["phase"] == "rejected" and events[-1].get("test", {}).get("exit_code") == 1:
+            if events[-1]["phase"] == "rejected":
                 with resident(args, "qwen35", case + "-repair") as endpoint:
                     events = execute(args, case, "qwen35", endpoint, 3)
         else:

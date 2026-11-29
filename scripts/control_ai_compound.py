@@ -148,16 +148,22 @@ def available_actions(context, events, *, read_only=False):
             spans[item["source"]].update(range(item["first_line"], item["last_line"] + 1))
     remaining = [alias for alias, source in catalog.items()
                  if len(spans[alias]) < source["last_line"] - source["first_line"] + 1]
-    read = {"type": "object", "additionalProperties": False,
-            "properties": {"operation": {"const": "read"}, "source": {"enum": remaining},
-                          "first_line": {"type": "integer"}, "last_line": {"type": "integer"}},
-            "required": ["operation", "source"]}
+    choices = []
+    for alias in remaining:
+        source = catalog[alias]
+        line = {"type": "integer", "minimum": source["first_line"],
+                "maximum": source["last_line"]}
+        choices.append({"type": "object", "additionalProperties": False,
+                        "properties": {"operation": {"const": "read"}, "source": {"const": alias},
+                                       "first_line": line, "last_line": line},
+                        "required": ["operation", "source"]})
+    target = catalog["target"]
+    line = {"type": "integer", "minimum": target["first_line"],
+            "maximum": target["last_line"]}
     edit = {"type": "object", "additionalProperties": False,
             "properties": {"operation": {"const": "edit"}, "source": {"const": "target"},
-                           "first_line": {"type": "integer"}, "last_line": {"type": "integer"},
-                           "replacement": {"type": "string"}},
+                           "first_line": line, "last_line": line, "replacement": {"type": "string"}},
             "required": ["operation", "source", "first_line", "last_line", "replacement"]}
-    choices = [read] if remaining else []
     if all(spans.values()) and not read_only:
         choices.append(edit)
     if not choices:
@@ -306,15 +312,19 @@ def solve(args):
         except (ValueError, UnicodeError) as error:
             ledger.append(events, "rejected", actor=actor, reason=str(error))
             continue
+        proposal_sha = digest(proposed.encode("utf-8"))
+        if any(row.get("proposal_sha256") == proposal_sha for row in events if row["phase"] == "executing"):
+            ledger.append(events, "rejected", actor=actor, reason="exact_candidate_already_verified_or_rejected")
+            continue
         request_id = f"{args.trial}-{len(events)}"
-        ledger.append(events, "executing", actor=actor, request_id=request_id,
-                      proposal_sha256=digest(proposed.encode("utf-8")))
+        ledger.append(events, "executing", actor=actor, request_id=request_id, proposal_sha256=proposal_sha)
         try:
             receipt = executor.run(proposed, "compound-trial", request_id,
                                    {"task_id": args.case, "target_path": task["target"]},
                                    baseline=context.baseline)
         except CandidateRejected as error:
-            ledger.append(events, "rejected", actor=actor, reason=str(error), test=error.test)
+            ledger.append(events, "rejected", actor=actor, reason=str(error), test=error.test,
+                          diagnostic=error.diagnostic)
             if args.yield_on_test_failure and error.test.get("exit_code") == 1:
                 break
             continue

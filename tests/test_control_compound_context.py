@@ -33,11 +33,12 @@ def test_original_source_and_scope():
 def test_already_read_sources_are_not_offered_and_edit_is_scoped():
     context = RepositoryContext(ROOT, None, CASE)
     schema, remaining = available_actions(context, [])
-    assert schema["properties"]["operation"]["const"] == "read"
+    assert all(choice["properties"]["operation"]["const"] == "read" for choice in schema["oneOf"])
     assert remaining == ["target", "dependency"]
     observed = [{"phase": "observed", "item": context.read("target")}]
     schema, remaining = available_actions(context, observed)
-    assert schema["properties"]["source"]["enum"] == ["dependency"]
+    assert schema["properties"]["source"]["const"] == "dependency"
+    assert schema["properties"]["first_line"]["maximum"] == 20
     observed.append({"phase": "observed", "item": context.read("dependency")})
     schema, remaining = available_actions(context, observed)
     assert schema["properties"]["operation"]["const"] == "edit"
