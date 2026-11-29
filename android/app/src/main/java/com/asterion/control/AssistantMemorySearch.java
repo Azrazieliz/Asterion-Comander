@@ -1,17 +1,20 @@
 package com.asterion.control;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Bounded, exact local memory retrieval. Excerpts always identify the original record and span. */
 final class AssistantMemorySearch {
-    private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{N}]{2,}");
+    private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}]*");
+    private static final Pattern EAST_ASIAN=Pattern.compile("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]+");
     private static final Set<String> COMMON=Set.of("the","and","for","with","that","this","from","have",
         "are","was","what","how","can","you","your","please","does","about","dans","avec","pour",
         "les","des","une","est","que","qui","sur","mon","mes","vos","nous","vous");
@@ -36,16 +39,38 @@ final class AssistantMemorySearch {
         .thenComparing(Comparator.comparingLong((Hit h)->h.created).reversed())
         .thenComparing(h->h.id).thenComparingInt(h->h.start);
     AssistantMemorySearch(String text){
-        Matcher matcher=WORD.matcher(text.toLowerCase(Locale.ROOT));
-        while(matcher.find()&&query.size()<128)
-            if(!COMMON.contains(matcher.group()))query.add(matcher.group());
+        terms(text,term->{if(query.size()<128&&!COMMON.contains(term))query.add(term);});
     }
     boolean empty(){return query.isEmpty();}
     private int score(String value){
         HashSet<String> matched=new HashSet<>();
-        Matcher matcher=WORD.matcher(value.toLowerCase(Locale.ROOT));
-        while(matcher.find())if(query.contains(matcher.group()))matched.add(matcher.group());
+        terms(value,term->{if(query.contains(term))matched.add(term);});
         return matched.size();
+    }
+    private static void terms(String value,Consumer<String> accept){
+        String normalized=Normalizer.normalize(value,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        Matcher words=WORD.matcher(normalized);
+        Matcher runs=EAST_ASIAN.matcher(normalized);
+        while(words.find()){
+            runs.region(words.start(),words.end());
+            int ordinaryStart=words.start();
+            while(runs.find()){
+                ordinaryTerm(normalized,ordinaryStart,runs.start(),accept);
+                int left=runs.start();
+                int middle=normalized.offsetByCodePoints(left,1);
+                if(middle==runs.end())accept.accept(normalized.substring(left,middle));
+                while(middle<runs.end()){
+                    int right=normalized.offsetByCodePoints(middle,1);
+                    accept.accept(normalized.substring(left,right));
+                    left=middle;middle=right;
+                }
+                ordinaryStart=runs.end();
+            }
+            ordinaryTerm(normalized,ordinaryStart,words.end(),accept);
+        }
+    }
+    private static void ordinaryTerm(String word,int start,int end,Consumer<String> accept){
+        if(word.codePointCount(start,end)>=2)accept.accept(word.substring(start,end));
     }
     private static int safeEnd(String value,int end){
         if(end>0&&end<value.length()&&Character.isHighSurrogate(value.charAt(end-1))
