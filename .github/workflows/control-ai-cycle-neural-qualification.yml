@@ -19,7 +19,7 @@ jobs:
   qualified-cycle:
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,28 +31,70 @@ jobs:
         run: |
           python -m pip install pytest
           python -m pytest -q tests/test_control_ai_executor.py tests/test_control_ai_dev_backlog.py tests/test_control_ai_daemon.py tests/test_overnight_supervisor.py
-      - name: Restore exact retained OLMo 3 7B and reviewed adapter
+      - name: Fetch the exact native runtime and reclaim disposable runner storage
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h .
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 4b77dee0524c64b8471869232e2958bd9589607d
+          path: runtime
+          persist-credentials: false
+      - name: Restore retained OLMo adapter and pinned training metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/15246313817/zip" --output parent.zip
           echo '927bca9757373dc8a01a4d8011cb4a165637da66d22fa61e83799d3805bf1f2d  parent.zip' | sha256sum -c -
           python -m pip install huggingface-hub==0.34.4
-          python -m scripts.control_ai_applied_candidate parent.zip retained --weights
-      - name: Prepare the same CPU model stack and an isolated test image
+          python -m scripts.control_ai_applied_candidate parent.zip retained
+      - name: Build the pinned native server and restore the exact evaluated Q3 bytes
+        timeout-minutes: 55
         run: |
-          python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install transformers==4.57.1 peft==0.17.1 accelerate==1.10.1 bitsandbytes==0.48.2
+          python -m pip install -r runtime/requirements/requirements-convert_hf_to_gguf.txt
+          python -m pip install ./runtime/gguf-py
+          python -m pip install -r runtime/requirements/requirements-convert_lora_to_gguf.txt
+          cmake -S runtime -B runtime-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
+          cmake --build runtime-build --target llama-server llama-quantize -j 4
+          python -m scripts.control_ai_native_adapter_export --candidate retained/candidate --base retained/base --runtime runtime --output native-parent
+          python -m scripts.control_ai_model_pack build --output measured-pack --runtime runtime --training-metadata retained/base --native-adapter native-parent --precision q3_k_s --quantizer runtime-build/bin/llama-quantize
+          echo '551dc458122e53881589d9094de5084a6eec9963920c7c485e7f25d423a98b71  measured-pack/pack/Asterion-OLMo3-7B-Q3_K_S.gguf' | sha256sum -c -
+          echo 'da61ab70d66cc2b424d052019a3715de285892cffd388892ede2b519a745169e  measured-pack/pack/Asterion-OLMo3-7B-adapter.gguf' | sha256sum -c -
+      - name: Preserve the exact unsigned model pack for verified Windows staging
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-retained-7b-q3-pack
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          path: measured-pack/pack/
+      - name: Prepare an isolated test image
+        run: |
           docker pull python:3.11-slim
           BASE=$(docker image inspect python:3.11-slim --format '{{index .RepoDigests 0}}')
           DIR=$(mktemp -d)
           printf 'FROM %s\nRUN pip install --no-cache-dir pytest==8.4.2\n' "$BASE" > "$DIR/Dockerfile"
           docker build --tag asterion-ci-cycle "$DIR"
           echo "CONTROL_CYCLE_TEST_IMAGE=$(docker image inspect asterion-ci-cycle --format '{{.Id}}')" >> "$GITHUB_ENV"
-      - name: Execute two dependent turns using real inference and isolated tests
-        timeout-minutes: 45
+      - name: Execute dependent turns through actual native 7B inference and isolated tests
+        timeout-minutes: 25
         run: |
-          PYTHONPATH=. python tests/qualify_control_cycle_neural.py --base retained/base --candidate retained/candidate --image "$CONTROL_CYCLE_TEST_IMAGE" --out cycle-evidence
+          mkdir -p cycle-evidence
+          runtime-build/bin/llama-server --host 127.0.0.1 --port 8091 --alias retained-olmo-3-7b-instruct \
+            --model measured-pack/pack/Asterion-OLMo3-7B-Q3_K_S.gguf --lora measured-pack/pack/Asterion-OLMo3-7B-adapter.gguf \
+            --load-mode mmap --no-repack --n-gpu-layers 0 --threads 4 --ctx-size 4096 --parallel 1 \
+            -b 128 -ub 64 --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on --no-warmup \
+            > cycle-evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8091/health >/dev/null; then break; fi
+            kill -0 "$pid"
+            sleep 3
+          done
+          curl -fsS http://127.0.0.1:8091/health >/dev/null
+          PYTHONPATH=. python tests/qualify_control_cycle_neural.py --endpoint http://127.0.0.1:8091/v1/chat/completions --pack measured-pack/pack --image "$CONTROL_CYCLE_TEST_IMAGE" --out cycle-evidence/qualification
       - name: Keep raw generations, actual receipts and durable state
         if: always()
         uses: actions/upload-artifact@v4

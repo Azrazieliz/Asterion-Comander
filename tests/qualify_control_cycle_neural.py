@@ -9,12 +9,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from asterion_remote import dev_backlog, overnight_supervisor
-from scripts.control_ai_native_adapter_export import admit
+from scripts import control_ai_independent_dev as cycle_dev
 
 ROOT = Path(__file__).resolve().parents[1]
 CYCLE = "control-neural-fixture"
@@ -62,60 +60,25 @@ def fixture(repository):
     return source
 
 
-def qualify(base, candidate, image, out):
-    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
-    import torch
-    from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+def recorded_worker(log_file, arguments):
+    provider = cycle_dev.LocalModelProvider
 
-    identity = admit(candidate, base)
-    torch.set_num_threads(4)
-    tokenizer = AutoTokenizer.from_pretrained(base, local_files_only=True, trust_remote_code=False)
-    foundation = AutoModelForCausalLM.from_pretrained(base, local_files_only=True,
-        trust_remote_code=False, use_safetensors=True, torch_dtype=torch.float32, device_map={"": "cpu"})
-    if not getattr(foundation, "is_loaded_in_4bit", False):
-        raise RuntimeError("qualification_model_not_loaded")
-    model = PeftModel.from_pretrained(foundation, candidate / "adapter",
-        is_trainable=False, local_files_only=True)
-    model.eval()
-    inference = threading.Lock()
-
-    class InferenceEndpoint(BaseHTTPRequestHandler):
-        def do_POST(self):
-            if self.path != "/v1/chat/completions":
-                self.send_error(404)
-                return
-            size = int(self.headers.get("Content-Length", "0"))
-            if not 1 <= size <= 65536:
-                self.send_error(400)
-                return
-            request = json.loads(self.rfile.read(size))
-            ident = self.headers["X-Asterion-Request-ID"]
-            prompt = tokenizer.apply_chat_template(request["messages"], tokenize=False,
-                                                    add_generation_prompt=True)
-            tokens = tokenizer(prompt, add_special_tokens=False, return_tensors="pt")
+    class RecordedProvider(provider):
+        def __call__(self, prompt, request_id):
             started = time.monotonic()
-            with inference, torch.inference_mode():
-                output = model.generate(**tokens, max_new_tokens=480, do_sample=False,
-                    pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id)
-            generated = output[0, tokens["input_ids"].shape[-1]:]
-            answer = tokenizer.decode(generated, skip_special_tokens=True).strip()
-            record = {"request_id": ident, "prompt": prompt, "output": answer,
-                      "generated_tokens": generated.numel(), "elapsed_s": time.monotonic() - started}
-            with (out / "neural-turns.jsonl").open("a", encoding="utf-8") as log:
-                log.write(json.dumps(record,ensure_ascii=False) + "\n")
-            data = json.dumps({"id": "retained-olmo-" + ident,
-                "choices": [{"message": {"content": answer}}]}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type","application/json")
-            self.send_header("Content-Length",str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-        def log_message(self, format, *args):
-            pass
+            result = super().__call__(prompt, request_id)
+            record = {"request_id": request_id, "prompt": prompt, "output": result["content"],
+                      "provider_receipt": result["message_id"], "elapsed_s": time.monotonic()-started}
+            with log_file.open("a", encoding="utf-8") as log:
+                log.write(json.dumps(record, ensure_ascii=False) + "\n")
+            return result
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), InferenceEndpoint)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    cycle_dev.LocalModelProvider = RecordedProvider
+    return cycle_dev.main(arguments)
+
+
+def qualify(endpoint, pack, image, out):
+    identity = json.loads((pack / "pack-lineage.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="control-neural-cycle-") as area:
         root = Path(area)
         repository = root / "checkout"
@@ -123,10 +86,10 @@ def qualify(base, candidate, image, out):
         source = fixture(repository)
         original = run(repository, "git", "rev-parse", "HEAD").strip()
         os.environ["ASTERION_OVERNIGHT_ROOT"] = str(root / "ledger")
-        entry = [sys.executable, "-m", "scripts.control_ai_independent_dev"]
+        entry = [sys.executable, str(Path(__file__).resolve()), "--record-worker", str(out / "neural-turns.jsonl")]
         args = ["--repo", str(repository), "--tasks", "docs/tasks.json",
                 "--cycle", CYCLE, "--isolated-root", str(scratch),
-                "--endpoint", f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
+                "--endpoint", endpoint,
                 "--model", "retained-olmo-3-7b-instruct", "--image", image]
         try:
             run(ROOT, *entry, "init", *args)
@@ -150,8 +113,6 @@ def qualify(base, candidate, image, out):
                 "state": overnight_supervisor.status(CYCLE), "backlog": dev_backlog.snapshot(CYCLE),
                 "weights": identity, "physical_phone_verified": False,
             }, indent=2), encoding="utf-8")
-            server.shutdown()
-            server.server_close()
         if (run(repository, "git", "rev-parse", head + "~2").strip() != original or
             run(repository, "git", "rev-parse", "HEAD").strip() != original or
             run(repository, "git", "status", "--porcelain").strip()):
@@ -162,10 +123,13 @@ def qualify(base, candidate, image, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base", type=Path, required=True)
-    parser.add_argument("--candidate", type=Path, required=True)
+    if len(sys.argv)>2 and sys.argv[1]=="--record-worker":
+        sys.exit(recorded_worker(Path(sys.argv[2]),sys.argv[3:]))
+    parser.add_argument("--endpoint", required=True)
+    parser.add_argument("--pack", type=Path, required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True,exist_ok=False)
+    args.out=args.out.resolve()
     qualify(**vars(args))
