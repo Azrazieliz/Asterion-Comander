@@ -5,8 +5,8 @@ import argparse
 import json
 from pathlib import Path
 
-from jinja2 import Environment
 from tokenizers import Tokenizer
+from transformers.utils.chat_template_utils import render_jinja_template
 
 from scripts.control_ai_adaptation import atomic_json, digest, file_hash
 from scripts.control_ai_application_evaluate import compile_probe
@@ -27,9 +27,7 @@ def run(args):
         raise ValueError("unverified_approved_mobile_candidate")
     args.out.mkdir(parents=True, exist_ok=False)
     args.guarded = args.template
-    env = Environment(trim_blocks=True, lstrip_blocks=True)
-    env.globals.update(strftime_now=lambda pattern: date(2026, 11, 29).strftime(pattern))
-    render = env.from_string(args.template.read_text(encoding="utf-8")).render
+    template = args.template.read_text(encoding="utf-8")
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
     classes = args.out.parent / "smollm-parser"
     compile_probe(classes)
@@ -40,8 +38,11 @@ def run(args):
         for case in cases:
             messages = [{"role":"system","content":"Answer the requested task directly and preserve its format."},
                         *case["messages"]]
-            prompt = render(messages=messages,enable_thinking=False,tools=None,
-                            add_generation_prompt=True,eos_token="<|im_end|>")
+            rendered, _ = render_jinja_template(
+                conversations=[messages],chat_template=template,enable_thinking=False,tools=None,
+                add_generation_prompt=True,eos_token="<|im_end|>",
+                strftime_now=lambda pattern:date(2026,11,29).strftime(pattern))
+            prompt = rendered[0]
             tokens = verified_tokens(endpoint,prompt,tokenizer)
             generation = sampled_generate(endpoint,pid,tokens,case["max_new"])
             observation = {"case":case["id"],"prompt":prompt,"input_ids_sha256":digest(tokens),
