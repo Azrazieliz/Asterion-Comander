@@ -144,6 +144,8 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                         "reason":str(rejection),"test_receipt":rejection.test.get("receipt_sha256"),
                         "exit_code":rejection.test.get("exit_code"),
                         "observed_test_output":rejection.test.get("output_tail","")[:1000]}
+                    if rejection.diagnostic:
+                        failure["observed_validation_error"]=rejection.diagnostic
                     _save_receipt(executor,attempt+"-rejected",failure)
                     if number==3:raise
                     feedback=("\n\nThe last edit failed. Start from the verified source above and address the reviewed objective. "

@@ -56,9 +56,10 @@ def _committed_source(root, commit, relative):
 
 
 class CandidateRejected(ValueError):
-    def __init__(self,reason,test=None):
+    def __init__(self,reason,test=None,diagnostic=None):
         super().__init__(reason)
         self.test=test or {}
+        self.diagnostic=diagnostic
 
 
 class CandidateExecutor:
@@ -141,7 +142,14 @@ class CandidateExecutor:
             raise CandidateRejected("candidate_has_no_changes")
         target.write_bytes(replacement)
         _git(candidate_dir,"add","--",rel.as_posix())
-        _git(candidate_dir,"diff","--cached","--check")
+        formatting = subprocess.run(
+            ["git","-C",str(candidate_dir),"diff","--cached","--check"],
+            capture_output=True,text=True,errors="replace",timeout=60,check=False,
+            env={**os.environ,"GIT_TERMINAL_PROMPT":"0"})
+        if formatting.returncode == 2 and formatting.stdout.strip():
+            raise CandidateRejected("candidate_formatting_failed",diagnostic=formatting.stdout[-1000:])
+        if formatting.returncode:
+            raise RuntimeError("candidate_git_diff_check_failed:"+formatting.stderr[-400:])
         if self.sandbox_test is None:
             raise RuntimeError("independent_test_sandbox_not_verified")
         test = self.sandbox_test(candidate_dir,task["task_id"])
