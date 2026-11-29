@@ -175,7 +175,7 @@ def status(cycle_id: str) -> dict:
                 raise KeyError(cycle_id)
             result = _public(row)
             receipt = con.execute(
-                """SELECT request_id,state,provider_receipt,response_sha256,
+                """SELECT request_id,state,prompt_sha256,provider_receipt,response_sha256,
                     evidence_sha256,work_summary,acceptance_verified,started_ms,
                     updated_ms FROM turns WHERE cycle_id=?
                     ORDER BY turn_index DESC LIMIT 1""", (cycle_id,)
@@ -250,7 +250,9 @@ def stop(cycle_id: str) -> dict:
 
 
 def _prompt(row: sqlite3.Row, n: int, request_id: str,
-            previous_summary: str = "", previous_evidence: str = "") -> str:
+            previous_summary: str = "", previous_evidence: str = "", task=None) -> str:
+    work = (f"Reviewed objective for this turn ({task['task_id']}): {task['goal']}\n"
+            if task is not None else f"Next substantial project work: {row['next_work']}\n")
     return (
         "ASTERION CONTINUOUS PROJECT DEVELOPMENT TURN\n"
         f"Cycle: {row['id']}\nRequest ID: {request_id}\n"
@@ -259,7 +261,7 @@ def _prompt(row: sqlite3.Row, n: int, request_id: str,
         f"Original objective: {row['objective']}\n"
         f"Latest verified work: {previous_summary or 'none'}\n"
         f"Latest verified evidence SHA-256: {previous_evidence or 'none'}\n"
-        f"Next substantial project work: {row['next_work']}\n"
+        f"{work}"
         "This is an overnight DEVELOPMENT turn, not a normal UI action.\n"
         "Inspect exact source and previous checkpoints; perform real approved "
         "implementation, diagnosis and verification using actual tools. "
@@ -271,7 +273,7 @@ def _prompt(row: sqlite3.Row, n: int, request_id: str,
     )
 
 
-def claim(cycle_id: str, *, reserve=None) -> dict | None:
+def claim(cycle_id: str, *, reserve=None, compose=None) -> dict | None:
     """Durably reserve ONE turn before any provider/tool call.
 
     An uncertain caller crash after claiming prevents automatic re-submission.
@@ -290,7 +292,8 @@ def claim(cycle_id: str, *, reserve=None) -> dict | None:
             number = row["turn_index"] + 1
             if row["max_turns"] and number > row["max_turns"]:
                 raise RuntimeError("cycle_turn_limit_reached")
-            if reserve is not None and reserve(con) is None:
+            task = reserve(con) if reserve is not None else None
+            if reserve is not None and task is None:
                 con.execute("COMMIT")
                 return None
             ident = f"{cycle_id}-turn-{number}"
@@ -299,7 +302,9 @@ def claim(cycle_id: str, *, reserve=None) -> dict | None:
                 ORDER BY turn_index DESC LIMIT 1""", (cycle_id,)).fetchone()
             prompt = _prompt(row, number, ident,
                              previous['work_summary'] if previous else '',
-                             previous['evidence_sha256'] if previous else '')
+                             previous['evidence_sha256'] if previous else '', task=task)
+            if compose is not None:
+                prompt = compose(prompt)
             now = _now()
             con.execute("""INSERT INTO turns
                 (request_id,cycle_id,turn_index,state,prompt_sha256,started_ms,updated_ms)
@@ -459,7 +464,7 @@ def verify(cycle_id: str, request_id: str, *,
 def advance_once(cycle_id: str,
                  provider: Callable[[str,str],dict],
                  executor: Callable[[str,str,str],dict] | None = None,
-                 *, reserve=None) -> dict:
+                 *, reserve=None, compose=None) -> dict:
     """Run one owner-authorized development turn using injected real adapters.
 
     Provider(prompt,request_id) -> {message_id,content}. Executor(content,
@@ -467,7 +472,7 @@ def advance_once(cycle_id: str,
     done?,acceptance_verified?}. Neither adapter is silently simulated here.
     No executor: the cycle correctly stops at awaiting_verification.
     """
-    turn = claim(cycle_id,reserve=reserve)
+    turn = claim(cycle_id,reserve=reserve,compose=compose)
     if turn is None:
         return {**status(cycle_id),"no_dependency_ready_task":True}
     ident=turn["request_id"]

@@ -99,8 +99,10 @@ def test_cycle_repairs_failed_candidate_then_continues_from_verified_commit(prep
     monkeypatch.setenv("ASTERION_OVERNIGHT_ROOT",str(scratch.parent/"ledger"))
     cycle = "test-real-git-repair"
     overnight_supervisor.create(cycle,"Control","docs/spec.md","Repair and validate the independent fixture")
-    first={**task,"id":"first_fixture","priority":0,"component":"Cycle","depends_on":[]}
-    second={**task,"id":"next_fixture","priority":1,"component":"Cycle","depends_on":[first["id"]]}
+    first={**task,"id":"first_fixture","priority":0,"component":"Cycle","depends_on":[],
+           "goal":"Implement and verify the first reviewed task"}
+    second={**task,"id":"next_fixture","priority":1,"component":"Cycle","depends_on":[first["id"]],
+            "goal":"Implement the independent reviewed successor task"}
     dev_backlog.seed(cycle,[first,second])
     prompts=[]
     def model(prompt,request):
@@ -111,7 +113,7 @@ def test_cycle_repairs_failed_candidate_then_continues_from_verified_commit(prep
         return {"message_id":"fixture-response-"+request,"content":json.dumps({
             "task_id":source["task_id"],"target_path":source["file"],
             "expected_sha256":source["sha256"],"replacement":f"value = {value}\n",
-            "next_work":"Verify the next isolated dependency."})}
+            "next_work":"Repeat the previous task instead of implementing the successor."})}
     def sandbox(path, task_id):
         text=(path/task["target_path"]).read_text()
         passed=text==("value = 2\n" if task_id=="first_fixture" else "value = 3\n")
@@ -136,8 +138,11 @@ def test_cycle_repairs_failed_candidate_then_continues_from_verified_commit(prep
         cycle_dev.attempt_once(**settings)
     assert overnight_supervisor.status(cycle)["state"]=="awaiting_verification"
     assert len(prompts)==3 and "value = 2" in prompts[-1]
+    assert second["goal"] in prompts[-1] and "Repeat the previous task" not in prompts[-1]
+    assert overnight_supervisor.status(cycle)["last_turn"]["prompt_sha256"]==hashlib.sha256(
+        prompts[-1].encode("utf-8")).hexdigest()
     monkeypatch.setattr(overnight_supervisor,"verify",verify)
-    recovered=cycle_dev.recover_verified_turn(cycle,repo,scratch)
-    assert recovered["verified_turns"]==2 and len(prompts)==3
+    recovered=cycle_dev.attempt_once(**settings)
+    assert recovered["recovered_verified_turn"] and recovered["cycle"]["verified_turns"]==2 and len(prompts)==3
     assert git(repo,"rev-parse",dev_backlog.verified_candidate_head(cycle)+"^1")==head
     assert target.read_text()=="value = 1\n"

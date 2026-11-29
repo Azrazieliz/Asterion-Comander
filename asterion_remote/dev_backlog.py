@@ -131,14 +131,18 @@ def snapshot(cycle_id):
     return rows
 
 
-def verified_candidate_head(cycle_id):
-    db=_database()
-    try:
-        row=db.execute("""SELECT b.candidate_commit FROM turns t
+def _verified_candidate_head(db,cycle_id):
+    row=db.execute("""SELECT b.candidate_commit FROM turns t
             JOIN dev_backlog b ON b.cycle_id=t.cycle_id AND b.evidence_sha256=t.evidence_sha256
             WHERE t.cycle_id=? AND t.state='verified' AND b.verification_level='source_tested'
             ORDER BY t.turn_index DESC LIMIT 1""",(cycle_id,)).fetchone()
-        return row["candidate_commit"] if row else None
+    return row["candidate_commit"] if row else None
+
+
+def verified_candidate_head(cycle_id):
+    db=_database()
+    try:
+        return _verified_candidate_head(db,cycle_id)
     finally:
         db.close()
 
@@ -160,6 +164,7 @@ def reserve_pending(db,cycle_id):
     chosen["state"]="claimed"
     chosen["attempt"]+=1
     chosen["dependencies"]=json.loads(chosen["dependencies"])
+    chosen["verified_parent_commit"]=_verified_candidate_head(db,cycle_id)
     return chosen
 
 

@@ -48,7 +48,7 @@ def fixture(repository):
          "goal": "Fix next_page: return receipt['page']+1 only when committed is true. Return None for absent or false. Keep delay_ms unchanged.",
          "target_path": source, "depends_on": []},
         {"id": "delay_ceiling", "priority": 1, "component": "Transfer",
-         "goal": "Fix delay_ms: when failures are below zero treat them as zero; after four seconds cap delay at 5000 ms. Preserve the accepted cursor fix.",
+         "goal": "Modify only delay_ms. Start at 1000 ms for zero failures and double the delay for each failure. Treat negative counts as zero and cap the returned delay at 5000 ms. Preserve next_page unchanged.",
          "target_path": source, "depends_on": ["cursor_receipt"]}],
         "trusted_tests": {"cursor_receipt": ["tests/test_cursor.py"],
                           "delay_ceiling": ["tests/test_cursor.py", "tests/test_delays.py"]}}
@@ -74,6 +74,10 @@ def recorded_worker(log_file, arguments):
             return result
 
     cycle_dev.LocalModelProvider = RecordedProvider
+    if os.environ.get("CONTROL_QUALIFICATION_INTERRUPT")=="before_receipt_commit":
+        def interrupt(*args, **kwargs):
+            raise SystemExit(74)
+        overnight_supervisor.verify=interrupt
     return cycle_dev.main(arguments)
 
 
@@ -93,12 +97,20 @@ def qualify(endpoint, pack, image, out):
                 "--model", "retained-olmo-3-7b-instruct", "--image", image]
         try:
             run(ROOT, *entry, "init", *args)
+            interrupted=subprocess.run([*entry,"once",*args],cwd=ROOT,capture_output=True,
+                timeout=900,text=True,env={**os.environ,"CONTROL_QUALIFICATION_INTERRUPT":"before_receipt_commit"})
+            if interrupted.returncode!=74 or overnight_supervisor.status(CYCLE)["state"]!="awaiting_verification":
+                raise RuntimeError("real_tested_candidate_did_not_reach_interruption_boundary")
+            calls_before_restart=(out/"neural-turns.jsonl").read_bytes()
             for number in (1,2):
                 output = run(ROOT, *entry, "once", *args)
                 (out / f"worker-{number}.json").write_text(output, encoding="utf-8")
                 state = overnight_supervisor.status(CYCLE)
                 if state["verified_turns"] != number:
                     raise RuntimeError("isolated_neural_cycle_did_not_verify_turn")
+                if number==1 and (not json.loads(output).get("recovered_verified_turn") or
+                        (out/"neural-turns.jsonl").read_bytes()!=calls_before_restart):
+                    raise RuntimeError("recovered_candidate_was_resubmitted")
             head = dev_backlog.verified_candidate_head(CYCLE)
             if not head:
                 raise RuntimeError("verified_candidate_head_missing")

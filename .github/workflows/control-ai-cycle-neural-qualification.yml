@@ -2,7 +2,11 @@ name: Control real 7B cycle qualification
 on:
   push:
     branches: ['ai-candidate/cycle-recovery-20261129']
-    paths: ['.github/workflows/control-ai-cycle-neural-qualification.yml']
+    paths:
+      - '.github/workflows/control-ai-cycle-neural-qualification.yml'
+      - 'asterion_remote/overnight_supervisor.py'
+      - 'scripts/control_ai_independent_dev.py'
+      - 'tests/qualify_control_cycle_neural.py'
   workflow_dispatch:
 permissions:
   contents: read
