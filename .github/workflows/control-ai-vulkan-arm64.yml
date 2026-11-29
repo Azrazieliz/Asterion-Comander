@@ -1,9 +1,15 @@
 name: Control native ARM64 Vulkan backend
 on:
   push:
-    branches: [ai-candidate/vulkan-native-20261128, ai-candidate/applied-agent-integration-20261128, ai-candidate/native-vision-20261128]
+    branches:
+      - work/control-native-ai-reconstruction-20261126
+      - ai-candidate/vulkan-native-20261128
+      - ai-candidate/applied-agent-integration-20261128
+      - ai-candidate/native-vision-20261128
+      - ai-candidate/final-native-runtime-20261129
     paths:
       - '.github/workflows/control-ai-vulkan-arm64.yml'
+      - 'android/app/src/main/cpp/**'
   workflow_dispatch:
 permissions:
   contents: read

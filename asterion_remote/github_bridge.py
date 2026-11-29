@@ -4,6 +4,7 @@ Only operate the private repo explicitly owned by the user; no public endpoints.
 """
 import base64, json, os, re, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
+from .command_contract import PC_COMMAND_MAX_CHARS
 
 REPO=os.environ.get('ASTERION_BRIDGE_REPO','Azrazieliz/Asterion-Control-Bridge')
 GH='https://api.github.com/repos/'+REPO
@@ -258,8 +259,9 @@ def run(request,key):
         query=urllib.parse.urlencode(args)
         return pc(path+('?' + query if query else ''),key)
     if method=='GET' and args:raise ValueError('GET takes no body')
-    if op=='pc_command' and (not isinstance(args.get('command'),str) or len(args['command'])>8192):
-        raise ValueError('Invalid command')
+    if op=='pc_command' and (not isinstance(args.get('command'),str) or
+                            not 1<=len(args['command'])<=PC_COMMAND_MAX_CHARS):
+        raise ValueError(f'Command must contain 1–{PC_COMMAND_MAX_CHARS} characters')
     if op=='pc_input' and args.get('action') not in ('click','double_click','right_click','move','drag',
                                                      'scroll','type','hotkey','press','mouse_down','mouse_up'):
         raise ValueError('Invalid PC action')

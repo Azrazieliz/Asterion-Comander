@@ -287,8 +287,9 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_na
     jclass cls=env->GetObjectClass(stream);
     jmethodID started=env->GetMethodID(cls,"onStart","(ZIII)V"),token=env->GetMethodID(cls,"onToken","([B)V");
     jmethodID finished=env->GetMethodID(cls,"onFinish","(ZI)V");
+    jmethodID prefill=env->GetMethodID(cls,"onPrefill","(J)V");
     env->DeleteLocalRef(cls);
-    if(!started||!token||!finished||env->ExceptionCheck())return nullptr;
+    if(!started||!token||!finished||!prefill||env->ExceptionCheck())return nullptr;
     size_t end=prompt.find_last_not_of(" \n\r\t");
     // Only a template-opened assistant suffix implies an initial reasoning
     // channel. A literal marker in a user's earlier message is not that suffix.
@@ -318,11 +319,19 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_asterion_control_OnDeviceLlm_na
     llama_batch_ext *batch=llama_batch_ext_init(ctx);
     if(!batch){llama_sampler_free(sampler);llama_free(ctx);return nullptr;}
     bool ok=true;int pos=0;
+    auto prefill_started=std::chrono::steady_clock::now();
     for(int start=0;start<static_cast<int>(tokens.size());start+=prefill_microbatch){
         if(cancel_generation.load()){ok=false;break;}
         int n=std::min(prefill_microbatch,static_cast<int>(tokens.size())-start);
         batch_tokens(batch,tokens.data()+start,n,start);
         if(llama_process(ctx,LLAMA_PROCESS_TYPE_DECODE,batch)!=0){ok=false;break;}pos+=n;
+    }
+    if(ok){
+        llama_synchronize(ctx);
+        auto micros=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-prefill_started).count();
+        env->CallVoidMethod(stream,prefill,static_cast<jlong>(micros));
+        ok=!env->ExceptionCheck();
     }
     std::string answer;
     bool reached_eog=false;int generated=0;
