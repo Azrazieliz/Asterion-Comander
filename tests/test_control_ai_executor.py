@@ -105,6 +105,43 @@ def test_grounded_context_contains_exact_sha(prepared):
     assert payload["source"]==target.read_bytes().decode("utf-8")
 
 
+def test_reviewed_multi_file_commit_binds_every_change_and_tested_tree(prepared):
+    repo, scratch, original_task, target = prepared
+    dependent = target.with_name("dependent.py")
+    dependent.write_text("total = 1\n", encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "track dependent input for the reviewed task")
+    task = {"task_id": original_task["task_id"], "goal": "Update both reviewed modules",
+            "target_paths": [p.relative_to(repo).as_posix() for p in (target, dependent)]}
+    originals = [p.read_bytes() for p in (target, dependent)]
+    files = [{"path": name, "expected_sha256": hashlib.sha256(before).hexdigest(),
+              "replacement": after} for name, before, after in
+             zip(task["target_paths"], originals, ("value = 2\n", "total = 2\n"))]
+    document = {"task_id": task["task_id"], "next_work": "Verify both modules", "files": files}
+    before = git(repo, "rev-parse", "HEAD")
+    assert len(json.loads(source_context(repo, task, baseline=before))["files"]) == 2
+
+    def independent_fixture_gate(path, identity):
+        assert identity == task["task_id"]
+        assert [(path / f["path"]).read_text() for f in files] == ["value = 2\n", "total = 2\n"]
+        return {"exit_code": 0, "runner_kind": "isolated_container", "receipt_sha256": SHA,
+                "tree_sha": git(path, "write-tree")}
+
+    executor = CandidateExecutor(repo, scratch, sandbox_test=independent_fixture_gate)
+    stale = {**document, "files": [files[0], {**files[1], "expected_sha256": "a" * 64}]}
+    with pytest.raises(ValueError, match="outdated_source_sha"):
+        executor.run(json.dumps(stale), "testcycle01", "multifile-stale", task, baseline=before)
+    assert [(scratch / "multifile-stale" / f["path"]).read_bytes() for f in files] == originals
+    result = executor.run(json.dumps(document), "testcycle01", "multifile-verified", task, baseline=before)
+    executor.verify_receipt(result["proof"], result["evidence_sha256"], task)
+    assert len(result["proof"]["files"]) == 2
+    assert git(repo, "rev-parse", "HEAD") == before
+    assert [p.read_bytes() for p in (target, dependent)] == originals
+    with pytest.raises(ValueError, match="invalid_candidate_evidence_files"):
+        executor.verify_receipt(result["proof"], result["evidence_sha256"],
+                                {**task, "target_paths": [task["target_paths"][0]]})
+
+
 def test_cycle_repairs_failed_candidate_then_continues_from_verified_commit(prepared, monkeypatch):
     from asterion_remote import dev_backlog, overnight_supervisor
     from scripts import control_ai_independent_dev as cycle_dev

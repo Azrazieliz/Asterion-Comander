@@ -10,6 +10,7 @@ import re
 import sqlite3
 import time
 from . import overnight_supervisor
+from .independent_dev_executor import _reviewed_paths
 
 _ID = re.compile(r"^[a-z][a-z0-9_-]{3,79}$")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
@@ -26,6 +27,7 @@ def _database():
           component TEXT NOT NULL,
           goal TEXT NOT NULL,
           target_path TEXT NOT NULL,
+          target_paths TEXT NOT NULL DEFAULT '[]',
           dependencies TEXT NOT NULL,
           state TEXT NOT NULL DEFAULT 'pending',
           attempt INTEGER NOT NULL DEFAULT 0,
@@ -38,6 +40,16 @@ def _database():
         CREATE INDEX IF NOT EXISTS dev_backlog_cycle
             ON dev_backlog(cycle_id,priority,task_id);
     """)
+    if "target_paths" not in {row[1] for row in db.execute("PRAGMA table_info(dev_backlog)")}:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            if "target_paths" not in {row[1] for row in db.execute("PRAGMA table_info(dev_backlog)")}:
+                db.execute("ALTER TABLE dev_backlog ADD COLUMN target_paths TEXT NOT NULL DEFAULT '[]'")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            db.close()
+            raise
     db.row_factory = sqlite3.Row
     return db
 
@@ -47,11 +59,31 @@ def _check_id(value):
         raise ValueError("invalid_development_task_id")
 
 
+def _task_scope(item):
+    paths = _reviewed_paths(item)
+    for path in paths:
+        if (not isinstance(path, str) or len(path) > 240 or
+                not path.startswith(("asterion_remote/", "android/", "scripts/", "tests/")) or
+                "\\" in path or ".." in path.split("/") or path.startswith("/")):
+            raise ValueError("target_not_in_isolated_source_allowlist")
+    return ("", json.dumps(paths)) if "target_paths" in item else (paths[0], "[]")
+
+
+def _restore_task(row):
+    paths = json.loads(row.pop("target_paths", "[]"))
+    if paths:
+        row.pop("target_path")
+        row["target_paths"] = paths
+    row["dependencies"] = json.loads(row["dependencies"])
+    return row
+
+
 def seed(cycle_id, tasks):
     """Atomic, idempotent import; existing claims and evidence are immutable."""
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("nonempty_task_list_required")
     ids = set()
+    scopes = {}
     for item in tasks:
         _check_id(item["id"])
         if item["id"] in ids:
@@ -63,12 +95,9 @@ def seed(cycle_id, tasks):
             raise ValueError("invalid_goal")
         if not isinstance(item.get("component"), str) or not 2 <= len(item["component"]) <= 80:
             raise ValueError("invalid_component")
-        path = item.get("target_path")
-        if (not isinstance(path, str) or len(path)>240 or
-                not (path.startswith("asterion_remote/") or path.startswith("android/") or
-                     path.startswith("scripts/") or path.startswith("tests/")) or
-                "\\" in path or ".." in path.split("/") or path.startswith("/")):
+        if "target_path" not in item and "target_paths" not in item:
             raise ValueError("target_not_in_isolated_source_allowlist")
+        scopes[item["id"]] = _task_scope(item)
         deps=item.get("depends_on", [])
         if not isinstance(deps,list) or len(set(deps))!=len(deps):
             raise ValueError("invalid_task_dependencies")
@@ -85,16 +114,17 @@ def seed(cycle_id, tasks):
         for item in tasks:
             deps=item.get("depends_on",[])
             db.execute("""INSERT OR IGNORE INTO dev_backlog
-                (task_id,cycle_id,priority,component,goal,target_path,
-                 dependencies,updated_ms) VALUES(?,?,?,?,?,?,?,?)""",
+                (task_id,cycle_id,priority,component,goal,target_path,target_paths,
+                 dependencies,updated_ms) VALUES(?,?,?,?,?,?,?,?,?)""",
                 (item["id"],cycle_id,item["priority"],item["component"],
-                 item["goal"],item["target_path"],json.dumps(deps),stamp))
+                 item["goal"],*scopes[item["id"]],json.dumps(deps),stamp))
         for item in tasks:
             current=db.execute(
-                "SELECT cycle_id,goal,target_path,dependencies,priority,component FROM dev_backlog WHERE task_id=?",
+                "SELECT cycle_id,goal,target_path,target_paths,dependencies,priority,component FROM dev_backlog WHERE task_id=?",
                 (item["id"],)).fetchone()
             if (current["cycle_id"]!=cycle_id or current["goal"]!=item["goal"] or
-                    current["target_path"]!=item["target_path"] or current["priority"]!=item["priority"] or
+                    (current["target_path"], current["target_paths"]) != scopes[item["id"]] or
+                    current["priority"]!=item["priority"] or
                     current["component"]!=item["component"] or
                     json.loads(current["dependencies"])!=item.get("depends_on",[])):
                 raise ValueError("attempted_change_to_existing_task")
@@ -126,9 +156,7 @@ def snapshot(cycle_id):
             (cycle_id,))]
     finally:
         db.close()
-    for row in rows:
-        row["dependencies"]=json.loads(row["dependencies"])
-    return rows
+    return [_restore_task(row) for row in rows]
 
 
 def _verified_candidate_head(db,cycle_id):
@@ -163,9 +191,8 @@ def reserve_pending(db,cycle_id):
         (time.time_ns()//1_000_000,chosen["task_id"]))
     chosen["state"]="claimed"
     chosen["attempt"]+=1
-    chosen["dependencies"]=json.loads(chosen["dependencies"])
     chosen["verified_parent_commit"]=_verified_candidate_head(db,cycle_id)
-    return chosen
+    return _restore_task(chosen)
 
 
 def claim(cycle_id):

@@ -1,0 +1,100 @@
+"""Source-linked context built from approved committed parts of an Asterion repository."""
+from __future__ import annotations
+
+import hashlib
+import io
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+
+from .independent_dev_executor import verified_commit
+
+
+_DOCUMENT_SUFFIXES = {".md", ".rst", ".txt"}
+_SOURCE_SUFFIXES = {".py", ".java", ".kt", ".cpp", ".h", ".rs", ".js", ".ts", ".sql"}
+_BUILD_SUFFIXES = {".yml", ".yaml", ".gradle", ".kts", ".ps1", ".sh", ".toml"}
+_SYMBOL = re.compile(r"^\s*(?:(?:public|private|internal|final|abstract|static|open)\s+)*"
+                     r"(?:class|interface|enum(?:\s+class)?|object|def|fun|struct|trait)\s+([\w]+)", re.M)
+
+
+def _reference(value):
+    if not isinstance(value, str) or not value or "\\" in value or "\0" in value:
+        raise ValueError("invalid_repository_reference")
+    path = PurePosixPath(value)
+    if path.is_absolute() or ".." in path.parts or path.as_posix() != value or value == ".":
+        raise ValueError("invalid_repository_reference")
+    return path
+
+
+class RepositoryContext:
+    """Keep scope and revision immutable. A refresh creates a separate revision."""
+
+    def __init__(self, root, project, revision, scopes):
+        self.root = Path(root).resolve(strict=True)
+        self.project = project
+        self.commit = verified_commit(self.root, revision)
+        approved = tuple(_reference(scope) for scope in scopes)
+        if not approved:
+            raise ValueError("reviewed_repository_scopes_required")
+        tree = self._git("ls-tree", "-r", "-z", self.commit, "--",
+                         *(f":(literal){path.as_posix()}" for path in approved))
+        files = {}
+        for item in tree.split(b"\0"):
+            if not item:
+                continue
+            metadata, raw_path = item.split(b"\t", 1)
+            mode, kind, blob = metadata.decode("ascii").split()
+            path = _reference(raw_path.decode("utf-8"))
+            if kind != "blob" or mode not in {"100644", "100755"}:
+                continue
+            if not any(path == scope or scope in path.parents for scope in approved):
+                raise ValueError("repository_catalog_outside_scope")
+            suffix = path.suffix.lower()
+            category = ("source" if suffix in _SOURCE_SUFFIXES else
+                        "documentation" if suffix in _DOCUMENT_SUFFIXES else
+                        "build" if suffix in _BUILD_SUFFIXES else
+                        "other")
+            files[path.as_posix()] = {"category": category, "blob": blob}
+        self._files = files
+
+    def _git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              check=True, timeout=40).stdout
+
+    def _entry(self, path):
+        path = _reference(path).as_posix()
+        if path not in self._files:
+            raise ValueError("source_outside_reviewed_repository_scope")
+        return self._files[path]
+
+    def _content(self, path):
+        entry = self._entry(path)
+        if int(self._git("cat-file", "-s", entry["blob"])) > 2_000_000:
+            raise ValueError("source_requires_external_page_access")
+        return self._git("cat-file", "blob", entry["blob"]).decode("utf-8")
+
+    def read(self, path, first_line, last_line):
+        entry = self._entry(path)
+        if (type(first_line) is not int or type(last_line) is not int or
+                not 1 <= first_line <= last_line or last_line - first_line >= 150):
+            raise ValueError("request_a_reviewed_source_page")
+        lines = io.StringIO(self._content(path)).readlines()
+        if last_line > len(lines):
+            raise ValueError("source_page_out_of_bounds")
+        exact = "".join(lines[first_line - 1:last_line])
+        if len(exact.encode("utf-8")) > 16000:
+            raise ValueError("request_a_smaller_source_page")
+        return {"project": self.project, "commit": self.commit, "path": path, "blob": entry["blob"],
+                "first_line": first_line, "last_line": last_line, "content": exact,
+                "sha256": hashlib.sha256(exact.encode("utf-8")).hexdigest()}
+
+    def catalog(self):
+        return {"project": self.project, "commit": self.commit,
+                "files": {path: dict(entry) for path, entry in self._files.items()}}
+
+    def symbols(self, path):
+        """Find declaration anchors. Inspect the original file for the full implementation."""
+        text = self._content(path)
+        return [{"name": item.group(1), "line": text.count("\n", 0, item.start(1)) + 1}
+                for item in _SYMBOL.finditer(text)]
