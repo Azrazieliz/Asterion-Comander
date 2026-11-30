@@ -1,7 +1,7 @@
 """Fail-closed isolated source candidate executor for existing overnight cycles.
 
-An independent local model may propose exactly ONE file replacement with a
-baseline SHA. It cannot choose paths, commands, credentials, branches, tests or
+An independent local model may propose replacements within a reviewed file scope,
+each bound to its original SHA. It cannot choose commands, credentials, branches, tests or
 production promotion. All work happens in an isolated git worktree. Tests that
 execute candidate code require an external configured sandbox; without one,
 only static checks run and the candidate is explicitly NOT source-tested.
@@ -62,6 +62,16 @@ class CandidateRejected(ValueError):
         self.diagnostic=diagnostic
 
 
+def _reviewed_paths(task):
+    if "target_paths" not in task:
+        return (task["target_path"],)
+    paths = task["target_paths"]
+    if ("target_path" in task or not isinstance(paths, (list, tuple)) or not 1 <= len(paths) <= 8
+            or not all(isinstance(p, str) for p in paths) or len(set(paths)) != len(paths)):
+        raise ValueError("invalid_reviewed_source_scope")
+    return tuple(paths)
+
+
 class CandidateExecutor:
     def __init__(self, canonical_root, isolated_root, *, sandbox_test=None):
         self.canonical = Path(canonical_root).resolve(strict=True)
@@ -77,23 +87,44 @@ class CandidateExecutor:
         # No sandbox: syntax/diff checks only; no functional certification.
         self.sandbox_test = sandbox_test
 
-    def _check_candidate(self, content: str, task: dict) -> tuple[Path, bytes, str]:
+    def _check_candidate(self, content: str, task: dict):
         if not isinstance(content, str) or len(content) > 500000:
             raise ValueError("invalid_local_model_edit")
         try:
             edit = json.loads(content)
         except json.JSONDecodeError as exc:
             raise CandidateRejected("model_must_return_machine_readable_json") from exc
-        if not isinstance(edit, dict) or set(edit) != {
-            "task_id","target_path","expected_sha256","replacement","next_work"}:
+        multi = "target_paths" in task
+        required = {"task_id", "next_work"} | ({"files"} if multi else {
+            "target_path", "expected_sha256", "replacement"})
+        if not isinstance(edit, dict) or set(edit) != required:
             raise CandidateRejected("model_candidate_schema_mismatch")
-        if edit["task_id"] != task["task_id"] or edit["target_path"] != task["target_path"]:
+        if edit["task_id"] != task["task_id"]:
             raise ValueError("model_attempted_out_of_scope_edit")
-        if not isinstance(edit["replacement"], str) or not 1 <= len(edit["replacement"]) <= 200000:
-            raise ValueError("invalid_replacement_size")
         if not isinstance(edit["next_work"], str) or not 3 <= len(edit["next_work"]) <= 2000:
             raise ValueError("invalid_next_work")
-        path = Path(task["target_path"])
+        approved = _reviewed_paths(task)
+        files = edit["files"] if multi else [
+            {"path": edit["target_path"], "expected_sha256": edit["expected_sha256"],
+             "replacement": edit["replacement"]}]
+        if not isinstance(files, list) or not 1 <= len(files) <= len(approved):
+            raise CandidateRejected("invalid_candidate_file_count")
+        changes = {}
+        for proposal in files:
+            if not isinstance(proposal, dict) or set(proposal) != {"path", "expected_sha256", "replacement"}:
+                raise CandidateRejected("model_candidate_file_schema_mismatch")
+            name = proposal["path"]
+            if not isinstance(name, str) or name not in approved:
+                raise ValueError("model_attempted_out_of_scope_edit")
+            path, data, expected = self._check_file(proposal, forbid_tests=multi)
+            if path in changes:
+                raise CandidateRejected("duplicate_candidate_path")
+            changes[path] = (data, expected)
+        return changes, edit["next_work"]
+
+    def _check_file(self, edit, *, forbid_tests):
+        name = edit["path"]
+        path = Path(name)
         if path.is_absolute() or ".." in path.parts or path.suffix not in _ALLOWED_EXT:
             raise ValueError("target_not_in_verified_source_allowlist")
         if not (path.parts[0] in {"asterion_remote","android","scripts"}):
@@ -104,12 +135,15 @@ class CandidateExecutor:
                    "scripts/control_ai_candidate_acquisition.py",
                    "asterion_remote/independent_dev_executor.py",
                    "asterion_remote/isolated_test_runner.py")
-        if path.as_posix() in protected:
+        if path.as_posix() in protected or (forbid_tests and any(
+                part in {"tests", "test", "androidTest"} for part in path.parts)):
             raise ValueError("privileged_development_infrastructure_locked")
-        if path.as_posix() != task["target_path"]:
+        if path.as_posix() != name:
             raise ValueError("noncanonical_target_path")
-        if not _HASH.fullmatch(edit["expected_sha256"]):
+        if not isinstance(edit["expected_sha256"], str) or not _HASH.fullmatch(edit["expected_sha256"]):
             raise ValueError("expected_sha256_required")
+        if not isinstance(edit["replacement"], str) or not 1 <= len(edit["replacement"]) <= 200000:
+            raise ValueError("invalid_replacement_size")
         replacement = edit["replacement"].encode("utf-8")
         try:
             if path.suffix==".py":
@@ -118,13 +152,12 @@ class CandidateExecutor:
                 json.loads(edit["replacement"])
         except (SyntaxError,json.JSONDecodeError) as invalid:
             raise CandidateRejected("candidate_source_syntax_failed") from invalid
-        return path,replacement,edit["next_work"]
+        return path, replacement, edit["expected_sha256"]
 
     def run(self, content: str, cycle_id: str, request_id: str, task: dict, *, baseline=None) -> dict:
         if not _SAFE_ID.fullmatch(request_id):
             raise ValueError("invalid_unique_turn_id")
-        rel, replacement, next_work = self._check_candidate(content, task)
-        proposal = json.loads(content)
+        changes, next_work = self._check_candidate(content, task)
         candidate_dir = self.isolated / request_id
         if candidate_dir.exists():
             raise RuntimeError("candidate_worktree_exists_outcome_uncertain")
@@ -132,16 +165,19 @@ class CandidateExecutor:
         baseline=verified_commit(self.canonical,baseline)
         _git(self.canonical,"worktree","add","--detach",
              str(candidate_dir),baseline,timeout=90)
-        target=candidate_dir / rel
-        if target.is_symlink() or not target.is_file() or candidate_dir not in target.resolve().parents:
-            raise ValueError("candidate_target_missing_or_unsafe")
-        prior=_committed_source(self.canonical,baseline,rel.as_posix()) if exact_baseline else target.read_bytes()
-        if _sha(prior)!=proposal["expected_sha256"]:
-            raise ValueError("candidate_outdated_source_sha")
-        if prior==replacement:
-            raise CandidateRejected("candidate_has_no_changes")
-        target.write_bytes(replacement)
-        _git(candidate_dir,"add","--",rel.as_posix())
+        for rel, (replacement, expected) in changes.items():
+            target = candidate_dir / rel
+            if target.is_symlink() or not target.is_file() or candidate_dir not in target.resolve().parents:
+                raise ValueError("candidate_target_missing_or_unsafe")
+            prior = _committed_source(self.canonical, baseline, rel.as_posix()) if exact_baseline else target.read_bytes()
+            if _sha(prior) != expected:
+                raise ValueError("candidate_outdated_source_sha")
+            if prior == replacement:
+                raise CandidateRejected("candidate_has_no_changes")
+        for rel, (replacement, _) in changes.items():
+            (candidate_dir / rel).write_bytes(replacement)
+        changed_paths = sorted(rel.as_posix() for rel in changes)
+        _git(candidate_dir,"add","--",*changed_paths)
         formatting = subprocess.run(
             ["git","-C",str(candidate_dir),"diff","--cached","--check"],
             capture_output=True,text=True,errors="replace",timeout=60,check=False,
@@ -167,25 +203,37 @@ class CandidateExecutor:
         commit=_git(candidate_dir,"rev-parse","HEAD")
         verified_commit(candidate_dir,commit)
         tree=_git(candidate_dir,"rev-parse",commit+"^{tree}")
-        if test.get("tree_sha",tree)!=tree:
+        if test.get("tree_sha", None if "target_paths" in task else tree)!=tree:
             raise RuntimeError("candidate_commit_differs_from_tested_tree")
+        sources = [{"path": name, "file_sha256": _sha(_committed_source(candidate_dir, commit, name))}
+                   for name in changed_paths]
         proof={
             "baseline":baseline,"candidate_commit":commit,
-            "path":rel.as_posix(),"file_sha256":_sha(_committed_source(candidate_dir,commit,rel.as_posix())),
             "tested_tree":tree,"workspace":request_id,
             "test_receipt":test["receipt_sha256"],"runner_kind":test["runner_kind"],
-            "production_promoted":False}
+            "production_promoted":False,
+            **({"files": sources} if "target_paths" in task else sources[0])}
         receipt=_sha(json.dumps(proof,sort_keys=True).encode("utf-8"))
         return {"candidate_commit":commit,"evidence_sha256":receipt,"proof":proof,
                 "work_summary":"Isolated candidate "+commit[:12]+
-                    " changed "+rel.as_posix()+"; verified isolated tests; NOT installed",
+                    " changed "+", ".join(changed_paths)+"; verified isolated tests; NOT installed",
                 "next_work":next_work,"done":False,"acceptance_verified":False,
                 "verification_level":"source_tested"}
 
 
     def verify_receipt(self, proof, evidence, task):
+        approved = _reviewed_paths(task)
+        files = proof.get("files") if "target_paths" in task else [
+            {"path": proof.get("path"), "file_sha256": proof.get("file_sha256")}]
+        if (not isinstance(files, list) or not 1 <= len(files) <= len(approved) or
+                any(not isinstance(entry, dict) or set(entry) != {"path", "file_sha256"} or
+                    entry["path"] not in approved or not _HASH.fullmatch(str(entry["file_sha256"]))
+                    for entry in files)):
+            raise ValueError("invalid_candidate_evidence_files")
+        paths = [entry["path"] for entry in files]
+        if paths != sorted(set(paths)):
+            raise ValueError("invalid_candidate_evidence_files")
         if (_sha(json.dumps(proof,sort_keys=True).encode("utf-8"))!=evidence or
-                proof.get("path")!=task["target_path"] or
                 not _SAFE_ID.fullmatch(proof["workspace"]) or
                 not _HASH.fullmatch(proof["test_receipt"]) or
                 proof["runner_kind"] not in {"isolated_container","isolated_vm"} or
@@ -198,25 +246,28 @@ class CandidateExecutor:
         if (_git(path,"rev-parse","HEAD")!=commit or
             _git(path,"rev-parse",commit+"^1")!=proof["baseline"] or
             _git(path,"rev-parse",commit+"^{tree}")!=proof["tested_tree"] or
-            _git(path,"diff-tree","--no-commit-id","--name-only","-r",commit)!=proof["path"] or
-            _sha(_committed_source(path,commit,proof["path"]))!=proof["file_sha256"]):
+                _git(path,"diff-tree","--no-commit-id","--name-only","-r","-z",commit).removesuffix("\0").split("\0")!=paths or
+                any(_sha(_committed_source(path,commit,entry["path"]))!=entry["file_sha256"]
+                    for entry in files)):
             raise ValueError("candidate_evidence_no_longer_matches_commit")
 
 
-def source_context(canonical_root, task, *, max_chars=20000,baseline=None) -> str:
-    """Ground model work in exactly the task-owned source; no broad credential reads."""
-    root=Path(canonical_root).resolve(strict=True)
-    if baseline is not None:
-        data=_committed_source(root,verified_commit(root,baseline),task["target_path"])
-    else:
-        path=root / task["target_path"]
-        if (path.is_symlink() or not path.is_file() or root not in path.resolve().parents
-                or path.stat().st_size>200000):
-            raise ValueError("source_not_safely_readable")
-        data=path.read_bytes()
-    source=data.decode("utf-8")
-    if len(source)>max_chars:
+def source_context(canonical_root, task, *, max_chars=20000, baseline=None) -> str:
+    """Ground model work in the exact reviewed sources."""
+    root = Path(canonical_root).resolve(strict=True)
+    baseline = verified_commit(root, baseline) if baseline is not None else None
+    sources = []
+    for relative in _reviewed_paths(task):
+        if baseline is not None:
+            data = _committed_source(root, baseline, relative)
+        else:
+            path = root / relative
+            if (path.is_symlink() or not path.is_file() or root not in path.resolve().parents
+                    or path.stat().st_size > 200000):
+                raise ValueError("source_not_safely_readable")
+            data = path.read_bytes()
+        sources.append({"file": relative, "sha256": _sha(data), "source": data.decode("utf-8")})
+    if sum(len(item["source"]) for item in sources) > max_chars:
         raise ValueError("source_exceeds_model_context_budget")
-    return json.dumps({"task_id":task["task_id"],
-        "goal":task["goal"],"file":task["target_path"],
-        "sha256":_sha(data),"source":source},ensure_ascii=False)
+    return json.dumps({"task_id": task["task_id"], "goal": task["goal"],
+        **({"files": sources} if "target_paths" in task else sources[0])}, ensure_ascii=False)
