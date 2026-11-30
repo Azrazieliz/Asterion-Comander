@@ -46,6 +46,7 @@ jobs:
             tests/test_control_ai_context_requirements.py \
             tests/test_control_ai_workspace.py \
             tests/test_control_ai_requirements_snapshot.py \
+            tests/test_control_android_requirements_staging.py \
             tests/test_ui_truthful_status.py \
             tests/test_control_capability_ui_0933.py \
             tests/test_control_ai_routes.py \

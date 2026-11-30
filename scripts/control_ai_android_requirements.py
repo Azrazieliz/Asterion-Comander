@@ -12,13 +12,16 @@ from scripts.control_ai_requirements_snapshot import snapshot
 def asset(root):
     index = json.loads((root / "docs/CONTROL_AI_REQUIREMENT_ANCHORS_20261126.json").read_text(encoding="utf-8"))
     result = snapshot(root, index)
-    return {
+    result_asset = {
         "schema": "asterion.control.android-requirements/1",
         "index_sha256": result["canonical_index_sha256"],
         "unresolved_ids": result["unresolved_ids"],
         "potential_conflicts": result["potential_conflicts"],
         "records": [record for partition in result["partitions"] for record in partition],
     }
+    if "source_set_sha256" in result:
+        result_asset["source_set_sha256"] = result["source_set_sha256"]
+    return result_asset
 
 
 if __name__ == "__main__":

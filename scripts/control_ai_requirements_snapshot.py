@@ -121,11 +121,14 @@ def snapshot(root:Path,index:dict,*,max_pack_chars:int=12000)->dict:
     # the existing evidence engine hashes the actual checkout line endings.
     index_digest=hashlib.sha256(json.dumps(index,sort_keys=True,
         ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()
+    source_oids = {name: row["blob_sha"] for name, row in sorted(sources.items())}
+    encoded_oids = json.dumps(source_oids, sort_keys=True, ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8")
     result.update({
         "index_schema":SCHEMA,
         "canonical_index_sha256":index_digest,
-        "source_git_blob_oids":{name:row["blob_sha"] for name,row in
-                                sorted(sources.items())},
+        "source_git_blob_oids":source_oids,
+        "source_set_sha256":hashlib.sha256(encoded_oids).hexdigest(),
         "source_count":len(sources),
         "indexed_records":len(records),
         "owner_topic_coverage":sorted(topics),
