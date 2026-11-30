@@ -17,6 +17,8 @@ python -m scripts.control_ai_repository_catalog --root . --project AsterionContr
 
 For an existing reviewed Cycle, add `--repository-embedding-endpoint http://127.0.0.1:18834/v1/embeddings` to the normal independent worker invocation. The supplied manifest includes review references for its six initial tasks. The endpoint owner controls model loading.
 
+Use the catalog's `--find-symbol NAME` action for an exact declaration lookup across the approved scope. It includes Unicode names and returns path, declaration line, Git blob and revision for each match. Those references work with the existing `--read` action.
+
 ## Evidence
 
 Local source validation passed 41 regression checks covering Cycle state, exact originals, source expansion, two import hops and scope enforcement. Native CPU verification used llama.cpp revision `4b77dee0524c64b8471869232e2958bd9589607d` and the pinned GGUF. The real catalog lookup ranked `asterion_remote/dev_backlog.py` first for atomic Cycle reservation. A fresh process recovered the same catalog result. The Cycle context builder recovered all six selected or requested spans byte for byte from Git, including the mandatory owner passage. Peak sampled retriever RSS was 1,176,368 KiB. The test ran on a Linux host.

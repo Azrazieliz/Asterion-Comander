@@ -32,6 +32,9 @@ def fixture(tmp_path):
         return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
     git("init", "-q")
+    # The fixture deliberately commits mixed CRLF/LF bytes. Disable host
+    # newline conversion for this temporary repository only.
+    git("config", "core.autocrlf", "false")
     git("add", ".")
     git("-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-qm", "Reviewed repository")
     return root, git("rev-parse", "HEAD"), files
