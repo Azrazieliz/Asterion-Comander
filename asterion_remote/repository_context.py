@@ -117,3 +117,20 @@ class RepositoryContext:
         text = self._content(path)
         return [{"name": item.group(1), "line": text.count("\n", 0, item.start(1)) + 1}
                 for item in _SYMBOL.finditer(text)]
+
+    def find_symbol(self, name, limit=20):
+        """Find exact declaration anchors throughout the reviewed source scope."""
+        if not isinstance(name, str) or not name.isidentifier():
+            raise ValueError("invalid_repository_symbol_name")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("invalid_repository_symbol_limit")
+        matches = []
+        for path, entry in sorted(self._files.items()):
+            if entry["category"] != "source":
+                continue
+            for symbol in self.symbols(path):
+                if symbol["name"] == name:
+                    matches.append({**symbol, "path": path, "blob": entry["blob"], "commit": self.commit})
+                    if len(matches) == limit:
+                        return matches
+        return matches

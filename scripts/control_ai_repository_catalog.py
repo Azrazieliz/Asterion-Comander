@@ -18,6 +18,7 @@ def main():
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--read", nargs=3, metavar=("FILE", "FIRST", "LAST"))
     actions.add_argument("--symbols")
+    actions.add_argument("--find-symbol")
     actions.add_argument("--search")
     parser.add_argument("--embedding-endpoint")
     parser.add_argument("--limit", type=int, default=4)
@@ -29,6 +30,9 @@ def main():
     elif args.symbols is not None:
         result = {"project": context.project, "commit": context.commit,
                   "path": args.symbols, "symbols": context.symbols(args.symbols)}
+    elif args.find_symbol is not None:
+        result = {"project": context.project, "commit": context.commit,
+                  "matches": context.find_symbol(args.find_symbol, limit=args.limit)}
     elif args.search is not None:
         if args.embedding_endpoint is None:
             parser.error("--search requires --embedding-endpoint")
