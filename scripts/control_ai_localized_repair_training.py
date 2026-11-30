@@ -133,7 +133,7 @@ def gather(root, out):
     setup_repo(metadata, "https://github.com/soarsmu/BugsInPy")
     git(metadata, "fetch", "--depth=1", "origin", METADATA)
     git(metadata, "checkout", "--detach", METADATA)
-    rows, skipped, seen = [], [], set()
+    rows, skipped, seen, input_splits = [], [], set(), {}
     for project, (url, split) in PROJECTS.items():
         repo = root / project
         try:
@@ -171,9 +171,10 @@ def gather(root, out):
                         if max(len(x), len(y)) > 6000 or min(len(x), len(y)) < 20:
                             continue
                         identity = (sha(x.encode()), sha(y.encode()))
-                        if identity in seen:
+                        if identity in seen or input_splits.get(identity[0], split) != split:
                             continue
                         seen.add(identity)
+                        input_splits[identity[0]] = split
                         rows.append({"project": project, "url": url, "split": split, "bug": bug,
                                      "before": before, "after": after, "path": path, "symbol": name,
                                      "before_file_sha256": sha(old), "after_file_sha256": sha(new),
@@ -340,7 +341,6 @@ def run(args):
         write_json(out / (label + ".json"), result)
         return result
 
-    base = evaluate("base")
     model = get_peft_model(model, LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, r=8,
                           lora_alpha=16, lora_dropout=0.05, target_modules=["q", "v"]))
     model.config.use_cache = False
@@ -382,7 +382,7 @@ def run(args):
         optimizer.step()
         scheduler.step()
         losses.append(float(value.detach()))
-        if step % 16 == 0 or step == steps:
+        if step % 16 == 0 or step == 8 or step == steps:
             model.eval()
             with torch.inference_mode():
                 score = sum(float(loss(row)) for row in admitted["validation"][:12]) / min(12, len(admitted["validation"]))
@@ -403,6 +403,9 @@ def run(args):
             print("completed_updates", step, "validation_loss", score, flush=True)
     if digest() == initial:
         raise RuntimeError("trainable_weights_unchanged")
+    model.config.use_cache = True
+    with model.disable_adapter():
+        base = evaluate("base")
     model.load_adapter(best[1] / "adapter", adapter_name="selected", is_trainable=False)
     model.set_adapter("selected")
     trained = evaluate("trained")
