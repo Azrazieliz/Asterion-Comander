@@ -66,6 +66,24 @@ def test_atomic_seed_preserves_prior_work_and_rejects_ghost_dependency(cycle):
         dev_backlog.seed(cycle,[changed])
 
 
+def test_legacy_backlog_migrates_and_multifile_scope_is_immutable(cycle):
+    legacy = item("taskfirst")
+    dev_backlog.seed(cycle, [legacy])
+    connection = overnight_supervisor._db()
+    try:
+        connection.execute("ALTER TABLE dev_backlog DROP COLUMN target_paths")
+    finally:
+        connection.close()
+    assert dev_backlog.snapshot(cycle)[0]["target_path"] == legacy["target_path"]
+    task = item("tasksecond", ["taskfirst"])
+    files = [task.pop("target_path"), "asterion_remote/local_model_provider.py"]
+    task["target_paths"] = files
+    dev_backlog.seed(cycle, [task])
+    assert dev_backlog.snapshot(cycle)[1]["target_paths"] == files
+    with pytest.raises(ValueError, match="existing_task"):
+        dev_backlog.seed(cycle, [{**task, "target_paths": files[:1]}])
+
+
 def test_receipt_cannot_forge_device_acceptance(cycle):
     dev_backlog.seed(cycle,[item("taskfirst")])
     dev_backlog.claim(cycle)

@@ -1,4 +1,3 @@
-from pathlib import Path
 import subprocess
 
 import pytest
@@ -11,6 +10,7 @@ def test_repository_scope_and_source_survive_later_worktree_edits(tmp_path):
         return subprocess.check_output(["git", "-C", str(tmp_path), *args], text=True).strip()
 
     git("init", "-q")
+    git("config", "core.autocrlf", "false")
     (tmp_path / "src").mkdir()
     (tmp_path / "docs").mkdir()
     code = tmp_path / "src/service.py"
