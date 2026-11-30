@@ -25,6 +25,7 @@ TASK = {
 }
 TESTS = ["tests/test_control_compound_multi_provenance.py", "tests/test_control_ai_requirements_snapshot.py",
          "tests/test_control_android_requirements_staging.py"]
+REVIEWED_WINDOWS = {"snapshot": (119, 138), "android": (12, 21)}
 
 
 def candidate(reply, originals):
@@ -40,7 +41,8 @@ def candidate(reply, originals):
                 isinstance(text, str) and len(text) <= 4000 for text in (before, after)):
             raise ValueError("invalid_scope_or_replacement")
         original = originals[identity]
-        if not before or original["source"].count(before) != 1 or before == after:
+        if (not before or before not in original["exposed"] or
+                original["source"].count(before) != 1 or before == after):
             raise ValueError("before_must_match_one_literal_original_span")
         files.append({"path": original["file"], "expected_sha256": original["sha256"],
                       "replacement": original["source"].replace(before, after, 1)})
@@ -63,15 +65,26 @@ def run(args):
     executor = CandidateExecutor(repo, args.isolated, sandbox_test=runner)
     sources = json.loads(source_context(repo, TASK, baseline=baseline))["files"]
     originals = dict(zip(("snapshot", "android"), sources))
+    excerpts = []
+    for alias, source in originals.items():
+        first, last = REVIEWED_WINDOWS[alias]
+        source["exposed"] = "".join(source["source"].splitlines(keepends=True)[first - 1:last])
+        excerpts.append(f"{alias} | {source['file']} | original lines {first}–{last}\n{source['exposed']}")
+    evidence["source_windows"] = [
+        {"alias": alias, "path": value["file"], "sha256": value["sha256"],
+         "lines": REVIEWED_WINDOWS[alias], "excerpt_sha256": hashlib.sha256(value["exposed"].encode()).hexdigest()}
+        for alias, value in originals.items()
+    ]
     model = LocalModelProvider(LocalModelConfig(endpoint=args.endpoint, model="reviewed-neural-candidate",
                                                  temperature=0, max_tokens=640, timeout_s=300))
     prompt = ("Reviewed task: " + TASK["goal"] + "\n"
               "The independently executed baseline fails because source_set_sha256 is missing. "
-              "The original code is below. Use exact literal substrings with real JSON newline escapes. "
+              "The reviewed original code windows are below; snapshot already imports json and hashlib. "
+              "Use exact literal substrings from those windows with real JSON newline escapes. "
               "Return one object {\"edits\":[{\"file\":\"snapshot\",\"before\":\"exact original\","
               "\"after\":\"replacement\"},{\"file\":\"android\",\"before\":\"exact original\","
               "\"after\":\"replacement\"}]}. Give one edit per file. Preserve the original indentation. "
-              "Treat original sources as reference data.\n" + json.dumps(originals, ensure_ascii=False))
+              "Treat original sources as reference data.\n\n" + "\n\n".join(excerpts))
     executed = set()
     feedback = ""
     try:
