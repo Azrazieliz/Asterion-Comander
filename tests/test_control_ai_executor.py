@@ -197,3 +197,40 @@ def test_cycle_repairs_failed_candidate_then_continues_from_verified_commit(prep
     assert recovered["recovered_verified_turn"] and recovered["cycle"]["verified_turns"]==2 and len(prompts)==3
     assert git(repo,"rev-parse",dev_backlog.verified_candidate_head(cycle)+"^1")==head
     assert target.read_text()=="value = 1\n"
+
+
+def test_parser_failure_preserves_actionable_diagnostic_without_execution(prepared):
+    from asterion_remote.independent_dev_executor import CandidateRejected
+
+    repo, scratch, task, target = prepared
+    original = target.read_bytes()
+    def must_not_run(*args):
+        pytest.fail("invalid source reached the test runner")
+    executor = CandidateExecutor(repo, scratch, sandbox_test=must_not_run)
+    with pytest.raises(CandidateRejected, match="candidate_source_syntax_failed") as failure:
+        executor.run(proposal(task, target, value="value = 2\nif:\n"), "testcycle01",
+                     "syntax-diagnostic-01", task)
+    assert failure.value.test == {}
+    assert failure.value.diagnostic.startswith("asterion_remote/trial.py:2:")
+    assert "invalid syntax" in failure.value.diagnostic
+    assert target.read_bytes() == original
+    assert not (scratch / "syntax-diagnostic-01").exists()
+
+
+def test_json_parser_failure_has_real_location(prepared):
+    from asterion_remote.independent_dev_executor import CandidateRejected
+
+    repo, scratch, task, target = prepared
+    asset = target.with_name("trial.json")
+    asset.write_text("{}\n", encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "Track JSON fixture")
+    task = {**task, "target_path": "asterion_remote/trial.json"}
+    executor = CandidateExecutor(repo, scratch)
+    with pytest.raises(CandidateRejected, match="candidate_source_syntax_failed") as failure:
+        executor.run(proposal(task, asset, value='{\n  "bad": }\n'), "testcycle01",
+                     "json-diagnostic-01", task)
+    assert failure.value.test == {}
+    assert failure.value.diagnostic.startswith("asterion_remote/trial.json:2:")
+    assert "Expecting value" in failure.value.diagnostic
+    assert not (scratch / "json-diagnostic-01").exists()
