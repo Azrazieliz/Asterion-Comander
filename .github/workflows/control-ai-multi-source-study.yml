@@ -1,0 +1,107 @@
+name: Control independent multi-file neural trial
+on:
+  push:
+    branches: [ai-candidate/repository-provenance-trial-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+jobs:
+  evaluate:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - specialist: swe7
+            source: SWE-bench/SWE-agent-LM-7B@a44fce0216647696a7437126e82fc1eaa34008d7
+            repo: mradermacher/SWE-agent-LM-7B-GGUF
+            revision: eb7aaf78639f3b21df4870d8dbae1ece6107229c
+            file: SWE-agent-LM-7B.Q4_K_M.gguf
+            sha256: 3b452cd43aba0a5c8b53da372bd959fa038a095417d50c14dc0812653412895a
+          - specialist: fim7
+            source: TIGER-Lab/FIM-7B@5a1d4294185e4fa0bbd40750c87d0beab7e67a3a
+            repo: mradermacher/FIM-7B-GGUF
+            revision: c6b2f7a4b7462c1c74a892b27325e2e34e09f07d
+            file: FIM-7B.Q4_K_M.gguf
+            sha256: c977a5e45a86517b02a64c13efba0aaf1ae4137f1bbc1190e439b97ec7c2e42e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Restore pinned native runtime and reviewed model
+        env:
+          QUANT_REPO: ${{ matrix.repo }}
+          QUANT_REVISION: ${{ matrix.revision }}
+          QUANT_FILE: ${{ matrix.file }}
+          QUANT_SHA256: ${{ matrix.sha256 }}
+          SOURCE_MODEL: ${{ matrix.source }}
+        run: |
+          mkdir -p evidence models
+          (cd engine && sha256sum -c engine.sha256 && tar -xzf engine.tar.gz)
+          python -m pip install --disable-pip-version-check huggingface-hub==0.34.4
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from huggingface_hub import HfApi, hf_hub_download
+          env = os.environ
+          name, rev = env['SOURCE_MODEL'].split('@')
+          api = HfApi(token=False)
+          original = api.model_info(name, revision=rev)
+          conversion = api.model_info(env['QUANT_REPO'], revision=env['QUANT_REVISION'])
+          assert all((record.card_data or {}).get('license') == 'apache-2.0' for record in (original, conversion))
+          path = Path(hf_hub_download(env['QUANT_REPO'], env['QUANT_FILE'], revision=env['QUANT_REVISION'],
+                                      local_dir='models', token=False))
+          with path.open('rb') as src:
+              assert hashlib.file_digest(src, 'sha256').hexdigest() == env['QUANT_SHA256']
+          Path('evidence/model-provenance.json').write_text(json.dumps({k: env[k] for k in
+              ('SOURCE_MODEL','QUANT_REPO','QUANT_REVISION','QUANT_FILE','QUANT_SHA256')}, indent=2))
+          PY
+      - name: Prepare existing trusted container test route
+        run: |
+          docker pull python:3.11-slim-bookworm
+          base=$(docker image inspect python:3.11-slim-bookworm --format '{{index .RepoDigests 0}}')
+          build=$(mktemp -d)
+          printf 'FROM %s\nRUN pip install --no-cache-dir pytest==8.4.2\n' "$base" > "$build/Dockerfile"
+          docker build -t reviewed-control-multi-test "$build"
+          echo "CONTROL_TEST_IMAGE=$(docker inspect --type=image reviewed-control-multi-test --format '{{.Id}}')" >> "$GITHUB_ENV"
+          printf '%s\n' "$base" > evidence/test-base.txt
+      - name: Run actual candidate inference and isolated multi-file acceptance
+        env:
+          QUANT_FILE: ${{ matrix.file }}
+        run: |
+          engine/llama-server --model "models/$QUANT_FILE" --host 127.0.0.1 --port 18733 --ctx-size 8192 \
+            --parallel 1 --no-context-shift --no-warmup --load-mode mmap --flash-attn on \
+            --cache-type-k q8_0 --cache-type-v q8_0 -b 384 -ub 128 -ngl 0 -t 4 \
+            --alias reviewed-neural-candidate > evidence/native.log 2>&1 &
+          native=$!
+          trap 'kill "$native" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 120); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18733/health >/dev/null 2>&1; then break; fi
+            kill -0 "$native"
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18733/health
+          python -m scripts.control_ai_multi_source_study --endpoint http://127.0.0.1:18733/v1/chat/completions \
+            --test-image "$CONTROL_TEST_IMAGE" --isolated "$RUNNER_TEMP/reviewed-candidates" --out evidence
+      - name: Retain raw observations and exact test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-multi-source-${{ matrix.specialist }}
+          path: evidence/
+          retention-days: 30
