@@ -1,0 +1,134 @@
+name: Control coding foundation comparison
+on:
+  push:
+    branches: [ai-candidate/coding-foundations-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  HF_HUB_DISABLE_XET: '1'
+jobs:
+  evaluate:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: qwen35-4b-q4
+            source: Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+            repo: ggml-org/Qwen3.5-4B-GGUF
+            revision: 8d43d974efc48399cb58957ad49c8b26bf5a109c
+            file: Qwen3.5-4B-Q4_K_M.gguf
+            sha256: 217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14
+          - arm: qwen3-coder-moe-q3
+            source: Qwen/Qwen3-Coder-30B-A3B-Instruct@b2cff646eb4bb1d68355c01b18ae02e7cf42d120
+            repo: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
+            revision: b17cb02dd882d5b6ab62fc777ad2995f19668350
+            file: Qwen3-Coder-30B-A3B-Instruct-Q3_K_S.gguf
+            sha256: 17d51f5310e9a598e5ac914d30f401fb2d1bc3b6a06a846919099eac09364ae1
+          - arm: qwen3-coder-moe-iq2
+            source: Qwen/Qwen3-Coder-30B-A3B-Instruct@b2cff646eb4bb1d68355c01b18ae02e7cf42d120
+            repo: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
+            revision: b17cb02dd882d5b6ab62fc777ad2995f19668350
+            file: Qwen3-Coder-30B-A3B-Instruct-UD-IQ2_M.gguf
+            sha256: 7055a02d4d974fd68b26b095a9c676f099507aed1171f89a47275025df3f521d
+          - arm: devstral-small-dense-q3
+            source: mistralai/Devstral-Small-2-24B-Instruct-2512@d9ff3a2e073c5593f4d4fef4513eb067e862839f
+            repo: bartowski/mistralai_Devstral-Small-2-24B-Instruct-2512-GGUF
+            revision: 027695770ae1de77c2f6fb19f8e1ba9d65fcd15d
+            file: mistralai_Devstral-Small-2-24B-Instruct-2512-Q3_K_S.gguf
+            sha256: 0b20eba960c2b3408d3570784acde50dfbcb00c4bc2141c265e6ecd80fb76d29
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Restore exact weights and capture resource preflight
+        env:
+          QUANT_REPO: ${{ matrix.repo }}
+          QUANT_REVISION: ${{ matrix.revision }}
+          QUANT_FILE: ${{ matrix.file }}
+          QUANT_SHA256: ${{ matrix.sha256 }}
+          SOURCE_MODEL: ${{ matrix.source }}
+        run: |
+          mkdir -p evidence
+          (df -B1; free -b; nproc) > evidence/resources.txt
+          (cd engine && sha256sum -c engine.sha256 && tar -xzf engine.tar.gz)
+          python -m pip install --disable-pip-version-check huggingface-hub==0.34.4
+          python - <<'PY'
+          import hashlib, json, os, shutil
+          from pathlib import Path
+          from huggingface_hub import HfApi, hf_hub_download
+          env = os.environ
+          name, rev = env['SOURCE_MODEL'].split('@')
+          api = HfApi(token=False)
+          original = api.model_info(name, revision=rev)
+          conversion = api.model_info(env['QUANT_REPO'], revision=env['QUANT_REVISION'], files_metadata=True)
+          assert all((record.card_data or {}).get('license') == 'apache-2.0' for record in (original, conversion))
+          candidate = next(item for item in conversion.siblings if item.rfilename == env['QUANT_FILE'])
+          root = Path(env['RUNNER_TEMP']) / 'models'
+          assert candidate.lfs.sha256 == env['QUANT_SHA256']
+          assert candidate.size + 2_000_000_000 < shutil.disk_usage(root.parent).free, 'insufficient_model_disk'
+          receipt = {key: env[key] for key in ('SOURCE_MODEL', 'QUANT_REPO', 'QUANT_REVISION',
+                                               'QUANT_FILE', 'QUANT_SHA256')}
+          receipt['bytes'] = candidate.size
+          Path('evidence/model-provenance.json').write_text(json.dumps(receipt, indent=2))
+          path = Path(hf_hub_download(env['QUANT_REPO'], env['QUANT_FILE'], revision=env['QUANT_REVISION'],
+                                      local_dir=root, token=False))
+          with path.open('rb') as src:
+              assert hashlib.file_digest(src, 'sha256').hexdigest() == env['QUANT_SHA256']
+          with Path(env['GITHUB_ENV']).open('a') as stream:
+              stream.write(f'CONTROL_MODEL_PATH={path}\n')
+          PY
+      - name: Build the isolated acceptance image
+        run: |
+          docker pull python:3.11-slim-bookworm
+          base=$(docker image inspect python:3.11-slim-bookworm --format '{{index .RepoDigests 0}}')
+          build=$(mktemp -d)
+          cat > "$build/Dockerfile" <<EOF
+          FROM $base
+          RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+          RUN pip install --no-cache-dir pytest==8.4.2
+          EOF
+          docker build -t reviewed-control-coding "$build"
+          echo "CONTROL_TEST_IMAGE=$(docker inspect --type=image reviewed-control-coding --format '{{.Id}}')" >> "$GITHUB_ENV"
+          printf '%s\n' "$base" > evidence/test-base.txt
+      - name: Run native inference and verify candidate edits
+        run: |
+          engine/llama-server --model "$CONTROL_MODEL_PATH" --host 127.0.0.1 --port 18733 --ctx-size 6144 \
+            --parallel 1 --no-context-shift --no-warmup --load-mode mmap --no-repack --flash-attn on \
+            --cache-type-k q8_0 --cache-type-v q8_0 -b 384 -ub 128 -ngl 0 -t 4 \
+            --alias reviewed-foundation > evidence/native.log 2>&1 &
+          native=$!
+          trap 'kill "$native" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 120); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18733/health >/dev/null 2>&1; then break; fi
+            kill -0 "$native"
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18733/health
+          result=0
+          python -m scripts.control_ai_foundation_trial --endpoint http://127.0.0.1:18733/v1/chat/completions \
+            --test-image "$CONTROL_TEST_IMAGE" --isolated "$RUNNER_TEMP/reviewed-candidates" --out evidence || result=$?
+          awk '/VmRSS:|VmHWM:|VmSwap:/' "/proc/$native/status" >> evidence/resources.txt || true
+          exit "$result"
+      - name: Retain raw generations and isolated evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-foundation-${{ matrix.arm }}
+          path: evidence/
+          retention-days: 30
