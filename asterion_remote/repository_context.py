@@ -83,11 +83,30 @@ class RepositoryContext:
         if last_line > len(lines):
             raise ValueError("source_page_out_of_bounds")
         exact = "".join(lines[first_line - 1:last_line])
+        return self._page(path, entry["blob"], first_line, last_line, exact)
+
+    def _page(self, path, blob, first_line, last_line, exact):
         if len(exact.encode("utf-8")) > 16000:
             raise ValueError("request_a_smaller_source_page")
-        return {"project": self.project, "commit": self.commit, "path": path, "blob": entry["blob"],
+        return {"project": self.project, "commit": self.commit, "path": path, "blob": blob,
                 "first_line": first_line, "last_line": last_line, "content": exact,
                 "sha256": hashlib.sha256(exact.encode("utf-8")).hexdigest()}
+
+    def pages(self, path):
+        """Page through the exact original with bounded native embedding inputs."""
+        entry = self._entry(path)
+        first = 1
+        batch = []
+        size = 0
+        for line_number, line in enumerate(io.StringIO(self._content(path)), 1):
+            length = len(line.encode("utf-8"))
+            if batch and (len(batch) == 32 or size + length > 2400):
+                yield self._page(path, entry["blob"], first, line_number - 1, "".join(batch))
+                first, batch, size = line_number, [], 0
+            batch.append(line)
+            size += length
+        if batch:
+            yield self._page(path, entry["blob"], first, first + len(batch) - 1, "".join(batch))
 
     def catalog(self):
         return {"project": self.project, "commit": self.commit,
