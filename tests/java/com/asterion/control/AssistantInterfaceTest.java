@@ -3,6 +3,8 @@ package com.asterion.control;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.json.JSONObject;
 
@@ -27,6 +29,7 @@ public final class AssistantInterfaceTest {
     public static void main(String[] args) throws Exception {
         if (args.length > 0) {
             AssistantInterface external = AssistantInterface.parse(Files.readString(Path.of(args[0])));
+            if (args.length > 1) verifyScenario(external, args[1]);
             System.out.println("Validated " + external.title + " with " + external.fields.size() + " state fields");
             return;
         }
@@ -61,6 +64,50 @@ public final class AssistantInterfaceTest {
         reject(() -> AssistantInterface.parse("[".repeat(80) + "]".repeat(80)));
         reject(() -> AssistantInterface.parse("/* \" */" + "[".repeat(100) + "]".repeat(100)));
         System.out.println("Native interface calculations, restoration, scope and review payload passed");
+    }
+
+    private static void verifyScenario(AssistantInterface spec, String scenario) {
+        int[] values = switch (scenario) {
+            case "transfer-estimate" -> new int[]{3, 8};
+            case "batch-build" -> new int[]{2, 4};
+            case "cache-simulation" -> new int[]{2048, 4096};
+            default -> throw new IllegalArgumentException("Unknown evaluation scenario");
+        };
+        String field = spec.fields.entrySet().stream()
+            .filter(entry -> entry.getValue().initial() == values[0] && entry.getValue().max() >= values[1])
+            .map(Map.Entry::getKey).findFirst().orElseThrow(() -> new IllegalArgumentException("Missing adjustable input"));
+        Map<String, Integer> initial = spec.restore(null), updated = spec.restore(spec.update(initial, field, values[1]));
+        List<String> start = outcomes(spec.layout, initial);
+        List<String> after = outcomes(spec.layout, updated);
+        boolean correct = switch (scenario) {
+            case "transfer-estimate" -> start.containsAll(List.of("54", "4.5")) &&
+                after.containsAll(List.of("144", "12")) &&
+                start.stream().noneMatch(s -> s.startsWith("conditional:")) &&
+                after.stream().anyMatch(s -> s.startsWith("conditional:"));
+            case "batch-build" -> start.containsAll(List.of("1680", "840")) &&
+                after.containsAll(List.of("1680", "420", "1260")) && after.contains("reset:" + field + "=2");
+            case "cache-simulation" -> start.containsAll(List.of("544", "288", "event")) &&
+                after.containsAll(List.of("1088", "576", "event")) &&
+                start.stream().anyMatch(s -> s.toLowerCase(java.util.Locale.ROOT).contains("measured"));
+            default -> false;
+        };
+        check(correct, "Native behavior mismatched. Initial " + start + ". Updated " + after);
+    }
+
+    private static List<String> outcomes(AssistantInterface.Node node, Map<String, Integer> state) {
+        List<String> out = new ArrayList<>();
+        if (node instanceof AssistantInterface.Group group) {
+            for (var child : group.children()) out.addAll(outcomes(child, state));
+        } else if (node instanceof AssistantInterface.Text text) out.add(text.label());
+        else if (node instanceof AssistantInterface.Value value) out.add(value.formula().evaluate(state));
+        else if (node instanceof AssistantInterface.SetValue action)
+            out.add("reset:" + action.field() + "=" + action.formula().evaluate(state));
+        else if (node instanceof AssistantInterface.Event) out.add("event");
+        else if (node instanceof AssistantInterface.When when &&
+                 new BigDecimal(when.formula().evaluate(state)).signum() > 0)
+            for (var child : when.children()) for (var result : outcomes(child, state))
+                out.add("conditional:" + result);
+        return out;
     }
 
     private interface Operation { void run() throws Exception; }
