@@ -1,9 +1,12 @@
 """The shared durable experimental state must preserve authoritative bytes and boundaries."""
+import json
 from pathlib import Path
 
 import pytest
 
-from scripts.control_ai_compound import RepositoryContext, TrialLedger, available_actions, digest, render
+from scripts.control_ai_compound import (
+    RepositoryContext, TrialLedger, available_actions, digest, render, repair_state, validate_diagnosis,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE = "scripts/control_ai_android_requirements.py"
@@ -60,3 +63,50 @@ def test_new_expert_recovers_prior_bytes_from_existing_cycle_storage(tmp_path, m
     with pytest.raises(RuntimeError, match="advanced_concurrently"):
         replacement.append([], "observed", actor="stale", item={})
     assert first.events() == events
+
+
+def test_anchored_edit_is_exact_and_requires_observed_production_source():
+    context = RepositoryContext(ROOT, None, CASE)
+    target = context.read("target")
+    dependency = context.read("dependency")
+    before = next(line for line in target["text"].splitlines() if line.startswith("from pathlib"))
+    edit = {"operation": "replace", "source": "target", "before": before,
+            "after": before + " as FilePath"}
+    with pytest.raises(ValueError, match="before_editing"):
+        context.candidate(edit, [target], "requirements_asset_staging")
+    proposal = json.loads(context.candidate(edit, [target, dependency], "requirements_asset_staging"))
+    assert proposal["replacement"] == target["text"].replace(before, edit["after"])
+    with pytest.raises(ValueError, match="preimage_must_match"):
+        context.candidate({**edit, "before": "missing source"}, [target, dependency], "test")
+    with pytest.raises(ValueError, match="preimage_must_match"):
+        context.candidate({**edit, "before": "\n"}, [target, dependency], "test")
+
+
+def test_restart_preserves_actual_failure_when_an_identical_patch_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("ASTERION_OVERNIGHT_ROOT", str(tmp_path))
+    context = RepositoryContext(ROOT, None, CASE)
+    spec = {"task": CASE, "baseline": context.baseline, "protocol": "anchored-v1"}
+    lead = TrialLedger("shared-repair-test", spec)
+    events = lead.events()
+    target = context.read("target")
+    dependency = context.read("dependency")
+    lead.append(events, "baseline", exit_code=1, output_tail="Original file was left empty")
+    for source in (target, dependency):
+        lead.append(events, "observed", actor="lead", item=source)
+    schema, _ = available_actions(context, events, anchored=True)
+    assert schema["properties"]["operation"]["const"] == "diagnose"
+    diagnosis = {"operation": "diagnose", "source": "target", "anchor": "import",
+                 "cause": "Opening precedes encoding", "approach": "Encode first",
+                 "regression_risk": "Keep exclusive creation"}
+    validate_diagnosis(diagnosis, [target, dependency])
+    lead.append(events, "diagnosed", actor="lead", diagnosis=diagnosis)
+    lead.append(events, "executing", proposal_sha256="failed-proposal")
+    lead.append(events, "rejected", reason="new regression", test={"output_tail": "Existing file lost"})
+    lead.append(events, "rejected", reason="exact_candidate_already_verified_or_rejected")
+    recovered = TrialLedger("shared-repair-test", spec).events()
+    state = repair_state(recovered)
+    assert state["diagnosis"]["diagnosis"] == diagnosis
+    assert state["discarded_attempts"][0]["rejection"]["test"]["output_tail"] == "Existing file lost"
+    prompt = render(CASE, context, recovered, anchored=True)
+    for required in ("Original file was left empty", "Existing file lost", "Keep exclusive creation"):
+        assert required in prompt

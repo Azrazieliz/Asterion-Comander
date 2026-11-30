@@ -48,6 +48,30 @@ CANDIDATES = {
         "gemma-4-E2B-it-Q4_0.gguf", 2841481184,
         "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
     ),
+    "coder7": (
+        "Qwen/Qwen2.5-Coder-7B-Instruct", "c03e6d358207e414f1eca0bb1891e29f1db0e242",
+        "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", "13fb94bfda8c8cf22497dc57b78f391a9acb426a",
+        "qwen2.5-coder-7b-instruct-q4_k_m.gguf", 4683073536,
+        "509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c",
+    ),
+    "swe7": (
+        "SWE-bench/SWE-agent-LM-7B", "a44fce0216647696a7437126e82fc1eaa34008d7",
+        "mradermacher/SWE-agent-LM-7B-GGUF", "eb7aaf78639f3b21df4870d8dbae1ece6107229c",
+        "SWE-agent-LM-7B.Q4_K_M.gguf", 4683074432,
+        "3b452cd43aba0a5c8b53da372bd959fa038a095417d50c14dc0812653412895a",
+    ),
+    "fim7": (
+        "TIGER-Lab/FIM-7B", "5a1d4294185e4fa0bbd40750c87d0beab7e67a3a",
+        "mradermacher/FIM-7B-GGUF", "c6b2f7a4b7462c1c74a892b27325e2e34e09f07d",
+        "FIM-7B.Q4_K_M.gguf", 4683074304,
+        "c977a5e45a86517b02a64c13efba0aaf1ae4137f1bbc1190e439b97ec7c2e42e",
+    ),
+    "qwen9": (
+        "Qwen/Qwen3.5-9B", "c202236235762e1c871ad0ccb60c8ee5ba337b9a",
+        "unsloth/Qwen3.5-9B-GGUF", "3885219b6810b007914f3a7950a8d1b469d598a5",
+        "Qwen3.5-9B-Q4_K_M.gguf", 5680522464,
+        "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    ),
 }
 CONFIGURATIONS = {
     "olmo-base": ("olmo",), "olmo-adapted": ("olmo",),
@@ -55,6 +79,8 @@ CONFIGURATIONS = {
     "gemma4": ("gemma4",),
     "shared": ("olmo",), "heterogeneous": ("ministral", "coder"),
     "hybrid": ("coder", "qwen35"),
+    "coder7": ("coder7",), "swe7": ("swe7",), "fim7": ("fim7",), "qwen9": ("qwen9",),
+    "swe7-restart": ("swe7",), "swe7-fim7": ("swe7", "fim7"),
 }
 CASES = ("requirements_asset_staging", "japanese_project_recall")
 OLMO = ("Asterion-OLMo3-7B-Q3_K_S.gguf", 3301759008,
@@ -184,7 +210,7 @@ def execute(args, case, actor, endpoint, steps, *flags):
            "--baseline", args.baseline, "--case", case, "--trial", "tri-" + case.replace("_", "-"),
            "--actor", actor, "--endpoint", endpoint, "--image", args.image, "--context", str(CONTEXT),
            "--isolated", str(args.isolated.resolve()), "--steps", str(steps), "--evidence", str(out),
-           *flags]
+           *(("--anchored",) if args.anchored else ()), *flags]
     subprocess.run(cmd, check=True, timeout=1500)
     return json.loads(out.read_text(encoding="utf-8"))
 
@@ -194,7 +220,17 @@ def run(args):
     configuration = args.configuration
     trials = {}
     for case in args.case or CASES:
-        if configuration == "shared":
+        if configuration in {"swe7-restart", "swe7-fim7"}:
+            if not args.anchored:
+                raise ValueError("matched_handoff_requires_anchored_protocol")
+            with resident(args, "swe7", case + "-lead") as endpoint:
+                events = execute(args, case, "swe7", endpoint, 4)
+            remaining = 6 - sum(row["phase"] == "dispatched" for row in events)
+            if events[-1]["phase"] != "verified" and remaining > 0:
+                specialist = "fim7" if configuration == "swe7-fim7" else "swe7"
+                with resident(args, specialist, case + "-resume") as endpoint:
+                    events = execute(args, case, specialist, endpoint, remaining)
+        elif configuration == "shared":
             with resident(args, "olmo", case + "-shared", lora="switch") as endpoint:
                 events = execute(args, case, "olmo-base", endpoint, 2, "--yield-on-read")
                 if events[-1]["phase"] == "observed":
@@ -231,6 +267,7 @@ def run(args):
             reviewed = subprocess.check_output(["git", "show", "--format=fuller", candidate])
             (args.out / (case + "-candidate.patch")).write_bytes(reviewed)
     report = {"configuration": configuration, "baseline": args.baseline, "cases": trials,
+              "protocol": "anchored-v1" if args.anchored else "line-replacement",
               "environment": "isolated Linux host CPU", "physical_phone_verified": False,
               "production_promoted": False}
     (args.out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -248,6 +285,7 @@ def main():
     cli.add_argument("--case", action="append", choices=CASES)
     cli.add_argument("--baseline")
     cli.add_argument("--isolated", type=Path)
+    cli.add_argument("--anchored", action="store_true")
     args = cli.parse_args()
     (prepare if args.operation == "prepare" else run)(args)
 
