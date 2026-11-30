@@ -25,6 +25,9 @@ final class AssistantMarkdown {
         render(c,parent,source,text,muted,panel,null,null);
     }
     static void render(Context c,LinearLayout parent,String source,int text,int muted,int panel,java.util.function.Consumer<String> send,java.util.function.Consumer<AssistantArtifact> export){
+        render(c,parent,source,text,muted,panel,send,export,null);
+    }
+    static void render(Context c,LinearLayout parent,String source,int text,int muted,int panel,java.util.function.Consumer<String> send,java.util.function.Consumer<AssistantArtifact> export,AssistantInterfaceView.Host interactive){
         String[] lines=source.split("\n",-1);
         for(int at=0;at<lines.length;){
             String line=lines[at];
@@ -38,6 +41,15 @@ final class AssistantMarkdown {
                 }
                 boolean closed=at<lines.length;
                 if(closed)at++;
+                if(interactive!=null&&closed&&width==3&&language.equals(AssistantInterface.FENCE)){
+                    try{
+                        String raw=AssistantStructured.singleBlock(source,AssistantInterface.FENCE);
+                        add(parent,AssistantInterfaceView.render(c,AssistantInterface.parse(raw),text,muted,panel,interactive),8);
+                        continue;
+                    }catch(IllegalArgumentException|org.json.JSONException invalid){
+                        add(parent,DesignSystem.text(c,"Interactive response unavailable: invalid layout or state.",12,muted,false),5);
+                    }
+                }
                 if(send!=null&&closed&&width==3&&(language.equals(AssistantStructured.CHART)||language.equals(AssistantStructured.FORM))){
                     try{add(parent,AssistantStructuredView.render(c,AssistantStructured.parse(language,code.toString()),text,muted,panel,send),8);continue;}
                     catch(IllegalArgumentException invalid){
