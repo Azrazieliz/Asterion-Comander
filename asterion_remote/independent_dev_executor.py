@@ -151,7 +151,13 @@ class CandidateExecutor:
             elif path.suffix==".json":
                 json.loads(edit["replacement"])
         except (SyntaxError,json.JSONDecodeError) as invalid:
-            raise CandidateRejected("candidate_source_syntax_failed") from invalid
+            # Give the next reasoning turn the real parser location and reason.
+            # Do not echo candidate source or mark a static rejection as a test.
+            line = invalid.lineno
+            column = invalid.offset if isinstance(invalid, SyntaxError) else invalid.colno
+            message = " ".join(str(invalid.msg).split())[:400]
+            diagnostic = f"{path.as_posix()}:{line or 0}:{column or 0}: {message}"
+            raise CandidateRejected("candidate_source_syntax_failed", diagnostic=diagnostic) from invalid
         return path, replacement, edit["expected_sha256"]
 
     def run(self, content: str, cycle_id: str, request_id: str, task: dict, *, baseline=None) -> dict:
