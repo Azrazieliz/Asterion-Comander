@@ -2,6 +2,7 @@
 
 Do not treat passing tests as model intelligence or Android acceptance.
 """
+import hashlib
 from pathlib import Path
 import json
 
@@ -25,12 +26,13 @@ def test_source_locked_owner_and_v3_v6_contracts_recover_exactly():
     assert result["source_count"]==8
     assert {"OAI-F01","OAI-F02"} <= set(result["mandatory_ids"])
     assert len(result["canonical_index_sha256"])==64
-    assert result["source_git_blob_oids"]=={
-        name:metadata["blob_sha"] for name,metadata in index()["files"].items()}
+    expected_oids = {name: metadata["blob_sha"] for name, metadata in index()["files"].items()}
+    assert result["source_git_blob_oids"] == expected_oids
+    expected_source_set = json.dumps(expected_oids, sort_keys=True, ensure_ascii=False,
+                                     separators=(",", ":")).encode("utf-8")
+    assert result["source_set_sha256"] == hashlib.sha256(expected_source_set).hexdigest()
     # This identity is stable across Git CRLF/LF materializations even when
     # exact checkout SHA-256 passage receipts legitimately differ by platform.
-    from scripts.control_ai_requirements_snapshot import git_blob_sha
-    import hashlib
     sample=b"One canonical line\nSecond canonical line\n"
     assert git_blob_sha(sample)==git_blob_sha(
         sample.replace(b"\n",b"\r\n").replace(b"\r\n",b"\n"))

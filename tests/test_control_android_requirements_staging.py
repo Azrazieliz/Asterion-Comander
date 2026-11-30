@@ -52,6 +52,13 @@ def test_new_asset_reads_back_and_existing_destination_is_preserved(tmp_path, mo
     assert b"R\xc3\xa9ception" in data and data.endswith(b"\n")
     assert json.loads(data)["records"] == [{"title":"Réception"}]
     assert json.loads(data)["schema"] == "asterion.control.android-requirements/1"
+    assert "source_set_sha256" not in json.loads(data)
     with pytest.raises(FileExistsError):
         stage(monkeypatch, output, lambda *_: sample({"title":"Other"}))
     assert output.read_bytes() == data
+
+
+def test_staged_asset_retains_the_verified_source_set_digest(tmp_path, monkeypatch):
+    output = tmp_path / "requirements.json"
+    stage(monkeypatch, output, lambda *_: {**sample({"id": "approved"}), "source_set_sha256": "b" * 64})
+    assert json.loads(output.read_bytes())["source_set_sha256"] == "b" * 64
