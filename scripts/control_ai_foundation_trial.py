@@ -35,6 +35,68 @@ CASES = {
 }
 
 
+def line_schema(files):
+    fields = {
+        "file": {"type": "integer", "enum": list(range(len(files)))},
+        "first_line": {"type": "integer", "minimum": 1},
+        "last_line": {"type": "integer", "minimum": 1},
+        "new_lines": {"type": "array", "maxItems": 90, "items": {"type": "string"}},
+    }
+    edit = {"type": "object", "additionalProperties": False, "required": list(fields), "properties": fields}
+    edits = {"type": "array", "minItems": 1, "maxItems": 12, "items": edit}
+    return {"type": "json_schema", "schema": {
+        "type": "object", "additionalProperties": False, "required": ["edits"],
+        "properties": {"edits": edits},
+    }}
+
+
+def line_proposal(reply, task, files, windows):
+    fenced = re.fullmatch(r"\s*```(?:json)?\s+([\s\S]+?)\s*```\s*", reply)
+    if fenced:
+        reply = fenced[1]
+    value = json.loads(reply)
+    if (not isinstance(value, dict) or set(value) != {"edits"} or
+            not isinstance(value["edits"], list) or not 1 <= len(value["edits"]) <= 12):
+        raise ValueError("expected_bounded_line_edit_object")
+    revisions = {}
+    for edit in value["edits"]:
+        if not isinstance(edit, dict) or set(edit) != {"file", "first_line", "last_line", "new_lines"}:
+            raise ValueError("invalid_line_edit_record")
+        file, first, last, new = (edit[key] for key in ("file", "first_line", "last_line", "new_lines"))
+        if type(file) is not int or not 0 <= file < len(files):
+            raise ValueError("line_edit_file_outside_reviewed_scope")
+        exposed_first, exposed_last = windows[file]
+        if type(first) is not int or type(last) is not int or not exposed_first <= first <= last <= exposed_last:
+            raise ValueError("line_edit_outside_original_excerpt")
+        if (not isinstance(new, list) or len(new) > 90 or
+                any(not isinstance(line, str) or "\r" in line or "\n" in line or "\x00" in line for line in new)):
+            raise ValueError("invalid_source_lines")
+        revisions.setdefault(file, []).append((first, last, new))
+    replacements = []
+    for file, edits in sorted(revisions.items()):
+        original = files[file]
+        lines = original["source"].splitlines(keepends=True)
+        next_line = len(lines) + 1
+        for first, last, new in sorted(edits, key=lambda row: row[0], reverse=True):
+            if last >= next_line:
+                raise ValueError("line_edits_overlap_or_extend_past_end")
+            next_line = first
+            original_ending = lines[last - 1]
+            separator = "\r\n" if lines[first - 1].endswith("\r\n") else "\n"
+            replacement = [line + separator for line in new]
+            if replacement and not original_ending.endswith("\n"):
+                replacement[-1] = new[-1]
+            lines[first-1:last] = replacement
+        updated = "".join(lines)
+        if updated != original["source"]:
+            replacements.append({"path": original["file"], "expected_sha256": original["sha256"],
+                                 "replacement": updated})
+    if not replacements:
+        raise ValueError("empty_replacement")
+    return json.dumps({"task_id": task["task_id"], "files": replacements,
+                       "next_work": "Review the independent test receipt."})
+
+
 def _diff(text, allowed):
     """Accept one literal diff and let Git check its hunks against the reviewed preimages."""
     text = text.strip("\r\n")
@@ -106,6 +168,7 @@ def run_case(args, baseline, model, task, tests, windows):
     runner = IsolatedContainerTests(args.test_image, {task_id: tests})
     baseline_result = runner(repo, task_id)
     record = {"baseline": baseline, "task": task_id, "baseline_test": baseline_result,
+              "transport": args.edit_format, "output_tokens": args.output_tokens,
               "attempts": [], "verified": False}
     destination = args.out / (task_id + ".json")
     try:
@@ -116,13 +179,25 @@ def run_case(args, baseline, model, task, tests, windows):
         executor = CandidateExecutor(repo, args.isolated, sandbox_test=runner)
         files = json.loads(source_context(repo, task, baseline=baseline))["files"]
         records = []
-        for source, (first, last) in zip(files, windows):
+        for index, (source, (first, last)) in enumerate(zip(files, windows)):
             original = source["source"].splitlines(keepends=True)
             excerpt = "".join(original[first - 1:last])
-            records.append(f"{source['file']} starting at original line {first}\n{excerpt}")
+            if args.edit_format != "diff":
+                numbered = "".join(f"{line:04d} | {original[line-1]}" for line in range(first, min(last, len(original)) + 1))
+                records.append(f"File {index} is {source['file']}\n{numbered}")
+            else:
+                records.append(f"{source['file']} starting at original line {first}\n{excerpt}")
+        if args.edit_format == "diff":
+            instructions = ("Return a unified diff starting with 'diff --git a/... b/...'. "
+                            "Use the exact paths, include correct context lines and leave unlisted files untouched.")
+        else:
+            instructions = ("Return one JSON object with an edits array. Each edit has file (the numbered file), "
+                            "first_line and last_line (inclusive original line numbers), and new_lines (an array "
+                            "of exact new source lines, with indentation and without line numbers or line endings). "
+                            "To insert new code by an existing line, include that existing source line in new_lines. "
+                            "Leave every line outside those intervals unchanged. Do not overlap edits.")
         prompt = (
-            task["goal"] + "\n\nReturn a unified diff starting with 'diff --git a/... b/...'. "
-            "Use the exact paths, include correct context lines and leave unlisted files untouched. "
+            task["goal"] + "\n\n" + instructions + " "
             "The user authorizes edits to the two named files only. Preserve existing behavior. "
             "Changes must use existing imports where suitable. The snapshot module already imports "
             "json and hashlib. "
@@ -131,6 +206,7 @@ def run_case(args, baseline, model, task, tests, windows):
         )
         tried = set()
         feedback = ""
+        schema = line_schema(files) if args.edit_format == "constrained-lines" else None
         if args.prior_case is not None and task_id == PROVENANCE["task_id"]:
             prior = json.loads(args.prior_case.read_text(encoding="utf-8"))
             proposal_text = proposal(prior["verified_patch"], task, files)
@@ -159,7 +235,7 @@ def run_case(args, baseline, model, task, tests, windows):
             record["attempts"].append(row)
             started = time.monotonic()
             try:
-                raw = model(row["prompt"], request)
+                raw = model(row["prompt"], request, response_format=schema)
             except (TimeoutError, OSError, ValueError) as error:
                 row["inference_error"] = str(error)
                 row["elapsed_s"] = round(time.monotonic() - started, 3)
@@ -167,7 +243,8 @@ def run_case(args, baseline, model, task, tests, windows):
             row["elapsed_s"] = round(time.monotonic() - started, 3)
             row["response"] = raw
             try:
-                answer = proposal(raw["content"], task, files)
+                answer = (proposal(raw["content"], task, files) if args.edit_format == "diff" else
+                          line_proposal(raw["content"], task, files, windows))
                 sha = hashlib.sha256(answer.encode()).hexdigest()
                 if sha in tried:
                     raise ValueError("duplicate_rejected_proposal")
@@ -209,4 +286,5 @@ if __name__ == "__main__":
     parser.add_argument("--attempts", type=int, choices=(1, 2, 3), default=2)
     parser.add_argument("--output-tokens", type=int, default=832)
     parser.add_argument("--prior-case", type=Path)
+    parser.add_argument("--edit-format", choices=("diff", "lines", "constrained-lines"), default="diff")
     run(parser.parse_args())

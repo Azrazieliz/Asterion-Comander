@@ -63,7 +63,7 @@ class LocalModelProvider:
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), urllib.request.HTTPHandler(), _NoRedirect())
 
-    def __call__(self, prompt: str, request_id: str) -> dict:
+    def __call__(self, prompt: str, request_id: str, *, response_format=None) -> dict:
         if not isinstance(prompt, str) or not 20 <= len(prompt) <= 24000:
             raise ValueError("invalid_local_model_prompt")
         if not isinstance(request_id, str) or not re.fullmatch(
@@ -71,7 +71,7 @@ class LocalModelProvider:
             raise ValueError("invalid_model_turn_request_id")
         # Actual inference is never simulated. If the local server is absent,
         # this raises and the supervisor marks dispatch outcome as uncertain.
-        data = json.dumps({
+        payload = {
             "model": self.config.model,
             "stream": False,
             "temperature": self.config.temperature,
@@ -83,7 +83,10 @@ class LocalModelProvider:
                  "Do not fabricate files, commits, builds, installs or tool results."},
                 {"role": "user", "content": prompt},
             ],
-        }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        }
+        if response_format is not None:
+            payload["response_format"] = response_format
+        data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         req = urllib.request.Request(
             self.config.endpoint, data=data, method="POST",
             headers={"Content-Type": "application/json",
@@ -115,5 +118,6 @@ class LocalModelProvider:
             receipt = "local-sha256-" + hashlib.sha256(
                 request_id.encode("utf-8") + b"\0" + raw).hexdigest()
         return {"message_id": receipt, "content": answer,
+                "finish_reason": first.get("finish_reason"), "usage": obj.get("usage"),
                 "origin": "owner_local_loopback_inference",
                 "model": self.config.model, "paid_cloud_used": False}
