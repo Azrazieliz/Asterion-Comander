@@ -1,7 +1,7 @@
-name: Control coding foundation comparison
+name: Control coding failure isolation
 on:
   push:
-    branches: [ai-candidate/coding-foundations-20261130]
+    branches: [ai-candidate/coding-recovery-20261130]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,30 +19,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arm: qwen35-4b-q4
+          - arm: qwen35-4b-q4-direct
+            reasoning: "off"
             source: Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
             repo: ggml-org/Qwen3.5-4B-GGUF
             revision: 8d43d974efc48399cb58957ad49c8b26bf5a109c
             file: Qwen3.5-4B-Q4_K_M.gguf
             sha256: 217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14
-          - arm: qwen3-coder-moe-q3
+          - arm: qwen3-coder-moe-q3-legacy
+            reasoning: "auto"
             source: Qwen/Qwen3-Coder-30B-A3B-Instruct@b2cff646eb4bb1d68355c01b18ae02e7cf42d120
             repo: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
             revision: b17cb02dd882d5b6ab62fc777ad2995f19668350
             file: Qwen3-Coder-30B-A3B-Instruct-Q3_K_S.gguf
             sha256: 17d51f5310e9a598e5ac914d30f401fb2d1bc3b6a06a846919099eac09364ae1
-          - arm: qwen3-coder-moe-iq2
-            source: Qwen/Qwen3-Coder-30B-A3B-Instruct@b2cff646eb4bb1d68355c01b18ae02e7cf42d120
-            repo: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
-            revision: b17cb02dd882d5b6ab62fc777ad2995f19668350
-            file: Qwen3-Coder-30B-A3B-Instruct-UD-IQ2_M.gguf
-            sha256: 7055a02d4d974fd68b26b095a9c676f099507aed1171f89a47275025df3f521d
-          - arm: devstral-small-dense-q3
-            source: mistralai/Devstral-Small-2-24B-Instruct-2512@d9ff3a2e073c5593f4d4fef4513eb067e862839f
-            repo: bartowski/mistralai_Devstral-Small-2-24B-Instruct-2512-GGUF
-            revision: 027695770ae1de77c2f6fb19f8e1ba9d65fcd15d
-            file: mistralai_Devstral-Small-2-24B-Instruct-2512-Q3_K_S.gguf
-            sha256: 0b20eba960c2b3408d3570784acde50dfbcb00c4bc2141c265e6ecd80fb76d29
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +46,14 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 46289154865
           path: engine
+      - name: Restore verified original candidate for compatibility replay
+        if: matrix.arm == 'qwen3-coder-moe-q3-legacy'
+        uses: actions/download-artifact@v4
+        with:
+          name: control-foundation-qwen3-coder-moe-q3
+          github-token: ${{ github.token }}
+          run-id: 46473390878
+          path: prior
       - name: Restore exact weights and capture resource preflight
         env:
           QUANT_REPO: ${{ matrix.repo }}
@@ -107,11 +105,14 @@ jobs:
           echo "CONTROL_TEST_IMAGE=$(docker inspect --type=image reviewed-control-coding --format '{{.Id}}')" >> "$GITHUB_ENV"
           printf '%s\n' "$base" > evidence/test-base.txt
       - name: Run native inference and verify candidate edits
+        env:
+          REASONING: ${{ matrix.reasoning }}
+          ARM: ${{ matrix.arm }}
         run: |
           engine/llama-server --model "$CONTROL_MODEL_PATH" --host 127.0.0.1 --port 18733 --ctx-size 6144 \
             --parallel 1 --no-context-shift --no-warmup --load-mode mmap --no-repack --flash-attn on \
             --cache-type-k q8_0 --cache-type-v q8_0 -b 384 -ub 128 -ngl 0 -t 4 \
-            --alias reviewed-foundation > evidence/native.log 2>&1 &
+            --reasoning "$REASONING" --alias reviewed-foundation > evidence/native.log 2>&1 &
           native=$!
           trap 'kill "$native" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 120); do
@@ -121,8 +122,12 @@ jobs:
           done
           curl -fsS http://127.0.0.1:18733/health
           result=0
+          trial=()
+          if [ "$ARM" = 'qwen3-coder-moe-q3-legacy' ]; then
+            trial+=(--case android_source_set_provenance --prior-case prior/android_source_set_provenance.json)
+          fi
           python -m scripts.control_ai_foundation_trial --endpoint http://127.0.0.1:18733/v1/chat/completions \
-            --test-image "$CONTROL_TEST_IMAGE" --isolated "$RUNNER_TEMP/reviewed-candidates" --out evidence || result=$?
+            --test-image "$CONTROL_TEST_IMAGE" --isolated "$RUNNER_TEMP/reviewed-candidates" --out evidence "${trial[@]}" || result=$?
           awk '/VmRSS:|VmHWM:|VmSwap:/' "/proc/$native/status" >> evidence/resources.txt || true
           exit "$result"
       - name: Retain raw generations and isolated evidence

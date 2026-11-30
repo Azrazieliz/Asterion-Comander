@@ -131,6 +131,28 @@ def run_case(args, baseline, model, task, tests, windows):
         )
         tried = set()
         feedback = ""
+        if args.prior_case is not None and task_id == PROVENANCE["task_id"]:
+            prior = json.loads(args.prior_case.read_text(encoding="utf-8"))
+            proposal_text = proposal(prior["verified_patch"], task, files)
+            replay_request = "foundation-provenance-legacy-replay"
+            record["replayed_prior_candidate"] = {"request_id": replay_request,
+                "first_gate_candidate": prior["attempts"][-1]["candidate"]["proof"],
+                "raw_patch": prior["verified_patch"]}
+            try:
+                executor.run(proposal_text, "foundation-evaluation", replay_request, task, baseline=baseline)
+            except ValueError as failure:
+                test = getattr(failure, "test", {})
+                if test.get("exit_code") != 1 or "test_legacy_asset_does_not_add_an_absent_digest" not in test["output_tail"]:
+                    raise RuntimeError("expected_legacy_regression_not_reproduced") from failure
+                record["replayed_prior_candidate"]["legacy_test"] = test
+                feedback = ("\n\nThe prior candidate was discarded. Its original-case evidence passed, "
+                            "but the additional independent check failed. The Android asset includes a null "
+                            "source_set_sha256 key when the legacy snapshot omits it. Preserve its previous "
+                            "shape for legacy snapshots. Actual isolated test receipt: "
+                            + json.dumps(test, ensure_ascii=False))
+                tried.add(hashlib.sha256(proposal_text.encode()).hexdigest())
+            else:
+                raise RuntimeError("reviewed_legacy_failure_not_detected")
         for attempt in range(1, args.attempts + 1):
             request = "foundation-" + task_id.replace("_", "-") + f"-{attempt}"
             row = {"request_id": request, "prompt": prompt + feedback}
@@ -172,7 +194,7 @@ def run(args):
     args.out.mkdir(parents=True, exist_ok=True)
     baseline = verified_commit(Path.cwd())
     model = LocalModelProvider(LocalModelConfig(endpoint=args.endpoint, model="reviewed-foundation",
-                                                 temperature=0.1, max_tokens=832, timeout_s=480))
+                                                 temperature=0.1, max_tokens=args.output_tokens, timeout_s=480))
     for case in args.case or tuple(CASES):
         run_case(args, baseline, model, *CASES[case])
 
@@ -185,4 +207,6 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--case", action="append", choices=CASES)
     parser.add_argument("--attempts", type=int, choices=(1, 2, 3), default=2)
+    parser.add_argument("--output-tokens", type=int, default=832)
+    parser.add_argument("--prior-case", type=Path)
     run(parser.parse_args())

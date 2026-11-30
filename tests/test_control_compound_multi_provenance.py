@@ -4,9 +4,23 @@ import json
 from pathlib import Path
 
 from scripts.control_ai_android_requirements import asset
+from scripts import control_ai_android_requirements as android_requirements
 from scripts.control_ai_requirements_snapshot import git_blob_sha, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_legacy_asset_does_not_add_an_absent_digest(monkeypatch):
+    legacy = {"canonical_index_sha256": "a" * 64, "unresolved_ids": ["REQ-1"],
+              "potential_conflicts": [], "partitions": [[{"id": "REQ-1"}]]}
+    monkeypatch.setattr(android_requirements, "snapshot", lambda root, index: legacy)
+    assert asset(ROOT) == {
+        "schema": "asterion.control.android-requirements/1",
+        "index_sha256": "a" * 64,
+        "unresolved_ids": ["REQ-1"],
+        "potential_conflicts": [],
+        "records": [{"id": "REQ-1"}],
+    }
 
 
 def test_android_and_snapshot_share_a_portable_source_set_digest():
