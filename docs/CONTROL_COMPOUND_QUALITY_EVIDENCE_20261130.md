@@ -27,3 +27,6 @@ The composable native interface supports nested layout, state bindings, calculat
 The scoped catalog recorded 1,424 tracked files across eight pinned repositories. The paired Samsung reported Control 0.9.38 and 4,166,754,304 bytes of available memory. Its Nexus peer still requires the existing approval. The installed signed Rounder provider advertised both inventory actions and returned `access_denied` for the actual metadata invocation. End-to-end specialist engines and Samsung inference remain open. [Rounder invocation receipt](https://github.com/Azrazieliz/Asterion-Control-Bridge/blob/main/results/control-quality-mx3ejuws-rounder-read.json)
 
 The evidence archive `asterion-control-quality-evidence-20261130.zip` retains raw prompts, model outputs, test receipts, genuine learned projection and selector weights, vectors, licenses and source manifests. SHA-256 `0a49429cb81f764d6bc01c204eb864117d738fc7df2fa82336857b8ea1d712c9`.
+## Later native coding and retrieval evidence
+
+The [native coding qualification](CONTROL_NATIVE_CODING_QUALIFICATION_20261130.md) records the dense and mixture-of-experts trials, the compatibility retest and the learned shared-representation ablation. The approved repository specialist and the portable source-set digest are integrated separately. The reasoning architecture decision remains open.
