@@ -16,10 +16,10 @@ from scripts.control_ai_compound import NativeModel
 from scripts.control_ai_representation_alignment import metrics, normalized
 
 
-def repository_corpus(root, baseline, train_count, holdout_count):
+def repository_corpus(root, baseline, train_count, holdout_count, *, roots=("asterion_remote", "scripts")):
     """Use disjoint committed files for training and holdout and keep exact source handles."""
     raw = subprocess.check_output(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only",
-                                   baseline, "--", "asterion_remote", "scripts"])
+                                   baseline, "--", *roots])
     groups = {}
     for path in raw.decode().split("\0"):
         if not path.endswith(".py"):
@@ -61,16 +61,16 @@ def repository_corpus(root, baseline, train_count, holdout_count):
         holdout_paths.add(path)
         held.extend(groups[path])
     train = [row for path in order if path not in holdout_paths for row in groups[path]]
-    if len(train) < train_count or len(held) < holdout_count:
+    if (train_count is not None and len(train) < train_count) or len(held) < holdout_count:
         raise ValueError(f"insufficient_independent_source_examples:{len(train)}:{len(held)}")
     return {"baseline": baseline, "train": train[:train_count], "holdout": held[:holdout_count]}
 
 
-def extract(endpoint, corpus, output):
+def extract(endpoint, corpus, output, *, train_queries=False):
     model = NativeModel(endpoint, 6144)
     # Train on source-to-source pairs. Test separately on held-out descriptions to source.
     requests = [(index, kind, row[kind]) for index, row in enumerate(corpus["train"] + corpus["holdout"])
-                for kind in ("source", "query") if kind == "source" or index >= len(corpus["train"])]
+                for kind in ("source", "query") if kind == "source" or train_queries or index >= len(corpus["train"])]
     values = []
     started = time.monotonic()
     for begin in range(0, len(requests), 4):
