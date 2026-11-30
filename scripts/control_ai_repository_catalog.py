@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from asterion_remote.repository_context import RepositoryContext
+from asterion_remote.repository_retrieval import RepositoryEmbedding, retrieve
 
 
 def main():
@@ -17,6 +18,9 @@ def main():
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--read", nargs=3, metavar=("FILE", "FIRST", "LAST"))
     actions.add_argument("--symbols")
+    actions.add_argument("--search")
+    parser.add_argument("--embedding-endpoint")
+    parser.add_argument("--limit", type=int, default=4)
     args = parser.parse_args()
     context = RepositoryContext(args.root, args.project, args.commit, args.scope)
     if args.read is not None:
@@ -25,6 +29,11 @@ def main():
     elif args.symbols is not None:
         result = {"project": context.project, "commit": context.commit,
                   "path": args.symbols, "symbols": context.symbols(args.symbols)}
+    elif args.search is not None:
+        if args.embedding_endpoint is None:
+            parser.error("--search requires --embedding-endpoint")
+        result = retrieve(context, args.search, RepositoryEmbedding(args.embedding_endpoint),
+                          limit=args.limit)
     else:
         result = context.catalog()
     print(json.dumps(result, ensure_ascii=True, indent=2))

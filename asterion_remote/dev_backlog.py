@@ -175,8 +175,7 @@ def verified_candidate_head(cycle_id):
         db.close()
 
 
-def reserve_pending(db,cycle_id):
-    """Reserve a task inside an already-running SQLite write transaction."""
+def _ready_task(db, cycle_id):
     rows=[dict(r) for r in db.execute(
         "SELECT * FROM dev_backlog WHERE cycle_id=? ORDER BY priority,task_id",(cycle_id,))]
     if any(r["state"]=="claimed" for r in rows):
@@ -186,12 +185,31 @@ def reserve_pending(db,cycle_id):
                  and set(json.loads(r["dependencies"])) <= done),None)
     if chosen is None:
         return None
+    chosen["verified_parent_commit"] = _verified_candidate_head(db, cycle_id)
+    return chosen
+
+
+def preview_pending(cycle_id):
+    """Read a stable planning snapshot without reserving or dispatching a task."""
+    db = _database()
+    try:
+        db.execute("BEGIN")
+        task = _ready_task(db, cycle_id)
+        return _restore_task(task) if task is not None else None
+    finally:
+        db.close()
+
+
+def reserve_pending(db,cycle_id):
+    """Reserve a task inside an already-running SQLite write transaction."""
+    chosen = _ready_task(db, cycle_id)
+    if chosen is None:
+        return None
     db.execute("""UPDATE dev_backlog SET state='claimed',attempt=attempt+1,
         updated_ms=? WHERE task_id=? AND state='pending'""",
         (time.time_ns()//1_000_000,chosen["task_id"]))
     chosen["state"]="claimed"
     chosen["attempt"]+=1
-    chosen["verified_parent_commit"]=_verified_candidate_head(db,cycle_id)
     return _restore_task(chosen)
 
 

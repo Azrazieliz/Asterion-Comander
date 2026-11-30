@@ -53,6 +53,105 @@
       ]
     }
   ],
+  "repository_context": {
+    "ai_model_execution": {
+      "scopes": [
+        "android/app/src/main/java/com/asterion/control/OnDeviceLlm.java",
+        "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+        "docs/CONTROL_NATIVE_AI_RECONSTRUCTION_20261126.md"
+      ],
+      "required": [
+        {
+          "path": "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+          "first_line": 31,
+          "last_line": 37,
+          "sha256": "0be1a9d975d4df00b358d2ba606dc06c82b162b47040918840b750c1d1e8e112"
+        }
+      ]
+    },
+    "ai_local_provider": {
+      "scopes": [
+        "asterion_remote/local_model_provider.py",
+        "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+        "asterion_remote/independent_dev_executor.py",
+        "scripts/control_ai_independent_dev.py",
+        "asterion_remote/overnight_supervisor.py"
+      ],
+      "required": [
+        {
+          "path": "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+          "first_line": 77,
+          "last_line": 84,
+          "sha256": "6c799d9e31fdd69446478af30522fea61076824aef05d2907d254b3b29ca856d"
+        }
+      ]
+    },
+    "ai_model_evaluation": {
+      "scopes": [
+        "asterion_remote/model_evaluation.py",
+        "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+        "scripts/control_ai_application_evaluate.py",
+        "docs/CONTROL_COMPOUND_QUALITY_EVIDENCE_20261130.md"
+      ],
+      "required": [
+        {
+          "path": "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+          "first_line": 91,
+          "last_line": 100,
+          "sha256": "1e8eaa6dc8d63940024ad7842296cf56ede0e4b8059529f8f0b0af5d11a6cfd6"
+        }
+      ]
+    },
+    "ai_adaptation_validation": {
+      "scopes": [
+        "scripts/control_ai_adaptation.py",
+        "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+        "asterion_remote/model_evaluation.py"
+      ],
+      "required": [
+        {
+          "path": "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+          "first_line": 23,
+          "last_line": 30,
+          "sha256": "d46c31f0fa4dff5342ff89d9e57c5edb05f29763d719fa5c1dadab746660e2a6"
+        }
+      ]
+    },
+    "ai_durable_backlog": {
+      "scopes": [
+        "asterion_remote/dev_backlog.py",
+        "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+        "asterion_remote/overnight_supervisor.py",
+        "asterion_remote/independent_dev_executor.py",
+        "scripts/control_ai_independent_dev.py"
+      ],
+      "required": [
+        {
+          "path": "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+          "first_line": 77,
+          "last_line": 84,
+          "sha256": "6c799d9e31fdd69446478af30522fea61076824aef05d2907d254b3b29ca856d"
+        }
+      ]
+    },
+    "ai_native_tool_receipts": {
+      "scopes": [
+        "asterion_remote/native_routes.py",
+        "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+        "asterion_remote/phone_bridge.py",
+        "asterion_remote/native_transfer.py",
+        "asterion_remote/security.py"
+      ],
+      "required": [
+        {
+          "path": "docs/CONTROL_AI_OWNER_DIRECTIVE_PRIORITY_20261126.md",
+          "first_line": 101,
+          "last_line": 107,
+          "sha256": "f528aefc419381981479807c7a851f4ed7315b67362f8fcfeb45ab6f48718504"
+        }
+      ]
+    }
+  },
   "trusted_tests": {
     "ai_model_execution": [
       "tests/test_control_ai_model_profile.py"

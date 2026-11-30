@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$")
 _LOCAL = {"127.0.0.1", "::1", "localhost"}
+MAX_PROMPT_CHARS = 24000
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -64,7 +65,7 @@ class LocalModelProvider:
             urllib.request.ProxyHandler({}), urllib.request.HTTPHandler(), _NoRedirect())
 
     def __call__(self, prompt: str, request_id: str) -> dict:
-        if not isinstance(prompt, str) or not 20 <= len(prompt) <= 24000:
+        if not isinstance(prompt, str) or not 20 <= len(prompt) <= MAX_PROMPT_CHARS:
             raise ValueError("invalid_local_model_prompt")
         if not isinstance(request_id, str) or not re.fullmatch(
             r"[A-Za-z][A-Za-z0-9_.-]{7,99}", request_id):
