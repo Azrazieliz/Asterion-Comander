@@ -1,0 +1,57 @@
+name: Control localized neural repair training
+on:
+  push:
+    branches: [ai-candidate/learned-localized-repair-20261201]
+    paths: ['.github/workflows/control-ai-localized-repair-training.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  train:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    env:
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_XET: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU training dependencies and verify preparation
+        run: |
+          python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install --disable-pip-version-check transformers==4.51.3 peft==0.15.2 huggingface-hub==0.34.4 pytest==8.4.2 sentencepiece==0.2.0
+          python -m pytest -q tests/test_control_ai_localized_repair_training.py
+      - name: Prepare existing isolated test gate
+        run: |
+          mkdir -p evidence
+          docker pull python:3.11-slim-bookworm
+          BASE=$(docker image inspect python:3.11-slim-bookworm --format '{{index .RepoDigests 0}}')
+          printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*\nRUN pip install --no-cache-dir pytest==8.4.2 httpx fastapi\n' "$BASE" > "$RUNNER_TEMP/Dockerfile.repair"
+          docker build -f "$RUNNER_TEMP/Dockerfile.repair" -t asterion-repair-test "$RUNNER_TEMP"
+          IMAGE=$(docker image inspect asterion-repair-test --format '{{.Id}}')
+          echo "CONTROL_TEST_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          printf '%s\n%s\n' "$BASE" "$IMAGE" > evidence/test-image.txt
+      - name: Train actual weights and evaluate held-out repairs
+        timeout-minutes: 60
+        run: |
+          (df -B1; free -b; nproc) > evidence/resources.txt
+          python -m scripts.control_ai_localized_repair_training --out evidence --scratch "$RUNNER_TEMP/localized-repair" --test-image "$CONTROL_TEST_IMAGE"
+      - name: Seal completed evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence && find . -type f ! -name SHA256SUMS ! -path '*.pending*' -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-localized-repair-training
+          path: evidence/
+          retention-days: 30
