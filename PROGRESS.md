@@ -1,3 +1,9 @@
+# 2026-11-30 — Scoped Cycle changes and compound qualification
+
+- Merged reviewed multi-file Cycle execution and exact repository context in [#72](https://github.com/Azrazieliz/Asterion-Comander/pull/72). The original Windows worker passed 20 checks. The merged source passed 25 local checks and the linked source gates.
+- Dedicated repository retrieval recovered 21/32 exact top-ranked spans. Learned cross-expert projection found 2/32 and the learned selector matched the fixed specialist at 21/32. The calculator ablation tied at 2/2 with or without a second model after the verified receipt was supplied.
+- The expanded coding trials verified zero repairs. Native interface composition passed Android runtime checks. Generated interface quality remains unqualified. Samsung inference, peer grants and signed delivery remain open. [Exact qualification and retained evidence](docs/CONTROL_COMPOUND_QUALITY_EVIDENCE_20261130.md)
+
 # 2026-11-29 — Compound intelligence comparison and retained recovery evidence
 
 - Owner authorized a conditional architecture transition if matched tests establish better intelligence, reliability and efficiency. The verified OLMo 124-SFT and two-preference-update archive remains the rollback and measurement baseline. The attempted 96-example CPU continuation timed out in [46291278609](https://github.com/Azrazieliz/Asterion-Comander/actions/runs/46291278609). Its final artifact 15331718507 contains only the training plan. No later weight update is verified. The original bridge separately confirmed exact byte retention on D for the 124-update F16 export, signed-budget measurements and pinned public curriculum ([read-back receipt](https://github.com/Azrazieliz/Asterion-Control-Bridge/blob/main/results/control-cont-mx268dwr-retain-native-evaluation.json)).
