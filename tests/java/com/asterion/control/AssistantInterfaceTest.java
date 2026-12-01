@@ -63,7 +63,27 @@ public final class AssistantInterfaceTest {
         reject(() -> AssistantInterface.parse(DOCUMENT.replace("\"name\":\"continue_analysis\"", "\"script\":\"arbitrary\"")));
         reject(() -> AssistantInterface.parse("[".repeat(80) + "]".repeat(80)));
         reject(() -> AssistantInterface.parse("/* \" */" + "[".repeat(100) + "]".repeat(100)));
-        System.out.println("Native interface calculations, restoration, scope and review payload passed");
+        String chartDocument = """
+            {"version":1,"title":"Bound chart","state":{"count":{"min":0,"max":20,"initial":3}},
+             "layout":{"type":"chart","label":"Sizes","bars":[
+                {"label":"Current","formula":"$count * 18"},
+                {"label":"Capacity","formula":"180"}]}}
+            """;
+        AssistantInterface chartSpec = AssistantInterface.parse(chartDocument);
+        AssistantInterface.Chart chart = (AssistantInterface.Chart)chartSpec.layout;
+        Map<String,Integer> chartInitial = chartSpec.restore(null);
+        AssistantStructured first = chart.data(chartInitial);
+        check(first.rows.get(0).display.equals("54") && Math.abs(first.fraction(0)-0.3)<1e-10,
+            "actual initial chart magnitude");
+        AssistantStructured second = chart.data(chartSpec.restore(chartSpec.update(chartInitial, "count", 8)));
+        check(second.rows.get(0).display.equals("144") && Math.abs(second.fraction(0)-0.8)<1e-10,
+            "actual chart magnitude after state update");
+        reject(() -> AssistantInterface.parse(chartDocument.replace("Capacity", "Current")));
+        reject(() -> AssistantInterface.parse(chartDocument.replace("Current", "Bad|Label")));
+        reject(() -> AssistantInterface.parse(chartDocument.replace("$count", "$missing")));
+        reject(() -> ((AssistantInterface.Chart)AssistantInterface.parse(chartDocument.replace("$count * 18", "-1")).layout)
+            .data(chartInitial));
+        System.out.println("Native interface calculations, restoration, scope, chart and review payload passed");
     }
 
     private static void verifyScenario(AssistantInterface spec, String scenario) {
