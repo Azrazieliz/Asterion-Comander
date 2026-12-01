@@ -53,7 +53,8 @@ final class AssistantArtifactInspection {
         if(size<1)throw new IOException("empty_or_nonseekable_artifact");
         ByteBuffer header=read(file,0,(int)Math.min(112,size),size);
         JSONObject out=new JSONObject().put("bytes",size).put("analysis","read_only_artifact_inventory")
-            .put("execution_performed",false).put("signature_verified",false);
+            .put("execution_performed",false).put("signature_verified",false)
+            .put("snapshot_note","Header and directory observations are not a validated executable or immutable snapshot.");
         if(size>=16&&u8(header,0)==0x7f&&u8(header,1)==69&&u8(header,2)==76&&u8(header,3)==70)
             elf(header,out);
         else if(size>=8&&prefix(header,4).equals("dex\n"))
@@ -156,7 +157,7 @@ final class AssistantArtifactInspection {
             String name=new String(raw,StandardCharsets.UTF_8);
             if(!seen.add(name))throw new IOException("duplicate_zip_member");
             if(name.equals("AndroidManifest.xml"))manifest++;
-            if(name.matches("classes(?:[2-9][0-9]*|1[0-9]+)?\\.dex"))dex++;
+            if(name.matches("classes(?:[2-9]|[1-9][0-9]+)?\\.dex"))dex++;
             if(name.startsWith("assets/")&&!name.endsWith("/"))assets++;
             if((name.startsWith("res/")&&!name.endsWith("/"))||name.equals("resources.arsc"))resources++;
             if(name.matches("lib/(?:arm64-v8a|armeabi-v7a|x86|x86_64|riscv64)/[^/]+\\.so")){
@@ -165,7 +166,7 @@ final class AssistantArtifactInspection {
             at=next;
         }
         if(at!=directory.capacity())throw new IOException("zip_directory_length_mismatch");
-        out.put("format",manifest==1?"APK":"ZIP").put("archive_members",count).put("manifest_present",manifest==1)
+        out.put("format",manifest==1?"APK_candidate":"ZIP").put("archive_members",count).put("manifest_present",manifest==1)
             .put("dex_files",dex).put("asset_entries",assets).put("resource_entries",resources)
             .put("native_libraries",libs).put("native_abi_counts",new JSONObject(abis))
             .put("inventory_complete",true);
