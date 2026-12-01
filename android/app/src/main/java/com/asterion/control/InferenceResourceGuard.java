@@ -28,7 +28,7 @@ final class InferenceResourceGuard implements AutoCloseable {
             try{
                 OnDeviceModelResources sample=new OnDeviceModelResources(app);
                 record(sample);
-                String reason=sample.memory.lowMemory?"android_memory_pressure":
+                String reason=(sample.memory.lowMemory||sample.memory.availMem<ModelMemoryPolicy.MIN_RESERVE)?"android_memory_pressure":
                     sample.thermalStatus>=PowerManager.THERMAL_STATUS_SEVERE?"android_thermal_pressure":"";
                 if(!reason.isEmpty()&&!closed&&failure.compareAndSet("",reason))
                     gate.abortActive(request);

@@ -38,21 +38,9 @@ final class OnDeviceModelResources {
     }
 
     int contextTokens(OnDeviceModelProfile profile,int outputTokens,boolean alreadyLoaded) {
-        if (memory.lowMemory) throw new IllegalStateException("android_memory_pressure");
-        if (thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
-            throw new IllegalStateException("android_thermal_pressure");
-        long reserve = Math.max(memory.threshold, 384L << 20);
-        long weights = alreadyLoaded ? 0 : profile.residentBytes + profile.adapterBytes;
-        long remaining = memory.availMem - reserve - weights - profile.workspaceBytes;
-        if (remaining < 0) throw new IllegalStateException("model_runtime_memory_budget_exceeded");
-        int context = profile.contextTokens;
-        if (profile.kvBytesPerToken > 0 && remaining / profile.kvBytesPerToken < context) {
-            if (!profile.allowSmallerContext)
-                throw new IllegalStateException("model_context_memory_budget_exceeded");
-            context = (int)(remaining / profile.kvBytesPerToken / 256 * 256);
-        }
-        if (context < Math.max(512, outputTokens + 256))
-            throw new IllegalStateException("model_context_memory_budget_exceeded");
-        return context;
+        return ModelMemoryPolicy.context(memory.availMem,memory.threshold,memory.lowMemory,
+            thermalStatus>=PowerManager.THERMAL_STATUS_SEVERE,profile.residentBytes,profile.adapterBytes,
+            profile.workspaceBytes,profile.kvBytesPerToken,profile.contextTokens,outputTokens,
+            profile.allowSmallerContext,alreadyLoaded);
     }
 }

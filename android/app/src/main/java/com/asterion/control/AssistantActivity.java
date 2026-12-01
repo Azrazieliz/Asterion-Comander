@@ -323,7 +323,7 @@ public final class AssistantActivity extends Activity {
         session.work.execute(()->{
             try{
                 JSONObject state=OnDeviceLlm.status(this);
-                OnDeviceModelProfile profile=OnDeviceModelProfile.read(this);
+                OnDeviceModelProfile profile=OnDeviceLlm.displayProfile(this);
                 JSONObject nativeReport=state.getJSONObject("native_backend_report");
                 org.json.JSONArray devices=nativeReport.optJSONArray("devices");
                 StringBuilder info=new StringBuilder("Current selection: "+state.optString("configured_backend")+
@@ -395,16 +395,28 @@ public final class AssistantActivity extends Activity {
     private void chooseModelArtifact(){
         if(!idle())return;
         try{
-            OnDeviceModelProfile profile=OnDeviceModelProfile.read(this);
-            if(!profile.externalModelPack){notice("This signed release uses a bundled model; no separate model import is required.");return;}
-            String[] options=profile.adapterFile.isEmpty()?new String[]{"Base · "+profile.file}:
-                new String[]{"Base · "+profile.file,"Adapter · "+profile.adapterFile};
+            java.util.List<OnDeviceModelProfile> tiers=OnDeviceModelProfile.readProfiles(this);
+            java.util.ArrayList<String> options=new java.util.ArrayList<>();
+            java.util.ArrayList<Integer> codes=new java.util.ArrayList<>();
+            for(int i=0;i<tiers.size();i++){
+                OnDeviceModelProfile tier=tiers.get(i);
+                if(!tier.externalModelPack)continue;
+                options.add(tier.precision+" · "+tier.file);codes.add(i==0?215:230+i);
+            }
+            OnDeviceModelProfile primary=tiers.get(0);
+            if(tiers.stream().anyMatch(t->t.externalModelPack)&&!primary.adapterFile.isEmpty()){
+                options.add("Shared adapter · "+primary.adapterFile);
+                int adapterTier=0;
+                for(int i=0;i<tiers.size();i++)if(tiers.get(i).externalModelPack){adapterTier=i;break;}
+                codes.add(adapterTier==0?216:240+adapterTier);
+            }
+            if(options.isEmpty()){notice("This signed release uses bundled models; no separate model import is required.");return;}
             new AlertDialog.Builder(this).setTitle("Install signed model pack")
-                .setItems(options,(dialog,index)->{
+                .setItems(options.toArray(new String[0]),(dialog,index)->{
                     if(!idle())return;
                     Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
                     picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
-                    try{startActivityForResult(picker,index==0?215:216);}
+                    try{startActivityForResult(picker,codes.get(index));}
                     catch(Exception unavailable){notice("Model document picker unavailable.");}
                 }).setNegativeButton("Cancel",null).show();
         }catch(Exception invalid){notice("Signed model profile unavailable.");}
@@ -558,7 +570,8 @@ public final class AssistantActivity extends Activity {
                 }).setNegativeButton("Cancel",null).show();
             return;
         }
-        if(request==215||request==216||request==217||request==218){
+        if(request==215||request==216||request==217||request==218||
+                request>=231&&request<=233||request>=241&&request<=243){
             if(result!=RESULT_OK||data==null||!idle())return;
             java.util.ArrayList<android.net.Uri> documents=new java.util.ArrayList<>();
             ClipData clips=data.getClipData();
@@ -567,12 +580,13 @@ public final class AssistantActivity extends Activity {
                 for(int i=0;i<clips.getItemCount();i++)documents.add(clips.getItemAt(i).getUri());
             }else if(data.getData()!=null)documents.add(data.getData());
             if(documents.isEmpty())return;
-            boolean vision=request>=217,adapter=request==216||request==218;
+            boolean vision=request==217||request==218,adapter=request==216||request==218||request>=241;
+            int tierIndex=request>=241?request-240:request>=231?request-230:0;
             new AlertDialog.Builder(this).setTitle(vision?(adapter?"Import verified visual projector":"Import verified visual model"):(adapter?"Import verified adapter":"Import verified base model"))
                 .setMessage("Import "+documents.size()+" selected document(s) and verify the assembled bytes against the signed profile? The originals are not changed.")
                 .setPositiveButton("Import",(d,w)->{if(idle()){
                     if(vision)session.importVisionModel(this,documents,adapter);
-                    else session.importModel(this,documents,adapter);
+                    else session.importModel(this,documents,adapter,tierIndex);
                 }})
                 .setNegativeButton("Cancel",null).show();
             return;

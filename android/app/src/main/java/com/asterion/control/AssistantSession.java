@@ -177,9 +177,10 @@ final class AssistantSession {
             main.post(()->{actionBusy=false;status=report;changed();});
         });
     }
-    void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter){importModel(context,documents,adapter,false);}
-    void importVisionModel(Context context,java.util.List<android.net.Uri> documents,boolean projector){importModel(context,documents,projector,true);}
-    private void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter,boolean vision){
+    void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter){importModel(context,documents,adapter,false,0);}
+    void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter,int tierIndex){importModel(context,documents,adapter,false,tierIndex);}
+    void importVisionModel(Context context,java.util.List<android.net.Uri> documents,boolean projector){importModel(context,documents,projector,true,0);}
+    private void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter,boolean vision,int tierIndex){
         if(busy())return;
         Context app=context.getApplicationContext();
         InferenceGate.Request request=new InferenceGate.Request();
@@ -192,7 +193,7 @@ final class AssistantSession {
                     OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(app);
                     total=(adapter?profile.projector:profile.base).bytes;
                 }else{
-                    OnDeviceModelProfile profile=OnDeviceModelProfile.read(app);
+                    OnDeviceModelProfile profile=OnDeviceModelProfile.readProfiles(app).get(tierIndex);
                     total=adapter?profile.adapterBytes:profile.bytes;
                 }
                 java.util.function.LongConsumer progress=received->main.post(()->{
@@ -201,7 +202,7 @@ final class AssistantSession {
                     changed();
                 });
                 if(vision)OnDeviceLlm.importVisionArtifact(app,documents,adapter,request,progress);
-                else OnDeviceLlm.importOwnerModelArtifact(app,documents,adapter,request,progress);
+                else OnDeviceLlm.importOwnerModelArtifact(app,documents,adapter,tierIndex,request,progress);
                 result=(vision?(adapter?"Visual projector":"Visual model"):(adapter?"Adapter":"Model"))+" imported and SHA-256 verified. Other required files must also be present before inference.";
             }catch(InterruptedException stopped){result="Model import cancelled; previous files retained.";}
             catch(Exception|LinkageError failure){
