@@ -24,6 +24,7 @@ from asterion_remote.independent_dev_executor import (CandidateExecutor, Candida
     _reviewed_paths, source_context, verified_commit)
 from asterion_remote.isolated_test_runner import IsolatedContainerTests
 from asterion_remote.candidate_edit_session import CandidateEditSession
+from asterion_remote.specialist_portfolio import ProposalPortfolio, reviewed_specialists
 from asterion_remote.local_model_provider import MAX_PROMPT_CHARS, LocalModelConfig, LocalModelProvider
 from asterion_remote.repository_context import RepositoryContext
 from asterion_remote.repository_retrieval import RepositoryEmbedding, retrieve
@@ -153,7 +154,8 @@ def _requested_pages(reply, context):
 
 def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                  model_name, pinned_test_image, reviewed_test_map,
-                 embedding_endpoint=None, reviewed_repository_context=None):
+                 embedding_endpoint=None, reviewed_repository_context=None,
+                 specialist_endpoints=None, reviewed_specialist_manifest=None):
     state=overnight_supervisor.status(cycle)
     if state["state"]=="awaiting_verification":
         recovered=recover_verified_turn(cycle,canonical_root,isolated_root)
@@ -167,6 +169,9 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
     model=LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,
                             model=model_name,max_tokens=8192,timeout_s=600,native_edit_tools=True,
                             native_source_reads=embedding_endpoint is not None))
+    specialists=(reviewed_specialists(specialist_endpoints,reviewed_specialist_manifest,
+                 native_source_reads=embedding_endpoint is not None)
+                 if specialist_endpoints is not None else ())
     executor=CandidateExecutor(canonical_root,isolated_root,sandbox_test=sandbox)
     active={}
     evidence = None
@@ -186,7 +191,10 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                 if (evidence is None or task["task_id"] != preview["task_id"] or
                         verified_commit(executor.canonical, task["verified_parent_commit"]) != evidence["commit"]):
                     raise RuntimeError("repository_context_changed_before_reservation")
-            if task is not None:active["task"]=task
+            if task is not None:
+                active["task"]=task
+                active["portfolio"]=ProposalPortfolio(model,specialists,LocalModelProvider,task)
+                active["portfolio"].choose()
             return task
 
         def compose(prompt):
@@ -219,13 +227,22 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             active["base_prompt"] = result
             return result
 
+        def propose(prompt,identity):
+            result=active["portfolio"](prompt,identity)
+            active["provider_receipt"]=result["message_id"]
+            active["proposal_provider"]=result["proposal_provider"]
+            _save_receipt(executor,identity+"-provider",{
+                "provider_receipt":result["message_id"],
+                "provider":result["proposal_provider"],
+                "response_sha256":hashlib.sha256(result["content"].encode("utf-8")).hexdigest(),
+                "prompt_sha256":hashlib.sha256(prompt.encode("utf-8")).hexdigest()})
+            return result
+
         def local_provider(prompt,request_id):
             if "repository_receipt" in active:
                 _save_receipt(executor, request_id+"-context", active["repository_receipt"])
             active["prompt"]=prompt
-            result=model(prompt,request_id)
-            active["provider_receipt"]=result["message_id"]
-            return result
+            return propose(prompt,request_id)
 
         def trusted_execution(response,cycle_id,request_id):
             task=active["task"]
@@ -262,7 +279,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                     previous_sha=hashlib.sha256(response.encode("utf-8")).hexdigest()
                     _save_receipt(executor,identity,{"pages":requested,"prior_response_sha256":previous_sha,
                         "prompt_sha256":hashlib.sha256(expanded.encode("utf-8")).hexdigest()})
-                    continuation=model(expanded,identity)
+                    continuation=propose(expanded,identity)
                     response=continuation["content"]
                     active["prompt"]=expanded
                     active["base_prompt"]+=extra
@@ -291,6 +308,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                         session.retain_failed(executor,attempt,active["baseline"],rejection.test)
                     failure={"request_id":request_id,"candidate_attempt":attempt,
                         "provider_receipt":active["provider_receipt"],"response_sha256":response_sha,
+                        "proposal_provider":active["proposal_provider"],
                         "reason":str(rejection),"test_receipt":rejection.test.get("receipt_sha256"),
                         "exit_code":rejection.test.get("exit_code"),
                         "observed_test_output":rejection.test.get("output_tail","")[:1000]}
@@ -310,7 +328,8 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                     correction_prompt+=feedback+json.dumps(failure,ensure_ascii=False,separators=(",",":"))
                     if len(correction_prompt)>MAX_PROMPT_CHARS:
                         raise ValueError("candidate_continuation_exceeds_model_budget")
-                    correction=model(correction_prompt,attempt+"-retry")
+                    active["portfolio"].choose()
+                    correction=propose(correction_prompt,attempt+"-retry")
                     response=correction["content"]
                     active["prompt"]=correction_prompt
                     active["provider_receipt"]=correction["message_id"]
@@ -326,6 +345,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             result["candidate_task_id"]=task["task_id"]
             _save_receipt(executor,request_id,{"cycle_id":cycle_id,"request_id":request_id,
                 "provider_receipt":active["provider_receipt"],"response_sha256":response_sha,
+                "proposal_provider":active["proposal_provider"],
                 "proof":outcome["proof"],"outcome":result})
             return result
         result=overnight_supervisor.advance_once(
