@@ -153,6 +153,20 @@ def _requested_pages(reply, context):
     return pages
 
 
+def _source_expansion_plan(requested, already_read, source_reads):
+    """Deduplicate exact reviewed spans without discarding distinct new evidence."""
+    if source_reads >= 2:
+        return [], "source_read_budget_exhausted"
+    seen = set(already_read)
+    fresh = []
+    for page in requested:
+        span = (page["path"], page["first_line"], page["last_line"])
+        if span not in seen:
+            fresh.append(page)
+            seen.add(span)
+    return (fresh, None) if fresh else ([], "source_already_provided")
+
+
 def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                  model_name, pinned_test_image, reviewed_test_map,
                  embedding_endpoint=None, reviewed_repository_context=None,
@@ -253,6 +267,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             session=active["session"]
             rejected_proposals={}
             source_reads=0
+            source_feedback_used=False
             already_read=set()
             if evidence is not None:
                 receipt=active["repository_receipt"]
@@ -266,27 +281,40 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                     requested=_requested_pages(response,context)
                     if requested is None:
                         break
-                    spans={(page["path"], page["first_line"], page["last_line"]) for page in requested}
-                    if source_reads==2 or len(spans)!=len(requested) or spans & already_read:
+                    fresh, reason = _source_expansion_plan(requested, already_read, source_reads)
+                    if reason is not None and source_feedback_used:
                         raise ValueError("cycle_source_expansion_limit_or_repeat")
                     state=overnight_supervisor.status(cycle_id)
                     if state["pause_requested"] or state["stop_requested"]:
                         raise RuntimeError("cycle_paused_or_stopped_during_source_read")
-                    extra="\n\nOriginal requested source pages:\n"+json.dumps(
-                        requested,ensure_ascii=False,separators=(",",":"))
+                    if reason is None:
+                        extra="\n\nOriginal requested source pages (distinct new spans only):\n"+json.dumps(
+                            fresh,ensure_ascii=False,separators=(",",":"))
+                        source_reads+=1
+                        already_read.update((p["path"],p["first_line"],p["last_line"]) for p in fresh)
+                        identity=f"{request_id}-source-{source_reads}"
+                    else:
+                        # One corrective turn for a valid but redundant/exhausted source
+                        # request. Do not fetch extra evidence or repeat the same model
+                        # request. Unauthorized/invalid references still fail closed.
+                        source_feedback_used=True
+                        extra=("\n\nSource request could not add new evidence: "+reason+
+                               ". Use the exact source already present, including the current "
+                               "retained candidate if supplied. Return submit_edits; do not "
+                               "request these pages again.")
+                        identity=f"{request_id}-source-feedback"
                     expanded=active["prompt"]+extra
                     if len(expanded)>MAX_PROMPT_CHARS:
                         raise ValueError("requested_source_exceeds_model_budget")
-                    source_reads+=1
-                    already_read.update(spans)
-                    identity=f"{request_id}-source-{source_reads}"
                     previous_sha=hashlib.sha256(response.encode("utf-8")).hexdigest()
-                    _save_receipt(executor,identity,{"pages":requested,"prior_response_sha256":previous_sha,
-                        "prompt_sha256":hashlib.sha256(expanded.encode("utf-8")).hexdigest()})
+                    _save_receipt(executor,identity,{"pages":fresh,"prior_response_sha256":previous_sha,
+                        "prompt_sha256":hashlib.sha256(expanded.encode("utf-8")).hexdigest(),
+                        **({"feedback_reason":reason} if reason is not None else {})})
                     continuation=propose(expanded,identity)
                     response=continuation["content"]
                     active["prompt"]=expanded
-                    active["base_prompt"]+=extra
+                    if reason is None:
+                        active["base_prompt"]+=extra
                     active["provider_receipt"]=continuation["message_id"]
                     overnight_supervisor.response(cycle_id,request_id,
                         provider_receipt=continuation["message_id"],content=response,replaces_sha256=previous_sha)
