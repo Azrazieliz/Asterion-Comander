@@ -48,6 +48,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
     private void verify() throws Exception {
         Context context = getTargetContext();
         verifyAdaptiveAdmission(context);
+        verifySymbolicComputation(context);
         AssistantConversation conversation = new AssistantConversation();
         long revision = conversation.begin("Estimate a transfer");
         conversation.update(revision, "```asterion_ui\n" + DOCUMENT + "```", "completed");
@@ -134,6 +135,81 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         try{OnDeviceModelProfile.parseProfiles(high);throw new AssertionError("unqualified fallback accepted");}
         catch(IllegalArgumentException expected){require("incompatible_adaptive_profile".equals(expected.getMessage()),"qualification gate");}
         require(OnDeviceModelProfile.readProfiles(context).size()==1,"existing signed legacy profile unchanged");
+    }
+
+
+    private static String computeBlock(String body){
+        String fence=String.valueOf((char)96).repeat(3);
+        return fence+AssistantCompute.FENCE+"\n"+body+"\n"+fence;
+    }
+    private static AssistantCompute.Receipt compute(String body){
+        AssistantCompute.Receipt receipt=AssistantCompute.direct(computeBlock(body));
+        require(receipt!=null&&receipt.ok(),"valid computation: "+body+(receipt==null?"":": "+receipt.error));
+        return receipt;
+    }
+    private static void rejectCompute(String body){
+        AssistantCompute.Receipt receipt=AssistantCompute.direct(computeBlock(body));
+        require(receipt!=null&&!receipt.ok(),"invalid input not rejected");
+    }
+    private static void verifySymbolicComputation(Context context)throws Exception{
+        require(compute("linear|x|y\neq|2|3|7\neq|4|-1|5").result.contains("x = 11/7, y = 9/7"),
+            "exact rational linear solution");
+        require(compute("linear|x\neq|0.25|1/3").result.contains("x = 4/3"),"decimal and fractional coefficients");
+        require(compute("linear|x|y\neq|1|1|3").result.contains("Free variable y: x = -1, y = 1"),
+            "parametric nullspace");
+        require(compute("linear|x\neq|1|2\neq|1|3").result.contains("0 = 1"),"inconsistency certificate");
+        require(compute("linear|x\neq|0|0").result.contains("Infinitely many solutions"),"zero rank");
+        require(compute("linear|x|y\neq|0|1|2\neq|1|0|3\neq|1|1|5").result.contains("x = 3, y = 2"),
+            "row swap and overdetermined system");
+        require(compute("schedule\ntask|Build|3|\ntask|Test|5|Build\ntask|Docs|2|Build\ntask|Release|1|Test,Docs")
+            .result.contains("Minimum completion time: 9 time units"),"minimum dependency makespan");
+        require(compute("schedule\ntask|Build|3|\ntask|Test|5|Build\ntask|Docs|2|Build\ntask|Release|1|Test,Docs")
+            .result.contains("Docs | 3 | 5 | 6 | 3"),"schedule slack");
+        require(compute("schedule\ntask|A|1|B\ntask|B|2|A").result.contains("cycle A -> B -> A"),"cycle witness");
+        require(compute("schedule\ntask|A|3|\ntask|B|8|").result.contains("A | 0 | 3 | 5 | 5"),"independent branches");
+        require(compute("path|A|D\nedge|A|B|4\nedge|B|D|4\nedge|A|C|2\nedge|C|B|1\nedge|C|D|9")
+            .result.contains("A -> C -> B -> D.\nTotal cost: 7"),"optimal path, not greedy destination");
+        require(compute("path|A|B\nedge|B|A|1").result.contains("No directed path"),"unreachable path");
+        require(compute("path|A|A\nedge|A|B|0").result.contains("Total cost: 0"),"zero length route");
+        require(compute("path|A|C\nedge|A|B|0\nedge|B|A|0\nedge|B|C|0").result.contains("Total cost: 0"),
+            "zero cost cycle handled");
+        rejectCompute("linear|x|x\neq|1|2|3");
+        rejectCompute("linear|x\neq|1/0|2");
+        rejectCompute("linear|x\neq|System.exit(0)|2");
+        rejectCompute("schedule\ntask|A|2|Unknown");
+        rejectCompute("schedule\ntask|A|1|\ntask|A|3|");
+        rejectCompute("path|A|B\nedge|A|B|-1");
+        rejectCompute("path|A|B\nedge|A|B|2\nedge|A|B|1");
+        require(!AssistantCompute.direct(computeBlock("linear|x\neq|1|2")+"\nignored").ok(),"trailing data rejected");
+        require(AssistantCompute.direct(computeBlock("linear|x\neq|1|2").replace("\n","\r\n")).ok(),"CRLF supported");
+        // Seeded independent exact integer solutions, with nonzero diagonal
+        // coefficients and a guaranteed full-rank triangular coefficient matrix.
+        java.util.Random random=new java.util.Random(20261201L);
+        for(int sample=0;sample<32;sample++){
+            long[] x={random.nextInt(31)-15,random.nextInt(31)-15,random.nextInt(31)-15};
+            StringBuilder rows=new StringBuilder("linear|x|y|z");
+            for(int i=0;i<3;i++){
+                long rhs=0;long[] coefficients=new long[3];
+                for(int j=i;j<3;j++){
+                    coefficients[j]=j==i?random.nextInt(7)+1:random.nextInt(15)-7;
+                    rhs+=coefficients[j]*x[j];
+                }
+                rows.append("\neq|").append(coefficients[0]).append("|").append(coefficients[1])
+                    .append("|").append(coefficients[2]).append("|").append(rhs);
+            }
+            require(compute(rows.toString()).result.contains("x = "+x[0]+", y = "+x[1]+", z = "+x[2]),
+                "generated independent exact solution "+sample);
+        }
+        // Real Android assistant generation entry point, not just a direct
+        // solver call. The native symbolic branch must succeed without model
+        // weights; its telemetry must explicitly report no neural inference.
+        InferenceGate.Request request=new InferenceGate.Request();
+        String answer=OnDeviceLlm.generate(context,computeBlock("linear|x\neq|3|7"),request);
+        require(answer.contains("x = 7/3")&&"end_of_generation".equals(request.finishReason()),
+            "integrated direct assistant computation");
+        JSONObject metrics=OnDeviceLlm.status(context).getJSONObject("last_completed_generation");
+        require("native_symbolic".equals(metrics.getString("engine"))&&!metrics.getBoolean("model_used")
+            &&metrics.getBoolean("local_compute_verified"),"truthful model-free telemetry");
     }
 
     private static View find(View view, String value) {
