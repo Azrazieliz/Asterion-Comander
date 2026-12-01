@@ -8,6 +8,11 @@ on:
       - 'scripts/control_ai_independent_dev.py'
       - 'scripts/control_ai_autonomous_daemon.py'
       - 'tests/test_control_cognitive_integration.py'
+  pull_request:
+    branches: [work/control-native-ai-reconstruction-20261126]
+    paths:
+      - 'scripts/control_ai_independent_dev.py'
+      - 'tests/test_control_ai_repository_retrieval.py'
   workflow_dispatch:
 permissions:
   contents: read
