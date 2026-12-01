@@ -86,7 +86,7 @@ def recover_verified_turn(cycle, canonical_root, isolated_root):
     return overnight_supervisor.verify(cycle,request_id,**result)
 
 
-def _repository_evidence(root, task, scopes_by_task, embed):
+def _repository_evidence(root, task, scopes_by_task, embed, reranker=None):
     reviewed = scopes_by_task.get(task["task_id"])
     if (not isinstance(reviewed, dict) or set(reviewed) != {"scopes", "required"} or
             not isinstance(reviewed["scopes"], list) or not isinstance(reviewed["required"], list)):
@@ -101,7 +101,7 @@ def _repository_evidence(root, task, scopes_by_task, embed):
         if context.read(**location)["sha256"] != reference["sha256"]:
             raise ValueError("mandatory_repository_source_changed_since_review")
     return context, retrieve(context, task["goal"], embed, required=locations,
-                             source_paths=_reviewed_paths(task))
+                             source_paths=_reviewed_paths(task),reranker=reranker)
 
 
 def _attach_repository_evidence(prompt, evidence):
@@ -130,7 +130,8 @@ def _attach_repository_evidence(prompt, evidence):
                "required": evidence["required"],
                "included": selected, "outside_active_context": omitted,
                "dependency_edges": evidence["dependency_edges"],
-               "prompt_sha256": hashlib.sha256(result.encode("utf-8")).hexdigest()}
+               "prompt_sha256": hashlib.sha256(result.encode("utf-8")).hexdigest(),
+               **({"reranker":evidence["reranker"]} if "reranker" in evidence else {})}
     return result, receipt
 
 
@@ -155,7 +156,9 @@ def _requested_pages(reply, context):
 def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                  model_name, pinned_test_image, reviewed_test_map,
                  embedding_endpoint=None, reviewed_repository_context=None,
-                 specialist_endpoints=None, reviewed_specialist_manifest=None):
+                 specialist_endpoints=None, reviewed_specialist_manifest=None, reranker=None):
+    if reranker is not None and embedding_endpoint is None:
+        raise ValueError("reranker_requires_repository_embedding")
     state=overnight_supervisor.status(cycle)
     if state["state"]=="awaiting_verification":
         recovered=recover_verified_turn(cycle,canonical_root,isolated_root)
@@ -183,7 +186,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
         preview = dev_backlog.preview_pending(cycle)
         if preview is not None:
             context, evidence = _repository_evidence(executor.canonical, preview, reviewed_repository_context,
-                                                     RepositoryEmbedding(embedding_endpoint))
+                                                     RepositoryEmbedding(embedding_endpoint),reranker=reranker)
     try:
         def reserve(connection):
             task=dev_backlog.reserve_pending(connection,cycle)
