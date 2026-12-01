@@ -1,6 +1,7 @@
 """Source-linked context built from approved committed parts of an Asterion repository."""
 from __future__ import annotations
 
+import ast
 import hashlib
 import io
 from pathlib import Path, PurePosixPath
@@ -115,6 +116,17 @@ class RepositoryContext:
     def symbols(self, path):
         """Find declaration anchors. Inspect the original file for the full implementation."""
         text = self._content(path)
+        if PurePosixPath(path).suffix.lower() == ".py":
+            try:
+                tree = ast.parse(text, filename=path)
+            except SyntaxError as error:
+                # An invalid committed file cannot establish exact declaration
+                # evidence. Expose that limitation instead of matching strings.
+                raise ValueError(f"repository_symbol_source_syntax_error:{path}:{error.lineno}") from error
+            declarations = (node for node in ast.walk(tree)
+                            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)))
+            return [{"name": node.name, "line": node.lineno}
+                    for node in sorted(declarations, key=lambda node: (node.lineno, node.col_offset))]
         return [{"name": item.group(1), "line": text.count("\n", 0, item.start(1)) + 1}
                 for item in _SYMBOL.finditer(text)]
 
