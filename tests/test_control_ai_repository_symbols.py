@@ -39,3 +39,39 @@ def test_cross_file_symbol_navigation(tmp_path):
                                       "--scope", "src", "--find-symbol", "render"],
                                      cwd=Path(__file__).resolve().parents[1], text=True)
     assert json.loads(result) == {"project": "Fixture", "commit": sha, "matches": expected}
+
+
+def test_python_anchors_ignore_docstrings_and_include_async_nested_definitions(tmp_path):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(tmp_path), *args], text=True).strip()
+
+    git("init", "-q")
+    source = ('"""\ndef phantom(): pass\n"""\n'
+              'class Service:\n'
+              '    @staticmethod\n'
+              '    async def resolve():\n'
+              '        def inner():\n'
+              '            return 1\n'
+              '        return inner()\n')
+    (tmp_path / "module.py").write_text(source, encoding="utf-8")
+    git("add", ".")
+    git("-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-qm", "Structural source")
+    context = RepositoryContext(tmp_path, "Fixture", git("rev-parse", "HEAD"), ["module.py"])
+    assert context.symbols("module.py") == [
+        {"name": "Service", "line": 4}, {"name": "resolve", "line": 6}, {"name": "inner", "line": 7}]
+    assert context.find_symbol("phantom") == []
+    anchor = context.find_symbol("resolve")[0]
+    assert "async def resolve" in context.read(anchor["path"], anchor["line"], anchor["line"])["content"]
+
+
+def test_invalid_python_reports_unqualified_source(tmp_path):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(tmp_path), *args], text=True).strip()
+
+    git("init", "-q")
+    (tmp_path / "broken.py").write_text("def broken(:\n", encoding="utf-8")
+    git("add", ".")
+    git("-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-qm", "Broken source")
+    context = RepositoryContext(tmp_path, "Fixture", git("rev-parse", "HEAD"), ["broken.py"])
+    with pytest.raises(ValueError, match="repository_symbol_source_syntax_error:broken.py:1"):
+        context.find_symbol("broken")
