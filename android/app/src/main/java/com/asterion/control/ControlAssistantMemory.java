@@ -220,7 +220,7 @@ final class ControlAssistantMemory {
         final long deadline=android.os.SystemClock.elapsedRealtime()+3500,byteLimit=32L*1024*1024;
         long bytes=0;
         int considered=0,scanned=0,prefiltered=0,indexed=0,legacy=0,repaired=0,invalidIndexes=0,unreadable=0;
-        boolean partial=false;
+        boolean partial=false,repairFailed=false;
         synchronized(LOCK){
             Database helper=new Database(c.getApplicationContext());SecretKey secret=key();
             try(SQLiteDatabase db=helper.getWritableDatabase()){
@@ -320,14 +320,20 @@ final class ControlAssistantMemory {
                     }
                 }
                 if(!backfill.isEmpty()){
-                    db.beginTransaction();
                     try{
-                        for(ContentValues row:backfill){
-                            if(db.insertWithOnConflict("project_source_index",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
-                                throw new IllegalStateException("derived_source_index_not_saved");
-                        }
-                        db.setTransactionSuccessful();repaired=backfill.size();
-                    }finally{db.endTransaction();}
+                        db.beginTransaction();
+                        try{
+                            for(ContentValues row:backfill){
+                                if(db.insertWithOnConflict("project_source_index",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
+                                    throw new IllegalStateException("derived_source_index_not_saved");
+                            }
+                            db.setTransactionSuccessful();
+                        }finally{db.endTransaction();}
+                        repaired=backfill.size();
+                    }catch(Exception unavailable){
+                        // Derived cache failure never discards verified source excerpts.
+                        repairFailed=true;
+                    }
                 }
             }finally{helper.close();}
         }
@@ -338,7 +344,7 @@ final class ControlAssistantMemory {
             "Exact source offsets are chunk base plus excerpt offsets. Considered passages: "+considered+
             "; decrypted passages: "+scanned+"; conservative lexical prefilter skipped: "+prefiltered+
             "; indexed documents: "+indexed+"; legacy or invalid index documents: "+legacy+
-            "; derived indexes repaired: "+repaired+"; invalid indexes: "+invalidIndexes+
+            "; derived indexes repaired: "+repaired+"; derived index write failed: "+repairFailed+"; invalid indexes: "+invalidIndexes+
             "; unreadable: "+unreadable+"; coverage: "+coverage+". "+
             "Coverage refers to lexical candidate selection, not complete semantic understanding.\n"+exact;
     }
