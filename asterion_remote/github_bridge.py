@@ -191,10 +191,33 @@ def run(request,key):
             raise ValueError('Invalid native transfer ID')
         path='/api/v1/phone/transfers/'+ident
         return pc(path+'/cancel',key,'POST',{}) if op=='phone_transfer_cancel' else pc(path,key)
-    if op=='pc_job_status':
+    if op in ('pc_job_status','pc_job_stop'):
         ident=args.get('job_id','')
-        if not re.fullmatch('[0-9a-f]{32}',ident):raise ValueError('Invalid job ID')
-        return pc('/api/v1/commands/'+ident,key)
+        if set(args)!={'job_id'} or not isinstance(ident,str) or not re.fullmatch('[0-9a-f]{32}',ident):
+            raise ValueError('Invalid job ID')
+        path='/api/v1/commands/'+ident
+        if op=='pc_job_status':
+            return pc(path,key)
+        # Reuse the native managed-process stop API, not an arbitrary PID,
+        # shell command, or extra execution slot. An acknowledgement is not
+        # evidence that a command stopped; observe the exact managed job.
+        before=pc(path,key)
+        if not isinstance(before,dict) or before.get('id')!=ident:
+            raise RuntimeError('Managed job identity not verified')
+        if before.get('status')=='finished' and type(before.get('exit_code')) is int:
+            return {'id':ident,'status':'finished','exit_code':before['exit_code'],
+                    'already_finished':True,'stop_verified':True}
+        if before.get('status')!='running' or before.get('exit_code') is not None:
+            raise RuntimeError('Managed job state not verified')
+        stopped=pc(path+'/stop',key,'POST',{})
+        if not isinstance(stopped,dict) or stopped.get('ok') is not True:
+            raise RuntimeError('Managed job stop not acknowledged')
+        after=pc(path,key)
+        if (not isinstance(after,dict) or after.get('id')!=ident or
+                after.get('status')!='finished' or type(after.get('exit_code')) is not int):
+            raise RuntimeError('Managed job stop not independently verified')
+        return {'id':ident,'status':'finished','exit_code':after['exit_code'],
+                'already_finished':False,'stop_verified':True}
     if op in PHONE_NATIVE:
         method,path=PHONE_NATIVE[op]
         if op in ('phone_app_bridges','phone_app_capabilities','phone_app_invoke','phone_app_operation'):
