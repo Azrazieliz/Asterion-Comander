@@ -156,7 +156,10 @@ def _requested_pages(reply, context):
 def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                  model_name, pinned_test_image, reviewed_test_map,
                  embedding_endpoint=None, reviewed_repository_context=None,
-                 specialist_endpoints=None, reviewed_specialist_manifest=None, reranker=None):
+                 specialist_endpoints=None, reviewed_specialist_manifest=None, reranker=None,
+                 reasoning_policy="model_default"):
+    if reasoning_policy not in {"model_default", "qwen_adaptive"}:
+        raise ValueError("unsupported_reasoning_policy")
     if reranker is not None and embedding_endpoint is None:
         raise ValueError("reranker_requires_repository_embedding")
     state=overnight_supervisor.status(cycle)
@@ -172,6 +175,12 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
     model=LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,
                             model=model_name,max_tokens=8192,timeout_s=600,native_edit_tools=True,
                             native_source_reads=embedding_endpoint is not None))
+    fast_model = edit_only_model = None
+    if reasoning_policy == "qwen_adaptive":
+        fast_model=LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,model=model_name,
+            max_tokens=1536,timeout_s=300,native_edit_tools=True,native_candidate_reads=True,native_thinking=False))
+        edit_only_model=LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,model=model_name,
+            max_tokens=1536,timeout_s=300,native_edit_tools=True,native_edit_only=True,native_thinking=False))
     specialists=(reviewed_specialists(specialist_endpoints,reviewed_specialist_manifest,
                  native_source_reads=embedding_endpoint is not None)
                  if specialist_endpoints is not None else ())
@@ -230,8 +239,8 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             active["base_prompt"] = result
             return result
 
-        def propose(prompt,identity):
-            result=active["portfolio"](prompt,identity)
+        def propose(prompt,identity,primary_override=None):
+            result=active["portfolio"](prompt,identity,primary_override=primary_override)
             active["provider_receipt"]=result["message_id"]
             active["proposal_provider"]=result["proposal_provider"]
             _save_receipt(executor,identity+"-provider",{
@@ -254,6 +263,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             rejected_proposals={}
             source_reads=0
             already_read=set()
+            visible=None
             if evidence is not None:
                 receipt=active["repository_receipt"]
                 pages=receipt["required"]+[row["page"] for row in receipt["included"]]
@@ -262,6 +272,29 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                 state=overnight_supervisor.status(cycle_id)
                 if state["pause_requested"] or state["stop_requested"]:
                     raise RuntimeError("cycle_paused_or_stopped_during_candidate_repair")
+                if visible is not None:
+                    try:
+                        read_request=json.loads(response)
+                    except (ValueError,TypeError):
+                        read_request=None
+                    if isinstance(read_request,dict) and set(read_request)=={"candidate_sources"}:
+                        pages=session.current_pages(read_request["candidate_sources"])
+                        missing=[page for page in pages if page["file"] not in visible]
+                        visible.update(page["file"] for page in missing)
+                        expanded=active["prompt"]+"\n\nExact requested current candidate pages: "+json.dumps(
+                            missing,ensure_ascii=False,separators=(",",":"))+"\nAlready visible paths need no reread. Submit exact edits now."
+                        if len(expanded)>MAX_PROMPT_CHARS:
+                            raise ValueError("requested_candidate_source_exceeds_model_budget")
+                        identity=f"{request_id}-candidate-source-{number}"
+                        previous_sha=hashlib.sha256(response.encode("utf-8")).hexdigest()
+                        _save_receipt(executor,identity,{"pages":missing,"visible_paths":sorted(visible),
+                            "prior_response_sha256":previous_sha,
+                            "prompt_sha256":hashlib.sha256(expanded.encode("utf-8")).hexdigest()})
+                        continuation=propose(expanded,identity,edit_only_model)
+                        response=continuation["content"]
+                        active["prompt"]=expanded
+                        overnight_supervisor.response(cycle_id,request_id,
+                            provider_receipt=continuation["message_id"],content=response,replaces_sha256=previous_sha)
                 while evidence is not None:
                     requested=_requested_pages(response,context)
                     if requested is None:
@@ -294,7 +327,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                 response_sha=hashlib.sha256(response.encode("utf-8")).hexdigest()
                 proposal_sha=None
                 try:
-                    proposal=session.prepare(response)
+                    proposal=session.prepare(response,visible=visible)
                     identity=json.loads(proposal)
                     identity.pop("next_work",None)
                     proposal_sha=hashlib.sha256(json.dumps(identity,sort_keys=True,
@@ -328,12 +361,20 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                               "failed candidate when available, otherwise the reviewed original. "
                               "Make the remaining correction without discarding earlier useful edits. "
                               "Do not repeat a rejected cumulative proposal. Actual independent observation:\n")
-                    correction_prompt=active["base_prompt"].replace(active["grounding"],session.context(),1)
+                    active["portfolio"].choose()
+                    focus=(session.correction_focus(failure["observed_test_output"])
+                           if number==1 and fast_model is not None and evidence is None
+                           and active["portfolio"].current is None else None)
+                    visible=set(focus) if focus else None
+                    correction_prompt=active["base_prompt"].replace(active["grounding"],session.context(focus),1)
                     correction_prompt+=feedback+json.dumps(failure,ensure_ascii=False,separators=(",",":"))
+                    if focus:
+                        correction_prompt+=("\nEdit only visible current sources. Omitted sources can be read using "
+                            'read_candidate_sources or {"candidate_sources":["reviewed/path"]}. '
+                            "Do not reread visible sources. Earlier retained edits remain staged.")
                     if len(correction_prompt)>MAX_PROMPT_CHARS:
                         raise ValueError("candidate_continuation_exceeds_model_budget")
-                    active["portfolio"].choose()
-                    correction=propose(correction_prompt,attempt+"-retry")
+                    correction=propose(correction_prompt,attempt+"-retry",fast_model if focus else None)
                     response=correction["content"]
                     active["prompt"]=correction_prompt
                     active["provider_receipt"]=correction["message_id"]
@@ -381,6 +422,7 @@ def main(argv=None):
     p.add_argument("--image",default="")
     p.add_argument("--repository-embedding-endpoint",
                    help="Owner-configured Qwen3 embedding service on an explicit loopback address")
+    p.add_argument("--reasoning-policy",choices=("model_default","qwen_adaptive"),default="model_default")
     args=p.parse_args(argv)
     root=Path(args.repo).resolve(strict=True)
     task_path=root/args.tasks
@@ -395,7 +437,7 @@ def main(argv=None):
         model_endpoint=args.endpoint,model_name=args.model,
         pinned_test_image=args.image,reviewed_test_map=manifest["trusted_tests"],
         embedding_endpoint=args.repository_embedding_endpoint,
-        reviewed_repository_context=manifest.get("repository_context"))
+        reviewed_repository_context=manifest.get("repository_context"),reasoning_policy=args.reasoning_policy)
     while True:
         result=attempt_once(**opts)
         print(json.dumps(result,indent=2),flush=True)
