@@ -197,7 +197,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             active["session"] = CandidateEditSession(task, grounding)
             active["grounding"] = active["session"].context()
             output = (
-                'Use submit_edits or its literal JSON equivalent {"task_id":"...","edits":['
+                'Return ONLY one submit_edits call or its literal JSON equivalent {"task_id":"...","edits":['
                 '{"path":"...","before":"exact current source","after":"replacement"}],'
                 '"next_work":"..."}. Every before anchor must occur exactly once in the current '
                 'provided source. Submit nonoverlapping edits against that same source, not a live checkout. '
@@ -273,7 +273,10 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                 proposal_sha=None
                 try:
                     proposal=session.prepare(response)
-                    proposal_sha=hashlib.sha256(proposal.encode("utf-8")).hexdigest()
+                    identity=json.loads(proposal)
+                    identity.pop("next_work",None)
+                    proposal_sha=hashlib.sha256(json.dumps(identity,sort_keys=True,
+                        ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()
                     if proposal_sha in rejected_proposals:
                         previous=rejected_proposals[proposal_sha]
                         raise CandidateRejected("same_candidate_already_rejected",
