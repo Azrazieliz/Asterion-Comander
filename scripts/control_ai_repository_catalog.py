@@ -22,6 +22,8 @@ def main():
     actions.add_argument("--search")
     parser.add_argument("--embedding-endpoint")
     parser.add_argument("--limit", type=int, default=4)
+    parser.add_argument("--reranker-directory",type=Path)
+    parser.add_argument("--reranker-tokenizer-sha256")
     args = parser.parse_args()
     context = RepositoryContext(args.root, args.project, args.commit, args.scope)
     if args.read is not None:
@@ -36,8 +38,14 @@ def main():
     elif args.search is not None:
         if args.embedding_endpoint is None:
             parser.error("--search requires --embedding-endpoint")
+        reranker=None
+        if args.reranker_directory is not None or args.reranker_tokenizer_sha256 is not None:
+            if args.reranker_directory is None or args.reranker_tokenizer_sha256 is None:
+                parser.error("reranking requires both reviewed model directory and tokenizer digest")
+            from asterion_remote.repository_reranker import RepositoryReranker
+            reranker=RepositoryReranker(args.reranker_directory,args.reranker_tokenizer_sha256)
         result = retrieve(context, args.search, RepositoryEmbedding(args.embedding_endpoint),
-                          limit=args.limit)
+                          limit=args.limit,reranker=reranker)
     else:
         result = context.catalog()
     print(json.dumps(result, ensure_ascii=True, indent=2))

@@ -1,0 +1,113 @@
+name: Control pretrained local reranker
+on:
+  push:
+    branches: [work/control-pretrained-reranker-20261201]
+    paths: ['.github/workflows/control-pretrained-reranker.yml', 'scripts/control_pretrained_reranker_eval.py', 'asterion_remote/repository_reranker.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  HF_HUB_DISABLE_XET: '1'
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    if: github.event.repository.private == false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install pytest==8.4.2
+          python -m pytest -q tests/test_control_ai_repository_retrieval.py tests/test_control_ai_repository_context.py tests/test_control_ai_repository_symbols.py tests/test_control_cognitive_integration.py tests/test_control_ai_daemon.py tests/test_control_ai_executor.py tests/test_control_ai_dev_backlog.py tests/test_overnight_supervisor.py
+  actual-model:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Acquire exact public pretrained weights without training
+        run: |
+          mkdir -p evidence
+          (cd engine && echo '221c48f92984a49c49528ab83dca1ce44357472a0cea3cb916375df65ac18089  engine.tar.gz' | sha256sum -c - && tar -xzf engine.tar.gz)
+          python -m pip install numpy==2.2.6 onnxruntime==1.22.1 tokenizers==0.22.1 huggingface-hub==0.34.4
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from huggingface_hub import HfApi,hf_hub_download
+          from asterion_remote.repository_reranker import REPO,REVISION,MODEL_FILE,MODEL_SHA,TOKENIZER_FILE,TOKENIZER_SHA,digest
+          from asterion_remote.repository_retrieval import GGUF_SHA256
+          api=HfApi(token=False)
+          info=api.model_info(REPO,revision=REVISION,files_metadata=True)
+          assert info.sha==REVISION and info.card_data.get("license")=="apache-2.0"
+          root=Path(os.environ["RUNNER_TEMP"])/"reranker"
+          files={}
+          for filename in (MODEL_FILE,TOKENIZER_FILE):
+              entry=next(f for f in info.siblings if f.rfilename==filename)
+              path=Path(hf_hub_download(REPO,filename,revision=REVISION,local_dir=root,token=False))
+              h=digest(path)
+              if filename==MODEL_FILE:
+                  assert entry.lfs.sha256==MODEL_SHA==h
+              else:
+                  raw=path.read_bytes()
+                  assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()==entry.blob_id
+                  assert h==TOKENIZER_SHA
+              assert path.stat().st_size==entry.size
+              files[filename]={"sha256":h,"bytes":entry.size}
+          repo="Qwen/Qwen3-Embedding-0.6B-GGUF"
+          rev="370f27d7550e0def9b39c1f16d3fbaa13aa67728"
+          info=api.model_info(repo,revision=rev,files_metadata=True)
+          assert info.sha==rev and info.card_data.get("license")=="apache-2.0"
+          entry=next(f for f in info.siblings if f.lfs is not None and f.lfs.sha256==GGUF_SHA256)
+          embedding=Path(hf_hub_download(repo,entry.rfilename,revision=rev,local_dir=Path(os.environ["RUNNER_TEMP"])/"embedding",token=False))
+          assert digest(embedding)==GGUF_SHA256
+          Path("evidence/weights.json").write_text(json.dumps({"reranker":{"repo":REPO,"revision":REVISION,"files":files},"embedding":{"repo":repo,"revision":rev,"sha256":GGUF_SHA256,"file":entry.rfilename}},indent=2))
+          with open(os.environ["GITHUB_ENV"],"a") as out:
+              out.write(f"CONTROL_RERANKER_DIR={root}\nCONTROL_TOKENIZER_SHA={files[TOKENIZER_FILE]['sha256']}\nCONTROL_EMBEDDING={embedding}\n")
+          PY
+      - name: Measure matched real pretrained retrieval
+        env:
+          ASTERION_OVERNIGHT_ROOT: ${{ runner.temp }}/control-rerank-state
+        run: |
+          engine/llama-server --model "$CONTROL_EMBEDDING" --alias asterion-repository-qwen3-embedding --host 127.0.0.1 --port 18834 --embedding --pooling last --embd-normalize 2 --ctx-size 4096 --batch-size 2048 --ubatch-size 2048 --no-repack -ngl 0 -t 4 > evidence/embedding.log 2>&1 &
+          native=$!
+          trap 'kill "$native" 2>/dev/null || true; wait "$native" 2>/dev/null || true' EXIT
+          for i in $(seq 1 180); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18834/health >/dev/null 2>&1; then break; fi
+            kill -0 "$native"
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18834/health
+          python -u -m scripts.control_pretrained_reranker_eval --endpoint http://127.0.0.1:18834/v1/embeddings --directory "$CONTROL_RERANKER_DIR" --tokenizer-sha256 "$CONTROL_TOKENIZER_SHA" --out evidence
+          awk '/VmRSS:|VmHWM:|VmSwap:/' "/proc/$native/status" > evidence/embedding-resources.txt
+          kill "$native" 2>/dev/null || true
+          wait "$native" 2>/dev/null || true
+          trap - EXIT
+      - name: Seal original evaluation evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-pretrained-reranker-evidence
+          path: evidence/
+          retention-days: 30

@@ -100,6 +100,20 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
     if specialist_endpoints is not None:
         reviewed_specialists(specialist_endpoints,specialist_manifest,
                              native_source_reads=embedding is not None)
+    reranker=None
+    reranker_config=config.get("repository_reranker")
+    if reranker_config is not None:
+        from asterion_remote.repository_reranker import RepositoryReranker, MODEL_SHA, REVISION
+        approved=reviewed_manifest.get("repository_reranker")
+        if (embedding is None or not isinstance(reranker_config,dict) or
+                set(reranker_config)!={"directory","tokenizer_sha256","qualification_sha256"} or
+                not isinstance(approved,dict) or approved!={"model_sha256":MODEL_SHA,"revision":REVISION,
+                    "tokenizer_sha256":reranker_config["tokenizer_sha256"],
+                    "qualification_sha256":reranker_config["qualification_sha256"]} or
+                not isinstance(approved["qualification_sha256"],str) or
+                not re.fullmatch(r"[a-f0-9]{64}",approved["qualification_sha256"])):
+            raise ValueError("qualified_repository_reranker_required")
+        reranker=RepositoryReranker(reranker_config["directory"],approved["tokenizer_sha256"])
     if config["reviewed_test_map"]!=expected_test_map:
         raise ValueError("trusted_test_map_changed_without_versioned_review")
     cycle=config["cycle"]
@@ -144,7 +158,8 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
                    if embedding is not None else {}),
                 **({"specialist_endpoints":specialist_endpoints,
                     "reviewed_specialist_manifest":specialist_manifest}
-                   if specialist_endpoints is not None else {}))
+                   if specialist_endpoints is not None else {}),
+                **({"reranker":reranker} if reranker is not None else {}))
             actual=overnight_supervisor.status(cycle)
             status.update({"state":actual["state"],
                 "verified_turns":actual["verified_turns"]})
@@ -173,7 +188,7 @@ def main(argv=None):
     config=json.loads(args.config.read_text(encoding="utf-8"))
     required={"repo","tasks","cycle","isolated_root","endpoint",
               "model","pinned_test_image","reviewed_test_map","status_file"}
-    if not required<=set(config) or set(config)-required-{"repository_embedding_endpoint","specialist_endpoints"}:
+    if not required<=set(config) or set(config)-required-{"repository_embedding_endpoint","specialist_endpoints","repository_reranker"}:
         raise ValueError("owner_run_config_schema_mismatch")
     signal.signal(signal.SIGTERM,request_stop)
     signal.signal(signal.SIGINT,request_stop)

@@ -128,7 +128,7 @@ def _page_vector(db, page, embed):
     return _unit(_VECTOR.unpack(vector))
 
 
-def retrieve(context, query, embed, *, required=(), source_paths=(), limit=4):
+def retrieve(context, query, embed, *, required=(), source_paths=(), limit=4, reranker=None):
     """Return mandatory exact pages and supplementary semantic and import evidence."""
     if not isinstance(query, str) or not query.strip() or type(limit) is not int or not 1 <= limit <= 12:
         raise ValueError("invalid_repository_retrieval_request")
@@ -158,7 +158,13 @@ def retrieve(context, query, embed, *, required=(), source_paths=(), limit=4):
     ranked = sorted(
         (rows[0] for rows in by_path.values() if rows),
         key=lambda row: (-row[0], row[1]["path"], row[1]["first_line"]))
-    semantic = [{"basis": "neural", "score": score, "page": page} for score, page in ranked[:limit]]
+    if reranker is None:
+        semantic = [{"basis": "neural", "score": score, "page": page} for score, page in ranked[:limit]]
+        ranking_provenance={}
+    else:
+        from .repository_reranker import fuse
+        semantic=fuse(query,ranked,reranker)[:limit]
+        ranking_provenance={"reranker":reranker.provenance()}
     anchors = list(dict.fromkeys([*source_paths, *(row["page"]["path"] for row in semantic)]))
     explored = set(anchors)
     frontier = deque((path, 0) for path in anchors)
@@ -181,4 +187,4 @@ def retrieve(context, query, embed, *, required=(), source_paths=(), limit=4):
     return {"project": context.project, "commit": context.commit, "model": MODEL,
             "gguf_sha256": GGUF_SHA256, "calibration_sha256": CENTER_SHA256,
             "required": originals, "semantic": semantic,
-            "dependencies": dependencies, "dependency_edges": edges}
+            "dependencies": dependencies, "dependency_edges": edges, **ranking_provenance}

@@ -95,3 +95,46 @@ def test_preview_preserves_atomic_cycle_reservation(tmp_path, monkeypatch):
     actual = dev_backlog.claim("cycle-probe")
     assert actual["task_id"] == preview["task_id"] and actual["attempt"] == 1
     assert dev_backlog.preview_pending("cycle-probe") is None
+
+
+def test_pretrained_rank_fusion_preserves_exact_source_and_required_evidence(tmp_path, monkeypatch):
+    from asterion_remote.repository_reranker import fuse, TOP_K
+    monkeypatch.setenv("ASTERION_OVERNIGHT_ROOT",str(tmp_path/"state"))
+    root,sha,originals=fixture(tmp_path)
+    def embed(text):
+        # Ties exercise stable input order rather than simulated model quality.
+        return [1]+[0]*(DIMENSION-1)
+    class FixtureReranker:
+        def provenance(self):return {"fixture_only":True}
+        def __call__(self,query,passages):
+            return [{"score":100.0 if "verify_source" in p else -1.0,
+                     "pair_tokens_before_truncation":18,"ranking_input_truncated":False} for p in passages]
+    context=RepositoryContext(root,"Control",sha,["src","notes"])
+    bounds=[{"path":"notes/requirements.md","first_line":1,"last_line":2}]
+    evidence=retrieve(context,"Verify source change",embed,required=bounds,source_paths=["src/task.py"],
+                      reranker=FixtureReranker(),limit=3)
+    assert evidence["reranker"]=={"fixture_only":True}
+    assert evidence["required"][0]["content"]==originals["notes/requirements.md"]
+    assert all(row["basis"]=="neural_reranked" for row in evidence["semantic"])
+    assert all(row["page"]["content"]==context.read(row["page"]["path"],row["page"]["first_line"],row["page"]["last_line"])["content"]
+               for row in evidence["semantic"])
+    assert all("unreviewed" not in row["page"]["path"] for row in evidence["semantic"])
+    assert any(row["page"]["path"]=="src/search.py" for row in evidence["semantic"])
+    prompt,receipt=_attach_repository_evidence("Development objective",evidence)
+    assert receipt["reranker"]=={"fixture_only":True}
+    assert hashlib.sha256(prompt.encode()).hexdigest()==receipt["prompt_sha256"]
+    ranked=[(1-i*.01,{"content":"source"+str(i)}) for i in range(20)]
+    calls=[]
+    def ranker(query,passages):
+        calls.extend(passages)
+        return [{"score":float(i),"pair_tokens_before_truncation":513,"ranking_input_truncated":True}
+                for i in range(len(passages))]
+    result=fuse("query",ranked,ranker)
+    assert len(result)==TOP_K and calls==["source"+str(i) for i in range(TOP_K)]
+    assert {row["page"]["content"] for row in result}==set(calls)
+    assert all(row["cross_encoder"]["ranking_input_truncated"] for row in result)
+    with pytest.raises(RuntimeError,match="count_mismatch"):
+        fuse("query",ranked,lambda *args:[])
+    with pytest.raises(ValueError,match="invalid_reranker_observation"):
+        fuse("query",ranked,lambda *args:[{"score":float("nan"),"pair_tokens_before_truncation":1,
+                                           "ranking_input_truncated":False}]*TOP_K)
