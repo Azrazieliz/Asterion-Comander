@@ -69,6 +69,21 @@ final class AssistantMemorySearch {
             ordinaryTerm(normalized,ordinaryStart,words.end(),accept);
         }
     }
+    // Index precisely the same overlapping windows as the final exact ranker.
+    // Index membership is only a conservative prefilter, never a search result.
+    static void indexedTerms(String content,Consumer<String> accept){
+        for(int start=0;start<content.length();){
+            int end=safeEnd(content,Math.min(content.length(),start+PASSAGE));
+            terms(content.substring(start,end),accept);
+            if(end==content.length())break;
+            start=safeEnd(content,end-OVERLAP);
+        }
+    }
+    boolean matchesMetadata(String source){return score(source)>0;}
+    boolean mightMatch(byte[] filter){
+        for(String term:query)if(ProjectSourceIndex.contains(filter,term))return true;
+        return false;
+    }
     private static void ordinaryTerm(String word,int start,int end,Consumer<String> accept){
         if(word.codePointCount(start,end)>=2)accept.accept(word.substring(start,end));
     }
