@@ -164,7 +164,8 @@ public final class AssistantActivity extends Activity {
                 LinearLayout answer=DesignSystem.vertical(this);turn.addView(answer);
                 if(m.state.equals("running")){liveAnswer=answer;liveText=m.text;}
                 if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual)
-                    AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),this::exportArtifact);
+                    AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),
+                        this::exportArtifact,interfaceHost(c,m));
                 else AssistantMarkdown.render(this,answer,m.text,text,muted,panel);
                 if(!m.state.equals("running")){
                     LinearLayout tools=DesignSystem.horizontal(this);
@@ -220,6 +221,27 @@ public final class AssistantActivity extends Activity {
             if(selection.length()>OnDeviceModelProfile.read(this).inputChars){notice("Selections exceed the current model input budget.");return;}
         }catch(Exception invalid){notice("The installed model configuration could not be read.");return;}
         session.send(this,selection);
+    }
+    private AssistantInterfaceView.Host interfaceHost(AssistantConversation owner,AssistantConversation.Message message){
+        return new AssistantInterfaceView.Host(){
+            public AssistantInterfaceState snapshot(){return message.interfaceState;}
+            public boolean commit(AssistantInterfaceState next){
+                if(session.conversation!=owner||!owner.messages.contains(message)||!idle())return false;
+                AssistantInterfaceState previous=message.interfaceState;
+                message.interfaceState=next;
+                try{
+                    ControlAssistantMemory.saveConversation(AssistantActivity.this,owner);
+                    return true;
+                }catch(Exception failure){
+                    message.interfaceState=previous;
+                    return false;
+                }
+            }
+            public void submit(String event){submitSelection(owner,message,event);}
+            public void review(JSONObject proposal){
+                if(owner.messages.contains(message))reviewAction(owner,message,proposal);
+            }
+        };
     }
     private void notice(String value){status.setText(value);}
     private boolean idle(){if(session.busy()){notice("Finish or stop the active response or receipt check first.");return false;}return true;}

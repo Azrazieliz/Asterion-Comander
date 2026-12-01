@@ -225,6 +225,7 @@ final class ControlAssistantMemory {
                 JSONObject entry=new JSONObject().put("id",m.id).put("role",m.role).put("text",m.text).put("state",m.state)
                     .put("omitted_context_messages",m.omittedContextMessages).put("omitted_reference_blocks",m.omittedReferenceBlocks)
                     .put("visual",m.visual).put("visual_evidence",m.visualEvidence);
+                if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 AssistantActionRecord record=m.actionRecord;
                 if(record!=null)entry.put("action_receipt",new JSONObject().put("id",record.requestId)
                     .put("package",record.appPackage).put("action",record.action)
@@ -287,6 +288,8 @@ final class ControlAssistantMemory {
                     loaded.visual=m.optBoolean("visual",false);
                     loaded.visualEvidence=m.optString("visual_evidence","");
                     if(loaded.visualEvidence.length()>2048)throw new IllegalStateException("invalid_visual_evidence");
+                    JSONObject interfaceState=m.optJSONObject("interface_state");
+                    if(interfaceState!=null)loaded.interfaceState=AssistantInterface.loadState(interfaceState);
                     JSONObject receipt=m.optJSONObject("action_receipt");
                     if(receipt!=null)out.messages.get(out.messages.size()-1).actionRecord=new AssistantActionRecord(
                         receipt.getString("id"),receipt.getString("package"),receipt.getString("action"),
