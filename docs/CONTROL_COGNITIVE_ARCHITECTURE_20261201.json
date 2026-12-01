@@ -1,0 +1,61 @@
+{
+  "schema": "asterion.control.cognitive-architecture/1",
+  "decision": "selected_engineering_architecture",
+  "architecture": "resource-adaptive hybrid recurrent-attention backbone with shared cognitive workspace and deterministic verified execution",
+  "production_promoted": false,
+  "frontier_qualified": false,
+  "foundation": {
+    "role": "central text reasoning, planning, tool selection and coding",
+    "model": "Qwen/Qwen3.5-4B",
+    "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+    "gguf_repo": "ggml-org/Qwen3.5-4B-GGUF",
+    "gguf_revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+    "file": "Qwen3.5-4B-Q4_K_M.gguf",
+    "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
+    "bytes": 3032091584,
+    "license": "apache-2.0",
+    "qualification": "development foundation only; previous standalone four-case run verified 0/4"
+  },
+  "retrieval": {
+    "role": "semantic source retrieval",
+    "model": "Qwen/Qwen3-Embedding-0.6B",
+    "quantization": "Q8",
+    "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+    "qualification": "merged and native host verified; 21/32 exact top-ranked source spans"
+  },
+  "vision": {
+    "role": "separately admitted native visual encoder/inference",
+    "model": "SmolVLM2-500M",
+    "base_sha256": "6f67b8036b2469fcd71728702720c6b51aebd759b78137a8120733b4d66438bc",
+    "projector_sha256": "b5dc8ebe7cbeab66a5369693960a52515d7824f13d4063ceca78431f2a6b59b0",
+    "qualification": "native engine merged; simple host images passed; broad multimodal and phone quality unqualified"
+  },
+  "speech": {
+    "role": "existing multilingual native recognition and synthesis, signed Sound provider for delegated voices",
+    "qualification": "physical acceptance outstanding"
+  },
+  "learning": {
+    "strategy": "shared backbone with capability-specific adapters only when real behavioral gains are demonstrated",
+    "active_new_adapter": null,
+    "rollback": "OLMo 124 SFT and two preference updates retained",
+    "rejected": [
+      "CodeT5+ localized repair",
+      "K2-Horizon 3.7B Q4 and Q8, 7B Q4 for current deployment profile"
+    ],
+    "no_automatic_promotion": true
+  },
+  "runtime": {
+    "engine": "existing pinned llama.cpp",
+    "phone": "original signed Android model admission and resource guard",
+    "pc": "existing owner-configured loopback inference and authenticated Windows worker",
+    "simultaneous_text_model_limit": 1,
+    "context_policy": "native context with exact original source handles and retained candidate state; no silent truncation",
+    "native_edit_protocol": "submit_edits / read_sources; complete cumulative candidate independently tested against reviewed parent"
+  },
+  "evidence": {
+    "previous_qualification_run": 46596258978,
+    "reasoning_passes": 0,
+    "reasoning_cases": 16,
+    "notes": "Qwen3.5 completed 8 proposals, 5 functional rejections, 2 anchor failures and 1 formatting rejection. K2 arms had 12 timeouts, one syntax rejection and one out-of-scope proposal. No release model qualifies. Three K2 native.log manifest hashes changed after the server stopped; summary and case JSON hashes match."
+  }
+}
