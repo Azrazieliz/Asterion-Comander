@@ -13,10 +13,7 @@ services, credential changes, or parallel model residency is performed here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
-import json
 import re
-import urllib.error
 from .local_model_provider import LocalModelConfig
 
 _DIGEST = re.compile(r"[a-f0-9]{64}")
@@ -102,14 +99,13 @@ class ProposalPortfolio:
         self.current = None
         self.provider = primary
 
-    def choose(self, correction=False):
-        if correction:
-            for specialist in self.entries:
-                if specialist.identity not in self.used:
-                    self.used.add(specialist.identity)
-                    self.current = specialist
-                    self.provider = self.factory(specialist.config)
-                    return
+    def choose(self):
+        for specialist in self.entries:
+            if specialist.identity not in self.used:
+                self.used.add(specialist.identity)
+                self.current = specialist
+                self.provider = self.factory(specialist.config)
+                return
         self.current = None
         self.provider = self.primary
 
