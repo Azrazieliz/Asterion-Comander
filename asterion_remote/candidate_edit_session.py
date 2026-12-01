@@ -29,6 +29,25 @@ def _unique_json(text):
                                 diagnostic=f"JSON:{error.lineno}:{error.colno}: {error.msg}") from error
 
 
+def _diagnostic_progress(value):
+    """Validate a runner's optional, non-authoritative comparison hint."""
+    if (not isinstance(value, dict) or set(value) != {"suite_sha256", "passed", "failed"} or
+            not isinstance(value["suite_sha256"], str) or
+            not re.fullmatch(r"[a-f0-9]{64}", value["suite_sha256"]) or
+            type(value["passed"]) is not int or type(value["failed"]) is not int or
+            value["passed"] < 0 or value["failed"] < 1 or
+            value["passed"] + value["failed"] > 100000):
+        return None
+    return dict(value)
+
+
+def _worse_comparable_progress(previous, current):
+    return (previous is not None and current is not None and
+            previous["suite_sha256"] == current["suite_sha256"] and
+            previous["passed"] + previous["failed"] == current["passed"] + current["failed"] and
+            current["passed"] < previous["passed"])
+
+
 class CandidateEditSession:
     """One in-flight task; no model-supplied paths outside its reviewed scope."""
 
@@ -43,6 +62,7 @@ class CandidateEditSession:
             raise ValueError("invalid_candidate_session_preimage")
         self.current = {path: source for path, (_, source) in self.original.items()}
         self.retained = None
+        self.last_retention_decision = None
 
     def context(self):
         rows = []
@@ -130,6 +150,7 @@ class CandidateEditSession:
         Older runners lacking a staged tree identity cannot supply continuation
         state. No commit, acceptance, new permission or receipt is synthesized.
         """
+        self.last_retention_decision = None
         digest, tree = test.get("receipt_sha256"), test.get("tree_sha")
         if (test.get("exit_code") != 1 or
                 test.get("runner_kind") not in {"isolated_container", "isolated_vm"} or
@@ -154,9 +175,20 @@ class CandidateEditSession:
             if len(data) > 200000:
                 raise RuntimeError("failed_candidate_context_size_exceeded")
             source[path] = data.decode("utf-8")
+        progress = _diagnostic_progress(test.get("diagnostic_progress"))
+        prior = _diagnostic_progress(self.retained.get("diagnostic_progress")) if self.retained else None
+        if _worse_comparable_progress(prior, progress):
+            # The newly rejected tree is still recorded and verified; it
+            # just cannot displace the stronger temporary reasoning state.
+            self.last_retention_decision = "earlier_candidate_higher_diagnostic_pass_count"
+            return False
         self.current = source
         self.retained = {"workspace": attempt, "tested_tree": tree, "test_receipt": digest,
                          "source_sha256": {path: _sha(text.encode("utf-8"))
                                            for path, text in source.items() if path in changed},
                          "functional_tests_passed": False, "production_promoted": False}
+        if progress is not None:
+            self.retained["diagnostic_progress"] = progress
+            self.retained["test_output_tail"] = str(test.get("output_tail", ""))[-1000:]
+        self.last_retention_decision = "latest_tested_candidate_retained"
         return True
