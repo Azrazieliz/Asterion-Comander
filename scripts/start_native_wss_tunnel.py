@@ -51,6 +51,51 @@ def public_ready():
     except (httpx.HTTPError,ValueError,KeyError):
         return False
 
+def observe_forwarding(child, advertised, *, enabled, local_probe, public_probe,
+                       sleep=time.sleep, report=emit, interval=15, failure_limit=3):
+    """Observe the original child until exit, stop, or confirmed stale forwarding.
+
+    A running SSH process is not proof of a functioning public route. Restart
+    only our own child after repeated public failures while the local relay
+    responds correctly. A local outage is a different failure: keep the
+    existing tunnel and let the established local watchdog recover the relay.
+    """
+    failures=0
+    healthy=False
+    while enabled() and child.poll() is None:
+        if advertised and any(url != PUBLIC for url in tuple(advertised)):
+            return "hostname_mismatch"
+        if not local_probe():
+            failures=0
+            healthy=False
+            report("NATIVE_WSS_LOCAL_RELAY_NOT_READY")
+        elif public_probe():
+            if not healthy:
+                report("NATIVE_WSS_PUBLIC_ENDPOINT_VERIFIED")
+            healthy=True
+            failures=0
+        else:
+            healthy=False
+            failures+=1
+            report("NATIVE_WSS_PUBLIC_ENDPOINT_UNVERIFIED count="+str(failures))
+            if failures>=failure_limit:
+                return "stale_public_forwarding"
+        if not enabled() or child.poll() is not None:
+            break
+        sleep(interval)
+    return "disabled" if not enabled() else "child_exited"
+
+
+def stop_child(child):
+    if child.poll() is None:
+        child.terminate()
+    try:
+        child.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait(timeout=8)
+
+
 def main():
     if os.name!="nt":raise RuntimeError("Windows owner worker only")
     if not KEY.is_file() or not KNOWN.is_file():
@@ -93,29 +138,32 @@ def main():
                stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",
                creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
             urls=[]
-            def capture():
-                if proc.stdout is None:return
-                for line in proc.stdout:
+            def capture(child=proc, advertised=urls):
+                if child.stdout is None:return
+                for line in child.stdout:
                     match=re.search(r"https://[a-z0-9-]+\.tunnl\.gg",line,re.I)
-                    if match and len(urls)<5:urls.append(match.group(0))
-            threading.Thread(target=capture,daemon=True).start()
-            for _ in range(8):
-                if proc.poll() is not None or not FLAG.exists():break
-                time.sleep(2)
-                if public_ready():break
-            if proc.poll() is None and public_ready() and (not urls or PUBLIC in urls):
-                emit("NATIVE_WSS_PUBLIC_ENDPOINT_VERIFIED")
-                backoff=3
-            elif urls and any(u!=PUBLIC for u in urls):
+                    if match and len(advertised)<5:advertised.append(match.group(0))
+            reader=threading.Thread(target=capture,daemon=True)
+            reader.start()
+            # Allow the original forwarding handshake to settle, then keep
+            # observing actual public reachability throughout child lifetime.
+            verified=False
+            def observation(message):
+                nonlocal verified
+                if message=="NATIVE_WSS_PUBLIC_ENDPOINT_VERIFIED":verified=True
+                emit(message)
+            try:
+                reason=observe_forwarding(proc,urls,enabled=FLAG.is_file,
+                    local_probe=local_ready,public_probe=public_ready,report=observation)
+            finally:
+                stop_child(proc)
+                reader.join(timeout=2)
+            if reason=="hostname_mismatch":
                 emit("NATIVE_WSS_HOSTNAME_MISMATCH_REFUSING_ROUTE")
-                proc.terminate()
                 raise RuntimeError("Public stable WSS hostname changed")
-            else:
-                emit("NATIVE_WSS_PUBLIC_ENDPOINT_UNVERIFIED")
-            while FLAG.exists() and proc.poll() is None:time.sleep(3)
-            if proc.poll() is None:proc.terminate()
-            try:proc.wait(timeout=8)
-            except subprocess.TimeoutExpired:proc.kill()
+            if reason=="stale_public_forwarding":
+                emit("NATIVE_WSS_PUBLIC_FORWARDING_STALE_RECONNECTING")
+            if verified:backoff=3
             if FLAG.exists():
                 emit("NATIVE_WSS_SSH_RECONNECTING")
                 time.sleep(backoff)
