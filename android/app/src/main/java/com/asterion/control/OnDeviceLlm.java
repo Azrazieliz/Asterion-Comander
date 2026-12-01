@@ -688,11 +688,16 @@ final class OnDeviceLlm {
             String result=stream.output.finish(output);
             if(result.isBlank())throw new IllegalStateException("no_visible_model_answer");
             String finishReason=stream.finishReason;
-            AssistantCalculator.Receipt calculation="end_of_generation".equals(finishReason)?AssistantCalculator.evaluate(result):null;
-            AssistantCompute.Receipt computation="end_of_generation".equals(finishReason)?AssistantCompute.evaluate(result):null;
+            boolean complete="end_of_generation".equals(finishReason);
+            String fence=String.valueOf((char)96).repeat(3);
+            long calculatorBlocks=result.lines().filter(line->line.equals(fence+AssistantCalculator.FENCE)).count();
+            long computeBlocks=result.lines().filter(line->line.equals(fence+AssistantCompute.FENCE)).count();
+            boolean ambiguous=complete&&calculatorBlocks+computeBlocks>1;
+            AssistantCalculator.Receipt calculation=complete&&!ambiguous?AssistantCalculator.evaluate(result):null;
+            AssistantCompute.Receipt computation=complete&&!ambiguous?AssistantCompute.evaluate(result):null;
             int toolReasoningPasses=0,toolPieces=0,toolTokens=0;
             boolean interpreted=false;
-            if(calculation!=null&&computation!=null){
+            if(ambiguous){
                 // Ambiguous requests cannot be executed or credited.
                 calculation=null;computation=null;
                 result+="\n\nMultiple computation requests were proposed; neither was executed.";
@@ -711,8 +716,8 @@ final class OnDeviceLlm {
                     toolPieces=followup.pieces;toolTokens=followup.generatedTokens;
                     if(interpretedBytes!=null&&interpretedBytes.length>0){
                         String answer=followup.output.finish(interpretedBytes);
-                        if(!answer.isBlank()&&AssistantStructured.singleBlock(answer,AssistantCalculator.FENCE)==null&&
-                                AssistantStructured.singleBlock(answer,AssistantCompute.FENCE)==null){
+                        if(!answer.isBlank()&&answer.lines().noneMatch(line->
+                                line.equals(fence+AssistantCalculator.FENCE)||line.equals(fence+AssistantCompute.FENCE))){
                             result=answer;interpreted=true;finishReason=followup.finishReason;
                         }
                     }
