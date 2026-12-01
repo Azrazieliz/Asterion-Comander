@@ -1,7 +1,7 @@
 name: Control selected cognitive integration
 on:
   push:
-    branches: [work/control-cognitive-integration-20261201]
+    branches: [work/control-cognitive-integration-20261201, work/control-functional-qualification-20261202]
     paths:
       - '.github/workflows/control-cognitive-integration.yml'
   workflow_dispatch:
