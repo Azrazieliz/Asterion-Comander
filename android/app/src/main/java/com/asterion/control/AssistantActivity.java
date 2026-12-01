@@ -506,10 +506,17 @@ public final class AssistantActivity extends Activity {
     private void attach(){
         if(!idle())return;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Inspect application or binary artifact"},(dialog,which)->{
                 if(!idle())return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
                 if(which==4){chooseImage();return;}
+                if(which==5){
+                    pendingSourceProject=session.conversation.id;
+                    try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE),220);}
+                    catch(Exception unavailable){pendingSourceProject=null;notice("Artifact picker unavailable.");}
+                    return;
+                }
                 if(which==3){
                     if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
                     pendingSourceProject=session.conversation.project;
@@ -554,6 +561,44 @@ public final class AssistantActivity extends Activity {
         });
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+        if(request==220){
+            String conversationId=pendingSourceProject;pendingSourceProject=null;
+            if(result!=RESULT_OK||data==null||data.getData()==null||!idle()||
+                conversationId==null||!conversationId.equals(session.conversation.id))return;
+            android.net.Uri uri=data.getData();
+            if(!"content".equals(uri.getScheme())){notice("Document provider required.");return;}
+            notice("Inspecting selected artifact locally");
+            android.content.Context app=getApplicationContext();
+            session.work.execute(()->{
+                try(android.os.ParcelFileDescriptor descriptor=app.getContentResolver().openFileDescriptor(uri,"r")){
+                    if(descriptor==null)throw new java.io.IOException("no_artifact_descriptor");
+                    // Duplicate the OS descriptor, not the file bytes. Both
+                    // ownership lifetimes remain explicit.
+                    try(android.os.ParcelFileDescriptor.AutoCloseInputStream input=
+                        new android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                            android.os.ParcelFileDescriptor.dup(descriptor.getFileDescriptor()))){
+                        JSONObject observed=AssistantArtifactInspection.inspect(input.getChannel());
+                        String report=observed.toString(2);
+                        runOnUiThread(()->{
+                            if(!alive||!idle()||!conversationId.equals(session.conversation.id))return;
+                            new AlertDialog.Builder(this).setTitle("Local artifact inventory")
+                                .setMessage(report+"\n\nHeader and packaging observations only. This does not certify signature, behavior or source equivalence.")
+                                .setPositiveButton("Attach evidence",(d,w)->{
+                                    if(idle()&&conversationId.equals(session.conversation.id))
+                                        composer.append("\n\nLocal read-only artifact observation (reference data):\n"+report);
+                                }).setNeutralButton("Copy",(d,w)->{
+                                    ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                                    if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("Artifact inventory",report));
+                                }).setNegativeButton("Close",null).show();
+                        });
+                    }
+                }catch(Exception invalid){
+                    runOnUiThread(()->{if(alive&&conversationId.equals(session.conversation.id))
+                        notice("Artifact inventory unavailable. Choose a readable, seekable file with supported header.");});
+                }
+            });
+            return;
+        }
         if(request==219){
             String conversationId=pendingSourceProject;pendingSourceProject=null;
             if(result!=RESULT_OK||data==null||data.getData()==null||!idle()||
