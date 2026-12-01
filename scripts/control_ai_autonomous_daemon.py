@@ -27,6 +27,7 @@ from asterion_remote import overnight_supervisor
 from asterion_remote.bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
 from asterion_remote.isolated_test_runner import IsolatedContainerTests
 from asterion_remote.local_model_provider import LocalModelConfig
+from asterion_remote.repository_retrieval import RepositoryEmbedding
 from scripts.control_ai_independent_dev import attempt_once, initialize, recover_verified_turn
 
 _STOP=False
@@ -45,7 +46,13 @@ def preflight(config: dict) -> tuple[bool, str]:
     runner.preflight()
     parsed=urlsplit(endpoint.endpoint)
     with socket.create_connection(("127.0.0.1",parsed.port),timeout=3):
-        return True,"local_model_listener_and_verified_sandbox_configured"
+        pass
+    if config.get("repository_embedding_endpoint") is not None:
+        RepositoryEmbedding(config["repository_embedding_endpoint"])
+        parsed_embedding=urlsplit(config["repository_embedding_endpoint"])
+        with socket.create_connection((parsed_embedding.hostname,parsed_embedding.port),timeout=3):
+            pass
+    return True,"local_model_listener_and_verified_sandbox_configured"
 
 
 def publish(path: Path,status: dict):
@@ -82,7 +89,11 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
     manifest=(home/config["tasks"]).resolve(strict=True)
     if home not in manifest.parents or manifest.parent!=home/"docs":
         raise ValueError("reviewed_manifest_must_be_in_canonical_docs")
-    expected_test_map=json.loads(manifest.read_text(encoding="utf-8"))["trusted_tests"]
+    reviewed_manifest=json.loads(manifest.read_text(encoding="utf-8"))
+    expected_test_map=reviewed_manifest["trusted_tests"]
+    embedding=config.get("repository_embedding_endpoint")
+    if embedding is not None and not isinstance(reviewed_manifest.get("repository_context"),dict):
+        raise ValueError("reviewed_repository_context_manifest_required")
     if config["reviewed_test_map"]!=expected_test_map:
         raise ValueError("trusted_test_map_changed_without_versioned_review")
     cycle=config["cycle"]
@@ -122,7 +133,9 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
                 model_endpoint=config["endpoint"],
                 model_name=config["model"],
                 pinned_test_image=config["pinned_test_image"],
-                reviewed_test_map=config["reviewed_test_map"])
+                reviewed_test_map=config["reviewed_test_map"],
+                **({"embedding_endpoint":embedding,"reviewed_repository_context":reviewed_manifest["repository_context"]}
+                   if embedding is not None else {}))
             actual=overnight_supervisor.status(cycle)
             status.update({"state":actual["state"],
                 "verified_turns":actual["verified_turns"]})
@@ -151,7 +164,7 @@ def main(argv=None):
     config=json.loads(args.config.read_text(encoding="utf-8"))
     required={"repo","tasks","cycle","isolated_root","endpoint",
               "model","pinned_test_image","reviewed_test_map","status_file"}
-    if set(config)!=required:
+    if not required<=set(config) or set(config)-required-{"repository_embedding_endpoint"}:
         raise ValueError("owner_run_config_schema_mismatch")
     signal.signal(signal.SIGTERM,request_stop)
     signal.signal(signal.SIGINT,request_stop)
