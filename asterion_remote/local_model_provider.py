@@ -44,6 +44,11 @@ _EDIT_TOOLS = [
 ]
 
 
+_EDIT_TOOLS.append({"type":"function","function":{"name":"read_candidate_sources",
+    "description":"Retrieve exact current candidate source for reviewed files omitted from this turn.",
+    "parameters":_object({"candidate_sources":{"type":"array","minItems":1,"maxItems":4,"items":_STRING}})}})
+
+
 def _strict_object(raw):
     def pairs(items):
         result = {}
@@ -72,7 +77,8 @@ def _native_reply(choice):
     if not isinstance(function, dict) or not isinstance(function.get("arguments"), str):
         raise ValueError("invalid_native_tool_call")
     name = function.get("name")
-    allowed = {"submit_edits": {"task_id", "edits", "next_work"}, "read_sources": {"read_sources"}}
+    allowed = {"submit_edits": {"task_id", "edits", "next_work"}, "read_sources": {"read_sources"},
+               "read_candidate_sources":{"candidate_sources"}}
     if not isinstance(name, str) or name not in allowed:
         raise ValueError("unoffered_native_tool_call")
     arguments = _strict_object(function["arguments"])
@@ -97,6 +103,9 @@ class LocalModelConfig:
     temperature: float = 0.2
     native_edit_tools: bool = False
     native_source_reads: bool = False
+    native_candidate_reads: bool = False
+    native_edit_only: bool = False
+    native_thinking: bool | None = None
 
     def __post_init__(self):
         parsed = urllib.parse.urlsplit(self.endpoint)
@@ -115,6 +124,12 @@ class LocalModelConfig:
         if (type(self.native_edit_tools) is not bool or type(self.native_source_reads) is not bool or
                 (self.native_source_reads and not self.native_edit_tools)):
             raise ValueError("invalid_native_edit_tools_configuration")
+        if (type(self.native_candidate_reads) is not bool or type(self.native_edit_only) is not bool or
+                ((self.native_candidate_reads or self.native_edit_only) and not self.native_edit_tools) or
+                (self.native_edit_only and (self.native_candidate_reads or self.native_source_reads))):
+            raise ValueError("invalid_native_correction_profile")
+        if self.native_thinking is not None and type(self.native_thinking) is not bool:
+            raise ValueError("invalid_native_thinking_profile")
         if not 0 <= self.temperature <= 1:
             raise ValueError("invalid_temperature")
 
@@ -151,8 +166,14 @@ class LocalModelProvider:
             ],
         }
         if self.config.native_edit_tools:
-            payload["tools"] = _EDIT_TOOLS if self.config.native_source_reads else _EDIT_TOOLS[:1]
-            payload["tool_choice"] = "auto"
+            payload["tools"] = _EDIT_TOOLS[:1]
+            if self.config.native_source_reads:
+                payload["tools"] = payload["tools"] + [_EDIT_TOOLS[1]]
+            if self.config.native_candidate_reads:
+                payload["tools"] = payload["tools"] + [_EDIT_TOOLS[2]]
+            payload["tool_choice"] = "required" if self.config.native_edit_only else "auto"
+        if self.config.native_thinking is not None:
+            payload["chat_template_kwargs"] = {"enable_thinking": self.config.native_thinking}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         req = urllib.request.Request(
             self.config.endpoint, data=data, method="POST",
@@ -177,6 +198,10 @@ class LocalModelProvider:
             raise ValueError("local_model_missing_message")
         if self.config.native_edit_tools:
             answer, transport = _native_reply(first)
+            if transport == "read_candidate_sources" and not self.config.native_candidate_reads:
+                raise ValueError("unoffered_native_candidate_read")
+            if self.config.native_edit_only and transport != "submit_edits":
+                raise ValueError("native_required_edit_not_returned")
             if transport == "read_sources" and not self.config.native_source_reads:
                 raise ValueError("unoffered_native_source_read")
         else:
@@ -192,4 +217,6 @@ class LocalModelProvider:
         return {"message_id": receipt, "content": answer,
                 "origin": "owner_local_loopback_inference",
                 "model": self.config.model, "paid_cloud_used": False,
-                "transport": transport, "native_response_sha256": hashlib.sha256(raw).hexdigest()}
+                "transport": transport, "native_response_sha256": hashlib.sha256(raw).hexdigest(),
+                "native_thinking": self.config.native_thinking,
+                "usage": obj.get("usage") if isinstance(obj.get("usage"),dict) else None}
