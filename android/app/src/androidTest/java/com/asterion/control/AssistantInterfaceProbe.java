@@ -45,6 +45,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         if("native_interface_passed".equals(result.getString("stream"))){
             try{
                 result.putString("memory_scale",verifyIndexedProjectMemory(getTargetContext()).toString());
+                result.putString("project_intelligence",verifyArtifactInventory(getTargetContext()).toString());
             }catch(Exception|AssertionError failure){
                 result.putString("stream",failure.getClass().getSimpleName()+": "+failure.getMessage());
             }
@@ -56,6 +57,8 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         Context context = getTargetContext();
         verifyAdaptiveAdmission(context);
         verifySymbolicComputation(context);
+        verifyOwnerProjectFocus();
+        verifyProjectVisuals(context);
         AssistantConversation conversation = new AssistantConversation();
         long revision = conversation.begin("Estimate a transfer");
         conversation.update(revision, "```asterion_ui\n" + DOCUMENT + "```", "completed");
@@ -320,6 +323,104 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             .put("legacy_migration",true).put("authenticated_index_recovery",true)
             .put("exact_old_source_readback",true).put("project_isolation",true)
             .put("lexical_coverage_complete",true).put("physical_samsung_verified",false);
+    }
+
+
+    private static void verifyOwnerProjectFocus()throws Exception{
+        JSONObject nexus=new JSONObject().put("package","com.asterion.nexus.acceptance").put("name","Asterion Nexus");
+        JSONObject old=new JSONObject().put("package","com.asterion.rounder").put("name","Asterion Rounder");
+        require(AssistantProjectFocus.providerBonus(nexus,"index my asset library","General")>0,"Nexus preferred for library task");
+        require(AssistantProjectFocus.providerBonus(old,"index my asset library","General")<0,"legacy deprioritized");
+        require(AssistantProjectFocus.providerBonus(old,"inspect Rounder migration","Nexus")==0,"explicit legacy discovery preserved");
+        require(AssistantProjectFocus.providerBonus(nexus,"write an essay","General")==0,"no unrelated provider preference");
+        require(AssistantProjectFocus.context("What is photosynthesis?","General").isEmpty(),"no unrelated project instructions");
+        require(AssistantProjectFocus.context("Asterion creative merger","Asterion").contains("open decision"),"creative consolidation not finalized");
+        require(AssistantProjectFocus.context("Nexus migration","Nexus").contains("retirement is intended"),"retirement distinguished from actual state");
+        JSONObject relevant=new JSONObject().put("name","library.index").put("intent","catalogue.refresh");
+        JSONObject unrelated=new JSONObject().put("name","status").put("intent","health");
+        require(AssistantCapabilities.actionRank(relevant,"refresh library index")>AssistantCapabilities.actionRank(unrelated,"refresh library index"),
+            "signed actions ranked by relevant capability");
+    }
+    private static void verifyProjectVisuals(Context context)throws Exception{
+        String doc="""
+            {"version":1,"title":"Project decisions","state":{"mode":{"min":0,"max":2,"initial":0}},
+              "layout":{"type":"column","children":[
+                {"type":"choice","label":"Architecture","field":"mode","options":[
+                  {"label":"Compare designs","value":0},{"label":"Use verified design","value":2}]},
+                {"type":"table","label":"Evidence comparison","headers":["Design","Status"],"rows":[["A","Pending"],["B","Verified"]]},
+                {"type":"flow","label":"Acceptance workflow","steps":["Inspect original","Implement","Test actual behavior"]},
+                {"type":"when","formula":"$mode","children":[{"type":"text","label":"Selected verified design"}]},
+                {"type":"event","name":"record_choice","label":"Submit selection"}
+              ]}}
+            """;
+        AssistantInterface spec=AssistantInterface.parse(doc);
+        AssistantInterfaceState[] stored={null};String[] event={null};
+        AssistantConversation chat=new AssistantConversation();
+        long revision=chat.begin("Compare architectures");
+        chat.update(revision,computeBlock("linear|x\neq|1|1"),"completed");
+        AssistantInterfaceView.Host host=new AssistantInterfaceView.Host(){
+            public AssistantInterfaceState snapshot(){return stored[0];}
+            public boolean commit(AssistantInterfaceState next){
+                stored[0]=next;chat.messages.get(1).interfaceState=next;
+                try{ControlAssistantMemory.saveConversation(context,chat);}catch(Exception error){throw new AssertionError(error);}
+                return true;
+            }
+            public void submit(String message){event[0]=message;}
+            public void review(JSONObject proposal){throw new AssertionError("visuals must not execute a provider action");}
+        };
+        View view=AssistantInterfaceView.render(context,spec,0xffeeeeee,0xff999999,0xff223344,host);
+        require(find(view,"Evidence comparison")!=null&&find(view,"Verified")!=null&&find(view,"Test actual behavior")!=null,"native table and flow render");
+        require(find(view,"Selected verified design")==null&&event[0]==null,"conditional view and event initial state");
+        ((android.widget.RadioButton)find(view,"Use verified design")).performClick();
+        require(find(view,"Selected verified design")!=null&&event[0]==null,"choice updates without dispatch");
+        AssistantConversation restored=ControlAssistantMemory.loadConversation(context,chat.id);
+        require(spec.restore(restored.messages.get(1).interfaceState).get("mode")==2,"encrypted project choice restoration");
+        ((Button)find(view,"Submit selection")).performClick();
+        require(event[0]!=null&&event[0].contains("\"mode\":2"),"explicit event reflects current choice");
+        for(String invalid:new String[]{doc.replace("\"value\":2","\"value\":5"),doc.replace("\"value\":2","\"value\":0"),
+                doc.replace("[\"B\",\"Verified\"]","[\"B\"]"),doc.replace("[\"Inspect original\",\"Implement\",\"Test actual behavior\"]","[\"One\"]")}){
+            try{AssistantInterface.parse(invalid);throw new AssertionError("invalid project visual accepted");}
+            catch(IllegalArgumentException expected){}
+        }
+    }
+    private static JSONObject verifyArtifactInventory(Context context)throws Exception{
+        // Actual APK of the isolated Android target, not a synthetic claim
+        // about package contents or the owner's installed production APK.
+        java.io.File apk=new java.io.File(context.getApplicationInfo().sourceDir);
+        JSONObject observed;
+        try(java.io.FileInputStream input=new java.io.FileInputStream(apk)){
+            observed=AssistantArtifactInspection.inspect(input.getChannel());
+        }
+        require(observed.getString("format").equals("APK_candidate")&&observed.getBoolean("manifest_present")&&
+            observed.getInt("dex_files")>0&&observed.getBoolean("inventory_complete")&&
+            !observed.getBoolean("signature_verified")&&!observed.getBoolean("execution_performed"),"actual APK inventory");
+        java.security.MessageDigest hash=java.security.MessageDigest.getInstance("SHA-256");
+        try(java.io.InputStream input=new java.io.FileInputStream(apk)){
+            byte[] buffer=new byte[65536];int n;while((n=input.read(buffer))!=-1)hash.update(buffer,0,n);
+        }
+        StringBuilder digest=new StringBuilder();for(byte b:hash.digest())digest.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        require(observed.getString("sha256").equals(digest.toString()),"independent APK hash");
+        int entries;
+        try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(apk)){entries=zip.size();}
+        require(observed.getInt("archive_members")==entries,"independent APK directory count");
+        java.io.File fixture=java.io.File.createTempFile("artifact-fixture",".bin",context.getCacheDir());
+        try{
+            byte[] elf=new byte[64];elf[0]=127;elf[1]=69;elf[2]=76;elf[3]=70;elf[4]=2;elf[5]=1;elf[6]=1;elf[16]=3;elf[18]=(byte)183;
+            java.nio.file.Files.write(fixture.toPath(),elf);
+            try(java.io.FileInputStream input=new java.io.FileInputStream(fixture)){
+                JSONObject facts=AssistantArtifactInspection.inspect(input.getChannel());
+                require(facts.getString("architecture").equals("ARM64")&&facts.getInt("bits")==64,"ELF header observation");
+            }
+            byte[] malformed=new byte[64];malformed[0]=77;malformed[1]=90;
+            java.nio.file.Files.write(fixture.toPath(),malformed);
+            try(java.io.FileInputStream input=new java.io.FileInputStream(fixture)){
+                AssistantArtifactInspection.inspect(input.getChannel());throw new AssertionError("malformed PE accepted");
+            }catch(java.io.IOException expected){}
+        }finally{if(!fixture.delete())throw new AssertionError("fixture cleanup failed");}
+        return new JSONObject().put("project_focus_verified",true).put("native_choice_table_flow_verified",true)
+            .put("actual_apk_members",entries).put("actual_apk_dex",observed.getInt("dex_files"))
+            .put("actual_apk_hash_verified",true).put("elf_fixture_verified",true).put("malformed_pe_rejected",true)
+            .put("physical_device_verified",false).put("complete_reverse_engineering_qualified",false);
     }
 
     private static View find(View view, String value) {
