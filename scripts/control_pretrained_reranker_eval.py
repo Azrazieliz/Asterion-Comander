@@ -79,15 +79,15 @@ def evaluate(args):
     records=[]
     for i,query in enumerate(data):
         q=embed(_QUERY+query["query"])
-        ranked=sorted([(_score(q,v),row) for row,v in zip(data,vectors)],key=lambda x:(-x[0],x[1]["path"]))
+        ranked=sorted([(_score(q,v),row) for row,v in zip(data,vectors)],key=lambda x:(-x[0],x[1]["path"],x[1]["sha256"]))
         begin=time.monotonic()
         result=fuse(query["query"],ranked,reranker)
         seconds=time.monotonic()-begin
-        baseline_rank=next(j+1 for j,(_,p) in enumerate(ranked) if p["path"]==query["path"])
-        reranked_rank=next((j+1 for j,row in enumerate(result) if row["page"]["path"]==query["path"]),None)
-        records.append({"case":query["path"],"embedding_rank":baseline_rank,"fusion_rank":reranked_rank,
+        baseline_rank=next(j+1 for j,(_,p) in enumerate(ranked) if p["sha256"]==query["sha256"])
+        reranked_rank=next((j+1 for j,row in enumerate(result) if row["page"]["sha256"]==query["sha256"]),None)
+        records.append({"case":query["path"],"exact_span_sha256":query["sha256"],"embedding_rank":baseline_rank,"fusion_rank":reranked_rank,
             "elapsed_reranking_s":seconds,
-            "ranking":[{"path":row["page"]["path"],"embedding_rank":row["embedding_rank"],
+            "ranking":[{"path":row["page"]["path"],"span_sha256":row["page"]["sha256"],"embedding_rank":row["embedding_rank"],
                         "cross_rank":row["cross_rank"],"score":row["score"],
                         "observation":row["cross_encoder"]} for row in result]})
         write(out/"observations.json",records)
@@ -106,6 +106,7 @@ def evaluate(args):
         assert context.read(page["path"],page["first_line"],page["last_line"])==page
     write(out/"native_catalog.json",evidence)
     write(out/"comparison.json",{"revision":BASELINE,"cases":len(records),
+        "distinct_source_files":len({row["path"] for row in data}),
         "embedding_top1":base,"compound_top1":compound,
         "embedding_top3":top3("embedding_rank"),"compound_top3":top3("fusion_rank"),
         "embedding_top12":sum(r["embedding_rank"]<=12 for r in records),
