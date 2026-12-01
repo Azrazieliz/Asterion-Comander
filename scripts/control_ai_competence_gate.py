@@ -32,8 +32,10 @@ CASES = [
          tests=PREVIOUS["android_source_set_provenance"][1], base=OLD_BASE,
          fixed="192bbe782e6cb6c6fb43f2f94d1cc75f13cc877e", test_revision=OLD_BASE),
     dict(task=PREVIOUS["repository_symbol_navigation"][0],
-         tests=PREVIOUS["repository_symbol_navigation"][1], base=OLD_BASE,
-         fixed="dffaa7b10a6282ae12145eb8fc7a7b1c1b74c6da", test_revision=OLD_BASE),
+         tests=[*PREVIOUS["repository_symbol_navigation"][1], "tests/test_control_ai_repository_retrieval.py"],
+         base="c8c2788d72fee708250ab349703eec71e7ac652f",
+         fixed="dffaa7b10a6282ae12145eb8fc7a7b1c1b74c6da", test_revision=OLD_BASE,
+         test_revisions={"tests/test_control_ai_repository_retrieval.py": "c8c2788d72fee708250ab349703eec71e7ac652f"}),
     dict(task={"task_id": "staging_atomicity", "target_paths": ["scripts/control_ai_android_requirements.py"],
                "goal": "Ensure the complete owner snapshot has been serialized and encoded as UTF-8 before creating a staged destination. Preserve the existing exclusive-create contract, output schema, newline, error propagation and protection of an existing destination."},
          tests=["tests/test_control_android_requirements_staging.py",
@@ -154,7 +156,8 @@ def prepare(case, root, scratch, image, out):
     # Pin trusted test bytes independently of any candidate proposal.
     hashes = {}
     for path in tests:
-        data = git(root, "show", case["test_revision"] + ":" + path)
+        revision = case.get("test_revisions", {}).get(path, case["test_revision"])
+        data = git(root, "show", revision + ":" + path)
         destination = tree / path
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
@@ -180,10 +183,16 @@ def prepare(case, root, scratch, image, out):
         fixed = git(root, "show", case["fixed"] + ":" + file["file"]).decode("utf-8")
         if fixed != file["source"]:
             references.append({"path": file["file"], "expected_sha256": file["sha256"], "replacement": fixed})
-    reference = executor.run(json.dumps({"task_id": name, "files": references,
-                             "next_work": "Independent positive reference only."}),
-                             "foundation-competence", "reference-" + name, task, baseline=evaluation_base)
-    executor.verify_receipt(reference["proof"], reference["evidence_sha256"], task)
+    try:
+        reference = executor.run(json.dumps({"task_id": name, "files": references,
+                                 "next_work": "Independent positive reference only."}),
+                                 "foundation-competence", "reference-" + name, task, baseline=evaluation_base)
+        executor.verify_receipt(reference["proof"], reference["evidence_sha256"], task)
+    except (RuntimeError, ValueError) as error:
+        evidence["reference_rejection"] = {"reason": str(error), "diagnostic": getattr(error, "diagnostic", None),
+                                            "actual_test_receipt": getattr(error, "test", {})}
+        write_json(out, evidence)
+        raise
     evidence["reference_receipt"] = reference
     write_json(out, evidence)
     return evidence, files, executor, evaluation_base
@@ -286,6 +295,7 @@ def run(args):
             summary.append({"task": name, "reference_verified": "reference_receipt" in record,
                             "verified": record["verified"], "attempts": len(record["attempts"])})
         except (RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(name, "reference or infrastructure error:", type(error).__name__, str(error), flush=True)
             summary.append({"task": name, "harness_error": f"{type(error).__name__}: {error}",
                             "verified": False})
         write_json(args.out / "summary.json", {"cases": summary, "prepare_only": args.prepare_only,
