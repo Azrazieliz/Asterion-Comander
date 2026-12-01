@@ -110,11 +110,12 @@ class ProposalPortfolio:
         self.current = None
         self.provider = self.primary
 
-    def __call__(self, prompt, request):
+    def __call__(self, prompt, request, *, primary_override=None):
         unavailable=[]
         while True:
             try:
-                result = self.provider(prompt, request)
+                provider = primary_override if self.current is None and primary_override is not None else self.provider
+                result = provider(prompt, request)
                 break
             except urllib.error.URLError as error:
                 # A refused TCP connect did not dispatch inference. Do not
