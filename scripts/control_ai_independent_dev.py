@@ -165,7 +165,8 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
     # infrastructure does not maroon the development backlog.
     sandbox=IsolatedContainerTests(pinned_test_image,reviewed_test_map)
     model=LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,
-                            model=model_name,max_tokens=8192,timeout_s=600,native_edit_tools=True))
+                            model=model_name,max_tokens=8192,timeout_s=600,native_edit_tools=True,
+                            native_source_reads=embedding_endpoint is not None))
     executor=CandidateExecutor(canonical_root,isolated_root,sandbox_test=sandbox)
     active={}
     evidence = None
