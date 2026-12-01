@@ -153,7 +153,10 @@ def _requested_pages(reply, context):
 
 def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                  model_name, pinned_test_image, reviewed_test_map,
-                 embedding_endpoint=None, reviewed_repository_context=None):
+                 embedding_endpoint=None, reviewed_repository_context=None,
+                 reasoning_policy="model_default"):
+    if reasoning_policy not in {"model_default", "qwen_adaptive"}:
+        raise ValueError("invalid_cycle_reasoning_policy")
     state=overnight_supervisor.status(cycle)
     if state["state"]=="awaiting_verification":
         recovered=recover_verified_turn(cycle,canonical_root,isolated_root)
@@ -167,6 +170,14 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
     model=LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,
                             model=model_name,max_tokens=8192,timeout_s=600,native_edit_tools=True,
                             native_source_reads=embedding_endpoint is not None))
+    fast_model = (LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,
+                    model=model_name,max_tokens=2048,timeout_s=240,temperature=0.1,
+                    native_edit_tools=True,native_source_reads=embedding_endpoint is not None,
+                    native_thinking=False)) if reasoning_policy == "qwen_adaptive" else model)
+    edit_only_model=LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,
+                    model=model_name,max_tokens=2048,timeout_s=240,temperature=0.1,
+                    native_edit_tools=True,native_edit_only=True,
+                    native_thinking=False if reasoning_policy=="qwen_adaptive" else None))
     executor=CandidateExecutor(canonical_root,isolated_root,sandbox_test=sandbox)
     active={}
     evidence = None
@@ -202,6 +213,8 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                 '{"path":"...","before":"exact current source","after":"replacement"}],'
                 '"next_work":"..."}. Every before anchor must occur exactly once in the current '
                 'provided source. Submit nonoverlapping edits against that same source, not a live checkout. '
+                'If an active candidate file is omitted, request its current bytes with read_candidate_sources '
+                'or the literal JSON object {"candidate_sources":["reviewed/path"]}. '
                 'A failed candidate may supply a newer temporary source state; keep any correct changes '
                 'and address the real test failure. Full independent tests still run against the entire '
                 'cumulative candidate; no failed candidate is accepted. '
@@ -217,6 +230,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             if evidence is not None:
                 result, active["repository_receipt"] = _attach_repository_evidence(result, evidence)
             active["base_prompt"] = result
+            active["visible_candidate_paths"] = set(active["session"].current)
             return result
 
         def local_provider(prompt,request_id):
@@ -232,6 +246,8 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             session=active["session"]
             rejected_proposals={}
             source_reads=0
+            candidate_reads=0
+            reasoning_model=model
             already_read=set()
             if evidence is not None:
                 receipt=active["repository_receipt"]
@@ -241,8 +257,48 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                 state=overnight_supervisor.status(cycle_id)
                 if state["pause_requested"] or state["stop_requested"]:
                     raise RuntimeError("cycle_paused_or_stopped_during_candidate_repair")
-                while evidence is not None:
-                    requested=_requested_pages(response,context)
+                while True:
+                    try:
+                        request=json.loads(response)
+                    except (ValueError,TypeError):
+                        request=None
+                    if isinstance(request,dict) and set(request)=={"candidate_sources"}:
+                        pages=session.current_pages(request["candidate_sources"])
+                        paths={page["file"] for page in pages}
+                        if candidate_reads==2:
+                            raise ValueError("candidate_source_expansion_limit")
+                        known=paths & active["visible_candidate_paths"]
+                        new_pages=[page for page in pages if page["file"] not in known]
+                        state=overnight_supervisor.status(cycle_id)
+                        if state["pause_requested"] or state["stop_requested"]:
+                            raise RuntimeError("cycle_paused_or_stopped_during_source_read")
+                        expanded=active["prompt"]
+                        if new_pages:
+                            expanded+="\n\nExact requested current candidate source:\n"+json.dumps(
+                                new_pages,ensure_ascii=False,separators=(",",":"))
+                        visible=active["visible_candidate_paths"]|paths
+                        if known:
+                            expanded+="\nAlready supplied current source (not re-read): "+json.dumps(sorted(known))
+                        all_visible=visible==set(session.current)
+                        if all_visible:
+                            expanded+="\nAll reviewed current candidate source is now supplied. Submit the minimal remaining edit, not another candidate source request."
+                        if len(expanded)>MAX_PROMPT_CHARS:
+                            raise ValueError("requested_candidate_source_exceeds_model_budget")
+                        candidate_reads+=1
+                        identity=f"{request_id}-candidate-source-{candidate_reads}"
+                        previous_sha=hashlib.sha256(response.encode("utf-8")).hexdigest()
+                        _save_receipt(executor,identity,{"pages":new_pages,"already_visible":sorted(known),
+                            "prior_response_sha256":previous_sha,
+                            "prompt_sha256":hashlib.sha256(expanded.encode("utf-8")).hexdigest()})
+                        continuation=(edit_only_model if all_visible and evidence is None else reasoning_model)(expanded,identity)
+                        response=continuation["content"]
+                        active["prompt"]=expanded
+                        active["visible_candidate_paths"].update(paths)
+                        active["provider_receipt"]=continuation["message_id"]
+                        overnight_supervisor.response(cycle_id,request_id,
+                            provider_receipt=continuation["message_id"],content=response,replaces_sha256=previous_sha)
+                        continue
+                    requested=_requested_pages(response,context) if evidence is not None else None
                     if requested is None:
                         break
                     spans={(page["path"], page["first_line"], page["last_line"]) for page in requested}
@@ -262,7 +318,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                     previous_sha=hashlib.sha256(response.encode("utf-8")).hexdigest()
                     _save_receipt(executor,identity,{"pages":requested,"prior_response_sha256":previous_sha,
                         "prompt_sha256":hashlib.sha256(expanded.encode("utf-8")).hexdigest()})
-                    continuation=model(expanded,identity)
+                    continuation=reasoning_model(expanded,identity)
                     response=continuation["content"]
                     active["prompt"]=expanded
                     active["base_prompt"]+=extra
@@ -300,17 +356,28 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                         failure["retained_failed_candidate"]=session.retained
                     if rejection.diagnostic:
                         failure["observed_validation_error"]=rejection.diagnostic
+                    focus=(session.correction_focus(failure["observed_test_output"])
+                           if reasoning_policy=="qwen_adaptive" else None)
+                    failure["active_correction_files"]=focus
+                    failure["reasoning_policy"]=("qwen_fast_localized" if focus and number==1 else
+                                                   "model_default")
                     _save_receipt(executor,attempt+"-rejected",failure)
                     if number==3:raise
                     feedback=("\n\nThe last edit failed. The provided current source is the exact retained "
                               "failed candidate when available, otherwise the reviewed original. "
                               "Make the remaining correction without discarding earlier useful edits. "
                               "Do not repeat a rejected cumulative proposal. Actual independent observation:\n")
-                    correction_prompt=active["base_prompt"].replace(active["grounding"],session.context(),1)
+                    active["visible_candidate_paths"]=set(focus or session.current)
+                    correction_prompt=active["base_prompt"].replace(active["grounding"],session.context(focus),1)
                     correction_prompt+=feedback+json.dumps(failure,ensure_ascii=False,separators=(",",":"))
+                    if focus:
+                        correction_prompt+=("\nThe active file was selected from the observed failure or the sole "
+                            "untouched reviewed file. Other source is retained, not discarded; request it if needed. "
+                            "Correct the remaining failure while preserving all original compatibility requirements.")
                     if len(correction_prompt)>MAX_PROMPT_CHARS:
                         raise ValueError("candidate_continuation_exceeds_model_budget")
-                    correction=model(correction_prompt,attempt+"-retry")
+                    reasoning_model=fast_model if focus and number==1 else model
+                    correction=reasoning_model(correction_prompt,attempt+"-retry")
                     response=correction["content"]
                     active["prompt"]=correction_prompt
                     active["provider_receipt"]=correction["message_id"]
@@ -357,6 +424,7 @@ def main(argv=None):
     p.add_argument("--image",default="")
     p.add_argument("--repository-embedding-endpoint",
                    help="Owner-configured Qwen3 embedding service on an explicit loopback address")
+    p.add_argument("--reasoning-policy",choices=("model_default","qwen_adaptive"),default="model_default")
     args=p.parse_args(argv)
     root=Path(args.repo).resolve(strict=True)
     task_path=root/args.tasks
@@ -371,7 +439,7 @@ def main(argv=None):
         model_endpoint=args.endpoint,model_name=args.model,
         pinned_test_image=args.image,reviewed_test_map=manifest["trusted_tests"],
         embedding_endpoint=args.repository_embedding_endpoint,
-        reviewed_repository_context=manifest.get("repository_context"))
+        reviewed_repository_context=manifest.get("repository_context"),reasoning_policy=args.reasoning_policy)
     while True:
         result=attempt_once(**opts)
         print(json.dumps(result,indent=2),flush=True)

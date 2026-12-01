@@ -44,11 +44,39 @@ class CandidateEditSession:
         self.current = {path: source for path, (_, source) in self.original.items()}
         self.retained = None
 
-    def context(self):
+    def correction_focus(self, observation):
+        """Prefer exact traceback source paths, otherwise the sole unedited file.
+
+        This selects active context, not write permission or a claim that the
+        selected file is the cause. Every other original remains retrievable.
+        """
+        if self.retained is None or "target_paths" not in self.task:
+            return None
+        found = [path for path in self.current
+                 if re.search(r"(?<![\w/.-])" + re.escape(path) + r":\d+", observation)]
+        if len(found) == 1:
+            return found
+        untouched = [path for path, (_, original) in self.original.items()
+                     if self.current[path] == original]
+        return untouched if not found and len(untouched) == 1 else None
+
+    def current_pages(self, paths):
+        if (not isinstance(paths, list) or not 1 <= len(paths) <= 4 or
+                not all(isinstance(path, str) and path in self.current for path in paths) or
+                len(set(paths)) != len(paths)):
+            raise ValueError("unapproved_candidate_source_read")
+        return [{"file": path, "source": self.current[path],
+                 "current_sha256": _sha(self.current[path].encode("utf-8"))} for path in paths]
+
+    def context(self, focus=None):
+        if focus is not None and (not focus or not set(focus) <= set(self.current)):
+            raise ValueError("invalid_candidate_context_focus")
         rows = []
         for path, (digest, original) in self.original.items():
             current = self.current[path]
-            rows.append({"file": path, "sha256": digest, "source": current,
+            rows.append({"file": path, "sha256": digest,
+                         **({"source": current} if focus is None or path in focus else
+                            {"source_omitted": True, "readable_by": "read_candidate_sources"}),
                          "current_sha256": _sha(current.encode("utf-8")),
                          "changed_from_reviewed_parent": current != original})
         return json.dumps({"task_id": self.task["task_id"], "goal": self.task["goal"],

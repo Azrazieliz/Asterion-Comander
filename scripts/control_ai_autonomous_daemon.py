@@ -135,7 +135,8 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
                 pinned_test_image=config["pinned_test_image"],
                 reviewed_test_map=config["reviewed_test_map"],
                 **({"embedding_endpoint":embedding,"reviewed_repository_context":reviewed_manifest["repository_context"]}
-                   if embedding is not None else {}))
+                   if embedding is not None else {}),
+                **({"reasoning_policy":config["reasoning_policy"]} if "reasoning_policy" in config else {}))
             actual=overnight_supervisor.status(cycle)
             status.update({"state":actual["state"],
                 "verified_turns":actual["verified_turns"]})
@@ -164,8 +165,10 @@ def main(argv=None):
     config=json.loads(args.config.read_text(encoding="utf-8"))
     required={"repo","tasks","cycle","isolated_root","endpoint",
               "model","pinned_test_image","reviewed_test_map","status_file"}
-    if not required<=set(config) or set(config)-required-{"repository_embedding_endpoint"}:
+    if not required<=set(config) or set(config)-required-{"repository_embedding_endpoint","reasoning_policy"}:
         raise ValueError("owner_run_config_schema_mismatch")
+    if config.get("reasoning_policy","model_default") not in {"model_default","qwen_adaptive"}:
+        raise ValueError("invalid_cycle_reasoning_policy")
     signal.signal(signal.SIGTERM,request_stop)
     signal.signal(signal.SIGINT,request_stop)
     result=run(config,once=args.once,pause_s=args.idle_seconds)
