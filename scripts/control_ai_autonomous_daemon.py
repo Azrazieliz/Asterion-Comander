@@ -27,6 +27,7 @@ from asterion_remote import overnight_supervisor
 from asterion_remote.bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
 from asterion_remote.isolated_test_runner import IsolatedContainerTests
 from asterion_remote.local_model_provider import LocalModelConfig
+from asterion_remote.specialist_portfolio import reviewed_specialists
 from asterion_remote.repository_retrieval import RepositoryEmbedding
 from scripts.control_ai_independent_dev import attempt_once, initialize, recover_verified_turn
 
@@ -94,6 +95,11 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
     embedding=config.get("repository_embedding_endpoint")
     if embedding is not None and not isinstance(reviewed_manifest.get("repository_context"),dict):
         raise ValueError("reviewed_repository_context_manifest_required")
+    specialist_endpoints=config.get("specialist_endpoints")
+    specialist_manifest=reviewed_manifest.get("specialists")
+    if specialist_endpoints is not None:
+        reviewed_specialists(specialist_endpoints,specialist_manifest,
+                             native_source_reads=embedding is not None)
     if config["reviewed_test_map"]!=expected_test_map:
         raise ValueError("trusted_test_map_changed_without_versioned_review")
     cycle=config["cycle"]
@@ -135,7 +141,10 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
                 pinned_test_image=config["pinned_test_image"],
                 reviewed_test_map=config["reviewed_test_map"],
                 **({"embedding_endpoint":embedding,"reviewed_repository_context":reviewed_manifest["repository_context"]}
-                   if embedding is not None else {}))
+                   if embedding is not None else {}),
+                **({"specialist_endpoints":specialist_endpoints,
+                    "reviewed_specialist_manifest":specialist_manifest}
+                   if specialist_endpoints is not None else {}))
             actual=overnight_supervisor.status(cycle)
             status.update({"state":actual["state"],
                 "verified_turns":actual["verified_turns"]})
@@ -164,7 +173,7 @@ def main(argv=None):
     config=json.loads(args.config.read_text(encoding="utf-8"))
     required={"repo","tasks","cycle","isolated_root","endpoint",
               "model","pinned_test_image","reviewed_test_map","status_file"}
-    if not required<=set(config) or set(config)-required-{"repository_embedding_endpoint"}:
+    if not required<=set(config) or set(config)-required-{"repository_embedding_endpoint","specialist_endpoints"}:
         raise ValueError("owner_run_config_schema_mismatch")
     signal.signal(signal.SIGTERM,request_stop)
     signal.signal(signal.SIGINT,request_stop)

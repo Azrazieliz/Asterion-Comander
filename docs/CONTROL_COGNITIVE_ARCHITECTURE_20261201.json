@@ -1,11 +1,11 @@
 {
-  "schema": "asterion.control.cognitive-architecture/1",
-  "decision": "selected_engineering_architecture",
-  "architecture": "resource-adaptive hybrid recurrent-attention backbone with shared cognitive workspace and deterministic verified execution",
+  "schema": "asterion.control.cognitive-architecture/2",
+  "decision": "application_level_compound_intelligence",
+  "architecture": "Resource-adaptive compound intelligence: native general backbone, shared evidence and task workspace, specialized neural and deterministic engines, owner-self-hosted capabilities, independently verified execution",
   "production_promoted": false,
   "frontier_qualified": false,
   "foundation": {
-    "role": "central text reasoning, planning, tool selection and coding",
+    "role": "Native general interaction, planning and synthesis; use independently qualified specialists and structured engines for tasks they solve better.",
     "model": "Qwen/Qwen3.5-4B",
     "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
     "gguf_repo": "ggml-org/Qwen3.5-4B-GGUF",
@@ -14,7 +14,7 @@
     "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
     "bytes": 3032091584,
     "license": "apache-2.0",
-    "qualification": "development foundation only; previous standalone four-case run verified 0/4"
+    "qualification": "Engineering candidate only; application-level integration is the acceptance target, standalone repairs failed."
   },
   "retrieval": {
     "role": "semantic source retrieval",
@@ -35,12 +35,13 @@
     "qualification": "physical acceptance outstanding"
   },
   "learning": {
-    "strategy": "shared backbone with capability-specific adapters only when real behavioral gains are demonstrated",
+    "strategy": "Qualify existing pretrained capabilities and adapters first. Train residual gaps using verified demonstrations, real failure/correction pairs and system-level behavioral acceptance.",
     "active_new_adapter": null,
     "rollback": "OLMo 124 SFT and two preference updates retained",
     "rejected": [
       "CodeT5+ localized repair",
-      "K2-Horizon 3.7B Q4 and Q8, 7B Q4 for current deployment profile"
+      "K2-Horizon 3.7B Q4 and Q8, 7B Q4 for current deployment profile",
+      "Qwen3.5 final-layer repair LoRA: 0/14 both arms despite reduced validation loss"
     ],
     "no_automatic_promotion": true
   },
@@ -50,12 +51,43 @@
     "pc": "existing owner-configured loopback inference and authenticated Windows worker",
     "simultaneous_text_model_limit": 1,
     "context_policy": "native context with exact original source handles and retained candidate state; no silent truncation",
-    "native_edit_protocol": "submit_edits / read_sources; complete cumulative candidate independently tested against reviewed parent"
+    "native_edit_protocol": "submit_edits / read_sources; complete cumulative candidate independently tested against reviewed parent",
+    "specialist_portfolio": {
+      "role": "Owner-configured loopback specialists matched to reviewed task component, exact source and actual independent test feedback; optional service fallback only on definite refused connection",
+      "native_peer_engines": "Existing signed AppBridge operations and authenticated Control worker; no replacement bridge or arbitrary model-supplied endpoints",
+      "qualification": "source candidate; no external model service deployed or verified",
+      "configured_specialists": []
+    }
   },
   "evidence": {
     "previous_qualification_run": 46596258978,
     "reasoning_passes": 0,
     "reasoning_cases": 16,
-    "notes": "Qwen3.5 completed 8 proposals, 5 functional rejections, 2 anchor failures and 1 formatting rejection. K2 arms had 12 timeouts, one syntax rejection and one out-of-scope proposal. No release model qualifies. Three K2 native.log manifest hashes changed after the server stopped; summary and case JSON hashes match."
+    "notes": "Qwen3.5 completed 8 proposals, 5 functional rejections, 2 anchor failures and 1 formatting rejection. K2 arms had 12 timeouts, one syntax rejection and one out-of-scope proposal. No release model qualifies. Three K2 native.log manifest hashes changed after the server stopped; summary and case JSON hashes match.",
+    "adaptation": {
+      "run_id": 46684735204,
+      "base_functional_passes": 0,
+      "adapted_functional_passes": 0,
+      "external_reference_cases": 12,
+      "base_external_ast": 0,
+      "adapted_external_ast": 0,
+      "local_functional_cases": 2,
+      "production_promoted": false
+    },
+    "adaptive_residency": {
+      "run_id": 46688110894,
+      "android_emulator_passed": true,
+      "physical_device_performance_verified": false
+    }
+  },
+  "owner_acceptance": {
+    "target": "Frontier-class performance of the complete application across its authorized real-world tasks, not frontier benchmark performance of an individual backbone",
+    "backbone_is_replaceable": true,
+    "existing_asterion_engines_preferred": true,
+    "independently_self_hosted_services_permitted": true,
+    "mandatory_external_paid_api": false,
+    "mandatory_pc_for_basic_native_chat": false,
+    "learning": "Reuse pretrained specialists and compatible pretrained adapters when their incremental value is independently demonstrated; train only residual capability gaps.",
+    "release_status": "not_qualified"
   }
 }
