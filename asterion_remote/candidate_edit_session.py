@@ -7,9 +7,7 @@ reviewed parent. Only CandidateExecutor may certify the complete result.
 """
 from __future__ import annotations
 
-import hashlib
 import json
-from pathlib import Path
 import re
 import subprocess
 
@@ -56,7 +54,8 @@ class CandidateEditSession:
         return json.dumps({"task_id": self.task["task_id"], "goal": self.task["goal"],
                            "source_state": "failed_isolated_candidate" if self.retained else "reviewed_parent",
                            "failed_candidate_receipt": self.retained,
-                           "files": rows}, ensure_ascii=False, separators=(",", ":"))
+                           **({"files": rows} if "target_paths" in self.task else rows[0])},
+                          ensure_ascii=False, separators=(",", ":"))
 
     def prepare(self, response):
         """Translate exact anchors to the existing full-replacement contract.
