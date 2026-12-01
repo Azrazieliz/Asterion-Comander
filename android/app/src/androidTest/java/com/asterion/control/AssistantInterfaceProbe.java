@@ -42,6 +42,13 @@ public final class AssistantInterfaceProbe extends Instrumentation {
                 result.putString("stream", failure.getClass().getSimpleName() + ": " + failure.getMessage());
             }
         });
+        if("native_interface_passed".equals(result.getString("stream"))){
+            try{
+                result.putString("memory_scale",verifyIndexedProjectMemory(getTargetContext()).toString());
+            }catch(Exception|AssertionError failure){
+                result.putString("stream",failure.getClass().getSimpleName()+": "+failure.getMessage());
+            }
+        }
         finish("native_interface_passed".equals(result.getString("stream")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
 
@@ -210,6 +217,109 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         JSONObject metrics=OnDeviceLlm.status(context).getJSONObject("last_completed_generation");
         require("native_symbolic".equals(metrics.getString("engine"))&&!metrics.getBoolean("model_used")
             &&metrics.getBoolean("local_compute_verified"),"truthful model-free telemetry");
+    }
+
+
+    private static long metric(String report,String label){
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label)+": ([0-9]+)").matcher(report);
+        require(m.find(),"missing memory metric "+label);return Long.parseLong(m.group(1));
+    }
+
+    private static JSONObject verifyIndexedProjectMemory(Context context)throws Exception{
+        // Exercise the identical Unicode term and overlapping-window semantics,
+        // including a term truncated at an excerpt boundary. No probabilistic
+        // prefilter may remove a hit from the original exact ranker.
+        String unicode=" ".repeat(1595)+"abcdefghijkl ＡＳＴＥＲＩＯＮ mémoire 日本語検索 "+
+            "漢字かなカナ 한글 💫 "+("ordinary evidence ").repeat(700)+"tailidentifier";
+        ProjectSourceText sample=new ProjectSourceText("MetadataKeyword",unicode.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.util.List<ProjectSourceText.Passage> spans=sample.passages();
+        ProjectSourceIndex decoded=ProjectSourceIndex.decode(ProjectSourceIndex.build(spans,unicode.length()).encode(),unicode.length());
+        for(String term:new String[]{"abcde","abcdefghijkl","asterion","mémoire","日本語","語検","한글","tailidentifier","MetadataKeyword","missingword"}){
+            AssistantMemorySearch baseline=new AssistantMemorySearch(term),filtered=new AssistantMemorySearch(term);
+            for(int i=0;i<spans.size();i++){
+                ProjectSourceText.Passage p=spans.get(i);
+                require(decoded.matches(i,p.start,p.end),"exact indexed span");
+                String id="passage-"+i;
+                baseline.add(id,"Index fixture",sample.name,p.text,1,true);
+                if(decoded.mightMatch(i,filtered)||filtered.matchesMetadata(sample.name))
+                    filtered.add(id,"Index fixture",sample.name,p.text,1,true);
+            }
+            require(baseline.render().equals(filtered.render()),"index changed exact search result for "+term);
+        }
+        // Real v3 -> v4 database migration on this disposable emulator.
+        // Only the derived index table is removed. Original encrypted data,
+        // IDs, history and the original AndroidKeyStore key remain untouched.
+        String migrationProject="Index Migration Fixture",legacyText="Legacyquartz exact archived decision.";
+        String legacyId=ControlAssistantMemory.importProjectSource(context,migrationProject,
+            new ProjectSourceText("legacy-source.txt",legacyText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        java.io.File database=context.getDatabasePath("asterion_control_ai_memories_v1.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                database.getAbsolutePath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+            db.execSQL("DROP TABLE project_source_index");db.setVersion(3);
+        }
+        require(ControlAssistantMemory.readProjectSource(context,migrationProject,legacyId).equals(legacyText),"migration preserves exact original");
+        String migrated=ControlAssistantMemory.projectSourceContext(context,migrationProject,"Legacyquartz",new InferenceGate.Request());
+        require(migrated.contains(legacyText)&&metric(migrated,"derived indexes repaired")==1,"legacy source reindexed after exact digest");
+        String indexed=ControlAssistantMemory.projectSourceContext(context,migrationProject,"Legacyquartz",new InferenceGate.Request());
+        require(indexed.contains(legacyText)&&metric(indexed,"indexed documents")==1,"persistent index reopened");
+        // Authenticated index corruption must fall back to exact originals, not
+        // silently hide them, and must never rewrite the source passages.
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                database.getAbsolutePath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+            android.content.ContentValues row=new android.content.ContentValues();
+            row.put("payload",new byte[32]);db.update("project_source_index",row,"source_id=?",new String[]{legacyId});
+        }
+        String repaired=ControlAssistantMemory.projectSourceContext(context,migrationProject,"Legacyquartz",new InferenceGate.Request());
+        require(repaired.contains(legacyText)&&metric(repaired,"invalid indexes")==1&&metric(repaired,"derived indexes repaired")==1,
+            "damaged index recovered from exact authenticated data");
+        require(ControlAssistantMemory.deleteProjectSource(context,migrationProject,legacyId),"delete original and index");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                database.getAbsolutePath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor rows=db.rawQuery("SELECT COUNT(*) FROM project_source_index WHERE source_id=?",new String[]{legacyId})){
+            require(rows.moveToFirst()&&rows.getInt(0)==0,"deleted source left no derived index");
+        }
+
+        // Real Android storage corpus, larger than the previous 32 MiB scan
+        // ceiling. The wanted original is older than every distractor. Test
+        // data contains only synthetic non-owner content.
+        String project="Large Index Fixture",marker="stellarcinnabarvault";
+        String sentence="calibration transmission catalogue stability verified numerical workspace archival reference measured component deterministic output.\n";
+        int repeats=1_800_000/sentence.length();
+        String body=sentence.repeat(repeats);
+        java.util.List<String> ids=new java.util.ArrayList<>();
+        long bytes=0,newerBytes=0,words=0,started=android.os.SystemClock.elapsedRealtime();
+        String oldest=null,oldText=null;
+        for(int i=0;i<20;i++){
+            String text="Synthetic batch "+i+"\n"+(i==0?marker+" retained original requirement.\n":"")+body;
+            byte[] raw=text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            String id=ControlAssistantMemory.importProjectSource(context,project,new ProjectSourceText("corpus-"+i+".txt",raw));
+            ids.add(id);bytes+=raw.length;words+=(long)repeats*13;
+            if(i==0){oldest=id;oldText=text;}else newerBytes+=raw.length;
+        }
+        long importMs=android.os.SystemClock.elapsedRealtime()-started;
+        require(newerBytes>32L*1024*1024&&words>1_000_000,"scale fixture exceeds old scan ceiling");
+        String isolatedId=ControlAssistantMemory.importProjectSource(context,"Different Index Fixture",
+            new ProjectSourceText("unrelated.txt",(marker+" foreign project only").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        long before=android.os.SystemClock.elapsedRealtime();
+        String result=ControlAssistantMemory.projectSourceContext(context,project,marker,new InferenceGate.Request());
+        long queryMs=android.os.SystemClock.elapsedRealtime()-before;
+        require(result.contains("coverage: all project passages"),"complete indexed lexical coverage: "+result.substring(0,Math.min(600,result.length())));
+        require(result.contains(oldest+"/0")&&result.contains(marker+" retained original requirement.")&&!result.contains(isolatedId),
+            "old exact passage and project isolation");
+        long considered=metric(result,"Considered passages"),decrypted=metric(result,"decrypted passages"),
+            skipped=metric(result,"conservative lexical prefilter skipped");
+        require(metric(result,"indexed documents")==20&&considered>4000&&decrypted<16&&considered==decrypted+skipped,
+            "large corpus was not selectively retrieved");
+        require(ControlAssistantMemory.readProjectSource(context,project,oldest).equals(oldText),"complete old original still recoverable");
+        for(String id:ids)require(ControlAssistantMemory.deleteProjectSource(context,project,id),"fixture deletion");
+        require(ControlAssistantMemory.deleteProjectSource(context,"Different Index Fixture",isolatedId),"cross-project fixture deletion");
+        return new JSONObject().put("source_bytes",bytes).put("newer_source_bytes",newerBytes)
+            .put("synthetic_word_occurrences_lower_bound",words).put("documents",20)
+            .put("considered_passages",considered).put("decrypted_passages",decrypted).put("prefiltered_passages",skipped)
+            .put("import_ms",importMs).put("retrieval_ms",queryMs)
+            .put("legacy_migration",true).put("authenticated_index_recovery",true)
+            .put("exact_old_source_readback",true).put("project_isolation",true)
+            .put("lexical_coverage_complete",true).put("physical_samsung_verified",false);
     }
 
     private static View find(View view, String value) {
