@@ -19,6 +19,7 @@ final class OnDeviceModelProfile {
     final boolean mappedNoRepack;
     final long adapterBytes,residentBytes,workspaceBytes,kvBytesPerToken;
     final boolean allowSmallerContext,externalModelPack;
+    final String foundationRevision,qualificationDigest;
     private OnDeviceModelProfile(JSONObject j) throws Exception {
         file=j.getString("file");
         if(!NAME.matcher(file).matches())throw new IllegalArgumentException("invalid_model_filename");
@@ -72,6 +73,12 @@ final class OnDeviceModelProfile {
                 adapterFile.equals(file)||!SHA.matcher(adapterSha256).matches()||
                 adapterBytes==0||!sha256.equals(adapter.getString("base_sha256"))))
             throw new IllegalArgumentException("invalid_adapter_identity");
+        foundationRevision=j.optString("foundation_revision","");
+        qualificationDigest=j.optString("qualification_evidence_sha256","");
+        if(!foundationRevision.isEmpty()&&!foundationRevision.matches("[0-9a-f]{40,64}"))
+            throw new IllegalArgumentException("invalid_foundation_revision");
+        if(!qualificationDigest.isEmpty()&&!SHA.matcher(qualificationDigest).matches())
+            throw new IllegalArgumentException("invalid_qualification_evidence");
         // Role formatting comes from the verified GGUF tokenizer metadata
         // through llama_chat_apply_template, never from a model-name switch.
         systemText=j.getString("system_text");
@@ -84,12 +91,40 @@ final class OnDeviceModelProfile {
         return bytes;
     }
     static OnDeviceModelProfile read(Context context)throws Exception{
+        return readProfiles(context).get(0);
+    }
+    static java.util.List<OnDeviceModelProfile> parseProfiles(JSONObject root)throws Exception{
+        OnDeviceModelProfile primary=new OnDeviceModelProfile(root);
+        java.util.ArrayList<OnDeviceModelProfile> profiles=new java.util.ArrayList<>();
+        profiles.add(primary);
+        if(!root.has("fallback_profiles"))return java.util.List.copyOf(profiles);
+        org.json.JSONArray alternatives=root.getJSONArray("fallback_profiles");
+        if(alternatives.length()>3||primary.foundationRevision.isEmpty()||
+                primary.qualificationDigest.isEmpty())
+            throw new IllegalArgumentException("unqualified_adaptive_profile_set");
+        java.util.HashSet<String> names=new java.util.HashSet<>(),digests=new java.util.HashSet<>();
+        names.add(primary.file);digests.add(primary.sha256);
+        for(int i=0;i<alternatives.length();i++){
+            JSONObject row=alternatives.getJSONObject(i);
+            if(row.has("fallback_profiles"))throw new IllegalArgumentException("nested_adaptive_profile_set");
+            OnDeviceModelProfile p=new OnDeviceModelProfile(row);
+            if(!p.foundationRevision.equals(primary.foundationRevision)||p.qualificationDigest.isEmpty()||
+               !p.systemText.equals(primary.systemText)||!p.adapterSha256.equals(primary.adapterSha256)||
+               !p.adapterFile.equals(primary.adapterFile)||p.adapterBytes!=primary.adapterBytes||
+               !names.add(p.file)||!digests.add(p.sha256)||
+               p.residentBytes>=profiles.get(profiles.size()-1).residentBytes)
+                throw new IllegalArgumentException("incompatible_adaptive_profile");
+            profiles.add(p);
+        }
+        return java.util.List.copyOf(profiles);
+    }
+    static java.util.List<OnDeviceModelProfile> readProfiles(Context context)throws Exception{
         try(InputStream in=context.getAssets().open("models/control-model.json")){
-            byte[] raw=new byte[16385];
+            byte[] raw=new byte[65537];
             int n=0,r;
             while(n<raw.length && (r=in.read(raw,n,raw.length-n))!=-1)n+=r;
             if(n>=raw.length||n==0)throw new IllegalArgumentException("invalid_model_manifest_size");
-            return new OnDeviceModelProfile(new JSONObject(
+            return parseProfiles(new JSONObject(
                 new String(raw,0,n,StandardCharsets.UTF_8)));
         }
     }
