@@ -262,13 +262,15 @@ final class OnDeviceLlm {
     }
     static JSONObject status(Context context) throws Exception {
         OnDeviceModelProfile profile=displayProfile(context);
+        OnDeviceModelProfile loadedProfile=residentProfile;
+        boolean loaded=modelReady&&loadedProfile!=null;
         org.json.JSONArray tiers=new org.json.JSONArray();
         for(OnDeviceModelProfile tier:OnDeviceModelProfile.readProfiles(context)){
             tiers.put(new JSONObject().put("file",tier.file).put("weight_precision",tier.precision)
                 .put("base_sha256",tier.sha256).put("signed_resident_bytes",tier.residentBytes)
                 .put("qualification_evidence_sha256",tier.qualificationDigest)
                 .put("pack_present",packPresent(context,tier))
-                .put("resident",modelReady&&residentProfile!=null&&residentProfile.sha256.equals(tier.sha256)));
+                .put("resident",loaded&&loadedProfile.sha256.equals(tier.sha256)));
         }
         File file=new File(new File(context.getFilesDir(),"models"),profile.file);
         return new JSONObject()
@@ -355,6 +357,7 @@ final class OnDeviceLlm {
                 for(int i=0;i<tiers.size();i++)if(tiers.get(i).sha256.equals(residentProfile.sha256)&&
                         tiers.get(i).adapterSha256.equals(residentProfile.adapterSha256)){warmIndex=i;break;}
             }
+            int upgradeFrom=-1;
             if(warmIndex>=0){
                 OnDeviceModelProfile warm=tiers.get(warmIndex);
                 if(promptChars<=warm.inputChars&&fits(context,sample,warm,true)){
@@ -370,6 +373,7 @@ final class OnDeviceLlm {
                                 warm.residentBytes+warm.adapterBytes,required,elapsed)){upgrade=true;break;}
                     }
                     if(!upgrade)return warm;
+                    upgradeFrom=warmIndex;
                 }
             }
             if(modelReady||nativeReady()){
@@ -379,19 +383,28 @@ final class OnDeviceLlm {
             }
             boolean present=false,withinInput=false;
             IllegalStateException lastAdmission=null;
-            for(OnDeviceModelProfile tier:tiers){
+            for(int i=0;i<tiers.size();i++){
+                OnDeviceModelProfile tier=tiers.get(i);
                 if(promptChars>tier.inputChars)continue;
                 withinInput=true;
                 if(!packPresent(context,tier))continue;
                 present=true;
                 try{
-                    sample.contextTokens(tier,ControlAssistantPreferences.outputTokens(context,tier),false);
+                    int output=ControlAssistantPreferences.outputTokens(context,tier);
+                    sample.contextTokens(tier,output,false);
+                    if(upgradeFrom>=0&&i<upgradeFrom){
+                        long required=ModelMemoryPolicy.minimumCold(tier.residentBytes,tier.adapterBytes,
+                            tier.workspaceBytes,tier.kvBytesPerToken,tier.contextTokens,output,tier.allowSmallerContext);
+                        if(!ModelMemoryPolicy.considerUpgrade(sample.memory.availMem,sample.memory.threshold,
+                                0,required,ModelMemoryPolicy.SWITCH_COOLDOWN_MS))continue;
+                    }
                     return tier;
                 }catch(IllegalStateException unavailable){lastAdmission=unavailable;}
             }
             if(!withinInput)throw new IllegalArgumentException("prompt_length_invalid");
             if(present&&lastAdmission!=null)throw lastAdmission;
-            throw new java.io.FileNotFoundException("model_pack_not_imported");
+            throw new java.io.FileNotFoundException(tiers.get(0).externalModelPack?
+                "model_pack_not_imported":"model_missing_in_apk");
         }
     }
     private static boolean ensureLoaded(Context context,OnDeviceModelProfile profile,InferenceGate.Request request,InferenceResourceGuard resourceGuard) {
