@@ -13,6 +13,7 @@ services, credential changes, or parallel model residency is performed here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import urllib.error
 import re
 from .local_model_provider import LocalModelConfig
 
@@ -110,7 +111,19 @@ class ProposalPortfolio:
         self.provider = self.primary
 
     def __call__(self, prompt, request):
-        result = self.provider(prompt, request)
+        unavailable=[]
+        while True:
+            try:
+                result = self.provider(prompt, request)
+                break
+            except urllib.error.URLError as error:
+                # A refused TCP connect did not dispatch inference. Do not
+                # retry a timeout, partial response or ambiguous live request.
+                if self.current is None or not isinstance(error.reason,ConnectionRefusedError):
+                    raise
+                unavailable.append(self.current.provenance())
+                self.choose()
         provenance = self.current.provenance() if self.current else {
             "id":"primary", "loaded_weight_identity_verified":False}
-        return {**result, "proposal_provider":provenance}
+        return {**result, "proposal_provider":provenance,
+                "undispatched_specialists":unavailable}
