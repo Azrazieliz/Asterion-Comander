@@ -82,6 +82,13 @@ final class AssistantInterfaceView {
         if (item instanceof AssistantInterface.Text copy)
             return DesignSystem.text(context, copy.label(), 14, text, false);
         if (item instanceof AssistantInterface.Value metric) return value(metric);
+        if (item instanceof AssistantInterface.Chart chart) {
+            try {
+                return AssistantStructuredView.render(context, chart.data(state), text, muted, panel, null);
+            } catch (IllegalArgumentException | ArithmeticException invalid) {
+                return DesignSystem.text(context, chart.label() + " · Chart unavailable", 14, muted, false);
+            }
+        }
         if (item instanceof AssistantInterface.Range control) return range(control);
         if (item instanceof AssistantInterface.SetValue control)
             return button(control.label(), () -> update(control.field(), decimal(control.formula()).intValueExact()));
