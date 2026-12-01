@@ -22,7 +22,7 @@ def git(*args):
 
 def corpus():
     # Deterministic new source-only holdout at a pinned, pre-implementation
-    # revision. One function per file; descriptions are actual docstrings,
+    # revision. Up to four functions per file; descriptions are actual docstrings,
     # never copied into the candidate source excerpts.
     rows=[]
     for path in git("ls-tree","-r","--name-only",BASELINE,"--","asterion_remote","scripts").decode().splitlines():
@@ -49,15 +49,15 @@ def corpus():
             candidates.append({"path":path,"first_line":first,"last_line":node.end_lineno,
                 "sha256":hashlib.sha256(excerpt.encode()).hexdigest(),"query":doc,"content":excerpt})
         if candidates:
-            rows.append(min(candidates,key=lambda x:x["sha256"]))
-    ordered=sorted(rows,key=lambda x:hashlib.sha256(("fixed-pretrained-reranker-20261201:"+x["path"]).encode()).hexdigest())
+            rows.extend(sorted(candidates,key=lambda x:x["sha256"])[:4])
+    ordered=sorted(rows,key=lambda x:hashlib.sha256(("fixed-pretrained-reranker-20261201:"+x["path"]+":"+x["sha256"]).encode()).hexdigest())
     seen=set()
     selected=[]
     for row in ordered:
         if row["sha256"] not in seen:
             selected.append(row);seen.add(row["sha256"])
     if len(selected)<32:
-        raise RuntimeError("insufficient_independent_source_pairs")
+        raise RuntimeError(f"insufficient_independent_source_pairs:{len(selected)}")
     return selected[:32]
 
 
