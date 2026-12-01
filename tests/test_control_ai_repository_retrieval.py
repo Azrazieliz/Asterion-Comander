@@ -138,3 +138,15 @@ def test_pretrained_rank_fusion_preserves_exact_source_and_required_evidence(tmp
     with pytest.raises(ValueError,match="invalid_reranker_observation"):
         fuse("query",ranked,lambda *args:[{"score":float("nan"),"pair_tokens_before_truncation":1,
                                            "ranking_input_truncated":False}]*TOP_K)
+
+
+def test_source_expansion_preserves_new_reviewed_spans_and_bounds_recovery():
+    from scripts.control_ai_independent_dev import _source_expansion_plan
+    old = {"path": "src/a.py", "first_line": 1, "last_line": 4, "content": "old"}
+    new = {"path": "src/b.py", "first_line": 2, "last_line": 7, "content": "new"}
+    overlap = {"path": "src/a.py", "first_line": 3, "last_line": 8, "content": "overlap"}
+    seen = {("src/a.py", 1, 4)}
+    assert _source_expansion_plan([old, new, new, overlap], seen, 0) == ([new, overlap], None)
+    assert seen == {("src/a.py", 1, 4)}  # planning is side-effect-free
+    assert _source_expansion_plan([old, old], seen, 1) == ([], "source_already_provided")
+    assert _source_expansion_plan([new], seen, 2) == ([], "source_read_budget_exhausted")

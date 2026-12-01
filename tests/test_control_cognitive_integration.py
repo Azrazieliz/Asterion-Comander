@@ -267,3 +267,65 @@ def test_optional_specialist_connection_refusal_falls_back_but_timeout_does_not(
     with pytest.raises(urllib.error.URLError):
         portfolio("prompt","request")
     assert calls==["specialist","primary"]
+
+
+@pytest.mark.parametrize("repeat_after_feedback", [False, True])
+def test_native_cycle_repeated_reviewed_source_gets_one_corrective_turn(
+        reviewed, monkeypatch, repeat_after_feedback):
+    from asterion_remote.repository_context import RepositoryContext
+    from asterion_remote.repository_retrieval import DIMENSION
+    root, scratch, task, baseline = reviewed
+    cycle = "reviewed-source-feedback-fixture"
+    monkeypatch.setenv("ASTERION_OVERNIGHT_ROOT", str(root.parent / "ledger"))
+    overnight_supervisor.create(cycle, "Control", "docs/spec.md", task["goal"], provider="pc_local")
+    dev_backlog.seed(cycle, [{"id": task["task_id"], "priority": 0, "component": "Cycle",
+                             "goal": task["goal"], "target_paths": task["target_paths"]}])
+    reference = {"path": task["target_paths"][0], "first_line": 1, "last_line": 1}
+    context = RepositoryContext(root, "AsterionControl", baseline, ["scripts"])
+    required = {**reference, "sha256": context.read(**reference)["sha256"]}
+    reviewed_context = {task["task_id"]: {"scopes": ["scripts"], "required": [required]}}
+    monkeypatch.setattr(cycle_dev, "RepositoryEmbedding",
+                        lambda endpoint: lambda text: [1]+[0]*(DIMENSION-1))
+    calls, tested = [], []
+    repeated = json.dumps({"read_sources": [reference, reference]})
+    def fixture_model(prompt, request):
+        calls.append((prompt, request))
+        if len(calls) == 1:
+            assert "Repository evidence:" in prompt
+            reply = repeated
+        else:
+            assert request.endswith("-source-feedback")
+            assert "source_already_provided" in prompt
+            assert "Return submit_edits" in prompt
+            if repeat_after_feedback:
+                reply = repeated
+            else:
+                reply = json.dumps({"task_id": task["task_id"], "next_work": "Verify remaining work.",
+                    "edits": [{"path": p, "before": "value = 1", "after": "value = 2"}
+                              for p in task["target_paths"]]})
+        return {"message_id": "fixture-" + request, "content": reply}
+    def fixture_gate(worktree, identity):
+        assert identity == task["task_id"]
+        observed = [(worktree / p).read_text() for p in task["target_paths"]]
+        tested.append(observed)
+        tree = git(worktree, "write-tree")
+        return {"exit_code": 0 if observed == ["value = 2\n"] * 2 else 1,
+                "runner_kind": "isolated_container", "tree_sha": tree,
+                "receipt_sha256": hashlib.sha256(tree.encode()).hexdigest(), "output_tail": ""}
+    monkeypatch.setattr(cycle_dev, "LocalModelProvider", lambda config: fixture_model)
+    monkeypatch.setattr(cycle_dev, "IsolatedContainerTests", lambda *args: fixture_gate)
+    result = cycle_dev.attempt_once(cycle=cycle, canonical_root=root, isolated_root=scratch,
+        model_endpoint="http://127.0.0.1:8080/v1/chat/completions", model_name="fixture",
+        pinned_test_image="unused", reviewed_test_map={},
+        embedding_endpoint="http://127.0.0.1:8081/v1/embeddings",
+        reviewed_repository_context=reviewed_context)
+    assert len(calls) == 2
+    receipt = json.loads(next((scratch / "cycle-receipts").glob("*-source-feedback.json")).read_text())
+    assert receipt["pages"] == [] and receipt["feedback_reason"] == "source_already_provided"
+    assert git(root, "rev-parse", "HEAD") == baseline and git(root, "status", "--porcelain") == ""
+    if repeat_after_feedback:
+        assert result["cycle"]["state"] == "needs_review"
+        assert result["cycle"]["verified_turns"] == 0 and not tested
+    else:
+        assert result["cycle"]["verified_turns"] == 1
+        assert tested == [["value = 2\n"] * 2]
