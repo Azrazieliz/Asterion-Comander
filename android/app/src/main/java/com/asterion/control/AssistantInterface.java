@@ -23,7 +23,8 @@ final class AssistantInterface {
         "with version:1, title, state and layout. State fields are named integer ranges {min,max,initial}. " +
         "Compose column, row or panel nodes with children. Leaf nodes are text {label}, value " +
         "{label,formula,unit}, meter {label,formula}, range {label,field}, set {label,field,formula}, " +
-        "event {label,name}, or review {label,package,action,payload}. A when node has formula and children. " +
+        "event {label,name}, chart {label,bars:[{label,formula}]}, or review {label,package,action,payload}. " +
+        "Chart bars must evaluate to nonnegative finite values. A when node has formula and children. " +
         "Formulae use arithmetic and $field bindings. E.g. {type:\"value\",label:\"Total\",formula:\"$units * 12\"}. " +
         "Review buttons propose only advertised signed operations and require owner confirmation.";
     private static final Pattern NAME = AssistantInterfaceState.FIELD;
@@ -56,6 +57,19 @@ final class AssistantInterface {
     record Group(String type, List<Node> children) implements Node {}
     record Text(String label) implements Node {}
     record Value(String label, Formula formula, String unit, boolean meter) implements Node {}
+    record ChartBar(String label, Formula formula) {}
+    record Chart(String label, List<ChartBar> bars) implements Node {
+        AssistantStructured data(Map<String, Integer> state) {
+            // Reuse the existing native chart model and its exact numeric
+            // and label admission rules. No alternate rendering engine.
+            StringBuilder body = new StringBuilder("title|").append(label).append('\n');
+            for (ChartBar bar : bars) {
+                String value = new BigDecimal(bar.formula.evaluate(state)).stripTrailingZeros().toPlainString();
+                body.append("bar|").append(bar.label).append('|').append(value).append('\n');
+            }
+            return AssistantStructured.parse(AssistantStructured.CHART, body.toString());
+        }
+    }
     record Range(String label, String field) implements Node {}
     record SetValue(String label, String field, Formula formula) implements Node {}
     record Event(String label, String name) implements Node {}
@@ -180,6 +194,7 @@ final class AssistantInterface {
                     yield new Value(string(object, "label", 120), formula(object),
                         object.has("unit") ? string(object, "unit", 20) : "", type.equals("meter"));
                 }
+                case "chart" -> chart(object);
                 case "range" -> {
                     keys(object, Set.of("type", "label", "field"), Set.of());
                     yield new Range(string(object, "label", 120), field(object));
@@ -224,6 +239,31 @@ final class AssistantInterface {
             if (!BINDING.matcher(source).replaceAll("0").matches("[0-9.()+*/%^ \\t-]+"))
                 throw invalid("invalid_interface_formula");
             return new Formula(source);
+        }
+
+        private Chart chart(JSONObject object) throws JSONException {
+            keys(object, Set.of("type", "label", "bars"), Set.of());
+            String label = chartLabel(object);
+            JSONArray array = object.getJSONArray("bars");
+            if (array.length() < 1 || array.length() > 12) throw invalid("invalid_chart_bar_count");
+            List<ChartBar> bars = new ArrayList<>();
+            Set<String> names = new java.util.HashSet<>();
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject bar = array.getJSONObject(i);
+                keys(bar, Set.of("label", "formula"), Set.of());
+                String name = chartLabel(bar);
+                if (!names.add(name)) throw invalid("duplicate_chart_label");
+                bars.add(new ChartBar(name, formula(bar)));
+            }
+            return new Chart(label, List.copyOf(bars));
+        }
+
+        private String chartLabel(JSONObject object) throws JSONException {
+            String label = string(object, "label", 120).strip();
+            if (label.indexOf('|') >= 0 || label.codePoints().anyMatch(c ->
+                    Character.isISOControl(c) || c == 0x2028 || c == 0x2029))
+                throw invalid("invalid_chart_label");
+            return label;
         }
 
         private Review review(JSONObject object) throws JSONException {
