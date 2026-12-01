@@ -109,7 +109,8 @@ final class OnDeviceModelProfile {
             if(row.has("fallback_profiles"))throw new IllegalArgumentException("nested_adaptive_profile_set");
             OnDeviceModelProfile p=new OnDeviceModelProfile(row);
             if(!p.foundationRevision.equals(primary.foundationRevision)||p.qualificationDigest.isEmpty()||
-               !p.systemText.equals(primary.systemText)||!p.adapterSha256.equals(primary.adapterSha256)||
+               !p.systemText.equals(primary.systemText)||p.inputChars!=primary.inputChars||
+               p.outputTokens!=primary.outputTokens||!p.adapterSha256.equals(primary.adapterSha256)||
                !p.adapterFile.equals(primary.adapterFile)||p.adapterBytes!=primary.adapterBytes||
                !names.add(p.file)||!digests.add(p.sha256)||
                p.residentBytes>=profiles.get(profiles.size()-1).residentBytes)
