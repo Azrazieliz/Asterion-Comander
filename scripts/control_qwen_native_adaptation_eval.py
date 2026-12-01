@@ -107,7 +107,7 @@ def prepare_case(case,repo,scratch,image,out):
 
 def run_case_test(root,case,runner,original,updated):
     destination=root/case["path"]
-    if destination.is_symlink() or destination.resolve().parent!= (root/case["path"]).parent.resolve():
+    if destination.is_symlink() or not destination.resolve().is_relative_to(root.resolve()):
         raise RuntimeError("unsafe_reviewed_case_target")
     ast.parse(updated)
     try:
@@ -124,10 +124,11 @@ def evaluate(args):
     out.mkdir(parents=True,exist_ok=True)
     scratch=args.scratch.resolve()
     scratch.mkdir(parents=True,exist_ok=True)
-    rows=json.loads(args.holdout.read_text(encoding="utf-8"))
-    if not rows or any(row["split"]!="holdout" for row in rows):
+    rows=[] if args.mobile_probe else json.loads(args.holdout.read_text(encoding="utf-8"))
+    cases=CASES[:1] if args.mobile_probe else CASES
+    if not args.mobile_probe and (not rows or any(row["split"]!="holdout" for row in rows)):
         raise RuntimeError("expected_independent_holdout_only")
-    prepared=[prepare_case(c,Path.cwd(),scratch,args.image,out) for c in CASES]
+    prepared=[prepare_case(c,Path.cwd(),scratch,args.image,out) for c in cases]
     records=[]
     for item in [*rows,*(v[0] for v in prepared)]:
         row={"id":item.get("id"),"project":item.get("project"),"bug":item.get("bug"),
@@ -146,8 +147,8 @@ def evaluate(args):
                 row["reference_exact"]=updated==item["target"]
                 row["reference_ast"]=ast_equal(updated,item["target"])
             else:
-                index=next(i for i,c in enumerate(CASES) if c["id"]==item["id"])
-                case=CASES[index]
+                index=next(i for i,c in enumerate(cases) if c["id"]==item["id"])
+                case=cases[index]
                 _,root,runner,original,bounds=prepared[index]
                 if bounds is not None:
                     lines=original.splitlines(keepends=True)
@@ -166,7 +167,7 @@ def evaluate(args):
     write(out/"metrics.json",{"external_cases":len(rows),
         "external_exact":sum(r.get("reference_exact",False) for r in records),
         "external_ast":sum(r.get("reference_ast",False) for r in records),
-        "functional_cases":len(CASES),
+        "functional_cases":len(cases),
         "functional_passes":sum(r["verified"] for r in records),
         "physical_phone_verified":False,"production_promoted":False})
 
@@ -175,6 +176,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--scratch",type=Path,required=True)
-    parser.add_argument("--holdout",type=Path,required=True)
+    parser.add_argument("--holdout",type=Path)
+    parser.add_argument("--mobile-probe",action="store_true")
     parser.add_argument("--image",required=True)
     evaluate(parser.parse_args())
