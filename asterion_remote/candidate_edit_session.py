@@ -85,7 +85,7 @@ class CandidateEditSession:
                            **({"files": rows} if "target_paths" in self.task else rows[0])},
                           ensure_ascii=False, separators=(",", ":"))
 
-    def prepare(self, response):
+    def prepare(self, response, *, visible=None):
         """Translate exact anchors to the existing full-replacement contract.
 
         All anchors refer to the current source, not a mutable live checkout.
@@ -100,6 +100,8 @@ class CandidateEditSession:
         if not isinstance(value, dict):
             raise CandidateRejected("model_candidate_schema_mismatch")
         if "edits" not in value:
+            if visible is not None:
+                raise CandidateRejected("focused_edit_requires_exact_anchor")
             # Do not weaken existing full-replacement scope or SHA validation.
             return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         if set(value) != {"task_id", "edits", "next_work"}:
@@ -116,6 +118,8 @@ class CandidateEditSession:
             path, before, after = edit["path"], edit["before"], edit["after"]
             if not isinstance(path, str) or path not in self.current:
                 raise ValueError("model_attempted_out_of_scope_edit")
+            if visible is not None and path not in visible:
+                raise CandidateRejected("candidate_source_not_visible", diagnostic=path)
             if (not isinstance(before, str) or not isinstance(after, str) or not before or
                     before == after or len(before) > 40000 or len(after) > 40000 or
                     "\0" in before or "\0" in after):
