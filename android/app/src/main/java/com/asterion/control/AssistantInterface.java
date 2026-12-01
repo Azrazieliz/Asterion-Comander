@@ -25,6 +25,8 @@ final class AssistantInterface {
         "{label,formula,unit}, meter {label,formula}, range {label,field}, set {label,field,formula}, " +
         "event {label,name}, chart {label,bars:[{label,formula}]}, or review {label,package,action,payload}. " +
         "Chart bars must evaluate to nonnegative finite values. A when node has formula and children. " +
+        "Use choice {label,field,options:[{label,value}]} for selectable decisions; values are integers within the field range. " +
+        "Use table {label,headers:[strings],rows:[[strings]]} for structured comparisons and flow {label,steps:[strings]} for sequential architecture or workflows. " +
         "Formulae use arithmetic and $field bindings. E.g. {type:\"value\",label:\"Total\",formula:\"$units * 12\"}. " +
         "Review buttons propose only advertised signed operations and require owner confirmation.";
     private static final Pattern NAME = AssistantInterfaceState.FIELD;
@@ -70,6 +72,10 @@ final class AssistantInterface {
             return AssistantStructured.parse(AssistantStructured.CHART, body.toString());
         }
     }
+    record ChoiceOption(String label, int value) {}
+    record Choice(String label,String field,List<ChoiceOption> options) implements Node {}
+    record Table(String label,List<String> headers,List<List<String>> rows) implements Node {}
+    record Flow(String label,List<String> steps) implements Node {}
     record Range(String label, String field) implements Node {}
     record SetValue(String label, String field, Formula formula) implements Node {}
     record Event(String label, String name) implements Node {}
@@ -195,6 +201,12 @@ final class AssistantInterface {
                         object.has("unit") ? string(object, "unit", 20) : "", type.equals("meter"));
                 }
                 case "chart" -> chart(object);
+                case "choice" -> choice(object);
+                case "table" -> table(object);
+                case "flow" -> {
+                    keys(object,Set.of("type","label","steps"),Set.of());
+                    yield new Flow(string(object,"label",120),strings(object.getJSONArray("steps"),2,12,240));
+                }
                 case "range" -> {
                     keys(object, Set.of("type", "label", "field"), Set.of());
                     yield new Range(string(object, "label", 120), field(object));
@@ -239,6 +251,48 @@ final class AssistantInterface {
             if (!BINDING.matcher(source).replaceAll("0").matches("[0-9.()+*/%^ \\t-]+"))
                 throw invalid("invalid_interface_formula");
             return new Formula(source);
+        }
+
+        private List<String> strings(JSONArray values,int min,int max,int length)throws JSONException{
+            if(values.length()<min||values.length()>max)throw invalid("invalid_visual_item_count");
+            List<String> result=new ArrayList<>();
+            for(int i=0;i<values.length();i++){
+                Object raw=values.get(i);
+                if(!(raw instanceof String value)||value.isBlank()||value.length()>length||
+                    value.codePoints().anyMatch(x->Character.isISOControl(x)||(x>=0x202a&&x<=0x202e)||(x>=0x2066&&x<=0x2069)))
+                    throw invalid("invalid_visual_label");
+                result.add(value);
+            }
+            return List.copyOf(result);
+        }
+        private Choice choice(JSONObject object)throws JSONException{
+            keys(object,Set.of("type","label","field","options"),Set.of());
+            String field=field(object);
+            JSONArray array=object.getJSONArray("options");
+            if(array.length()<2||array.length()>8)throw invalid("invalid_choice_count");
+            List<ChoiceOption> options=new ArrayList<>();
+            Set<Integer> values=new java.util.HashSet<>();
+            Set<String> labels=new java.util.HashSet<>();
+            for(int i=0;i<array.length();i++){
+                JSONObject option=array.getJSONObject(i);
+                keys(option,Set.of("label","value"),Set.of());
+                String label=string(option,"label",120);int value=integer(option,"value");
+                requireValue(field,value);
+                if(!values.add(value)||!labels.add(label))throw invalid("duplicate_choice_option");
+                options.add(new ChoiceOption(label,value));
+            }
+            if(!values.contains(fields.get(field).initial()))throw invalid("missing_initial_choice");
+            return new Choice(string(object,"label",120),field,List.copyOf(options));
+        }
+        private Table table(JSONObject object)throws JSONException{
+            keys(object,Set.of("type","label","headers","rows"),Set.of());
+            List<String> headers=strings(object.getJSONArray("headers"),2,6,80);
+            if(new java.util.HashSet<>(headers).size()!=headers.size())throw invalid("duplicate_table_header");
+            JSONArray array=object.getJSONArray("rows");
+            if(array.length()<1||array.length()>24)throw invalid("invalid_table_row_count");
+            List<List<String>> rows=new ArrayList<>();
+            for(int i=0;i<array.length();i++)rows.add(strings(array.getJSONArray(i),headers.size(),headers.size(),240));
+            return new Table(string(object,"label",120),headers,List.copyOf(rows));
         }
 
         private Chart chart(JSONObject object) throws JSONException {
