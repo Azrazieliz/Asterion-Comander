@@ -16,13 +16,15 @@ final class AssistantCapabilities {
                 JSONObject app=apps.getJSONObject(i);
                 if(app.optBoolean("approved"))ranked.add(app);
             }
-            ranked.sort((a,b)->Integer.compare(rank(b,terms),rank(a,terms)));
+            ranked.sort((a,b)->Integer.compare(
+                rank(b,terms)+AssistantProjectFocus.providerBonus(b,query,project),
+                rank(a,terms)+AssistantProjectFocus.providerBonus(a,query,project)));
             JSONArray packs=new JSONArray();
             int attempted=0,omitted=0;
             for(JSONObject app:ranked){
                 if(attempted>=4){omitted++;continue;}
                 // Do not block ordinary conversation on unrelated Binder calls.
-                if(rank(app,terms)==0&&!terms.matches("(?s).*\\b(apps|applications|capabilities|tools|integrations|outils)\\b.*")){omitted++;continue;}
+                if(rank(app,terms)+AssistantProjectFocus.providerBonus(app,query,project)<=0&&!terms.matches("(?s).*\\b(apps|applications|capabilities|tools|integrations|outils)\\b.*")){omitted++;continue;}
                 attempted++;
                 String pkg=app.getString("package");
                 JSONObject entry=new JSONObject().put("package",pkg).put("name",app.optString("name"));
@@ -30,7 +32,10 @@ final class AssistantCapabilities {
                     JSONObject verified=AppBridge.capabilities(context,pkg);
                     if(verified.optBoolean("ok")&&verified.optBoolean("owner_approved")){
                         JSONArray offered=verified.getJSONArray("actions"),selected=new JSONArray();
-                        for(int i=0;i<offered.length()&&i<12;i++)selected.put(offered.getJSONObject(i));
+                        java.util.ArrayList<JSONObject> ordered=new java.util.ArrayList<>();
+                        for(int i=0;i<offered.length();i++)ordered.add(offered.getJSONObject(i));
+                        ordered.sort((a,b)->Integer.compare(actionRank(b,terms),actionRank(a,terms)));
+                        for(int i=0;i<ordered.size()&&i<12;i++)selected.put(ordered.get(i));
                         entry.put("actions",selected).put("omitted_actions",offered.length()-selected.length())
                             .put("pack_version",verified.optInt("pack_version"))
                             .put("observed_at_ms",verified.optLong("observed_at_ms"));
@@ -60,6 +65,14 @@ final class AssistantCapabilities {
                 "A proposal is ONE JSON object fenced as asterion_action, with exactly package, action, payload. "+
                 "Owner review and signed provider validation are required. No execution from answer text.";
         }catch(Exception unavailable){return "Live Android capability discovery unavailable for this turn. Do not invent actions.";}
+    }
+    static int actionRank(JSONObject action,String terms){
+        String combined=(action.optString("name")+" "+action.optString("intent")).toLowerCase(java.util.Locale.ROOT);
+        int score=0;
+        for(String word:new java.util.HashSet<>(java.util.Arrays.asList(combined.split("[^\\p{L}\\p{N}]+")))){
+            if(word.length()>2&&AssistantProjectFocus.has(terms,java.util.regex.Pattern.quote(word)))score++;
+        }
+        return score;
     }
     private static int knowledgeRank(JSONObject item,String terms){
         String category=item.optString("category");
