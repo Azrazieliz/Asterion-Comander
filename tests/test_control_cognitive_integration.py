@@ -235,3 +235,35 @@ def test_specialist_then_primary_share_exact_tested_candidate(reviewed, monkeypa
     records=[json.loads(path.read_text()) for path in (scratch/"cycle-receipts").glob("*-provider.json")]
     assert {row["provider"]["id"] for row in records}=={"primary","code-specialist"}
     assert all(not row["provider"]["loaded_weight_identity_verified"] for row in records)
+
+
+def test_optional_specialist_connection_refusal_falls_back_but_timeout_does_not():
+    import urllib.error
+    from asterion_remote.specialist_portfolio import reviewed_specialists, ProposalPortfolio
+    specialists=reviewed_specialists(
+        [{"id":"code-specialist","endpoint":"http://127.0.0.1:8081/v1/chat/completions"}],
+        _specialist_manifest())
+    calls=[]
+    def primary(prompt,request):
+        calls.append("primary")
+        return {"content":"primary","message_id":"primary-receipt"}
+    def refusing(config):
+        def proposal(prompt,request):
+            calls.append("specialist")
+            raise urllib.error.URLError(ConnectionRefusedError())
+        return proposal
+    portfolio=ProposalPortfolio(primary,specialists,refusing,{"component":"Cycle"})
+    portfolio.choose()
+    result=portfolio("prompt","request")
+    assert calls==["specialist","primary"]
+    assert result["proposal_provider"]["id"]=="primary"
+    assert result["undispatched_specialists"][0]["id"]=="code-specialist"
+    def timing_out(config):
+        def proposal(prompt,request):
+            raise urllib.error.URLError(TimeoutError())
+        return proposal
+    portfolio=ProposalPortfolio(primary,specialists,timing_out,{"component":"Cycle"})
+    portfolio.choose()
+    with pytest.raises(urllib.error.URLError):
+        portfolio("prompt","request")
+    assert calls==["specialist","primary"]
