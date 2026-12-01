@@ -176,6 +176,8 @@ def test_adaptive_retry_uses_short_context_and_exact_readback(reviewed, monkeypa
                 content = json.dumps({"candidate_sources": [task["target_paths"][0]]})
             else:
                 assert config.native_thinking is False
+                assert config.native_edit_only is True
+                assert "All reviewed current candidate source is now supplied." in prompt
                 assert "Exact requested current candidate source:" in prompt
                 assert '"source":"value = 2\\n"' in prompt
                 content = edit(task, task["target_paths"][1])
