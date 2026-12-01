@@ -26,9 +26,9 @@ final class AssistantCompute {
         "Only use given or explicitly assumed inputs; the exact local result is returned by the solver. "+
         "Do not invent a solution or mix calculation and compute requests. "+
         "Do not imply a schedule was executed or a real-world route was checked.";
-    private static final int LIMIT=12000;
-    private static final String OPEN="~~~".replace('~',(char)96)+FENCE;
-    private static final String CLOSE="~~~".replace('~',(char)96);
+    static final int LIMIT=12000;
+    private static final String CLOSE=String.valueOf((char)96).repeat(3);
+    private static final String OPEN=CLOSE+FENCE;
 
     private AssistantCompute(){}
 
@@ -52,12 +52,15 @@ final class AssistantCompute {
 
     /** Explicit standalone owner input can use the engine even without model weights. */
     static boolean explicit(String text){
-        return text!=null&&text.strip().startsWith(OPEN+"\n");
+        if(text==null)return false;
+        String s=text.stripLeading();
+        return s.startsWith(OPEN+"\n")||s.startsWith(OPEN+"\r\n")||s.equals(OPEN);
     }
     static Receipt direct(String text){
         if(!explicit(text))return null;
-        String s=text.strip();
-        if(s.length()>LIMIT+OPEN.length()+CLOSE.length()+2||
+        String s=text.strip().replace("\r\n","\n");
+        if(s.length()<OPEN.length()+CLOSE.length()+2||
+                s.length()>LIMIT+OPEN.length()+CLOSE.length()+2||
                 !s.endsWith("\n"+CLOSE))return failed("invalid or incomplete computation block");
         String body=s.substring(OPEN.length()+1,s.length()-CLOSE.length()-1);
         if(body.contains(CLOSE))return failed("exactly one computation block is required");
