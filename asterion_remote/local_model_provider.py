@@ -73,7 +73,7 @@ def _native_reply(choice):
         raise ValueError("invalid_native_tool_call")
     name = function.get("name")
     allowed = {"submit_edits": {"task_id", "edits", "next_work"}, "read_sources": {"read_sources"}}
-    if name not in allowed:
+    if not isinstance(name, str) or name not in allowed:
         raise ValueError("unoffered_native_tool_call")
     arguments = _strict_object(function["arguments"])
     if set(arguments) != allowed[name]:
