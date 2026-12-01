@@ -99,5 +99,60 @@ class BridgeDiagnosticTriageTests(unittest.TestCase):
             api.assert_not_called()
 
 
+class ManagedJobStopTests(unittest.TestCase):
+    job = "a" * 32
+
+    def request(self, params=None):
+        return {"op": "pc_job_stop", "params": {"job_id": self.job} if params is None else params}
+
+    def test_exact_native_stop_observes_terminal_state_without_launching_a_shell(self):
+        before = {"id": self.job, "status": "running", "exit_code": None, "output": "private"}
+        after = {"id": self.job, "status": "finished", "exit_code": 1, "output": "private"}
+        with patch.object(github_bridge, "pc", side_effect=[before, {"ok": True}, after]) as api:
+            result = github_bridge.run(self.request(), "paired-bearer")
+        from unittest.mock import call
+        path = "/api/v1/commands/" + self.job
+        self.assertEqual(api.call_args_list, [call(path, "paired-bearer"),
+            call(path + "/stop", "paired-bearer", "POST", {}), call(path, "paired-bearer")])
+        self.assertEqual(result, {"id": self.job, "status": "finished", "exit_code": 1,
+                                 "already_finished": False, "stop_verified": True})
+
+    def test_already_finished_is_a_verified_noop(self):
+        with patch.object(github_bridge, "pc", return_value={"id": self.job,
+                "status": "finished", "exit_code": 0}) as api:
+            result = github_bridge.run(self.request(), "paired-bearer")
+        self.assertTrue(result["already_finished"])
+        self.assertTrue(result["stop_verified"])
+        api.assert_called_once()
+
+    def test_stop_never_accepts_arbitrary_pid_paths_or_unknown_state(self):
+        for params in ({"job_id": "../other"}, {"job_id": 1}, {"job_id": self.job, "pid": 42},
+                       {"job_id": self.job, "path": "/api/v1/other"}, {}):
+            with self.subTest(params=params), patch.object(github_bridge, "pc") as api:
+                with self.assertRaises(ValueError):
+                    github_bridge.run(self.request(params), "paired-bearer")
+                api.assert_not_called()
+        for before in ({"id": "b"*32, "status": "running", "exit_code": None},
+                       {"id": self.job, "status": "unknown", "exit_code": None}):
+            with self.subTest(before=before), patch.object(github_bridge, "pc", return_value=before) as api:
+                with self.assertRaises(RuntimeError):
+                    github_bridge.run(self.request(), "paired-bearer")
+                api.assert_called_once()
+
+    def test_stop_acknowledgement_is_not_success_without_terminal_readback(self):
+        before = {"id": self.job, "status": "running", "exit_code": None}
+        for after in (before, {"id": self.job, "status": "finished", "exit_code": None},
+                      {"id": "b"*32, "status": "finished", "exit_code": 1}):
+            with self.subTest(after=after), patch.object(github_bridge, "pc",
+                    side_effect=[before, {"ok": True}, after]) as api:
+                with self.assertRaisesRegex(RuntimeError, "not independently verified"):
+                    github_bridge.run(self.request(), "paired-bearer")
+                self.assertEqual(api.call_count, 3)
+        with patch.object(github_bridge, "pc", side_effect=[before, TimeoutError()]) as api:
+            with self.assertRaises(TimeoutError):
+                github_bridge.run(self.request(), "paired-bearer")
+            self.assertEqual(api.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
