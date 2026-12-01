@@ -234,6 +234,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             _save_receipt(executor,identity+"-provider",{
                 "provider_receipt":result["message_id"],
                 "provider":result["proposal_provider"],
+                "undispatched_specialists":result["undispatched_specialists"],
                 "response_sha256":hashlib.sha256(result["content"].encode("utf-8")).hexdigest(),
                 "prompt_sha256":hashlib.sha256(prompt.encode("utf-8")).hexdigest()})
             return result
