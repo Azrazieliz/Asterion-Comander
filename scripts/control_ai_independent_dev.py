@@ -174,6 +174,10 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                     model=model_name,max_tokens=2048,timeout_s=240,temperature=0.1,
                     native_edit_tools=True,native_source_reads=embedding_endpoint is not None,
                     native_thinking=False)) if reasoning_policy == "qwen_adaptive" else model)
+    edit_only_model=LocalModelProvider(LocalModelConfig(endpoint=model_endpoint,
+                    model=model_name,max_tokens=2048,timeout_s=240,temperature=0.1,
+                    native_edit_tools=True,native_edit_only=True,
+                    native_thinking=False if reasoning_policy=="qwen_adaptive" else None))
     executor=CandidateExecutor(canonical_root,isolated_root,sandbox_test=sandbox)
     active={}
     evidence = None
@@ -261,21 +265,32 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                     if isinstance(request,dict) and set(request)=={"candidate_sources"}:
                         pages=session.current_pages(request["candidate_sources"])
                         paths={page["file"] for page in pages}
-                        if candidate_reads==2 or paths & active["visible_candidate_paths"]:
-                            raise ValueError("candidate_source_expansion_limit_or_repeat")
+                        if candidate_reads==2:
+                            raise ValueError("candidate_source_expansion_limit")
+                        known=paths & active["visible_candidate_paths"]
+                        new_pages=[page for page in pages if page["file"] not in known]
                         state=overnight_supervisor.status(cycle_id)
                         if state["pause_requested"] or state["stop_requested"]:
                             raise RuntimeError("cycle_paused_or_stopped_during_source_read")
-                        expanded=active["prompt"]+"\n\nExact requested current candidate source:\n"+json.dumps(
-                            pages,ensure_ascii=False,separators=(",",":"))
+                        expanded=active["prompt"]
+                        if new_pages:
+                            expanded+="\n\nExact requested current candidate source:\n"+json.dumps(
+                                new_pages,ensure_ascii=False,separators=(",",":"))
+                        visible=active["visible_candidate_paths"]|paths
+                        if known:
+                            expanded+="\nAlready supplied current source (not re-read): "+json.dumps(sorted(known))
+                        all_visible=visible==set(session.current)
+                        if all_visible:
+                            expanded+="\nAll reviewed current candidate source is now supplied. Submit the minimal remaining edit, not another candidate source request."
                         if len(expanded)>MAX_PROMPT_CHARS:
                             raise ValueError("requested_candidate_source_exceeds_model_budget")
                         candidate_reads+=1
                         identity=f"{request_id}-candidate-source-{candidate_reads}"
                         previous_sha=hashlib.sha256(response.encode("utf-8")).hexdigest()
-                        _save_receipt(executor,identity,{"pages":pages,"prior_response_sha256":previous_sha,
+                        _save_receipt(executor,identity,{"pages":new_pages,"already_visible":sorted(known),
+                            "prior_response_sha256":previous_sha,
                             "prompt_sha256":hashlib.sha256(expanded.encode("utf-8")).hexdigest()})
-                        continuation=reasoning_model(expanded,identity)
+                        continuation=(edit_only_model if all_visible and evidence is None else reasoning_model)(expanded,identity)
                         response=continuation["content"]
                         active["prompt"]=expanded
                         active["visible_candidate_paths"].update(paths)
