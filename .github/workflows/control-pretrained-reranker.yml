@@ -2,7 +2,7 @@ name: Control pretrained local reranker
 on:
   push:
     branches: [work/control-pretrained-reranker-20261201]
-    paths: ['.github/workflows/control-pretrained-reranker.yml']
+    paths: ['.github/workflows/control-pretrained-reranker.yml', 'scripts/control_pretrained_reranker_eval.py', 'asterion_remote/repository_reranker.py']
   workflow_dispatch:
 permissions:
   contents: read
