@@ -103,6 +103,7 @@ class LocalModelConfig:
     native_edit_tools: bool = False
     native_source_reads: bool = False
     native_thinking: bool | None = None
+    native_edit_only: bool = False
 
     def __post_init__(self):
         parsed = urllib.parse.urlsplit(self.endpoint)
@@ -121,6 +122,9 @@ class LocalModelConfig:
         if (type(self.native_edit_tools) is not bool or type(self.native_source_reads) is not bool or
                 (self.native_source_reads and not self.native_edit_tools)):
             raise ValueError("invalid_native_edit_tools_configuration")
+        if (type(self.native_edit_only) is not bool or
+                (self.native_edit_only and (not self.native_edit_tools or self.native_source_reads))):
+            raise ValueError("invalid_native_edit_only_profile")
         if self.native_thinking is not None and type(self.native_thinking) is not bool:
             raise ValueError("invalid_native_thinking_profile")
         if not 0 <= self.temperature <= 1:
@@ -159,8 +163,10 @@ class LocalModelProvider:
             ],
         }
         if self.config.native_edit_tools:
-            payload["tools"] = _EDIT_TOOLS if self.config.native_source_reads else _EDIT_TOOLS[:2]
-            payload["tool_choice"] = "auto"
+            payload["tools"] = (_EDIT_TOOLS[:1] if self.config.native_edit_only else
+                                _EDIT_TOOLS if self.config.native_source_reads else _EDIT_TOOLS[:2])
+            payload["tool_choice"] = ({"type":"function","function":{"name":"submit_edits"}}
+                                      if self.config.native_edit_only else "auto")
         if self.config.native_thinking is not None:
             payload["chat_template_kwargs"] = {"enable_thinking": self.config.native_thinking}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -187,6 +193,8 @@ class LocalModelProvider:
             raise ValueError("local_model_missing_message")
         if self.config.native_edit_tools:
             answer, transport = _native_reply(first)
+            if self.config.native_edit_only and transport not in {"submit_edits","text"}:
+                raise ValueError("unoffered_native_edit_only_tool")
             if transport == "read_sources" and not self.config.native_source_reads:
                 raise ValueError("unoffered_native_source_read")
         else:
