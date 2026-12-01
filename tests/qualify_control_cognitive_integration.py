@@ -97,7 +97,7 @@ def run(args):
     try:
         result = cycle_dev.attempt_once(cycle=cycle, canonical_root=original, isolated_root=candidates,
                         model_endpoint=args.endpoint, model_name=args.model,
-                        pinned_test_image=args.image, reviewed_test_map={NAME: TESTS})
+                        pinned_test_image=args.image, reviewed_test_map={NAME: TESTS}, reasoning_policy=args.reasoning_policy)
         write(out / "cycle-result.json", result)
     finally:
         receipts = candidates / "cycle-receipts"
@@ -131,4 +131,5 @@ if __name__ == "__main__":
     parser.add_argument("--endpoint", required=True)
     parser.add_argument("--model", default="reviewed-foundation")
     parser.add_argument("--image", required=True)
+    parser.add_argument("--reasoning-policy", choices=("model_default","qwen_adaptive"), default="model_default")
     run(parser.parse_args())
