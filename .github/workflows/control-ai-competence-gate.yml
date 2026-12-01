@@ -1,0 +1,169 @@
+name: Control pretrained foundation functional competence
+on:
+  push:
+    branches: [ai-candidate/foundation-competence-gate-20261201]
+    paths: ['.github/workflows/control-ai-competence-gate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  HF_HUB_DISABLE_XET: '1'
+jobs:
+  reference:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify native edit protocol and real positive reference gates
+        run: |
+          python -m pip install pytest==8.4.2
+          python -m pytest -q tests/test_control_ai_foundation_protocol.py tests/test_control_ai_competence_gate.py
+          mkdir -p evidence
+          docker pull python:3.11-slim-bookworm
+          base=$(docker image inspect python:3.11-slim-bookworm --format '{{index .RepoDigests 0}}')
+          build=$(mktemp -d)
+          printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*\nRUN pip install --no-cache-dir pytest==8.4.2\n' "$base" > "$build/Dockerfile"
+          docker build -t control-competence-test "$build"
+          image=$(docker inspect --type=image control-competence-test --format '{{.Id}}')
+          printf '%s\n%s\n' "$base" "$image" > evidence/test-image.txt
+          python -m scripts.control_ai_competence_gate --prepare-only --test-image "$image" --scratch "$RUNNER_TEMP/competence-reference" --out evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-competence-reference
+          path: evidence/
+          retention-days: 30
+  evaluate:
+    needs: reference
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: k2-3p7b-q4
+            family: k2
+            repo: IFM/K2-Horizon-3.7B-GGUF
+            revision: 839b82cdd4e8b7c824b509172ae0cd1fab56576e
+            file: K2-Horizon-4B-Q4_K_M.gguf
+            sha256: 07773aed93890d4f5d08b421430000d5c8d73cefc74fbdc32e67d820f23207b2
+          - arm: k2-3p7b-q8
+            family: k2
+            repo: IFM/K2-Horizon-3.7B-GGUF
+            revision: 839b82cdd4e8b7c824b509172ae0cd1fab56576e
+            file: K2-Horizon-4B-Q8_0.gguf
+            sha256: 8203991019c36dd618145aa76246097252e45283a4f75c0991a0ce902a0ad7d3
+          - arm: k2-7b-q4
+            family: k2
+            repo: IFM/K2-Horizon-7B-GGUF
+            revision: d263b697e5b882110bba9f7213107e8c2368ef34
+            file: K2-Horizon-7B-Q4_K_M.gguf
+            sha256: eb89c15a0ae9712be2ee462bf43802de14200f20f93b73da6eb68c2ebdd28e4e
+          - arm: qwen35-4b-q4-control
+            family: qwen
+            repo: ggml-org/Qwen3.5-4B-GGUF
+            revision: 8d43d974efc48399cb58957ad49c8b26bf5a109c
+            file: Qwen3.5-4B-Q4_K_M.gguf
+            sha256: 217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Verify retained original engine and acquire pinned publisher weights
+        env:
+          QUANT_REPO: ${{ matrix.repo }}
+          QUANT_REVISION: ${{ matrix.revision }}
+          QUANT_FILE: ${{ matrix.file }}
+          QUANT_SHA256: ${{ matrix.sha256 }}
+        run: |
+          mkdir -p evidence
+          (df -B1; free -b; nproc) > evidence/resources.txt
+          (cd engine && echo '221c48f92984a49c49528ab83dca1ce44357472a0cea3cb916375df65ac18089  engine.tar.gz' | sha256sum -c - && tar -xzf engine.tar.gz)
+          engine/llama-server --version > evidence/engine.txt 2>&1
+          python -m pip install --disable-pip-version-check huggingface-hub==0.34.4
+          python - <<'PY'
+          import hashlib, json, os, shutil
+          from pathlib import Path
+          from huggingface_hub import HfApi, hf_hub_download
+          env = os.environ
+          conversion = HfApi(token=False).model_info(env["QUANT_REPO"], revision=env["QUANT_REVISION"], files_metadata=True)
+          assert conversion.sha == env["QUANT_REVISION"]
+          assert (conversion.card_data or {}).get("license") == "apache-2.0"
+          candidate = next(item for item in conversion.siblings if item.rfilename == env["QUANT_FILE"])
+          assert candidate.lfs.sha256 == env["QUANT_SHA256"]
+          root = Path(env["RUNNER_TEMP"]) / "models"
+          assert candidate.size + 2_000_000_000 < shutil.disk_usage(root.parent).free
+          path = Path(hf_hub_download(env["QUANT_REPO"], env["QUANT_FILE"], revision=env["QUANT_REVISION"], local_dir=root, token=False))
+          with path.open("rb") as stream:
+              assert hashlib.file_digest(stream, "sha256").hexdigest() == env["QUANT_SHA256"]
+          receipt = {key: env[key] for key in ("QUANT_REPO","QUANT_REVISION","QUANT_FILE","QUANT_SHA256")}
+          receipt["bytes"] = candidate.size
+          receipt["license"] = "apache-2.0"
+          receipt["base_model_card"] = (conversion.card_data or {}).get("base_model")
+          Path("evidence/model-provenance.json").write_text(json.dumps(receipt, indent=2))
+          with Path(env["GITHUB_ENV"]).open("a") as out:
+              out.write(f"CONTROL_MODEL_PATH={path}\n")
+          PY
+      - name: Build network-isolated acceptance image
+        run: |
+          docker pull python:3.11-slim-bookworm
+          base=$(docker image inspect python:3.11-slim-bookworm --format '{{index .RepoDigests 0}}')
+          build=$(mktemp -d)
+          printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*\nRUN pip install --no-cache-dir pytest==8.4.2\n' "$base" > "$build/Dockerfile"
+          docker build -t control-competence-test "$build"
+          echo "CONTROL_TEST_IMAGE=$(docker inspect --type=image control-competence-test --format '{{.Id}}')" >> "$GITHUB_ENV"
+          printf '%s\n' "$base" > evidence/test-image.txt
+      - name: Measure real repairs before any training
+        env:
+          FAMILY: ${{ matrix.family }}
+        timeout-minutes: 110
+        run: |
+          engine/llama-server --model "$CONTROL_MODEL_PATH" --host 127.0.0.1 --port 18733 --ctx-size 40960 \
+            --parallel 1 --no-context-shift --no-warmup --load-mode mmap --no-repack --flash-attn on \
+            --cache-type-k q8_0 --cache-type-v q8_0 -b 384 -ub 128 -ngl 0 -t 4 \
+            --jinja --reasoning on --timeout 930 --alias reviewed-foundation > evidence/native.log 2>&1 &
+          native=$!
+          trap 'kill "$native" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 180); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18733/health >/dev/null 2>&1; then break; fi
+            kill -0 "$native"
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18733/health
+          result=0
+          python -m scripts.control_ai_competence_gate --family "$FAMILY" --test-image "$CONTROL_TEST_IMAGE" \
+            --scratch "$RUNNER_TEMP/competence-candidates" --out evidence --max-tokens 32768 --timeout 900 --attempts 2 || result=$?
+          awk '/VmRSS:|VmHWM:|VmSwap:/' "/proc/$native/status" >> evidence/resources.txt || true
+          exit "$result"
+      - name: Seal completed evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence && find . -type f ! -name SHA256SUMS ! -name '*.pending' -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-pretrained-competence-${{ matrix.arm }}
+          path: evidence/
+          retention-days: 30
