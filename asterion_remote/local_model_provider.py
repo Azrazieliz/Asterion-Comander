@@ -96,6 +96,7 @@ class LocalModelConfig:
     max_tokens: int = 2048
     temperature: float = 0.2
     native_edit_tools: bool = False
+    native_source_reads: bool = False
 
     def __post_init__(self):
         parsed = urllib.parse.urlsplit(self.endpoint)
@@ -111,7 +112,8 @@ class LocalModelConfig:
             raise ValueError("invalid_local_timeout")
         if not 16 <= self.max_tokens <= 8192:
             raise ValueError("invalid_output_token_budget")
-        if type(self.native_edit_tools) is not bool:
+        if (type(self.native_edit_tools) is not bool or type(self.native_source_reads) is not bool or
+                (self.native_source_reads and not self.native_edit_tools)):
             raise ValueError("invalid_native_edit_tools_configuration")
         if not 0 <= self.temperature <= 1:
             raise ValueError("invalid_temperature")
@@ -149,7 +151,7 @@ class LocalModelProvider:
             ],
         }
         if self.config.native_edit_tools:
-            payload["tools"] = _EDIT_TOOLS
+            payload["tools"] = _EDIT_TOOLS if self.config.native_source_reads else _EDIT_TOOLS[:1]
             payload["tool_choice"] = "auto"
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         req = urllib.request.Request(
@@ -175,6 +177,8 @@ class LocalModelProvider:
             raise ValueError("local_model_missing_message")
         if self.config.native_edit_tools:
             answer, transport = _native_reply(first)
+            if transport == "read_sources" and not self.config.native_source_reads:
+                raise ValueError("unoffered_native_source_read")
         else:
             answer, transport = first["message"].get("content"), "text"
         if not isinstance(answer, str) or not answer.strip() or len(answer) > 500000:
