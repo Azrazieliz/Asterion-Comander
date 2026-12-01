@@ -290,6 +290,9 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                         _save_receipt(executor,identity,{"pages":missing,"visible_paths":sorted(visible),
                             "prior_response_sha256":previous_sha,
                             "prompt_sha256":hashlib.sha256(expanded.encode("utf-8")).hexdigest()})
+                        state=overnight_supervisor.status(cycle_id)
+                        if state["pause_requested"] or state["stop_requested"]:
+                            raise RuntimeError("cycle_paused_or_stopped_during_candidate_source_read")
                         continuation=propose(expanded,identity,edit_only_model)
                         response=continuation["content"]
                         active["prompt"]=expanded
