@@ -138,8 +138,11 @@ def corpus_from_parent(parent):
     for line in (parent/"SHA256SUMS").read_text().splitlines():
         expected,name=line.split("  ",1)
         file=(parent/name).resolve(strict=True)
-        if not file.is_relative_to(parent.resolve()) or hashlib.file_digest(file.open("rb"),"sha256").hexdigest()!=expected:
+        if not file.is_relative_to(parent.resolve()):
             raise RuntimeError("parent_artifact_integrity_failed")
+        with file.open("rb") as stream:
+            if hashlib.file_digest(stream,"sha256").hexdigest()!=expected:
+                raise RuntimeError("parent_artifact_integrity_failed")
     rows=json.loads(raw)
     projects=project_split(rows)
     for row in rows:
@@ -331,6 +334,9 @@ def train(args):
             total_updates+=1
             if total_updates%64==0:
                 print("actual_adapter_updates",total_updates,"loss",float(objective),flush=True)
+                if start+32<count:
+                    save_checkpoint(total_updates,{"epoch":epoch,"last_loss":float(objective.detach()),
+                        "validation_not_yet_measured":True,"epoch_order":order,"next_offset":start+32})
         val=validation()
         history.append({"epoch":epoch,"updates":total_updates,"validation_loss":val})
         folder=save_checkpoint(total_updates,history)
