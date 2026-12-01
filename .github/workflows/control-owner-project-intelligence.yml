@@ -1,0 +1,65 @@
+name: Control owner project intelligence and native visuals
+on:
+  push:
+    branches: [work/control-owner-project-intelligence-20261201]
+    paths: ['.github/workflows/control-owner-project-intelligence.yml', 'android/app/src/main/java/com/asterion/control/Assistant*.java', 'android/app/src/main/java/com/asterion/control/OnDeviceLlm.java', 'android/app/src/androidTest/java/com/asterion/control/AssistantInterfaceProbe.java']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-interface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Enable emulator KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Ensure compile platform
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -s "$SDK/platforms/android-37.0/android.jar" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --channel=3 'platforms;android-37.0' || true
+          fi
+          test -s "$SDK/platforms/android-37.0/android.jar"
+      - name: Build isolated debug packages
+        working-directory: android
+        run: gradle --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify project focus, native interactive visuals, actual APK inventory and retained features
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            mkdir -p evidence
+            adb install android/app/build/outputs/apk/debug/app-debug.apk
+            adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -r com.asterion.control.test/com.asterion.control.AssistantInterfaceProbe > evidence/native-interface.txt
+            cat evidence/native-interface.txt
+            grep -Fx 'INSTRUMENTATION_RESULT: stream=native_interface_passed' evidence/native-interface.txt
+            grep -Fx 'INSTRUMENTATION_CODE: -1' evidence/native-interface.txt
+            grep -F 'INSTRUMENTATION_RESULT: memory_scale=' evidence/native-interface.txt
+            grep -F 'INSTRUMENTATION_RESULT: project_intelligence=' evidence/native-interface.txt
+      - name: Retain actual Android receipt
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-owner-project-intelligence-receipt
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
