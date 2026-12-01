@@ -1,0 +1,118 @@
+name: Control selected cognitive integration
+on:
+  push:
+    branches: [work/control-cognitive-integration-20261201]
+    paths:
+      - '.github/workflows/control-cognitive-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  HF_HUB_DISABLE_XET: '1'
+jobs:
+  source:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install pytest==8.4.2
+          python -m pytest -q tests/test_control_cognitive_integration.py tests/test_control_ai_executor.py tests/test_control_ai_dev_backlog.py tests/test_control_ai_daemon.py tests/test_overnight_supervisor.py tests/test_control_ai_repository_retrieval.py tests/test_control_ai_repository_context.py tests/test_control_ai_repository_symbols.py
+  actual-model:
+    needs: source
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Acquire the selected pinned backbone and verify runtime identity
+        run: |
+          mkdir -p evidence
+          (cd engine && echo '221c48f92984a49c49528ab83dca1ce44357472a0cea3cb916375df65ac18089  engine.tar.gz' | sha256sum -c - && tar -xzf engine.tar.gz)
+          engine/llama-server --version > evidence/engine.txt 2>&1
+          python -m pip install --disable-pip-version-check huggingface-hub==0.34.4
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json,os,shutil
+          from huggingface_hub import HfApi,hf_hub_download
+          f=json.loads(Path("docs/CONTROL_COGNITIVE_ARCHITECTURE_20261201.json").read_text())["foundation"]
+          api=HfApi(token=False)
+          source=api.model_info(f["model"],revision=f["revision"])
+          quant=api.model_info(f["gguf_repo"],revision=f["gguf_revision"],files_metadata=True)
+          assert source.sha==f["revision"] and quant.sha==f["gguf_revision"]
+          assert all((m.card_data or {}).get("license")=="apache-2.0" for m in (source,quant))
+          selected=next(s for s in quant.siblings if s.rfilename==f["file"])
+          assert selected.lfs.sha256==f["sha256"] and selected.size==f["bytes"]
+          root=Path(os.environ["RUNNER_TEMP"])/"selected-backbone"
+          assert selected.size+2000000000<shutil.disk_usage(root.parent).free
+          path=Path(hf_hub_download(f["gguf_repo"],f["file"],revision=f["gguf_revision"],local_dir=root,token=False))
+          with path.open("rb") as stream:
+              assert hashlib.file_digest(stream,"sha256").hexdigest()==f["sha256"]
+          Path("evidence/selected-foundation.json").write_text(json.dumps(f,indent=2))
+          with Path(os.environ["GITHUB_ENV"]).open("a") as out:
+              out.write(f"CONTROL_MODEL_PATH={path}\n")
+          PY
+      - name: Build the existing network-isolated test environment
+        run: |
+          docker pull python:3.11-slim-bookworm
+          base=$(docker image inspect python:3.11-slim-bookworm --format '{{index .RepoDigests 0}}')
+          build=$(mktemp -d)
+          printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*\nRUN pip install --no-cache-dir pytest==8.4.2\n' "$base" > "$build/Dockerfile"
+          docker build -t control-cognitive-tests "$build"
+          echo "CONTROL_TEST_IMAGE=$(docker inspect --type=image control-cognitive-tests --format '{{.Id}}')" >> "$GITHUB_ENV"
+          printf '%s\n' "$base" > evidence/test-image.txt
+      - name: Exercise actual model and cumulative Cycle against original functional tests
+        timeout-minutes: 34
+        run: |
+          engine/llama-server --model "$CONTROL_MODEL_PATH" --host 127.0.0.1 --port 18733 \
+            --ctx-size 16384 --parallel 1 --no-context-shift --no-warmup --load-mode mmap --no-repack \
+            --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0 -b 256 -ub 128 -ngl 0 -t 4 \
+            --jinja --reasoning on --timeout 630 --alias reviewed-foundation > evidence/native.log 2>&1 &
+          native=$!
+          trap 'kill "$native" 2>/dev/null || true; wait "$native" 2>/dev/null || true' EXIT
+          for i in $(seq 1 180); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18733/health >/dev/null 2>&1; then break; fi
+            kill -0 "$native"
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18733/health
+          result=0
+          PYTHONPATH=. python tests/qualify_control_cognitive_integration.py --endpoint http://127.0.0.1:18733/v1/chat/completions \
+            --image "$CONTROL_TEST_IMAGE" --scratch "$RUNNER_TEMP/cognitive-integration" --out evidence || result=$?
+          awk '/VmRSS:|VmHWM:|VmSwap:/' "/proc/$native/status" > evidence/resources.txt || true
+          kill "$native" 2>/dev/null || true
+          wait "$native" 2>/dev/null || true
+          trap - EXIT
+          exit "$result"
+      - name: Seal completed evidence after native process exits
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence && find . -type f ! -name SHA256SUMS ! -name '*.pending' -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-selected-cognitive-integration
+          path: evidence/
+          retention-days: 30
