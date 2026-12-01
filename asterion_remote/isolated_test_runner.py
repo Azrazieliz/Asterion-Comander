@@ -52,6 +52,36 @@ def _snapshot(worktree: Path, destination: Path) -> str:
     return tree
 
 
+def pytest_failure_progress(stdout, suite_sha256):
+    """Conservative heuristic from a completed failing pytest suite, NOT proof.
+
+    Only comparable pass/fail-only summaries from the same reviewed test
+    configuration can influence which failed tree is shown to the model.
+    Never use a diagnostic count to approve a candidate or bypass full tests.
+    """
+    lines = stdout[-50000:].decode("utf-8", "replace").splitlines()
+    if not lines:
+        return None
+    match = re.fullmatch(r"(.+) in \d+(?:\.\d+)?s", lines[-1].strip().strip("=").strip())
+    if not match:
+        return None
+    counts = {}
+    for item in match.group(1).split(", "):
+        field = re.fullmatch(r"(\d{1,6}) (passed|failed|warnings?)", item)
+        if field is None:
+            return None
+        name = "warnings" if field[2].startswith("warning") else field[2]
+        if name in counts:
+            return None
+        counts[name] = int(field[1])
+    if not 1 <= counts.get("failed", 0) <= 100000:
+        return None
+    passed, failed = counts.get("passed", 0), counts["failed"]
+    if passed + failed > 100000:
+        return None
+    return {"suite_sha256": suite_sha256, "passed": passed, "failed": failed}
+
+
 class IsolatedContainerTests:
     def __init__(self, image_digest, task_tests, *, timeout_s=180):
         if not isinstance(image_digest,str) or not re.fullmatch(
@@ -134,6 +164,13 @@ class IsolatedContainerTests:
                 b"ASTERION-ISOLATED-TEST-V3\0"+json.dumps({"image":self.image,"task":task_id,
                     "tree":tree,"test_sha256":test_hashes,"timeout":self.timeout_s},sort_keys=True).encode()+b"\0"+str(process.returncode).encode()+
                 b"\0"+process.stdout[-50000:]+b"\0"+process.stderr[-50000:]).hexdigest()
+            suite_digest = hashlib.sha256(json.dumps({
+                "image":self.image, "task":task_id, "tests":test_hashes,
+                "runner":"pytest-v3", "timeout":self.timeout_s,
+            },sort_keys=True).encode("utf-8")).hexdigest()
+            progress = (pytest_failure_progress(process.stdout, suite_digest)
+                        if process.returncode == 1 else None)
             return {"exit_code":process.returncode,"tree_sha":tree,
                     "receipt_sha256":receipt,"runner_kind":"isolated_container",
-                    "output_tail":process.stdout[-1000:].decode("utf-8","replace")}
+                    "output_tail":process.stdout[-1000:].decode("utf-8","replace"),
+                    **({"diagnostic_progress":progress} if progress is not None else {})}
