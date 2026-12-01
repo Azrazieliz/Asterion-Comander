@@ -23,6 +23,8 @@ final class OnDeviceLlm {
     private static final Object LOCK=new Object();
     private static final boolean LIBRARY_LOADED;
     private static volatile boolean modelReady=false;
+    private static volatile OnDeviceModelProfile residentProfile;
+    private static long lastResidencySwitchMs;
     private static volatile boolean cpuFallback=false;
     private static volatile String lastFailure="";
     private static volatile JSONObject lastCompletedGeneration;
@@ -96,8 +98,7 @@ final class OnDeviceLlm {
         try{
             // The text model and visual encoder must not compete for RAM.
             synchronized(LOCK){
-                if(modelReady||nativeReady())nativeUnload();
-                modelReady=false;cachedBackendReport=null;
+                clearModelLocked();
             }
             OnDeviceModelResources resources=new OnDeviceModelResources(c);
             if(resources.memory.lowMemory)throw new IllegalStateException("android_memory_pressure");
@@ -141,7 +142,7 @@ final class OnDeviceLlm {
     private static native String nativeVulkanProbe();
     private static volatile JSONObject cachedBackendReport,lastVulkanProbe;
     static JSONObject configureVulkan(Context context,int layers) throws Exception {
-        OnDeviceModelProfile profile=OnDeviceModelProfile.read(context);
+        OnDeviceModelProfile profile=displayProfile(context);
         if(!LIBRARY_LOADED)throw new IllegalStateException("native_library_missing");
         if(!profile.backendDevice.isEmpty()||layers<0||layers>profile.maxVulkanLayers)
             throw new IllegalArgumentException("outside_signed_vulkan_budget");
@@ -170,8 +171,7 @@ final class OnDeviceLlm {
             }
             synchronized(LOCK){
                 ControlAssistantPreferences.saveVulkanLayers(context,profile,layers);
-                if(modelReady){nativeUnload();modelReady=false;}
-                cachedBackendReport=null;
+                clearModelLocked();
             }
             return probe.put("selection_saved",true)
                 .put("model_gpu_inference_verified",false);
@@ -252,8 +252,24 @@ final class OnDeviceLlm {
     static boolean inferenceBusy(){return GATE.busy();}
     private static native void nativeUnload();
 
+    static OnDeviceModelProfile displayProfile(Context context)throws Exception{
+        OnDeviceModelProfile active=residentProfile;
+        return modelReady&&active!=null?active:OnDeviceModelProfile.read(context);
+    }
+    private static void clearModelLocked(){
+        if(LIBRARY_LOADED&&(modelReady||nativeReady()))nativeUnload();
+        modelReady=false;residentProfile=null;cachedBackendReport=null;
+    }
     static JSONObject status(Context context) throws Exception {
-        OnDeviceModelProfile profile=OnDeviceModelProfile.read(context);
+        OnDeviceModelProfile profile=displayProfile(context);
+        org.json.JSONArray tiers=new org.json.JSONArray();
+        for(OnDeviceModelProfile tier:OnDeviceModelProfile.readProfiles(context)){
+            tiers.put(new JSONObject().put("file",tier.file).put("weight_precision",tier.precision)
+                .put("base_sha256",tier.sha256).put("signed_resident_bytes",tier.residentBytes)
+                .put("qualification_evidence_sha256",tier.qualificationDigest)
+                .put("pack_present",packPresent(context,tier))
+                .put("resident",modelReady&&residentProfile!=null&&residentProfile.sha256.equals(tier.sha256)));
+        }
         File file=new File(new File(context.getFilesDir(),"models"),profile.file);
         return new JSONObject()
             .put("ok",true)
@@ -267,6 +283,8 @@ final class OnDeviceLlm {
             .put("adapter_private_file_present",profile.adapterFile.isEmpty()||
                 new File(file.getParentFile(),profile.adapterFile).length()==profile.adapterBytes)
             .put("model_name",profile.file)
+            .put("signed_memory_tiers",tiers)
+            .put("adaptive_residency_enabled",tiers.length()>1)
             .put("model_context_tokens",profile.contextTokens)
             .put("weight_precision",profile.precision)
             .put("configured_backend",!profile.backendDevice.isEmpty()?profile.backendDevice:
@@ -304,12 +322,85 @@ final class OnDeviceLlm {
             return false;
         }
     }
-    private static boolean ensureLoaded(Context context,InferenceGate.Request request,InferenceResourceGuard resourceGuard) {
+    private static boolean packPresent(Context context,OnDeviceModelProfile profile){
+        File folder=new File(context.getFilesDir(),"models");
+        File model=new File(folder,profile.file);
+        boolean base=model.isFile()&&model.length()==profile.bytes||!profile.externalModelPack&&hasPackagedModel(context,profile);
+        if(!base||profile.adapterFile.isEmpty())return base;
+        File adapter=new File(folder,profile.adapterFile);
+        if(adapter.isFile()&&adapter.length()==profile.adapterBytes)return true;
+        if(profile.externalModelPack)return false;
+        try(android.content.res.AssetFileDescriptor asset=context.getAssets().openFd("models/"+profile.adapterFile)){
+            return asset.getLength()==profile.adapterBytes;
+        }catch(Exception unavailable){return false;}
+    }
+    private static boolean fits(Context context,OnDeviceModelResources sample,OnDeviceModelProfile profile,boolean warm){
+        try{
+            sample.contextTokens(profile,ControlAssistantPreferences.outputTokens(context,profile),warm);
+            return true;
+        }catch(IllegalStateException unavailable){return false;}
+    }
+    /** Called only by the active inference request, before any text is emitted.
+     * Upgrade prediction is never used for allocation: unload and sample again. */
+    private static OnDeviceModelProfile chooseProfile(Context context,List<OnDeviceModelProfile> tiers,
+                                                       int promptChars)throws Exception{
+        synchronized(LOCK){
+            OnDeviceModelResources sample=new OnDeviceModelResources(context);
+            if(sample.memory.lowMemory||sample.thermalStatus>=android.os.PowerManager.THERMAL_STATUS_SEVERE){
+                clearModelLocked();
+                throw new IllegalStateException(sample.memory.lowMemory?"android_memory_pressure":"android_thermal_pressure");
+            }
+            int warmIndex=-1;
+            if(modelReady&&residentProfile!=null&&nativeReady()){
+                for(int i=0;i<tiers.size();i++)if(tiers.get(i).sha256.equals(residentProfile.sha256)&&
+                        tiers.get(i).adapterSha256.equals(residentProfile.adapterSha256)){warmIndex=i;break;}
+            }
+            if(warmIndex>=0){
+                OnDeviceModelProfile warm=tiers.get(warmIndex);
+                if(promptChars<=warm.inputChars&&fits(context,sample,warm,true)){
+                    boolean upgrade=false;
+                    long elapsed=android.os.SystemClock.elapsedRealtime()-lastResidencySwitchMs;
+                    for(int i=0;i<warmIndex;i++){
+                        OnDeviceModelProfile higher=tiers.get(i);
+                        if(promptChars>higher.inputChars||!packPresent(context,higher))continue;
+                        long required=ModelMemoryPolicy.minimumCold(higher.residentBytes,higher.adapterBytes,
+                            higher.workspaceBytes,higher.kvBytesPerToken,higher.contextTokens,
+                            ControlAssistantPreferences.outputTokens(context,higher),higher.allowSmallerContext);
+                        if(ModelMemoryPolicy.considerUpgrade(sample.memory.availMem,sample.memory.threshold,
+                                warm.residentBytes+warm.adapterBytes,required,elapsed)){upgrade=true;break;}
+                    }
+                    if(!upgrade)return warm;
+                }
+            }
+            if(modelReady||nativeReady()){
+                clearModelLocked();
+                lastResidencySwitchMs=android.os.SystemClock.elapsedRealtime();
+                sample=new OnDeviceModelResources(context);
+            }
+            boolean present=false,withinInput=false;
+            IllegalStateException lastAdmission=null;
+            for(OnDeviceModelProfile tier:tiers){
+                if(promptChars>tier.inputChars)continue;
+                withinInput=true;
+                if(!packPresent(context,tier))continue;
+                present=true;
+                try{
+                    sample.contextTokens(tier,ControlAssistantPreferences.outputTokens(context,tier),false);
+                    return tier;
+                }catch(IllegalStateException unavailable){lastAdmission=unavailable;}
+            }
+            if(!withinInput)throw new IllegalArgumentException("prompt_length_invalid");
+            if(present&&lastAdmission!=null)throw lastAdmission;
+            throw new java.io.FileNotFoundException("model_pack_not_imported");
+        }
+    }
+    private static boolean ensureLoaded(Context context,OnDeviceModelProfile profile,InferenceGate.Request request,InferenceResourceGuard resourceGuard) {
         synchronized(LOCK) {
             if(!LIBRARY_LOADED){lastFailure="native_library_missing";return false;}
             try{
-                if(modelReady&&nativeReady())return true;
-                OnDeviceModelProfile profile=OnDeviceModelProfile.read(context);
+                if(modelReady&&residentProfile!=null&&residentProfile.sha256.equals(profile.sha256)&&
+                        residentProfile.adapterSha256.equals(profile.adapterSha256)&&nativeReady())return true;
+                if(modelReady||nativeReady())clearModelLocked();
                 File folder=new File(context.getFilesDir(),"models");
                 if(!folder.isDirectory()&&!folder.mkdirs()){
                     lastFailure="private_model_storage_unavailable";return false;
@@ -319,6 +410,8 @@ final class OnDeviceLlm {
                 int layers=ControlAssistantPreferences.vulkanLayers(context,profile);
                 String backend=profile.backendDevice.isEmpty()&&layers>0?"Vulkan":profile.backendDevice;
                 cpuFallback=false;
+                resourceGuard.check();
+                new OnDeviceModelResources(context).contextTokens(profile,ControlAssistantPreferences.outputTokens(context,profile),false);
                 if(profile.adapterFile.isEmpty()&&backend.isEmpty()&&!profile.mappedNoRepack){
                     modelReady=nativeLoad(file.getAbsolutePath());
                 }else{
@@ -327,6 +420,8 @@ final class OnDeviceLlm {
                         adapter=stageArtifact(context,folder,profile.adapterFile,profile.adapterBytes,
                             profile.adapterSha256,request,!profile.externalModelPack).getAbsolutePath();
                     if(request.isCancelled())throw new InterruptedException("user_cancelled");
+                    resourceGuard.check();
+                    new OnDeviceModelResources(context).contextTokens(profile,ControlAssistantPreferences.outputTokens(context,profile),false);
                     modelReady=nativeLoadProfile(file.getAbsolutePath(),adapter,backend,layers,profile.mappedNoRepack);
                     if(!modelReady&&layers>0&&profile.backendDevice.isEmpty()&&!request.isCancelled()){
                         resourceGuard.check();
@@ -336,10 +431,12 @@ final class OnDeviceLlm {
                         cpuFallback=modelReady;
                     }
                 }
+                residentProfile=modelReady?profile:null;
+                if(modelReady)lastResidencySwitchMs=android.os.SystemClock.elapsedRealtime();
                 lastFailure=modelReady?"":"native_model_load_failed";
                 return modelReady;
             }catch(Exception|LinkageError exception){
-                modelReady=false;
+                clearModelLocked();
                 lastFailure=exception instanceof java.io.FileNotFoundException?
                     ("model_pack_not_imported".equals(exception.getMessage())?"model_pack_not_imported":"model_missing_in_apk"):
                     exception.getClass().getSimpleName();
@@ -406,8 +503,14 @@ final class OnDeviceLlm {
      * path can be supplied. The UI passes one explicit SAF document selection. */
     static void importOwnerModelArtifact(Context context,java.util.List<android.net.Uri> documents,boolean adapter,
                                         InferenceGate.Request request,java.util.function.LongConsumer progress)throws Exception{
+        importOwnerModelArtifact(context,documents,adapter,0,request,progress);
+    }
+    static void importOwnerModelArtifact(Context context,java.util.List<android.net.Uri> documents,boolean adapter,
+                                        int tierIndex,InferenceGate.Request request,java.util.function.LongConsumer progress)throws Exception{
         if(documents==null||documents.isEmpty())throw new SecurityException("document_provider_required");
-        OnDeviceModelProfile profile=OnDeviceModelProfile.read(context);
+        List<OnDeviceModelProfile> tiers=OnDeviceModelProfile.readProfiles(context);
+        if(tierIndex<0||tierIndex>=tiers.size())throw new IllegalArgumentException("unknown_signed_model_tier");
+        OnDeviceModelProfile profile=tiers.get(tierIndex);
         if(!profile.externalModelPack||(adapter&&profile.adapterFile.isEmpty()))
             throw new SecurityException("signed_profile_does_not_allow_import");
         GATE.begin(request);
@@ -423,7 +526,7 @@ final class OnDeviceLlm {
                 try(InputStream input=ModelPackDocuments.open(context,documents,name)){
                     copyArtifact(folder,file,input,length,sha,request,progress);
                 }
-                if(modelReady&&LIBRARY_LOADED){modelReady=false;nativeUnload();}
+                clearModelLocked();
                 lastFailure="";
             }
         }finally{GATE.end(request);}
@@ -449,22 +552,23 @@ final class OnDeviceLlm {
         if(!responseLocale.isEmpty())VoiceReplyPolicy.canonicalLocale(responseLocale);
         if(research!=null&&(listener==null||!BrowserResearchText.PROJECT.equals(project)))
             throw new IllegalArgumentException("research_scope_mismatch");
-        OnDeviceModelProfile profile=OnDeviceModelProfile.read(context);
+        List<OnDeviceModelProfile> tiers=OnDeviceModelProfile.readProfiles(context);
         if(messages==null||messages.isEmpty()||messages.size()>1000)
             throw new IllegalArgumentException("invalid_conversation_messages");
         String userPrompt=messages.get(messages.size()-1).text;
-        if(userPrompt==null||userPrompt.isBlank()||userPrompt.length()>profile.inputChars)
+        if(userPrompt==null||userPrompt.isBlank()||userPrompt.length()>tiers.stream().mapToInt(p->p.inputChars).max().orElse(0))
             throw new IllegalArgumentException("prompt_length_invalid");
         GATE.begin(request);
         InferenceResourceGuard resourceGuard=null;
         try{
             if(!LIBRARY_LOADED)throw new IllegalStateException("native_library_missing");
             long requestStarted=System.nanoTime();
-            boolean warm=modelReady;
+            OnDeviceModelProfile profile=chooseProfile(context,tiers,userPrompt.length());
+            boolean warm=modelReady&&residentProfile!=null&&residentProfile.sha256.equals(profile.sha256);
             int outputBudget=ControlAssistantPreferences.outputTokens(context,profile);
             new OnDeviceModelResources(context).contextTokens(profile,outputBudget,modelReady);
             resourceGuard=new InferenceResourceGuard(context,GATE,request);
-            boolean loaded=ensureLoaded(context,request,resourceGuard);
+            boolean loaded=ensureLoaded(context,profile,request,resourceGuard);
             resourceGuard.check();
             if(!loaded)throw new IllegalStateException(lastFailure);
             if(request.isCancelled())throw new InterruptedException("user_cancelled");
@@ -634,7 +738,7 @@ final class OnDeviceLlm {
                     resourceGuard.close();
                     if(!resourceGuard.failure().isEmpty()){
                         lastFailure=resourceGuard.failure();
-                        synchronized(LOCK){modelReady=false;nativeUnload();cachedBackendReport=null;}
+                        synchronized(LOCK){clearModelLocked();}
                     }
                 }
             }finally{GATE.end(request);}
