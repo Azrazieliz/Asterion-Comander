@@ -80,6 +80,8 @@ def run(args):
     if args.replay_first is not None:
         path=args.replay_first.resolve(strict=True)
         raw=path.read_bytes()
+        if hashlib.sha256(raw).hexdigest()!="c3d5e1ecc559a84817451948ed979306a23e01f9b25af213c8786be8b5992568":
+            raise RuntimeError("historical_native_receipt_digest_mismatch")
         historical=json.loads(raw.splitlines()[0])
         if (historical["request_id"]!=cycle+"-turn-1" or
                 historical["result"]["origin"]!="owner_local_loopback_inference" or
