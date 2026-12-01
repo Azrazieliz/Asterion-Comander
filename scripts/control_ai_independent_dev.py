@@ -348,6 +348,11 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                         failure["cumulative_proposal_sha256"]=proposal_sha
                     if session.retained is not None:
                         failure["retained_failed_candidate"]=session.retained
+                    if str(rejection)=="candidate_functional_tests_failed":
+                        if "diagnostic_progress" in rejection.test:
+                            failure["attempted_diagnostic_progress"]=rejection.test["diagnostic_progress"]
+                        if session.last_retention_decision is not None:
+                            failure["retention_decision"]=session.last_retention_decision
                     if rejection.diagnostic:
                         failure["observed_validation_error"]=rejection.diagnostic
                     _save_receipt(executor,attempt+"-rejected",failure)
@@ -356,6 +361,12 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                               "failed candidate when available, otherwise the reviewed original. "
                               "Make the remaining correction without discarding earlier useful edits. "
                               "Do not repeat a rejected cumulative proposal. Actual independent observation:\n")
+                    if session.last_retention_decision=="earlier_candidate_higher_diagnostic_pass_count" and str(rejection)=="candidate_functional_tests_failed":
+                        feedback+=("The latest attempted candidate regressed on the same reviewed test suite. "
+                                   "The current source instead contains the earlier, stronger tested tree. "
+                                   "Use its retained test_output_tail for the remaining repair; the attempted "
+                                   "failure below describes a different rejected tree. "
+                                   "Neither diagnostic count is acceptance evidence.\n")
                     correction_prompt=active["base_prompt"].replace(active["grounding"],session.context(),1)
                     correction_prompt+=feedback+json.dumps(failure,ensure_ascii=False,separators=(",",":"))
                     if len(correction_prompt)>MAX_PROMPT_CHARS:
