@@ -112,3 +112,24 @@ def test_teardown_waits_for_exact_child_after_timeout():
     child = SlowChild()
     tunnel.stop_child(child)
     assert (child.terminations, child.kills, child.waits) == (1, 1, 2)
+
+
+def test_ssh_exit_diagnostics_are_categorical_and_do_not_disclose_raw_output():
+    examples = {
+        "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!": "host_key_mismatch",
+        "Host key verification failed.": "host_key_mismatch",
+        "stable@example: Permission denied (publickey).": "authentication_refused",
+        "Error: remote port forwarding failed for listen port 80": "forwarding_refused",
+        "ssh: Could not resolve hostname proxy.example: No such host": "dns_failure",
+        "ssh: connect to host proxy.example port 22: Connection timed out": "connection_timeout",
+        "Connection refused": "connection_refused",
+        "Connection reset by peer": "transport_closed",
+        "Unable to negotiate: no matching host key type found": "protocol_mismatch",
+    }
+    for line, expected in examples.items():
+        assert tunnel.classify_ssh_failure(line) == expected
+    assert tunnel.classify_ssh_failure("arbitrary server data and credentials") is None
+    assert tunnel.child_exit_observation(255, {"authentication_refused", "raw-secret", "dns_failure"}) == (
+        "NATIVE_WSS_SSH_CHILD_EXIT code=255 categories=authentication_refused,dns_failure")
+    assert tunnel.child_exit_observation(0, set()) == (
+        "NATIVE_WSS_SSH_CHILD_EXIT code=0 categories=unclassified")
