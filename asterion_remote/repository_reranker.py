@@ -9,13 +9,13 @@ from __future__ import annotations
 import hashlib
 import math
 from pathlib import Path
-import re
 
 REPO = "cross-encoder/ms-marco-MiniLM-L6-v2"
 REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
 MODEL_FILE = "onnx/model_quint8_avx2.onnx"
 MODEL_SHA = "c80a8b34256ea453093d612e3ac48d3d965a0c0a48c7906709af8b8e28461bf9"
 TOKENIZER_FILE = "tokenizer.json"
+TOKENIZER_SHA = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
 TOP_K = 12
 FUSION_K = 10
 
@@ -27,7 +27,7 @@ def digest(path):
 
 class RepositoryReranker:
     def __init__(self, directory, tokenizer_sha256, *, threads=2):
-        if not isinstance(tokenizer_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", tokenizer_sha256):
+        if tokenizer_sha256 != TOKENIZER_SHA:
             raise ValueError("reviewed_reranker_tokenizer_digest_required")
         if type(threads) is not int or not 1 <= threads <= 4:
             raise ValueError("reranker_thread_budget")
