@@ -1,7 +1,7 @@
 name: Control original native WSS liveness
 on:
   push:
-    branches: [work/control-wss-liveness-20261201]
+    branches: [work/control-wss-liveness-20261201, work/control-native-wss-diagnosis-20261202]
     paths:
       - '.github/workflows/control-native-wss-liveness.yml'
       - 'scripts/start_native_wss_tunnel.py'
