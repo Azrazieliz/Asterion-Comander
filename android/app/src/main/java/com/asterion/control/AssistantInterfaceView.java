@@ -89,6 +89,9 @@ final class AssistantInterfaceView {
                 return DesignSystem.text(context, chart.label() + " · Chart unavailable", 14, muted, false);
             }
         }
+        if (item instanceof AssistantInterface.Choice choices) return choice(choices);
+        if (item instanceof AssistantInterface.Table table) return table(table);
+        if (item instanceof AssistantInterface.Flow flow) return flow(flow);
         if (item instanceof AssistantInterface.Range control) return range(control);
         if (item instanceof AssistantInterface.SetValue control)
             return button(control.label(), () -> update(control.field(), decimal(control.formula()).intValueExact()));
@@ -127,6 +130,73 @@ final class AssistantInterfaceView {
             }
         } catch (IllegalArgumentException | ArithmeticException badCalculation) {
             box.addView(DesignSystem.text(context, "Value unavailable", 14, text, false));
+        }
+        return box;
+    }
+
+    private View choice(AssistantInterface.Choice choice) {
+        LinearLayout box=DesignSystem.vertical(context);
+        TextView heading=DesignSystem.text(context,choice.label(),14,text,true);
+        heading.setAccessibilityHeading(true);box.addView(heading);
+        android.widget.RadioGroup group=new android.widget.RadioGroup(context);
+        group.setOrientation(android.widget.RadioGroup.VERTICAL);
+        for(var option:choice.options()){
+            android.widget.RadioButton item=new android.widget.RadioButton(context);
+            item.setId(View.generateViewId());
+            item.setText(option.label());item.setTextColor(text);item.setMinHeight(dp(48));
+            item.setButtonTintList(android.content.res.ColorStateList.valueOf(text));
+            item.setChecked(state.get(choice.field())==option.value());
+            group.addView(item);
+            item.setOnClickListener(v->{
+                if(!update(choice.field(),option.value()))refresh();
+            });
+        }
+        box.addView(group);return box;
+    }
+
+    private View table(AssistantInterface.Table table){
+        LinearLayout box=DesignSystem.vertical(context);
+        TextView heading=DesignSystem.text(context,table.label(),15,text,true);
+        heading.setAccessibilityHeading(true);box.addView(heading);
+        android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(context);
+        scroll.setFillViewport(true);
+        android.widget.TableLayout matrix=new android.widget.TableLayout(context);
+        int columnWidth=table.headers().size()<=2?144:120;
+        tableRow(matrix,table.headers(),columnWidth,true);
+        for(var row:table.rows())tableRow(matrix,row,columnWidth,false);
+        scroll.addView(matrix,new android.widget.FrameLayout.LayoutParams(-2,-2));
+        spacing(box,scroll,8);return box;
+    }
+
+    private void tableRow(android.widget.TableLayout matrix,java.util.List<String> cells,int width,boolean header){
+        android.widget.TableRow row=new android.widget.TableRow(context);
+        for(String cell:cells){
+            TextView value=DesignSystem.text(context,cell,13,header?text:muted,header);
+            value.setPadding(dp(8),dp(10),dp(8),dp(10));
+            if(header)value.setAccessibilityHeading(true);
+            value.setBackground(DesignSystem.shape(context,panel,muted,4));
+            row.addView(value,new android.widget.TableRow.LayoutParams(dp(width),-2));
+        }
+        matrix.addView(row,new android.widget.TableLayout.LayoutParams(-2,-2));
+    }
+
+    private View flow(AssistantInterface.Flow flow){
+        LinearLayout box=DesignSystem.vertical(context);
+        TextView heading=DesignSystem.text(context,flow.label(),15,text,true);
+        heading.setAccessibilityHeading(true);box.addView(heading);
+        for(int i=0;i<flow.steps().size();i++){
+            if(i>0){
+                TextView connector=DesignSystem.text(context,"↓",20,muted,true);
+                connector.setGravity(Gravity.CENTER);
+                connector.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                spacing(box,connector,2);
+            }
+            TextView step=DesignSystem.text(context,flow.steps().get(i),14,text,false);
+            step.setGravity(Gravity.CENTER);
+            step.setPadding(dp(12),dp(12),dp(12),dp(12));
+            step.setBackground(DesignSystem.shape(context,panel,muted,12));
+            step.setContentDescription("Step "+(i+1)+": "+flow.steps().get(i));
+            spacing(box,step,4);
         }
         return box;
     }
