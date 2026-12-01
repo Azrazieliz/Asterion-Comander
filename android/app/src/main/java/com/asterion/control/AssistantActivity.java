@@ -131,7 +131,12 @@ public final class AssistantActivity extends Activity {
     private void submit(){
         if(!idle())return;
         String prompt=composer.getText().toString().trim();if(prompt.isEmpty())return;
-        try{if(prompt.length()>OnDeviceModelProfile.read(this).inputChars){notice("This message exceeds the current model input budget. Attach a shorter excerpt.");return;}}
+        try{
+            boolean direct=session.conversation.researchSelection==null&&AssistantCompute.explicit(prompt);
+            if(prompt.length()>(direct?AssistantCompute.LIMIT+64:OnDeviceModelProfile.read(this).inputChars)){
+                notice("This message exceeds the current input budget. Attach a shorter excerpt.");return;
+            }
+        }
         catch(Exception e){notice("The installed model configuration could not be read.");return;}
         composer.setText("");session.send(this,prompt);
     }
