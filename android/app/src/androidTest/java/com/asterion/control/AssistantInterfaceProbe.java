@@ -20,6 +20,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
              {"type":"value","label":"Total","formula":"$files * 18","unit":"MB"},
              {"type":"value","label":"Time","formula":"$files * 18 / 12","unit":"s"}]},
            {"type":"when","formula":"$files * 18 - 100","children":[{"type":"text","label":"Large batch"}]},
+           {"type":"chart","label":"Transfer sizes","bars":[{"label":"Current","formula":"$files * 18"},{"label":"Capacity","formula":"180"}]},
            {"type":"set","label":"Use 8 files","field":"files","formula":"8"},
            {"type":"review","label":"Review queue","package":"com.asterion.nexus","action":"queue.test",
             "payload":{"files":{"formula":"$files"}}}
@@ -65,9 +66,11 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         };
         View view = AssistantInterfaceView.render(context, spec, 0xffeeeeee, 0xff999999, 0xff223344, host);
         require(find(view, "54 MB") != null && find(view, "4.5 s") != null, "initial native bindings");
+        require(find(view, "Current  ·  54") != null && find(view, "Capacity  ·  180") != null, "initial native chart");
         require(find(view, "Large batch") == null && reviewed[0] == null, "initial condition and review isolation");
         ((Button)find(view, "Use 8 files")).performClick();
         require(find(view, "144 MB") != null && find(view, "12 s") != null, "recomputed native bindings");
+        require(find(view, "Current  ·  144") != null && find(view, "Current  ·  54") == null, "chart recomputed after state change");
         require(find(view, "Large batch") != null && reviewed[0] == null, "updated condition without tool submission");
         AssistantConversation recovered = ControlAssistantMemory.loadConversation(context, conversation.id);
         require(spec.restore(recovered.messages.get(1).interfaceState).get("files") == 8, "encrypted state restoration");
