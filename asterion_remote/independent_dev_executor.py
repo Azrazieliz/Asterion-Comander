@@ -135,6 +135,7 @@ class CandidateExecutor:
                    "scripts/control_ai_candidate_acquisition.py",
                    "asterion_remote/independent_dev_executor.py",
                    "asterion_remote/candidate_edit_session.py",
+                   "asterion_remote/specialist_portfolio.py",
                    "asterion_remote/isolated_test_runner.py")
         if path.as_posix() in protected or (forbid_tests and any(
                 part in {"tests", "test", "androidTest"} for part in path.parts)):
