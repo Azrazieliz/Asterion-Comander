@@ -52,7 +52,7 @@ jobs:
           import hashlib,json,os
           from pathlib import Path
           from huggingface_hub import HfApi,hf_hub_download
-          from asterion_remote.repository_reranker import REPO,REVISION,MODEL_FILE,MODEL_SHA,TOKENIZER_FILE,digest
+          from asterion_remote.repository_reranker import REPO,REVISION,MODEL_FILE,MODEL_SHA,TOKENIZER_FILE,TOKENIZER_SHA,digest
           from asterion_remote.repository_retrieval import GGUF_SHA256
           api=HfApi(token=False)
           info=api.model_info(REPO,revision=REVISION,files_metadata=True)
@@ -68,6 +68,7 @@ jobs:
               else:
                   raw=path.read_bytes()
                   assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()==entry.blob_id
+                  assert h==TOKENIZER_SHA
               assert path.stat().st_size==entry.size
               files[filename]={"sha256":h,"bytes":entry.size}
           repo="Qwen/Qwen3-Embedding-0.6B-GGUF"
@@ -85,7 +86,7 @@ jobs:
         env:
           ASTERION_OVERNIGHT_ROOT: ${{ runner.temp }}/control-rerank-state
         run: |
-          engine/llama-server --model "$CONTROL_EMBEDDING" --alias asterion-repository-qwen3-embedding --host 127.0.0.1 --port 18834 --embedding --pooling last --embd-normalize 2 --ctx-size 4096 --batch-size 2048 --ubatch-size 2048 --no-repack --ngl 0 -t 4 > evidence/embedding.log 2>&1 &
+          engine/llama-server --model "$CONTROL_EMBEDDING" --alias asterion-repository-qwen3-embedding --host 127.0.0.1 --port 18834 --embedding --pooling last --embd-normalize 2 --ctx-size 4096 --batch-size 2048 --ubatch-size 2048 --no-repack -ngl 0 -t 4 > evidence/embedding.log 2>&1 &
           native=$!
           trap 'kill "$native" 2>/dev/null || true; wait "$native" 2>/dev/null || true' EXIT
           for i in $(seq 1 180); do
