@@ -65,7 +65,7 @@ class _TransferTransport:
         self.route="private-wifi"  # Legacy receipt label; private VPN also supported.
 
     def _via(self,method,url,**kwargs):
-        if not url.startswith(self.base+"/transfer/"):
+        if url != self.base+"/health" and not url.startswith(self.base+"/transfer/"):
             raise ValueError("Transfer must use the exact paired phone endpoint")
         return getattr(self.client,method.lower())(url,**kwargs)
 
