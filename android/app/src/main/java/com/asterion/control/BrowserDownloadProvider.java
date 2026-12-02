@@ -30,7 +30,7 @@ public final class BrowserDownloadProvider extends ContentProvider {
                 if(extras==null)throw new IllegalArgumentException("Missing request");
                 String pkg=extras.getString("package","");
                 String id=extras.getString("request_id","");
-                if(!BrowserDownloadContract.ownerPackage(pkg)||!BrowserDownloadContract.requestId(id))
+                if(!BrowserDownloadContract.canReadReceipt(pkg)||!BrowserDownloadContract.requestId(id))
                     throw new IllegalArgumentException("Not a Browser download operation");
                 if("submit".equals(method)){
                     String url=extras.getString("url","");
@@ -69,7 +69,7 @@ public final class BrowserDownloadProvider extends ContentProvider {
         for(int i=0;i<installed.length();i++){
             JSONObject app=installed.optJSONObject(i);if(app==null)continue;
             String pkg=app.optString("package");
-            if(!BrowserDownloadContract.ownerPackage(pkg))continue;
+            if(!BrowserDownloadContract.NEXUS.equals(pkg))continue;
             if(!app.optBoolean("approved")){
                 unavailable.put(new JSONObject().put("package",pkg).put("reason","owner_approval_required"));continue;
             }
