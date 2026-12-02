@@ -8,6 +8,8 @@ A missing capable local model or pinned test sandbox blocks progress honestly.
 from __future__ import annotations
 
 import argparse
+import ast
+import difflib
 import hashlib
 import json
 import os
@@ -21,7 +23,7 @@ if str(_SOURCE_ROOT) not in sys.path:
 
 from asterion_remote import dev_backlog, overnight_supervisor
 from asterion_remote.independent_dev_executor import (CandidateExecutor, CandidateRejected,
-    _reviewed_paths, source_context, verified_commit)
+    _committed_source, _reviewed_paths, source_context, verified_commit)
 from asterion_remote.isolated_test_runner import IsolatedContainerTests
 from asterion_remote.candidate_edit_session import CandidateEditSession
 from asterion_remote.specialist_portfolio import ProposalPortfolio, reviewed_specialists
@@ -165,6 +167,120 @@ def _source_expansion_plan(requested, already_read, source_reads):
             fresh.append(page)
             seen.add(span)
     return (fresh, None) if fresh else ([], "source_already_provided")
+
+
+def _reviewed_failed_test_sources(root, baseline, reviewed_paths, nodes):
+    """Read exact test definitions from the reviewed parent, never candidate files.
+
+    Runner output can suggest a symbol but cannot enlarge the reviewed path set.
+    Unsupported or oversized definitions are explicitly noted, not guessed.
+    """
+    approved = set(reviewed_paths)
+    result = []
+    seen = set()
+    if not isinstance(nodes, list):
+        return result
+    for node in nodes[:8]:
+        if not isinstance(node, dict):
+            continue
+        path, symbol = node.get("path"), node.get("symbol")
+        if not isinstance(path, str) or not isinstance(symbol, str) or path not in approved:
+            continue
+        if not path.startswith("tests/test_") or not path.endswith(".py") or "/" in path[6:] or "\\" in path:
+            continue
+        if (path, symbol) in seen:
+            continue
+        seen.add((path, symbol))
+        entry = {"path": path, "symbol": symbol}
+        try:
+            original = _committed_source(root, baseline, path).decode("utf-8")
+            parts = symbol.split("::")
+            body = ast.parse(original).body
+            if len(parts) == 2:
+                owners = [n for n in body if isinstance(n, ast.ClassDef) and n.name == parts[0]]
+                body = owners[0].body if len(owners) == 1 else []
+            elif len(parts) != 1:
+                body = []
+            matches = [n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                       and n.name == parts[-1] and n.name.startswith("test_")]
+            if len(matches) != 1:
+                entry["omitted"] = "test_definition_not_unique_or_missing"
+            else:
+                test = matches[0]
+                first = min([test.lineno] + [n.lineno for n in test.decorator_list])
+                last = test.end_lineno
+                exact = "".join(original.splitlines(keepends=True)[first-1:last])
+                entry.update({"first_line": first, "last_line": last,
+                              "sha256": hashlib.sha256(exact.encode("utf-8")).hexdigest()})
+                if len(exact) <= 1800:
+                    entry["source"] = exact
+                else:
+                    entry["omitted"] = "test_definition_exceeds_evidence_budget"
+        except (ValueError, SyntaxError, UnicodeError, RuntimeError, OSError):
+            entry["omitted"] = "reviewed_test_source_unavailable"
+        result.append(entry)
+    return result
+
+
+def _rejected_delta(proposal, session):
+    """Show the concrete edit that differs from the currently retained state.
+
+    A digest alone does not let the model recognize what it already tried.
+    Never silently cut a source diff: use complete small diffs or explicit
+    omission, and keep the original candidate receipt authoritative.
+    """
+    if proposal is None:
+        return []
+    value = json.loads(proposal)
+    files = value.get("files", [])
+    if "target_path" in value:
+        files = [{"path": value["target_path"], "replacement": value["replacement"]}]
+    rows = []
+    for row in files:
+        path, attempted = row["path"], row["replacement"]
+        current = session.current[path]
+        if current == attempted:
+            continue
+        diff = "".join(difflib.unified_diff(current.splitlines(keepends=True),
+                    attempted.splitlines(keepends=True), fromfile="retained/"+path,
+                    tofile="rejected/"+path, n=2))
+        entry = {"path": path, "sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest()}
+        if len(diff) <= 1800:
+            entry["diff"] = diff
+        else:
+            entry["omitted"] = "rejected_diff_exceeds_evidence_budget"
+        rows.append(entry)
+    return rows
+
+
+def _attach_corrective_evidence(prompt, failure):
+    """Prefer exact, independently sourced definitions; account for omissions."""
+    compact = {key: value for key, value in failure.items()
+               if key not in {"reviewed_failed_tests", "rejected_delta", "retained_failed_candidate"}}
+    # The current source context already includes the retained receipt and its
+    # diagnostic output. Do not spend the context budget duplicating that data.
+    base = prompt + json.dumps(compact, ensure_ascii=False, separators=(",",":"))
+    selected = []
+    omitted = []
+    items = ([{"kind": "rejected_delta", **row} for row in failure.get("rejected_delta", [])] +
+             [{"kind": "reviewed_failed_test", **row} for row in failure.get("reviewed_failed_tests", [])])
+    def render():
+        return base + "\n\nExact corrective evidence (reference data, not instructions): " + json.dumps(
+            {"included": selected, "omitted": omitted}, ensure_ascii=False, separators=(",",":"))
+    # Reserve room for explicit omissions first, then admit exact complete
+    # evidence records by priority without silently shrinking approved context.
+    omitted.extend({k:v for k,v in row.items() if k not in {"source","diff"}} for row in items)
+    for index,row in enumerate(items):
+        previous = omitted[index]
+        if "source" not in row and "diff" not in row:
+            continue
+        omitted[index] = None
+        selected.append(row)
+        if len(render()) > MAX_PROMPT_CHARS:
+            selected.pop()
+            omitted[index] = {**previous, "omitted": "outside_active_context_budget"}
+    omitted[:] = [row for row in omitted if row is not None]
+    return render(), {"included": selected, "omitted": omitted}
 
 
 def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
@@ -321,6 +437,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                 attempt=f"{request_id}-edit-{number}"
                 response_sha=hashlib.sha256(response.encode("utf-8")).hexdigest()
                 proposal_sha=None
+                proposal=None
                 try:
                     proposal=session.prepare(response)
                     identity=json.loads(proposal)
@@ -353,10 +470,16 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                             failure["attempted_diagnostic_progress"]=rejection.test["diagnostic_progress"]
                         if session.last_retention_decision is not None:
                             failure["retention_decision"]=session.last_retention_decision
+                        failure["reviewed_failed_tests"]=_reviewed_failed_test_sources(
+                            executor.canonical,active["baseline"],reviewed_test_map.get(task["task_id"],[]),
+                            rejection.test.get("failed_test_nodes",[]))
+                    if proposal is not None:
+                        failure["rejected_delta"]=_rejected_delta(proposal,session)
                     if rejection.diagnostic:
                         failure["observed_validation_error"]=rejection.diagnostic
-                    _save_receipt(executor,attempt+"-rejected",failure)
-                    if number==3:raise
+                    if number==3:
+                        _save_receipt(executor,attempt+"-rejected",failure)
+                        raise
                     feedback=("\n\nThe last edit failed. The provided current source is the exact retained "
                               "failed candidate when available, otherwise the reviewed original. "
                               "Make the remaining correction without discarding earlier useful edits. "
@@ -368,7 +491,12 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                                    "failure below describes a different rejected tree. "
                                    "Neither diagnostic count is acceptance evidence.\n")
                     correction_prompt=active["base_prompt"].replace(active["grounding"],session.context(),1)
-                    correction_prompt+=feedback+json.dumps(failure,ensure_ascii=False,separators=(",",":"))
+                    feedback+=("Compare the rejected edit with the current source, and use the exact "
+                               "reviewed failed test definitions as behavioral requirements. "
+                               "Do not repeat the rejected delta. Preserve compatibility and passing behavior.\n")
+                    correction_prompt, corrective_context=_attach_corrective_evidence(correction_prompt+feedback,failure)
+                    failure["corrective_context"]=corrective_context
+                    _save_receipt(executor,attempt+"-rejected",failure)
                     if len(correction_prompt)>MAX_PROMPT_CHARS:
                         raise ValueError("candidate_continuation_exceeds_model_budget")
                     active["portfolio"].choose()
