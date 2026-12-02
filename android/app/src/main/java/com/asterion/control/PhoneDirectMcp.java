@@ -22,21 +22,15 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
 
-/** Phone-outbound TLS MCP connection. No GitHub polling, public Android port or new model.
- * Owner must already have paired the phone with the native Windows Control service.
- * TLS server hostname verification and WebSocket handshake verification are mandatory.
- * No uncertain command is ever replayed after a disconnect.
- */
+/** Cellular RPC over pinned TLS using the existing Android pairing. */
 final class PhoneDirectMcp {
-  private static final String HOST="wise-eagle-c8b55706.tunnl.gg";
   private static final String PATH="/phone/live";
   private static final String GUID="258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
   private static final SecureRandom RANDOM=new SecureRandom();
   private static final AtomicBoolean STARTED=new AtomicBoolean(false);
   private static volatile boolean stop=false,connected=false;
-  private static volatile SSLSocket active;
+  private static volatile Socket active;
   private static volatile String phase="stopped",lastError="",lastStage="idle",lastErrorDetail="";
   private static volatile Network socketNetwork;
   private static volatile Context appContext;
@@ -46,10 +40,14 @@ final class PhoneDirectMcp {
   private static volatile long outstandingPingAtMs=0;
   private static final long HEALTHY_WSS_WINDOW_MS=65000L;
   private static final long HEARTBEAT_GRACE_MS=35000L;
+  private static final Object RETRY=new Object();
+  private static volatile long networkRevision=0;
   private static Thread worker;
+  private static AgentService requestedOwner;
   private PhoneDirectMcp(){}
 
   static synchronized void start(AgentService owner){
+    requestedOwner=owner;
     if(!STARTED.compareAndSet(false,true))return;
     stop=false;appContext=owner.getApplicationContext();
     worker=new Thread(()->loop(owner),"asterion-direct-mcp");
@@ -63,13 +61,23 @@ final class PhoneDirectMcp {
       ConnectivityManager manager=(ConnectivityManager)context.getSystemService(
         Context.CONNECTIVITY_SERVICE);
       Network current=manager==null?null:manager.getActiveNetwork();
-      if(current!=null&&current.equals(socketNetwork))return;
+      if(current!=null&&current.equals(socketNetwork)&&CellularEndpoint.isCellular(manager,current))return;
     }
-    SSLSocket sock=active;
+    closeActiveSocket();
+    synchronized(RETRY){
+      networkRevision++;
+      RETRY.notifyAll();
+    }
+  }
+  private static void closeActiveSocket(){
+    Socket sock=active;
     if(sock!=null)try{sock.close();}catch(Exception ignored){}
   }
   static synchronized void stop(){
-    stop=true;networkChanged();
+    requestedOwner=null;
+    stop=true;
+    // Explicit service shutdown must close even an unchanged bound network.
+    closeActiveSocket();
     Thread thread=worker;
     if(thread!=null)thread.interrupt();
   }
@@ -79,6 +87,7 @@ final class PhoneDirectMcp {
       age>=0&&age<=HEALTHY_WSS_WINDOW_MS;
     return new JSONObject().put("transport","direct_wss")
       .put("connected",fresh).put("socket_open",connected).put("phase",phase)
+      .put("route",fresh?"self_hosted_cellular":"")
       .put("wire_last_authenticated_frame_ms",lastWireResponseMs)
       .put("last_heartbeat_pong_ms",lastPongMs)
       .put("last_unanswered_ping_ms",outstandingPingAtMs)
@@ -88,39 +97,65 @@ final class PhoneDirectMcp {
       .put("requires_github",false).put("phone_outbound_tls",true);
   }
   private static void loop(AgentService owner){
+    ConnectivityManager manager=(ConnectivityManager)owner.getSystemService(Context.CONNECTIVITY_SERVICE);
+    long retry=2800;
     try{
       while(!stop){
+        long revision=networkRevision;
+        Network network=manager==null?null:manager.getActiveNetwork();
+        if(!CellularEndpoint.isCellular(manager,network)){
+          phase="waiting_for_cellular";lastStage="network";lastError="";lastErrorDetail="";
+          retry=2800;
+          pause(15000,revision);
+          continue;
+        }
         // Same Android-owned bearer credential registered with the Windows
         // Control gateway through /api/v1/phone/register. Do not require the
         // unrelated PC pairing preference for phone-first cellular access.
         String key=AgentService.token(owner);
         if(key==null||key.length()<32){
-          phase="unpaired";sleep(7000);continue;
+          phase="unpaired";pause(7000,revision);continue;
         }
+        long previousSuccess=lastSuccess;
         try{
           phase="connecting";
-          session(owner,key);
+          lastStage="endpoint";
+          CellularEndpoint endpoint=CellularEndpoint.load(owner);
+          session(owner,manager,network,endpoint,key);
           lastError="";lastErrorDetail="";
         }catch(Exception e){
           if(!stop){
             String name=e.getClass().getSimpleName();
             lastError=name;
             String message=e.getMessage()==null?"":e.getMessage();
-            lastErrorDetail=message.replaceAll("[\\r\\n\\t]"," ").substring(0,Math.min(160,message.length()));
+            // Connection exceptions can embed the provisioned network address.
+            lastErrorDetail=message.matches("WSS upgrade HTTP [1-5][0-9][0-9]")
+              ||message.equals("Self-hosted cellular endpoint not provisioned")?message:"";
             phase="reconnecting";
             ControlEventJournal.write(owner,"transport_error",lastStage,
               "disconnected",name,0);
             Log.w("AsterionDirectMcp","Direct cellular relay disconnected: "+name);
           }
-        }finally{connected=false;active=null;}
-        sleep(2800);
+        }finally{connected=false;closeActiveSocket();active=null;socketNetwork=null;}
+        if(previousSuccess!=lastSuccess)retry=2800;
+        pause(retry,revision);
+        retry=Math.min(30000,retry*2);
       }
     }finally{
-      connected=false;phase="stopped";STARTED.set(false);
+      synchronized(PhoneDirectMcp.class){
+        connected=false;phase="stopped";worker=null;STARTED.set(false);
+        // Android may recreate the service before its previous thread exits.
+        // Start exactly one successor, not a second concurrent session.
+        AgentService next=requestedOwner;
+        if(next!=null)start(next);
+      }
     }
   }
-  private static void sleep(long ms){
-    try{Thread.sleep(ms);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}
+  private static void pause(long ms,long revision){
+    synchronized(RETRY){
+      if(stop||networkRevision!=revision)return;
+      try{RETRY.wait(ms);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}
+    }
   }
   private static String readLine(InputStream in)throws Exception{
     ByteArrayOutputStream bytes=new ByteArrayOutputStream();
@@ -138,12 +173,12 @@ final class PhoneDirectMcp {
       (nonce+GUID).getBytes(StandardCharsets.US_ASCII));
     return Base64.encodeToString(digest,Base64.NO_WRAP);
   }
-  private static void handshake(SSLSocket sock,String bearer)throws Exception{
+  private static void handshake(SSLSocket sock,String bearer,String authority)throws Exception{
     byte[] nonce=new byte[16];RANDOM.nextBytes(nonce);
     String wsKey=Base64.encodeToString(nonce,Base64.NO_WRAP);
     OutputStream out=sock.getOutputStream();
     String request="GET "+PATH+" HTTP/1.1\r\n"
-      +"Host: "+HOST+"\r\n"
+      +"Host: "+authority+"\r\n"
       +"Upgrade: websocket\r\n"
       +"Connection: Upgrade\r\n"
       +"Sec-WebSocket-Key: "+wsKey+"\r\n"
@@ -200,7 +235,11 @@ final class PhoneDirectMcp {
     Frame(int op,byte[] b){opcode=op;payload=b;}
   }
   private static Frame readFrame(InputStream in)throws Exception{
-    int a=(int)unsigned(in),b=(int)unsigned(in);
+    int a=(int)unsigned(in);
+    // Only an idle timeout BEFORE a frame is safe for a heartbeat.
+    // Once a frame starts, a timeout is an incomplete protocol message.
+    try{
+    int b=(int)unsigned(in);
     if((a&0x80)==0)throw new IllegalArgumentException("Fragmented WSS frames not supported");
     if((b&0x80)!=0)throw new IllegalArgumentException("Server masked a WebSocket frame");
     int opcode=a&0x0f;
@@ -214,26 +253,34 @@ final class PhoneDirectMcp {
     byte[] data=in.readNBytes((int)len);
     if(data.length!=(int)len)throw new java.io.EOFException("Truncated WebSocket payload");
     return new Frame(opcode,data);
+    }catch(SocketTimeoutException partial){
+      throw new IOException("Incomplete authenticated WebSocket frame",partial);
+    }
   }
-  private static SSLSocket openBoundTlsSocket(Context owner)throws Exception{
-    ConnectivityManager manager=(ConnectivityManager)owner.getSystemService(
-      Context.CONNECTIVITY_SERVICE);
-    Network network=manager==null?null:manager.getActiveNetwork();
+  private static SSLSocket openBoundTlsSocket(ConnectivityManager manager,Network network,
+      CellularEndpoint endpoint)throws Exception{
     lastStage="dns";
-    InetAddress[] addresses=network!=null?network.getAllByName(HOST)
-      :InetAddress.getAllByName(HOST);
     IOException failure=null;
-    for(InetAddress address:addresses){
+    for(InetAddress address:endpoint.addresses(network)){
       Socket plain=null;
       try{
+        if(stop||!network.equals(manager.getActiveNetwork()))
+          throw new IOException("Cellular route changed");
         lastStage="tcp";
-        plain=network!=null?network.getSocketFactory().createSocket():new Socket();
-        plain.setTcpNoDelay(true);plain.setKeepAlive(true);
-        plain.connect(new InetSocketAddress(address,443),10000);
-        lastStage="tls";
-        SSLSocket tls=(SSLSocket)((SSLSocketFactory)SSLSocketFactory.getDefault())
-          .createSocket(plain,HOST,443,true);
+        plain=network.getSocketFactory().createSocket();
         socketNetwork=network;
+        active=plain;
+        plain.setTcpNoDelay(true);plain.setKeepAlive(true);
+        plain.connect(new InetSocketAddress(address,endpoint.port),4000);
+        lastStage="tls_handshake";
+        SSLSocket tls=(SSLSocket)endpoint.factory.createSocket(
+          plain,endpoint.host,endpoint.port,true);
+        active=tls;
+        SSLParameters options=tls.getSSLParameters();
+        options.setEndpointIdentificationAlgorithm("HTTPS");
+        tls.setSSLParameters(options);
+        tls.setSoTimeout(10000);
+        tls.startHandshake();
         return tls;
       }catch(IOException e){
         failure=e;
@@ -243,16 +290,13 @@ final class PhoneDirectMcp {
     if(failure!=null)throw failure;
     throw new IOException("No route to the authenticated Control endpoint");
   }
-  private static void session(AgentService owner,String pairedToken)throws Exception{
-    SSLSocket socket=openBoundTlsSocket(owner);
-    active=socket;
-    try(SSLSocket sock=socket){
-      SSLParameters options=sock.getSSLParameters();
-      options.setEndpointIdentificationAlgorithm("HTTPS");
-      sock.setSSLParameters(options);
+  private static void session(AgentService owner,ConnectivityManager manager,Network network,
+      CellularEndpoint endpoint,String pairedToken)throws Exception{
+    try(SSLSocket sock=openBoundTlsSocket(manager,network,endpoint)){
+      if(stop||!network.equals(manager.getActiveNetwork()))
+        throw new IOException("Cellular route changed");
       sock.setSoTimeout(20000);
-      lastStage="tls_handshake";sock.startHandshake();
-      lastStage="wss_upgrade";handshake(sock,pairedToken);
+      lastStage="wss_upgrade";handshake(sock,pairedToken,endpoint.authority());
       connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();
       lastWireResponseMs=lastSuccess;
       lastPongMs=0;
@@ -263,6 +307,7 @@ final class PhoneDirectMcp {
         Frame frame;
         try{frame=readFrame(in);}
         catch(SocketTimeoutException timeout){
+          if(stop||!pairedToken.equals(AgentService.token(owner)))break;
           long now=System.currentTimeMillis();
           if(outstandingPingAtMs>0 &&
              now-outstandingPingAtMs>HEARTBEAT_GRACE_MS)
@@ -273,6 +318,7 @@ final class PhoneDirectMcp {
           }
           continue;
         }
+        if(stop||!pairedToken.equals(AgentService.token(owner)))break;
         if(frame.opcode==8)break;
         if(frame.opcode==9){
           lastWireResponseMs=System.currentTimeMillis();
