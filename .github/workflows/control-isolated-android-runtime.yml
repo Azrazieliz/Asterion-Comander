@@ -1,4 +1,4 @@
-name: Control isolated Android non-AI runtime acceptance
+name: Control integrated Browser and Tor runtime acceptance
 on:
   push:
     branches:
@@ -44,7 +44,7 @@ jobs:
       - name: Exercise the selected real Android runtime route
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ github.ref_name == 'work/control-non-ai-runtime-acceptance-tor-20261129' && '36' || '35' }}
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_7
@@ -52,7 +52,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install android/app/build/outputs/apk/debug/app-debug.apk
-            case "$GITHUB_REF_NAME" in work/control-non-ai-runtime-acceptance-tor-20261129) python scripts/accept_control_embedded_tor.py ;; *) python scripts/accept_control_isolated_android_runtime.py ;; esac
+            python scripts/accept_control_isolated_android_runtime.py
+            python scripts/accept_control_embedded_tor.py
       - name: Retain isolated emulator acceptance and failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
