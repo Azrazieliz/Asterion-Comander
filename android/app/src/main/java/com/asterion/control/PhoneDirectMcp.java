@@ -152,12 +152,12 @@ final class PhoneDirectMcp {
       (nonce+GUID).getBytes(StandardCharsets.US_ASCII));
     return Base64.encodeToString(digest,Base64.NO_WRAP);
   }
-  private static void handshake(SSLSocket sock,String bearer)throws Exception{
+  private static void handshake(SSLSocket sock,String bearer,String authority)throws Exception{
     byte[] nonce=new byte[16];RANDOM.nextBytes(nonce);
     String wsKey=Base64.encodeToString(nonce,Base64.NO_WRAP);
     OutputStream out=sock.getOutputStream();
     String request="GET "+PATH+" HTTP/1.1\r\n"
-      +"Host: "+HOST+"\r\n"
+      +"Host: "+authority+"\r\n"
       +"Upgrade: websocket\r\n"
       +"Connection: Upgrade\r\n"
       +"Sec-WebSocket-Key: "+wsKey+"\r\n"
@@ -236,13 +236,10 @@ final class PhoneDirectMcp {
       throw new IOException("Incomplete authenticated WebSocket frame",partial);
     }
   }
-  private static SSLSocket openBoundTlsSocket(Context owner)throws Exception{
-    ConnectivityManager manager=(ConnectivityManager)owner.getSystemService(
-      Context.CONNECTIVITY_SERVICE);
-    Network network=manager==null?null:manager.getActiveNetwork();
+  private static SSLSocket openBoundTlsSocket(Network network,String host,int port,SSLSocketFactory factory)throws Exception{
     lastStage="dns";
-    InetAddress[] addresses=network!=null?network.getAllByName(HOST)
-      :InetAddress.getAllByName(HOST);
+    InetAddress[] addresses=network!=null?network.getAllByName(host)
+      :InetAddress.getAllByName(host);
     IOException failure=null;
     for(InetAddress address:addresses){
       Socket plain=null;
@@ -250,10 +247,9 @@ final class PhoneDirectMcp {
         lastStage="tcp";
         plain=network!=null?network.getSocketFactory().createSocket():new Socket();
         plain.setTcpNoDelay(true);plain.setKeepAlive(true);
-        plain.connect(new InetSocketAddress(address,443),10000);
+        plain.connect(new InetSocketAddress(address,port),10000);
         lastStage="tls";
-        SSLSocket tls=(SSLSocket)((SSLSocketFactory)SSLSocketFactory.getDefault())
-          .createSocket(plain,HOST,443,true);
+        SSLSocket tls=(SSLSocket)factory.createSocket(plain,host,port,true);
         socketNetwork=network;
         return tls;
       }catch(IOException e){
@@ -265,7 +261,16 @@ final class PhoneDirectMcp {
     throw new IOException("No route to the authenticated Control endpoint");
   }
   private static void session(AgentService owner,String pairedToken)throws Exception{
-    SSLSocket socket=openBoundTlsSocket(owner);
+    ConnectivityManager manager=(ConnectivityManager)owner.getSystemService(Context.CONNECTIVITY_SERVICE);
+    Network network=manager==null?null:manager.getActiveNetwork();
+    // Only the cellular path changes. Existing Wi-Fi/LAN behavior is preserved.
+    boolean cellular=CellularEndpoint.isCellular(manager,network);
+    CellularEndpoint endpoint=cellular?CellularEndpoint.load(owner):null;
+    String host=cellular?endpoint.host:HOST;
+    int port=cellular?endpoint.port:443;
+    SSLSocketFactory factory=cellular?endpoint.factory:(SSLSocketFactory)SSLSocketFactory.getDefault();
+    String authority=cellular?"["+host+"]:"+port:HOST;
+    SSLSocket socket=openBoundTlsSocket(network,host,port,factory);
     active=socket;
     try(SSLSocket sock=socket){
       if(stop)throw new IOException("Control service stopped before TLS handshake");
@@ -274,7 +279,7 @@ final class PhoneDirectMcp {
       sock.setSSLParameters(options);
       sock.setSoTimeout(20000);
       lastStage="tls_handshake";sock.startHandshake();
-      lastStage="wss_upgrade";handshake(sock,pairedToken);
+      lastStage="wss_upgrade";handshake(sock,pairedToken,authority);
       connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();
       lastWireResponseMs=lastSuccess;
       lastPongMs=0;
