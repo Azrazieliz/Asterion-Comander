@@ -1064,7 +1064,7 @@ public final class MainActivity extends Activity {
     else if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty())
       issue="Windows private-LAN pairing is not configured";
     else if(!AgentService.listenerReady)
-      issue="Private-LAN listener is unavailable; native WSS recovering";
+      issue="Private connection unavailable; reconnect the paired Windows worker";
     else issue="Private-LAN phone listener active; checking Windows";
     String detail=issue;
     if(!direct)detail+="\nWindows: "+workerPhoneState+"\n"+
@@ -1359,7 +1359,7 @@ public final class MainActivity extends Activity {
     wide(toolsBody,integrations);
 
     gap(advancedPanel,12);LinearLayout transfer=card();
-    rowTitle(transfer,"Private file transfer","PC → Phone · Paired LAN or existing native WSS",icon("download",DesignSystem.TEAL,24));
+    rowTitle(transfer,"Private file transfer","PC → Phone · Paired private connection",icon("download",DesignSystem.TEAL,24));
     gap(transfer,12);button(transfer,"Send a PC file to this phone","share",true,this::promptWifiTransfer);
     gap(transfer,9);button(transfer,"Check transfer status","refresh",false,this::checkLastTransfer);
      gap(transfer,9);button(transfer,"Resume retained transfer","refresh",false,this::promptResumeTransfer);
@@ -1738,86 +1738,18 @@ public final class MainActivity extends Activity {
     if(transferCancelAction!=null)transferCancelAction.setVisibility(activeTransferId==null?View.GONE:View.VISIBLE);
   }
   private void enablePrivatePhoneRelay(){
-    // Credentials are entered directly into the native app, never in a chat or
-    // GitHub command file. Existing encrypted credentials can be reused.
-    try{
-      JSONObject state=PhoneGitBridge.status(this);
-      if(state.optBoolean("enabled")){
-        showPrivatePhoneRelayStatus();return;
-      }
-      if(state.optBoolean("token_present")){
-        new AlertDialog.Builder(this)
-          .setTitle("Enable direct phone relay")
-          .setMessage("Reuse the existing encrypted repository credential for the optional private queue? This does not install a gateway or create a callable ChatGPT tool.")
-          .setPositiveButton("Enable",(dialog,which)->configurePrivatePhoneRelay("",true))
-          .setNegativeButton("Cancel",null).show();
-        return;
-      }
-    }catch(Exception e){toast("Phone bridge status unavailable");return;}
-    EditText credential=input("",true,"Fine-grained GitHub token");
-    LinearLayout layout=v();layout.setPadding(dp(18),dp(10),dp(18),0);
-    wide(layout,t("Create a GitHub token restricted to the private "
-      +"Azrazieliz/Asterion-Control-Bridge repository, with Contents: Read and write. "
-      +"Paste it here only. It is encrypted in Android Keystore storage.",
-      12,DesignSystem.MUTED,false));
-    gap(layout,12);wide(layout,credential);
-    new AlertDialog.Builder(this).setTitle("Enable direct phone relay")
-      .setView(layout)
-      .setPositiveButton("Enable",(dialog,which)->{
-        String token=credential.getText().toString().trim();
-        credential.setText("");
-        if(token.isEmpty()){toast("A repository-scoped token is required");return;}
-        configurePrivatePhoneRelay(token,true);
-      }).setNegativeButton("Cancel",null).show();
+    toast("External phone relay retired. Use the paired Windows worker.");
   }
-  private void configurePrivatePhoneRelay(String token,boolean enabled){
-    if(phoneBridgeFeedback!=null)phoneBridgeFeedback.setText("Configuring private phone relay...");
-    io.execute(()->{
-      try{
-        JSONObject state=PhoneGitBridge.configure(this,token,enabled);
-        runOnUiThread(()->{
-          if(destroyed)return;
-          if(phoneBridgeFeedback!=null)phoneBridgeFeedback.setText(
-            state.optBoolean("enabled")?"Enabled · checking private command queue":"Relay disabled");
-          if(enabled)startAgent();
-          showPrivatePhoneRelayStatus();
-        });
-      }catch(Exception e){
-        runOnUiThread(()->{
-          if(phoneBridgeFeedback!=null)phoneBridgeFeedback.setText(
-            "Unable to configure relay: "+e.getClass().getSimpleName());
-        });
-      }
-    });
+  private void configurePrivatePhoneRelay(String ignored,boolean enabled){
+    if(phoneBridgeFeedback!=null)phoneBridgeFeedback.setText("External relay retired");
   }
   private void showPrivatePhoneRelayStatus(){
-    try{
-      JSONObject state=PhoneGitBridge.status(this);
-      boolean enabled=state.optBoolean("enabled");
-      long polled=state.optLong("last_poll_ms",0);
-      long success=state.optLong("last_success_ms",0);
-      String text=(enabled?"Enabled":"Disabled")
-        +" · credential: "+(state.optBoolean("token_present")?"saved":"missing")
-        +" · phone service: "+(AgentService.running?"running":"stopped")
-        +"\nLast poll: "+(polled>0?new java.util.Date(polled).toString():"never")
-        +"\nLast success: "+(success>0?new java.util.Date(success).toString():"never")
-        +"\nCompleted commands: "+state.optLong("completed",0)
-        +"\nLast error: "+state.optString("last_error","none");
-      if(phoneBridgeFeedback!=null)phoneBridgeFeedback.setText(
-        enabled?(polled>0L&&System.currentTimeMillis()-polled<30000L&&
-           success>0L&&System.currentTimeMillis()-success<30000L?
-           "Recently active · live connection not guaranteed":
-           success>0L?"Enabled · historical success only":"Enabled · not yet verified"):
-        "Disabled");
-      new AlertDialog.Builder(this).setTitle("Private phone relay status")
-        .setMessage(text).setPositiveButton("Close",null).show();
-    }catch(Exception e){toast("Relay status unavailable");}
+    new AlertDialog.Builder(this).setTitle("Native Windows connection")
+      .setMessage("Only the existing paired Windows worker is supported. No external command relay.")
+      .setPositiveButton("Close",null).show();
   }
   private void disablePrivatePhoneRelay(){
-    new AlertDialog.Builder(this).setTitle("Disable phone relay")
-      .setMessage("Stop polling the private command queue? The encrypted token will remain saved for later reactivation.")
-      .setPositiveButton("Disable",(dialog,which)->configurePrivatePhoneRelay("",false))
-      .setNegativeButton("Cancel",null).show();
+    if(phoneBridgeFeedback!=null)phoneBridgeFeedback.setText("External relay retired");
   }
 
   private void promptWifiTransfer(){
@@ -3243,8 +3175,8 @@ public final class MainActivity extends Activity {
     try{
       JSONObject direct=PhoneDirectMcp.status();
       if(direct.optBoolean("connected")){
-        workerPhoneState="Windows reachable through authenticated native WSS";
-        setPairingFeedback("Connected securely through the existing Android relay");
+        workerPhoneState="Recent authenticated native worker request received";
+        setPairingFeedback("Authenticated native Windows connection");
         updateConnectionIssue();
         return;
       }
@@ -3265,17 +3197,17 @@ public final class MainActivity extends Activity {
           if(PhoneDirectMcp.status().optBoolean("connected",false)){
             ConnectionDiagnostics.success(this);
             runOnUiThread(()->{
-              workerPhoneState="Native authenticated WSS active; private LAN registration not required";
-              setPairingFeedback("Direct Asterion connection active over mobile network");
+              workerPhoneState="Recent authenticated native worker request received";
+              setPairingFeedback("Recent direct Asterion connection verified");
               updateConnectionIssue();
             });
             return;
           }
         }catch(Exception ignored){}
         ConnectionDiagnostics.failure(this,"no_private_route",
-          "Private-LAN registration unavailable; native WSS not verified");
+          "Private route unavailable; native worker not verified");
         runOnUiThread(()->{
-          workerPhoneState="Private LAN unavailable; awaiting direct relay reconnection";
+          workerPhoneState="Private route unavailable; awaiting native worker reconnection";
           updateConnectionIssue();
         });
         return;
