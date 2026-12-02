@@ -1095,8 +1095,9 @@ public final class MainActivity extends Activity {
     if(connectionIssue!=null)connectionIssue.setText(detail);
     // Home communicates the primary state, not a permanent incident log.
     // Screen/Permissions/Incidents own capture, OS approval and stack traces.
-    String homeSummary=direct?
-      "Secure Windows link connected · "+path:
+    String homeSummary=ready?
+      (cellular?"Windows link verified over cellular":"Windows link verified over Wi-Fi"):
+      direct?"Cellular relay connected · checking Windows operations":
       !wanted?"Phone access off · Enable it from Connections":
       !AgentService.running?"Phone control service stopped · Open Connections":
       "Windows link reconnecting · Open Connections for details";
