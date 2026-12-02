@@ -170,15 +170,15 @@ final class AndroidMcp {
       case "control_phone_performance_optimize":return textContent(
         PerformanceManager.prioritizeForegroundNow(owner));
       case "control_phone_ui":{
-        ControlAccessibilityService service=ControlAccessibilityService.active;
-        if(service==null)throw new IllegalStateException("Owner has not enabled Android Accessibility");
-        return textContent(service.dump());
+        return textContent(ControlAccessibilityService.observe(owner));
       }
       case "control_phone_screen":return imageContent(CaptureService.latest);
       case "control_phone_stream_status":return textContent(owner.nativeStreamStatus());
       case "control_phone_input":{
         ControlAccessibilityService access=ControlAccessibilityService.active;
-        if(access==null)throw new IllegalStateException("Owner has not enabled Android Accessibility");
+        if(access==null)return textContent(new JSONObject().put("ok",false)
+          .put("error",ControlAccessibilityService.unavailableReason(owner))
+          .put("accessibility",ControlAccessibilityService.status(owner,true)));
         return textContent(new JSONObject().put("ok",access.action(args)));
       }
       case "control_phone_apps":return textContent(AppCatalog.list(owner));
@@ -195,7 +195,7 @@ final class AndroidMcp {
       case "control_phone_app_launch":return textContent(AppCatalog.requestLaunch(owner,args.getString("package")));
       case "control_phone_chat_direct":{
         ControlAccessibilityService control=ControlAccessibilityService.active;
-        if(control==null)throw new IllegalStateException("Accessibility not enabled");
+        if(control==null)throw new IllegalStateException(ControlAccessibilityService.unavailableReason(owner));
         String message=args.getString("message");
         if(message.isBlank()||message.length()>3000)
           throw new IllegalArgumentException("Invalid direct ChatGPT message");
@@ -210,7 +210,7 @@ final class AndroidMcp {
       }
       case "control_phone_chat_new":{
         ControlAccessibilityService service=ControlAccessibilityService.active;
-        if(service==null)throw new IllegalStateException("Accessibility not enabled");
+        if(service==null)throw new IllegalStateException(ControlAccessibilityService.unavailableReason(owner));
         return textContent(service.requestNewChat());
       }
       case "control_phone_continuation_status":{

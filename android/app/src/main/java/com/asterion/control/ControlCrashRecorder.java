@@ -47,7 +47,7 @@ final class ControlCrashRecorder {
     }
     private static void write(Context owner,Thread thread,Throwable error)throws Exception {
         JSONObject document=new JSONObject()
-            .put("schema_version",1)
+            .put("schema_version",2)
             .put("timestamp_ms",System.currentTimeMillis())
             .put("process",processSuffix())
             .put("exception_type",error.getClass().getName())
@@ -55,18 +55,18 @@ final class ControlCrashRecorder {
                 "main":"background")
             .put("exception_message_saved",false)
             .put("sensitive_data_saved",false);
-        JSONArray frames=new JSONArray();
-        StackTraceElement[] trace=error.getStackTrace();
-        for(int i=0;i<Math.min(36,trace.length);i++){
-            StackTraceElement frame=trace[i];
-            frames.put(new JSONObject()
-                .put("class",frame.getClassName())
-                .put("method",frame.getMethodName())
-                .put("source",frame.getFileName())
-                .put("line",frame.getLineNumber()));
+        document.put("frames",frames(error,24));
+        JSONArray causes=new JSONArray();
+        Throwable next=error.getCause();
+        java.util.Set<Throwable> visited=java.util.Collections.newSetFromMap(
+            new java.util.IdentityHashMap<>());
+        visited.add(error);
+        while(next!=null&&causes.length()<4&&visited.add(next)){
+            causes.put(new JSONObject().put("exception_type",next.getClass().getName())
+                .put("frames",frames(next,12)));
+            next=next.getCause();
         }
-        document.put("frames",frames);
-        // Full exception causes/messages intentionally never persisted.
+        document.put("causes",causes);
         AtomicFile file=new AtomicFile(destination(owner,processSuffix()));
         FileOutputStream out=null;
         try{
@@ -79,6 +79,19 @@ final class ControlCrashRecorder {
             if(out!=null)file.failWrite(out);
             throw failure;
         }
+    }
+    private static JSONArray frames(Throwable error,int limit)throws Exception{
+        JSONArray frames=new JSONArray();
+        StackTraceElement[] trace=error.getStackTrace();
+        for(int i=0;i<Math.min(limit,trace.length);i++){
+            StackTraceElement frame=trace[i];
+            frames.put(new JSONObject()
+                .put("class",frame.getClassName())
+                .put("method",frame.getMethodName())
+                .put("source",frame.getFileName())
+                .put("line",frame.getLineNumber()));
+        }
+        return frames;
     }
     static JSONObject last(Context context,String process){
         try{

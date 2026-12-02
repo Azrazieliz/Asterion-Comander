@@ -519,12 +519,13 @@ public final class AgentService extends Service {
     }
     if(method.equals("GET")&&path.equals("/health")){json(out,200,health());return;}
     if(method.equals("GET")&&path.equals("/ui")){
-      ControlAccessibilityService a=ControlAccessibilityService.active;
-      json(out,a==null?503:200,a==null?error("Accessibility not enabled"):a.dump());return;
+      JSONObject observation=ControlAccessibilityService.observe(this);
+      json(out,observation.has("error")?503:200,observation);return;
     }
     if(method.equals("POST")&&path.equals("/input")){
       ControlAccessibilityService a=ControlAccessibilityService.active;
-      if(a==null){json(out,503,error("Enable Asterion accessibility service"));return;}
+      if(a==null){json(out,503,error(ControlAccessibilityService.unavailableReason(this))
+        .put("accessibility",ControlAccessibilityService.status(this,true)));return;}
       boolean ok=a.action(body);json(out,ok?200:400,new JSONObject().put("ok",ok));return;
     }
     if(method.equals("GET")&&path.equals("/screen")){
@@ -613,6 +614,7 @@ public final class AgentService extends Service {
       .put("control_version_code",Build.VERSION.SDK_INT>=28?
         packageInfo.getLongVersionCode():packageInfo.versionCode)
       .put("accessible",ControlAccessibilityService.active!=null).put("capture",CaptureService.active)
+      .put("accessibility",ControlAccessibilityService.status(this,true))
       .put("screen_width",m.widthPixels).put("screen_height",m.heightPixels)
       .put("frame_width",CaptureService.width).put("frame_height",CaptureService.height)
       .put("battery",b).put("memory_available",mem.availMem).put("memory_total",mem.totalMem)

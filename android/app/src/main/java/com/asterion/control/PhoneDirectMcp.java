@@ -19,6 +19,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
@@ -31,6 +35,7 @@ final class PhoneDirectMcp {
   private static final AtomicBoolean STARTED=new AtomicBoolean(false);
   private static volatile boolean stop=false,connected=false;
   private static volatile Socket active;
+  private static volatile WindowsLink windowsLink;
   private static volatile String phase="stopped",lastError="",lastStage="idle",lastErrorDetail="";
   private static volatile Network socketNetwork;
   private static volatile Context appContext;
@@ -45,6 +50,50 @@ final class PhoneDirectMcp {
   private static Thread worker;
   private static AgentService requestedOwner;
   private PhoneDirectMcp(){}
+
+  static boolean cellularRoute(Context context){
+    ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
+    return manager!=null&&CellularEndpoint.isCellular(manager,manager.getActiveNetwork());
+  }
+
+  static JSONObject windowsRequest(String method,String path,String token,JSONObject body)throws Exception{
+    WindowsLink link=windowsLink;
+    if(link==null||!connected)throw new IOException("Cellular Control link is reconnecting");
+    if(token==null||token.length()<32)throw new IOException("Windows pairing authorization unavailable");
+    return link.request(new JSONObject().put("method",method).put("path",path)
+      .put("token",token).put("body",body==null?JSONObject.NULL:body));
+  }
+
+  private static final class WindowsLink {
+    final OutputStream output;
+    final ConcurrentHashMap<String,CompletableFuture<JSONObject>> pending=new ConcurrentHashMap<>();
+    private boolean closed;
+    WindowsLink(OutputStream output){this.output=output;}
+    JSONObject request(JSONObject request)throws Exception{
+      String id=UUID.randomUUID().toString().replace("-","");
+      CompletableFuture<JSONObject> result=new CompletableFuture<>();
+      synchronized(this){
+        if(closed)throw new IOException("Cellular Control link is reconnecting");
+        if(pending.size()>=4)throw new IOException("Windows request capacity reached");
+        pending.put(id,result);
+      }
+      try{
+        JSONObject message=new JSONObject().put("id",id).put("pc_request",request);
+        writeMasked(output,1,message.toString().getBytes(StandardCharsets.UTF_8));
+        return result.get(11,TimeUnit.SECONDS);
+      }finally{pending.remove(id);}
+    }
+    void accept(String id,JSONObject answer){
+      CompletableFuture<JSONObject> request=pending.get(id);
+      if(request!=null)request.complete(answer);
+    }
+    synchronized void close(){
+      closed=true;
+      for(CompletableFuture<JSONObject> result:pending.values())
+        result.completeExceptionally(new IOException("Cellular link ended; Windows outcome unknown"));
+      pending.clear();
+    }
+  }
 
   static synchronized void start(AgentService owner){
     requestedOwner=owner;
@@ -211,6 +260,7 @@ final class PhoneDirectMcp {
   }
   private static void writeMasked(OutputStream out,int opcode,byte[] payload)throws Exception{
     if(payload.length>8_000_000)throw new IllegalArgumentException("WebSocket response too large");
+    synchronized(out){
     out.write(0x80|opcode);
     if(payload.length<126){
       out.write(0x80|payload.length);
@@ -223,8 +273,14 @@ final class PhoneDirectMcp {
       for(int b=7;b>=0;b--)out.write((int)(length>>>(b*8))&255);
     }
     byte[] mask=new byte[4];RANDOM.nextBytes(mask);out.write(mask);
-    for(int i=0;i<payload.length;i++)out.write(payload[i]^mask[i%4]);
+    byte[] block=new byte[Math.min(8192,payload.length)];
+    for(int offset=0;offset<payload.length;offset+=block.length){
+      int count=Math.min(block.length,payload.length-offset);
+      for(int i=0;i<count;i++)block[i]=(byte)(payload[offset+i]^mask[(offset+i)%4]);
+      out.write(block,0,count);
+    }
     out.flush();
+    }
   }
   private static long unsigned(InputStream in)throws Exception{
     int c=in.read();if(c<0)throw new java.io.EOFException("WSS disconnected");
@@ -303,6 +359,9 @@ final class PhoneDirectMcp {
       outstandingPingAtMs=0;
       ControlEventJournal.write(owner,"transport_connected","wss_upgrade","connected","authenticated",0);
       InputStream in=sock.getInputStream();OutputStream out=sock.getOutputStream();
+      WindowsLink link=new WindowsLink(out);
+      windowsLink=link;
+      try{
       while(!stop){
         Frame frame;
         try{frame=readFrame(in);}
@@ -335,6 +394,8 @@ final class PhoneDirectMcp {
         outstandingPingAtMs=0;
         JSONObject event=new JSONObject(new String(frame.payload,StandardCharsets.UTF_8));
         String id=event.optString("id","");
+        JSONObject pcAnswer=event.optJSONObject("pc_response");
+        if(pcAnswer!=null){link.accept(id,pcAnswer);continue;}
         JSONObject rpc=event.optJSONObject("rpc");
         if(!id.matches("[a-f0-9]{32}")||rpc==null)continue;
         JSONObject answer=AndroidMcp.handle(owner,rpc);
@@ -344,6 +405,7 @@ final class PhoneDirectMcp {
         writeMasked(out,1,response.toString().getBytes(StandardCharsets.UTF_8));
         lastSuccess=System.currentTimeMillis();
       }
+      }finally{windowsLink=null;link.close();}
     }
   }
 }

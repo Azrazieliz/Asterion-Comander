@@ -11,11 +11,13 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 from pathlib import Path
 from typing import Any
 
 from .diagnostic_core import try_record
+from .native_phone_pc import rejection, windows_request
 from .pairing import is_authorized as paired_device_is_authorized
 from .phone_bridge import load as load_registered_phone
 from fastapi import APIRouter, WebSocket
@@ -112,6 +114,23 @@ async def phone_live(ws: WebSocket):
         _active_registration=registration
     try_record("phone_connected",component="phone_wss_relay",state="connected",
                attributes={"stage":"websocket_accepted"})
+    requests: dict[str, asyncio.Task] = {}
+
+    async def send_windows_result(identity, response):
+        async with _send_lock:
+            if _active is ws and _session_authorized(ws):
+                await ws.send_text(json.dumps({"id": identity, "pc_response": response},
+                                              separators=(",", ":")))
+
+    async def answer_windows(identity, frame):
+        try:
+            response = await windows_request(frame)
+            await send_windows_result(identity, response)
+        except (RuntimeError, WebSocketDisconnect, OSError):
+            pass
+        finally:
+            requests.pop(identity, None)
+
     try:
         while True:
             raw = await ws.receive_text()
@@ -130,6 +149,14 @@ async def phone_live(ws: WebSocket):
             id_ = message.get("id")
             if not isinstance(id_, str):
                 continue
+            if "pc_request" in message:
+                if not re.fullmatch("[a-f0-9]{32}", id_) or id_ in requests:
+                    continue
+                if len(requests) >= 4:
+                    await send_windows_result(id_, rejection(429, "windows_request_capacity"))
+                    continue
+                requests[id_] = asyncio.create_task(answer_windows(id_, message["pc_request"]))
+                continue
             future = _pending.pop(id_, None)
             if future is None or future.done():
                 continue
@@ -141,6 +168,11 @@ async def phone_live(ws: WebSocket):
     except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:
+        running = list(requests.values())
+        for task in running:
+            task.cancel()
+        if running:
+            await asyncio.gather(*running, return_exceptions=True)
         if _active is ws:
             _active = None
             _active_registration = None

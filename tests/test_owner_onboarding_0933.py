@@ -15,15 +15,21 @@ class OwnerOnboardingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source=JAVA.read_text("utf8")
 
-    def test_home_has_direct_routes_without_duplicated_web_tabs(self):
+    def test_home_shows_assistant_and_browser_with_one_tools_destination(self):
         s=self.source
+        home=s.split("private View scrollHome()",1)[1].split("private TextView smallMetric",1)[0]
         for direct in (
             '"Add app","devices",this::showAppBridgeApprovals',
             '"Diagnose","activity",this::showCrossAppDiagnostics',
             '"Permissions","shield",this::showPermissionsHub',
             '"Tools","settings",()->show(4)',
         ):
-            self.assertIn(direct,s)
+            self.assertNotIn(direct,home)
+        self.assertIn('this::showPhoneAiChat',home)
+        self.assertIn('new Intent(this,BrowserActivity.class)',home)
+        for existing in ('this::showAppBridgeApprovals','this::showCrossAppDiagnostics',
+                         'this::showPermissionsHub'):
+            self.assertIn(existing,s)
         self.assertIn('showRemoteSection("diagnostics")',s)
 
     def test_installed_apps_are_searchable_and_tappable(self):

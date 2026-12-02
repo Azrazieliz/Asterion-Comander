@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.accessibilityservice.InputMethod;
 import android.os.Build;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.SurroundingText;
 import android.view.KeyEvent;
@@ -16,6 +19,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
+import android.provider.Settings;
 import android.view.accessibility.AccessibilityNodeInfo;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -24,8 +28,49 @@ import java.util.concurrent.TimeUnit;
 
 public final class ControlAccessibilityService extends AccessibilityService {
   public static volatile ControlAccessibilityService active;
+  private static volatile ControlAccessibilityService running;
   private final Handler main = new Handler(Looper.getMainLooper());
+  @Override public void onCreate(){super.onCreate();running=this;}
   @Override protected void onServiceConnected() { super.onServiceConnected(); active = this; }
+  @Override public boolean onUnbind(Intent intent) {
+    if(active==this)active=null;
+    return super.onUnbind(intent);
+  }
+
+  static boolean enabledInAndroid(Context context){
+    String enabled=Settings.Secure.getString(context.getContentResolver(),
+      Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+    if(enabled==null)return false;
+    ComponentName component=new ComponentName(context,ControlAccessibilityService.class);
+    for(String name:enabled.split(":"))
+      if(component.equals(ComponentName.unflattenFromString(name)))return true;
+    return false;
+  }
+  static String unavailableReason(Context context){
+    return enabledInAndroid(context)?"accessibility_service_not_bound":"accessibility_disabled_in_android";
+  }
+  static String stateLabel(Context context){
+    if(active!=null)return "Service bound";
+    return enabledInAndroid(context)?"Enabled · waiting for Android binding":"Disabled in Android";
+  }
+  static JSONObject status(Context context,boolean remoteAuthorized)throws Exception{
+    boolean enabled=enabledInAndroid(context);
+    boolean bound=active!=null;
+    return new JSONObject().put("enabled_in_android",enabled)
+      .put("owner_grant_in_android",enabled)
+      .put("service_bound",bound).put("service_running",running!=null)
+      .put("remote_authorized",remoteAuthorized)
+      .put("active_window_available",JSONObject.NULL);
+  }
+  static JSONObject observe(Context context)throws Exception{
+    ControlAccessibilityService service=active;
+    JSONObject state=status(context,true);
+    if(service==null)return new JSONObject().put("available",false)
+      .put("error",unavailableReason(context)).put("accessibility",state);
+    JSONObject result=service.dump();
+    state.put("active_window_available",result.has("available")?result.get("available"):JSONObject.NULL);
+    return result.put("accessibility",state);
+  }
   @Override public InputMethod onCreateInputMethod(){return new InputMethod(this);}
   /** Android 13+ native input connection is available even when ChatGPT's
    * Compose view does not export a text-editable AccessibilityNodeInfo. */
@@ -597,7 +642,11 @@ public final class ControlAccessibilityService extends AccessibilityService {
     return output[0];
   }
   @Override public void onInterrupt() { }
-  @Override public void onDestroy() { if(active == this) active = null; super.onDestroy(); }
+  @Override public void onDestroy() {
+    if(active==this)active=null;
+    if(running==this)running=null;
+    super.onDestroy();
+  }
   public boolean action(JSONObject a) {
     final String cmd = a.optString("action", "");
     final CountDownLatch done = new CountDownLatch(1);
@@ -676,7 +725,7 @@ public final class ControlAccessibilityService extends AccessibilityService {
   public JSONObject dump() {
     final CountDownLatch done = new CountDownLatch(1);
     final JSONObject result = new JSONObject();
-    main.post(() -> { try {
+    Runnable observe=() -> { try {
       AccessibilityNodeInfo root=getRootInActiveWindow();
       result.put("available",root!=null);
       result.put("foreground_package",root==null||root.getPackageName()==null?"":root.getPackageName().toString());
@@ -688,14 +737,19 @@ public final class ControlAccessibilityService extends AccessibilityService {
         .put("draft_empty",editor!=null&&"com.openai.chatgpt".equals(editor.packageName)
           &&"".equals(inputText(chatKeyboard()))));
       if(root!=null)result.put("root",node(root,0,new int[]{0}));
-    }catch(Exception ignore){} finally {done.countDown();} });
-    try{done.await(4,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+    }catch(Exception ignore){} finally {done.countDown();} };
+    if(Looper.myLooper()==main.getLooper())observe.run();else main.post(observe);
+    try{
+      if(!done.await(4,TimeUnit.SECONDS))return new JSONObject(
+        java.util.Collections.singletonMap("error","accessibility_observation_timed_out"));
+    }catch(InterruptedException e){Thread.currentThread().interrupt();}
     return result;
   }
   private JSONObject node(AccessibilityNodeInfo n,int depth,int[] count) throws Exception {
     JSONObject o=new JSONObject(); count[0]++;
-    o.put("class",String.valueOf(n.getClassName()));o.put("text",String.valueOf(n.getText()==null?"":n.getText()));
-    o.put("description",String.valueOf(n.getContentDescription()==null?"":n.getContentDescription()));
+    o.put("class",String.valueOf(n.getClassName()));
+    o.put("text",n.isPassword()||n.getText()==null?"":n.getText().toString());
+    o.put("description",n.isPassword()||n.getContentDescription()==null?"":n.getContentDescription().toString());
     o.put("id",n.getViewIdResourceName());o.put("clickable",n.isClickable());
     Rect b=new Rect();n.getBoundsInScreen(b);o.put("bounds",new JSONArray().put(b.left).put(b.top).put(b.right).put(b.bottom));
     if(depth<12&&count[0]<250){JSONArray children=new JSONArray();for(int i=0;i<n.getChildCount()&&count[0]<250;i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)children.put(node(child,depth+1,count));}o.put("children",children);}

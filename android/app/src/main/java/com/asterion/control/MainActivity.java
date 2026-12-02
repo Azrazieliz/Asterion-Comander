@@ -86,6 +86,7 @@ public final class MainActivity extends Activity {
   private boolean pendingVpnFullTunnel=false;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
+  private final ExecutorService remoteIo=Executors.newSingleThreadExecutor();
   private SharedPreferences prefs;
   private LinearLayout root,navbar,content,homeBody,healthBody,devicesBody;
   private FrameLayout stage;
@@ -103,6 +104,15 @@ public final class MainActivity extends Activity {
   private DesignSystem.Meter batteryMeter,memoryMeter,storageMeter;
   private EditText serverUrl,serverToken,localAddress;
   private WebView web;
+  private LinearLayout cellularRemote;
+  private android.widget.ImageView remoteImage;
+  private TextView cellularRemoteDetail;
+  private View cellularKeyboard;
+  private volatile int remoteGeneration=0;
+  private boolean remoteVisible=false, remoteImageFresh=false;
+  private boolean resumed=false;
+  private float remoteDownX,remoteDownY;
+  private final Runnable remoteRefresh=()->refreshCellularDesktop(remoteGeneration);
   private LinearLayout emptyRemote;
   private boolean advancedSetupVisible=false;
   private LinearLayout advancedSetup;
@@ -115,6 +125,8 @@ public final class MainActivity extends Activity {
   private String fullRepairTicket="";
   private String workerPhoneState="Windows-to-phone connection not checked yet";
   private long lastHostRefresh=0;
+  private long windowsVerifiedAt=0;
+  private boolean windowsVerifiedOnCellular=false;
   private boolean destroyed=false;
   private boolean runVoiceTestAfterPermission=false;
   private TextView voiceTestStatus;
@@ -231,15 +243,14 @@ public final class MainActivity extends Activity {
     button(homeBody,"Open assistant","activity",true,this::showPhoneAiChat);gap(homeBody,12);
     LinearLayout hero=card();hero.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,22));
     LinearLayout r=h();r.addView(squareIcon("monitor",0xFFD4C9FF));LinearLayout copy=v();copy.setPadding(dp(13),0,0,0);
-    copy.addView(eyebrow("WINDOWS COMPUTER"));margin(copy,t("LAPTOP-1LI4VRCJ",17,DesignSystem.TEXT,true),5);r.addView(copy,new LinearLayout.LayoutParams(0,-2,1));wide(hero,r);
+    copy.addView(t("Windows PC",17,DesignSystem.TEXT,true));r.addView(copy,new LinearLayout.LayoutParams(0,-2,1));wide(hero,r);
     pcConnection=t("Checking your computer…",12.5f,DesignSystem.MUTED,false);margin(hero,pcConnection,17);
-    gap(hero,17);button(hero,"Open remote desktop","monitor",true,()->show(1));wide(homeBody,hero);gap(homeBody,12);
+    wide(homeBody,hero);gap(homeBody,12);
     LinearLayout phone=clickableCard(()->show(3));LinearLayout phoneR=h();phoneR.addView(squareIcon("phone",DesignSystem.TEAL));
     LinearLayout phoneCopy=v();phoneCopy.setPadding(dp(12),0,0,0);phoneCopy.addView(eyebrow("ANDROID · THIS PHONE"));
     margin(phoneCopy,t(Build.MODEL,15,DesignSystem.TEXT,true),6);
     homeAgent=t("Remote access is off",12,DesignSystem.MUTED,false);margin(phoneCopy,homeAgent,6);
     phoneR.addView(phoneCopy,new LinearLayout.LayoutParams(0,-2,1));phoneR.addView(icon("arrow",DesignSystem.MUTED,19));wide(phone,phoneR);wide(homeBody,phone);
-    gap(homeBody,10);button(homeBody,"Auto-repair connection","refresh",true,()->fullRepair(false));
     homeConnectionIssue=t("Checking native connection…",12,DesignSystem.MUTED,false);
     homeConnectionIssue.setMaxLines(6);margin(homeBody,homeConnectionIssue,8);
     gap(homeBody,26);LinearLayout healthTitle=h();healthTitle.addView(eyebrow("PHONE HEALTH"),new LinearLayout.LayoutParams(0,-2,1));
@@ -249,19 +260,7 @@ public final class MainActivity extends Activity {
     homeThermal=smallMetric(metrics,"THERMAL","—",DesignSystem.PURPLE);
     homeMemory=smallMetric(metrics,"FREE RAM","—",DesignSystem.WARNING);wide(homeBody,metrics);
     gap(homeBody,13);
-    LinearLayout quick=card();
-    rowTitle(quick,"Applications & tools","",icon("settings",DesignSystem.TEAL,22));
-    gap(quick,13);
-    twoActions(quick,"Add app","devices",this::showAppBridgeApprovals,
-      "Tools","settings",()->show(4));
-    gap(quick,9);
-    button(quick,"Asterion Browser","globe",false,()->startActivity(new Intent(this,BrowserActivity.class)));
-    gap(quick,9);
-    twoActions(quick,"Diagnose","activity",this::showCrossAppDiagnostics,
-      "Permissions","shield",this::showPermissionsHub);
-    wide(homeBody,quick);
-    gap(homeBody,20);
-    LinearLayout privacy=card();rowTitle(privacy,"Permissions","Device access and connected applications",icon("shield",DesignSystem.TEAL,24));wide(homeBody,privacy);
+    button(homeBody,"Browser","globe",false,()->startActivity(new Intent(this,BrowserActivity.class)));
     return scroll(homeBody);
   }
   private TextView smallMetric(LinearLayout p,String name,String initial,int color){
@@ -273,7 +272,8 @@ public final class MainActivity extends Activity {
   }
   private View remotePage(){LinearLayout layout=v();layout.setPadding(dp(17),dp(11),dp(17),dp(14));
     LinearLayout title=h();LinearLayout labels=v();labels.addView(eyebrow("REMOTE VIEW"));margin(labels,t("Remote control",21,DesignSystem.TEXT,true),7);title.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->{if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE){web.evaluateJavascript("(function(){if(typeof state!==\'undefined\'&&state.page===\'android\'&&typeof discover===\'function\'){discover();}else if(typeof startLive===\'function\'){startLive();}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
+    LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->{if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE&&
+        !PhoneDirectMcp.cellularRoute(this)){web.evaluateJavascript("(function(){if(typeof state!==\'undefined\'&&state.page===\'android\'&&typeof discover===\'function\'){discover();}else if(typeof startLive===\'function\'){startLive();}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
     remoteConnection=t("Checking Windows connection…",12,DesignSystem.MUTED,false);margin(layout,remoteConnection,10);gap(layout,10);
     LinearLayout remoteTabs=h();
     action(remoteTabs,"PC","monitor",false,()->showRemoteSection("desktop"));
@@ -294,6 +294,27 @@ public final class MainActivity extends Activity {
            JSONObject.quote(pendingRemoteSection)+");})()",null);
       }
     });frame.addView(web,new FrameLayout.LayoutParams(-1,-1));
+    cellularRemote=v();cellularRemote.setVisibility(View.GONE);pad(cellularRemote,10,10);
+    remoteImage=new android.widget.ImageView(this);
+    remoteImage.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+    remoteImage.setContentDescription("Live Windows desktop");
+    remoteImage.setOnTouchListener((image,event)->{
+      if(!remoteImageFresh)return false;
+      if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
+        remoteDownX=event.getX();remoteDownY=event.getY();
+      }
+      if(event.getAction()==android.view.MotionEvent.ACTION_UP&&
+          Math.hypot(event.getX()-remoteDownX,event.getY()-remoteDownY)<dp(12))
+        sendDesktopPointer(event);
+      return true;
+    });
+    cellularRemote.addView(remoteImage,new LinearLayout.LayoutParams(-1,0,1));
+    cellularRemoteDetail=t("",12,DesignSystem.MUTED,false);
+    wide(cellularRemote,cellularRemoteDetail);
+    LinearLayout keyboard=h();
+    action(keyboard,"Type text","edit",false,this::showDesktopKeyboard);
+    cellularKeyboard=keyboard;wide(cellularRemote,keyboard);
+    frame.addView(cellularRemote,new FrameLayout.LayoutParams(-1,-1));
     emptyRemote=v();emptyRemote.setGravity(Gravity.CENTER);pad(emptyRemote,24,16);
     DesignSystem.Icon big=icon("monitor",DesignSystem.PURPLE,42);emptyRemote.addView(big);
     TextView heading=t("Connect to your PC",21,DesignSystem.TEXT,true);heading.setGravity(Gravity.CENTER);margin(emptyRemote,heading,18);
@@ -1033,7 +1054,7 @@ public final class MainActivity extends Activity {
     },1300);
     if(!CaptureService.active) {
       beginCapture(); // Android itself asks for fresh user consent; no silent recording.
-    } else if(ControlAccessibilityService.active==null) {
+    } else if(!ControlAccessibilityService.enabledInAndroid(this)) {
       toast("Android input access needs your approval");
       try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
       catch(Exception e){ConnectionDiagnostics.failure(this,"accessibility_settings",
@@ -1043,20 +1064,22 @@ public final class MainActivity extends Activity {
   }
   private void updateConnectionIssue(){
     boolean direct=false;
-    String path="unknown";
     try{
       direct=PhoneDirectMcp.status().optBoolean("connected",false);
-      path=TransportConnectivity.report(this).optString("network","unknown");
     }catch(Exception ignored){}
+    boolean cellular=PhoneDirectMcp.cellularRoute(this);
+    boolean ready=windowsVerifiedAt>0&&
+      android.os.SystemClock.elapsedRealtime()-windowsVerifiedAt<18000&&
+      windowsVerifiedOnCellular==cellular&&(!cellular||direct);
     boolean wanted=getSharedPreferences("agent",MODE_PRIVATE)
       .getBoolean(AgentService.PREF_REMOTE_ENABLED,false);
     String issue;
     if(direct){
       // A native phone-outbound authenticated WSS is NOT a broken Windows
       // connection because optional private-LAN screen sharing is unavailable.
-      issue="Secure Asterion link connected over "+path;
+      issue=ready?"Windows link verified over cellular":"Cellular relay connected · checking Windows operations";
       if(ControlAccessibilityService.active==null)
-        issue+="\nRemote touch requires Android Accessibility consent";
+        issue+="\nRemote touch · "+ControlAccessibilityService.stateLabel(this);
       if(!CaptureService.active)
         issue+="\nScreen streaming is off (Android approval required)";
     }else if(!wanted)issue="Phone control agent is disabled";
@@ -1080,7 +1103,7 @@ public final class MainActivity extends Activity {
     if(homeConnectionIssue!=null){
       homeConnectionIssue.setText(homeSummary);
       homeConnectionIssue.setMaxLines(2);
-      homeConnectionIssue.setTextColor(direct?DesignSystem.TEAL:
+      homeConnectionIssue.setTextColor(ready?DesignSystem.TEAL:
           wanted?DesignSystem.WARNING:DesignSystem.MUTED);
     }
   }
@@ -1102,17 +1125,17 @@ public final class MainActivity extends Activity {
     fullRepairTicket="";
     setPairingFeedback(force?"Force reinitialize: recovering Windows, native WebSocket and Android…":
       "Auto-repair: checking Windows, native WebSocket, Android and video…");
-    if(force){
+    if(force&&!PhoneDirectMcp.cellularRoute(this)){
       // Android only: restart listener without revoking saved authorization.
       stopService(new Intent(this,AgentService.class));
-      handler.postDelayed(()->{if(!destroyed){startAgent();submitFullRepair(force,0);}},1200);
-    }else{startAgent();submitFullRepair(force,0);}
+      handler.postDelayed(()->{if(!destroyed){startAgent();submitFullRepair(force);}},1200);
+    }else{startAgent();submitFullRepair(force);}
   }
-  private void submitFullRepair(boolean force,int retry){
+  private void submitFullRepair(boolean force){
     if(destroyed||!fullRepairInProgress)return;
     io.execute(()->{
       try{
-        JSONObject job=pcTransferRequest("/api/v1/recovery/start","POST",
+        JSONObject job=requestWindows("/api/v1/recovery/start","POST",
           new JSONObject().put("mode",force?"force":"auto"));
         String ticket=job.getString("id");
         runOnUiThread(()->{
@@ -1120,33 +1143,27 @@ public final class MainActivity extends Activity {
           fullRepairTicket=ticket;
           setPairingFeedback("Windows repair started · verifying worker, phone, direct WebSocket and video…");
           if(AgentService.running)registerPhone();
-          pollFullRepair(ticket,0,force);
+          pollFullRepair(ticket,0);
         });
       }catch(Exception e){
         runOnUiThread(()->{
           if(destroyed||!fullRepairInProgress)return;
-          if(retry<15){
-            setPairingFeedback("Waiting for the independent Windows worker watchdog · "+
-              (retry+1)+"/16 checks. Pairing preserved.");
-            handler.postDelayed(()->submitFullRepair(force,retry+1),4000);
-          }else{
-            fullRepairInProgress=false;
-            setPairingFeedback("Full recovery incomplete: Windows worker or recovery endpoint "+
-              "could not be contacted. The independent Windows watchdog must be installed. "+
-              "Existing pairing was not changed.");
-          }
+          fullRepairInProgress=false;
+          String detail=windowsFailure(e);
+          setPairingFeedback("Recovery could not be confirmed. "+detail);
+          checkHost();
         });
       }
     });
   }
-  private void pollFullRepair(String ticket,int attempt,boolean force){
+  private void pollFullRepair(String ticket,int attempt){
     if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
     io.execute(()->{
       String phase="running",detail="Waiting for native recovery verification";
       try{
-        JSONObject result=pcTransferRequest("/api/v1/recovery/status","GET",null);
+        JSONObject result=requestWindows("/api/v1/recovery/status","GET",null);
         if(!ticket.equals(result.optString("id")))
-          throw new IllegalStateException("Different repair receipt: no replay");
+          throw new IllegalStateException("The retained Windows recovery receipt changed");
         phase=result.optString("phase","running");
         JSONObject steps=result.optJSONObject("steps");
         detail="Windows: "+(steps==null?"unchecked":steps.optString("windows_worker","checking"))+
@@ -1156,7 +1173,13 @@ public final class MainActivity extends Activity {
           "\nVideo: "+(steps==null?"unchecked":steps.optString("live_video","checking"));
         if(result.has("error")&&!result.optString("error").isEmpty())
           detail+="\n"+result.optString("error","");
-      }catch(Exception e){detail="Windows recovery receipt unavailable: "+e.getClass().getSimpleName();}
+      }catch(Exception e){
+        detail=windowsFailure(e);
+        if(e instanceof IllegalStateException||
+            (e instanceof WindowsRequestFailure&&
+             java.util.Arrays.asList(401,403,404).contains(((WindowsRequestFailure)e).status)))
+          phase="failed";
+      }
       final String state=phase,summary=detail;
       runOnUiThread(()->{
         if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
@@ -1170,11 +1193,11 @@ public final class MainActivity extends Activity {
           if(!CaptureService.active)beginCapture();
         }else if("partial".equals(state)||"failed".equals(state)||"stale".equals(state)||attempt>=45){
           fullRepairInProgress=false;
-          setPairingFeedback("Full repair NOT verified. Pairing preserved.\n"+summary);
+          setPairingFeedback("Recovery could not be verified.\n"+summary);
           updateConnectionIssue();
         }else{
-          setPairingFeedback("Recovering entire native connection ("+(attempt+1)+"/46)\n"+summary);
-          handler.postDelayed(()->pollFullRepair(ticket,attempt+1,force),2000);
+          setPairingFeedback("Checking the Windows recovery receipt\n"+summary);
+          handler.postDelayed(()->pollFullRepair(ticket,attempt+1),2000);
         }
       });
     });
@@ -1265,11 +1288,7 @@ public final class MainActivity extends Activity {
       "Local AI workspace • verified model status is available separately",
       icon("activity",DesignSystem.PURPLE,23));
     gap(intelligence,12);
-    button(intelligence,"Open assistant","activity",true,
-      this::showPhoneAiChat);
-    gap(intelligence,9);
-    twoActions(intelligence,"Model status","check",this::showPhoneAiStatus,
-      "App integrations","settings",this::showAppBridgeApprovals);
+    button(intelligence,"Model status","check",false,this::showPhoneAiStatus);
     gap(intelligence,9);
     button(intelligence,"Local AI behavior & reasoning","settings",false,
       this::showPhoneAiPreferences);
@@ -1305,9 +1324,6 @@ public final class MainActivity extends Activity {
     gap(privacyTools,9);
     button(privacyTools,"Android permissions","shield",false,
       this::showPermissionsHub);
-    gap(privacyTools,9);
-    button(privacyTools,"Advanced privacy settings","settings",false,
-      this::showSecurityChoices);
     wide(toolsBody,privacyTools);
 
     // Internal relays, checkpoints and observation have authenticated APIs,
@@ -1581,19 +1597,9 @@ public final class MainActivity extends Activity {
       toast("Windows Control is not paired");return;
     }
     io.execute(()->{
-      HttpURLConnection connection=null;
       String message;
       try{
-        connection=(HttpURLConnection)new URL(host+
-          "/api/v1/intelligence/capabilities").openConnection();
-        connection.setConnectTimeout(4000);
-        connection.setReadTimeout(8000);
-        connection.setRequestProperty("Authorization","Bearer "+token);
-        int status=connection.getResponseCode();
-        if(status!=200)throw new IllegalStateException("HTTP "+status);
-        byte[] raw=connection.getInputStream().readNBytes(16385);
-        if(raw.length>16384)throw new IllegalStateException("Response too large");
-        JSONObject data=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+        JSONObject data=requestWindows("/api/v1/intelligence/capabilities","GET",null);
         if(!data.optBoolean("ok",false))throw new IllegalStateException("Invalid status");
         message="Local model configured: "+
           (data.optBoolean("local_model_configured")?"Yes":"No")+
@@ -1610,7 +1616,7 @@ public final class MainActivity extends Activity {
         message="Intelligence capability unavailable: "+
           e.getClass().getSimpleName()+
           ". No autonomous work or inference is claimed.";
-      }finally{if(connection!=null)connection.disconnect();}
+      }
       final String output=message;
       runOnUiThread(()->{
         if(destroyed)return;
@@ -1628,22 +1634,11 @@ public final class MainActivity extends Activity {
           "/api/v1/v2/models".equals(path)||
           "/api/v1/v2/skills".equals(path)))
       throw new IllegalArgumentException("Unsupported owner status route");
-    HttpURLConnection conn=null;
-    try{
-      conn=(HttpURLConnection)new URL(host+path).openConnection();
-      conn.setRequestMethod("GET");
-      conn.setConnectTimeout(4000);conn.setReadTimeout(8000);
-      conn.setRequestProperty("Authorization","Bearer "+token);
-      if(conn.getResponseCode()!=200)throw new IllegalStateException(
-        "Windows HTTP "+conn.getResponseCode());
-      byte[] raw=conn.getInputStream().readNBytes(32769);
-      if(raw.length>32768)throw new IllegalStateException("Response too large");
-      JSONObject obj=new JSONObject(new String(raw,StandardCharsets.UTF_8));
-      if(!obj.optBoolean("ok",false))throw new IllegalStateException(
-        "Unverified owner status");
-      return obj;
-    }finally{if(conn!=null)conn.disconnect();}
+    JSONObject status=requestWindows(path,"GET",null);
+    if(!status.optBoolean("ok"))throw new IllegalStateException("Windows status could not be verified");
+    return status;
   }
+
   private void showWindowsRegistry(String kind){
     if(!"models".equals(kind)&&!"skills".equals(kind))return;
     io.execute(()->{
@@ -1727,7 +1722,8 @@ public final class MainActivity extends Activity {
     if(!"desktop".equals(section)&&!"android".equals(section)
        &&!"diagnostics".equals(section))return;
     pendingRemoteSection=section;
-    if(currentTab!=1)show(1);
+    if(currentTab!=1){show(1);return;}
+    if(PhoneDirectMcp.cellularRoute(this)){connectRemote(true);return;}
     if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE)
       web.evaluateJavascript(
         "(function(){if(typeof showPage==='function')showPage("+
@@ -1866,7 +1862,7 @@ public final class MainActivity extends Activity {
     transferStatus("Checking retained Android identity and source file…");
     io.execute(()->{
       try{
-        JSONObject out=pcTransferRequest("/api/v1/phone/transfers/"+id+"/resume","POST",
+        JSONObject out=requestWindows("/api/v1/phone/transfers/"+id+"/resume","POST",
             new JSONObject().put("pc_path",pcPath));
         if(!id.equals(out.optString("id"))||!out.optBoolean("resuming"))
           throw new IllegalStateException("Resume identity unconfirmed");
@@ -1879,8 +1875,8 @@ public final class MainActivity extends Activity {
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
         if(destroyed)return;
-        boolean refused=e instanceof TransferRequestFailure&&
-            java.util.Arrays.asList(400,401,403,404,409,413,422,429).contains(((TransferRequestFailure)e).status);
+        boolean refused=e instanceof WindowsRequestFailure&&
+            java.util.Arrays.asList(400,401,403,404,409,413,422,429).contains(((WindowsRequestFailure)e).status);
         if(refused){
           releaseTransferMonitor();
           transferStatus("Resume refused: "+e.getMessage()+". Original receipt retained.");
@@ -1891,10 +1887,17 @@ public final class MainActivity extends Activity {
       });}
     });
   }
-  private JSONObject pcTransferRequest(String path,String method,JSONObject body)throws Exception{
+  private JSONObject requestWindows(String path,String method,JSONObject body)throws Exception{
     String url=prefs.getString("url","").replaceAll("/+$","");
     String token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
+    if(PhoneDirectMcp.cellularRoute(this)){
+      JSONObject reply=PhoneDirectMcp.windowsRequest(method,path,token,body);
+      int code=reply.getInt("status");
+      JSONObject parsed=reply.getJSONObject("value");
+      if(code<200||code>=300)throw new WindowsRequestFailure(code,parsed.optString("detail","request refused"));
+      return parsed;
+    }
     HttpURLConnection conn=(HttpURLConnection)new URL(url+path).openConnection();
     try{
       conn.setConnectTimeout(4000);conn.setReadTimeout(9000);
@@ -1907,15 +1910,19 @@ public final class MainActivity extends Activity {
       }
       int code=conn.getResponseCode();
       java.io.InputStream input=code<400?conn.getInputStream():conn.getErrorStream();
-      String json=input==null?"{}":new String(input.readNBytes(4000),StandardCharsets.UTF_8);
+      byte[] raw;
+      if(input==null)raw=new byte[]{'{','}'};
+      else try(java.io.InputStream response=input){raw=response.readNBytes(500001);}
+      if(raw.length>500000)throw new java.io.IOException("Windows response exceeds limit");
+      String json=new String(raw,StandardCharsets.UTF_8);
       JSONObject parsed=new JSONObject(json);
-      if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
+      if(code<200||code>=300)throw new WindowsRequestFailure(code,parsed.optString("detail","transfer request refused"));
       return parsed;
     }finally{conn.disconnect();}
   }
-  private static final class TransferRequestFailure extends Exception{
+  private static final class WindowsRequestFailure extends Exception{
     final int status;
-    TransferRequestFailure(int code,String detail){super("HTTP "+code+": "+detail);status=code;}
+    WindowsRequestFailure(int code,String detail){super("HTTP "+code+": "+detail);status=code;}
   }
   private void rememberTransfer(String id){
     activeTransferId=id;
@@ -1943,7 +1950,7 @@ public final class MainActivity extends Activity {
     transferStatus("Preparing authenticated transfer…");
     io.execute(()->{
       try{
-        JSONObject out=pcTransferRequest("/api/v1/phone/transfers","POST",new JSONObject().put("pc_path",pcPath));
+        JSONObject out=requestWindows("/api/v1/phone/transfers","POST",new JSONObject().put("pc_path",pcPath));
         String id=out.getString("id");
         if(!id.matches("[a-f0-9]{32}"))throw new IllegalStateException("Invalid transfer identity");
         runOnUiThread(()->{
@@ -1955,8 +1962,8 @@ public final class MainActivity extends Activity {
         });
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
-        boolean refused=e instanceof TransferRequestFailure&&
-          java.util.Arrays.asList(400,401,403,404,409,413,422,429).contains(((TransferRequestFailure)e).status);
+        boolean refused=e instanceof WindowsRequestFailure&&
+          java.util.Arrays.asList(400,401,403,404,409,413,422,429).contains(((WindowsRequestFailure)e).status);
         if(refused)prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
         if(!destroyed)transferStatus(refused?"Transfer refused: "+e.getMessage():
           "Submission outcome unknown. No automatic resend. Check Downloads; safe resume requires a retained identity.");
@@ -1971,7 +1978,7 @@ public final class MainActivity extends Activity {
     }
     io.execute(()->{
       try{
-        JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
+        JSONObject job=requestWindows("/api/v1/phone/transfers/"+id,"GET",null);
         runOnUiThread(()->{
           if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
           if(!id.equals(job.optString("id",""))){
@@ -2008,7 +2015,7 @@ public final class MainActivity extends Activity {
         });
       }catch(Exception e){runOnUiThread(()->{
         if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
-        if(e instanceof TransferRequestFailure&&((TransferRequestFailure)e).status==404){
+        if(e instanceof WindowsRequestFailure&&((WindowsRequestFailure)e).status==404){
           releaseTransferMonitor();
           transferStatus("Windows no longer has this job receipt. Result unknown; check Downloads. No new transfer was started.");
           return;
@@ -2053,7 +2060,7 @@ public final class MainActivity extends Activity {
     String id=activeTransferId;
     if(id==null){toast("No active transfer");return;}
     io.execute(()->{
-      try{JSONObject receipt=pcTransferRequest("/api/v1/phone/transfers/"+id+"/cancel","POST",new JSONObject());
+      try{JSONObject receipt=requestWindows("/api/v1/phone/transfers/"+id+"/cancel","POST",new JSONObject());
         runOnUiThread(()->{if(id.equals(activeTransferId))transferStatus(receipt.optBoolean("ok",false)?
           "Cancellation requested · waiting for final Android receipt":"Cancellation not accepted · "+receipt.optString("state","unknown"));});
       }catch(Exception e){runOnUiThread(()->transferStatus("Cancellation failed: "+e.getMessage()));}
@@ -2196,12 +2203,12 @@ public final class MainActivity extends Activity {
   }
   private void enablePhoneControl(){
     startAgent();
-    if(ControlAccessibilityService.active==null){
+    if(!ControlAccessibilityService.enabledInAndroid(this)){
       toast("Enable Asterion Control under Installed accessibility apps");
       try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
       catch(Exception e){toast("Accessibility settings unavailable");}
     }else{
-      toast("Phone remote control enabled");
+      toast(ControlAccessibilityService.stateLabel(this));
     }
     handler.postDelayed(this::updateHealth,550);
     if(!prefs.getString("url","").isEmpty() && !prefs.getString("token","").isEmpty())
@@ -2216,19 +2223,139 @@ public final class MainActivity extends Activity {
       tabLabels[i].setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);tabIcons[i].tint(selected?DesignSystem.PURPLE:DesignSystem.MUTED);
       if(selected)tabButtons[i].setBackground(DesignSystem.shape(this,0xFF292743,0,15));else tabButtons[i].setBackgroundColor(Color.TRANSPARENT);
     }
+    if(page!=1)stopCellularDesktop();
     if(page==1){connectRemote(false);if(!hostRefreshing)checkHost();}if(page==0||page==2||page==3||page==4)updateHealth();
   }
   private void save(){prefs.edit().putString("url",serverUrl.getText().toString().trim())
     .putString("phoneip",localAddress.getText().toString().trim()).apply();updateHealth();}
   private void connectRemote(boolean force){String url=prefs.getString("url","");String token=prefs.getString("token","");
     if(!url.matches("(?i)^https?://[^\\s/]+(?:/.*)?$")||token.isEmpty()){
+      stopCellularDesktop();
       if(remoteConnection!=null)remoteConnection.setText("Not paired · Open Devices to configure");
       if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);if(web!=null)web.setVisibility(View.GONE);return;}
+    if(PhoneDirectMcp.cellularRoute(this)){
+      if(!remoteVisible||force){
+        if(webStarted){web.stopLoading();web.loadUrl("about:blank");webStarted=false;}
+        web.setVisibility(View.GONE);emptyRemote.setVisibility(View.GONE);
+        cellularRemote.setVisibility(View.VISIBLE);remoteVisible=true;
+        remoteImageFresh=false;remoteImage.setImageDrawable(null);
+        boolean incident="diagnostics".equals(pendingRemoteSection);
+        remoteImage.setVisibility(incident?View.GONE:View.VISIBLE);
+        cellularKeyboard.setVisibility("desktop".equals(pendingRemoteSection)?View.VISIBLE:View.GONE);
+        cellularRemoteDetail.setText("");
+        remoteConnection.setText("Checking the secure cellular link…");
+        remoteGeneration++;handler.removeCallbacks(remoteRefresh);handler.post(remoteRefresh);
+      }
+      return;
+    }
+    stopCellularDesktop();
     if(remoteConnection!=null)remoteConnection.setText("Connecting to "+url.replaceFirst("^https?://",""));
     emptyRemote.setVisibility(View.GONE);web.setVisibility(View.VISIBLE);
     if(force||!webStarted){webStarted=true;web.loadUrl(url.replaceAll("/+$","")+"/?embedded=1");}
   }
+
+  private void stopCellularDesktop(){
+    if(!remoteVisible)return;
+    remoteVisible=false;remoteImageFresh=false;remoteGeneration++;
+    handler.removeCallbacks(remoteRefresh);
+    remoteImage.setImageDrawable(null);cellularRemote.setVisibility(View.GONE);
+  }
+
+  private void refreshCellularDesktop(int generation){
+    if(destroyed||!resumed||!remoteVisible||generation!=remoteGeneration||currentTab!=1)return;
+    if(!PhoneDirectMcp.cellularRoute(this)){connectRemote(false);return;}
+    String section=pendingRemoteSection,token=prefs.getString("token","");
+    remoteIo.execute(()->{
+      android.graphics.Bitmap image=null;
+      String detail="";
+      boolean verified=false;
+      try{
+        if("diagnostics".equals(section)){
+          JSONObject data=requestWindows("/api/v1/diagnostics/triage","GET",null);
+          detail=data.getInt("events_examined")+" recent Windows and Control events examined";
+        }else{
+          String path="desktop".equals(section)?"/api/v1/screen":"/api/v1/phone/screen";
+          JSONObject reply=PhoneDirectMcp.windowsRequest("GET",path,token,null);
+          int status=reply.getInt("status");
+          if(status!=200)throw new WindowsRequestFailure(status,reply.getJSONObject("value").optString("detail","screen unavailable"));
+          if(!"image/jpeg".equals(reply.optString("kind")))throw new java.io.IOException("Invalid screen response");
+          byte[] bytes=android.util.Base64.decode(reply.getString("data"),android.util.Base64.DEFAULT);
+          image=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+          if(image==null)throw new java.io.IOException("Invalid Windows screen frame");
+        }
+        verified=true;
+      }catch(Exception e){detail=windowsFailure(e);}
+      final android.graphics.Bitmap frame=image;
+      final String diagnosis=detail;
+      final boolean healthy=verified;
+      runOnUiThread(()->{
+        if(destroyed||!remoteVisible||generation!=remoteGeneration)return;
+        remoteImageFresh=frame!=null;
+        remoteImage.setImageBitmap(frame);
+        cellularRemoteDetail.setText(diagnosis);
+        remoteConnection.setText(healthy?"Verified cellular connection":"Cellular screen unavailable");
+        if(!"diagnostics".equals(section)||!healthy)
+          handler.postDelayed(remoteRefresh,healthy?450:2200);
+      });
+    });
+  }
+
+  private void sendDesktopPointer(android.view.MotionEvent event){
+    if(!"desktop".equals(pendingRemoteSection)||remoteImage.getDrawable()==null)return;
+    android.graphics.Matrix inverse=new android.graphics.Matrix();
+    if(!remoteImage.getImageMatrix().invert(inverse))return;
+    float[] point={event.getX(),event.getY()};inverse.mapPoints(point);
+    int width=remoteImage.getDrawable().getIntrinsicWidth(),height=remoteImage.getDrawable().getIntrinsicHeight();
+    if(point[0]<0||point[1]<0||point[0]>=width||point[1]>=height)return;
+    if(!(remoteImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable))return;
+    android.graphics.Bitmap bitmap=((android.graphics.drawable.BitmapDrawable)remoteImage.getDrawable()).getBitmap();
+    try{
+      sendDesktopInput(new JSONObject().put("action",event.getEventTime()-event.getDownTime()>500?"right_click":"click")
+        .put("x",(int)(point[0]*bitmap.getWidth()/width))
+        .put("y",(int)(point[1]*bitmap.getHeight()/height)));
+    }catch(org.json.JSONException ignored){}
+  }
+
+  private void showDesktopKeyboard(){
+    EditText text=input("",false,"Text to type on Windows");
+    new AlertDialog.Builder(this).setTitle("Type on Windows").setView(text)
+      .setPositiveButton("Send",(dialog,which)->{
+        if(text.length()<1||text.length()>2000){toast("Enter up to 2,000 characters");return;}
+        try{sendDesktopInput(new JSONObject().put("action","type").put("text",text.getText().toString()));}
+        catch(org.json.JSONException ignored){}
+      }).setNegativeButton("Cancel",null).show();
+  }
+
+  private void sendDesktopInput(JSONObject action){
+    if(!remoteVisible||!remoteImageFresh||!PhoneDirectMcp.cellularRoute(this))return;
+    int generation=remoteGeneration;
+    remoteIo.execute(()->{
+      if(generation!=remoteGeneration)return;
+      try{
+        String token=prefs.getString("token","");
+        JSONObject reply=PhoneDirectMcp.windowsRequest("POST","/api/v1/input",token,action);
+        if(reply.getInt("status")!=200||!reply.getJSONObject("value").optBoolean("ok"))
+          throw new java.io.IOException("Windows did not confirm the action");
+      }catch(Exception e){runOnUiThread(()->toast(windowsFailure(e)));}
+    });
+  }
+
+  private static String windowsFailure(Exception error){
+    if(error instanceof WindowsRequestFailure){
+      int status=((WindowsRequestFailure)error).status;
+      if(status==401)return "Windows rejected the saved pairing authorization";
+      if(status==403)return "Windows denied this operation";
+      return error.getMessage();
+    }
+    if(error instanceof java.util.concurrent.TimeoutException)
+      return "No Windows response received. Verify the outcome before retrying.";
+    String message=error.getMessage();
+    if(message!=null&&message.startsWith("Cellular Control link"))return message;
+    return "Windows response unavailable";
+  }
   private void updateHealth(){try{
+    if(resumed&&currentTab==1&&remoteVisible!=PhoneDirectMcp.cellularRoute(this))
+      connectRemote(false);
     Intent b=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));int level=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
     int scale=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_SCALE,-1);double percent=level>=0&&scale>0?100.0*level/scale:-1;
     int rawTemp=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);
@@ -2276,7 +2403,10 @@ public final class MainActivity extends Activity {
          System.currentTimeMillis()-CaptureService.latestAtMs<5000L;
        captureConnection.setText(!CaptureService.active?"Off":fresh?"Fresh frames on phone":"Capture active · frames stale");
        captureConnection.setTextColor(fresh?DesignSystem.TEAL:DesignSystem.MUTED);}
-    if(accessConnection!=null){accessConnection.setText(ControlAccessibilityService.active!=null?"Authorized":"Not enabled");accessConnection.setTextColor(ControlAccessibilityService.active!=null?DesignSystem.TEAL:DesignSystem.MUTED);}
+    if(accessConnection!=null){
+      accessConnection.setText(ControlAccessibilityService.stateLabel(this));
+      accessConnection.setTextColor(ControlAccessibilityService.active!=null?DesignSystem.TEAL:DesignSystem.MUTED);
+    }
     if(phoneAddress!=null){
       boolean requested=getSharedPreferences("agent",MODE_PRIVATE)
         .getBoolean(AgentService.PREF_REMOTE_ENABLED,false);
@@ -2286,11 +2416,9 @@ public final class MainActivity extends Activity {
         requested?"Phone access requested but agent stopped":"Remote phone access disabled");
     }
     if(privacyStatus!=null)privacyStatus.setText(
-      AgentService.running?"Phone agent running · "+(ControlAccessibilityService.active!=null?
-          "input authorized":"touch permission needed")+" · "+(CaptureService.active?
-          "screen capture active (remote delivery unverified)":"screen capture off"):
-       "Phone agent stopped · "+(CaptureService.active?"local capture still running":"capture off")+
-       " · input permission "+(ControlAccessibilityService.active!=null?"granted":"not granted"));
+      (AgentService.running?"Phone agent running":"Phone agent stopped")+" · Accessibility "+
+      ControlAccessibilityService.stateLabel(this)+" · "+
+      (CaptureService.active?"Screen capture active":"Screen capture off"));
     if(headerStatus!=null)headerStatus.setText(
        CaptureService.active&&CaptureService.latestAtMs>0L&&
        System.currentTimeMillis()-CaptureService.latestAtMs<5000L?
@@ -2317,28 +2445,14 @@ public final class MainActivity extends Activity {
     }
     io.execute(()->{
       String result;
-      java.net.HttpURLConnection connection=null;
       try{
-        connection=(java.net.HttpURLConnection)new java.net.URL(
-          url+"/api/v1/performance/jobs").openConnection();
-        connection.setRequestMethod("POST");
-        connection.setConnectTimeout(4000);connection.setReadTimeout(6000);
-        connection.setDoOutput(true);
-        connection.setRequestProperty("Authorization","Bearer "+token);
-        connection.setRequestProperty("Content-Type","application/json");
-        byte[] payload=new JSONObject().put("mode",mode).toString()
-          .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        try(java.io.OutputStream out=connection.getOutputStream()){out.write(payload);}
-        if(connection.getResponseCode()!=200)throw new IllegalStateException(
-          "Windows denied priority change (HTTP "+connection.getResponseCode()+")");
-        JSONObject reply=new JSONObject(new String(connection.getInputStream().readNBytes(16384),
-          java.nio.charset.StandardCharsets.UTF_8));
+        JSONObject reply=requestWindows("/api/v1/performance/jobs","POST",
+          new JSONObject().put("mode",mode));
         if(!reply.optBoolean("ok"))throw new IllegalStateException("No confirmed priority action");
         result="PC jobs adjusted: "+reply.optJSONArray("applied").length()+
           " · unchanged: "+reply.optJSONArray("skipped").length()+
           "\nScope: Control-started Windows processes only";
-      }catch(Exception e){result="PC job priority unavailable: "+e.getClass().getSimpleName();}
-      finally{if(connection!=null)connection.disconnect();}
+      }catch(Exception e){result=windowsFailure(e);}
       final String receipt=result;
       runOnUiThread(()->{if(pcPerformanceActionStatus!=null)pcPerformanceActionStatus.setText(receipt);});
     });
@@ -2346,93 +2460,50 @@ public final class MainActivity extends Activity {
   private String thermalName(int level){switch(level){case PowerManager.THERMAL_STATUS_NONE:return "Nominal";case PowerManager.THERMAL_STATUS_LIGHT:return "Light";case PowerManager.THERMAL_STATUS_MODERATE:return "Moderate";case PowerManager.THERMAL_STATUS_SEVERE:return "Severe";case PowerManager.THERMAL_STATUS_CRITICAL:return "Critical";case PowerManager.THERMAL_STATUS_EMERGENCY:return "Emergency";case PowerManager.THERMAL_STATUS_SHUTDOWN:return "Shutdown";default:return "Unavailable";}}
   private String networkName(){try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap==null)return "Offline";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))return "Wi-Fi connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))return "Mobile data";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return "VPN connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))return "Ethernet";return "Connected";}catch(Exception e){return "Unavailable";}}
   private void checkHost(){
-    // The Windows HTTP dashboard is LAN-scoped. Do not issue an unreachable
-    // LAN probe or generate a fake outage on an authenticated cellular WSS.
-    try{
-      JSONObject nativeStatus=PhoneDirectMcp.status();
-      JSONObject networkStatus=TransportConnectivity.report(this);
-      if(nativeStatus.optBoolean("connected")&&
-          networkStatus.optBoolean("validated",false)){
-        String bearerNetwork=networkStatus.optString("network","internet");
-        workerPhoneState="Windows authenticated native link connected · "+bearerNetwork;
-        if(pcConnection!=null)pcConnection.setText("Connected · secure "+bearerNetwork+" link");
-        if(hostHealth!=null)hostHealth.setText(
-          "Encrypted Windows control is connected. Live remote desktop requires its own screen stream.");
-        if(remoteConnection!=null)remoteConnection.setText(
-          "Native Windows link connected · "+bearerNetwork);
-        updateConnectionIssue();
-        return;
-      }
-    }catch(Exception ignored){}
-    String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
+    if(hostRefreshing||destroyed)return;
+    String url=prefs.getString("url",""),token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty()){
       workerPhoneState="Windows not paired";
-      if(pcConnection!=null)pcConnection.setText("Not linked yet · Connect to start");
-      if(hostHealth!=null)hostHealth.setText("Windows agent not paired.");
+      if(pcConnection!=null)pcConnection.setText("Not linked yet");
+      if(hostHealth!=null)hostHealth.setText("Pair your Windows PC to view its health.");
       updateConnectionIssue();return;
     }
     hostRefreshing=true;
+    boolean cellular=PhoneDirectMcp.cellularRoute(this);
     io.execute(()->{
-      String status="Offline · Check connection",metric="Windows telemetry unavailable";
-      String peer="Worker not reachable";
+      String status="Windows unavailable",metric="Windows telemetry unavailable";
+      String peer="Phone reachability unchecked";
+      boolean verified=false;
       try{
-        HttpURLConnection c=(HttpURLConnection)new URL(url+"/api/v1/device-health").openConnection();
-        try{
-          c.setConnectTimeout(2400);c.setReadTimeout(2600);
-          c.setRequestProperty("Authorization","Bearer "+token);
-          int code=c.getResponseCode();
-          if(code==200){
-            byte[] bytes=c.getInputStream().readNBytes(500000);
-            JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
-            status="Online · Secure key accepted";
-            double cpu=data.optDouble("cpu_percent",-1);
-            JSONObject mem=data.optJSONObject("memory");
-            metric="CPU "+(cpu>=0?String.format(Locale.US,"%.1f%%",cpu):"—")
-              +"  ·  RAM "+(mem!=null?mem.optInt("percent")+"%":"—")+"\n\n";
-            JSONObject thermal=data.optJSONObject("thermals");
-            metric+=thermal!=null&&thermal.optBoolean("available")
-              ?"Thermal sensors available":"No OS thermal sensors reported";
-          }else{
-            status="Windows rejected request · HTTP "+code;
-            peer=code==401||code==403?"Windows rejected the saved authorization (HTTP "+code+")"
-              :"Windows worker health returned HTTP "+code;
-            ConnectionDiagnostics.failure(this,"windows_http_"+code,peer);
-          }
-        }finally{c.disconnect();}
-        if(status.startsWith("Online")){
-          HttpURLConnection phoneConn=(HttpURLConnection)new URL(url+"/api/v1/phone").openConnection();
-          try{
-            phoneConn.setConnectTimeout(2800);phoneConn.setReadTimeout(4500);
-            phoneConn.setRequestProperty("Authorization","Bearer "+token);
-            int code=phoneConn.getResponseCode();
-            if(code==200){
-              JSONObject p=new JSONObject(new String(phoneConn.getInputStream().readNBytes(16384),StandardCharsets.UTF_8));
-              if(p.optBoolean("reachable")){
-                peer="Windows verified native phone agent reachable";
-                ConnectionDiagnostics.success(this);
-              }else{
-                String why=p.optString("reason","");
-                peer=why.isEmpty()?"Windows worker cannot reach Android agent":why;
-                ConnectionDiagnostics.failure(this,"worker_phone_unreachable",peer);
-              }
-            }else{
-              peer="Windows-to-phone status returned HTTP "+code;
-              ConnectionDiagnostics.failure(this,"worker_probe_http_"+code,peer);
-            }
-          }finally{phoneConn.disconnect();}
+        JSONObject data=requestWindows("/api/v1/device-health","GET",null);
+        JSONObject mem=data.getJSONObject("memory");
+        double cpu=data.getDouble("cpu_percent");
+        status=cellular?"Windows ready · cellular":"Windows ready · Wi-Fi";
+        metric=String.format(Locale.US,"CPU %.1f%%  ·  RAM %d%%",cpu,mem.getInt("percent"));
+        JSONObject phone=requestWindows("/api/v1/phone","GET",null);
+        if(phone.optBoolean("reachable")){
+          peer="Windows verified the paired phone";
+          verified=true;
+          ConnectionDiagnostics.success(this);
+        }else{
+          peer="Windows responded. The paired phone is unreachable.";
+          ConnectionDiagnostics.failure(this,"worker_phone_unreachable",peer);
         }
-      }catch(Exception ex){
-        peer="Windows link probe failed: "+ex.getClass().getSimpleName();
+      }catch(Exception error){
+        peer=windowsFailure(error);
         ConnectionDiagnostics.failure(this,"worker_probe_failed",peer);
       }
       final String state=status,details=metric,phoneStatus=peer;
+      final boolean ready=verified;
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
+        windowsVerifiedAt=ready&&cellular==PhoneDirectMcp.cellularRoute(this)?
+          android.os.SystemClock.elapsedRealtime():0;
+        windowsVerifiedOnCellular=cellular;
         workerPhoneState=phoneStatus;
         if(pcConnection!=null)pcConnection.setText(state);
         if(hostHealth!=null)hostHealth.setText(details);
-        if(remoteConnection!=null)remoteConnection.setText(
-          state.startsWith("Online")?"Windows worker online":state);
+        if(remoteConnection!=null&&!remoteVisible)remoteConnection.setText(state);
         updateConnectionIssue();
       });
     });
@@ -3127,6 +3198,8 @@ public final class MainActivity extends Activity {
   }
   @Override protected void onResume(){
     super.onResume();
+    resumed=true;
+    if(currentTab==1)connectRemote(false);
     visibleActivity = new java.lang.ref.WeakReference<>(this);
     // Never enable the microphone just because Android permission was granted.
     // A one-time migration clears legacy automatic listening; only an explicit
@@ -3243,12 +3316,17 @@ public final class MainActivity extends Activity {
     try{
       JSONObject direct=PhoneDirectMcp.status();
       if(direct.optBoolean("connected")){
-        workerPhoneState="Windows reachable through authenticated native WSS";
-        setPairingFeedback("Connected securely through the existing Android relay");
+        workerPhoneState="Cellular relay authenticated; checking the Windows worker";
+        setPairingFeedback(workerPhoneState);
         updateConnectionIssue();
         return;
       }
     }catch(Exception ignored){}
+    if(PhoneDirectMcp.cellularRoute(this)){
+      workerPhoneState="Waiting for the paired cellular relay";
+      updateConnectionIssue();
+      return;
+    }
     if(!AgentService.running){
       ConnectionDiagnostics.failure(this,"agent_not_running","Android phone agent is not running");
       setPairingFeedback("Enable phone access to register this device");updateConnectionIssue();return;
@@ -3353,12 +3431,13 @@ public final class MainActivity extends Activity {
   }
   private static boolean sameOrigin(String a,String b){try{URL u=new URL(a),v=new URL(b);int p=u.getPort()<0?u.getDefaultPort():u.getPort();int q=v.getPort()<0?v.getDefaultPort():v.getPort();return u.getProtocol().equals(v.getProtocol())&&u.getHost().equalsIgnoreCase(v.getHost())&&p==q;}catch(Exception ex){return false;}}
   private static String ipAddress(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(java.net.InetAddress a:Collections.list(n.getInetAddresses())){if(a instanceof Inet4Address&&!a.isLoopbackAddress()&&a.isSiteLocalAddress())return a.getHostAddress();}}}catch(Exception ignored){}return "Unavailable";}
-  @Override public void onBackPressed(){if(currentTab==1&&web!=null&&web.canGoBack())web.goBack();else if(currentTab!=0)show(0);else super.onBackPressed();}
+  @Override public void onBackPressed(){if(currentTab==1&&!remoteVisible&&web!=null&&web.canGoBack())web.goBack();else if(currentTab!=0)show(0);else super.onBackPressed();}
   @Override protected void onPause(){
+    resumed=false;stopCellularDesktop();
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();
   }
-  @Override protected void onDestroy(){destroyed=true;handler.removeCallbacks(ticker);io.shutdownNow();if(web!=null){web.destroy();}super.onDestroy();}
+  @Override protected void onDestroy(){destroyed=true;stopCellularDesktop();handler.removeCallbacks(ticker);io.shutdownNow();remoteIo.shutdownNow();if(web!=null){web.destroy();}super.onDestroy();}
   @Override protected void onNewIntent(Intent intent){
     super.onNewIntent(intent);setIntent(intent);
     if(intent.getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));

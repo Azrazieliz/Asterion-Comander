@@ -64,7 +64,9 @@ class CapabilitySurfaceTests(unittest.TestCase):
             self.assertNotIn(item,connect)
         for item in ("Asterion intelligence","Incident investigation","Network & privacy"):
             self.assertIn(item,tools)
-        self.assertIn('this::showPhoneAiChat',tools)
+        self.assertEqual(source.count('this::showPhoneAiChat'),1)
+        self.assertIn('button(homeBody,"Open assistant","activity",true,this::showPhoneAiChat)',source)
+        self.assertNotIn('"Tools","settings",()->show(4)',source)
         self.assertIn('this::showPhoneAiStatus',tools)
         self.assertIn('private void showWindowsIntelligence()',source)
         self.assertIn('"/api/v1/intelligence/capabilities"',source)

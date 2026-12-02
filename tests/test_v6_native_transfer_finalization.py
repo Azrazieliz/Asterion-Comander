@@ -131,10 +131,7 @@ class PublicationAcceptance(unittest.TestCase):
             self.run_case(client)
 
     def test_http_400_is_classified_without_sensitive_response(self):
-        client=FakeClient({"error":"private error"},())
-        # Wrap as a genuine HTTP 400 returned by the phone.
-        client.finish={"error":"internal detail"}
-        original=client.post
+        client=FakeClient(None,[{"phase":"receiving","sha256":EXPECTED,"size":SIZE,"received":SIZE}])
         def bad(uri,**kwargs):
             client.posts+=1
             return response({"error":"private"},400,uri)
@@ -142,6 +139,29 @@ class PublicationAcceptance(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"android_finish_http_400"):
             self.run_case(client)
         self.assertEqual(client.posts,1)
+        self.assertEqual(client.gets,1)
+
+    def test_receipt_recovery_after_a_finish_rejection_never_writes_again(self):
+        client=FakeClient(httpx.HTTPStatusError("finish reply lost",
+            request=httpx.Request("POST","http://127.0.0.1/"),
+            response=response({"error":"Unclassified rejection"},400)),
+            [{"id":"stable-id-123","sha256":EXPECTED,"size":SIZE,
+              "phase":"completed","result":LEGACY}])
+        receipt,phases=self.run_case(client)
+        self.assertEqual(receipt,LEGACY)
+        self.assertEqual(phases,["outcome_unknown"])
+        self.assertEqual((client.posts,client.gets),(1,1))
+
+    def test_incomplete_receipt_preserves_offset_and_classifies_rejection(self):
+        client=FakeClient(httpx.HTTPStatusError("Finish rejected",
+            request=httpx.Request("POST","http://127.0.0.1/"),
+            response=response({"detail":{"state":"phone_tool_error",
+                                         "reason":"File transfer incomplete"}},424)),
+            [{"id":"stable-id-123","sha256":EXPECTED,"size":SIZE,
+              "phase":"receiving","received":SIZE-512}])
+        with self.assertRaisesRegex(RuntimeError,"android_transfer_incomplete"):
+            self.run_case(client)
+        self.assertEqual((client.posts,client.gets),(1,1))
 
 
 if __name__=="__main__":
