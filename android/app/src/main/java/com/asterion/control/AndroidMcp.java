@@ -70,7 +70,7 @@ final class AndroidMcp {
     tools.put(tool("control_phone_app_capabilities","Read a locally approved signed specialist's real versioned capabilities without executing it",
       args("package","string"),"package"));
     tools.put(tool("control_phone_intent_dispatch","Route a typed simple request directly to one advertised approved specialist without a generation engine in Control",
-      args("intent","string","request_id","string","package","string","payload","object"),
+      args("intent","string","request_id","string","package","string","module","string","payload","object"),
       "intent","request_id"));
     tools.put(tool("control_phone_app_invoke","Invoke an owner-approved partner action once with a durable idempotency key",
       args("package","string","action","string","request_id","string","payload","object"),

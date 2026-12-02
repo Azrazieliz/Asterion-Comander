@@ -44,6 +44,17 @@ def test_native_intent_invoke_is_explicit_and_nonarbitrary():
     assert "duplicate" in BRIDGE
 
 
+def test_module_scope_is_carried_to_the_signed_provider_selection():
+    from asterion_remote.native_routes import NativeIntentRequest
+    data=NativeIntentRequest(intent="download",request_id="browser-0001",
+                             package="com.asterion.nexus",module="downloader")
+    tool,args=resolved_tool("POST","/intent/dispatch",data.model_dump())
+    assert tool=="control_phone_intent_dispatch"
+    assert args["module"]=="downloader"
+    assert 'supported.put("module",module)' in BRIDGE
+    assert '!module.equals(actualModule)' in FAST
+
+
 @pytest.mark.parametrize("method,path",[
     ("GET","/app-bridge/capabilities"),
     ("GET","/intent/dispatch"),

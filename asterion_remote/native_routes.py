@@ -47,6 +47,7 @@ class NativeIntentRequest(BaseModel):
     intent: str = Field(min_length=1,max_length=80)
     request_id: str = Field(min_length=8,max_length=100)
     package: str = Field(default="",max_length=180)
+    module: str = Field(default="",max_length=80,pattern=r"^([a-z][a-z0-9_.-]*)?$")
     payload: dict = Field(default_factory=dict)
 
 @router.post('/phone/app-bridge/capabilities')

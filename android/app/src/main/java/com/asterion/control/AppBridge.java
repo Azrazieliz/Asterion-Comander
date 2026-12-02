@@ -161,7 +161,13 @@ final class AppBridge {
       String action=entry.optString("name","");
       String intent=entry.optString("intent","");
       if(!ACTION.matcher(action).matches()||!ACTION.matcher(intent).matches())continue;
-      vetted.put(new JSONObject().put("name",action).put("intent",intent));
+      Object module=entry.opt("module");
+      JSONObject supported=new JSONObject().put("name",action).put("intent",intent);
+      if(module!=null){
+        if(!(module instanceof String)||!ACTION.matcher((String)module).matches())continue;
+        supported.put("module",module);
+      }
+      vetted.put(supported);
     }
     // Optional partner-authored declarative knowledge. Legacy providers remain
     // valid and explicitly incomplete. Only bounded non-executable metadata is

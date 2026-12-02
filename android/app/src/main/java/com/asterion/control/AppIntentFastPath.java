@@ -32,19 +32,23 @@ final class AppIntentFastPath {
   private static final long PROBE_BUDGET_MS=5500;
 
   private static final class Choice {
-    final String pkg,action;
+    final String pkg,action,module;
     final int version;
-    Choice(String p,String a,int v){pkg=p;action=a;version=v;}
+    Choice(String p,String a,String m,int v){pkg=p;action=a;module=m;version=v;}
   }
 
   static JSONObject route(Context owner,JSONObject input)throws Exception {
     String intent=input.optString("intent","").toLowerCase(java.util.Locale.ROOT);
     String requestId=input.optString("request_id","");
     String selected=input.optString("package","");
+    String module=input.optString("module","");
     JSONObject payload=input.optJSONObject("payload");
     if(payload==null)payload=new JSONObject();
     if(!TYPE.matcher(intent).matches()||!REQUEST.matcher(requestId).matches())
       throw new IllegalArgumentException("Invalid intent or durable request identifier");
+    if(input.has("module")&&(!(input.opt("module") instanceof String)
+        ||(!module.isEmpty()&&!TYPE.matcher(module).matches())))
+      throw new IllegalArgumentException("Invalid specialist module");
     if(payload.toString().length()>4096)
       throw new IllegalArgumentException("Specialist payload exceeds 4096 characters");
     if(!selected.isEmpty()&&!selected.matches(
@@ -93,8 +97,10 @@ final class AppIntentFastPath {
         for(int j=0;j<actions.length();j++){
           JSONObject operation=actions.optJSONObject(j);
           if(operation==null||!intent.equals(operation.optString("intent","")))continue;
+          String actualModule=operation.optString("module","");
+          if(!module.isEmpty()&&!module.equals(actualModule))continue;
           matches.add(new Choice(pack.getString("package"),
-            operation.getString("name"),pack.optInt("pack_version",0)));
+            operation.getString("name"),actualModule,pack.optInt("pack_version",0)));
         }
       }
     }finally{
@@ -112,7 +118,7 @@ final class AppIntentFastPath {
       JSONArray alternatives=new JSONArray();
       for(Choice c:matches)
         alternatives.put(new JSONObject().put("package",c.pkg)
-          .put("action",c.action).put("pack_version",c.version));
+          .put("action",c.action).put("module",c.module).put("pack_version",c.version));
       return new JSONObject().put("routed",false).put("intent",intent)
         .put("status","ambiguous_signed_capabilities")
         .put("choices",alternatives).put("lookup_ms",observedMs);
@@ -126,6 +132,7 @@ final class AppIntentFastPath {
     JSONObject receipt=AppBridge.invoke(owner,invocation);
     return new JSONObject().put("routed",true).put("intent",intent)
         .put("package",approved.pkg).put("action",approved.action)
+        .put("module",approved.module)
         .put("pack_version",approved.version)
         .put("status",receipt.optString("status","outcome_unknown"))
         .put("ok",receipt.optBoolean("ok",false))

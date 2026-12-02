@@ -1,5 +1,11 @@
 # Asterion Control native cross-app bridge — protocol v1
 
+## 2026-12-02 — Signed consolidated module routing
+
+The installed app publishes its own `asterion.v1.capabilities` pack. An action can declare a `module` using the same identifier syntax as `intent`. The app's package and `pack_version` identify that declaration. When an intent request supplies a module, Control matches the exact module and intent from an approved pack before invoking the existing signed provider. Providers without module metadata retain their previous application-level contract.
+
+Nexus publishes `download.enqueue` from its Downloader module. The action accepts an original HTTPS URL and reports progress and queued cancellation from Nexus's acquisition ledger. The existing Control approval and Nexus peer approval both apply. Existing receipts retain their original package and request ID.
+
 **Status (2026-11-07):** Control-side implementation is in the Android development branch. Other Asterion apps have received **requests only**, not source changes. The partner-provider handshake, actual actions, and recovery are unverified on a device until at least one app implements the protocol.
 
 ## Principle
