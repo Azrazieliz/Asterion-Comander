@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import AfterValidator, BaseModel, Field
 from .security import require_token
-from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
+from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_roundtrip, request_native_only
 from .native_transfer import TransferRequest, ResumeTransferRequest, start_transfer, resume_transfer, transfer_status, cancel_transfer
 
 router = APIRouter(prefix='/api/v1', dependencies=[Depends(require_token)])
@@ -65,12 +65,12 @@ class NativeAiTicket(BaseModel):
 @router.get('/phone/ai/model/status')
 def native_ai_model_status():
     # No optimistic inference claims: this queries the original Android model
-    # library and private GGUF's actual runtime state over authenticated WSS.
+    # library and private GGUF's actual runtime state over the authenticated native worker connection.
     return request_native_only('/ai/model/status').json()
 
 @router.post('/phone/ai/jobs/submit')
 def native_ai_submit(data:NativeAiSubmit):
-    # Background job returns a receipt before decoding. No per-token HTTP/WSS
+    # Background job returns a receipt before decoding. No per-token HTTP
     # timeout and no duplicated inference server.
     return request_native_only('/ai/jobs/submit','POST',
                                data.model_dump(),timeout=8).json()
@@ -384,10 +384,17 @@ def phone_continuation_cancel():
 @router.get('/phone/bridge/status')
 def phone_bridge_status():
     status = request('/github-bridge/status').json()
-    # The Android status may contain an old successful handshake. Expose an
-    # independent *current* authenticated Windows-to-phone WSS-only receipt.
-    # Keep the prior response fields for compatible installed clients.
-    status['windows_native_roundtrip'] = probe_native_wss_roundtrip()
+    # Use a fresh direct worker round trip; never treat retired WSS state
+    # as a worker outage. Retain the old field name for installed clients.
+    roundtrip = probe_native_roundtrip()
+    status.update(transport='paired_private_direct', connected=roundtrip['verified'],
+                  phase='connected' if roundtrip['verified'] else 'unreachable',
+                  third_party_required=False, requires_github=False,
+                  windows_native_roundtrip=roundtrip)
+    # Legacy handset builds still report the retired external socket's errors.
+    # Do not present those as failures of the independently verified worker.
+    if roundtrip['verified']:
+        status.update(last_error='', last_error_detail='', last_stage='native_roundtrip')
     return status
 
 @router.post('/phone/chat/new')
