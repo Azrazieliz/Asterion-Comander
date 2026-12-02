@@ -51,79 +51,6 @@ def public_ready():
     except (httpx.HTTPError,ValueError,KeyError):
         return False
 
-# Only fixed categories are retained: never log raw SSH output, credentials,
-# arbitrary server messages, key paths, or public endpoint alternatives.
-SSH_FAILURE_MARKERS = (
-    ("host_key_mismatch", ("remote host identification has changed", "host key verification failed")),
-    ("authentication_refused", ("permission denied", "too many authentication failures", "authentication failed", "no supported authentication methods")),
-    ("forwarding_refused", ("remote port forwarding failed", "remote forward failure", "administratively prohibited", "forwarding request failed")),
-    ("dns_failure", ("could not resolve hostname", "name or service not known", "temporary failure in name resolution")),
-    ("connection_timeout", ("connection timed out", "operation timed out", "connection timeout")),
-    ("connection_refused", ("connection refused",)),
-    ("transport_closed", ("connection closed", "connection reset", "broken pipe", "connection aborted")),
-    ("protocol_mismatch", ("no matching host key type", "no matching key exchange method", "no matching cipher", "protocol major versions differ")),
-)
-
-def classify_ssh_failure(line):
-    normalized = line.casefold()
-    return next((kind for kind, markers in SSH_FAILURE_MARKERS
-                 if any(marker in normalized for marker in markers)), None)
-
-
-def child_exit_observation(code, kinds):
-    # A child which exits before its public endpoint verifies is a real
-    # failure, even if the SSH server returned status zero.
-    allowed = {kind for kind, _ in SSH_FAILURE_MARKERS}
-    observed = sorted(set(kinds) & allowed)
-    return ("NATIVE_WSS_SSH_CHILD_EXIT code=" + str(code) +
-            " categories=" + (",".join(observed) if observed else "unclassified"))
-
-
-def observe_forwarding(child, advertised, *, enabled, local_probe, public_probe,
-                       sleep=time.sleep, report=emit, interval=15, failure_limit=3):
-    """Observe the original child until exit, stop, or confirmed stale forwarding.
-
-    A running SSH process is not proof of a functioning public route. Restart
-    only our own child after repeated public failures while the local relay
-    responds correctly. A local outage is a different failure: keep the
-    existing tunnel and let the established local watchdog recover the relay.
-    """
-    failures=0
-    healthy=False
-    while enabled() and child.poll() is None:
-        if advertised and any(url != PUBLIC for url in tuple(advertised)):
-            return "hostname_mismatch"
-        if not local_probe():
-            failures=0
-            healthy=False
-            report("NATIVE_WSS_LOCAL_RELAY_NOT_READY")
-        elif public_probe():
-            if not healthy:
-                report("NATIVE_WSS_PUBLIC_ENDPOINT_VERIFIED")
-            healthy=True
-            failures=0
-        else:
-            healthy=False
-            failures+=1
-            report("NATIVE_WSS_PUBLIC_ENDPOINT_UNVERIFIED count="+str(failures))
-            if failures>=failure_limit:
-                return "stale_public_forwarding"
-        if not enabled() or child.poll() is not None:
-            break
-        sleep(interval)
-    return "disabled" if not enabled() else "child_exited"
-
-
-def stop_child(child):
-    if child.poll() is None:
-        child.terminate()
-    try:
-        child.wait(timeout=8)
-    except subprocess.TimeoutExpired:
-        child.kill()
-        child.wait(timeout=8)
-
-
 def main():
     if os.name!="nt":raise RuntimeError("Windows owner worker only")
     if not KEY.is_file() or not KNOWN.is_file():
@@ -166,39 +93,29 @@ def main():
                stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",
                creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
             urls=[]
-            failures=set()
-            def capture(child=proc, advertised=urls, categories=failures):
-                if child.stdout is None:return
-                for line in child.stdout:
+            def capture():
+                if proc.stdout is None:return
+                for line in proc.stdout:
                     match=re.search(r"https://[a-z0-9-]+\.tunnl\.gg",line,re.I)
-                    if match and len(advertised)<5:advertised.append(match.group(0))
-                    category=classify_ssh_failure(line)
-                    if category is not None:categories.add(category)
-            reader=threading.Thread(target=capture,daemon=True)
-            reader.start()
-            # Allow the original forwarding handshake to settle, then keep
-            # observing actual public reachability throughout child lifetime.
-            verified=False
-            def observation(message):
-                nonlocal verified
-                if message=="NATIVE_WSS_PUBLIC_ENDPOINT_VERIFIED":verified=True
-                emit(message)
-            exit_code=None
-            try:
-                reason=observe_forwarding(proc,urls,enabled=FLAG.is_file,
-                    local_probe=local_ready,public_probe=public_ready,report=observation)
-                exit_code=proc.poll()
-            finally:
-                stop_child(proc)
-                reader.join(timeout=2)
-            if reason=="child_exited":
-                emit(child_exit_observation(exit_code, failures))
-            if reason=="hostname_mismatch":
+                    if match and len(urls)<5:urls.append(match.group(0))
+            threading.Thread(target=capture,daemon=True).start()
+            for _ in range(8):
+                if proc.poll() is not None or not FLAG.exists():break
+                time.sleep(2)
+                if public_ready():break
+            if proc.poll() is None and public_ready() and (not urls or PUBLIC in urls):
+                emit("NATIVE_WSS_PUBLIC_ENDPOINT_VERIFIED")
+                backoff=3
+            elif urls and any(u!=PUBLIC for u in urls):
                 emit("NATIVE_WSS_HOSTNAME_MISMATCH_REFUSING_ROUTE")
+                proc.terminate()
                 raise RuntimeError("Public stable WSS hostname changed")
-            if reason=="stale_public_forwarding":
-                emit("NATIVE_WSS_PUBLIC_FORWARDING_STALE_RECONNECTING")
-            if verified:backoff=3
+            else:
+                emit("NATIVE_WSS_PUBLIC_ENDPOINT_UNVERIFIED")
+            while FLAG.exists() and proc.poll() is None:time.sleep(3)
+            if proc.poll() is None:proc.terminate()
+            try:proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:proc.kill()
             if FLAG.exists():
                 emit("NATIVE_WSS_SSH_RECONNECTING")
                 time.sleep(backoff)
