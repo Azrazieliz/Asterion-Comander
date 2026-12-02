@@ -55,6 +55,8 @@ def test_memory_search_recovers_old_and_late_exact_passages(tmp_path):
     if not compiler or not runtime:
         pytest.skip('JDK required for executable Java memory search tests')
     subprocess.run([compiler,'-encoding','UTF-8','-d',str(tmp_path),
+                    str(JAVA/'ProjectSourceText.java'),
+                    str(JAVA/'ProjectSourceIndex.java'),
                     str(JAVA/'AssistantMemorySearch.java'),
                     str(ROOT/'tests/java/com/asterion/control/AssistantMemorySearchTest.java')],
                    check=True,capture_output=True,text=True)
