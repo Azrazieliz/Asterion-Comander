@@ -321,7 +321,7 @@ public final class BrowserActivity extends Activity {
                 // Prevent automatic advertising/popunder navigation, never all
                 // cross-origin redirects (legitimate OAuth would be broken).
                 if(request.isForMainFrame()&&!request.hasGesture() &&
-                   protection.blocks(request.getUrl().toString(),tab.pageUrl)) {
+                   protection.blocks(request.getUrl().toString(),tab.pageUrl,"document")) {
                     tab.blocked.incrementAndGet();
                     return true;
                 }
@@ -360,7 +360,10 @@ public final class BrowserActivity extends Activity {
                 }
             }
             @Override public void onPageCommitVisible(WebView web,String url){
-                if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl()))tab.committedUrl=url;
+                if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl())){
+                    tab.committedUrl=url;
+                    protection.applyCosmetic(web,url);
+                }
             }
             @Override public void onReceivedError(WebView web,WebResourceRequest request,android.webkit.WebResourceError error){
                 if(request.isForMainFrame()){

@@ -57,71 +57,38 @@ final class BrowserProtection {
     private final SharedPreferences pref;
     private final File folder;
     private final AtomicReference<Rules> active=new AtomicReference<>(new Rules(
-        SEED,Collections.emptySet(),false,
+        new BrowserNetworkFilters.Builder(SEED).build(),false,
         new BrowserCosmeticFilters.Builder().build()));
     private volatile boolean enabled;
     private volatile boolean updating;
 
     private static final class Rules {
-        final Set<String> deny;
-        final Set<String> allow;
+        final BrowserNetworkFilters network;
         final boolean loaded;
         final BrowserCosmeticFilters.Book cosmetic;
-        Rules(Set<String> blocked,Set<String> exception,boolean cached,
-              BrowserCosmeticFilters.Book cosmeticRules){
-            deny=Collections.unmodifiableSet(new HashSet<>(blocked));
-            allow=Collections.unmodifiableSet(new HashSet<>(exception));
-            loaded=cached;
-            cosmetic=cosmeticRules;
+        Rules(BrowserNetworkFilters network,boolean cached,BrowserCosmeticFilters.Book cosmetic){
+            this.network=network;
+            this.loaded=cached;
+            this.cosmetic=cosmetic;
         }
     }
     private static final class Builder {
-        final Set<String> deny=new HashSet<>(SEED);
-        final Set<String> allow=new HashSet<>();
+        final BrowserNetworkFilters.Builder network=new BrowserNetworkFilters.Builder(SEED);
         final BrowserCosmeticFilters.Builder cosmetics=new BrowserCosmeticFilters.Builder();
-        int parsed=0;
-        void accept(String line) {
+        void accept(String line){
             String rule=line.trim();
             if(rule.startsWith("!")||rule.startsWith("["))return;
-            // Generic EasyList ## rules begin with '#'; parse them before
-            // the hostname-only network-rule guard below.
             cosmetics.accept(rule);
-            if(rule.startsWith("#"))return;
-            boolean exception=rule.startsWith("@@");
-            if(exception)rule=rule.substring(2);
-            if(!rule.startsWith("||"))return;
-            int from=2,at=from;
-            while(at<rule.length()){
-                char ch=rule.charAt(at);
-                if(Character.isLetterOrDigit(ch)||ch=='.'||ch=='-')at++;
-                else break;
-            }
-            if(at-from<4||at-from>180)return;
-            String host=rule.substring(from,at).toLowerCase(Locale.ROOT);
-            if(!host.contains(".")||host.contains("..")||
-                host.startsWith(".")||host.endsWith(".")||
-                !host.matches("[a-z0-9.-]+"))return;
-            String remainder=rule.substring(at);
-            // Scope constraints cannot be safely reduced to whole-host matches.
-            if(remainder.contains("domain=")||remainder.contains("denyallow=")||
-               remainder.contains("~third-party")||remainder.contains("redirect=")||
-               remainder.contains("rewrite="))return;
-            if(!(remainder.isEmpty()||remainder.equals("^")||
-                 remainder.startsWith("^$")||remainder.startsWith("$")))return;
-            if(exception){
-                // Only unscoped whole-host exceptions prevent false positives.
-                if(remainder.isEmpty()||remainder.equals("^"))allow.add(host);
-            }else deny.add(host);
-            parsed++;
+            network.add(rule);
         }
-        Rules build(){return new Rules(deny,allow,true,cosmetics.build());}
+        Rules build(){return new Rules(network.build(),true,cosmetics.build());}
     }
     BrowserProtection(Context ctx){
         Context app=ctx.getApplicationContext();
         pref=app.getSharedPreferences(PREF,Context.MODE_PRIVATE);
         folder=new File(app.getFilesDir(),"browser-subscriptions");
         enabled=pref.getBoolean("enabled",true);
-        loadCached();
+        WORK.execute(this::loadCached);
     }
     boolean isEnabled(){return enabled;}
     void setEnabled(boolean newValue){
@@ -130,7 +97,7 @@ final class BrowserProtection {
     }
     boolean isUpdating(){return updating;}
     boolean subscriptionsLoaded(){return active.get().loaded;}
-    int domainRules(){return active.get().deny.size();}
+    int domainRules(){return active.get().network.domainCount();}
     long lastUpdated(){return pref.getLong("updated_ms",0);}
     String sourceDigest(){return pref.getString("lists_sha256","");}
     String updateError(){return pref.getString("update_error","");}
@@ -144,14 +111,6 @@ final class BrowserProtection {
             String value=uri.getHost();
             return value==null?"":value.toLowerCase(Locale.ROOT);
         }catch(Exception error){return "";}
-    }
-    // Hash-based suffix lookup: even 94k actual EasyList/EasyPrivacy domain
-    // entries are checked in O(hostname labels), not O(rule-list length).
-    private static boolean matchesRule(Set<String> rules,String host){
-        if(rules.contains(host))return true;
-        for(int i=host.indexOf('.');i>=0;i=host.indexOf('.',i+1))
-            if(rules.contains(host.substring(i+1)))return true;
-        return false;
     }
     private static String rootDomain(String host){
         String[] parts=host.split("\\.");
@@ -176,18 +135,41 @@ final class BrowserProtection {
         if(h.isEmpty()||h.length()>180)throw new IllegalArgumentException("No valid site");
         pref.edit().putBoolean("allow:"+h,value).apply();
     }
-    boolean blocks(String resource,String page){
+    boolean blocks(String resource,String page,String type){
         if(!enabled||isAllowedSite(page))return false;
         String target=host(resource),origin=host(page);
-        if(target.isEmpty()||origin.isEmpty())return false;
-        if(rootDomain(target).equals(rootDomain(origin)))return false;
-        Rules rules=active.get();
-        if(matchesRule(rules.allow,target))return false;
-        if(matchesRule(rules.deny,target))return true;
-        return false;
+        if(target.isEmpty())return false;
+        Uri address=Uri.parse(resource);
+        String path=address.getEncodedPath()==null?"/":address.getEncodedPath();
+        if(address.getEncodedQuery()!=null)path+="?"+address.getEncodedQuery();
+        boolean thirdParty=!origin.isEmpty()&&!rootDomain(target).equals(rootDomain(origin));
+        return active.get().network.blocks(target,path,origin,thirdParty,type);
+    }
+    private static String header(WebResourceRequest request,String name){
+        for(Map.Entry<String,String> entry:request.getRequestHeaders().entrySet())
+            if(name.equalsIgnoreCase(entry.getKey()))return entry.getValue();
+        return "";
+    }
+    private static String requestType(WebResourceRequest request){
+        switch(header(request,"Sec-Fetch-Dest")){
+            case "script":case "image":case "font":case "object":
+                return header(request,"Sec-Fetch-Dest");
+            case "style":return "stylesheet";
+            case "iframe":case "frame":return "subdocument";
+            case "video":case "audio":return "media";
+            case "empty":return "xmlhttprequest";
+            default:
+                String path=request.getUrl().getPath();
+                if(path==null)return "";
+                if(path.endsWith(".js")||path.endsWith(".mjs"))return "script";
+                if(path.endsWith(".css"))return "stylesheet";
+                return "";
+        }
     }
     WebResourceResponse intercept(WebResourceRequest req,String page){
-        if(req==null||req.isForMainFrame()||!blocks(req.getUrl().toString(),page))return null;
+        if(req==null||req.isForMainFrame())return null;
+        String source=host(page).isEmpty()?header(req,"Referer"):page;
+        if(!blocks(req.getUrl().toString(),source,requestType(req)))return null;
         return new WebResourceResponse("text/plain","UTF-8",403,
             "Blocked by Asterion Browser",
             Collections.singletonMap("Cache-Control","no-store"),
@@ -235,18 +217,12 @@ final class BrowserProtection {
                     for(String line;(line=reader.readLine())!=null;)builder.accept(line);
                 }
             }
-            if(builder.parsed>=MIN_RULES)active.set(builder.build());
+            if(builder.network.count()>=MIN_RULES)active.set(builder.build());
         }catch(Exception ignored){
             // Corrupt caches are never interpreted as a successful refresh.
         }
     }
     void refresh(boolean force,Listener callback){
-        if(!force&&active.get().loaded&&
-           System.currentTimeMillis()-lastUpdated()<REFRESH_MS){
-            if(callback!=null)new Handler(Looper.getMainLooper()).post(
-                ()->callback.updated(false,"Lists already current"));
-            return;
-        }
         synchronized(this){
             if(updating){
                 if(callback!=null)new Handler(Looper.getMainLooper()).post(
@@ -260,6 +236,11 @@ final class BrowserProtection {
             boolean success=false;
             File stageDirectory=null;
             try{
+                if(!force&&active.get().loaded&&System.currentTimeMillis()-lastUpdated()<REFRESH_MS){
+                    if(callback!=null)new Handler(Looper.getMainLooper()).post(
+                        ()->callback.updated(false,"Lists already current"));
+                    return;
+                }
                 stageDirectory=BrowserFilterCacheStore.newStagingDirectory(folder);
                 Builder builder=new Builder();
                 MessageDigest hash=MessageDigest.getInstance("SHA-256");
@@ -297,7 +278,7 @@ final class BrowserProtection {
                         }
                     }
                 }
-                if(builder.parsed<MIN_RULES)
+                if(builder.network.count()<MIN_RULES)
                     throw new IOException("Downloaded lists contain too few usable rules");
                 // Publish one atomic generation pointer only after both
                 // complete lists have been downloaded and parsed. A failed
