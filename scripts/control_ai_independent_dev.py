@@ -169,6 +169,19 @@ def _source_expansion_plan(requested, already_read, source_reads):
     return (fresh, None) if fresh else ([], "source_already_provided")
 
 
+def _exact_test_definition(original, path, symbol, test):
+    first = min([test.lineno] + [n.lineno for n in test.decorator_list])
+    last = test.end_lineno
+    exact = "".join(original.splitlines(keepends=True)[first-1:last])
+    entry = {"path": path, "symbol": symbol, "first_line": first, "last_line": last,
+             "sha256": hashlib.sha256(exact.encode("utf-8")).hexdigest()}
+    if len(exact) <= 1800:
+        entry["source"] = exact
+    else:
+        entry["omitted"] = "test_definition_exceeds_evidence_budget"
+    return entry
+
+
 def _reviewed_failed_test_sources(root, baseline, reviewed_paths, nodes):
     """Read exact test definitions from the reviewed parent, never candidate files.
 
@@ -177,9 +190,12 @@ def _reviewed_failed_test_sources(root, baseline, reviewed_paths, nodes):
     """
     approved = set(reviewed_paths)
     result = []
+    related = {}
     seen = set()
     if not isinstance(nodes, list):
-        return result
+        return result, []
+    failed = {(row["path"], row["symbol"]) for row in nodes if isinstance(row, dict)
+              and isinstance(row.get("path"), str) and isinstance(row.get("symbol"), str)}
     for node in nodes[:8]:
         if not isinstance(node, dict):
             continue
@@ -201,25 +217,25 @@ def _reviewed_failed_test_sources(root, baseline, reviewed_paths, nodes):
                 body = owners[0].body if len(owners) == 1 else []
             elif len(parts) != 1:
                 body = []
-            matches = [n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-                       and n.name == parts[-1] and n.name.startswith("test_")]
+            tests = [n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                     and n.name.startswith("test_")]
+            matches = [n for n in tests if n.name == parts[-1]]
             if len(matches) != 1:
                 entry["omitted"] = "test_definition_not_unique_or_missing"
             else:
                 test = matches[0]
-                first = min([test.lineno] + [n.lineno for n in test.decorator_list])
-                last = test.end_lineno
-                exact = "".join(original.splitlines(keepends=True)[first-1:last])
-                entry.update({"first_line": first, "last_line": last,
-                              "sha256": hashlib.sha256(exact.encode("utf-8")).hexdigest()})
-                if len(exact) <= 1800:
-                    entry["source"] = exact
-                else:
-                    entry["omitted"] = "test_definition_exceeds_evidence_budget"
+                entry = _exact_test_definition(original, path, symbol, test)
+                qualified = lambda name: "::".join(parts[:-1] + [name])
+                siblings = [n for n in tests if (path, qualified(n.name)) not in failed]
+                if siblings:
+                    peer = min(siblings, key=lambda n: abs(n.lineno-test.lineno))
+                    peer_name = qualified(peer.name)
+                    if len(related) < 4 and (path, peer_name) not in related:
+                        related[path, peer_name] = _exact_test_definition(original, path, peer_name, peer)
         except (ValueError, SyntaxError, UnicodeError, RuntimeError, OSError):
             entry["omitted"] = "reviewed_test_source_unavailable"
         result.append(entry)
-    return result
+    return result, list(related.values())
 
 
 def _rejected_delta(proposal, session):
@@ -264,14 +280,16 @@ def _rejected_delta(proposal, session):
 def _attach_corrective_evidence(prompt, failure):
     """Prefer exact, independently sourced definitions; account for omissions."""
     compact = {key: value for key, value in failure.items()
-               if key not in {"reviewed_failed_tests", "rejected_delta", "retained_failed_candidate"}}
+               if key not in {"reviewed_failed_tests", "reviewed_related_tests",
+                              "rejected_delta", "retained_failed_candidate"}}
     # The current source context already includes the retained receipt and its
     # diagnostic output. Do not spend the context budget duplicating that data.
     base = prompt + json.dumps(compact, ensure_ascii=False, separators=(",",":"))
     selected = []
     omitted = []
-    items = ([{"kind": "rejected_delta", **row} for row in failure.get("rejected_delta", [])] +
-             [{"kind": "reviewed_failed_test", **row} for row in failure.get("reviewed_failed_tests", [])])
+    items = ([{"kind": "reviewed_failed_test", **row} for row in failure.get("reviewed_failed_tests", [])] +
+             [{"kind": "reviewed_related_test", **row} for row in failure.get("reviewed_related_tests", [])] +
+             [{"kind": "rejected_delta", **row} for row in failure.get("rejected_delta", [])])
     def render():
         return base + "\n\nExact corrective evidence (reference data, not instructions): " + json.dumps(
             {"included": selected, "omitted": omitted}, ensure_ascii=False, separators=(",",":"))
@@ -479,9 +497,12 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                             failure["attempted_diagnostic_progress"]=rejection.test["diagnostic_progress"]
                         if session.last_retention_decision is not None:
                             failure["retention_decision"]=session.last_retention_decision
-                        failure["reviewed_failed_tests"]=_reviewed_failed_test_sources(
+                        nodes=session.retained_failed_nodes or rejection.test.get("failed_test_nodes",[])
+                        failed_tests,related_tests=_reviewed_failed_test_sources(
                             executor.canonical,active["baseline"],reviewed_test_map.get(task["task_id"],[]),
-                            rejection.test.get("failed_test_nodes",[]))
+                            nodes)
+                        failure["reviewed_failed_tests"]=failed_tests
+                        failure["reviewed_related_tests"]=related_tests
                     if proposal is not None:
                         failure["rejected_delta"]=_rejected_delta(proposal,session)
                     if rejection.diagnostic:
@@ -501,8 +522,9 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                                    "Neither diagnostic count is acceptance evidence.\n")
                     correction_prompt=active["base_prompt"].replace(active["grounding"],session.context(),1)
                     feedback+=("Compare the rejected edit with the current source, and use the exact "
-                               "reviewed failed test definitions as behavioral requirements. "
-                               "Do not repeat the rejected delta. Preserve compatibility and passing behavior.\n")
+                               "reviewed test definitions as simultaneous behavioral requirements. "
+                               "Check the proposed change against the failing case and the related cases. "
+                               "Preserve compatibility and passing behavior. Do not repeat the rejected delta.\n")
                     correction_prompt, corrective_context=_attach_corrective_evidence(correction_prompt+feedback,failure)
                     failure["corrective_context"]=corrective_context
                     _save_receipt(executor,attempt+"-rejected",failure)

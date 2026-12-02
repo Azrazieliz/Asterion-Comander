@@ -421,7 +421,8 @@ def test_failed_node_parser_and_exact_original_test_definition(reviewed):
     (root / "tests").mkdir()
     test_path = "tests/test_compatibility.py"
     exact = "def test_legacy():\n    assert 'digest' not in legacy_asset()\n"
-    (root / test_path).write_text("import pytest\n\n" + exact, encoding="utf-8")
+    current_contract = "def test_current():\n    assert current_asset()['digest']\n"
+    (root / test_path).write_text("import pytest\n\n" + exact + "\n" + current_contract, encoding="utf-8")
     git(root, "add", ".")
     git(root, "commit", "-qm", "Pin independent compatibility definition")
     baseline = git(root, "rev-parse", "HEAD")
@@ -435,12 +436,15 @@ def test_failed_node_parser_and_exact_original_test_definition(reviewed):
     assert nodes == [{"path": test_path, "symbol": "test_legacy"}]
     # The reviewed committed definition, not an altered worktree, is read.
     (root / test_path).write_text("def test_legacy():\n    assert True\n", encoding="utf-8")
-    actual = cycle_dev._reviewed_failed_test_sources(root, baseline, [test_path],
+    actual,related = cycle_dev._reviewed_failed_test_sources(root, baseline, [test_path],
         nodes + [{"path": "tests/test_other.py", "symbol": "test_unreviewed"}])
     assert len(actual) == 1
     assert actual[0]["source"] == exact
     assert actual[0]["sha256"] == hashlib.sha256(exact.encode()).hexdigest()
     assert actual[0]["first_line"] == 3 and actual[0]["last_line"] == 4
+    assert len(related) == 1
+    assert related[0]["symbol"] == "test_current"
+    assert related[0]["source"] == current_contract
 
 
 def test_rejected_delta_and_explicit_budget_omissions(reviewed, monkeypatch):

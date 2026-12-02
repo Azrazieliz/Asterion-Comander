@@ -62,6 +62,7 @@ class CandidateEditSession:
             raise ValueError("invalid_candidate_session_preimage")
         self.current = {path: source for path, (_, source) in self.original.items()}
         self.retained = None
+        self.retained_failed_nodes = []
         self.last_retention_decision = None
 
     def context(self):
@@ -190,5 +191,7 @@ class CandidateEditSession:
         if progress is not None:
             self.retained["diagnostic_progress"] = progress
             self.retained["test_output_tail"] = str(test.get("output_tail", ""))[-1000:]
+        nodes = test.get("failed_test_nodes")
+        self.retained_failed_nodes = nodes[:8] if isinstance(nodes, list) else []
         self.last_retention_decision = "latest_tested_candidate_retained"
         return True
