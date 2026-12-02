@@ -115,15 +115,18 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
 
 def launch_dashboard():
-    start=adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
+    start=adb("shell","am","start","-W","-f","0x10008000","-n",PACKAGE+"/.MainActivity")
     if "Status: ok" not in start:
         raise AssertionError("Control dashboard launch failed: "+start)
     try:
         locate("ASTERION",4)
-    except AssertionError:
+    except AssertionError as dashboard_error:
         # Android 35 can put the freshly booted Pixel Launcher ANR above an
         # already resumed Control activity. Dismiss only that emulator dialog.
-        locate("Pixel Launcher isn't responding",1)
+        try:
+            locate("Pixel Launcher isn't responding",1)
+        except AssertionError:
+            raise dashboard_error from None
         tap("Close app",1)
         evidence["emulator_launcher_anr_dismissed"]=True
         locate("ASTERION")
