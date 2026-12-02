@@ -56,10 +56,6 @@ public final class AgentService extends Service {
       java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
   private final java.util.concurrent.ScheduledExecutorService cycleSupervisor =
       java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-  // Independent worker: GitHub HTTP never stalls local performance observation.
-  // Does nothing until the owner explicitly enables the encrypted private bridge.
-  private final java.util.concurrent.ScheduledExecutorService phoneBridgePoller =
-      java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
    private android.net.ConnectivityManager networkManager;
   private android.net.ConnectivityManager.NetworkCallback networkCallback;
   private void wakePrivateBridge(){
@@ -85,14 +81,8 @@ public final class AgentService extends Service {
     observer.scheduleWithFixedDelay(()->{
       try{PerformanceManager.tick(this);AppObservation.sample(this);}catch(Exception ignored){}
     },3,3,java.util.concurrent.TimeUnit.SECONDS);
-    // Optional direct phone-to-GitHub transport. No Windows worker, MCP or
-    // tunnel required. All commands run inside AndroidMcp with local consent.
-    // This scheduler is separate from performance sampling and survives UI close.
-    phoneBridgePoller.scheduleWithFixedDelay(()->{
-      try { PhoneGitBridge.poll(this); }
-      catch(Exception e){android.util.Log.w("AsterionAgent","Phone bridge poll failed",e);}
-    },1,3,java.util.concurrent.TimeUnit.SECONDS);
-    // The standard phone-initiated TLS transport remains separately available.
+    // Phone control is exclusively the existing authenticated native worker.
+    // Preserve stored historical state, but never start an external relay.
     try{
       networkManager=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
       networkCallback=new android.net.ConnectivityManager.NetworkCallback(){
@@ -228,6 +218,7 @@ public final class AgentService extends Service {
       if(key.equals("x-transfer-offset"))offset=Long.parseLong(val);
     }
     if(!auth.equals("Bearer "+token(this))){json(out,401,error("Unauthorized"));return;}
+    PhoneDirectMcp.authenticatedRequest(this);
     if(!ControlSecurityPolicy.canRemote(this,method,path)){
       ControlEventJournal.write(this,"security_failure","remote_api","rejected",
         "owner_policy_denied",0);
@@ -336,6 +327,33 @@ public final class AgentService extends Service {
     if(method.equals("GET")&&path.equals("/github-bridge/status")){
       try{json(out,200,PhoneDirectMcp.status());}
       catch(Exception e){json(out,400,error("Private bridge status unavailable"));}
+      return;
+    }
+    // Use the existing native implementations and exactly the same owner-policy
+    // checks as the historical typed remote operations. No second AI engine.
+    String nativeTool=null;
+    if(method.equals("GET")&&path.equals("/ai/model/status"))nativeTool="control_phone_ai_model_status";
+    else if(method.equals("POST")&&path.equals("/ai/jobs/submit"))nativeTool="control_phone_ai_submit";
+    else if(method.equals("POST")&&path.equals("/ai/jobs/status"))nativeTool="control_phone_ai_job";
+    else if(method.equals("POST")&&path.equals("/ai/jobs/cancel"))nativeTool="control_phone_ai_cancel";
+    else if(method.equals("POST")&&path.equals("/app-bridge/capabilities"))nativeTool="control_phone_app_capabilities";
+    else if(method.equals("POST")&&path.equals("/intent/dispatch"))nativeTool="control_phone_intent_dispatch";
+    if(nativeTool!=null){
+      if(!ControlSecurityPolicy.canTool(this,nativeTool)){json(out,403,error("Denied by owner's local Control security level"));return;}
+      try{
+        JSONObject result;
+        switch(path){
+          case "/ai/model/status":result=OnDeviceLlm.status(this);break;
+          case "/ai/jobs/submit":result=OnDeviceAiJobs.submit(this,body);break;
+          case "/ai/jobs/status":result=OnDeviceAiJobs.status(this,body.getString("request_id"));break;
+          case "/ai/jobs/cancel":result=OnDeviceAiJobs.cancel(this,body.getString("request_id"));break;
+          case "/app-bridge/capabilities":result=AppBridge.capabilities(this,body.getString("package"));break;
+          case "/intent/dispatch":result=AppIntentFastPath.route(this,body);break;
+          default:throw new IllegalArgumentException("Unreviewed native operation");
+        }
+        json(out,200,result);
+      }catch(SecurityException e){json(out,403,error("Native operation denied"));}
+      catch(Exception e){json(out,400,error("Native operation failed: "+e.getClass().getSimpleName()));}
       return;
     }
     if(method.equals("POST")&&path.equals("/app-bridge/operation")){
@@ -628,6 +646,6 @@ public final class AgentService extends Service {
       try{networkManager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}
     }
     PhoneDirectMcp.stop();clients.shutdownNow();observer.shutdownNow();
-    cycleSupervisor.shutdownNow();phoneBridgePoller.shutdownNow();super.onDestroy();}
+    cycleSupervisor.shutdownNow();super.onDestroy();}
   @Override public IBinder onBind(Intent i){return null;}
 }
