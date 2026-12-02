@@ -25,6 +25,7 @@ class Step(BaseModel):
     payload: dict[str,Any] = Field(default_factory=dict)
     wait_ms: int = Field(default=0,ge=0,le=10000)
     text: str | None = Field(default=None,max_length=300)
+    depends_on: list[int] | None = Field(default=None,max_length=79)
 
     @model_validator(mode="after")
     def check(self):
@@ -48,10 +49,13 @@ class SessionRequest(BaseModel):
             raise ValueError("Mixed sessions require each step to name its device")
         if self.device!="mixed" and any(step.device not in (None,self.device) for step in self.steps):
             raise ValueError("Step device conflicts with session device")
-        for step in self.steps:
+        for i,step in enumerate(self.steps):
             target=step.device or self.device
             if step.kind in ("assert_package","await_package") and target!="phone":
                 raise ValueError("Android package assertion requires phone target")
+            dependencies=step.depends_on or []
+            if len(set(dependencies))!=len(dependencies) or any(not 0<=index<i for index in dependencies):
+                raise ValueError("Step dependencies must identify distinct preceding steps")
         return self
 
 _guard=threading.RLock()
@@ -136,7 +140,9 @@ def perform(step: Step,device: str):
         from . import app as remote
         if kind in ("window","assert_window"):
             from .desktop_observe import foreground
-            if kind=="window":return foreground()
+            if kind=="window":
+                state=foreground()
+                return dict(state,ok=bool(state.get("available")))
             deadline=time.monotonic()+min(5.0,max(0.1,step.wait_ms/1000 if step.wait_ms else 3.0))
             state=foreground()
             while time.monotonic()<deadline and (not state.get("available") or
@@ -156,6 +162,7 @@ def perform(step: Step,device: str):
             return {"ok":bool(h.get("ok")),"host":h.get("host")}
         if kind=="capture":
             frame=remote.screenshot(monitor=step.payload.get("monitor",1),quality=68).body
+            if not frame:raise RuntimeError("Native Windows frame unavailable")
             return {"bytes":len(frame),"sha256":hashlib.sha256(frame).hexdigest()}
         if kind=="assert_text":
             raise ValueError("Windows screen text assertions are unavailable; use capture comparison")
@@ -163,42 +170,60 @@ def perform(step: Step,device: str):
 
 def worker(key: str,request: SessionRequest,cancel:threading.Event):
     started=time.monotonic()
+    deadline=started+request.timeout_s
     update(key,state="running")
-    needs_phone=request.device=="phone" or any(step.device=="phone" for step in request.steps)
-    pairing=load() if needs_phone else None
-    if needs_phone and pairing is None:
-        update(key,state="failed",error="Phone not paired");return
     try:
+        needs_phone=request.device=="phone" or any(step.device=="phone" for step in request.steps)
+        if needs_phone and load() is None:
+            update(key,state="failed",error="Phone not paired");return
         results=[]
+        first_error=None
         for i,step in enumerate(request.steps):
             if cancel.is_set():
                 update(key,state="cancelled",current_step=i)
                 return
-            if time.monotonic()-started>request.timeout_s:
+            if time.monotonic()>=deadline:
                 update(key,state="timed_out",error="Session time budget exhausted")
                 return
             step_started=time.perf_counter()
+            result={"index":i,"kind":step.kind,"device":step.device or request.device,"ok":False}
+            outcome_unknown=False
             try:
-                if step.kind=="wait":
-                    deadline=time.monotonic()+step.wait_ms/1000
-                    while time.monotonic()<deadline:
-                        if cancel.wait(min(0.05,max(0,deadline-time.monotonic()))):
-                            update(key,state="cancelled",current_step=i);return
-                    observation={"wait_ms":step.wait_ms}
+                if any(not results[previous]["ok"] for previous in (step.depends_on or [])):
+                    result["error"]="Required preceding step did not verify"
+                    result["skipped"]=True
                 else:
-                    observation=perform(step,step.device or request.device)
-                result={"index":i,"kind":step.kind,"device":step.device or request.device,"ok":True,
-                        "elapsed_ms":round((time.perf_counter()-step_started)*1000,1),
-                        "observation":observation}
+                    if step.kind=="wait":
+                        wake_at=time.monotonic()+step.wait_ms/1000
+                        if cancel.wait(max(0,min(wake_at,deadline)-time.monotonic())):
+                            update(key,state="cancelled",current_step=i);return
+                        if wake_at>deadline:
+                            update(key,state="timed_out",current_step=i,error="Session time budget exhausted")
+                            return
+                        observation={"wait_ms":step.wait_ms}
+                    else:
+                        observation=perform(step,result["device"])
+                    result["observation"]=observation
+                    result["ok"]=observation.get("ok",True) is not False and observation.get("verified",True) is not False
+                    if not result["ok"]:
+                        result["error"]="Step did not verify its expected state"
             except Exception as e:
-                result={"index":i,"kind":step.kind,"device":step.device or request.device,"ok":False,
-                        "elapsed_ms":round((time.perf_counter()-step_started)*1000,1),
-                        "error":type(e).__name__+": "+str(e)[:200]}
+                result["error"]=type(e).__name__+": "+str(e)[:200]
+                outcome_unknown=(step.kind=="input" and isinstance(e,HTTPException) and
+                    "outcome unknown" in str(e.detail).lower().replace("_"," "))
+            result["elapsed_ms"]=round((time.perf_counter()-step_started)*1000,1)
             results.append(result)
             update(key,current_step=i+1,results=results.copy())
-            if not result["ok"] and request.stop_on_error:
-                update(key,state="failed",error=result["error"]);return
-        update(key,state="completed",elapsed_ms=round((time.monotonic()-started)*1000,1))
+            if outcome_unknown:
+                update(key,state="outcome_unknown",error=result["error"]);return
+            if not result["ok"]:
+                first_error=first_error or result["error"]
+                if request.stop_on_error:
+                    update(key,state="failed",error=first_error);return
+            if time.monotonic()>deadline:
+                update(key,state="timed_out",error="Session time budget exhausted");return
+        update(key,state="failed" if first_error else "completed",error=first_error,
+               elapsed_ms=round((time.monotonic()-started)*1000,1))
     finally:
         with _guard:
             _cancels.pop(key,None)

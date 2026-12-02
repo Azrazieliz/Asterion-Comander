@@ -6,6 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from asterion_remote import session_journal
+from asterion_remote import interaction_sessions
+from fastapi import HTTPException
 
 
 class SessionReceiptTests(unittest.TestCase):
@@ -68,6 +70,33 @@ class SessionReceiptTests(unittest.TestCase):
         session_journal.reserve("session-0005","mixed",1)
         self.assertIsNone(session_journal.get("invalid/id"))
         self.assertEqual(session_journal.get("session-0005")["device"],"mixed")
+
+    def test_failed_postcondition_skips_dependents_and_runs_independent_steps(self):
+        req=interaction_sessions.SessionRequest(device="pc",stop_on_error=False,steps=[
+            {"kind":"health"},{"kind":"capture","depends_on":[0]},{"kind":"window"}])
+        ident="session-task-proof"
+        session_journal.reserve(ident,"pc",len(req.steps))
+        with patch.object(interaction_sessions,"_jobs",{ident:{"state":"queued"}}), \
+                patch.object(interaction_sessions,"perform",side_effect=[{"ok":False},{"ok":True}]) as perform:
+            interaction_sessions.worker(ident,req,threading.Event())
+            result=interaction_sessions.status(ident)
+            self.assertTrue(result["results"][1]["skipped"])
+            self.assertEqual([call.args[0].kind for call in perform.call_args_list],["health","window"])
+        receipt=session_journal.get(ident)
+        self.assertEqual(receipt["state"],"failed")
+        self.assertEqual(receipt["completed_steps"],1)
+        self.assertEqual(receipt["failed_steps"],2)
+
+    def test_uncertain_input_is_not_replayed_or_followed_by_another_action(self):
+        req=interaction_sessions.SessionRequest(device="pc",stop_on_error=False,steps=[
+            {"kind":"input","payload":{"action":"click"}},{"kind":"health"}])
+        ident="session-unknown-proof"
+        session_journal.reserve(ident,"pc",len(req.steps))
+        with patch.object(interaction_sessions,"_jobs",{ident:{"state":"queued"}}), \
+                patch.object(interaction_sessions,"perform",side_effect=HTTPException(503,"outcome_unknown")) as perform:
+            interaction_sessions.worker(ident,req,threading.Event())
+            perform.assert_called_once()
+        self.assertEqual(session_journal.get(ident)["state"],"outcome_unknown")
 
 
 if __name__=="__main__":
