@@ -232,12 +232,20 @@ def _rejected_delta(proposal, session):
     if proposal is None:
         return []
     value = json.loads(proposal)
+    if not isinstance(value, dict):
+        return []
     files = value.get("files", [])
     if "target_path" in value:
-        files = [{"path": value["target_path"], "replacement": value["replacement"]}]
+        files = [{"path": value.get("target_path"), "replacement": value.get("replacement")}]
+    if not isinstance(files, list):
+        return []
     rows = []
-    for row in files:
-        path, attempted = row["path"], row["replacement"]
+    for row in files[:8]:
+        if not isinstance(row, dict):
+            continue
+        path, attempted = row.get("path"), row.get("replacement")
+        if not isinstance(path, str) or path not in session.current or not isinstance(attempted, str):
+            continue
         current = session.current[path]
         if current == attempted:
             continue
@@ -269,7 +277,8 @@ def _attach_corrective_evidence(prompt, failure):
             {"included": selected, "omitted": omitted}, ensure_ascii=False, separators=(",",":"))
     # Reserve room for explicit omissions first, then admit exact complete
     # evidence records by priority without silently shrinking approved context.
-    omitted.extend({k:v for k,v in row.items() if k not in {"source","diff"}} for row in items)
+    omitted.extend({**{k:v for k,v in row.items() if k not in {"source","diff"}},
+                    "omitted": row.get("omitted", "outside_active_context_budget")} for row in items)
     for index,row in enumerate(items):
         previous = omitted[index]
         if "source" not in row and "diff" not in row:
@@ -278,7 +287,7 @@ def _attach_corrective_evidence(prompt, failure):
         selected.append(row)
         if len(render()) > MAX_PROMPT_CHARS:
             selected.pop()
-            omitted[index] = {**previous, "omitted": "outside_active_context_budget"}
+            omitted[index] = previous
     omitted[:] = [row for row in omitted if row is not None]
     return render(), {"included": selected, "omitted": omitted}
 
