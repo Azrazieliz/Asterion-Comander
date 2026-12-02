@@ -13,6 +13,10 @@ NAME=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{2,95}$')
 ALLOWED={
  'pc_status':('GET','/api/v1/health'),
  'pc_health':('GET','/api/v1/device-health'),
+ 'pc_storage_inventory':('GET','/api/v1/maintenance/storage'),
+ 'pc_storage_analyze':('POST','/api/v1/maintenance/storage/analyze'),
+ 'pc_storage_cache_plan':('POST','/api/v1/maintenance/storage/cache/plan'),
+ 'pc_storage_cache_clean':('POST','/api/v1/maintenance/storage/cache/clean'),
  'pc_diagnostic_triage':('GET','/api/v1/diagnostics/triage'),
  'pc_diagnostic_snapshot':('GET','/api/v1/diagnostics/snapshot'),
  'pc_diagnostic_coverage':('GET','/api/v1/diagnostics/coverage'),
@@ -131,6 +135,74 @@ def pc(path,key,method='GET',body=None,binary=False):
     if not path.startswith('/api/v1/') or '..' in path: raise ValueError('Invalid Control path')
     return http(PC+path,key,method,body,control=True,binary=binary)
 
+
+def native_http_failure(exc: urllib.error.HTTPError) -> dict:
+    """Keep actionable Control error codes without persisting server response text."""
+    messages = {
+        "authentication_rejected": "Windows did not accept the saved Control authorization",
+        "path_outside_configured_roots": "The requested directory is outside configured Control roots",
+        "filesystem_permission_denied": "Windows denied access to the requested resource",
+        "shell_disabled": "Command execution is disabled by the worker configuration",
+        "maintenance_disabled": "Storage cleanup is disabled by the worker configuration",
+        "maintenance_plan_changed": "Cache contents changed since inspection",
+        "cache_path_changed": "A cache path changed since inspection",
+        "windows_cache_unavailable": "The Windows user cache is unavailable",
+        "storage_unavailable": "Storage measurement is unavailable",
+        "storage_scan_timeout": "Cache inspection timed out before it finished",
+        "native_capacity_rejected": "The Control worker has no free execution slot",
+    }
+    known_details = {
+        "Path outside configured roots": "path_outside_configured_roots",
+        "Working directory is outside configured Control roots": "path_outside_configured_roots",
+        "Operating system denied access to the working directory": "filesystem_permission_denied",
+        "Operating system denied command launch or log access": "filesystem_permission_denied",
+        "Source read access denied": "filesystem_permission_denied",
+        "Shell disabled: set ASTERION_ALLOW_SHELL=1": "shell_disabled",
+    }
+    code = {401: "authentication_rejected", 429: "native_capacity_rejected"}.get(exc.code)
+    if not code and exc.fp is not None:
+        try:
+            detail = json.loads(exc.read(4096)).get("detail")
+            if isinstance(detail, dict) and isinstance(detail.get("code"), str):
+                code = detail["code"]
+            elif isinstance(detail, str):
+                code = known_details.get(detail)
+        except (ValueError, OSError, AttributeError):
+            pass
+        finally:
+            exc.close()
+    result = {"error": messages.get(code, "Native Control HTTP " + str(exc.code)),
+              "http_status": exc.code}
+    if code in messages:
+        result["error_code"] = code
+    if exc.code == 429:
+        result["retryable"] = True
+    return result
+
+
+def validate_storage(op, args):
+    allowed = {
+        "pc_storage_inventory": set(),
+        "pc_storage_analyze": {"path"},
+        "pc_storage_cache_plan": {"min_age_days"},
+        "pc_storage_cache_clean": {"min_age_days", "plan_id"},
+    }[op]
+    if set(args) - allowed:
+        raise ValueError("Unsupported storage argument")
+    if op == "pc_storage_analyze":
+        path = args.get("path", ".")
+        if not isinstance(path, str) or not 1 <= len(path) <= 2048 or any(ord(c) < 32 for c in path):
+            raise ValueError("Invalid authorized directory")
+    if "min_age_days" in allowed:
+        age = args.get("min_age_days", 7)
+        if type(age) is not int or not 7 <= age <= 365:
+            raise ValueError("Invalid cache age")
+    if op == "pc_storage_cache_clean":
+        identity = args.get("plan_id")
+        if not isinstance(identity, str) or not re.fullmatch("[a-f0-9]{64}", identity):
+            raise ValueError("Storage cleanup requires the exact inspected plan ID")
+
+
 def phone_native(path,method='GET',body=None):
     # Reuse the original paired native WSS-first transport. The old direct
     # private-LAN-only call silently defeated cellular and failed after handover.
@@ -234,6 +306,9 @@ def run(request,key):
         return phone_native(path,method,args if method=='POST' else None)
     if op not in ALLOWED:raise ValueError('Unsupported operation')
     method,path=ALLOWED[op]
+    if op.startswith("pc_storage_"):
+        validate_storage(op, args)
+        return pc(path,key,method,args if method=="POST" else None)
     if op=='phone_diagnostic_events':
         # Authenticated native Android Control *own-process* telemetry only.
         # Query values are fixed scalar cursors, never arbitrary URLs/paths.
@@ -341,6 +416,11 @@ def cycle(github,local):
             result=run(request,local)
             final={'id':ident,'ok':True,'status':'complete',
                    'elapsed_ms':int((time.monotonic()-start)*1000),'result':result}
+            if request['op'].startswith('pc_storage_') and result.get('ok') is not True:
+                final.update(ok=False,status='error',error='Storage operation incomplete')
+        except urllib.error.HTTPError as exc:
+            final={'id':ident,'ok':False,'status':'error',
+                   'elapsed_ms':int((time.monotonic()-start)*1000),**native_http_failure(exc)}
         except Exception as exc:
             final={'id':ident,'ok':False,'status':'error',
                    'elapsed_ms':int((time.monotonic()-start)*1000),

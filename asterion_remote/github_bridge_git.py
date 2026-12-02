@@ -543,18 +543,15 @@ def cycle(key):
                 reply={'id':identity,'ok':True,
                        'status':'accepted' if accepted else 'complete',
                        'result':response}
+            if task['op'].startswith('pc_storage_') and response.get('ok') is not True:
+                reply.update(ok=False,status='error',error='Storage operation incomplete')
             if accepted and task['op']=='phone_transfer_start':
                 reply['operation']='phone_transfer_start'
             reply['elapsed_ms']=round((time.monotonic()-started)*1000)
         except urllib.error.HTTPError as exc:
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
-                   'error':'Native Control HTTP '+str(exc.code),'http_status':exc.code}
-            if exc.code==429:
-                # The native capacity check happens before starting the job.
-                # Explicit rejection is not an ambiguous transfer or outage.
-                reply['retryable']=True
-                reply['error_code']='native_capacity_rejected'
+                   **github_bridge.native_http_failure(exc)}
         except Exception as exc:
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),

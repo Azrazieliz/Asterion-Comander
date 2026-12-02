@@ -21,10 +21,11 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .command_contract import PC_COMMAND_MAX_CHARS
 from .security import configured_token, require_token
+from . import storage_maintenance
 from .native_routes import router as phone_router
 from .diagnostic_routes import router as diagnostic_router
 from .control_v2_routes import router as control_v2_router
@@ -125,7 +126,8 @@ def health():
             'host': platform.node(), 'root': str(ROOT), 'shell': ALLOW_SHELL,
             'android_shell': ALLOW_ADB_SHELL,
             'capabilities': ['files', 'commands', 'processes', 'system', 'desktop_screen',
-                             'desktop_input', 'android_adb', 'android_screen', 'android_input', 'native_android_agent', 'live_websocket_stream']}
+                             'desktop_input', 'android_adb', 'android_screen', 'android_input',
+                             'native_android_agent', 'live_websocket_stream', 'storage_maintenance']}
 
 
 @app.get('/api/v1/system', dependencies=[Depends(require_token)])
@@ -341,27 +343,105 @@ class CommandRequest(BaseModel):
     cwd: str = '.'
 
 
+def command_directory(value: str) -> Path:
+    try:
+        cwd = safe_path(value)
+        if not cwd.is_dir():
+            raise HTTPException(404, "Working directory not found")
+        return cwd
+    except PermissionError as exc:
+        raise HTTPException(403, "Operating system denied access to the working directory") from exc
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            raise HTTPException(403, "Working directory is outside configured Control roots") from exc
+        raise
+
+
 @app.post('/api/v1/commands', dependencies=[Depends(require_token)])
 def launch_command(data: CommandRequest):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
-    cwd = safe_path(data.cwd)
-    if not cwd.is_dir():
-        raise HTTPException(404, 'Working directory not found')
+    cwd = command_directory(data.cwd)
     with COMMAND_LOCK:
         if sum(1 for row in COMMANDS.values() if row['proc'].poll() is None) >= 4:
             raise HTTPException(429, 'Maximum four active shell jobs', headers={'Retry-After':'10'})
         jobid = uuid.uuid4().hex
         logs = RUNTIME / 'processes'
-        logs.mkdir(parents=True, exist_ok=True)
         logfile = logs / f'{jobid}.log'
-        with logfile.open('wb') as out:
-            proc = subprocess.Popen(data.command, shell=True, cwd=cwd, stdout=out,
-                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                    start_new_session=os.name != 'nt',
-                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        try:
+            logs.mkdir(parents=True, exist_ok=True)
+            with logfile.open('wb') as out:
+                proc = subprocess.Popen(data.command, shell=True, cwd=cwd, stdout=out,
+                                        stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                        start_new_session=os.name != 'nt',
+                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except PermissionError as exc:
+            raise HTTPException(403, "Operating system denied command launch or log access") from exc
         COMMANDS[jobid] = {'proc': proc, 'log': logfile, 'started': time.time()}
     return {'id': jobid, 'pid': proc.pid, 'status': 'running'}
+
+
+class StorageAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(default=".", min_length=1, max_length=2048)
+
+
+class CachePlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    min_age_days: int = Field(default=7, ge=7, le=365)
+
+
+class CacheCleanupRequest(CachePlanRequest):
+    plan_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def storage_failure(exc: Exception) -> HTTPException:
+    if isinstance(exc, storage_maintenance.StorageFailure):
+        return HTTPException(exc.status, {"code": exc.code, "message": str(exc)})
+    if isinstance(exc, PermissionError):
+        return HTTPException(403, {"code": "filesystem_permission_denied",
+                                   "message": "Operating system denied storage access"})
+    return HTTPException(503, {"code": "storage_unavailable",
+                               "message": "Storage measurement is unavailable"})
+
+
+@app.get("/api/v1/maintenance/storage", dependencies=[Depends(require_token)])
+def storage_inventory():
+    try:
+        return {"ok": True, "volumes": storage_maintenance.inventory()}
+    except (ImportError, OSError) as exc:
+        raise storage_failure(exc) from exc
+
+
+@app.post("/api/v1/maintenance/storage/analyze", dependencies=[Depends(require_token)])
+def storage_analysis(body: StorageAnalysisRequest):
+    try:
+        root = safe_path(body.path)
+        if not root.is_dir():
+            raise HTTPException(404, "Storage directory not found")
+        return storage_maintenance.analyze(root)
+    except OSError as exc:
+        raise storage_failure(exc) from exc
+
+
+@app.post("/api/v1/maintenance/storage/cache/plan", dependencies=[Depends(require_token)])
+def storage_cache_plan(body: CachePlanRequest):
+    try:
+        return storage_maintenance.cache_plan(storage_maintenance.cache_directory(), body.min_age_days)
+    except (OSError, storage_maintenance.StorageFailure) as exc:
+        raise storage_failure(exc) from exc
+
+
+@app.post("/api/v1/maintenance/storage/cache/clean", dependencies=[Depends(require_token)])
+def storage_cache_cleanup(body: CacheCleanupRequest):
+    if not ALLOW_SHELL:
+        raise HTTPException(403, {"code": "maintenance_disabled",
+                                   "message": "Windows maintenance is disabled by worker configuration"})
+    try:
+        return storage_maintenance.clean_cache(storage_maintenance.cache_directory(),
+                                               body.min_age_days, body.plan_id)
+    except (OSError, storage_maintenance.StorageFailure) as exc:
+        raise storage_failure(exc) from exc
 
 
 @app.get('/api/v1/commands', dependencies=[Depends(require_token)])
@@ -427,10 +507,7 @@ def internal_scripts():
 def run_saved_script(data: ScriptRun):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
-    cwd = safe_path(data.cwd)
-    if not cwd.is_dir():
-        raise HTTPException(404, 'Working directory not found')
-    return _launch_argv(script_command(data.script_id, data.arguments), cwd)
+    return _launch_argv(script_command(data.script_id, data.arguments), command_directory(data.cwd))
 
 
 @app.post('/api/v1/internal/scripts/batch', dependencies=[Depends(require_token)])
@@ -443,9 +520,7 @@ def run_saved_scripts(data: BatchRequest):
         raise HTTPException(422, 'At most four simultaneous jobs supported')
     cmds = []
     for job in data.jobs:
-        cwd = safe_path(job.cwd)
-        if not cwd.is_dir():
-            raise HTTPException(404, 'Working directory not found')
+        cwd = command_directory(job.cwd)
         cmds.append((script_command(job.script_id, job.arguments), cwd))
     if data.mode == 'sequential':
         # For durable unattended chaining, use a single explicitly-authored
