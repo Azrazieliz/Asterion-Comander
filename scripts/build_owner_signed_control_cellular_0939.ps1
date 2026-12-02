@@ -71,9 +71,14 @@ if((Get-Item $endpoint).Length -gt 16384){throw 'Invalid provisioned endpoint si
 $log=Join-Path $root 'cellular-owner-build.log'
 Push-Location (Join-Path $root 'android')
 try{
+  $ErrorActionPreference='Continue'
   & $gradle.FullName :app:assembleRelease --no-daemon --max-workers=2 --console=plain *> $log
-  if($LASTEXITCODE -ne 0){Get-Content $log -Tail 30; throw 'Cellular release build failed'}
-}finally{Pop-Location}
+  $buildExit=$LASTEXITCODE
+}finally{
+  $ErrorActionPreference='Stop'
+  Pop-Location
+}
+if($buildExit -ne 0){Get-Content $log -Tail 30; throw 'Cellular release build failed'}
 
 $artifact=Join-Path $root 'android\app\build\outputs\apk\release\app-release.apk'
 if((Get-Signer $artifact) -ne $installedSigner){throw 'Cellular release signer differs'}
