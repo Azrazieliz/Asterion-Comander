@@ -413,3 +413,57 @@ def test_progress_comparison_only_uses_same_suite_and_same_test_total():
     assert not _worse_comparable_progress(old, None)
     for value in ({**new, "passed": True}, {**new, "failed": 0}, {**new, "suite_sha256": "unknown"}):
         assert _diagnostic_progress(value) is None
+
+
+def test_failed_node_parser_and_exact_original_test_definition(reviewed):
+    from asterion_remote.isolated_test_runner import pytest_failed_nodes
+    root, scratch, task, baseline = reviewed
+    (root / "tests").mkdir()
+    test_path = "tests/test_compatibility.py"
+    exact = "def test_legacy():\n    assert 'digest' not in legacy_asset()\n"
+    (root / test_path).write_text("import pytest\n\n" + exact, encoding="utf-8")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "Pin independent compatibility definition")
+    baseline = git(root, "rev-parse", "HEAD")
+    output = (
+        "FAILED tests/test_compatibility.py::test_legacy[old] - KeyError: digest\n"
+        "FAILED tests/test_compatibility.py::test_legacy[new] - KeyError: digest\n"
+        "FAILED tests/test_other.py::test_unreviewed\n"
+        "FAILED ../../private.py::test_secret\n"
+    ).encode()
+    nodes = pytest_failed_nodes(output, [test_path])
+    assert nodes == [{"path": test_path, "symbol": "test_legacy"}]
+    # The reviewed committed definition, not an altered worktree, is read.
+    (root / test_path).write_text("def test_legacy():\n    assert True\n", encoding="utf-8")
+    actual = cycle_dev._reviewed_failed_test_sources(root, baseline, [test_path],
+        nodes + [{"path": "tests/test_other.py", "symbol": "test_unreviewed"}])
+    assert len(actual) == 1
+    assert actual[0]["source"] == exact
+    assert actual[0]["sha256"] == hashlib.sha256(exact.encode()).hexdigest()
+    assert actual[0]["first_line"] == 3 and actual[0]["last_line"] == 4
+
+
+def test_rejected_delta_and_explicit_budget_omissions(reviewed, monkeypatch):
+    root, scratch, task, baseline = reviewed
+    session = CandidateEditSession(task, source_context(root, task, baseline=baseline))
+    proposal = session.prepare(edit(task, task["target_paths"][0]))
+    delta = cycle_dev._rejected_delta(proposal, session)
+    assert len(delta) == 1 and "-value = 1\n+value = 2\n" in delta[0]["diff"]
+    assert session.current[task["target_paths"][0]] == "value = 1\n"
+    failure = {"reason": "candidate_functional_tests_failed", "rejected_delta": delta,
+               "retained_failed_candidate": {"test_output_tail": "do not duplicate"},
+               "reviewed_failed_tests": [{"path": "tests/test_compatibility.py",
+                   "symbol": "test_legacy", "source": "assert True\n", "sha256": "a"*64}]}
+    rendered, record = cycle_dev._attach_corrective_evidence("exact context ", failure)
+    assert len(record["included"]) == 2 and not record["omitted"]
+    assert "do not duplicate" not in rendered
+    assert "rejected_delta" in rendered and "reviewed_failed_test" in rendered
+    # Fit the mandatory context and omission records, but not the complete delta.
+    failure["rejected_delta"][0]["diff"] = "D" * 1700
+    monkeypatch.setattr(cycle_dev, "MAX_PROMPT_CHARS", 1100)
+    rendered, record = cycle_dev._attach_corrective_evidence("exact context ", failure)
+    assert len(rendered) <= 1100
+    assert len(record["omitted"]) == 1
+    assert record["omitted"][0]["omitted"] == "outside_active_context_budget"
+    assert record["included"][0]["kind"] == "reviewed_failed_test"
+    assert "D"*50 not in rendered
