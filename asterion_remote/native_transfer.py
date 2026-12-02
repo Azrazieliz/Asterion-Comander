@@ -7,7 +7,6 @@ MediaStore only after a matching SHA-256 checksum is verified.
 """
 from __future__ import annotations
 import hashlib
-import base64
 import os
 import stat
 import threading
@@ -56,57 +55,28 @@ def _update(key: str, **values):
         row.update(candidate)
 
 class _TransferTransport:
-    """Use the existing paired LAN and authenticated native WSS, never GitHub bytes.
+    """Only the existing paired private native connection carries file bytes.
 
-    Only read operations may switch paths automatically. After an ambiguous write
-    the chunk state machine reads the committed offset before another write.
+    The caller's durable transfer state reconciles an ambiguous write by
+    reading the same transfer's committed offset; never dispatch to a relay.
     """
     def __init__(self,client,base,token):
         self.client,self.base,self.token=client,base,token
-        self.route="private-wifi"
+        self.route="private-wifi"  # Legacy receipt label; private VPN also supported.
 
-    def _via(self,route,method,url,**kwargs):
-        if route=="private-wifi":
-            return getattr(self.client,method.lower())(url,**kwargs)
-        path=url[len(self.base):]
-        payload=kwargs.get("json")
-        if method=="PUT":
-            identity=path.rsplit("/",1)[-1]
-            path="/transfer/chunk"
-            payload={"transfer_id":identity,"offset":int(kwargs["headers"]["X-Transfer-Offset"]),
-                "data":base64.b64encode(kwargs["content"]).decode("ascii")}
-            method="POST"
-        elif path.startswith("/transfer/") and path!="/transfer/start":
-            path,identity=path.rsplit("/",1)
-            payload={"transfer_id":identity}
-            method="POST"
-        rsp=self.client.post("http://127.0.0.1:8995/phone/rpc",
-            json={"path":path,"method":method,"payload":payload,"timeout_seconds":22},
-            headers={"Authorization":"Bearer "+self.token},timeout=25)
-        if rsp.status_code>=400:return rsp
-        body=rsp.json()
-        if body.get("kind")!="json" or not isinstance(body.get("value"),dict):
-            raise httpx.RemoteProtocolError("Invalid native transfer receipt")
-        return httpx.Response(200,json=body["value"],request=rsp.request)
+    def _via(self,method,url,**kwargs):
+        if url != self.base+"/health" and not url.startswith(self.base+"/transfer/"):
+            raise ValueError("Transfer must use the exact paired phone endpoint")
+        return getattr(self.client,method.lower())(url,**kwargs)
 
     def get(self,url,**kwargs):
-        preferred=self.route
-        alternate="native-wss" if preferred=="private-wifi" else "private-wifi"
-        try:
-            rsp=self._via(preferred,"GET",url,**kwargs)
-            if rsp.status_code not in (502,503,504):return rsp
-        except httpx.TransportError:
-            pass
-        # Safe read fallback; authorization and transfer identity are unchanged.
-        rsp=self._via(alternate,"GET",url,**kwargs)
-        if rsp.is_success:self.route=alternate
-        return rsp
+        return self._via("GET",url,**kwargs)
 
     def post(self,url,**kwargs):
-        return self._via(self.route,"POST",url,**kwargs)
+        return self._via("POST",url,**kwargs)
 
     def put(self,url,**kwargs):
-        return self._via(self.route,"PUT",url,**kwargs)
+        return self._via("PUT",url,**kwargs)
 
 
 def _post(client: httpx.Client,base: str,token: str,path: str,body: dict):
@@ -423,7 +393,7 @@ def start_transfer(data: TransferRequest,safe_path):
         identity=(str(source.resolve()),name)
         for existing,active in _active_sources.items():
             if active==identity:
-                return {"id":existing,"status":"queued","transport":"PC-to-Android paired LAN / native WSS"}
+                return {"id":existing,"status":"queued","transport":"PC-to-Android paired private direct"}
             if active[1]==name:
                 raise HTTPException(409,"Destination filename already has an active transfer")
         if len(_cancels)>=3:
@@ -446,7 +416,7 @@ def start_transfer(data: TransferRequest,safe_path):
             _cancels.pop(key,None);_active_sources.pop(key,None)
             _update(key,state='failed',error='Transfer worker unavailable')
         raise HTTPException(503,'Transfer worker unavailable')
-    return {"id":key,"status":"queued","transport":"PC-to-Android paired LAN / native WSS"}
+    return {"id":key,"status":"queued","transport":"PC-to-Android paired private direct"}
 
 def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
     try:

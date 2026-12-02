@@ -210,29 +210,28 @@ def test_uncertain_worker_releases_queue_slot(tmp_path,monkeypatch):
     assert t.cancel_transfer("job")=={"ok":False,"state":"outcome_unknown"}
 
 
-def test_transfer_falls_back_to_original_wss_on_read_only_probe():
+def test_transfer_uses_original_private_route_and_binary_payload():
     from asterion_remote.native_transfer import _TransferTransport
-    import base64
+    import pytest
     seen=[]
     def handler(req):
-        if req.url.host=='192.168.8.8':
-            seen.append(('LAN',req.method))
-            raise httpx.ConnectError('LAN unavailable')
-        body=__import__('json').loads(req.content)
-        seen.append(('WSS',body['path']))
-        if body['path']=='/transfer/chunk':
-            assert base64.b64decode(body['payload']['data'])==b'abcd'
-            assert body['payload']['offset']==0
-            return httpx.Response(200,json={'kind':'json','value':{'received':4}})
-        return httpx.Response(200,json={'kind':'json','value':{'ok':True}})
+        assert req.url.host=='192.168.8.8'
+        seen.append((req.method,req.url.path))
+        if req.url.path=='/health':
+            return httpx.Response(200,json={'ok':True})
+        if req.url.path=='/transfer/chunk/valid-id-123':
+            assert req.content==b'abcd'
+            assert req.headers['X-Transfer-Offset']=='0'
+            return httpx.Response(200,json={'received':4})
+        pytest.fail("Unexpected transfer path")
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         route=_TransferTransport(client,'http://192.168.8.8:8973','token')
         route.get('http://192.168.8.8:8973/health').raise_for_status()
-        assert route.route=='native-wss'
+        assert route.route=='private-wifi'
         reply=route.put('http://192.168.8.8:8973/transfer/chunk/valid-id-123',
                        content=b'abcd',headers={'X-Transfer-Offset':'0'})
         assert reply.json()['received']==4
-    assert seen==[('LAN','GET'),('WSS','/health'),('WSS','/transfer/chunk')]
+    assert seen==[('GET','/health'),('PUT','/transfer/chunk/valid-id-123')]
 
 
 def test_transport_does_not_switch_after_ambiguous_write():

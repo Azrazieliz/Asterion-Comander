@@ -32,37 +32,39 @@ def test_native_ai_only_explicitly_typed_wss_tools(method,path,name):
     assert name in MCP
 
 
-def test_native_only_model_does_not_leak_to_private_lan(monkeypatch):
+def test_native_model_operation_uses_original_pairing_once(monkeypatch):
     events=[]
     monkeypatch.setattr(phone_bridge,"load",
                         lambda:{"token":"z"*40,"base_url":"http://192.168.1.20:8973"})
-    def no_session(*args,**kwargs):
-        events.append((args[0],args[1]))
-        return None
-    monkeypatch.setattr(phone_bridge,"_request_via_outbound_wss",no_session)
-    class BlockLan:
-        def request(self,*args,**kwargs):
-            pytest.fail("Native model operation bypassed WSS")
-    monkeypatch.setattr(phone_bridge,"_phone_http",BlockLan())
-    with pytest.raises(HTTPException) as err:
-        phone_bridge.request_native_only("/ai/jobs/submit","POST",
-                        {"request_id":"native-model-job-0001","prompt":"Hello"})
-    assert err.value.status_code==503
-    assert events==[("/ai/jobs/submit","POST")]
-
-
-def test_native_inference_result_wss_and_no_duplicate_dispatch(monkeypatch):
-    events=[]
-    monkeypatch.setattr(phone_bridge,"load",
-                        lambda:{"token":"z"*40,"base_url":"http://192.168.1.20:8973"})
-    def native(path,method,payload,timeout,token):
-        events.append((path,method,payload["request_id"]))
-        return httpx.Response(200,json={"request_id":payload["request_id"],
-                                        "state":"queued","reused":False})
-    monkeypatch.setattr(phone_bridge,"_request_via_outbound_wss",native)
+    class Direct:
+        def request(self,method,url,json,headers,timeout):
+            events.append((method,url,json["request_id"],headers))
+            return httpx.Response(200,json={"request_id":json["request_id"],
+                                           "state":"queued","reused":False})
+        def post(self,*args,**kwargs):
+            pytest.fail("External relay must not be used")
+    monkeypatch.setattr(phone_bridge,"_phone_http",Direct())
     result=phone_bridge.request_native_only("/ai/jobs/submit","POST",
                   {"request_id":"native-job-1111","prompt":"Explain this"}).json()
     assert result["state"]=="queued"
+    assert events==[("POST","http://192.168.1.20:8973/ai/jobs/submit",
+                     "native-job-1111",{"Authorization":"Bearer "+"z"*40})]
+
+
+def test_native_model_failure_never_replays(monkeypatch):
+    events=[]
+    monkeypatch.setattr(phone_bridge,"load",
+                        lambda:{"token":"z"*40,"base_url":"http://192.168.1.20:8973"})
+    class Lost:
+        def request(self,method,url,**kwargs):
+            events.append((method,url))
+            raise httpx.ReadTimeout("uncertain")
+        def post(self,*args,**kwargs):
+            pytest.fail("No alternate transport")
+    monkeypatch.setattr(phone_bridge,"_phone_http",Lost())
+    with pytest.raises(HTTPException,match="outcome unknown"):
+        phone_bridge.request_native_only("/ai/jobs/submit","POST",
+                 {"request_id":"native-job-1111","prompt":"Hello"})
     assert len(events)==1
 
 
