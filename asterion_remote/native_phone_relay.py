@@ -1,16 +1,33 @@
 """Native phone-only authenticated WSS relay.
 
-Preserves the existing /phone/live Android backchannel and original private
-pairing. It exposes NO MCP endpoint, OAuth, tool discovery, desktop route or
-callable ChatGPT integration. Existing ingress may forward WSS to local 8995.
+The owner-provisioned cellular TLS listener forwards the authenticated
+/phone/live upgrade to this relay. Windows RPC remains loopback-only.
 """
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI
+
+from .cellular_ingress import maintain_listener
 from .native_phone_live import router as phone_router, connected
 
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.cellular = {"state": "starting"}
+    listener = asyncio.create_task(maintain_listener(app.state.cellular))
+    try:
+        yield
+    finally:
+        listener.cancel()
+        with suppress(asyncio.CancelledError):
+            await listener
+
+
 app=FastAPI(title="Asterion native phone WSS relay",
-            docs_url=None, redoc_url=None, openapi_url=None)
+            docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.include_router(phone_router)
 
 # Authenticated Windows-local control of the existing phone-outbound WSS.
@@ -21,4 +38,5 @@ app.include_router(local_rpc_router)
 @app.get("/healthz")
 def health():
     return {"service":"asterion-native-phone-wss","ok":True,
-            "phone_connected":connected()}
+            "phone_connected":connected(),
+            "cellular":getattr(app.state, "cellular", {"state":"unprovisioned"})}
