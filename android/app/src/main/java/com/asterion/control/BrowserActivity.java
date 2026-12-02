@@ -310,6 +310,7 @@ public final class BrowserActivity extends Activity {
         s.setDisplayZoomControls(false);
         BrowserTab tab = new BrowserTab(view,privateProfile);
         tab.pageUrl=url;
+        BrowserFetchShield.install(view,protection);
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest request) {
                 if(TorRoutePolicy.onionHost(request.getUrl().toString())){
