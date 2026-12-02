@@ -76,13 +76,37 @@ def run(args):
     dev_backlog.seed(cycle, [{"id": NAME, "priority": 0, "component": "Source provenance",
                              "goal": task["goal"], "target_paths": PATHS}])
     provider = cycle_dev.LocalModelProvider
+    prior = None
+    if args.archived_initial:
+        raw = args.archived_initial.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != "8ac11495eced6c31468eaee3eebf86afa320a71976bbff119ed2d256fa649bc0":
+            raise ValueError("archived_native_generation_digest_mismatch")
+        first = json.loads(raw.splitlines()[0])
+        if first["request_id"] != cycle + "-turn-1" or first["result"]["model"] != args.model:
+            raise ValueError("archived_native_generation_identity_mismatch")
+        prior = first["result"]
+    fresh_calls = 0
 
     class RecordedProvider(provider):
         def __call__(self, prompt, request_id):
             started = time.monotonic()
             record = {"request_id": request_id, "prompt": prompt}
             try:
-                result = super().__call__(prompt, request_id)
+                nonlocal fresh_calls
+                if prior is not None and request_id == cycle + "-turn-1":
+                    record["archived_native_observation"] = True
+                    result = prior
+                else:
+                    if prior is not None:
+                        if fresh_calls:
+                            raise RuntimeError("single_fresh_correction_limit_reached")
+                        receipt = candidates / "cycle-receipts" / request_id.replace("-retry","-rejected")
+                        attempt = json.loads(receipt.with_suffix(".json").read_text())
+                        score = attempt["attempted_diagnostic_progress"]
+                        if (score["passed"], score["failed"]) != (9, 1):
+                            raise RuntimeError("archived_initial_candidate_was_not_reproduced")
+                    fresh_calls += 1
+                    result = super().__call__(prompt, request_id)
                 record["result"] = result
                 return result
             except Exception as error:
@@ -111,7 +135,8 @@ def run(args):
                   "functional_pass": bool(head and state["verified_turns"] == 1),
                   "canonical_unchanged": git(original, "rev-parse", "HEAD").decode().strip() == BASE
                       and not git(original, "status", "--porcelain").strip(),
-                  "production_promoted": False}
+                  "production_promoted": False, "archived_initial_candidate": prior is not None,
+                  "fresh_inference_calls": fresh_calls}
         if head:
             assert git(original, "rev-parse", head + "^1").decode().strip() == BASE
             (out / "verified-model.patch").write_bytes(git(original, "diff", BASE, head))
@@ -131,4 +156,5 @@ if __name__ == "__main__":
     parser.add_argument("--endpoint", required=True)
     parser.add_argument("--model", default="reviewed-foundation")
     parser.add_argument("--image", required=True)
+    parser.add_argument("--archived-initial", type=Path)
     run(parser.parse_args())

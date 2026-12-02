@@ -1,7 +1,7 @@
-name: Control selected cognitive integration
+name: Control native compatibility correction with a retained candidate
 on:
   push:
-    branches: [work/control-cognitive-integration-20261201]
+    branches: [work/control-seeded-compatibility-correction-20261202]
     paths:
       - '.github/workflows/control-cognitive-integration.yml'
   workflow_dispatch:
@@ -82,6 +82,15 @@ jobs:
           docker build -t control-cognitive-tests "$build"
           echo "CONTROL_TEST_IMAGE=$(docker inspect --type=image control-cognitive-tests --format '{{.Id}}')" >> "$GITHUB_ENV"
           printf '%s\n' "$base" > evidence/test-image.txt
+      - name: Restore and verify the actual 9 of 10 archived candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' '${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/15603635265/zip' -o prior.zip
+          echo '940e138be7378ce99114e31988d1b5df492cb66e75767fd78f95deb335d370da  prior.zip' | sha256sum -c -
+          mkdir -p prior
+          unzip -q prior.zip -d prior
+          (cd prior && sha256sum --quiet -c SHA256SUMS)
       - name: Exercise actual model and cumulative Cycle against original functional tests
         timeout-minutes: 34
         run: |
@@ -99,7 +108,7 @@ jobs:
           curl -fsS http://127.0.0.1:18733/health
           result=0
           PYTHONPATH=. python tests/qualify_control_cognitive_integration.py --endpoint http://127.0.0.1:18733/v1/chat/completions \
-            --image "$CONTROL_TEST_IMAGE" --scratch "$RUNNER_TEMP/cognitive-integration" --out evidence || result=$?
+            --archived-initial prior/native-turns.jsonl --image "$CONTROL_TEST_IMAGE" --scratch "$RUNNER_TEMP/cognitive-integration" --out evidence || result=$?
           awk '/VmRSS:|VmHWM:|VmSwap:/' "/proc/$native/status" > evidence/resources.txt || true
           kill "$native" 2>/dev/null || true
           wait "$native" 2>/dev/null || true
