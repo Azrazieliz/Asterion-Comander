@@ -82,6 +82,26 @@ def pytest_failure_progress(stdout, suite_sha256):
     return {"suite_sha256": suite_sha256, "passed": passed, "failed": failed}
 
 
+def pytest_failed_nodes(stdout, reviewed_paths):
+    """Bounded, advisory test identities; never grant a new source scope."""
+    approved = set(reviewed_paths)
+    nodes = []
+    for line in stdout[-50000:].decode("utf-8", "replace").splitlines():
+        # Pytest short summary prints the node ID before the optional ' - '.
+        if not line.startswith("FAILED "):
+            continue
+        node = line[7:].split(" - ", 1)[0].strip()
+        match = re.fullmatch(r"(tests/[A-Za-z0-9_]+\.py)::((?:[A-Za-z_]\w*::)?test_\w+)(?:\[[^\r\n]{1,120}\])?", node)
+        if match is None or match[1] not in approved:
+            continue
+        entry = {"path": match[1], "symbol": match[2]}
+        if entry not in nodes:
+            nodes.append(entry)
+        if len(nodes) == 8:
+            break
+    return nodes
+
+
 class IsolatedContainerTests:
     def __init__(self, image_digest, task_tests, *, timeout_s=180):
         if not isinstance(image_digest,str) or not re.fullmatch(
@@ -173,4 +193,6 @@ class IsolatedContainerTests:
             return {"exit_code":process.returncode,"tree_sha":tree,
                     "receipt_sha256":receipt,"runner_kind":"isolated_container",
                     "output_tail":process.stdout[-1000:].decode("utf-8","replace"),
-                    **({"diagnostic_progress":progress} if progress is not None else {})}
+                    **({"diagnostic_progress":progress} if progress is not None else {}),
+                    **({"failed_test_nodes":pytest_failed_nodes(process.stdout, test_paths)}
+                       if process.returncode == 1 else {})}
