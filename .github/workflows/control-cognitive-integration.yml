@@ -1,4 +1,4 @@
-name: Control selected cognitive integration
+name: Control selected cognitive integration and corrective recovery
 on:
   push:
     branches: [work/control-cognitive-integration-20261201, work/control-exact-repair-qualification-20261202]
