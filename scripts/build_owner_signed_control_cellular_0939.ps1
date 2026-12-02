@@ -36,18 +36,17 @@ $env:TMP=$env:TEMP
 $null=New-Item -ItemType Directory -Force -Path $env:TEMP
 $gradle=Get-ChildItem (Join-Path $HOME '.gradle\wrapper\dists') -Filter gradle.bat -File -Recurse |
     Where-Object {$_.FullName -match 'gradle-8\.13\\bin\\gradle\.bat$'} | Select-Object -First 1
-$tools=Get-ChildItem (Join-Path $env:ANDROID_HOME 'build-tools') -Directory |
-    Where-Object {(Test-Path (Join-Path $_.FullName 'apksigner.bat')) -and (Test-Path (Join-Path $_.FullName 'aapt.exe'))} |
-    Sort-Object Name -Descending | Select-Object -First 1
+$tools=Get-Item (Join-Path $env:ANDROID_HOME 'build-tools\35.0.1')
 if(-not($gradle -and $tools)){throw 'Required original Android build tools unavailable'}
 $signer=Join-Path $tools.FullName 'apksigner.bat'
 $aapt=Join-Path $tools.FullName 'aapt.exe'
 
 function Get-Signer([string]$apk) {
-  $fingerprint=@(& $signer verify --print-certs $apk |
-      Select-String '^Signer #1 certificate SHA-256 digest:')
-  if($LASTEXITCODE -ne 0 -or $fingerprint.Count -ne 1){throw 'Cannot verify APK certificate'}
-  return ($fingerprint[0].Line -split ': ',2)[1].Trim().ToLowerInvariant()
+  $report=@(& $signer verify --verbose --print-certs $apk)
+  $code=$LASTEXITCODE
+  $fingerprint=@($report | Where-Object {$_ -match 'Signer #1 certificate SHA-256 digest: [0-9a-f]{64}'})
+  if($code -ne 0 -or $fingerprint.Count -ne 1){throw 'Cannot verify APK certificate with the proven 35.0.1 tools'}
+  return ($fingerprint[0] -split ': ',2)[1].Trim().ToLowerInvariant()
 }
 if((Get-Signer $baseline) -ne $installedSigner){throw 'Original APK signer differs'}
 
