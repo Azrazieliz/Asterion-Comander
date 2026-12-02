@@ -108,9 +108,8 @@ def test_workspace_uses_existing_encrypted_store_and_retains_failed_turns():
     assert "response incomplete" in workspace
     assert "cipher.updateAAD(conversation.id" in memory
     assert 'CREATE TABLE IF NOT EXISTS conversation' in memory
-    assert 'super(c,DB,null,3)' in memory
-    assert 'if(oldVersion==1&&newVersion<=3){createConversations(db);oldVersion=2;}' in memory
-    assert 'if(oldVersion==2&&newVersion==3){createProjectSources(db);return;}' in memory
+    assert 'if(oldVersion==1&&newVersion>=2){createConversations(db);oldVersion=2;}' in memory
+    assert 'if(oldVersion==2&&newVersion>=3){createProjectSources(db);oldVersion=3;}' in memory
     assert "session.conversation.fork()" in workspace
 
 
@@ -143,7 +142,7 @@ def test_local_tool_feedback_and_pressure_guard_are_on_actual_generation_path():
     assert 'THERMAL_STATUS_SEVERE' in guard
     assert 'resourceGuard.check();' in llm
     assert 'AssistantCalculator.evaluate(result)' in llm
-    assert 'nextSystem=systemText+"\\n"+calculation.reference()' in llm
+    assert 'calculation!=null?calculation.reference():computation.reference()' in llm
     assert 'nativeGenerate(nextSystem.getBytes(StandardCharsets.UTF_8)' in llm
     assert 'tool_reasoning_passes' in llm
     assert 'resourceGuard.close()' in llm
