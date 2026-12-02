@@ -63,107 +63,41 @@ def load() -> dict | None:
             return p if len(p.get('token','')) >= 32 else None
         except (ValueError, OSError, KeyError, HTTPException): return None
 
-# The phone maintains an existing outbound authenticated WSS connection on
-# both Wi-Fi and cellular. Prefer it for normal RPC; use private LAN only when
-# the loopback WSS relay has verifiably NOT dispatched a command.
-# This does not create a new public phone listener or an MCP gateway.
-def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
-                               timeout: float, token: str) -> httpx.Response | None:
-    import base64
-    envelope = {'path': path, 'method': method, 'payload': payload,
-                'timeout_seconds': min(22.0, max(0.5, timeout))}
-    try:
-        resp = _phone_http.post('http://127.0.0.1:8995/phone/rpc', json=envelope,
-                                headers={'Authorization': 'Bearer ' + token},
-                                timeout=min(25.0, timeout + 2.0))
-    except httpx.ConnectError:
-        return None  # No local relay: the phone action was not dispatched.
-    except httpx.HTTPError as exc:
-        if method == 'GET': return None  # Idempotent reads may use direct LAN.
-        raise HTTPException(503, 'Phone command outcome unknown over native WSS: '
-                            + type(exc).__name__) from exc
-    if resp.status_code in (404, 503):
-        try: detail = resp.json().get('detail', {})
-        except ValueError: detail = {}
-        if isinstance(detail, dict) and detail.get('dispatched') is False:
-            return None
-    if resp.status_code >= 400:
-        try: detail = resp.json().get('detail', {})
-        except ValueError: detail = {}
-        reason = detail.get('state', 'native_rpc_failure') if isinstance(detail, dict) else 'native_rpc_failure'
-        # Never silently replay a POST after the phone may have received it.
-        raise HTTPException(503, 'Native phone RPC ' + str(reason))
-    try:
-        item = resp.json()
-        if item['kind'] == 'json':
-            return httpx.Response(200, json=item['value'])
-        if item['kind'] == 'image/jpeg':
-            raw = base64.b64decode(item['data'], validate=True)
-            if len(raw) > 8_000_000:
-                raise ValueError('Image exceeds limit')
-            return httpx.Response(200, content=raw, headers={'content-type': 'image/jpeg'})
-    except (ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(502, 'Invalid authenticated native phone RPC response') from exc
-    raise HTTPException(502, 'Unsupported native phone response')
-
-
+# Retired external forwarding is not a runtime dependency. Native model
+# operations use the same paired private worker transport as all other calls.
 def request_native_only(path: str, method: str='GET',
                         payload: dict | None=None, timeout: float=6.0) -> httpx.Response:
-    """The ORIGINAL authenticated Android WSS, strictly no private-Wi-Fi fallback.
-
-    Native model jobs can take time after their initial submission. If dispatch
-    becomes ambiguous, the same request_id can only return a durable receipt,
-    never trigger a duplicate operation. No new tunnel or phone listener.
-    """
-    if path not in {'/ai/model/status','/ai/jobs/submit','/ai/jobs/status',
-                    '/ai/jobs/cancel'} or method not in {'GET','POST'}:
+    """Only the four reviewed native inference operations, via existing pairing."""
+    allowed = {'/ai/model/status':'GET', '/ai/jobs/submit':'POST',
+               '/ai/jobs/status':'POST', '/ai/jobs/cancel':'POST'}
+    if path not in allowed:
         raise HTTPException(404, 'Unsupported native-only path')
-    if path=='/ai/model/status' and method!='GET':
+    if method != allowed[path]:
         raise HTTPException(405, 'Incorrect native model method')
-    if path!='/ai/model/status' and method!='POST':
-        raise HTTPException(405, 'Incorrect native model job method')
-    paired=load()
-    if paired is None:
-        raise HTTPException(409,'Original Android pairing unavailable')
-    response=_request_via_outbound_wss(path,method,payload,timeout,paired['token'])
-    if response is None:
-        raise HTTPException(503,'Real native WSS has not connected; no LAN fallback')
-    return response
+    return request(path, method, payload, timeout)
 
 
-def probe_native_wss_roundtrip(timeout: float = 5.0) -> dict:
-    """Verify one actual Android RPC over the existing outbound WSS, not LAN.
-
-    The phone's cached `connected` flag can stay true after transport failure.
-    Unlike request(), this deliberate diagnostic MUST NOT fall back to Wi-Fi;
-    otherwise cellular would be incorrectly certified by a private-LAN reply.
-    It never discloses the pairing token or any address.
-    """
-    paired = load()
-    if not paired:
+def probe_native_roundtrip(timeout: float = 5.0) -> dict:
+    """Verify an actual authenticated direct request, not network availability."""
+    if not load():
         return {"verified": False, "reason": "phone_not_registered"}
     start = time.perf_counter()
     try:
-        reply = _request_via_outbound_wss(
-            '/network/status', 'GET', None, timeout, paired['token'])
-        if reply is None:
-            return {"verified": False, "reason": "native_wss_unavailable"}
-        result = reply.json()
-        if not isinstance(result, dict) or not isinstance(result.get('network'), str):
+        result = request('/network/status', timeout=timeout).json()
+        network = result.get('network') if isinstance(result, dict) else None
+        if network not in {'wifi','cellular','vpn','ethernet','other'}:
             return {"verified": False, "reason": "invalid_native_network_receipt"}
-        return {"verified": True, "transport": "native_wss",
-                "network": result['network'],
-                "roundtrip_ms": round((time.perf_counter() - start)*1000, 1),
+        return {"verified": True, "transport": "paired_private_direct",
+                "network": network, "third_party_required": False,
+                "roundtrip_ms": round((time.perf_counter()-start)*1000,1),
                 "observed_unix_ms": round(time.time()*1000)}
-    except (HTTPException, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-        # A failed read-only verification does not grant permission to restart,
-        # re-pair, replace the relay, or replay an uncertain phone side effect.
-        return {"verified": False, "reason": "native_wss_probe_failed",
-                "error_type": type(exc).__name__}
+    except (HTTPException,httpx.HTTPError,ValueError,TypeError) as exc:
+        return {"verified":False,"reason":"direct_native_probe_failed",
+                "error_type":type(exc).__name__}
 
 
 def request(path: str, method: str='GET', payload: dict | None=None, timeout: float=5.0) -> httpx.Response:
-    if path not in {'/health', '/ui', '/input', '/screen', '/continuation/status', '/continuation/queue', '/continuation/dispatch', '/observation/status', '/observation/events', '/observation/frame', '/voice/status', '/voice/question', '/voice/ack', '/voice/enable', '/voice/stop', '/voice/settings', '/cycles/status', '/cycles/start', '/cycles/pause', '/cycles/resume', '/cycles/stop', '/cycles/confirm-new-chat', '/network/status', '/github-bridge/status', '/performance/status', '/performance/mode', '/performance/optimize', '/diagnostics/logcat', '/diagnostics/exit-history', '/diagnostics/events', '/diagnostics/security', '/diagnostics/permissions', '/diagnostics/vpn', '/apps', '/apps/launch', '/app-bridge/apps', '/app-bridge/invoke', '/app-bridge/operation', '/app-bridge/capabilities', '/intent/dispatch', '/ai/model/status', '/ai/jobs/submit', '/ai/jobs/status', '/ai/jobs/cancel', '/continuation/ack', '/continuation/cancel', '/chat/new' } and not re.fullmatch(r'/observation/frame/frame-[0-9]{10,15}\.jpg',path):
+    if path not in {'/health', '/ui', '/input', '/screen', '/continuation/status', '/continuation/queue', '/continuation/dispatch', '/observation/status', '/observation/events', '/observation/timeline', '/observation/frame', '/voice/status', '/voice/command', '/voice/say', '/voice/question', '/voice/ack', '/voice/enable', '/voice/stop', '/voice/settings', '/cycles/status', '/cycles/start', '/cycles/pause', '/cycles/resume', '/cycles/stop', '/cycles/confirm-new-chat', '/network/status', '/github-bridge/status', '/performance/status', '/performance/mode', '/performance/optimize', '/diagnostics/logcat', '/diagnostics/exit-history', '/diagnostics/events', '/diagnostics/security', '/diagnostics/permissions', '/diagnostics/vpn', '/apps', '/apps/launch', '/app-bridge/apps', '/app-bridge/invoke', '/app-bridge/operation', '/app-bridge/capabilities', '/intent/dispatch', '/ai/model/status', '/ai/jobs/submit', '/ai/jobs/status', '/ai/jobs/cancel', '/continuation/ack', '/continuation/cancel', '/chat/direct', '/chat/new' } and not re.fullmatch(r'/observation/frame/frame-[0-9]{10,15}\.jpg',path):
         raise HTTPException(400, 'Unsupported phone API call')
     if method not in ('GET','POST'):
         raise HTTPException(400, 'Unsupported method')
@@ -171,9 +105,6 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
     if not p: raise HTTPException(503, 'Phone agent not registered')
     started=time.perf_counter()
     headers={'Authorization':'Bearer '+p['token']}
-    native = _request_via_outbound_wss(path, method, payload, timeout, p['token'])
-    if native is not None:
-        return native
     # Retrying a GET is safe; POST may already have executed on the phone.
     # A transport-level failure of a POST is an UNKNOWN OUTCOME, not permission
     # to repeat a tap, install, delete, or ChatGPT Send.
