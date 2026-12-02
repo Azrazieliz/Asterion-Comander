@@ -72,10 +72,13 @@ def _dataset_path(file:str|Path)->Path:
     return path
 
 
-def _read_cases(path:Path):
-    seen=set()
-    with path.open("r",encoding="utf-8") as source:
-        for index,line in enumerate(source,1):
+def _read_cases(path:Path,digest):
+    seen_ids=set()
+    seen_prompts=set()
+    with path.open("rb") as source:
+        for index,raw in enumerate(source,1):
+            digest.update(raw)
+            line=raw.decode("utf-8")
             if len(line)>_MAX_LINE:
                 raise ValueError(f"evaluation_case_too_large_at_{index}")
             if not line.strip():
@@ -89,9 +92,9 @@ def _read_cases(path:Path):
             ident=case.get("id")
             if not isinstance(ident,str) or not _CASE.fullmatch(ident):
                 raise ValueError(f"invalid_case_id_at_{index}")
-            if ident in seen:
+            if ident in seen_ids:
                 raise ValueError("duplicate_case_id")
-            seen.add(ident)
+            seen_ids.add(ident)
             split=case.get("split")
             category=case.get("category")
             mode=case.get("mode")
@@ -102,12 +105,19 @@ def _read_cases(path:Path):
                 raise ValueError("invalid_evaluation_category")
             if not isinstance(prompt,str) or not 5<=len(prompt)<=12000:
                 raise ValueError("invalid_case_prompt")
+            # A different ID or split cannot make the same model input a new case.
+            prompt_key=hashlib.sha256(prompt.replace("\r\n","\n").replace("\r","\n").strip().encode()).digest()
+            if prompt_key in seen_prompts:
+                raise ValueError(f"duplicate_evaluation_prompt_at_{index}")
+            seen_prompts.add(prompt_key)
             if "expected" not in case:
                 raise ValueError("case_requires_expected_answer")
             expected=case["expected"]
             if mode in {"exact","contains","numeric"}:
                 if not isinstance(expected,str) or len(expected)>4000:
                     raise ValueError("invalid_expected_text")
+                if mode=="contains" and not expected.strip():
+                    raise ValueError("expected_substring_required")
             elif mode=="json_subset" and not isinstance(expected,dict):
                 raise ValueError("expected_json_object_required")
             yield case
@@ -116,13 +126,10 @@ def _read_cases(path:Path):
 def inspect(file:str|Path)->dict:
     path=_dataset_path(file)
     sha=hashlib.sha256()
-    with path.open("rb") as stream:
-        for part in iter(lambda:stream.read(1024*1024),b""):
-            sha.update(part)
     categories={}
     splits={}
     total=0
-    for case in _read_cases(path):
+    for case in _read_cases(path,sha):
         total+=1
         category=case["category"]
         categories[category]=categories.get(category,0)+1
@@ -132,7 +139,8 @@ def inspect(file:str|Path)->dict:
         raise ValueError("empty_evaluation_dataset")
     return {"suite_sha256":sha.hexdigest(),"total_cases":total,
             "splits":splits,"categories":categories,
-            "file_bytes":path.stat().st_size,"contains_training_cases":False}
+            "file_bytes":path.stat().st_size,"contains_training_cases":None,
+            "training_overlap_checked":False}
 
 
 def _subset(expected:dict,actual:dict)->bool:
@@ -209,20 +217,18 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
                 "SELECT case_id FROM evaluations WHERE suite_sha256=? AND model_revision=?",
                 (suite,model_revision))}
         finally:db.close()
-    for case in _read_cases(path):
-        if case["id"] in prior:
+    selected_digest=hashlib.sha256()
+    for case in _read_cases(path,selected_digest):
+        if len(pending)>=batch_limit or case["id"] in prior:
             continue
         if case["mode"]=="external" and external_judge is None:
             continue
         pending.append(case)
-        if len(pending)>=batch_limit:
-            break
     # Freeze the selected cases against the admitted suite before inference.
     # Completed cases are committed individually; cancellation or process death
     # cannot discard earlier scores from a long-running batch.
-    with path.open("rb") as source:
-        if hashlib.file_digest(source,"sha256").hexdigest()!=suite:
-            raise RuntimeError("evaluation_dataset_changed_before_run")
+    if selected_digest.hexdigest()!=suite:
+        raise RuntimeError("evaluation_dataset_changed_before_run")
     with _LOCK:
         db=_db()
     try:
@@ -236,8 +242,8 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
                     output.get("content"),str):
                     raise ValueError("actual_model_text_required")
                 answer=output["content"]
-                if len(answer)>500000:
-                    raise ValueError("oversized_model_response")
+                if not answer.strip() or len(answer)>500000:
+                    raise ValueError("invalid_model_response_length")
                 verdict,external_proof=_score(case,answer,external_judge)
                 answer_sha=hashlib.sha256(answer.encode()).hexdigest()
                 evidence=external_proof or hashlib.sha256(
@@ -265,13 +271,16 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
         current=hashlib.file_digest(source,"sha256").hexdigest()
     if current!=suite:
         raise RuntimeError("evaluation_dataset_changed_during_run")
-    return summary(path,model_revision)
+    return _summary(report,model_revision)
 
 
 def summary(file:str|Path,model_revision:str)->dict:
     if not isinstance(model_revision,str) or not _MODEL.fullmatch(model_revision):
         raise ValueError("invalid_model_revision")
-    report=inspect(file)
+    return _summary(inspect(file),model_revision)
+
+
+def _summary(report:dict,model_revision:str)->dict:
     with _LOCK:
         db=_db()
         try:
@@ -280,15 +289,22 @@ def summary(file:str|Path,model_revision:str)->dict:
                       FROM evaluations WHERE suite_sha256=? AND model_revision=?
                       GROUP BY category,verdict ORDER BY category,verdict""",
                       (report["suite_sha256"],model_revision))]
+            split_counts={split:count for split,count in db.execute("""
+                SELECT split,COUNT(*) FROM evaluations
+                WHERE suite_sha256=? AND model_revision=? AND verdict IN ('passed','failed')
+                GROUP BY split""",(report["suite_sha256"],model_revision))}
         finally:db.close()
     passed=sum(x["count"] for x in rows if x["verdict"]=="passed")
     failed=sum(x["count"] for x in rows if x["verdict"]=="failed")
     errors=sum(x["count"] for x in rows if x["verdict"]=="error")
-    assessed=passed+failed+errors
+    assessed=passed+failed
     return {"suite_sha256":report["suite_sha256"],"model_revision":model_revision,
             "total_cases":report["total_cases"],"assessed":assessed,
             "passed":passed,"failed":failed,"model_errors":errors,
             "remaining":report["total_cases"]-assessed,
+            "unattempted":report["total_cases"]-assessed-errors,
+            "assessed_by_split":{k:split_counts.get(k,0) for k in report["splits"]},
+            "training_overlap_checked":report["training_overlap_checked"],
             "verified_accuracy":round(passed/(passed+failed),5) if passed+failed else None,
             "categories":rows,
             "fully_evaluated":assessed==report["total_cases"],

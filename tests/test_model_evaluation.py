@@ -28,7 +28,7 @@ class ModelEvaluationTests(unittest.TestCase):
 
     def case(self,ident,expected,mode="exact",category="reasoning",**kw):
         return {"id":ident,"split":"holdout","category":category,
-                "mode":mode,"prompt":"Solve this known-source evaluation problem",
+                "mode":mode,"prompt":f"Solve the distinct reference problem {ident}",
                 "expected":expected,**kw}
 
     def provider(self,prompt,request_id):
@@ -64,6 +64,23 @@ class ModelEvaluationTests(unittest.TestCase):
         again=ev.run_batch(self.data,"model-a",self.provider,batch_limit=1)
         self.assertEqual(again["assessed"],2)
 
+    def test_case_id_or_split_change_does_not_create_new_evidence(self):
+        case=self.case("case-00001","Actual local response")
+        repeated={**case,"id":"case-00002","split":"stress","prompt":case["prompt"]+"\r\n"}
+        self.write([case,repeated])
+        with self.assertRaisesRegex(ValueError,"duplicate_evaluation_prompt"):
+            ev.inspect(self.data)
+
+    def test_separate_holdout_and_stress_counts_without_training_provenance(self):
+        rows=[self.case("case-00001","Actual local response"),
+              self.case("case-00002","Actual local response",split="stress")]
+        self.write(rows)
+        with self.subTest("inventory does not claim training isolation"):
+            self.assertIsNone(ev.inspect(self.data)["contains_training_cases"])
+        outcome=ev.run_batch(self.data,"separate-splits",self.provider)
+        self.assertEqual(outcome["assessed_by_split"],{"holdout":1,"stress":1})
+        self.assertFalse(outcome["training_overlap_checked"])
+
     def test_json_subset_and_numeric_tolerance(self):
         rows=[self.case("case-00003",{"ok":True},"json_subset",
                         prompt="Return a JSON result"),
@@ -97,6 +114,10 @@ class ModelEvaluationTests(unittest.TestCase):
         out=ev.run_batch(self.data,"model-d",broken)
         self.assertEqual(out["passed"],0)
         self.assertEqual(out["model_errors"],1)
+        self.assertEqual(out["assessed"],0)
+        self.assertEqual(out["remaining"],1)
+        self.assertEqual(out["unattempted"],0)
+        self.assertFalse(out["fully_evaluated"])
         self.assertIsNone(out["verified_accuracy"])
 
     def test_dataset_must_be_owner_approved_local_path(self):
