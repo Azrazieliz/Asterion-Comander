@@ -113,12 +113,22 @@ final class AssistantSession {
         if(ControlAssistantPreferences.saveHistory(app)&&!persistenceIssue.isEmpty()){
             message.actionRecord=null;status="Action was not submitted: history could not be saved.";changed();return;
         }
-        actionBusy=true;owner.revision++;status="Checking signed capability";changed();
+        boolean windows=WindowsMaintenance.TARGET.equals(initial.appPackage);
+        actionBusy=true;owner.revision++;status=windows?"Checking Windows storage operation":"Checking signed capability";changed();
         work.execute(()->{
             AssistantActionRecord observed=initial;
             boolean invoking=false;
             try{
                 AssistantCapabilities.validate(app,proposal);
+                if(windows){
+                    invoking=true;
+                    JSONObject evidence=WindowsMaintenance.execute(app,initial.action,proposal.getJSONObject("payload"));
+                    String data=WindowsMaintenance.evidence(initial.action,evidence);
+                    observed=initial.submitted("dispatched").observed(evidence.getBoolean("ok")?"completed":"partial")
+                        .withData(data);
+                    finishAction(app,owner,message,observed);
+                    return;
+                }
                 JSONObject request=new JSONObject(proposal.toString()).put("request_id",initial.requestId);
                 invoking=true;
                 JSONObject receipt=AppBridge.invoke(app,request);
@@ -129,6 +139,11 @@ final class AssistantSession {
                 observed=observed.withData(AssistantPartnerEvidence.capture(observed,state));
             }catch(Exception failure){
                 if(!invoking)observed=observed.submitted("not_dispatched");
+                else if(windows&&failure instanceof WindowsControlClient.WindowsRequestFailure){
+                    WindowsControlClient.WindowsRequestFailure refused=(WindowsControlClient.WindowsRequestFailure)failure;
+                    if(refused.status>=400&&refused.status<500)
+                        observed=initial.submitted("dispatched").observed("refused").withData(refused.getMessage());
+                }
             }
             finishAction(app,owner,message,observed);
         });
@@ -136,6 +151,7 @@ final class AssistantSession {
     void recheck(Context context,AssistantConversation owner,AssistantConversation.Message message){
         if(!canOperate(owner,message)||message.actionRecord==null)return;
         Context app=context.getApplicationContext();AssistantActionRecord initial=message.actionRecord;
+        if(WindowsMaintenance.TARGET.equals(initial.appPackage))return;
         actionBusy=true;status="Checking existing operation without replay";changed();
         work.execute(()->{
             AssistantActionRecord observed=initial;
@@ -152,7 +168,10 @@ final class AssistantSession {
             actionBusy=false;
             if(conversation!=owner||!owner.messages.contains(message)){status="Operation outcome retained by the existing bridge.";changed();return;}
             message.actionRecord=observed;owner.revision++;
-            status="Provider observation: "+observed.observation+". Output verification remains separate.";
+            status=WindowsMaintenance.TARGET.equals(observed.appPackage)?
+                ("outcome_unknown".equals(observed.observation)?"Windows outcome uncertain. Inspect again before cleanup.":
+                    "Windows operation "+observed.observation.replace('_',' ')):
+                "Provider observation: "+observed.observation+". Output verification remains separate.";
             save(app);changed();
         });
     }

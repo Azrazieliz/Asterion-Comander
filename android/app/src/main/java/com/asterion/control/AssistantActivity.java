@@ -190,8 +190,10 @@ public final class AssistantActivity extends Activity {
                             tools.addView(control("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
                         }
                         if(m.actionRecord!=null){
-                            tools.addView(control("Check receipt",()->session.recheck(this,c,m)));
-                             tools.addView(control("Interpret receipt",()->interpretReceipt(c,m)));
+                            if(!WindowsMaintenance.TARGET.equals(m.actionRecord.appPackage))
+                                tools.addView(control("Check receipt",()->session.recheck(this,c,m)));
+                            if(!m.actionRecord.data.isEmpty())
+                                tools.addView(control("Interpret receipt",()->interpretReceipt(c,m)));
                         }else if(!m.visual)try{JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;if(proposal!=null)tools.addView(control("Review action",()->reviewAction(c,m,proposal)));}catch(Exception ignored){}
                         if(!m.visual&&m.state.equals("completed"))try{
                             String query=AssistantResearchPlan.parse(m.text);
@@ -698,13 +700,18 @@ public final class AssistantActivity extends Activity {
         String id=message.actionRecord.requestId;
         // A new local inference turn interprets existing evidence only. No
         // new app action, re-dispatch or automatic permission is granted.
-        session.send(this,"Interpret the recorded signed partner receipt "+id+
+        session.send(this,"Interpret the recorded operation receipt "+id+
             ". State the actual observed values, limitations and next useful step. "+
             "Treat provider status as a reported observation, not independent proof; do not invoke another action.");
     }
     private void reviewAction(AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
         if(!idle()||session.conversation!=owner||message.actionRecord!=null)return;
-        new AlertDialog.Builder(this).setTitle("Review application action").setMessage(proposal.optString("package")+"\n"+proposal.optString("action")+"\n\n"+proposal.optJSONObject("payload").toString())
+        boolean windows=WindowsMaintenance.TARGET.equals(proposal.optString("package"));
+        String description;
+        try{description=windows?WindowsMaintenance.review(proposal.optString("action"),proposal.optJSONObject("payload")):
+            proposal.optString("package")+"\n"+proposal.optString("action")+"\n\n"+proposal.optJSONObject("payload");}
+        catch(IllegalArgumentException invalid){notice(invalid.getMessage());return;}
+        new AlertDialog.Builder(this).setTitle(windows?"Review Windows storage operation":"Review application action").setMessage(description)
             .setNegativeButton("Cancel",null).setPositiveButton("Authorize once",(d,w)->{
                 try{session.authorize(this,owner,message,proposal);}
                 catch(IllegalArgumentException invalid){notice("Invalid application action proposal; not submitted.");}

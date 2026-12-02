@@ -5,6 +5,7 @@ package com.asterion.control;
  * No payload, secret, or arbitrary provider result text enters model context.
  */
 final class AssistantActionRecord {
+    static final String WINDOWS_TARGET="windows.worker";
     final String requestId,appPackage,action,submission,observation,data;
     AssistantActionRecord(String id,String pkg,String name,String sent,String seen){
         this(id,pkg,name,sent,seen,"");
@@ -23,6 +24,9 @@ final class AssistantActionRecord {
             new AssistantActionRecord(requestId,appPackage,action,submission,observation,value);
     }
     String evidence(){
+        if(WINDOWS_TARGET.equals(appPackage))
+            return "Windows storage receipt "+requestId+" · "+observation.replace('_',' ')+
+                (data.isEmpty()?"":"\n"+data);
         return "Signed partner request "+requestId+" | "+appPackage+" / "+action+
             " | submission: "+submission+" | provider observation: "+observation+
             " | output not independently verified."+(data.isEmpty()?"":"\nBounded historical provider-reported observation: "+data);

@@ -19,8 +19,13 @@ from .phone_bridge import PhoneInput, load, request as phone_request
 from . import session_journal
 from .diagnostic_core import try_record
 
+STORAGE_STEPS = frozenset({"storage_inventory", "storage_analyze",
+                           "storage_cache_plan", "storage_cache_clean"})
+
 class Step(BaseModel):
-    kind: Literal["input","wait","assert_text","capture","health","window","assert_window","assert_package","await_package"]
+    kind: Literal["input","wait","assert_text","capture","health","window","assert_window",
+                  "assert_package","await_package","storage_inventory","storage_analyze",
+                  "storage_cache_plan","storage_cache_clean"]
     device: Literal["phone","pc"] | None = None
     payload: dict[str,Any] = Field(default_factory=dict)
     wait_ms: int = Field(default=0,ge=0,le=10000)
@@ -53,6 +58,8 @@ class SessionRequest(BaseModel):
             target=step.device or self.device
             if step.kind in ("assert_package","await_package") and target!="phone":
                 raise ValueError("Android package assertion requires phone target")
+            if step.kind in STORAGE_STEPS and target != "pc":
+                raise ValueError("Storage maintenance requires the Windows target")
             dependencies=step.depends_on or []
             if len(set(dependencies))!=len(dependencies) or any(not 0<=index<i for index in dependencies):
                 raise ValueError("Step dependencies must identify distinct preceding steps")
@@ -138,6 +145,18 @@ def perform(step: Step,device: str):
             return {"bytes":len(frame),"sha256":hashlib.sha256(frame).hexdigest()}
     else:
         from . import app as remote
+        if kind == "storage_inventory":
+            if step.payload:
+                raise ValueError("Storage inventory takes no arguments")
+            result = remote.storage_inventory()
+            measured = any("free_bytes" in volume for volume in result["volumes"])
+            return {**result, "verified": measured}
+        if kind == "storage_analyze":
+            return remote.storage_analysis(remote.StorageAnalysisRequest(**step.payload))
+        if kind == "storage_cache_plan":
+            return remote.storage_cache_plan(remote.CachePlanRequest(**step.payload))
+        if kind == "storage_cache_clean":
+            return remote.storage_cache_cleanup(remote.CacheCleanupRequest(**step.payload))
         if kind in ("window","assert_window"):
             from .desktop_observe import foreground
             if kind=="window":

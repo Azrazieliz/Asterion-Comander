@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from asterion_remote import github_bridge, storage_maintenance
 from asterion_remote import app as control
+from asterion_remote.interaction_sessions import SessionRequest, Step, perform
 
 
 def create_cache_entry(root, digest="a" * 56, payload=b"regenerable download"):
@@ -92,3 +93,26 @@ def test_bridge_uses_typed_storage_route_and_preserves_safe_error_code():
     receipt = github_bridge.native_http_failure(failure)
     assert receipt["error_code"] == "path_outside_configured_roots"
     assert receipt["http_status"] == 403
+
+
+def test_task_storage_steps_use_direct_policy_and_verified_plan(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="Windows target"):
+        SessionRequest(device="phone", steps=[Step(kind="storage_inventory")])
+
+    cache = tmp_path / "cache"
+    disposable = create_cache_entry(cache)
+    monkeypatch.setattr(storage_maintenance, "cache_directory", lambda: cache)
+    monkeypatch.setattr(control, "ROOT", cache)
+    monkeypatch.setattr(control, "EXTRA_ROOTS", [])
+    monkeypatch.setattr(control, "ALLOW_SHELL", True)
+
+    analyzed = perform(Step(kind="storage_analyze"), "pc")
+    assert analyzed["total_bytes_scanned"] == disposable.stat().st_size
+    plan = perform(Step(kind="storage_cache_plan"), "pc")
+    with pytest.raises(ValueError, match="plan_id"):
+        perform(Step(kind="storage_cache_clean"), "pc")
+    assert disposable.is_file()
+    result = perform(Step(kind="storage_cache_clean",
+                          payload={"plan_id": plan["plan_id"]}), "pc")
+    assert result["removed_files"] == 1
+    assert not disposable.exists()

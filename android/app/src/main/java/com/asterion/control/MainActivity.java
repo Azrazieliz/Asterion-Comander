@@ -50,6 +50,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONObject;
 import org.json.JSONArray;
+import com.asterion.control.WindowsControlClient.WindowsRequestFailure;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
@@ -1889,41 +1890,7 @@ public final class MainActivity extends Activity {
     });
   }
   private JSONObject requestWindows(String path,String method,JSONObject body)throws Exception{
-    String url=prefs.getString("url","").replaceAll("/+$","");
-    String token=prefs.getString("token","");
-    if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
-    if(PhoneDirectMcp.cellularRoute(this)){
-      JSONObject reply=PhoneDirectMcp.windowsRequest(method,path,token,body);
-      int code=reply.getInt("status");
-      JSONObject parsed=reply.getJSONObject("value");
-      if(code<200||code>=300)throw new WindowsRequestFailure(code,parsed.optString("detail","request refused"));
-      return parsed;
-    }
-    HttpURLConnection conn=(HttpURLConnection)new URL(url+path).openConnection();
-    try{
-      conn.setConnectTimeout(4000);conn.setReadTimeout(9000);
-      conn.setInstanceFollowRedirects(false);
-      conn.setRequestMethod(method);
-      conn.setRequestProperty("Authorization","Bearer "+token);
-      if(body!=null){
-        conn.setDoOutput(true);conn.setRequestProperty("Content-Type","application/json");
-        try(OutputStream out=conn.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
-      }
-      int code=conn.getResponseCode();
-      java.io.InputStream input=code<400?conn.getInputStream():conn.getErrorStream();
-      byte[] raw;
-      if(input==null)raw=new byte[]{'{','}'};
-      else try(java.io.InputStream response=input){raw=response.readNBytes(500001);}
-      if(raw.length>500000)throw new java.io.IOException("Windows response exceeds limit");
-      String json=new String(raw,StandardCharsets.UTF_8);
-      JSONObject parsed=new JSONObject(json);
-      if(code<200||code>=300)throw new WindowsRequestFailure(code,parsed.optString("detail","transfer request refused"));
-      return parsed;
-    }finally{conn.disconnect();}
-  }
-  private static final class WindowsRequestFailure extends Exception{
-    final int status;
-    WindowsRequestFailure(int code,String detail){super("HTTP "+code+": "+detail);status=code;}
+    return WindowsControlClient.request(this,path,method,body);
   }
   private void rememberTransfer(String id){
     activeTransferId=id;
