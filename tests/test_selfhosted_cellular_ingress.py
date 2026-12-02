@@ -1,13 +1,13 @@
 import asyncio
 import base64
-import importlib.util
+import json
 import pathlib
+import ssl
+import tempfile
 import unittest
+from unittest.mock import AsyncMock, Mock, patch
 
-SOURCE = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "selfhosted_cellular_ingress.py"
-spec = importlib.util.spec_from_file_location("cellular_ingress", SOURCE)
-ingress = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ingress)
+from asterion_remote import cellular_ingress as ingress
 HOST = "2001:4860:abcd::1"
 TOKEN = "a" * 64
 NONCE = base64.b64encode(b"0123456789abcdef").decode("ascii")
@@ -46,6 +46,13 @@ class Validation(unittest.TestCase):
             with self.subTest(host=host), self.assertRaises(ValueError):
                 ingress.allowed_upgrade(request(authority=host), TOKEN, HOST)
 
+    def test_owner_hostname_is_bound_to_exact_upgrade_authority(self):
+        hostname = "control.owner.example"
+        self.assertIn(b"Host: 127.0.0.1:8995",
+                      ingress.allowed_upgrade(request(authority=hostname + ":8996"), TOKEN, hostname))
+        with self.assertRaises(ValueError):
+            ingress.allowed_upgrade(request(authority=hostname + ".invalid:8996"), TOKEN, hostname)
+
     def test_reject_smuggling_and_duplicate_headers(self):
         for extra in ["Content-Length: 4\r\n", "Transfer-Encoding: chunked\r\n",
                       "Authorization: Bearer " + TOKEN + "\r\n",
@@ -59,10 +66,35 @@ class Validation(unittest.TestCase):
                 ingress.global_v6(value)
 
 
+class EndpointRecovery(unittest.IsolatedAsyncioTestCase):
+    async def test_owner_dns_change_rebinds_original_listener(self):
+        state = {}
+        first = Mock(wait_closed=AsyncMock())
+        second = Mock(wait_closed=AsyncMock())
+        resolve = AsyncMock(side_effect=[("2001:4860:abcd::1",), ("2001:4860:abcd::2",),
+                                        asyncio.CancelledError()])
+        bind = AsyncMock(side_effect=[first, second])
+        config = {"version": 2, "hostname": "control.owner.example", "port": 8996}
+        with tempfile.TemporaryDirectory() as work:
+            identity = pathlib.Path(work)
+            (identity / "endpoint.json").write_text(json.dumps(config), encoding="utf-8")
+            with (patch.object(ingress, "IDENTITY", identity),
+                  patch.object(ingress, "tls_context"),
+                  patch.object(ingress, "resolve_addresses", resolve),
+                  patch.object(ingress.asyncio, "start_server", bind),
+                  patch.object(ingress.asyncio, "sleep", AsyncMock())):
+                with self.assertRaises(asyncio.CancelledError):
+                    await ingress.maintain_listener(state)
+        self.assertEqual(state["state"], "listening")
+        self.assertEqual([x.kwargs["host"] for x in bind.await_args_list],
+                         ["2001:4860:abcd::1", "2001:4860:abcd::2"])
+        first.close.assert_called_once()
+        second.close.assert_called_once()
+
+
 class Tunnel(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.upstream_calls = []
-        self.pending = set()
         self.token = TOKEN
         async def original_relay(reader, writer):
             try:
@@ -106,6 +138,45 @@ class Tunnel(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(self.upstream_calls), 1)
         finally:
             await ingress.close(writer)
+
+    async def test_pinned_tls_carries_the_unchanged_native_stream(self):
+        hostname = "control.owner.example"
+        with tempfile.TemporaryDirectory() as work:
+            identity = pathlib.Path(work) / "identity"
+            asset = pathlib.Path(work) / "control-cellular-endpoint.json"
+            with patch.object(ingress, "IDENTITY", identity), patch.object(ingress, "pairing_token", lambda: TOKEN):
+                ingress.provision(hostname, asset, hostname=True)
+                provisioned = asset.read_bytes()
+                ingress.provision(hostname, asset, hostname=True)
+                self.assertEqual(asset.read_bytes(), provisioned)
+                with self.assertRaises(RuntimeError):
+                    ingress.provision("other.owner.example", asset, hostname=True)
+            trusted = ssl.create_default_context(cafile=str(identity / "server.pem"))
+            handler = ingress.make_handler(hostname, token_reader=lambda: self.token,
+                                           upstream=("127.0.0.1", self.relay.sockets[0].getsockname()[1]))
+            server = await asyncio.start_server(handler, "::1", 0, ssl=ingress.tls_context(identity))
+            try:
+                port = server.sockets[0].getsockname()[1]
+                with self.assertRaises(ssl.SSLCertVerificationError):
+                    await asyncio.open_connection("::1", port, ssl=trusted, server_hostname="wrong.owner.example")
+                with self.assertRaises(ssl.SSLCertVerificationError):
+                    await asyncio.open_connection("::1", port, ssl=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
+                                                  server_hostname=hostname)
+                reader, writer = await asyncio.open_connection("::1", port, ssl=trusted, server_hostname=hostname)
+                try:
+                    writer.write(request(authority=hostname + ":8996"))
+                    await writer.drain()
+                    self.assertTrue((await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5))
+                                    .startswith(b"HTTP/1.1 101 "))
+                    writer.write(b"abcd")
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.readexactly(4), 5), b"dcba")
+                    self.assertEqual(len(self.upstream_calls), 1)
+                finally:
+                    await ingress.close(writer)
+            finally:
+                server.close()
+                await server.wait_closed()
 
     async def test_revoked_pairing_does_not_reach_relay(self):
         self.token = "b" * 64

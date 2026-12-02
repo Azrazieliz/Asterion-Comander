@@ -24,7 +24,10 @@ def test_phone_does_not_run_chatgpt_turns_locally():
 def test_cellular_connection_is_bound_to_android_active_network():
     direct=java("PhoneDirectMcp.java")
     assert 'getActiveNetwork()' in direct
-    assert 'network.getAllByName(HOST)' in direct
+    assert 'CellularEndpoint.isCellular(manager,network)' in direct
+    assert 'endpoint.addresses(network)' in direct
+    assert 'network.getAllByName(host)' in java("CellularEndpoint.java")
+    assert 'tunnl.gg' not in direct
     assert 'network.getSocketFactory().createSocket()' in direct
     assert 'setEndpointIdentificationAlgorithm("HTTPS")' in direct
     assert 'sec-websocket-accept' in direct.lower()
