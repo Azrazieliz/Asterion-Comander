@@ -684,12 +684,9 @@ public final class BrowserActivity extends Activity {
                     notice("Download queued in Android Downloads");
                 }catch(Exception e){notice("Download failed: "+e.getClass().getSimpleName());}
             }).setNegativeButton("Cancel", null);
-        if(!privateDownload)downloadDialog.setNeutralButton("Downloader",(dialog,which)->sendToSpecialistDownloader(url));
+        if(!privateDownload&&BrowserDownloadContract.supportedUrl(url))downloadDialog.setNeutralButton("Send to Nexus",
+            (dialog,which)->new BrowserDownloadPanel(this).choose(url));
         downloadDialog.show();
-    }
-    private void sendToSpecialistDownloader(String url){
-        // B06 delegates to the original signed Downloader/Nexus engine.
-        new BrowserDownloadPanel(this).choose(url);
     }
     private void rememberDownload(long id,String host){
         try{

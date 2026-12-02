@@ -43,8 +43,8 @@ final class BrowserDownloadPanel {
         v.setOnClickListener(w->action.run());return v;
     }
     void choose(String url){
-        if(!BrowserNavigationPolicy.isWeb(url)||url.length()>3500){notice("Unsupported specialist download address");return;}
-        notice("Checking signed transfer engines");
+        if(!BrowserDownloadContract.supportedUrl(url)){notice("Nexus transfers require an HTTPS link");return;}
+        notice("Checking Nexus transfers");
         IO.execute(()->{
             try{
                 JSONObject result=call("discover",new Bundle());
@@ -53,7 +53,7 @@ final class BrowserDownloadPanel {
                     if(!alive())return;
                     if(choices==null||choices.length()==0){
                         JSONArray reasons=result.optJSONArray("unavailable");
-                        StringBuilder details=new StringBuilder("No approved installed Downloader or Nexus provider advertises a download action.");
+                        StringBuilder details=new StringBuilder("Nexus transfers require an installed Nexus build with signed download access.");
                         if(reasons!=null)for(int i=0;i<reasons.length();i++){
                             JSONObject reason=reasons.optJSONObject(i);
                             if(reason!=null)details.append("\n").append(reason.optString("package")).append(": ").append(reason.optString("reason").replace('_',' '));
@@ -67,7 +67,7 @@ final class BrowserDownloadPanel {
                         if(item==null)continue;offered.add(item);
                         names.add(item.optString("name")+" · "+item.optString("action"));
                     }
-                    new AlertDialog.Builder(owner).setTitle("Send link to transfer engine")
+                    new AlertDialog.Builder(owner).setTitle("Download with Nexus")
                         .setItems(names.toArray(new String[0]),(d,n)->submit(url,offered.get(n)))
                         .setNegativeButton("Cancel",null).show();
                 });
@@ -148,10 +148,13 @@ final class BrowserDownloadPanel {
                 if(receipt!=null){
                     JSONObject progress=receipt.optJSONObject("progress");
                     if(progress==null)progress=receipt.optJSONObject("result");
-                    if(progress!=null){
-                        long received=progress.optLong("bytes_received",-1),total=progress.optLong("bytes_total",-1);
-                        if(received>=0&&total>0&&received<=total)info.append("\n").append(received).append(" / ").append(total).append(" bytes");
-                    }
+                    if(progress==null)progress=receipt;
+                    long received=progress.optLong("bytes_received",-1);
+                    long total=progress.optLong("total_bytes",progress.optLong("bytes_total",-1));
+                    if(received>=0&&total>0&&received<=total)info.append("\n").append(received).append(" / ").append(total).append(" bytes");
+                    else if(received>=0&&total<=0)info.append("\n").append(received).append(" bytes received");
+                    String reason=receipt.optString("reason","");
+                    if(!reason.isBlank())info.append("\n").append(reason.replace('_',' '));
                 }
                 feedback=info.toString();
             }catch(Exception e){feedback="Outcome unavailable; no replay was attempted.";}
