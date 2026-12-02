@@ -104,88 +104,61 @@ def test_unknown_route_cannot_dispatch(monkeypatch):
     assert resp.json()["detail"]["dispatched"] is False
 
 
-def test_windows_phone_bridge_uses_wss_before_private_lan(monkeypatch, tmp_path):
+def test_windows_phone_bridge_uses_original_private_endpoint_only(monkeypatch, tmp_path):
     monkeypatch.setattr(phone_bridge, "STATE", tmp_path / "pair.json")
     phone_bridge.STATE.write_text(json.dumps({"base_url": "http://192.168.5.8:8973",
                                                 "token": TOKEN}))
     seen = []
-    class Native:
-        def post(self, url, json, headers, timeout):
-            seen.append(("wss", json["path"]))
-            return httpx.Response(200, json={"kind": "json",
-                                                "value": {"network": "cellular"}})
-        def request(self, *a, **kw):
-            raise AssertionError("Cellular command must not dial stale LAN address")
-    monkeypatch.setattr(phone_bridge, "_phone_http", Native())
-    result = phone_bridge.request("/network/status").json()
-    assert result["network"] == "cellular"
-    assert seen == [("wss", "/network/status")]
+    class Direct:
+        def request(self, method, url, json, headers, timeout):
+            seen.append((method,url,headers))
+            return httpx.Response(200, json={"network":"wifi"})
+        def post(self, *args, **kwargs):
+            pytest.fail("Obsolete external transport must not be used")
+    monkeypatch.setattr(phone_bridge, "_phone_http", Direct())
+    assert phone_bridge.request("/network/status").json()["network"] == "wifi"
+    assert seen == [("GET","http://192.168.5.8:8973/network/status",
+                     {"Authorization":"Bearer "+TOKEN})]
 
 
 def test_no_replay_of_uncertain_phone_post(monkeypatch, tmp_path):
     monkeypatch.setattr(phone_bridge, "STATE", tmp_path / "pair.json")
     phone_bridge.STATE.write_text(json.dumps({"base_url": "http://192.168.5.8:8973",
                                                 "token": TOKEN}))
+    seen=[]
     class Lost:
-        def post(self, *args, **kwargs):
+        def request(self, method, url, **kwargs):
+            seen.append((method,url))
             raise httpx.ReadTimeout("socket response vanished")
-        def request(self, *a, **kw):
-            raise AssertionError("POST side effect must NEVER replay over LAN")
+        def post(self, *args, **kwargs):
+            pytest.fail("No external replay")
     monkeypatch.setattr(phone_bridge, "_phone_http", Lost())
     with pytest.raises(HTTPException, match="outcome unknown"):
         phone_bridge.request("/input", "POST", {"action": "home"})
+    assert seen == [("POST","http://192.168.5.8:8973/input")]
 
 
-def test_no_session_allows_private_lan_fallback(monkeypatch, tmp_path):
-    monkeypatch.setattr(phone_bridge, "STATE", tmp_path / "pair.json")
-    phone_bridge.STATE.write_text(json.dumps({"base_url": "http://192.168.5.8:8973",
-                                                "token": TOKEN}))
-    seen = []
-    class NoSession:
-        def post(self, *a, **kw):
-            seen.append("native-no-session")
-            return httpx.Response(503, json={"detail": {"state": "no_session",
-                                                           "dispatched": False}})
-        def request(self, method, url, json, headers, timeout):
-            seen.append("private-lan")
-            return httpx.Response(200, json={"ok": True})
-    monkeypatch.setattr(phone_bridge, "_phone_http", NoSession())
-    assert phone_bridge.request("/health").json()["ok"] is True
-    assert seen == ["native-no-session", "private-lan"]
-
-
-def test_wss_roundtrip_probe_never_falls_back_to_wifi(monkeypatch, tmp_path):
+def test_direct_probe_requires_real_native_network_response(monkeypatch, tmp_path):
     monkeypatch.setattr(phone_bridge, "STATE", tmp_path / "pair.json")
     phone_bridge.STATE.write_text(json.dumps({"base_url":"http://192.168.5.8:8973",
                                               "token":TOKEN}))
-    attempted=[]
-    monkeypatch.setattr(phone_bridge, "_request_via_outbound_wss",
-                        lambda *a, **kw: attempted.append("wss") or None)
-    class NoLan:
-        def request(self, *args, **kwargs):
-            pytest.fail("Native WSS-only verification must not use private LAN")
-    monkeypatch.setattr(phone_bridge, "_phone_http", NoLan())
-    assert phone_bridge.probe_native_wss_roundtrip() == {
-        "verified": False, "reason": "native_wss_unavailable"}
-    assert attempted == ["wss"]
-
-
-def test_wss_roundtrip_probe_requires_real_native_network_response(monkeypatch, tmp_path):
-    monkeypatch.setattr(phone_bridge, "STATE", tmp_path / "pair.json")
-    phone_bridge.STATE.write_text(json.dumps({"base_url":"http://192.168.5.8:8973",
-                                              "token":TOKEN}))
-    monkeypatch.setattr(phone_bridge, "_request_via_outbound_wss",
+    monkeypatch.setattr(phone_bridge, "request",
                         lambda *args, **kwargs: httpx.Response(
-                            200, json={"network":"cellular","connected":True}))
-    verified=phone_bridge.probe_native_wss_roundtrip()
+                            200, json={"network":"wifi","connected":True}))
+    verified=phone_bridge.probe_native_roundtrip()
     assert verified["verified"] is True
-    assert verified["network"] == "cellular"
-    assert verified["transport"] == "native_wss"
+    assert verified["network"] == "wifi"
+    assert verified["transport"] == "paired_private_direct"
+    assert verified["third_party_required"] is False
     assert verified["roundtrip_ms"] >= 0
     assert verified["observed_unix_ms"] > 0
-    monkeypatch.setattr(phone_bridge, "_request_via_outbound_wss",
+    monkeypatch.setattr(phone_bridge, "request",
                         lambda *args, **kwargs: httpx.Response(200, json={"ok":True}))
-    assert phone_bridge.probe_native_wss_roundtrip()["verified"] is False
+    assert phone_bridge.probe_native_roundtrip()["verified"] is False
+    def unavailable(*a, **kw):
+        raise HTTPException(503,"No private route")
+    monkeypatch.setattr(phone_bridge,"request",unavailable)
+    assert phone_bridge.probe_native_roundtrip()["verified"] is False
 
 
 def test_transfer_rpc_has_strict_route_specific_chunk_budget(monkeypatch):
