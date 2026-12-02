@@ -6,16 +6,18 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import org.json.JSONObject;
 
-/** Phone-initiated private HTTPS relay; no public inbound phone port. */
+/** Network availability and verified native worker reachability are distinct. */
 final class TransportConnectivity {
   private TransportConnectivity(){}
   static JSONObject report(Context ctx)throws Exception {
     ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
     JSONObject out=new JSONObject().put("network","offline")
       .put("connected",false).put("validated",false).put("metered",true)
-      .put("https_outbound_only",true).put("requires_home_wifi",false)
+      .put("https_outbound_only",false).put("requires_home_wifi",false)
+      .put("requires_private_route",true).put("third_party_required",false)
       .put("requires_pc_for_phone_commands",true)
-      .put("direct_mcp",PhoneDirectMcp.status());
+      .put("native_worker",PhoneDirectMcp.status())
+      .put("direct_mcp",PhoneDirectMcp.status()); // compatibility field only
     if(cm==null)return out;
     Network current=cm.getActiveNetwork();
     NetworkCapabilities caps=current==null?null:cm.getNetworkCapabilities(current);
