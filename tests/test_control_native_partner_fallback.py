@@ -1,4 +1,6 @@
 """Original bridge routes use WSS-first native RPC, with explicit typed partner inputs."""
+from pathlib import Path
+
 import pytest
 from asterion_remote import github_bridge as bridge, phone_bridge
 
@@ -37,6 +39,19 @@ def test_signed_partner_discovery_and_lifecycle_use_existing_routes(monkeypatch)
     for op,args,path,method,body in operations:
         assert bridge.run({"op":op,"params":args}, "redacted")["ok"]
         assert calls[-1]==(path,method,args if method=="POST" else body)
+
+
+@pytest.mark.parametrize("route,dispatch", [
+    ("/app-bridge/capabilities", 'AppBridge.capabilities(this,body.getString("package"))'),
+    ("/intent/dispatch", "AppIntentFastPath.route(this,body)"),
+])
+def test_paired_android_http_routes_reach_the_existing_signed_partner_dispatchers(route, dispatch):
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "android/app/src/main/java/com/asterion/control/AgentService.java").read_text(encoding="utf-8")
+    start = source.index(f'if(method.equals("POST")&&path.equals("{route}"))')
+    end = source.index("if(method.equals", start + 1)
+    assert source.index("ControlSecurityPolicy.canRemote(this,method,path)") < start
+    assert dispatch in source[start:end]
 
 
 @pytest.mark.parametrize("op,args",[

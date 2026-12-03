@@ -348,8 +348,18 @@ public final class AgentService extends Service {
       try{json(out,200,AppBridge.list(this));}
       catch(Exception e){json(out,400,error("App bridge discovery unavailable"));}return;
     }
+    if(method.equals("POST")&&path.equals("/app-bridge/capabilities")){
+      try{json(out,200,AppBridge.capabilities(this,body.getString("package")));}
+      catch(SecurityException e){json(out,403,error(e.getMessage()));}
+      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+    }
     if(method.equals("POST")&&path.equals("/app-bridge/invoke")){
       try{json(out,200,AppBridge.invoke(this,body));}
+      catch(SecurityException e){json(out,403,error(e.getMessage()));}
+      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+    }
+    if(method.equals("POST")&&path.equals("/intent/dispatch")){
+      try{json(out,200,AppIntentFastPath.route(this,body));}
       catch(SecurityException e){json(out,403,error(e.getMessage()));}
       catch(Exception e){json(out,400,error(e.getMessage()));}return;
     }
