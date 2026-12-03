@@ -27,7 +27,9 @@ from asterion_remote.independent_dev_executor import (CandidateExecutor, Candida
 from asterion_remote.isolated_test_runner import IsolatedContainerTests
 from asterion_remote.candidate_edit_session import CandidateEditSession
 from asterion_remote.specialist_portfolio import ProposalPortfolio, reviewed_specialists
-from asterion_remote.local_model_provider import MAX_PROMPT_CHARS, LocalModelConfig, LocalModelProvider
+from asterion_remote.local_model_provider import (
+    MAX_PROMPT_CHARS, LocalModelConfig, LocalModelProvider, RejectedNativeOutput,
+)
 from asterion_remote.repository_context import RepositoryContext
 from asterion_remote.repository_retrieval import RepositoryEmbedding, retrieve
 
@@ -388,7 +390,32 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             return result
 
         def propose(prompt,identity):
-            result=active["portfolio"](prompt,identity)
+            while True:
+                try:
+                    result = active["portfolio"](prompt, identity)
+                    break
+                except RejectedNativeOutput as error:
+                    _save_receipt(executor, identity+"-provider", {
+                        "provider_receipt": error.receipt,
+                        "native_response_sha256": error.response_sha256,
+                        "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+                        "output_rejected": str(error),
+                    })
+                    if active.get("native_output_retry_used"):
+                        raise
+                    state = overnight_supervisor.status(cycle)
+                    if state["pause_requested"] or state["stop_requested"]:
+                        raise
+                    correction = (
+                        "\n\nThe previous completion could not be decoded as a complete proposal ("
+                        + str(error) + "). Return one short submit_edits call with valid JSON, "
+                        "using only the smallest unique source anchors needed for the change."
+                    )
+                    if len(prompt) + len(correction) > MAX_PROMPT_CHARS:
+                        raise
+                    active["native_output_retry_used"] = True
+                    identity = active["turn_request_id"] + "-output"
+                    prompt += correction
             active["provider_receipt"]=result["message_id"]
             active["proposal_provider"]=result["proposal_provider"]
             _save_receipt(executor,identity+"-provider",{
@@ -400,6 +427,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
             return result
 
         def local_provider(prompt,request_id):
+            active["turn_request_id"] = request_id
             if "repository_receipt" in active:
                 _save_receipt(executor, request_id+"-context", active["repository_receipt"])
             active["prompt"]=prompt

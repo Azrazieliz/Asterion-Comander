@@ -9,6 +9,15 @@ on:
       - '.github/workflows/control-nonai-full-regression.yml'
       - 'asterion_remote/**'
       - 'android/app/src/main/java/com/asterion/control/**'
+      - 'scripts/**'
+      - 'tests/**'
+  pull_request:
+    branches: [work/control-native-ai-reconstruction-20261126]
+    paths:
+      - '.github/workflows/control-nonai-full-regression.yml'
+      - 'asterion_remote/**'
+      - 'android/app/src/main/java/com/asterion/control/**'
+      - 'scripts/**'
       - 'tests/**'
   workflow_dispatch:
 permissions:
@@ -23,6 +32,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

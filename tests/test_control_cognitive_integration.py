@@ -1,5 +1,6 @@
 """Cognitive integration regressions; deterministic fixtures are not neural scores."""
 import hashlib
+from io import BytesIO
 import json
 import subprocess
 from pathlib import Path
@@ -149,6 +150,66 @@ def test_native_tool_transport_accepts_only_offered_data():
     with pytest.raises(ValueError, match="duplicate"):
         _native_reply({**choice, "message": {"tool_calls": [
             {"type": "function", "function": {"name": "submit_edits", "arguments": '{"edits":[],"edits":[]}'}}]}})
+
+
+@pytest.mark.parametrize("first_output,reason", [
+    ("truncated", "native_output_token_limit"),
+    ("bad_arguments", "invalid_native_tool_json"),
+    ("timeout", None),
+    ("always_truncated", "native_output_token_limit"),
+])
+def test_native_cycle_retries_only_a_confirmed_unusable_completion(reviewed, monkeypatch, first_output, reason):
+    root, scratch, task, _ = reviewed
+    cycle = "native-output-fixture"
+    monkeypatch.setenv("ASTERION_OVERNIGHT_ROOT", str(root.parent / "ledger"))
+    overnight_supervisor.create(cycle, "Control", "docs/spec.md", task["goal"], provider="pc_local")
+    dev_backlog.seed(cycle, [{"id": task["task_id"], "priority": 0, "component": "Cycle",
+                             "goal": task["goal"], "target_paths": task["target_paths"]}])
+    edits = [{"path": path, "before": "value = 1", "after": "value = 2"} for path in task["target_paths"]]
+    complete = json.dumps({"task_id": task["task_id"], "edits": edits, "next_work": "Verify both edits."})
+    requests, responses, tested = [], [], []
+
+    def finish(_, request, *, timeout):
+        requests.append((request.get_header("X-asterion-request-id"), json.loads(request.data)))
+        is_first = len(requests) == 1
+        if is_first and first_output == "timeout":
+            raise TimeoutError("reply was not received")
+        truncated = first_output == "always_truncated" or (is_first and first_output == "truncated")
+        arguments = complete[:18] if is_first and first_output == "bad_arguments" else complete
+        choice = {"finish_reason": "tool_calls", "message": {"tool_calls": [{"type": "function",
+                   "function": {"name": "submit_edits", "arguments": arguments}}]}}
+        if truncated:
+            choice = {"finish_reason": "length", "message": {"content": complete}}
+        raw = json.dumps({"id": f"native-reply-{len(requests)}", "choices": [choice]}).encode()
+        responses.append(raw)
+        result = BytesIO(raw)
+        result.status = 200
+        return result
+
+    def gate(worktree, _):
+        tested.append([git(worktree, "show", ":" + path) for path in task["target_paths"]])
+        return {"exit_code": 0, "runner_kind": "isolated_container", "tree_sha": git(worktree, "write-tree"),
+                "receipt_sha256": "a" * 64}
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", finish)
+    monkeypatch.setattr(cycle_dev, "IsolatedContainerTests", lambda *args: gate)
+    result = cycle_dev.attempt_once(cycle=cycle, canonical_root=root, isolated_root=scratch,
+        model_endpoint="http://127.0.0.1:8080/v1/chat/completions", model_name="fixture",
+        pinned_test_image="unused", reviewed_test_map={})
+    if first_output == "timeout":
+        assert len(requests) == 1 and not tested and result["cycle"]["state"] == "needs_review"
+        assert not list((scratch / "cycle-receipts").glob("*-provider.json"))
+        return
+    assert len(requests) == 2 and requests[0][0] != requests[1][0]
+    assert reason in requests[1][1]["messages"][-1]["content"]
+    receipt = json.loads((scratch / "cycle-receipts" / f"{cycle}-turn-1-provider.json").read_text())
+    assert receipt["provider_receipt"] == "native-reply-1"
+    assert receipt["native_response_sha256"] == hashlib.sha256(responses[0]).hexdigest()
+    assert receipt["output_rejected"] == reason
+    if first_output == "always_truncated":
+        assert result["cycle"]["state"] == "needs_review" and not tested
+    else:
+        assert tested == [["value = 2", "value = 2"]] and result["cycle"]["verified_turns"] == 1
 
 
 def _specialist_manifest():
@@ -415,14 +476,16 @@ def test_progress_comparison_only_uses_same_suite_and_same_test_total():
         assert _diagnostic_progress(value) is None
 
 
-def test_failed_node_parser_and_exact_original_test_definition(reviewed):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_failed_node_parser_and_exact_original_test_definition(reviewed, newline):
     from asterion_remote.isolated_test_runner import pytest_failed_nodes
     root, scratch, task, baseline = reviewed
     (root / "tests").mkdir()
     test_path = "tests/test_compatibility.py"
-    exact = "def test_legacy():\n    assert 'digest' not in legacy_asset()\n"
-    current_contract = "def test_current():\n    assert current_asset()['digest']\n"
-    (root / test_path).write_text("import pytest\n\n" + exact + "\n" + current_contract, encoding="utf-8")
+    exact = "def test_legacy():\n    assert 'digest' not in legacy_asset()\n".replace("\n", newline)
+    current_contract = "def test_current():\n    assert current_asset()['digest']\n".replace("\n", newline)
+    header = "import pytest" + newline * 2
+    (root / test_path).write_bytes((header + exact + newline + current_contract).encode("utf-8"))
     git(root, "add", ".")
     git(root, "commit", "-qm", "Pin independent compatibility definition")
     baseline = git(root, "rev-parse", "HEAD")
