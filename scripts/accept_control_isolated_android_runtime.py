@@ -147,6 +147,9 @@ def partner_post(port, path, body, token=None):
 
 
 def verify_partner_routes():
+    # The Browser owns the foreground task after the navigation checks. Begin
+    # this part with a fresh process on the disposable emulator.
+    adb("shell","am","force-stop",PACKAGE)
     launch_dashboard()
     tap("Open Connect")
     find_by_scroll("Grant phone access")
