@@ -34,10 +34,26 @@ def _write(data):
     temp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     os.replace(temp, REPORT)
 
+
+def _is_active(result):
+    age = time.time() - result.get("updated", 0)
+    return ((result.get("phase") == "running" and age < 120) or
+            (result.get("phase") == "restarting" and age < 240))
+
+
+def _observe_repair(process, ticket):
+    exit_code = process.wait()
+    with _lock:
+        receipt = _read()
+        if receipt.get("id") == ticket and receipt.get("phase") == "running":
+            _write({**receipt, "phase": "failed", "updated": time.time(), "ok": False,
+                    "error": f"Windows recovery process exited without a final receipt (exit {exit_code})"})
+
+
 @router.get("/status")
 def recovery_status():
     result = _read()
-    if result.get("phase") == "running" and time.time()-result.get("updated", 0)>120:
+    if result.get("phase") in ("running", "restarting") and not _is_active(result):
         result = {**result, "phase": "stale", "ok": False,
                   "error": "Recovery process stopped without a final receipt"}
     return result
@@ -48,7 +64,7 @@ def recovery_start(request: RepairRequest):
         raise HTTPException(422, "Mode must be auto or force")
     with _lock:
         previous = _read()
-        if previous.get("phase") == "running" and time.time()-previous.get("updated", 0)<120:
+        if _is_active(previous):
             raise HTTPException(409, "Another Control recovery is running")
         script = ROOT/"scripts"/"control_full_repair.ps1"
         if not script.is_file():
@@ -59,12 +75,14 @@ def recovery_start(request: RepairRequest):
         args = ["powershell.exe", "-NoProfile", "-NonInteractive",
                 "-ExecutionPolicy", "Bypass", "-File", str(script),
                 "-Mode", request.mode, "-RepairId", ticket]
-        flags = (getattr(subprocess, "DETACHED_PROCESS", 0) |
-                 getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)) if os.name == "nt" else 0
+        # Windows PowerShell may exit successfully without running the script
+        # when launched without a console via DETACHED_PROCESS.
         try:
-            subprocess.Popen(args, cwd=str(ROOT), stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             creationflags=flags)
+            with (STATE / f"control-repair-{ticket}.log").open("wb") as log:
+                process = subprocess.Popen(args, cwd=str(ROOT), stdin=subprocess.DEVNULL,
+                                           stdout=log, stderr=subprocess.STDOUT,
+                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            threading.Thread(target=_observe_repair, args=(process, ticket), daemon=True).start()
         except (OSError, ValueError) as exc:
             _write({"id":ticket, "phase":"failed", "updated":time.time(),
                     "ok":False, "error":type(exc).__name__, "steps":{}})

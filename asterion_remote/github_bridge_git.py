@@ -6,6 +6,7 @@ import json,os,subprocess,time,ipaddress,re,urllib.error
 from urllib.parse import urlsplit
 from pathlib import Path
 from . import github_bridge
+from .command_contract import COMMAND_RECEIPTS_CAPABILITY, command_job_id
 from .github_bridge import NAME,local_token,run
 from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
 
@@ -21,7 +22,8 @@ WORKER_LOCK=Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'AsterionCon
 # request arguments, user files, network endpoints or command stdout here.
 HEALTH=ROOT.parent/'control-git-bridge-health.json'
 HEALTH_STATE={'phase':'starting','last_sync_utc':None,'last_publish_utc':None,
-              'inflight_id':None,'pending_count':None,'consecutive_errors':0}
+              'inflight_id':None,'inflight_recoverable':False,
+              'pending_count':None,'consecutive_errors':0}
 HEALTH_PHASES={'starting','setup','syncing','idle','processing','publishing',
                'retrying','startup_error'}
 def _utc_now():
@@ -31,10 +33,12 @@ def _utc_now():
 def health(phase,**fields):
     if phase not in HEALTH_PHASES:
         raise ValueError('Unsupported transport health phase')
-    allowed={'last_sync_utc','last_publish_utc','inflight_id',
+    allowed={'last_sync_utc','last_publish_utc','inflight_id','inflight_recoverable',
              'pending_count','consecutive_errors','error_kind'}
     if set(fields)-allowed:
         raise ValueError('Unsupported transport health metadata')
+    if 'inflight_id' in fields:
+        fields.setdefault('inflight_recoverable',False)
     HEALTH_STATE.update(fields)
     HEALTH_STATE.update(phase=phase,heartbeat_utc=_utc_now(),
                         schema=1,transport='private_git',pid=os.getpid())
@@ -149,13 +153,17 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             changed.append(Path('results')/(identity+'.json'))
     for path,receipt in pending:
         identity=path.stem
-        if receipt.get('status')=='running':
+        interrupted=receipt.get('status')=='running'
+        durable_command=(receipt.get('operation')=='pc_command' and
+                         receipt.get('native_job_id')==command_job_id(identity))
+        if interrupted and not durable_command:
             record(identity,dict(receipt,ok=False,status='uncertain',
                 error='Previous Control worker stopped before a durable job receipt'))
             continue
         remote=receipt.get('result',{})
-        ident=remote.get('id','') if isinstance(remote,dict) else ''
-        if not isinstance(ident,str) or len(ident)!=32:
+        ident=(receipt['native_job_id'] if durable_command else
+               remote.get('id','') if isinstance(remote,dict) else '')
+        if not isinstance(ident,str) or re.fullmatch('[a-f0-9]{32}',ident) is None:
             record(identity,dict(receipt,ok=False,status='uncertain',
                 error='Native job identifier unavailable'))
             continue
@@ -165,16 +173,16 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             else:
                 job=run({'op':'pc_job_status','params':{'job_id':ident}},key)
         except Exception as exc:
-            if '404' in str(exc) or 'Unknown job' in str(exc):
+            if isinstance(exc,urllib.error.HTTPError) and exc.code==404:
                 record(identity,dict(receipt,ok=False,status='uncertain',
-                    error='Agent restarted and lost job state; inspect saved build artifacts'))
+                    error='No native job receipt survived; check its artifacts before resubmitting'))
                 continue
             # A transient query failure for an old job must not starve fresh
             # commands. Keep its accepted receipt and revisit on rotation.
             print('Native job reconciliation deferred:',type(exc).__name__,flush=True)
             continue
+        if not isinstance(job,dict) or job.get('id')!=ident:continue
         if receipt.get('operation')=='phone_transfer_start':
-            if not isinstance(job,dict) or job.get('id')!=ident:continue
             state=job.get('state')
             if state=='outcome_unknown' and job.get('worker_active') is not False:continue
             if state not in ('completed','failed','cancelled','outcome_unknown'):continue
@@ -192,8 +200,18 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                 result={'id':ident,'state':state,'receipt':result if verified else None},
                 error='' if verified else 'Native transfer '+state+'; no verified publication'))
             continue
-        if not isinstance(job,dict) or job.get('status')!='finished':continue
+        state=job.get('status')
         code=job.get('exit_code')
+        if interrupted and state=='running' and code is None:
+            record(identity,dict(receipt,ok=True,status='accepted',
+                                 result={'id':ident,'pid':job.get('pid'),'status':'running'}))
+            continue
+        if state=='outcome_unknown':
+            record(identity,dict(receipt,ok=False,status='uncertain',
+                result={'id':ident,'output_tail':str(job.get('output',''))[-1600:]},
+                error='Native command was reserved without a verified exit status'))
+            continue
+        if state!='finished' or type(code) is not int:continue
         good=code==0
         record(identity,dict(receipt,ok=good,
             status='complete' if good else 'error',
@@ -417,7 +435,7 @@ def recover_unpublished():
     """Publish complete local receipts after a failed push, never replay them.
 
     Any unfinished local "running" receipt is handled by reconcile_jobs()
-    and is marked uncertain without replaying a potentially executed action.
+    without replaying a potentially executed action.
     """
     # Do not use git(): it calls .strip(), which removes the first leading
     # status-column space in porcelain output. A single modified result then
@@ -506,10 +524,10 @@ def cycle(key):
     tasks=entries()
     unfinished=outstanding_jobs()
     health('idle',pending_count=len(tasks)+len(unfinished))
-    if tasks or unfinished:
-        ensure_agent(key)
     # Already-durable previous results are publication-only, never replayed.
     recover_unpublished()
+    agent=ensure_agent(key) if tasks or unfinished else {}
+    durable_commands=COMMAND_RECEIPTS_CAPABILITY in (agent.get('capabilities') or [])
     # Coalesce finished historical jobs with new command results into a single
     # Git publication. A failed publication is still recovered on next sync.
     batch=reconcile_jobs(key,reconcile_slice(unfinished),publish_now=False) if unfinished else []
@@ -518,23 +536,32 @@ def cycle(key):
     for request in tasks[:12]:
         identity=request.stem
         health('processing',inflight_id=identity)
-        # This receipt prevents replay after crashes but is not a success claim.
-        if not write_result(identity,{'id':identity,'ok':False,'status':'running'},publish_now=False):
-            # Even an unexpectedly discovered receipt must suppress dispatch.
-            health('idle',inflight_id=None)
-            continue
         started=time.monotonic()
+        marker={'id':identity,'ok':False,'status':'running'}
         try:
             task=json.loads(request.read_text('utf8'))
-            if task.get('id')!=identity or not isinstance(task.get('op'),str):
+            if not isinstance(task,dict) or task.get('id')!=identity or not isinstance(task.get('op'),str):
                 raise ValueError('Invalid request identity')
+            if durable_commands and task['op']=='pc_command' and isinstance(task.get('params'),dict):
+                marker.update(operation='pc_command',native_job_id=command_job_id(identity))
+                task['params']={**task['params'],'request_id':identity}
+            # Save the recoverable native ID before submitting the side effect.
+            if not write_result(identity,marker,publish_now=False):
+                continue
+            if 'native_job_id' in marker:
+                health('processing',inflight_recoverable=True)
             response=run(task,key)
             asynchronous=task['op'] in ('pc_command','phone_transfer_start')
             expected='queued' if task['op']=='phone_transfer_start' else 'running'
             accepted=(asynchronous and isinstance(response,dict)
                 and response.get('status')==expected
                 and isinstance(response.get('id'),str)
-                and len(response['id'])==32)
+                and re.fullmatch('[a-f0-9]{32}',response['id']) is not None
+                and ('native_job_id' not in marker or response['id']==marker['native_job_id']))
+            if 'native_job_id' in marker and not accepted:
+                # The native service may have completed before its reply arrived.
+                # Keep the marker and obtain the exact result by job ID next cycle.
+                continue
             if asynchronous and not accepted:
                 reply={'id':identity,'ok':False,'status':'uncertain',
                        'error':'No durable asynchronous job id from native Control',
@@ -547,17 +574,24 @@ def cycle(key):
                 reply.update(ok=False,status='error',error='Storage operation incomplete')
             if accepted and task['op']=='phone_transfer_start':
                 reply['operation']='phone_transfer_start'
+            if 'native_job_id' in marker:
+                reply.update(operation='pc_command',native_job_id=marker['native_job_id'])
             reply['elapsed_ms']=round((time.monotonic()-started)*1000)
         except urllib.error.HTTPError as exc:
+            if 'native_job_id' in marker and exc.code>=500:
+                continue
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    **github_bridge.native_http_failure(exc)}
         except Exception as exc:
+            if 'native_job_id' in marker and isinstance(exc,(OSError,json.JSONDecodeError)):
+                continue
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':str(exc)[:500]}
+        finally:
+            health('idle',inflight_id=None)
         write_result(identity,reply,publish_now=False)
-        health('idle',inflight_id=None)
         batch.append(Path('results')/(identity+'.json'))
         processed+=1
         print('Asterion Control',identity,reply['status'],flush=True)

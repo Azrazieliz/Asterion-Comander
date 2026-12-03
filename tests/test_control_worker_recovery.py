@@ -123,6 +123,61 @@ def test_unreturned_job_receipt_never_replays_side_effect(tmp_path, monkeypatch)
     assert not record["ok"]
 
 
+def test_disconnected_relay_recovers_one_real_command_without_replay(tmp_path, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from asterion_remote import app as native
+    from asterion_remote.command_contract import COMMAND_RECEIPTS_CAPABILITY, command_job_id
+
+    active = prepare(tmp_path, monkeypatch)
+    monkeypatch.setattr(control, "ensure_agent", lambda key: {
+        "ok": True, "capabilities": [COMMAND_RECEIPTS_CAPABILITY]})
+    monkeypatch.setattr(native, "ALLOW_SHELL", True)
+    monkeypatch.setattr(native, "ROOT", tmp_path)
+    monkeypatch.setattr(native, "RUNTIME", tmp_path / "runtime")
+    monkeypatch.setattr(native, "COMMANDS", {})
+    identity = "lost-native-response"
+    params = {"command": "echo invoked >> invocations.txt && exit 7", "cwd": "."}
+    (active / f"{identity}.json").write_text(json.dumps({
+        "id": identity, "op": "pc_command", "params": params}), encoding="utf8")
+    result = tmp_path / "results" / f"{identity}.json"
+    auth = {"Authorization": "Bearer " + native.configured_token()}
+    job_url = "/api/v1/commands/" + command_job_id(identity)
+    calls = []
+
+    with TestClient(native.app) as client:
+        def dispatch(request, key):
+            calls.append(request["op"])
+            if request["op"] == "pc_command":
+                assert request["params"]["request_id"] == identity
+                assert client.post("/api/v1/commands", headers=auth,
+                                   json=request["params"]).status_code == 200
+                raise ConnectionResetError("lost response after native dispatch")
+            assert request["params"]["job_id"] == command_job_id(identity)
+            return client.get(job_url, headers=auth).json()
+
+        monkeypatch.setattr(control, "run", dispatch)
+        assert control.cycle("private-key") == 0
+        assert json.loads(result.read_text())["status"] == "running"
+        deadline = time.monotonic() + 5
+        while client.get(job_url, headers=auth).json()["status"] != "finished":
+            assert time.monotonic() < deadline
+            time.sleep(.02)
+        native.COMMANDS.clear()
+        control.cycle("private-key")
+        final = json.loads(result.read_text())
+        assert final["status"] == "error"
+        assert final["result"]["exit_code"] == 7
+        assert calls == ["pc_command", "pc_job_status"]
+        duplicate = client.post("/api/v1/commands", headers=auth,
+                                json={**params, "request_id": identity})
+        assert duplicate.json()["exit_code"] == 7
+        assert client.post("/api/v1/commands", headers=auth,
+                           json={**params, "command": "echo changed", "request_id": identity}).status_code == 409
+        assert client.post("/api/v1/commands", json=params).status_code == 401
+        assert (tmp_path / "invocations.txt").read_text().split() == ["invoked"]
+
+
 def test_native_batch_publishes_three_final_receipts_in_one_push(tmp_path, monkeypatch):
     active = prepare(tmp_path, monkeypatch)
     published = []
@@ -237,7 +292,8 @@ def test_reconciled_and_new_receipts_share_one_publication(tmp_path,monkeypatch)
     (active/"fresh-read.json").write_text(json.dumps({"id":"fresh-read","op":"pc_status"}))
     published=[]
     monkeypatch.setattr(control,"publish",lambda paths:published.append(list(paths)))
-    monkeypatch.setattr(control,"run",lambda task,key:{"status":"finished","exit_code":0}
+    monkeypatch.setattr(control,"run",lambda task,key:{"status":"finished","exit_code":0,
+                                                     "id":task["params"]["job_id"]}
         if task["op"]=="pc_job_status" else {"ok":True})
     assert control.cycle("redacted")==1
     assert len(published)==1 and len(published[0])==4

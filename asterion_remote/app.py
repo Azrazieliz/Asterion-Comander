@@ -6,6 +6,7 @@ For devices owned by the operator or explicitly authorized for remote access.
 from __future__ import annotations
 
 import io
+import logging
 import os
 import platform
 import re
@@ -15,7 +16,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -23,9 +24,10 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .command_contract import PC_COMMAND_MAX_CHARS
+from .command_contract import (COMMAND_RECEIPTS_CAPABILITY, COMMAND_REQUEST_ID,
+                               PC_COMMAND_MAX_CHARS, command_job_id)
 from .security import configured_token, require_token
-from . import storage_maintenance
+from . import command_receipts, storage_maintenance
 from .native_routes import router as phone_router
 from .diagnostic_routes import router as diagnostic_router
 from .control_v2_routes import router as control_v2_router
@@ -127,7 +129,8 @@ def health():
             'android_shell': ALLOW_ADB_SHELL,
             'capabilities': ['files', 'commands', 'processes', 'system', 'desktop_screen',
                              'desktop_input', 'android_adb', 'android_screen', 'android_input',
-                             'native_android_agent', 'live_websocket_stream', 'storage_maintenance']}
+                             'native_android_agent', 'live_websocket_stream', 'storage_maintenance',
+                             COMMAND_RECEIPTS_CAPABILITY]}
 
 
 @app.get('/api/v1/system', dependencies=[Depends(require_token)])
@@ -341,6 +344,7 @@ def search_files(q: str = Query(min_length=1, max_length=120), path: str = '.', 
 class CommandRequest(BaseModel):
     command: str = Field(min_length=1, max_length=PC_COMMAND_MAX_CHARS)
     cwd: str = '.'
+    request_id: str | None = Field(default=None, pattern=COMMAND_REQUEST_ID)
 
 
 def command_directory(value: str) -> Path:
@@ -357,27 +361,74 @@ def command_directory(value: str) -> Path:
         raise
 
 
+def _saved_command(logs: Path, jobid: str) -> dict | None:
+    try:
+        return command_receipts.read_receipt(logs, jobid)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, 'Managed command receipt unavailable') from exc
+
+
+def _command_snapshot(jobid: str, row: dict) -> dict:
+    proc = row['proc']
+    code = proc.poll()
+    if code is not None and row.get('fingerprint') and not row.get('receipt_finished'):
+        try:
+            command_receipts.finish(row['log'].parent, jobid, row['fingerprint'], proc.pid, code)
+        except OSError as exc:
+            raise HTTPException(503, 'Could not persist managed command exit status') from exc
+        row['receipt_finished'] = True
+    return {'id': jobid, 'pid': proc.pid, 'status': 'running' if code is None else 'finished',
+            'exit_code': code}
+
+
+def _watch_command(jobid: str, row: dict) -> None:
+    row['proc'].wait()
+    with COMMAND_LOCK:
+        try:
+            _command_snapshot(jobid, row)
+        except HTTPException:
+            logging.getLogger('uvicorn.error').exception('Managed command receipt could not be saved')
+
+
+def _public_command_receipt(saved: dict) -> dict:
+    return {key: value for key, value in saved.items() if key != 'fingerprint'}
+
+
 @app.post('/api/v1/commands', dependencies=[Depends(require_token)])
 def launch_command(data: CommandRequest):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
     cwd = command_directory(data.cwd)
+    jobid = command_job_id(data.request_id) if data.request_id is not None else uuid.uuid4().hex
+    logs = RUNTIME / 'processes'
+    logfile = logs / f'{jobid}.log'
+    command_hash = command_receipts.fingerprint(data.command, cwd)
     with COMMAND_LOCK:
+        saved = _saved_command(logs, jobid)
+        if saved is not None:
+            if saved.get('fingerprint') != command_hash:
+                raise HTTPException(409, 'Command request ID already belongs to a different command')
+            row = COMMANDS.get(jobid)
+            return _command_snapshot(jobid, row) if row else _public_command_receipt(saved)
         if sum(1 for row in COMMANDS.values() if row['proc'].poll() is None) >= 4:
             raise HTTPException(429, 'Maximum four active shell jobs', headers={'Retry-After':'10'})
-        jobid = uuid.uuid4().hex
-        logs = RUNTIME / 'processes'
-        logfile = logs / f'{jobid}.log'
         try:
             logs.mkdir(parents=True, exist_ok=True)
+            command_receipts.reserve(logs, jobid, command_hash)
             with logfile.open('wb') as out:
                 proc = subprocess.Popen(data.command, shell=True, cwd=cwd, stdout=out,
                                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                         start_new_session=os.name != 'nt',
                                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except FileExistsError as exc:
+            raise HTTPException(409, 'Command receipt is already reserved') from exc
         except PermissionError as exc:
             raise HTTPException(403, "Operating system denied command launch or log access") from exc
-        COMMANDS[jobid] = {'proc': proc, 'log': logfile, 'started': time.time()}
+        except OSError as exc:
+            raise HTTPException(503, 'Could not launch the managed Windows command') from exc
+        row = {'proc': proc, 'log': logfile, 'started': time.time(), 'fingerprint': command_hash}
+        COMMANDS[jobid] = row
+        Thread(target=_watch_command, args=(jobid, row), daemon=True).start()
     return {'id': jobid, 'pid': proc.pid, 'status': 'running'}
 
 
@@ -447,23 +498,33 @@ def storage_cache_cleanup(body: CacheCleanupRequest):
 @app.get('/api/v1/commands', dependencies=[Depends(require_token)])
 def list_commands():
     with COMMAND_LOCK:
-        return {'items': [{'id': k, 'pid': v['proc'].pid,
-                           'status': 'running' if v['proc'].poll() is None else 'finished'}
-                          for k, v in COMMANDS.items()]}
+        items = [_command_snapshot(jobid, row) for jobid, row in COMMANDS.items()]
+        for item in items:
+            item.pop('exit_code')
+        return {'items': items}
 
 
 @app.get('/api/v1/commands/{jobid}', dependencies=[Depends(require_token)])
 def command_status(jobid: str):
     with COMMAND_LOCK:
         row = COMMANDS.get(jobid)
-    if not row:
-        raise HTTPException(404, 'Unknown job')
-    proc, log = row['proc'], row['log']
-    with log.open('rb') as f:
-        f.seek(max(0, log.stat().st_size - 64000))
-        output = f.read().decode('utf-8', 'replace')
-    return {'id': jobid, 'pid': proc.pid, 'status': 'running' if proc.poll() is None else 'finished',
-            'exit_code': proc.poll(), 'output': output}
+        if row:
+            state = _command_snapshot(jobid, row)
+            log = row['log']
+        else:
+            logs = RUNTIME / 'processes'
+            saved = _saved_command(logs, jobid)
+            if saved is None:
+                raise HTTPException(404, 'Unknown job')
+            state = _public_command_receipt(saved)
+            log = logs / f'{jobid}.log'
+    try:
+        with log.open('rb') as f:
+            f.seek(max(0, log.stat().st_size - 64000))
+            state['output'] = f.read(64000).decode('utf-8', 'replace')
+    except FileNotFoundError:
+        state['output'] = ''
+    return state
 
 
 @app.post('/api/v1/commands/{jobid}/stop', dependencies=[Depends(require_token)])
@@ -471,7 +532,12 @@ def stop_command(jobid: str):
     with COMMAND_LOCK:
         row = COMMANDS.get(jobid)
     if not row:
-        raise HTTPException(404, 'Unknown job')
+        saved = _saved_command(RUNTIME / 'processes', jobid)
+        if saved is None:
+            raise HTTPException(404, 'Unknown job')
+        if saved.get('status') == 'finished':
+            return {'ok': True}
+        raise HTTPException(409, 'No live process handle for this command')
     if row['proc'].poll() is None:
         if os.name == 'nt':
             try:
@@ -492,6 +558,8 @@ def stop_command(jobid: str):
             raise HTTPException(409, 'Managed command is still running after stop') from exc
     if row['proc'].poll() is None:
         raise HTTPException(409, 'Managed command is still running')
+    with COMMAND_LOCK:
+        _command_snapshot(jobid, row)
     return {'ok': True}
 
 

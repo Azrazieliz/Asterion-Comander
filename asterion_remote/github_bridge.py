@@ -4,12 +4,12 @@ Only operate the private repo explicitly owned by the user; no public endpoints.
 """
 import base64, json, os, re, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
-from .command_contract import PC_COMMAND_MAX_CHARS
+from .command_contract import COMMAND_REQUEST_ID, PC_COMMAND_MAX_CHARS
 
 REPO=os.environ.get('ASTERION_BRIDGE_REPO','Azrazieliz/Asterion-Control-Bridge')
 GH='https://api.github.com/repos/'+REPO
 PC=os.environ.get('ASTERION_CONTROL_HOST','http://192.168.1.133:8911').rstrip('/')
-NAME=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{2,95}$')
+NAME=re.compile(COMMAND_REQUEST_ID)
 ALLOWED={
  'pc_status':('GET','/api/v1/health'),
  'pc_health':('GET','/api/v1/device-health'),

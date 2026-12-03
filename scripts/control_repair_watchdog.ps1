@@ -89,17 +89,17 @@ if($bridge.Count -eq 0){
   $stalled=($ageSeconds -ge 360 -or
     ($errorCount -ge 4 -and $syncAgeSeconds -ge 600))
   if($stalled){
-    # Inflight operations may have already touched the phone or PC.
-    # Never replay or terminate that worker without a durable receipt.
     $inflight=if($health){[string]$health.inflight_id}else{''}
-    if(-not [string]::IsNullOrWhiteSpace($inflight)){
+    $recoverable=[bool]($health -and $health.pid -eq $current.ProcessId -and
+      $health.inflight_recoverable -eq $true)
+    if(-not [string]::IsNullOrWhiteSpace($inflight) -and -not $recoverable){
       Add-Content $bridgeLog ('Bridge stalled with uncertain in-flight action; NOT restarted '+(Get-Date -Format o))
     }else{
       # The Git relay and native Windows job host are separate processes.
       # Native jobs survive relay restart; accepted jobs reconcile via durable
       # receipts. Blocking on a full/unavailable native job list prevented
       # automatic recovery even when the relay had no in-flight operation.
-      # The inflight_id safety guard above is unchanged.
+      # The guard above still protects operations without recoverable receipts.
       $cooldown=$true
       $cooldownReason='none'
       if(Test-Path $bridgeRestartFile){

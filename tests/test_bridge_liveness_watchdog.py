@@ -98,7 +98,9 @@ def test_watchdog_checks_bridge_before_native_api_failure_short_circuit():
     assert "control-git-bridge-health.json" in WATCHDOG
     assert "$ageSeconds -ge 360" in WATCHDOG
     assert "$errorCount -ge 4" in WATCHDOG
-    assert "if(-not [string]::IsNullOrWhiteSpace($inflight))" in WATCHDOG
+    assert "if(-not [string]::IsNullOrWhiteSpace($inflight) -and -not $recoverable)" in WATCHDOG
+    assert "$health.pid -eq $current.ProcessId" in WATCHDOG
+    assert "$health.inflight_recoverable -eq $true" in WATCHDOG
     assert "if($cooldown)" in WATCHDOG
     assert "$syncAgeSeconds -ge 600" in WATCHDOG
     assert "$jobsKnown -and -not $activeJobs" not in WATCHDOG
