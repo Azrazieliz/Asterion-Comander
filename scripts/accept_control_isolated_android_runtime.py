@@ -11,6 +11,8 @@ import re
 import subprocess
 import threading
 import time
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, Request, build_opener
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -128,6 +130,74 @@ def launch_dashboard():
         evidence["emulator_launcher_anr_dismissed"]=True
         locate("ASTERION")
 
+
+def partner_post(port, path, body, token=None):
+    headers={"Content-Type":"application/json"}
+    if token:
+        headers["Authorization"]="Bearer "+token
+    opener=build_opener(ProxyHandler({}))
+    request=Request(f"http://127.0.0.1:{port}{path}",
+                    data=json.dumps(body).encode("utf-8"),headers=headers)
+    try:
+        with opener.open(request,timeout=4) as response:
+            return response.status,json.load(response)
+    except HTTPError as error:
+        with error:
+            return error.code,json.load(error)
+
+
+def verify_partner_routes():
+    launch_dashboard()
+    tap("Open Connect")
+    find_by_scroll("Grant phone access")
+    tap("Grant phone access")
+    port=int(adb("forward","tcp:0","tcp:8973").strip())
+    try:
+        capability_path="/app-bridge/capabilities"
+        capability_body={"package":"com.asterion.qualification.missing"}
+        intent_path="/intent/dispatch"
+        intent_body={"intent":"qualification.probe","request_id":"qualification-partner-route"}
+        deadline=time.monotonic()+20
+        while True:
+            try:
+                no_cap,_=partner_post(port,capability_path,capability_body)
+                break
+            except (OSError,URLError):
+                if time.monotonic()>=deadline:
+                    raise
+                time.sleep(0.5)
+        no_intent,_=partner_post(port,intent_path,intent_body)
+        if (no_cap,no_intent)!=(401,401):
+            raise AssertionError(f"Partner routes accepted anonymous requests: {no_cap}, {no_intent}")
+        # The app generated this disposable emulator's own key on the first request.
+        # Keep it in memory and leave it out of all evidence.
+        for _ in range(10):
+            try:
+                prefs=ET.fromstring(adb("shell","run-as",PACKAGE,"cat","shared_prefs/agent.xml"))
+                token=prefs.findtext("string[@name='token']")
+                if token:
+                    break
+            except (subprocess.SubprocessError,ET.ParseError):
+                pass
+            time.sleep(0.3)
+        else:
+            raise AssertionError("Disposable emulator agent did not persist its authorization key")
+        cap_status,capability=partner_post(port,capability_path,capability_body,token)
+        if cap_status!=400 or capability.get("error")!="App not installed or not visible in owner launcher":
+            raise AssertionError(f"Partner capability request failed to reach installed-app validation: {cap_status}")
+        intent_status,intent=partner_post(port,intent_path,intent_body,token)
+        if (intent_status!=200 or intent.get("status")!="no_approved_signed_specialist_capability" or
+                intent.get("routed") is not False or intent.get("providers_checked")!=0):
+            raise AssertionError(f"Unregistered intent did not reach signed provider discovery: {intent_status}")
+        evidence["private_partner_routes"]={
+            "anonymous_capabilities":no_cap,"anonymous_intent":no_intent,
+            "missing_package_status":cap_status,"intent_http_status":intent_status,
+            "intent_discovery_result":intent["status"],"providers_checked":intent["providers_checked"],
+        }
+    finally:
+        adb("forward","--remove",f"tcp:{port}")
+
+
 def main():
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":
         raise RuntimeError("Refusing to run outside disposable Android emulator")
@@ -183,6 +253,7 @@ def main():
         locate("Encrypted vault")
         evidence["browser_security_menu_visible"]=True
         adb("shell","input","keyevent","4")
+        verify_partner_routes()
         evidence["device_class"]="isolated_emulator"
         evidence["physical_owner_phone_verified"]=False
         evidence["owner_signed"]=False
