@@ -59,6 +59,23 @@ def _db()->sqlite3.Connection:
       latency_ms REAL NOT NULL,
       scored_at_ms INTEGER NOT NULL,
       PRIMARY KEY(suite_sha256,model_revision,case_id))""")
+    if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+                # The earlier JSON matcher could count booleans as numbers.
+                # Keep the original receipts and re-evaluate only this mode.
+                db.execute("""CREATE TABLE IF NOT EXISTS legacy_json_subset_evaluations
+                    AS SELECT * FROM evaluations WHERE 0""")
+                db.execute("""INSERT INTO legacy_json_subset_evaluations
+                    SELECT * FROM evaluations WHERE mode='json_subset'""")
+                db.execute("DELETE FROM evaluations WHERE mode='json_subset'")
+                db.execute("PRAGMA user_version=1")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            db.close()
+            raise
     return db
 
 
@@ -143,17 +160,18 @@ def inspect(file:str|Path)->dict:
             "training_overlap_checked":False}
 
 
-def _subset(expected:dict,actual:dict)->bool:
-    for key,value in expected.items():
-        if key not in actual:
+def _subset(expected, actual, *, exact=False) -> bool:
+    if isinstance(expected, bool) or isinstance(actual, bool):
+        return expected is actual
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict) or (exact and expected.keys() != actual.keys()):
             return False
-        observed=actual[key]
-        if isinstance(value,dict):
-            if not isinstance(observed,dict) or not _subset(value,observed):
-                return False
-        elif value!=observed:
-            return False
-    return True
+        return all(key in actual and _subset(value, actual[key], exact=exact)
+                   for key, value in expected.items())
+    if isinstance(expected, list):
+        return (isinstance(actual, list) and len(expected) == len(actual)
+                and all(_subset(value, observed, exact=True) for value, observed in zip(expected, actual)))
+    return expected == actual
 
 
 def _score(case:dict,response:str,judge:Callable|None):
@@ -214,7 +232,8 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
         db=_db()
         try:
             prior={row[0] for row in db.execute(
-                "SELECT case_id FROM evaluations WHERE suite_sha256=? AND model_revision=?",
+                """SELECT case_id FROM evaluations WHERE suite_sha256=? AND model_revision=?
+                   AND verdict IN ('passed','failed')""",
                 (suite,model_revision))}
         finally:db.close()
     selected_digest=hashlib.sha256()
@@ -233,8 +252,9 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
         db=_db()
     try:
         for case in pending:
+            contract = ":typed-json" if case["mode"] == "json_subset" else ""
             ident="eval-"+hashlib.sha256(
-                (suite+":"+model_revision+":"+case["id"]).encode()).hexdigest()[:40]
+                (suite+":"+model_revision+":"+case["id"]+contract).encode()).hexdigest()[:40]
             began=time.perf_counter()
             try:
                 output=provider(case["prompt"],ident)
@@ -247,7 +267,7 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
                 verdict,external_proof=_score(case,answer,external_judge)
                 answer_sha=hashlib.sha256(answer.encode()).hexdigest()
                 evidence=external_proof or hashlib.sha256(
-                    (suite+case["id"]+answer_sha+verdict).encode()).hexdigest()
+                    (suite+case["id"]+answer_sha+verdict+contract).encode()).hexdigest()
             except Exception:
                 verdict="error"
                 answer_sha=""
@@ -259,10 +279,15 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
             # Autocommit + FULL synchronous WAL: no transaction is held during
             # generation, and a persisted score is available for a later batch.
             with _LOCK:
-                db.execute("""INSERT OR IGNORE INTO evaluations
+                db.execute("""INSERT INTO evaluations
                     (suite_sha256,model_revision,case_id,category,split,mode,verdict,
                      response_sha256,evidence_sha256,latency_ms,scored_at_ms)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?)""",row)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(suite_sha256,model_revision,case_id) DO UPDATE SET
+                      verdict=excluded.verdict, response_sha256=excluded.response_sha256,
+                      evidence_sha256=excluded.evidence_sha256, latency_ms=excluded.latency_ms,
+                      scored_at_ms=excluded.scored_at_ms
+                    WHERE evaluations.verdict NOT IN ('passed','failed')""",row)
     finally:
         db.close()
     # The previously captured cases remain bound to the original hash; never
