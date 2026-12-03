@@ -1,0 +1,112 @@
+name: Control scoped repair neural continuation
+on:
+  push:
+    branches: [ai-candidate/control-typed-repair-20261203]
+    paths:
+      - '.github/workflows/control-ai-typed-repair-continuation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: control-scoped-repair-neural-continuation
+  cancel-in-progress: false
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  HF_HUB_DISABLE_XET: '1'
+  TOKENIZERS_PARALLELISM: 'false'
+  PYTHONUNBUFFERED: '1'
+  OMP_NUM_THREADS: '4'
+jobs:
+  continue-adapter:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Execute the authored repair checks and freeze disjoint inputs
+        run: python -m scripts.control_ai_typed_repair_curriculum curriculum
+      - name: Restore the previously verified 124-update adapter branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/15310704918/zip" --output retained.zip
+          echo '6a06f1292146526ac18f645b32a04a95f173f036b702f6ec136a1719b61a44f2  retained.zip' | sha256sum -c -
+          python - <<'PY'
+          import json, shutil, zipfile
+          from pathlib import Path
+          from scripts.control_ai_adaptation import file_hash
+          from scripts.control_ai_native_adapter_export import canonical_paths, verified_file
+          target = Path('parent/candidate')
+          target.mkdir(parents=True, exist_ok=False)
+          with zipfile.ZipFile('retained.zip') as archive:
+              if len(set(archive.namelist())) != len(archive.namelist()):
+                  raise ValueError('duplicate_parent_archive_members')
+              record = target / 'candidate.json'
+              record.write_bytes(archive.read('next-candidate/candidate.json'))
+              if file_hash(record) != '70944609eb3f00c044f09f35c2458782a537f089f7881e6c5bfe5eec9b90f506':
+                  raise ValueError('parent_candidate_manifest_mismatch')
+              manifest = json.loads(record.read_text())
+              for name, digest in canonical_paths(manifest['artifact_sha256']).items():
+                  if not name.startswith('adapter/'):
+                      raise ValueError('unexpected_adapter_member')
+                  member = archive.getinfo('next-candidate/' + name)
+                  if member.file_size > 64 * 1024 * 1024:
+                      raise ValueError('adapter_member_too_large')
+                  path = target / name
+                  path.parent.mkdir(parents=True, exist_ok=True)
+                  with archive.open(member) as source, path.open('xb') as destination:
+                      shutil.copyfileobj(source, destination)
+                  verified_file(target, name, digest)
+          PY
+      - name: Admit the identical pinned NF4 training foundation
+        run: |
+          python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install transformers==4.57.1 peft==0.17.1 accelerate==1.10.1 bitsandbytes==0.48.2 huggingface-hub==0.34.4 psutil
+          python - <<'PY'
+          from pathlib import Path
+          from scripts.control_ai_retained_candidate import stage
+          stage(Path('parent'), True, artifact_id=15310704918,
+                archive_sha='6a06f1292146526ac18f645b32a04a95f173f036b702f6ec136a1719b61a44f2')
+          PY
+      - name: Optimize actual adapter weights on scoped edit proposals
+        timeout-minutes: 55
+        run: |
+          budget=$(python -c 'import psutil; print((psutil.virtual_memory().available - (1024<<20)) // (1<<20))')
+          python -m scripts.control_ai_adaptation train --base parent/base --revision 5d19c438a3f72bd74a2b1e1f7aa90e24d359c690 \
+            --train curriculum/train.jsonl --holdout curriculum/holdout.jsonl --output supervised \
+            --start-candidate parent/candidate --device cpu --precision nf4 --memory-budget-mib "$budget" \
+            --context 768 --rank 8 --accumulate 1 --max-steps 8 --save-steps 2 --target-modules q_proj,v_proj --threads 4 --learning-rate 0.000025
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-scoped-repair-supervised
+          path: |
+            curriculum/
+            supervised/
+            parent/retained-lineage.json
+          retention-days: 30
+      - name: Prefer complete actionable edits over empty proposals
+        timeout-minutes: 55
+        run: |
+          budget=$(python -c 'import psutil; print((psutil.virtual_memory().available - (1024<<20)) // (1<<20))')
+          python -m scripts.control_ai_adaptation train --base parent/base --revision 5d19c438a3f72bd74a2b1e1f7aa90e24d359c690 \
+            --train curriculum/train.jsonl --holdout curriculum/holdout.jsonl --output preferred \
+            --start-candidate supervised --device cpu --precision nf4 --memory-budget-mib "$budget" \
+            --context 768 --rank 8 --accumulate 1 --max-steps 1 --target-modules q_proj,v_proj --threads 4 \
+            --preference-only --preferences curriculum/preferences.jsonl --preference-steps 4 --preference-learning-rate 0.000005
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-scoped-repair-preferred
+          path: |
+            preferred/
+            curriculum/manifest.json
+          retention-days: 30
+          if-no-files-found: warn
