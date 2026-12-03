@@ -84,6 +84,40 @@ def test_required_originals_and_two_import_hops_survive_retrieval_and_reopen(tmp
                              changed_requirement, embed)
 
 
+def test_leading_file_keeps_strong_second_page_and_remaining_budget(tmp_path, monkeypatch):
+    monkeypatch.setenv("ASTERION_OVERNIGHT_ROOT", str(tmp_path / "state"))
+    root, _, _ = fixture(tmp_path)
+    (root / "src/search.py").write_bytes(
+        ("def primary():\n    return 'leading'\n" + "\n" * 30 +
+         "def second():\n    return 'follow-up'\n").encode("utf-8"))
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@localhost",
+                    "commit", "-qam", "Extend reviewed source"], check=True)
+    context = RepositoryContext(root, "Control", None, ["src/search.py", "src/protocol.py"])
+
+    def embed(text):
+        if text.startswith("Instruct:") or "leading" in text:
+            scores = [1, 0]
+        elif "follow-up" in text:
+            scores = [0.8, 0.6]
+        else:
+            scores = [0.2, 0.98]
+        return scores + [0] * (DIMENSION - 2)
+
+    evidence = retrieve(context, "Find the source", embed, limit=2)
+    assert [row["page"]["path"] for row in evidence["semantic"]] == ["src/search.py", "src/protocol.py"]
+    [additional] = evidence["additional_semantic_pages"]
+    assert additional["page"] == context.read("src/search.py", 33, 34)
+
+    baseline = {key: value for key, value in evidence.items() if key != "additional_semantic_pages"}
+    baseline_prompt, baseline_receipt = _attach_repository_evidence("Objective", baseline)
+    _, receipt = _attach_repository_evidence("Objective", evidence)
+    assert receipt["included"] == [*baseline_receipt["included"], additional]
+    full_objective = "Objective" + "x" * (MAX_PROMPT_CHARS - len(baseline_prompt))
+    _, tight_receipt = _attach_repository_evidence(full_objective, evidence)
+    assert tight_receipt["included"] == baseline_receipt["included"]
+    assert [row["sha256"] for row in tight_receipt["outside_active_context"]] == [additional["page"]["sha256"]]
+
+
 def test_preview_preserves_atomic_cycle_reservation(tmp_path, monkeypatch):
     monkeypatch.setenv("ASTERION_OVERNIGHT_ROOT", str(tmp_path / "state"))
     overnight_supervisor.create("cycle-probe", "Control", "requirements", "Implement and verify the objective",
