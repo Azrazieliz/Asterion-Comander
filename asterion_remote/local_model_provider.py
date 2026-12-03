@@ -21,6 +21,22 @@ from dataclasses import dataclass
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$")
 _LOCAL = {"127.0.0.1", "::1", "localhost"}
 MAX_PROMPT_CHARS = 24000
+_RECOVERABLE_EDIT_OUTPUT = {
+    "incomplete_or_multiple_native_tool_calls",
+    "invalid_native_tool_call",
+    "invalid_native_tool_arguments",
+    "duplicate_native_tool_argument",
+    "invalid_native_tool_fields",
+}
+
+
+class RejectedNativeOutput(ValueError):
+    """A returned native completion had no usable edit proposal."""
+
+    def __init__(self, reason, receipt, response_sha256):
+        super().__init__(reason)
+        self.receipt = receipt
+        self.response_sha256 = response_sha256
 
 # Fixed proposals consumed by the reviewed-source executor, not executable
 # commands. Tool calling is opt-in for other users of this transport.
@@ -61,10 +77,15 @@ def _strict_object(raw):
 def _native_reply(choice):
     """Preserve the actual model proposal; never execute a provider tool call."""
     message = choice["message"]
-    calls = message.get("tool_calls") or []
-    if not calls:
+    calls = message.get("tool_calls")
+    finish = choice.get("finish_reason")
+    if calls is None or calls == []:
+        if finish == "tool_calls":
+            raise ValueError("incomplete_or_multiple_native_tool_calls")
+        if finish not in (None, "stop"):
+            raise ValueError("native_model_completion_not_final")
         return message.get("content"), "text"
-    if (choice.get("finish_reason") not in {"stop", "tool_calls"} or
+    if (finish not in ("stop", "tool_calls") or
             not isinstance(calls, list) or len(calls) != 1 or
             not isinstance(calls[0], dict) or calls[0].get("type") != "function"):
         raise ValueError("incomplete_or_multiple_native_tool_calls")
@@ -175,21 +196,33 @@ class LocalModelProvider:
         first = choices[0]
         if not isinstance(first, dict) or not isinstance(first.get("message"), dict):
             raise ValueError("local_model_missing_message")
-        if self.config.native_edit_tools:
-            answer, transport = _native_reply(first)
-            if transport == "read_sources" and not self.config.native_source_reads:
-                raise ValueError("unoffered_native_source_read")
-        else:
-            answer, transport = first["message"].get("content"), "text"
-        if not isinstance(answer, str) or not answer.strip() or len(answer) > 500000:
-            raise ValueError("local_model_no_text_response")
+        response_sha256 = hashlib.sha256(raw).hexdigest()
         receipt = obj.get("id")
         if not isinstance(receipt, str) or not 8 <= len(receipt) <= 200:
             # Actual complete bytes can still supply a unique durable receipt
             # when a standards-compatible local engine omits optional "id".
             receipt = "local-sha256-" + hashlib.sha256(
                 request_id.encode("utf-8") + b"\0" + raw).hexdigest()
+        if self.config.native_edit_tools:
+            if first.get("finish_reason") == "length":
+                raise RejectedNativeOutput("native_output_token_limit", receipt, response_sha256)
+            try:
+                answer, transport = _native_reply(first)
+            except json.JSONDecodeError as error:
+                raise RejectedNativeOutput("invalid_native_tool_json", receipt, response_sha256) from error
+            except ValueError as error:
+                if str(error) not in _RECOVERABLE_EDIT_OUTPUT:
+                    raise
+                raise RejectedNativeOutput(str(error), receipt, response_sha256) from error
+            if transport == "read_sources" and not self.config.native_source_reads:
+                raise ValueError("unoffered_native_source_read")
+            if answer is None or (isinstance(answer, str) and not answer.strip()):
+                raise RejectedNativeOutput("empty_native_edit_output", receipt, response_sha256)
+        else:
+            answer, transport = first["message"].get("content"), "text"
+        if not isinstance(answer, str) or not answer.strip() or len(answer) > 500000:
+            raise ValueError("local_model_no_text_response")
         return {"message_id": receipt, "content": answer,
                 "origin": "owner_local_loopback_inference",
                 "model": self.config.model, "paid_cloud_used": False,
-                "transport": transport, "native_response_sha256": hashlib.sha256(raw).hexdigest()}
+                "transport": transport, "native_response_sha256": response_sha256}

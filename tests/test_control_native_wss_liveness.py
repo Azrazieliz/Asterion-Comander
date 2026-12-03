@@ -1,8 +1,12 @@
 """Exercise the actual original native forwarding supervisor recovery policy."""
 from collections import deque
 import subprocess
+import tempfile
+from unittest.mock import patch
 
-from scripts import start_native_wss_tunnel as tunnel
+# These policy tests inject their probes and never start the Windows supervisor.
+with tempfile.TemporaryDirectory() as state, patch.dict("os.environ", {"LOCALAPPDATA": state}):
+    from scripts import start_native_wss_tunnel as tunnel
 
 
 class Child:
