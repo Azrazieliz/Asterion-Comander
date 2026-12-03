@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.util.Base64;
 import android.util.Log;
 import org.json.JSONObject;
@@ -27,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 
-/** Cellular RPC over pinned TLS using the existing Android pairing. */
+/** Pinned TLS RPC using the existing Android pairing. */
 final class PhoneDirectMcp {
   private static final String PATH="/phone/live";
   private static final String GUID="258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -38,6 +39,7 @@ final class PhoneDirectMcp {
   private static volatile WindowsLink windowsLink;
   private static volatile String phase="stopped",lastError="",lastStage="idle",lastErrorDetail="";
   private static volatile Network socketNetwork;
+  private static volatile Network vpnFallbackNetwork;
   private static volatile Context appContext;
   private static volatile long lastSuccess=0;
   private static volatile long lastWireResponseMs=0;
@@ -51,14 +53,42 @@ final class PhoneDirectMcp {
   private static AgentService requestedOwner;
   private PhoneDirectMcp(){}
 
-  static boolean cellularRoute(Context context){
+  static Network defaultNetwork(Context context){
     ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
-    return manager!=null&&CellularEndpoint.isCellular(manager,manager.getActiveNetwork());
+    return manager==null?null:manager.getActiveNetwork();
+  }
+
+  static String routeMode(Context context){
+    ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
+    return routeMode(manager,manager==null?null:manager.getActiveNetwork());
+  }
+
+  private static String routeMode(ConnectivityManager manager,Network network){
+    return PairedRoutePolicy.mode(CellularEndpoint.isCellular(manager,network),
+      isVpn(manager,network),network!=null&&network.equals(vpnFallbackNetwork));
+  }
+
+  static boolean relayRoute(Context context){return !"lan".equals(routeMode(context));}
+
+  private static boolean isVpn(ConnectivityManager manager,Network network){
+    NetworkCapabilities capabilities=manager==null||network==null?null:manager.getNetworkCapabilities(network);
+    return capabilities!=null&&capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+  }
+
+  static void privateRouteFailed(Context context,Network attemptedNetwork){
+    ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
+    Network current=manager==null?null:manager.getActiveNetwork();
+    if(!isVpn(manager,current)||!current.equals(attemptedNetwork)||current.equals(vpnFallbackNetwork))return;
+    vpnFallbackNetwork=current;
+    networkChanged();
   }
 
   static JSONObject windowsRequest(String method,String path,String token,JSONObject body)throws Exception{
     WindowsLink link=windowsLink;
-    if(link==null||!connected)throw new IOException("Cellular Control link is reconnecting");
+    Context owner=appContext;
+    Network route=socketNetwork;
+    if(link==null||!connected||owner==null||route==null||!route.equals(defaultNetwork(owner)))
+      throw new IOException("Paired Windows relay is reconnecting");
     if(token==null||token.length()<32)throw new IOException("Windows pairing authorization unavailable");
     return link.request(new JSONObject().put("method",method).put("path",path)
       .put("token",token).put("body",body==null?JSONObject.NULL:body));
@@ -73,7 +103,7 @@ final class PhoneDirectMcp {
       String id=UUID.randomUUID().toString().replace("-","");
       CompletableFuture<JSONObject> result=new CompletableFuture<>();
       synchronized(this){
-        if(closed)throw new IOException("Cellular Control link is reconnecting");
+        if(closed)throw new IOException("Paired Windows relay is reconnecting");
         if(pending.size()>=4)throw new IOException("Windows request capacity reached");
         pending.put(id,result);
       }
@@ -90,7 +120,7 @@ final class PhoneDirectMcp {
     synchronized void close(){
       closed=true;
       for(CompletableFuture<JSONObject> result:pending.values())
-        result.completeExceptionally(new IOException("Cellular link ended; Windows outcome unknown"));
+        result.completeExceptionally(new IOException("Paired Windows relay disconnected; outcome unknown"));
       pending.clear();
     }
   }
@@ -110,7 +140,8 @@ final class PhoneDirectMcp {
       ConnectivityManager manager=(ConnectivityManager)context.getSystemService(
         Context.CONNECTIVITY_SERVICE);
       Network current=manager==null?null:manager.getActiveNetwork();
-      if(current!=null&&current.equals(socketNetwork)&&CellularEndpoint.isCellular(manager,current))return;
+      if(vpnFallbackNetwork!=null&&!vpnFallbackNetwork.equals(current))vpnFallbackNetwork=null;
+      if(current!=null&&current.equals(socketNetwork)&&!"lan".equals(routeMode(manager,current)))return;
     }
     closeActiveSocket();
     synchronized(RETRY){
@@ -132,11 +163,16 @@ final class PhoneDirectMcp {
   }
   static JSONObject status()throws Exception{
     long age=System.currentTimeMillis()-lastWireResponseMs;
-    boolean fresh=connected&&lastWireResponseMs>0&&
+    Context owner=appContext;
+    ConnectivityManager manager=owner==null?null:owner.getSystemService(ConnectivityManager.class);
+    Network current=manager==null?null:manager.getActiveNetwork();
+    String mode=routeMode(manager,current);
+    boolean fresh=owner!=null&&!"lan".equals(mode)&&connected&&
+      current!=null&&current.equals(socketNetwork)&&lastWireResponseMs>0&&
       age>=0&&age<=HEALTHY_WSS_WINDOW_MS;
     return new JSONObject().put("transport","direct_wss")
       .put("connected",fresh).put("socket_open",connected).put("phase",phase)
-      .put("route",fresh?"self_hosted_cellular":"")
+      .put("route",fresh?("vpn".equals(mode)?"self_hosted_vpn":"self_hosted_cellular"):"")
       .put("wire_last_authenticated_frame_ms",lastWireResponseMs)
       .put("last_heartbeat_pong_ms",lastPongMs)
       .put("last_unanswered_ping_ms",outstandingPingAtMs)
@@ -152,7 +188,7 @@ final class PhoneDirectMcp {
       while(!stop){
         long revision=networkRevision;
         Network network=manager==null?null:manager.getActiveNetwork();
-        if(!CellularEndpoint.isCellular(manager,network)){
+        if("lan".equals(routeMode(manager,network))){
           phase="waiting_for_cellular";lastStage="network";lastError="";lastErrorDetail="";
           retry=2800;
           pause(15000,revision);
@@ -321,7 +357,7 @@ final class PhoneDirectMcp {
       Socket plain=null;
       try{
         if(stop||!network.equals(manager.getActiveNetwork()))
-          throw new IOException("Cellular route changed");
+          throw new IOException("Paired relay route changed");
         lastStage="tcp";
         plain=network.getSocketFactory().createSocket();
         socketNetwork=network;
@@ -350,7 +386,7 @@ final class PhoneDirectMcp {
       CellularEndpoint endpoint,String pairedToken)throws Exception{
     try(SSLSocket sock=openBoundTlsSocket(manager,network,endpoint)){
       if(stop||!network.equals(manager.getActiveNetwork()))
-        throw new IOException("Cellular route changed");
+        throw new IOException("Paired relay route changed");
       sock.setSoTimeout(20000);
       lastStage="wss_upgrade";handshake(sock,pairedToken,endpoint.authority());
       connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();

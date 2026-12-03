@@ -2,15 +2,20 @@ package com.asterion.control;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.Network;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-/** Reuse the saved Windows pairing over the existing LAN or cellular route. */
+/** Reuse the saved Windows pairing over the private LAN or pinned relay. */
 final class WindowsControlClient {
     private WindowsControlClient() {}
 
@@ -35,10 +40,11 @@ final class WindowsControlClient {
         String token=saved.getString("token","");
         if(base.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
         if(!path.startsWith("/api/v1/")||path.contains(".."))throw new IllegalArgumentException("Invalid Windows operation");
-        if(PhoneDirectMcp.cellularRoute(context)){
+        if(PhoneDirectMcp.relayRoute(context)){
             JSONObject reply=PhoneDirectMcp.windowsRequest(method,path,token,body);
             return checked(reply.getInt("status"),reply.getJSONObject("value"));
         }
+        Network attemptedNetwork=PhoneDirectMcp.defaultNetwork(context);
         HttpURLConnection conn=(HttpURLConnection)new URL(base+path).openConnection();
         try{
             conn.setConnectTimeout(4000);
@@ -65,6 +71,12 @@ final class WindowsControlClient {
                 if(code<200||code>=300)throw new WindowsRequestFailure(code,"request refused");
                 throw unreadable;
             }
+        }catch(ConnectException|NoRouteToHostException|SocketTimeoutException|UnknownHostException failure){
+            // A failure of the small read-only probe can select the paired
+            // relay for later requests without replaying an uncertain action.
+            if("GET".equals(method)&&("/api/v1/health".equals(path)||"/api/v1/device-health".equals(path)))
+                PhoneDirectMcp.privateRouteFailed(context,attemptedNetwork);
+            throw failure;
         }finally{conn.disconnect();}
     }
     private static JSONObject checked(int status,JSONObject response)throws WindowsRequestFailure{

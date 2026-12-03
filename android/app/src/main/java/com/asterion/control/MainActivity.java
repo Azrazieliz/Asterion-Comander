@@ -127,7 +127,8 @@ public final class MainActivity extends Activity {
   private String workerPhoneState="Windows-to-phone connection not checked yet";
   private long lastHostRefresh=0;
   private long windowsVerifiedAt=0;
-  private boolean windowsVerifiedOnCellular=false;
+  private String windowsVerifiedRoute="";
+  private Network windowsVerifiedNetwork;
   private boolean destroyed=false;
   private boolean runVoiceTestAfterPermission=false;
   private TextView voiceTestStatus;
@@ -274,7 +275,7 @@ public final class MainActivity extends Activity {
   private View remotePage(){LinearLayout layout=v();layout.setPadding(dp(17),dp(11),dp(17),dp(14));
     LinearLayout title=h();LinearLayout labels=v();labels.addView(eyebrow("REMOTE VIEW"));margin(labels,t("Remote control",21,DesignSystem.TEXT,true),7);title.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
     LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->{if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE&&
-        !PhoneDirectMcp.cellularRoute(this)){web.evaluateJavascript("(function(){if(typeof state!==\'undefined\'&&state.page===\'android\'&&typeof discover===\'function\'){discover();}else if(typeof startLive===\'function\'){startLive();}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
+        !PhoneDirectMcp.relayRoute(this)){web.evaluateJavascript("(function(){if(typeof state!==\'undefined\'&&state.page===\'android\'&&typeof discover===\'function\'){discover();}else if(typeof startLive===\'function\'){startLive();}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
     remoteConnection=t("Checking Windows connection…",12,DesignSystem.MUTED,false);margin(layout,remoteConnection,10);gap(layout,10);
     LinearLayout remoteTabs=h();
     action(remoteTabs,"PC","monitor",false,()->showRemoteSection("desktop"));
@@ -1068,17 +1069,20 @@ public final class MainActivity extends Activity {
     try{
       direct=PhoneDirectMcp.status().optBoolean("connected",false);
     }catch(Exception ignored){}
-    boolean cellular=PhoneDirectMcp.cellularRoute(this);
+    String route=PhoneDirectMcp.routeMode(this);
+    boolean onRelay=!"lan".equals(route);
+    String medium="vpn".equals(route)?"VPN relay":"cellular";
     boolean ready=windowsVerifiedAt>0&&
       android.os.SystemClock.elapsedRealtime()-windowsVerifiedAt<18000&&
-      windowsVerifiedOnCellular==cellular&&(!cellular||direct);
+      route.equals(windowsVerifiedRoute)&&
+      java.util.Objects.equals(windowsVerifiedNetwork,PhoneDirectMcp.defaultNetwork(this))&&(!onRelay||direct);
     boolean wanted=getSharedPreferences("agent",MODE_PRIVATE)
       .getBoolean(AgentService.PREF_REMOTE_ENABLED,false);
     String issue;
     if(direct){
       // A native phone-outbound authenticated WSS is NOT a broken Windows
       // connection because optional private-LAN screen sharing is unavailable.
-      issue=ready?"Windows link verified over cellular":"Cellular relay connected · checking Windows operations";
+      issue=ready?"Windows link verified over "+medium:"Paired relay authenticated · checking Windows operations";
       if(ControlAccessibilityService.active==null)
         issue+="\nRemote touch · "+ControlAccessibilityService.stateLabel(this);
       if(!CaptureService.active)
@@ -1097,8 +1101,8 @@ public final class MainActivity extends Activity {
     // Home communicates the primary state, not a permanent incident log.
     // Screen/Permissions/Incidents own capture, OS approval and stack traces.
     String homeSummary=ready?
-      (cellular?"Windows link verified over cellular":"Windows link verified over Wi-Fi"):
-      direct?"Cellular relay connected · checking Windows operations":
+      (onRelay?"Windows link verified over "+medium:"Windows link verified on the private network"):
+      direct?"Paired relay authenticated · checking Windows operations":
       !wanted?"Phone access off · Enable it from Connections":
       !AgentService.running?"Phone control service stopped · Open Connections":
       "Windows link reconnecting · Open Connections for details";
@@ -1127,7 +1131,7 @@ public final class MainActivity extends Activity {
     fullRepairTicket="";
     setPairingFeedback(force?"Force reinitialize: recovering Windows, native WebSocket and Android…":
       "Auto-repair: checking Windows, native WebSocket, Android and video…");
-    if(force&&!PhoneDirectMcp.cellularRoute(this)){
+    if(force&&!PhoneDirectMcp.relayRoute(this)){
       // Android only: restart listener without revoking saved authorization.
       stopService(new Intent(this,AgentService.class));
       handler.postDelayed(()->{if(!destroyed){startAgent();submitFullRepair(force);}},1200);
@@ -1725,7 +1729,7 @@ public final class MainActivity extends Activity {
        &&!"diagnostics".equals(section))return;
     pendingRemoteSection=section;
     if(currentTab!=1){show(1);return;}
-    if(PhoneDirectMcp.cellularRoute(this)){connectRemote(true);return;}
+    if(PhoneDirectMcp.relayRoute(this)){connectRemote(true);return;}
     if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE)
       web.evaluateJavascript(
         "(function(){if(typeof showPage==='function')showPage("+
@@ -2201,7 +2205,7 @@ public final class MainActivity extends Activity {
       stopCellularDesktop();
       if(remoteConnection!=null)remoteConnection.setText("Not paired · Open Devices to configure");
       if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);if(web!=null)web.setVisibility(View.GONE);return;}
-    if(PhoneDirectMcp.cellularRoute(this)){
+    if(PhoneDirectMcp.relayRoute(this)){
       if(!remoteVisible||force){
         if(webStarted){web.stopLoading();web.loadUrl("about:blank");webStarted=false;}
         web.setVisibility(View.GONE);emptyRemote.setVisibility(View.GONE);
@@ -2211,7 +2215,7 @@ public final class MainActivity extends Activity {
         remoteImage.setVisibility(incident?View.GONE:View.VISIBLE);
         cellularKeyboard.setVisibility("desktop".equals(pendingRemoteSection)?View.VISIBLE:View.GONE);
         cellularRemoteDetail.setText("");
-        remoteConnection.setText("Checking the secure cellular link…");
+        remoteConnection.setText("Checking the paired Windows relay…");
         remoteGeneration++;handler.removeCallbacks(remoteRefresh);handler.post(remoteRefresh);
       }
       return;
@@ -2231,7 +2235,7 @@ public final class MainActivity extends Activity {
 
   private void refreshCellularDesktop(int generation){
     if(destroyed||!resumed||!remoteVisible||generation!=remoteGeneration||currentTab!=1)return;
-    if(!PhoneDirectMcp.cellularRoute(this)){connectRemote(false);return;}
+    if(!PhoneDirectMcp.relayRoute(this)){connectRemote(false);return;}
     String section=pendingRemoteSection,token=prefs.getString("token","");
     remoteIo.execute(()->{
       android.graphics.Bitmap image=null;
@@ -2295,7 +2299,7 @@ public final class MainActivity extends Activity {
   }
 
   private void sendDesktopInput(JSONObject action){
-    if(!remoteVisible||!remoteImageFresh||!PhoneDirectMcp.cellularRoute(this))return;
+    if(!remoteVisible||!remoteImageFresh||!PhoneDirectMcp.relayRoute(this))return;
     int generation=remoteGeneration;
     remoteIo.execute(()->{
       if(generation!=remoteGeneration)return;
@@ -2318,11 +2322,14 @@ public final class MainActivity extends Activity {
     if(error instanceof java.util.concurrent.TimeoutException)
       return "No Windows response received. Verify the outcome before retrying.";
     String message=error.getMessage();
-    if(message!=null&&message.startsWith("Cellular Control link"))return message;
+    if(message!=null&&message.startsWith("Paired Windows relay"))return message;
+    if(error instanceof java.net.SocketTimeoutException)return "Windows connection timed out";
+    if(error instanceof java.net.ConnectException||error instanceof java.net.NoRouteToHostException)
+      return "No route to the paired Windows computer";
     return "Windows response unavailable";
   }
   private void updateHealth(){try{
-    if(resumed&&currentTab==1&&remoteVisible!=PhoneDirectMcp.cellularRoute(this))
+    if(resumed&&currentTab==1&&remoteVisible!=PhoneDirectMcp.relayRoute(this))
       connectRemote(false);
     Intent b=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));int level=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
     int scale=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_SCALE,-1);double percent=level>=0&&scale>0?100.0*level/scale:-1;
@@ -2437,7 +2444,8 @@ public final class MainActivity extends Activity {
       updateConnectionIssue();return;
     }
     hostRefreshing=true;
-    boolean cellular=PhoneDirectMcp.cellularRoute(this);
+    String route=PhoneDirectMcp.routeMode(this);
+    Network network=PhoneDirectMcp.defaultNetwork(this);
     io.execute(()->{
       String status="Windows unavailable",metric="Windows telemetry unavailable";
       String peer="Phone reachability unchecked";
@@ -2446,7 +2454,8 @@ public final class MainActivity extends Activity {
         JSONObject data=requestWindows("/api/v1/device-health","GET",null);
         JSONObject mem=data.getJSONObject("memory");
         double cpu=data.getDouble("cpu_percent");
-        status=cellular?"Windows ready · cellular":"Windows ready · Wi-Fi";
+        status="vpn".equals(route)?"Windows ready · VPN relay":
+          "cellular".equals(route)?"Windows ready · cellular":"Windows ready · private network";
         metric=String.format(Locale.US,"CPU %.1f%%  ·  RAM %d%%",cpu,mem.getInt("percent"));
         JSONObject phone=requestWindows("/api/v1/phone","GET",null);
         if(phone.optBoolean("reachable")){
@@ -2465,9 +2474,11 @@ public final class MainActivity extends Activity {
       final boolean ready=verified;
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
-        windowsVerifiedAt=ready&&cellular==PhoneDirectMcp.cellularRoute(this)?
+        windowsVerifiedAt=ready&&route.equals(PhoneDirectMcp.routeMode(this))&&
+          java.util.Objects.equals(network,PhoneDirectMcp.defaultNetwork(this))?
           android.os.SystemClock.elapsedRealtime():0;
-        windowsVerifiedOnCellular=cellular;
+        windowsVerifiedRoute=route;
+        windowsVerifiedNetwork=network;
         workerPhoneState=phoneStatus;
         if(pcConnection!=null)pcConnection.setText(state);
         if(hostHealth!=null)hostHealth.setText(details);
@@ -3284,14 +3295,14 @@ public final class MainActivity extends Activity {
     try{
       JSONObject direct=PhoneDirectMcp.status();
       if(direct.optBoolean("connected")){
-        workerPhoneState="Cellular relay authenticated; checking the Windows worker";
+        workerPhoneState="Paired relay authenticated; checking the Windows worker";
         setPairingFeedback(workerPhoneState);
         updateConnectionIssue();
         return;
       }
     }catch(Exception ignored){}
-    if(PhoneDirectMcp.cellularRoute(this)){
-      workerPhoneState="Waiting for the paired cellular relay";
+    if(PhoneDirectMcp.relayRoute(this)){
+      workerPhoneState="Waiting for the paired Windows relay";
       updateConnectionIssue();
       return;
     }
@@ -3312,7 +3323,7 @@ public final class MainActivity extends Activity {
             ConnectionDiagnostics.success(this);
             runOnUiThread(()->{
               workerPhoneState="Native authenticated WSS active; private LAN registration not required";
-              setPairingFeedback("Direct Asterion connection active over mobile network");
+              setPairingFeedback("Paired Windows relay authenticated");
               updateConnectionIssue();
             });
             return;
@@ -3369,7 +3380,7 @@ public final class MainActivity extends Activity {
               "Phone registration failed: "+failure);
             runOnUiThread(()->{
               workerPhoneState="Registration failed: "+failure;
-              setPairingFeedback("Phone registration failed: "+failure+" — use Force activate connection");
+              setPairingFeedback("Phone registration failed: "+failure+". Check the paired Windows route.");
               updateConnectionIssue();
               toast("Phone registration failed: "+failure);
             });

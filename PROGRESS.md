@@ -1,3 +1,8 @@
+# 2026-12-03 — Signed Control 0.9.40 candidate delivered to Samsung
+
+- Resolved the Tor Java class-version failure with the existing Guardian Project artifact and Java 25. Verified the original signing certificate, package version, ARM64 native runtime and embedded Tor in the Windows build. The Samsung received and verified all 593,872,124 bytes. Android installation and complete product acceptance remain pending.
+- Reviewed the supplied 9-minute recording and confirmed the current Windows worker and registered watchdog through fresh authenticated commands. Windows could reach the paired Samsung while its outbound Windows probe timed out. [Physical acceptance register](docs/CONTROL_PHYSICAL_ACCEPTANCE_20261203.md)
+
 # 2026-12-02 — Self-hosted cellular deployment and integrated source verification
 
 - The original Windows relay now owns the paired loopback listener on TCP 8995 and owner-provisioned IPv6 TLS ingress on TCP 8996. The Windows-host pin, rejection of public RPC and rejection of incorrect pairing were verified. Thirty local TLS probes completed over 290.7 seconds with 10.531 ms median and 70.751 ms p95. These measurements describe the Windows-host path. [Cellular source #94](https://github.com/Azrazieliz/Asterion-Comander/pull/94) · [TLS and isolation receipt](https://github.com/Azrazieliz/Asterion-Control-Bridge/blob/main/results/control-complete-mx624q3c-pc-cell-tls-verify.json) · [Stability receipt](https://github.com/Azrazieliz/Asterion-Control-Bridge/blob/main/results/control-complete-mx624q3c-pc-cell-pinned-soak.json)
