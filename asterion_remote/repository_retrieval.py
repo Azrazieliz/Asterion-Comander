@@ -165,6 +165,15 @@ def retrieve(context, query, embed, *, required=(), source_paths=(), limit=4, re
         from .repository_reranker import fuse
         semantic=fuse(query,ranked,reranker)[:limit]
         ranking_provenance={"reranker":reranker.provenance()}
+    additional_semantic_pages = []
+    if semantic and semantic[0]["page"]["path"] == ranked[0][1]["path"]:
+        # Preserve the distinct-file ranking and retain a second exact page
+        # when it outranks the best competing file.
+        leading_pages = by_path[semantic[0]["page"]["path"]]
+        if len(leading_pages) > 1:
+            score, page = leading_pages[1]
+            if len(ranked) == 1 or score > ranked[1][0]:
+                additional_semantic_pages.append({"basis": "neural", "score": score, "page": page})
     anchors = list(dict.fromkeys([*source_paths, *(row["page"]["path"] for row in semantic)]))
     explored = set(anchors)
     frontier = deque((path, 0) for path in anchors)
@@ -187,4 +196,5 @@ def retrieve(context, query, embed, *, required=(), source_paths=(), limit=4, re
     return {"project": context.project, "commit": context.commit, "model": MODEL,
             "gguf_sha256": GGUF_SHA256, "calibration_sha256": CENTER_SHA256,
             "required": originals, "semantic": semantic,
+            "additional_semantic_pages": additional_semantic_pages,
             "dependencies": dependencies, "dependency_edges": edges, **ranking_provenance}

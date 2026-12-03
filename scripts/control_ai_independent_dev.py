@@ -144,7 +144,8 @@ def _attach_repository_evidence(prompt, evidence):
     if len(serialize(selected)) > MAX_PROMPT_CHARS:
         raise ValueError("required_repository_context_exceeds_model_budget")
     ranked = evidence["semantic"]
-    for row in [*ranked[:1], *evidence["dependencies"], *ranked[1:]]:
+    for row in [*ranked[:1], *evidence["dependencies"], *ranked[1:],
+                *evidence.get("additional_semantic_pages", ())]:
         if len(serialize([*selected, row])) <= MAX_PROMPT_CHARS:
             selected.append(row)
         else:
