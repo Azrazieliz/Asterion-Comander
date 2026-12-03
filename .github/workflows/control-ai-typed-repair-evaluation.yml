@@ -1,0 +1,175 @@
+name: Control scoped repair native adapter comparison
+on:
+  push:
+    branches: [ai-candidate/control-typed-repair-20261203]
+    paths: ['.github/workflows/control-ai-typed-repair-evaluation.yml']
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Completed candidate from the pinned training run
+        type: choice
+        options: [supervised, preferred]
+        default: supervised
+permissions:
+  contents: read
+  actions: read
+env:
+  TRAINING_RUN: '47159910775'
+  CANDIDATE_STAGE: ${{ inputs.candidate || 'supervised' }}
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  HF_HUB_DISABLE_XET: '1'
+  PYTHONUNBUFFERED: '1'
+jobs:
+  matched-native:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch and hash-verify the frozen training artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, re, shutil, urllib.request, zipfile
+          from pathlib import Path
+          end = os.environ['GITHUB_API_URL'] + '/repos/' + os.environ['GITHUB_REPOSITORY']
+          run = int(os.environ['TRAINING_RUN'])
+          stage = os.environ['CANDIDATE_STAGE']
+          def get(path):
+              request = urllib.request.Request(end + path, headers={'Accept': 'application/vnd.github+json'})
+              request.add_unredirected_header('Authorization', 'Bearer ' + os.environ['GH_TOKEN'])
+              return urllib.request.urlopen(request, timeout=120)
+          with get(f'/actions/runs/{run}/artifacts?per_page=100') as response:
+              records = json.load(response)['artifacts']
+          for name in sorted({'supervised', stage}):
+              matches = [a for a in records if a['name'] == f'control-scoped-repair-{name}' and not a['expired']]
+              if len(matches) != 1:
+                  raise RuntimeError(f'exact_completed_artifact_required:{name}')
+              artifact = matches[0]
+              sha256 = artifact['digest'].removeprefix('sha256:')
+              if not re.fullmatch(r'[0-9a-f]{64}', sha256):
+                  raise ValueError('artifact_digest_missing')
+              archive = Path(f'{name}-run.zip')
+              with get(f'/actions/artifacts/{int(artifact["id"])}/zip') as source, archive.open('xb') as target:
+                  shutil.copyfileobj(source, target)
+              with archive.open('rb') as stream:
+                  if hashlib.file_digest(stream, 'sha256').hexdigest() != sha256:
+                      raise ValueError('training_archive_hash_mismatch')
+              with zipfile.ZipFile(archive) as source:
+                  source.extractall(Path(f'{name}-run'))
+              archive.unlink()
+              if name == stage:
+                  Path('learned-artifact.json').write_text(json.dumps({'id': artifact['id'], 'sha256': sha256, 'run_id': run}))
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 4b77dee0524c64b8471869232e2958bd9589607d
+          path: runtime
+          persist-credentials: false
+      - name: Verify the original native runtime, foundation and 124-update reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p evidence original base
+          (cd engine && echo '221c48f92984a49c49528ab83dca1ce44357472a0cea3cb916375df65ac18089  engine.tar.gz' | sha256sum -c - && tar -xzf engine.tar.gz)
+          for pair in '15320432872 original ec9b6b3e6a6b7b87a78963cf8985aaee62c3927821177c4e47ad9a3bd6f4194f' '15309718582 base 94ef721762e781148736fe6e89c904b3b2c398cae6871228b1406638a145efa9'; do
+            read -r artifact location digest <<< "$pair"
+            curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" --output "$location.zip"
+            echo "$digest  $location.zip" | sha256sum -c -
+            unzip -q "$location.zip" -d "$location"
+            rm "$location.zip"
+          done
+          echo '551dc458122e53881589d9094de5084a6eec9963920c7c485e7f25d423a98b71  base/Asterion-OLMo3-7B-Q3_K_S.gguf' | sha256sum -c -
+          echo '59b8c4c90dd374422af07545365ee123d8e436b2e1c33e1490d1dd4f2cdca703  original/control-adapter-f16.gguf' | sha256sum -c -
+          echo 'f5186d42d99c8a0445d37fd8a6c7ccf07fe3e24a29ce622d8bd245da9507b12b  original/olmo-original.jinja' | sha256sum -c -
+          { printf '%s' '{%- set tools = tools | default(none) -%}'; cat original/olmo-original.jinja; } > chat-template.jinja
+          engine/llama-server --version > evidence/runtime.txt 2>&1
+          sha256sum base/Asterion-OLMo3-7B-Q3_K_S.gguf original/control-adapter-f16.gguf chat-template.jinja > evidence/runtime-inputs.sha256
+      - name: Convert the exact completed candidate without changing the backbone
+        run: |
+          python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install huggingface-hub==0.34.4 -r runtime/requirements/requirements-convert_lora_to_gguf.txt
+          python -m pip install ./runtime/gguf-py
+          mkdir staged
+          cp -a "$CANDIDATE_STAGE-run/$CANDIDATE_STAGE" staged/candidate
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.control_ai_retained_candidate import stage
+          identity = json.loads(Path('learned-artifact.json').read_text())
+          stage(Path('staged'), False, artifact_id=identity['id'], archive_sha=identity['sha256'])
+          PY
+          python -m scripts.control_ai_native_adapter_export --candidate staged/candidate --base staged/base --runtime runtime --output evidence/learned-native
+          cp staged/candidate/candidate.json evidence/learned-candidate.json
+          cp learned-artifact.json evidence/learned-artifact.json
+      - name: Prepare the existing network-isolated test runner
+        run: |
+          docker pull python:3.11-slim-bookworm
+          base=$(docker image inspect python:3.11-slim-bookworm --format '{{index .RepoDigests 0}}')
+          directory=$(mktemp -d)
+          printf 'FROM %s\nRUN pip install --no-cache-dir pytest==8.4.2\n' "$base" > "$directory/Dockerfile"
+          docker build -t control-scoped-repair-tests "$directory"
+          echo "CONTROL_TEST_IMAGE=$(docker inspect --type=image control-scoped-repair-tests --format '{{.Id}}')" >> "$GITHUB_ENV"
+          printf '%s\n' "$base" > evidence/test-image.txt
+      - name: Compare original and learned native proposals on the same frozen cases
+        run: |
+          for arm in original learned; do
+            adapter=original/control-adapter-f16.gguf
+            if [ "$arm" = learned ]; then adapter=evidence/learned-native/control-adapter-f16.gguf; fi
+            engine/llama-server --model base/Asterion-OLMo3-7B-Q3_K_S.gguf --lora "$adapter" \
+              --host 127.0.0.1 --port 18733 --alias retained-olmo-3-7b-instruct --ctx-size 4096 --parallel 1 \
+              --no-context-shift --no-warmup --load-mode mmap --no-repack --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0 \
+              --chat-template-file chat-template.jinja -b 128 -ub 64 -ngl 0 -t 4 > "evidence/$arm-native.log" 2>&1 &
+            native=$!
+            trap 'kill "$native" 2>/dev/null || true; wait "$native" 2>/dev/null || true' EXIT
+            for attempt in $(seq 1 80); do
+              if curl -fsS --max-time 2 http://127.0.0.1:18733/health >/dev/null 2>&1; then break; fi
+              kill -0 "$native"
+              sleep 2
+            done
+            curl -fsS --max-time 3 http://127.0.0.1:18733/health >/dev/null
+            PYTHONPATH=. python tests/qualify_control_typed_repair.py --endpoint http://127.0.0.1:18733/v1/chat/completions \
+              --holdout supervised-run/curriculum/holdout.jsonl --image "$CONTROL_TEST_IMAGE" --scratch "$RUNNER_TEMP/$arm" --out "evidence/$arm"
+            awk '/VmRSS:|VmHWM:|VmSwap:/' "/proc/$native/status" > "evidence/$arm-memory.txt"
+            kill "$native" 2>/dev/null || true
+            wait "$native" 2>/dev/null || true
+            trap - EXIT
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path('evidence')
+          before, after = [json.loads((root / arm / 'summary.json').read_text()) for arm in ('original', 'learned')]
+          if before['holdout_sha256'] != after['holdout_sha256'] or before['fixtures'] != after['fixtures']:
+              raise RuntimeError('evaluation_inputs_diverged')
+          result = {'original': before, 'learned': after, 'qualification_scope': 'four authored repair fixtures',
+                    'production_promoted': False}
+          (root / 'comparison.json').write_text(json.dumps(result, indent=2))
+          if before['unassessed'] or after['unassessed'] or after['isolated_repairs_passed'] != after['fixtures']:
+              raise RuntimeError('learned_adapter_did_not_pass_frozen_native_repair_gate')
+          PY
+      - name: Seal the result and underlying proposed edits
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-scoped-repair-native-comparison
+          path: evidence/
+          retention-days: 30
