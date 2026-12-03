@@ -1,4 +1,5 @@
 """Real-output evaluation accounting; no training, download or cloud provider."""
+from contextlib import closing
 import json
 import os
 import sqlite3
@@ -115,7 +116,7 @@ class ModelEvaluationTests(unittest.TestCase):
         original = ev.run_batch(self.data, "legacy-model", lambda prompt, _: {
             "content": '{"enabled":true}' if "legacy-json" in prompt else "text"})
         self.assertEqual(original["passed"], 2)
-        with sqlite3.connect(self.root / "evaluation.sqlite3") as connection:
+        with closing(sqlite3.connect(self.root / "evaluation.sqlite3")) as connection, connection:
             legacy = connection.execute("SELECT evidence_sha256 FROM evaluations WHERE case_id='legacy-json'").fetchone()[0]
             connection.execute("PRAGMA user_version=0")
         self.assertEqual(ev.summary(self.data, "legacy-model")["remaining"], 1)
@@ -128,7 +129,7 @@ class ModelEvaluationTests(unittest.TestCase):
         result = ev.run_batch(self.data, "legacy-model", regrade)
         self.assertEqual(observed, ["Solve the distinct reference problem legacy-json"])
         self.assertEqual((result["passed"], result["failed"]), (1, 1))
-        with sqlite3.connect(self.root / "evaluation.sqlite3") as connection:
+        with closing(sqlite3.connect(self.root / "evaluation.sqlite3")) as connection:
             archived = connection.execute("SELECT evidence_sha256 FROM legacy_json_subset_evaluations").fetchall()
         self.assertEqual(archived, [(legacy,)])
 
