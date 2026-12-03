@@ -212,6 +212,65 @@ def test_native_cycle_retries_only_a_confirmed_unusable_completion(reviewed, mon
         assert tested == [["value = 2", "value = 2"]] and result["cycle"]["verified_turns"] == 1
 
 
+def test_recover_rejected_candidate_and_run_only_independent_tasks(reviewed, monkeypatch):
+    root, scratch, task, baseline = reviewed
+    cycle = "resume-rejected-candidate"
+    monkeypatch.setenv("ASTERION_OVERNIGHT_ROOT", str(root.parent / "ledger"))
+    overnight_supervisor.create(cycle, "Control", "docs/spec.md", task["goal"], provider="pc_local")
+    independent = "independent_edit"
+    dependency = "blocked_dependency"
+    dev_backlog.seed(cycle, [
+        {"id": task["task_id"], "priority": 0, "component": "Cycle",
+         "goal": task["goal"], "target_paths": task["target_paths"]},
+        {"id": dependency, "priority": 1, "component": "Cycle", "depends_on": [task["task_id"]],
+         "goal": "Apply a change only after both initial edits pass.", "target_paths": task["target_paths"]},
+        {"id": independent, "priority": 2, "component": "Cycle", "goal": "Change only the second file to two.",
+         "target_paths": [task["target_paths"][1]]},
+    ])
+    requests, tests = [], []
+
+    def model(prompt, request):
+        requests.append(request)
+        if independent in prompt:
+            reply = edit({"task_id": independent}, task["target_paths"][1])
+        else:
+            previous = len(requests)
+            reply = edit(task, task["target_paths"][0], f"value = {previous}", f"value = {previous + 1}")
+        return {"message_id": "fixture-" + request, "content": reply}
+
+    def gate(worktree, identity):
+        tests.append(identity)
+        return {"exit_code": int(identity != independent), "runner_kind": "isolated_container",
+                "tree_sha": git(worktree, "write-tree"), "receipt_sha256": "a" * 64}
+
+    def interrupted(*args, **kwargs):
+        raise SystemExit("before recording the rejected turn")
+
+    monkeypatch.setattr(cycle_dev, "LocalModelProvider", lambda config: model)
+    monkeypatch.setattr(cycle_dev, "IsolatedContainerTests", lambda *args: gate)
+    options = dict(cycle=cycle, canonical_root=root, isolated_root=scratch,
+                   model_endpoint="http://127.0.0.1:8080/v1/chat/completions", model_name="fixture",
+                   pinned_test_image="unused", reviewed_test_map={})
+    with patch.object(overnight_supervisor, "reject_candidate", interrupted), pytest.raises(SystemExit):
+        cycle_dev.attempt_once(**options)
+    assert overnight_supervisor.status(cycle)["state"] == "awaiting_verification"
+    assert len(requests) == 3
+
+    rejected = cycle_dev.attempt_once(**options)
+    by_id = {row["task_id"]: row for row in rejected["backlog"]}
+    assert rejected["recovered_rejected_turn"] and not rejected["recovered_verified_turn"]
+    assert len(requests) == 3 and rejected["cycle"]["verified_turns"] == 0
+    assert rejected["cycle"]["last_turn"]["state"] == "rejected"
+    assert by_id[task["task_id"]]["state"] == "needs_review"
+    assert by_id[task["task_id"]]["evidence_sha256"] == rejected["cycle"]["last_turn"]["evidence_sha256"]
+
+    finished = cycle_dev.attempt_once(**options)
+    assert finished["task"] == independent and finished["cycle"]["verified_turns"] == 1
+    assert tests == [task["task_id"]] * 3 + [independent]
+    assert dev_backlog.preview_pending(cycle) is None
+    assert git(root, "rev-parse", dev_backlog.verified_candidate_head(cycle) + "^1") == baseline
+
+
 def _specialist_manifest():
     return {"code-specialist": {
         "components": ["Cycle"], "model": "fixture-specialist",
