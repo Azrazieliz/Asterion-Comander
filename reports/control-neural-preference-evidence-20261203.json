@@ -1,0 +1,234 @@
+{
+  "training": {
+    "base_revision": "5d19c438a3f72bd74a2b1e1f7aa90e24d359c690",
+    "elapsed_seconds": 778.5052692890167,
+    "parent_parameter_sha256": "7935a533c27d76459d968219a6366e2e4bb0ba1efd50cecdf2b723144137b478",
+    "candidate_parameter_sha256": "5805a1c99a9437874f78f5870f80e50b018eefb3153fa915c1a3bd224630b9df",
+    "candidate_peft_sha256": "0a503cab9b5434e9ec7da6c719eac4000f69aa2fccbb0c1729e870a0101b3807",
+    "layers_and_frozen_parameters": {
+      "layers": [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ],
+      "frozen_parameters": 104,
+      "frozen_sha256": "5b782488c1815201dd3fe1a178b111347374fdf0054ccc1f3a89a4948eb2b019"
+    },
+    "preference": {
+      "method": "dpo",
+      "reference": "completed_sft_adapter",
+      "steps": 4,
+      "beta": 0.1,
+      "pair_count": 4,
+      "reference_pairs": 4,
+      "scheduled_pair_indices": [
+        2,
+        1,
+        3,
+        0
+      ],
+      "mean_loss": 0.691728487610817,
+      "dataset_sha256": "b1780e85cacf01afa33da82a21b12dbf433d045445d268df690c42f659ad1635",
+      "sft_weights_sha256": "7935a533c27d76459d968219a6366e2e4bb0ba1efd50cecdf2b723144137b478"
+    }
+  },
+  "native_configuration": {
+    "engine": "version: 0.9.0-dev (build 1, commit 4b77dee)\nbuilt with GNU 14.2.0 for Linux x86_64",
+    "base": {
+      "name": "Olmo-3-7B-Instruct-Q3_K_S.gguf",
+      "bytes": 3301759168,
+      "sha256": "2ef360215aea834c82a9009aab41054cbe9aed5b160a0a79075b7e80796c19ca"
+    },
+    "base_revision": "a2a9ae53f5a95087616b3f45ca96e9d2631344ee",
+    "base_repository": "unsloth/Olmo-3-7B-Instruct-GGUF",
+    "server_arguments": [
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "18753",
+      "--ctx-size",
+      "2048",
+      "--parallel",
+      "1",
+      "-ngl",
+      "0",
+      "-t",
+      "6",
+      "--cache-type-k",
+      "q8_0",
+      "--cache-type-v",
+      "q8_0",
+      "--flash-attn",
+      "on",
+      "-b",
+      "128",
+      "-ub",
+      "64",
+      "--load-mode",
+      "mmap",
+      "--no-repack",
+      "--no-warmup",
+      "--lora-init-without-apply",
+      "--no-jinja",
+      "--chat-template",
+      "chatml"
+    ],
+    "sampling": "greedy",
+    "seed": 42,
+    "max_output_tokens": 256,
+    "retained_gguf_sha256": "a89d2ef6f07dcbcecca18edf63d430ac143e674158e9e1e80853fe69aff3ed00",
+    "continued_gguf_sha256": "6fa3acffbbeff304c96780389b73ec156c0199332f0ecfe98a5615a6dc27c492"
+  },
+  "generation_file_sha256": "28b6d427fb38167b218df10c7896dcbadb587adbeffb7185252a618859a81759",
+  "generations": [
+    {
+      "adapter": "retained",
+      "case": "historic-android-source-set-provenance",
+      "source": "351034efdc0d13562c82e0066d6f42da1b542b8a:scripts/control_ai_android_requirements.py",
+      "text": "```python\ndef asset(root):\n    index_json_text = (root / \"docs/CONTROL_AI_REQUIREMENT_ANCHORS_20261126.json\").read_text(encoding=\"utf-8\")\n    index = json.loads(index_json_text)\n    result = snapshot(root, index)\n    if \"source_set_sha256\" in result.get(\"index\", {}):\n        # Only forward if present\n        result[\"index\"] = result.get(\"index\", {}) or {}\n        result[\"index\"][\"index_sha256\"] = result.get(\"index\", {}).get(\"source_set_sha256\", result[\"canonical_index_sha256\"])\n    # Preserve old shape for versions without source_set_sha256\n    if \"source_set_sha256\" not in result.get(\"index\", {}):\n        # Keep original structure if it exists\n        if \"index\" in result and isinstance(result[\"index\"], dict):\n            # Leave index as-is if it's not the expected schema\n            pass\n        # else: leave as default\n    return {\n        \"schema\": \"asterion.control.android-requirements/1\",\n        \"index_sha256\": result.get(\"canonical_index_sha256\", \"\"),\n        \"unresolved_ids\": result.get(\"unresolved_ids\", []),\n        \"potential_conflicts\": result.get",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 199,
+        "prompt_ms": 3800.08,
+        "prompt_per_token_ms": 19.095879396984923,
+        "prompt_per_second": 52.367318582766686,
+        "predicted_n": 256,
+        "predicted_ms": 24483.821,
+        "predicted_per_token_ms": 96.01498431372549,
+        "predicted_per_second": 10.415041018311642
+      },
+      "stopped_limit": null,
+      "elapsed_seconds": 28.30542275300013
+    },
+    {
+      "adapter": "continuation",
+      "case": "historic-android-source-set-provenance",
+      "source": "351034efdc0d13562c82e0066d6f42da1b542b8a:scripts/control_ai_android_requirements.py",
+      "text": "```python\ndef asset(root):\n    index_json_text = (root / \"docs/CONTROL_AI_REQUIREMENT_ANCHORS_20261126.json\").read_text(encoding=\"utf-8\")\n    index = json.loads(index_json_text)\n    result = snapshot(root, index)\n    if \"source_set_sha256\" in result.get(\"index\", {}):\n        # Only forward if present\n        result[\"index\"] = result.get(\"index\", {}) or {}\n        result[\"index\"][\"index_sha256\"] = result.get(\"index\", {}).get(\"source_set_sha256\", result[\"canonical_index_sha256\"])\n    # Preserve old shape for versions without source_set_sha256\n    if \"source_set_sha256\" not in result.get(\"index\", {}):\n        # Keep original structure if it exists\n        if \"index\" in result and isinstance(result[\"index\"], dict):\n            # Leave other keys untouched\n            pass\n        # Ensure partitions are returned as list of records\n        result[\"partitions\"] = [part for part in result.get(\"partitions\", []) if isinstance(part, list)]\n    return {\n        \"schema\": \"asterion.control.android-requirements/1\",\n        \"index_sha256\": result.get(\"canonical_index_sha256\", \"\"),\n       ",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 199,
+        "prompt_ms": 3960.943,
+        "prompt_per_token_ms": 19.904236180904523,
+        "prompt_per_second": 50.24056140166621,
+        "predicted_n": 256,
+        "predicted_ms": 22816.883,
+        "predicted_per_token_ms": 89.47797254901961,
+        "predicted_per_second": 11.175934942559858
+      },
+      "stopped_limit": null,
+      "elapsed_seconds": 27.096147972999916
+    },
+    {
+      "adapter": "retained",
+      "case": "historic-git-source-set-provenance",
+      "source": "351034efdc0d13562c82e0066d6f42da1b542b8a:scripts/control_ai_requirements_snapshot.py",
+      "text": "```python\nindex_digest = hashlib.sha256(\n    json.dumps(index, sort_keys=True, ensure_ascii=False, separators=(\",\", \":\"))\n).encode(\"utf-8\").hexdigest()\nresult.update({\n    \"source_set_sha256\": index_digest,\n    \"index_schema\": SCHEMA,\n    \"canonical_index_sha256\": index_digest,\n    \"source_git_blob_oids\": {name: row[\"blob_sha\"] for name, row in sorted(sources.items())},\n    \"source_count\": len(sources),\n    \"indexed_records\": len(records),\n    \"owner_topic_coverage\": sorted(topics),\n    \"model_selected\": False,\n    \"device_accepted\": False,\n    \"all_v3_v6_approved_scope_covered\": False,\n    \"original_sources_unchanged\": True,\n    \"research_proposals_are_owner_approval\": False,\n    # Keep existing fields unchanged\n    \"source_git_blob_oids\": result.get(\"source_git_blob_oids\", {})\n})\nreturn result\n```",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 271,
+        "prompt_ms": 6832.431,
+        "prompt_per_token_ms": 25.21192250922509,
+        "prompt_per_second": 39.66377413837037,
+        "predicted_n": 202,
+        "predicted_ms": 20369.723,
+        "predicted_per_token_ms": 101.34190547263682,
+        "predicted_per_second": 9.86758631916595
+      },
+      "stopped_limit": null,
+      "elapsed_seconds": 27.418446226000015
+    },
+    {
+      "adapter": "continuation",
+      "case": "historic-git-source-set-provenance",
+      "source": "351034efdc0d13562c82e0066d6f42da1b542b8a:scripts/control_ai_requirements_snapshot.py",
+      "text": "```python\nindex_digest = hashlib.sha256(\n    json.dumps(index, sort_keys=True, ensure_ascii=False, separators=(\",\", \":\"))\n).encode(\"utf-8\").hexdigest()\nresult.update({\n    \"source_set_sha256\": index_digest,\n    \"index_schema\": SCHEMA,\n    \"canonical_index_sha256\": index_digest,\n    \"source_git_blob_oids\": {name: row[\"blob_sha\"] for name, row in sorted(sources.items())},\n    \"source_count\": len(sources),\n    \"indexed_records\": len(records),\n    \"owner_topic_coverage\": sorted(topics),\n    \"model_selected\": False,\n    \"device_accepted\": False,\n    \"all_v3_v6_approved_scope_covered\": False,\n    \"original_sources_unchanged\": True,\n    \"research_proposals_are_owner_approval\": False,\n    # Keep existing fields unchanged\n    \"source_git_blob_oids\": result.get(\"source_git_blob_oids\", {})\n})\nreturn result\n```",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 271,
+        "prompt_ms": 5879.737,
+        "prompt_per_token_ms": 21.696446494464944,
+        "prompt_per_second": 46.09049690487857,
+        "predicted_n": 202,
+        "predicted_ms": 18198.06,
+        "predicted_per_token_ms": 90.53761194029852,
+        "predicted_per_second": 11.045133382349546
+      },
+      "stopped_limit": null,
+      "elapsed_seconds": 24.093770962000235
+    }
+  ],
+  "matched_acceptance": {
+    "test_files": [
+      "tests/test_control_compound_multi_provenance.py",
+      "tests/test_control_ai_requirements_snapshot.py",
+      "tests/test_control_android_requirements_staging.py"
+    ],
+    "suite_sha256": "4861771e70b1782a61a1a100df9e0570513ab4d55359bb6f935deca8762f6eb7",
+    "refs": [
+      "351034efdc0d13562c82e0066d6f42da1b542b8a",
+      "192bbe782e6cb6c6fb43f2f94d1cc75f13cc877e"
+    ],
+    "original": {
+      "accepted": false,
+      "exit_code": 1,
+      "output_tail": "r_exactly():\n        result=snapshot(ROOT,index(),max_pack_chars=12000)\n        assert result[\"mandatory_count\"]==27\n        assert result[\"indexed_records\"]==29\n        assert result[\"unresolved_ids\"]==[\"V6-R09-OPEN\",\"V3-N01-N30-OPEN\"]\n        assert result[\"source_count\"]==8\n        assert {\"OAI-F01\",\"OAI-F02\"} <= set(result[\"mandatory_ids\"])\n        assert len(result[\"canonical_index_sha256\"])==64\n        expected_oids = {name: metadata[\"blob_sha\"] for name, metadata in index()[\"files\"].items()}\n        assert result[\"source_git_blob_oids\"] == expected_oids\n        expected_source_set = json.dumps(expected_oids, sort_keys=True, ensure_ascii=False,\n                                         separators=(\",\", \":\")).encode(\"utf-8\")\n>       assert result[\"source_set_sha256\"] == hashlib.sha256(expected_source_set).hexdigest()\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       KeyError: 'source_set_sha256'\n\ntests/test_control_ai_requirements_snapshot.py:33: KeyError\n___________ test_staged_asset_retains_the_verified_source_set_digest ___________\n\ntmp_path = PosixPath('/tmp/pytest-of-unknown/pytest-0/test_staged_asset_retains_the_0')\nmonkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fea62844ce0>\n\n    def test_staged_asset_retains_the_verified_source_set_digest(tmp_path, monkeypatch):\n        output = tmp_path / \"requirements.json\"\n        stage(monkeypatch, output, lambda *_: {**sample({\"id\": \"approved\"}), \"source_set_sha256\": \"b\" * 64})\n>       assert json.loads(output.read_bytes())[\"source_set_sha256\"] == \"b\" * 64\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       KeyError: 'source_set_sha256'\n\ntests/test_control_android_requirements_staging.py:64: KeyError\n=========================== short test summary info ============================\nFAILED tests/test_control_compound_multi_provenance.py::test_source_set_identity_uses_all_verified_sources_in_utf8\nFAILED tests/test_control_compound_multi_provenance.py::test_android_asset_carries_provenance_from_the_same_reviewed_source_set\nFAILED tests/test_control_ai_requirements_snapshot.py::test_source_locked_owner_and_v3_v6_contracts_recover_exactly\nFAILED tests/test_control_android_requirements_staging.py::test_staged_asset_retains_the_verified_source_set_digest\n4 failed, 7 passed in 0.09s\n"
+    },
+    "reference": {
+      "accepted": true,
+      "exit_code": 0,
+      "output_tail": "...........                                                              [100%]\n11 passed in 0.07s\n"
+    },
+    "retained": {
+      "accepted": false,
+      "format_error": "unexpected output outside Python edit"
+    },
+    "continuation": {
+      "accepted": false,
+      "format_error": "unexpected output outside Python edit"
+    },
+    "sandbox": {
+      "socket_denied": true,
+      "source_read_only": true,
+      "private_workspace_unmounted": true
+    }
+  },
+  "diagnostic": {
+    "regions": {
+      "retained_historic-android-source-set-provenance": {
+        "has_complete_python_block": false,
+        "hits_256_token_limit": true,
+        "parseable": false,
+        "syntax_error": "'{' was never closed"
+      },
+      "continuation_historic-android-source-set-provenance": {
+        "has_complete_python_block": false,
+        "hits_256_token_limit": true,
+        "parseable": false,
+        "syntax_error": "'{' was never closed"
+      },
+      "retained_historic-git-source-set-provenance": {
+        "has_complete_python_block": true,
+        "hits_256_token_limit": false,
+        "parseable": true
+      },
+      "continuation_historic-git-source-set-provenance": {
+        "has_complete_python_block": true,
+        "hits_256_token_limit": false,
+        "parseable": true
+      }
+    },
+    "snapshot_diagnostic": {
+      "both_snapshot_edits_identical": true,
+      "used_reference_asset_to_isolate_snapshot": true,
+      "mode": "diagnostic only",
+      "snapshot_exception": "TypeError: Strings must be encoded before hashing",
+      "test_summary": "5 failed, 6 passed in 0.10s"
+    }
+  },
+  "production_promoted": false,
+  "phone_qualified": false
+}
