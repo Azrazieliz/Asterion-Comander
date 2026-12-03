@@ -1,6 +1,7 @@
 """Real-output evaluation accounting; no training, download or cloud provider."""
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,6 +94,44 @@ class ModelEvaluationTests(unittest.TestCase):
         outcome=ev.run_batch(self.data,"model-b",provider)
         self.assertEqual(outcome["passed"],2)
 
+    def test_json_subset_keeps_booleans_distinct_from_numbers_at_every_depth(self):
+        examples = [
+            ({"enabled": True}, {"enabled": 1}, False),
+            ({"enabled": 0}, {"enabled": False}, False),
+            ({"values": [0, {"enabled": True}]}, {"values": [0, {"enabled": 1}]}, False),
+            ({"values": [{"n": 2}]}, {"values": [{"n": 2, "extra": 1}]}, False),
+            ({"values": [1, 2]}, {"values": [2, 1]}, False),
+            ({"meta": {"enabled": False, "values": [1]}},
+             {"meta": {"enabled": False, "values": [1.0], "extra": 2}}, True),
+        ]
+        for expected, observed, passes in examples:
+            with self.subTest(expected=expected, observed=observed):
+                verdict, _ = ev._score(self.case("typed-json", expected, "json_subset"), json.dumps(observed), None)
+                self.assertEqual(verdict, "passed" if passes else "failed")
+
+    def test_legacy_json_subset_receipt_is_preserved_and_excluded_until_rescored(self):
+        self.write([self.case("legacy-json", {"enabled": True}, "json_subset"),
+                    self.case("existing-text", "text")])
+        original = ev.run_batch(self.data, "legacy-model", lambda prompt, _: {
+            "content": '{"enabled":true}' if "legacy-json" in prompt else "text"})
+        self.assertEqual(original["passed"], 2)
+        with sqlite3.connect(self.root / "evaluation.sqlite3") as connection:
+            legacy = connection.execute("SELECT evidence_sha256 FROM evaluations WHERE case_id='legacy-json'").fetchone()[0]
+            connection.execute("PRAGMA user_version=0")
+        self.assertEqual(ev.summary(self.data, "legacy-model")["remaining"], 1)
+        observed = []
+
+        def regrade(prompt, request):
+            observed.append(prompt)
+            return {"content": '{"enabled":1}'}
+
+        result = ev.run_batch(self.data, "legacy-model", regrade)
+        self.assertEqual(observed, ["Solve the distinct reference problem legacy-json"])
+        self.assertEqual((result["passed"], result["failed"]), (1, 1))
+        with sqlite3.connect(self.root / "evaluation.sqlite3") as connection:
+            archived = connection.execute("SELECT evidence_sha256 FROM legacy_json_subset_evaluations").fetchall()
+        self.assertEqual(archived, [(legacy,)])
+
     def test_external_tests_require_a_real_judge_evidence(self):
         self.write([self.case("case-00005",{"compile":"passed"},
                               "external",category="coding")])
@@ -119,6 +158,8 @@ class ModelEvaluationTests(unittest.TestCase):
         self.assertEqual(out["unattempted"],0)
         self.assertFalse(out["fully_evaluated"])
         self.assertIsNone(out["verified_accuracy"])
+        recovered=ev.run_batch(self.data,"model-d",self.provider)
+        self.assertEqual((recovered["passed"], recovered["model_errors"]), (1, 0))
 
     def test_dataset_must_be_owner_approved_local_path(self):
         with tempfile.TemporaryDirectory() as outside:
