@@ -9,13 +9,13 @@ on:
         description: Completed candidate from the pinned training run
         type: choice
         options: [supervised, preferred]
-        default: supervised
+        default: preferred
 permissions:
   contents: read
   actions: read
 env:
   TRAINING_RUN: '47159910775'
-  CANDIDATE_STAGE: ${{ inputs.candidate || 'supervised' }}
+  CANDIDATE_STAGE: ${{ inputs.candidate || 'preferred' }}
   COMPARISON_MODEL: bartowski/allenai_Olmo-3-7B-Instruct-GGUF
   COMPARISON_REVISION: '0d00999146ae9606a15cf049858a2ccf46fe0706'
   COMPARISON_FILE: allenai_Olmo-3-7B-Instruct-Q3_K_S.gguf
