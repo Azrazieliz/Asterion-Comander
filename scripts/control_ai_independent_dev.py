@@ -55,15 +55,24 @@ def _save_receipt(executor, request_id, value):
         raise ValueError("cycle_receipt_directory_not_private")
     path=directory/(request_id+".json")
     temporary=path.with_suffix(".tmp")
-    with temporary.open("x",encoding="utf-8") as handle:
-        json.dump(value,handle,ensure_ascii=False)
-        handle.write("\n")
+    content = (json.dumps(value, ensure_ascii=False) + "\n").encode("utf-8")
+    with temporary.open("xb") as handle:
+        handle.write(content)
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary,path)
+    return hashlib.sha256(content).hexdigest()
 
 
-def recover_verified_turn(cycle, canonical_root, isolated_root):
+def _candidate_rejection(receipt, evidence_sha256):
+    return {
+        "task_id": receipt["candidate_task_id"], "reason": receipt["reason"],
+        "provider_receipt": receipt["provider_receipt"], "response_sha256": receipt["response_sha256"],
+        "evidence_sha256": evidence_sha256,
+    }
+
+
+def recover_recorded_turn(cycle, canonical_root, isolated_root):
     state=overnight_supervisor.status(cycle)
     if state["state"]!="awaiting_verification" or not state["last_turn"]:
         return None
@@ -72,7 +81,19 @@ def recover_verified_turn(cycle, canonical_root, isolated_root):
     executor=CandidateExecutor(canonical_root,isolated_root)
     path=executor.isolated/"cycle-receipts"/(request_id+".json")
     if not path.is_file():
-        return None
+        rejected = path.with_name(request_id+"-edit-3-rejected.json")
+        if not rejected.is_file():
+            return None
+        if rejected.is_symlink() or rejected.parent.is_symlink() or rejected.stat().st_size>20000:
+            raise ValueError("unsafe_cycle_receipt_file")
+        data = rejected.read_bytes()
+        receipt = json.loads(data)
+        if (receipt.get("final_candidate_rejection") is not True or
+                receipt.get("request_id") != request_id or
+                receipt.get("candidate_attempt") != request_id+"-edit-3"):
+            return None
+        return overnight_supervisor.reject_candidate(cycle, request_id, **_candidate_rejection(
+            receipt, hashlib.sha256(data).hexdigest()))
     if path.is_symlink() or path.parent.is_symlink() or path.stat().st_size>20000:
         raise ValueError("unsafe_cycle_receipt_file")
     receipt=json.loads(path.read_text(encoding="utf-8"))
@@ -320,9 +341,11 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
         raise ValueError("reranker_requires_repository_embedding")
     state=overnight_supervisor.status(cycle)
     if state["state"]=="awaiting_verification":
-        recovered=recover_verified_turn(cycle,canonical_root,isolated_root)
+        recovered=recover_recorded_turn(cycle,canonical_root,isolated_root)
         if recovered is not None:
-            return {"cycle":recovered,"backlog":dev_backlog.snapshot(cycle),"recovered_verified_turn":True}
+            state = recovered["last_turn"]["state"]
+            return {"cycle": recovered, "backlog": dev_backlog.snapshot(cycle),
+                    "recovered_verified_turn": state == "verified", "recovered_rejected_turn": state == "rejected"}
     if state["state"]!="ready":
         return {"status":"not_ready","cycle":state}
     # The sandbox is validated BEFORE any task is claimed, so missing
@@ -511,6 +534,7 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                     if str(rejection)=="candidate_functional_tests_failed":
                         session.retain_failed(executor,attempt,active["baseline"],rejection.test)
                     failure={"request_id":request_id,"candidate_attempt":attempt,
+                        "candidate_task_id":task["task_id"],
                         "provider_receipt":active["provider_receipt"],"response_sha256":response_sha,
                         "proposal_provider":active["proposal_provider"],
                         "reason":str(rejection),"test_receipt":rejection.test.get("receipt_sha256"),
@@ -536,8 +560,9 @@ def attempt_once(*, cycle, canonical_root, isolated_root, model_endpoint,
                     if rejection.diagnostic:
                         failure["observed_validation_error"]=rejection.diagnostic
                     if number==3:
-                        _save_receipt(executor,attempt+"-rejected",failure)
-                        raise
+                        failure["final_candidate_rejection"] = True
+                        digest = _save_receipt(executor, attempt+"-rejected", failure)
+                        return {"candidate_rejection": _candidate_rejection(failure, digest)}
                     feedback=("\n\nThe last edit failed. The provided current source is the exact retained "
                               "failed candidate when available, otherwise the reviewed original. "
                               "Make the remaining correction without discarding earlier useful edits. "

@@ -29,7 +29,7 @@ from asterion_remote.isolated_test_runner import IsolatedContainerTests
 from asterion_remote.local_model_provider import LocalModelConfig
 from asterion_remote.specialist_portfolio import reviewed_specialists
 from asterion_remote.repository_retrieval import RepositoryEmbedding
-from scripts.control_ai_independent_dev import attempt_once, initialize, recover_verified_turn
+from scripts.control_ai_independent_dev import attempt_once, initialize, recover_recorded_turn
 
 _STOP=False
 
@@ -125,7 +125,7 @@ def _run_owned(config: dict, *, once=False, pause_s=45, pause=time.sleep):
     while not _STOP:
         state=overnight_supervisor.status(cycle)
         if state["state"]=="awaiting_verification":
-            recovered=recover_verified_turn(cycle,home,source_root)
+            recovered=recover_recorded_turn(cycle,home,source_root)
             if recovered is not None:state=recovered
         status={"state":state["state"],"cycle_id":cycle,
                 "verified_turns":state["verified_turns"],

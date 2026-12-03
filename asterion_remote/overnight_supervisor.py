@@ -461,6 +461,58 @@ def verify(cycle_id: str, request_id: str, *,
     return result
 
 
+def reject_candidate(cycle_id, request_id, *, task_id, reason, provider_receipt,
+                     response_sha256, evidence_sha256):
+    """Record a definite isolated rejection and release only independent work."""
+    from .dev_backlog import _check_id, _ready_task
+
+    _require_id(cycle_id)
+    _check_id(task_id)
+    if not isinstance(reason, str) or not re.fullmatch(r"[a-z][a-z0-9_]{2,79}", reason):
+        raise ValueError("invalid_candidate_rejection_reason")
+    if not all(isinstance(value, str) and _HASH.fullmatch(value)
+               for value in (response_sha256, evidence_sha256)):
+        raise ValueError("candidate_rejection_evidence_required")
+    stamp = _now()
+    with _LOCK:
+        connection = _db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT * FROM cycles WHERE id=? AND state='awaiting_verification'",
+                                     (cycle_id,)).fetchone()
+            if row is None:
+                raise RuntimeError("cycle_not_waiting_for_verification")
+            turn = connection.execute("""UPDATE turns SET state='rejected', evidence_sha256=?,
+                work_summary=?, updated_ms=? WHERE cycle_id=? AND request_id=?
+                AND state='awaiting_verification' AND provider_receipt=? AND response_sha256=?""",
+                (evidence_sha256, reason, stamp, cycle_id, request_id, provider_receipt, response_sha256))
+            if turn.rowcount != 1:
+                raise RuntimeError("candidate_rejection_does_not_match_turn")
+            task = connection.execute("""UPDATE dev_backlog SET state='needs_review', last_error=?,
+                evidence_sha256=?, updated_ms=? WHERE cycle_id=? AND task_id=? AND state='claimed'""",
+                (reason, evidence_sha256, stamp, cycle_id, task_id))
+            if task.rowcount != 1:
+                raise RuntimeError("candidate_task_not_claimed_in_cycle")
+            reached_limit = row["max_turns"] and row["turn_index"] >= row["max_turns"]
+            if row["stop_requested"]:
+                state = "stopped"
+            elif reached_limit:
+                state = "turn_limit_reached"
+            elif row["pause_requested"]:
+                state = "paused"
+            else:
+                state = "ready" if _ready_task(connection, cycle_id) else "needs_review"
+            connection.execute("UPDATE cycles SET state=?, last_error_code=?, updated_ms=? WHERE id=?",
+                               (state, reason, stamp, cycle_id))
+            connection.execute("COMMIT")
+        except BaseException:
+            connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+    return {**status(cycle_id), "project_work_verified": False}
+
+
 def advance_once(cycle_id: str,
                  provider: Callable[[str,str],dict],
                  executor: Callable[[str,str,str],dict] | None = None,
@@ -468,8 +520,8 @@ def advance_once(cycle_id: str,
     """Run one owner-authorized development turn using injected real adapters.
 
     Provider(prompt,request_id) -> {message_id,content}. Executor(content,
-    cycle_id,request_id) -> {evidence_sha256,work_summary,next_work,
-    done?,acceptance_verified?}. Neither adapter is silently simulated here.
+    cycle_id,request_id) returns verification evidence or a definite isolated
+    candidate rejection backed by a durable receipt.
     No executor: the cycle correctly stops at awaiting_verification.
     """
     turn = claim(cycle_id,reserve=reserve,compose=compose)
@@ -491,6 +543,8 @@ def advance_once(cycle_id: str,
         outcome=executor(body,cycle_id,ident)
         if not isinstance(outcome,dict):
             raise TypeError("executor_did_not_return_receipt")
+        if set(outcome) == {"candidate_rejection"}:
+            return reject_candidate(cycle_id, ident, **outcome["candidate_rejection"])
         return verify(cycle_id,ident,**outcome)
     except Exception as exc:
         return review(cycle_id,error_code=type(exc).__name__)
