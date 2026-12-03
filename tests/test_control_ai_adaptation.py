@@ -51,6 +51,40 @@ def test_cpu_diagnostic_is_explicit_and_default_fails_closed():
     with pytest.raises(ValueError):module.training_device("remote",True)
 
 
+def test_continuation_freezes_the_earlier_adapter_layers():
+    class Parameter:
+        def __init__(self):
+            self.requires_grad = True
+
+        def requires_grad_(self, active):
+            self.requires_grad = active
+
+    names = [f"base.model.layers.{layer}.attention.q_proj.lora_A.default.weight"
+             for layer in (2, 19, 30, 31)]
+    parameters = {name: Parameter() for name in names}
+
+    class Model:
+        def named_parameters(self):
+            return parameters.items()
+
+    assert module.limit_adapter_training(Model(), 2) == ([30, 31], set(names[:2]))
+    assert [parameters[name].requires_grad for name in names] == [False, False, True, True]
+    with pytest.raises(ValueError, match="at least one frozen"):
+        module.limit_adapter_training(Model(), 2)
+
+
+def test_compatibility_preferences_require_real_discriminating_cases(tmp_path):
+    from scripts.control_ai_compatibility_curriculum import execution_checked_preferences
+
+    out = tmp_path / "preferences.jsonl"
+    pairs = execution_checked_preferences(out)
+    assert len(pairs) == 4
+    assert sum(pair["verification"]["total"] for pair in pairs) == 11
+    assert all(pair["verification"]["chosen_passed"] == pair["verification"]["total"]
+               and pair["verification"]["rejected_passed"] < pair["verification"]["total"] for pair in pairs)
+    assert len(out.read_text().splitlines()) == len(pairs)
+
+
 def test_owner_corpus_targets_have_exact_source_spans_and_no_teacher_outputs(tmp_path):
     from scripts.control_ai_owner_corpus import build
     metadata=build(tmp_path)

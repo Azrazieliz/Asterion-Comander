@@ -105,15 +105,36 @@ def file_hash(path):
         for chunk in iter(lambda:f.read(1024*1024),b""):h.update(chunk)
     return h.hexdigest()
 
-def trainable_hash(model):
+def trainable_hash(model, parameter_names=None):
     import torch
     h=hashlib.sha256()
     for name,tensor in sorted(model.named_parameters()):
-        if tensor.requires_grad:
+        selected=tensor.requires_grad if parameter_names is None else name in parameter_names
+        if selected:
             value=tensor.detach().cpu().contiguous()
             h.update(name.encode());h.update(str(value.dtype).encode())
             h.update(str(tuple(value.shape)).encode());h.update(value.view(-1).view(torch.uint8).numpy().tobytes())
     return h.hexdigest()
+
+
+def limit_adapter_training(model, layer_count):
+    groups={}
+    for name,parameter in model.named_parameters():
+        if not parameter.requires_grad:
+            continue
+        match=re.search(r"\.layers\.(\d+)\..*\.lora_[AB]\.",name)
+        if not match:
+            raise ValueError(f"Parameter has no verified LoRA layer: {name}")
+        groups.setdefault(int(match.group(1)),[]).append((name,parameter))
+    if not 0<layer_count<len(groups):
+        raise ValueError("Training scope must retain at least one frozen LoRA layer")
+    train_layers=sorted(groups)[-layer_count:]
+    frozen=set()
+    for layer in sorted(groups)[:-layer_count]:
+        for name,parameter in groups[layer]:
+            parameter.requires_grad_(False)
+            frozen.add(name)
+    return train_layers,frozen
 
 def training_device(requested,cuda_available):
     if requested=="cpu":return "cpu"
@@ -140,6 +161,11 @@ def admit_parent_adapter(candidate,base,revision,base_hashes):
 def train_adapter(args):
     train,holdout,manifest=validate(args.train,args.holdout)
     preferences=read_preferences(args.preferences,train,holdout) if getattr(args,"preferences",None) else []
+    last_layers=getattr(args,"last_lora_layers",0)
+    parent_path=getattr(args,"start_candidate",None)
+    if last_layers and not parent_path:
+        raise ValueError("Layer-limited continuation requires verified parent weights")
+    checkpoint_gradients=not last_layers
     # No training on holdout, no implicit downloads and no remote model code.
     os.environ["HF_HUB_OFFLINE"]="1"
     os.environ["TRANSFORMERS_OFFLINE"]="1"
@@ -211,22 +237,33 @@ def train_adapter(args):
     if quantized:
         if not getattr(model,"is_loaded_in_4bit",False):
             raise RuntimeError("requested_nf4_base_not_loaded")
-        model=prepare_model_for_kbit_training(model,use_gradient_checkpointing=True)
+        model=prepare_model_for_kbit_training(model,use_gradient_checkpointing=checkpoint_gradients)
     requested=getattr(args,"target_modules","all-linear")
     targets=requested if requested=="all-linear" else requested.split(",")
     parent=None
-    parent_path=getattr(args,"start_candidate",None)
     if parent_path:
         adapter,parent=admit_parent_adapter(parent_path,base,args.revision,hashes)
+        # Preserve the admitted single-device placement. PEFT's automatic
+        # redispatch for a CPU model can try to put inherited layers on disk.
+        placement={"device_map":{"":device}} if quantized else {}
         model=PeftModel.from_pretrained(model,str(adapter),is_trainable=True,
-                                       local_files_only=True)
+                                       local_files_only=True,**placement)
     else:
         model=get_peft_model(model,LoraConfig(r=getattr(args,"rank",16),lora_alpha=2*getattr(args,"rank",16),lora_dropout=0.05,
             target_modules=targets,bias="none",task_type="CAUSAL_LM"))
-    model.enable_input_require_grads()
-    before=trainable_hash(model)
+    adapter_names={name for name,parameter in model.named_parameters() if parameter.requires_grad}
+    before=trainable_hash(model,adapter_names)
     if parent and before!=parent["parent_trainable_sha256"]:
         raise RuntimeError("loaded_parent_weight_identity_mismatch")
+    scope=None
+    if last_layers:
+        # With frozen embeddings and prefix, autograd starts at the first
+        # active LoRA layer. The full inherited adapter stays in the forward pass.
+        layers,frozen_names=limit_adapter_training(model,last_layers)
+        scope={"layers":layers,"frozen_parameters":len(frozen_names),
+               "frozen_sha256":trainable_hash(model,frozen_names)}
+    else:
+        model.enable_input_require_grads()
     def collate(rows):
         width=max(len(r["input_ids"]) for r in rows)
         def padded(key,pad):
@@ -238,7 +275,8 @@ def train_adapter(args):
     # weights during long runs; an interrupted checkpoint is not a certified adapter.
     plan={**manifest,"base_revision_declared":args.revision,"base_files_sha256":hashes,
           "training_arguments":vars(args),"trainable_sha256_before":before,
-          "status":"training_started","parent_adapter":parent,"production_replaced":False,"maturity_certified":False}
+          "status":"training_started","parent_adapter":parent,"update_scope":scope,
+          "production_replaced":False,"maturity_certified":False}
     (out/"training-plan.json").write_text(json.dumps(plan,indent=2),encoding="utf-8")
     checkpoint_steps=getattr(args,"save_steps",0)
     if getattr(args,"preference_only",False):
@@ -250,14 +288,14 @@ def train_adapter(args):
         trainer=Trainer(model=model,train_dataset=encoded,data_collator=collate,
             args=TrainingArguments(output_dir=str(out/"checkpoints"),
                 per_device_train_batch_size=1,gradient_accumulation_steps=getattr(args,"accumulate",8),
-                gradient_checkpointing=True,num_train_epochs=args.epochs,
+                gradient_checkpointing=checkpoint_gradients,num_train_epochs=args.epochs,
                 max_steps=getattr(args,"max_steps",-1),use_cpu=device=="cpu",
                 learning_rate=getattr(args,"learning_rate",1e-4),bf16=bf16,fp16=device=="cuda" and not bf16,logging_steps=1,
                 save_strategy="steps" if checkpoint_steps else "epoch",save_steps=checkpoint_steps or 500,save_total_limit=2,report_to=[],
                 remove_unused_columns=False,seed=42))
         metrics=trainer.train().metrics
         del trainer
-        after_sft=trainable_hash(model)
+        after_sft=trainable_hash(model,adapter_names)
         if before==after_sft:
             raise RuntimeError("sft_did_not_change_adapter_weights")
     preference_record=None
@@ -268,14 +306,16 @@ def train_adapter(args):
             steps=args.preference_steps,learning_rate=args.preference_learning_rate,beta=args.preference_beta)
         preference_record["dataset_sha256"]=digest(preferences)
         preference_record["sft_weights_sha256"]=after_sft
-    after=trainable_hash(model)
+    after=trainable_hash(model,adapter_names)
+    if scope and trainable_hash(model,frozen_names)!=scope["frozen_sha256"]:
+        raise RuntimeError("frozen_parent_layers_changed")
     if preferences and after==after_sft:
         raise RuntimeError("preference_training_did_not_change_adapter_weights")
     if before==after:raise RuntimeError("training_did_not_change_adapter_weights")
     model.save_pretrained(str(out/"adapter"),safe_serialization=True)
     tokenizer.save_pretrained(str(out/"adapter"))
     manifest.update({"base_revision_declared":args.revision,"base_files_sha256":hashes,
-        "training_metrics":metrics,"training_precision":precision,"preference_training":preference_record,"parent_adapter":parent,"adapter_only":True,"evaluated":False,
+        "training_metrics":metrics,"training_precision":precision,"preference_training":preference_record,"parent_adapter":parent,"update_scope":scope,"adapter_only":True,"evaluated":False,
         "device_verified":False,"production_replaced":False,"weights_changed":before!=after,
         "trainable_sha256_before":before,"trainable_sha256_after":after,
         "artifact_sha256":{p.relative_to(out).as_posix():file_hash(p) for p in sorted((out/"adapter").rglob("*")) if p.is_file()},
@@ -341,6 +381,8 @@ def main():
             q.add_argument("--target-modules",default="all-linear")
             q.add_argument("--preferences")
             q.add_argument("--start-candidate",help="Continue verified completed local adapter weights; reset optimizer")
+            q.add_argument("--last-lora-layers",type=int,default=0,
+                help="Update only the highest N retained adapter layers (0 updates the complete adapter)")
             q.add_argument("--preference-only",action="store_true")
             q.add_argument("--preference-steps",type=int,default=0)
             q.add_argument("--preference-learning-rate",type=float,default=5e-6)
@@ -354,6 +396,8 @@ def main():
         if not 1<=a.threads<=8 or not 1<=a.rank<=128 or not 1<=a.accumulate<=32 or not 0<a.learning_rate<=0.01:
             raise ValueError("invalid_training_resource_budget")
         if not 0<=a.save_steps<=10000:raise ValueError("invalid_checkpoint_interval")
+        if not 0<=a.last_lora_layers<=128 or a.last_lora_layers and not a.start_candidate:
+            raise ValueError("invalid_layer_limited_continuation")
         if not re.fullmatch(r"(?:all-linear|[A-Za-z_][A-Za-z0-9_]*(?:,[A-Za-z_][A-Za-z0-9_]*)*)",a.target_modules):
             raise ValueError("invalid_adapter_modules")
         if a.preference_only and (not a.start_candidate or not a.preferences):raise ValueError("preference_only_requires_verified_parent_and_pairs")

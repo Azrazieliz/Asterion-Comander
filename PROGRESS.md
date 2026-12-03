@@ -1,7 +1,8 @@
-# 2026-12-03 — Signed Control 0.9.40 candidate delivered to Samsung
+# 2026-12-03 — Signed Control 0.9.40 candidate installed on Samsung
 
-- Resolved the Tor Java class-version failure with the existing Guardian Project artifact and Java 25. Verified the original signing certificate, package version, ARM64 native runtime and embedded Tor in the Windows build. The Samsung received and verified all 593,872,124 bytes. Android installation and complete product acceptance remain pending.
-- Reviewed the supplied 9-minute recording and confirmed the current Windows worker and registered watchdog through fresh authenticated commands. Windows could reach the paired Samsung while its outbound Windows probe timed out. [Physical acceptance register](docs/CONTROL_PHYSICAL_ACCEPTANCE_20261203.md)
+- Resolved the Tor Java class-version failure with the existing Guardian Project artifact and Java 25. Verified the original signing certificate, package version, ARM64 native runtime and embedded Tor in the Windows build. The Samsung received and verified all 593,872,124 bytes. After owner approval, the physical phone reported installed Control `0.9.40` with the original pairing reachable on Wi-Fi.
+- Reviewed the supplied 9-minute recording and confirmed the original Windows worker and watchdog. With VPN paused, Windows accepted Samsung health and registration requests and reached the phone. The follow-up VPN fallback compiled against the same Android source tree. Its VPN-on device acceptance remains open. [Physical acceptance register](docs/CONTROL_PHYSICAL_ACCEPTANCE_20261203.md)
+- Continued the verified OLMo adapter through eight real supervised updates. Preserved the other LoRA tensors and exported the result as F16 GGUF for the existing native runtime. Both retained and continued adapters failed the same real repair. Execution-checked preference examples now target the observed data-identity and byte-encoding failures. [Neural evidence](docs/CONTROL_NEURAL_CONTINUATION_20261203.md)
 
 # 2026-12-02 — Self-hosted cellular deployment and integrated source verification
 
