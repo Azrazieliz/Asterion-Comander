@@ -1166,12 +1166,15 @@ public final class MainActivity extends Activity {
     if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
     io.execute(()->{
       String phase="running",detail="Waiting for native recovery verification";
+      boolean endpointPairVerified=false;
       try{
         JSONObject result=requestWindows("/api/v1/recovery/status","GET",null);
         if(!ticket.equals(result.optString("id")))
           throw new IllegalStateException("The retained Windows recovery receipt changed");
         phase=result.optString("phase","running");
         JSONObject steps=result.optJSONObject("steps");
+        endpointPairVerified=steps!=null&&"verified".equals(steps.optString("windows_worker"))&&
+          "verified".equals(steps.optString("phone_listener"));
         detail="Windows: "+(steps==null?"unchecked":steps.optString("windows_worker","checking"))+
           "\nPhone: "+(steps==null?"unchecked":steps.optString("phone_listener","checking"))+
           "\nDirect WebSocket: "+(steps==null?"unchecked":steps.optString("native_websocket","checking"))+
@@ -1187,17 +1190,16 @@ public final class MainActivity extends Activity {
           phase="failed";
       }
       final String state=phase,summary=detail;
+      final boolean endpointsVerified=endpointPairVerified;
       runOnUiThread(()->{
         if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
-        if("verified".equals(state)){
+        if("verified".equals(state)||(endpointsVerified&&
+            ("partial".equals(state)||"permission_required".equals(state)))){
           fullRepairInProgress=false;
-          setPairingFeedback("FULL PATH VERIFIED\n"+summary);
+          setPairingFeedback("Windows and phone are reachable.\n"+summary);
           ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
-        }else if("permission_required".equals(state)){
-          fullRepairInProgress=false;
-          setPairingFeedback("Direct Windows/phone link recovered. Android consent required.\n"+summary);
-          if(!CaptureService.active)beginCapture();
-        }else if("partial".equals(state)||"failed".equals(state)||"stale".equals(state)||attempt>=45){
+        }else if("partial".equals(state)||"permission_required".equals(state)||
+                 "failed".equals(state)||"stale".equals(state)||attempt>=45){
           fullRepairInProgress=false;
           setPairingFeedback("Recovery could not be verified.\n"+summary);
           updateConnectionIssue();

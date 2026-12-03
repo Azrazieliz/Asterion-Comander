@@ -66,12 +66,12 @@ def compare(root, out, *, retained_native=None, candidate_native=None, only_cand
                     raise RuntimeError('Native readiness timed out')
                 models = client.get('/lora-adapters').raise_for_status().json()
                 assert [Path(item['path']).resolve() for item in models] == [retained,candidate]
+                active = ((1,'continuation'),) if only_candidate else ((0,'retained'),(1,'continuation'))
                 with (out/'generations.jsonl').open('x') as receipts:
                     for case in cases:
                         prompt = tokenizer.apply_chat_template(case['messages'][:-1], tokenize=False,
                                                                add_generation_prompt=True)
-                    active = ((1,'continuation'),) if only_candidate else ((0,'retained'),(1,'continuation'))
-                    for index, name in active:
+                        for index, name in active:
                             params = {'prompt':prompt,'n_predict':256,'temperature':0.0,'seed':42,
                                       'cache_prompt':False,'lora':[{'id':index,'scale':1.0}]}
                             start = time.monotonic()
