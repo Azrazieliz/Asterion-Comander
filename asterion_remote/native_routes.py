@@ -173,6 +173,13 @@ def receive_phone_export(data: ExportReceiveRequest):
     from .app import safe_path, MAX_UPLOAD
     return start_export_receive(data,safe_path,MAX_UPLOAD)
 
+@router.post('/phone/exports/{key}/resume')
+def resume_phone_export(key: str,data: ExportReceiveRequest):
+    from .app import safe_path, MAX_UPLOAD
+    if not re.fullmatch(r"[a-f0-9]{32}",key):
+        raise HTTPException(422,"Invalid retained transfer identity")
+    return start_export_receive(data,safe_path,MAX_UPLOAD,expected_id=key)
+
 
 # A session executes explicitly authorized UI steps locally without a ChatGPT turn per gesture.
 from .interaction_sessions import SessionRequest, start as start_session, status as session_status, cancel as cancel_session

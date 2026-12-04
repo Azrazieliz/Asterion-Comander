@@ -80,8 +80,8 @@ def receiver(monkeypatch,tmp_path):
         p=Path(value).resolve()
         if not p.is_relative_to(tmp_path.resolve()):raise HTTPException(403,"outside authorized root")
         return p
-    def receive(dest):
-        result=t.start_export_receive(t.ExportReceiveRequest(export_id=ID,pc_path=str(dest)),safe)
+    def receive(dest,expected_id=None,export_id=ID):
+        result=t.start_export_receive(t.ExportReceiveRequest(export_id=export_id,pc_path=str(dest)),safe,expected_id=expected_id)
         return t.transfer_status(result["id"])
     return peer,receive
 
@@ -121,7 +121,7 @@ def test_reverse_resume_after_worker_restart(receiver,tmp_path,monkeypatch):
     monkeypatch.setattr(t,"_jobs",{})  # Reload the actual durable receipt.
     peer.fail_at=None
     peer.offsets.clear()
-    second=receive(dest)
+    second=receive(dest,expected_id=first["id"])
     assert second["id"]==first["id"]
     assert second["state"]=="completed",second
     assert second["recovered_bytes"]==512*1024
@@ -194,3 +194,28 @@ def test_export_rpc_preserves_read_identity_and_range():
     assert rpc.resolved_tool("POST","/transfer/export/list",{})==(
         "control_phone_transfer_export_list",{})
     with pytest.raises(HTTPException):rpc.resolved_tool("POST","/transfer/export/list",{"path":"/sdcard"})
+
+def test_reverse_resume_refuses_changed_path_or_source_before_dispatch(receiver,tmp_path):
+    peer,receive=receiver
+    dest=tmp_path/"original.bin"
+    peer.fail_at=512*1024
+    first=receive(dest)
+    assert first["state"]=="outcome_unknown"
+    previous=list(peer.routes)
+    for wrong_path,wrong_id in [(tmp_path/"different.bin",ID),(dest,"2"*32)]:
+        with pytest.raises(HTTPException) as exc:
+            receive(wrong_path,expected_id=first["id"],export_id=wrong_id)
+        assert exc.value.status_code==409
+    assert peer.routes==previous
+    assert not (tmp_path/"different.bin").exists()
+    assert len(list(tmp_path.glob(".asterion-export-*.part")))==1
+
+def test_reverse_resume_missing_receipt_never_starts_transfer(receiver,tmp_path):
+    peer,receive=receiver
+    dest=tmp_path/"missing.bin"
+    key_hash=hashlib.sha256(t.os.path.normcase(str(dest.resolve())).encode()).hexdigest()
+    missing=hashlib.sha256(("phone-export:"+ID+":"+key_hash).encode()).hexdigest()[:32]
+    with pytest.raises(HTTPException) as exc:
+        receive(dest,expected_id=missing)
+    assert exc.value.status_code==404
+    assert peer.routes==[] and not dest.exists()

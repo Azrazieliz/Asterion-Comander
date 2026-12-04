@@ -54,7 +54,7 @@ async function request(path,options={}){
  return type.includes('json')?r.json():r.text();
 }
 function qp(obj){return '?'+new URLSearchParams(obj).toString()}
-function showPage(name){ state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message)); startLive();}
+function showPage(name){ state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='transfers')refreshTransfers();else pauseTransferPolling(); startLive();}
 async function connect(){
  state.token=$('#token').value.trim()||state.token;
  if(!state.token){toast('Enter the Windows access key');return;}
@@ -67,6 +67,7 @@ async function connect(){
    if($('#health-body'))$('#health-body').textContent=JSON.stringify(h,null,2);
    if(state.page==='android')await discover();
    if(state.page==='diagnostics')await loadDiagnostics();
+   if(state.page==='transfers')await refreshTransfers();
    await discoverMonitors();
    startLive();
  }catch(e){
@@ -540,6 +541,286 @@ async function system(){
  for(const disk of d.disks)metrics.push(['Storage '+disk.mount,human(disk.free)+' free · '+disk.percent_used+'% used']);
  for(const [name,value] of metrics){const node=document.createElement('article');node.className='stat';const l=document.createElement('label');l.textContent=name;const v=document.createElement('div');v.className='metric';v.textContent=value;node.append(l,v);box.append(node)}
 }
+// BEGIN paired transfer workspace
+// A single visible receipt, backed by the existing durable Windows job ledger.
+// Never replay a mutating submission automatically. Only read-only status polls
+// and exact-range export reads are repeatable.
+const transferUi={offer:null,row:null,id:'',busy:false,poll:null,generation:0,
+ pickerMode:'source',folder:'.',folderRevision:0,offerRevision:0,unresolved:false};
+function transferMessage(message){$('#transfer-status').textContent=message;}
+function transferError(err){
+ const message=String(err?.message||err||'Connection unavailable');
+ return message.length>240?message.slice(0,237)+'…':message;
+}
+function transferIdentity(value){return typeof value==='string'&&/^[a-f0-9]{32}$/.test(value);}
+function transferSize(value){
+ if(!Number.isSafeInteger(value)||value<0)return 'Unknown size';
+ return value.toLocaleString()+' bytes'+(value>=1024?' ('+human(value)+')':'');
+}
+function transferPhase(row){
+ const names={queued:'Queued',hashing:'Reading source',starting:'Opening transfer',transferring:'Transferring',
+   verifying:'Verifying',publishing:'Saving verified file',completed:'Completed',
+   failed:'Failed',cancelled:'Cancelled',cancelling:'Cancelling',outcome_unknown:'Needs review'};
+ return names[row?.state]||'Status unverified';
+}
+function transferVerified(row){
+ const result=row?.result;
+ return row?.state==='completed'&&result?.verified===true&&
+  Number.isSafeInteger(row.size)&&row.size>=0&&row.bytes_sent===row.size&&result.size===row.size&&
+  /^[a-f0-9]{64}$/i.test(result.sha256||'')&&result.sha256===row.sha256&&
+  (row.direction==='phone_to_pc'?result.direction==='phone_to_pc'&&typeof result.name==='string'&&result.name.length>0:
+   typeof result.android_uri==='string'&&result.android_uri.startsWith('content://')&&
+   typeof result.location==='string'&&result.location.startsWith('Downloads/Asterion Control/'));
+}
+function transferActive(){return transferUi.row?.worker_active===true;}
+function transferControls(){
+ const ready=!!state.token&&!transferUi.busy&&!transferActive()&&!transferUi.unresolved;
+ $('#transfer-send').disabled=!ready||!$('#transfer-source').value.trim();
+ $('#transfer-receive').disabled=!ready||!transferUi.offer||!$('#transfer-destination').value.trim();
+ $('#transfer-cancel').disabled=transferUi.busy||!transferActive();
+ $('#transfer-check').disabled=!state.token||transferUi.busy;
+ $('#transfer-clear').disabled=transferUi.busy||transferActive()||(!transferUi.id&&!transferUi.unresolved);
+ const row=transferUi.row;
+ $('#transfer-resume').disabled=!ready||row?.state!=='outcome_unknown'||
+   (row.direction==='phone_to_pc'?
+    !transferUi.offer||transferUi.offer.id!==row.export_id||!$('#transfer-destination').value.trim():
+    !row.phone_transfer_id||!$('#transfer-source').value.trim());
+ $('#transfer-refresh').disabled=!state.token||transferUi.busy;
+}
+function transferRemember(id){
+ if(!transferIdentity(id))throw Error('Invalid transfer receipt identity');
+ transferUi.id=id;transferUi.unresolved=true;$('#transfer-receipt').value=id;
+ try{sessionStorage.setItem('asterion_transfer_receipt',id);}catch{}
+}
+function pauseTransferPolling(){
+ clearTimeout(transferUi.poll);transferUi.poll=null;transferUi.generation++;
+}
+function renderTransfer(row){
+ if(row.id!==transferUi.id)throw Error('A different transfer receipt was returned');
+ transferUi.row=row;transferUi.unresolved=false;
+ const reverse=row.direction==='phone_to_pc';
+ const verified=transferVerified(row);
+ const completed=row.state==='completed';
+ const title=(reverse?'Phone to Windows':'Windows to phone')+' · '+String(reverse?row.pc_name||'File':row.android_name||row.pc_name||'File');
+ $('#transfer-title').textContent=title;
+ const phase=$('#transfer-phase');
+ phase.textContent=completed?(verified?'Verified':'Unverified receipt'):transferPhase(row);
+ phase.dataset.kind=verified?'success':(completed||['failed','cancelled','outcome_unknown'].includes(row.state))?'warning':'neutral';
+ const total=Number.isSafeInteger(row.size)&&row.size>=0?row.size:null;
+ const sent=Number.isSafeInteger(row.bytes_sent)&&row.bytes_sent>=0?row.bytes_sent:null;
+ const progress=$('#transfer-progress');
+ if(total>0&&sent!==null)progress.value=Math.min(100,Math.max(0,100*sent/total));
+ else if(verified)progress.value=100;
+ else if(transferActive())progress.removeAttribute('value');
+ else progress.value=0;
+ $('#transfer-count').textContent=sent===null?'Transfer progress unavailable':
+  transferSize(sent)+(total===null?' transferred':' / '+transferSize(total))+
+  (row.transport?' · '+(row.transport==='native-wss'?'Native WSS':row.transport==='private-wifi'?'Paired Wi-Fi':String(row.transport)):'');
+ const hash=$('#transfer-checksum');
+ hash.hidden=!verified;hash.textContent=verified?'SHA-256 · '+row.result.sha256:'';
+ if(verified){
+  transferMessage(reverse?'Verified file saved on Windows as '+row.result.name+'.':
+   'Verified file saved on Android: '+row.result.location+'.');
+ }else if(completed){
+  transferMessage('The completion receipt is incomplete or inconsistent. Do not treat the file as verified.');
+ }else if(row.state==='outcome_unknown'&&!row.worker_active){
+  transferMessage(reverse?
+    'Receive interrupted. The partial file and receipt are retained. Select the same prepared phone file and the original Windows destination, then resume.':
+    'Transfer outcome is uncertain. Use the original Windows source and the retained transfer identity to resume. No new transfer will be started by Resume.');
+ }else if(row.state==='failed'||row.state==='cancelled'){
+  transferMessage('Transfer '+row.state+'. '+(row.error||'No verified completion receipt.'));
+ }else if(row.state==='verifying'||row.state==='publishing'){
+  transferMessage('All available bytes received. Checking the destination checksum and publication; not completed yet.');
+ }else if(row.state==='hashing'||row.state==='starting'||row.state==='queued'){
+  transferMessage('Preparing the existing paired transfer. Waiting for verified progress.');
+ }else{
+  transferMessage(row.worker_active?'Transfer in progress. You can leave this page and check the same receipt later.':'Awaiting confirmed transfer status.');
+ }
+ transferControls();
+}
+async function pollTransfer(id){
+ pauseTransferPolling();
+ const generation=transferUi.generation;
+ try{
+  const row=await request('/phone/transfers/'+encodeURIComponent(id));
+  if(generation!==transferUi.generation||id!==transferUi.id)return;
+  renderTransfer(row);
+  if(row.worker_active===true&&state.page==='transfers'){
+   transferUi.poll=setTimeout(()=>pollTransfer(id),850);
+  }
+ }catch(err){
+  if(generation!==transferUi.generation||id!==transferUi.id)return;
+  transferUi.unresolved=true;
+  transferMessage('Could not check the retained receipt. '+transferError(err)+
+    '. No transfer was repeated. Use Check receipt to retry.');
+  transferControls();
+ }
+}
+async function refreshTransferOffer(){
+ const generation=++transferUi.offerRevision;
+ transferUi.offer=null;transferControls();
+ $('#transfer-offer').textContent='Checking the selected phone export…';
+ try{
+  const response=await request('/phone/exports');
+  if(generation!==transferUi.offerRevision)return;
+  if(response?.ok!==true||!Array.isArray(response.exports)||response.exports.length>1)throw Error('Invalid export response');
+  const offer=response.exports[0];
+  if(!offer){
+   $('#transfer-offer').textContent='No prepared phone file. Choose and confirm a document in Control on Android.';
+   return;
+  }
+  if(!transferIdentity(offer.id)||offer.state!=='ready'||typeof offer.name!=='string'||
+    !offer.name.trim()||offer.name.length>180||!Number.isSafeInteger(offer.size)||offer.size<0||
+    !/^[a-f0-9]{64}$/.test(offer.sha256||'')||!Number.isSafeInteger(offer.expires_at_ms))throw Error('Invalid prepared file receipt');
+  transferUi.offer=offer;
+  $('#transfer-offer').textContent=offer.name+'\n'+transferSize(offer.size)+' · Owner-authorized copy\nExpires '+new Date(offer.expires_at_ms).toLocaleString();
+  if(!$('#transfer-destination').value.trim())$('#transfer-destination').value='Downloads/'+offer.name;
+ }catch(err){
+  if(generation!==transferUi.offerRevision)return;
+  $('#transfer-offer').textContent='Prepared phone file unavailable. '+transferError(err);
+ }finally{if(generation===transferUi.offerRevision)transferControls();}
+}
+async function refreshTransfers(){
+ if(!state.token){
+  transferMessage('Connect to your Windows agent before sending or receiving files.');
+  transferControls();return;
+ }
+ if(!transferUi.id){
+  try{const id=sessionStorage.getItem('asterion_transfer_receipt');if(transferIdentity(id))transferRemember(id);}catch{}
+ }
+ await Promise.all([refreshTransferOffer(),transferUi.id?pollTransfer(transferUi.id):Promise.resolve()]);
+ transferControls();
+}
+async function submitTransfer(direction,resume=false){
+ if(!state.token||transferUi.busy||transferActive()||transferUi.unresolved)return;
+ const reverse=direction==='phone_to_pc';
+ const row=transferUi.row;
+ const path=$(reverse?'#transfer-destination':'#transfer-source').value.trim();
+ if(!path)return;
+ if(reverse&&!transferUi.offer)return;
+ if(resume&&(row?.state!=='outcome_unknown'||row.direction!=='phone_to_pc'&&reverse||
+  (reverse&&row.export_id!==transferUi.offer.id)||(!reverse&&!row.phone_transfer_id)))return;
+ transferUi.busy=true;transferControls();pauseTransferPolling();
+ transferMessage(resume?'Requesting resume of the retained identity…':'Submitting the selected file once…');
+ try{
+  const endpoint=reverse?(resume?'/phone/exports/'+row.id+'/resume':'/phone/exports/receive'):
+   resume?'/phone/transfers/'+row.id+'/resume':'/phone/transfers';
+  const body=reverse?{export_id:transferUi.offer.id,pc_path:path}:{pc_path:path};
+  const result=await request(endpoint,{method:'POST',body});
+  if(!transferIdentity(result.id)||(reverse&&result.direction!=='phone_to_pc')||(resume&&result.id!==row.id))
+   throw Error('Submission returned an invalid identity');
+  transferRemember(result.id);
+  transferUi.row=null;
+  transferMessage('Receipt accepted. Checking actual file progress…');
+  await pollTransfer(result.id);
+ }catch(err){
+  transferUi.unresolved=true;
+  transferMessage('Submission not confirmed. '+transferError(err)+'. No automatic resend. '+
+    (reverse?'Keep the same prepared file and exact destination for a retry. Clear the monitor only after reviewing the outcome.':'Check the retained receipt or the phone before clearing the monitor or starting another transfer.'));
+ }finally{transferUi.busy=false;transferControls();}
+}
+async function cancelMonitoredTransfer(){
+ if(!transferUi.id||!transferActive()||transferUi.busy)return;
+ transferUi.busy=true;transferControls();pauseTransferPolling();
+ try{
+  const response=await request('/phone/transfers/'+transferUi.id+'/cancel',{method:'POST'});
+  transferMessage(response.ok===true?'Cancellation requested. Checking the retained outcome…':'Cancellation not confirmed; checking the retained receipt.');
+ }catch(err){transferMessage('Cancellation outcome uncertain. '+transferError(err)+'. Checking the retained receipt without repeating cancellation.');}
+ finally{transferUi.busy=false;await pollTransfer(transferUi.id);transferControls();}
+}
+function transferJoin(folder,name){return folder==='.'?name:folder.replace(/[\\/]+$/,'')+'/'+name;}
+function transferParent(folder){
+ const value=folder.replace(/\\/g,'/');
+ if(value==='.'||value==='/'||/^[a-zA-Z]:\/?$/.test(value))return folder;
+ const trimmed=value.replace(/\/+$/,'');const at=trimmed.lastIndexOf('/');
+ if(at<0)return '.';
+ if(at===0)return '/';
+ if(at===2&&/^[a-zA-Z]:/.test(trimmed))return trimmed.slice(0,3);
+ return trimmed.slice(0,at);
+}
+async function browseTransferFolder(path){
+ if(!state.token)return;
+ const generation=++transferUi.folderRevision;
+ const list=$('#transfer-folder-items');
+ list.replaceChildren();$('#transfer-folder-state').textContent='Reading authorized folder…';
+ $('#transfer-folder-select').disabled=true;
+ try{
+  const response=await request('/files'+qp({path:path||'.'}));
+  if(generation!==transferUi.folderRevision)return;
+  if(typeof response.path!=='string'||!Array.isArray(response.items))throw Error('Invalid directory response');
+  transferUi.folder=response.path||'.';$('#transfer-folder').value=transferUi.folder;
+  const entries=response.items.filter(item=>item&&typeof item.name==='string'&&typeof item.path==='string'&&
+    (item.directory===true||(transferUi.pickerMode==='source'&&item.directory===false)));
+  $('#transfer-folder-state').textContent=entries.length?entries.length+' available entries':'No selectable files or folders here.';
+  for(const entry of entries){
+   const b=document.createElement('button');b.type='button';
+   const label=document.createElement('span');label.textContent=entry.name;
+   const info=document.createElement('span');info.textContent=entry.directory?'Folder':transferSize(entry.size);
+   b.append(label,info);
+   b.addEventListener('click',()=>{
+    if(entry.directory)browseTransferFolder(entry.path);
+    else if(transferUi.pickerMode==='source'){
+     $('#transfer-source').value=entry.path;$('#transfer-picker').close();transferControls();
+    }
+   });
+   list.append(b);
+  }
+  $('#transfer-folder-select').disabled=false;
+ }catch(err){
+  if(generation===transferUi.folderRevision)$('#transfer-folder-state').textContent='Folder unavailable: '+transferError(err);
+ }
+}
+function openTransferPicker(mode){
+ if(!state.token){transferMessage('Connect to Windows first.');return;}
+ transferUi.pickerMode=mode;
+ $('#transfer-picker-title').textContent=mode==='source'?'Choose a Windows file':'Choose destination folder';
+ $('#transfer-folder-select').hidden=mode==='source';
+ const dialog=$('#transfer-picker');
+ if(!dialog.open)dialog.showModal();
+ browseTransferFolder(transferUi.folder);
+}
+function selectTransferFolder(){
+ if(transferUi.pickerMode!=='destination'||$('#transfer-folder-select').disabled||!transferUi.offer)return;
+ $('#transfer-destination').value=transferJoin(transferUi.folder,transferUi.offer.name);
+ $('#transfer-picker').close();transferControls();
+}
+function clearTransferMonitor(){
+ if(transferUi.busy||transferActive())return;
+ if(transferUi.unresolved&&!confirm('The previous outcome is not confirmed. Clear only the local monitor? This will not cancel or repeat any transfer.'))return;
+ pauseTransferPolling();transferUi.id='';transferUi.row=null;transferUi.unresolved=false;
+ try{sessionStorage.removeItem('asterion_transfer_receipt');}catch{}
+ $('#transfer-receipt').value='';$('#transfer-title').textContent='No transfer selected';
+ $('#transfer-phase').textContent='Idle';$('#transfer-phase').dataset.kind='neutral';
+ $('#transfer-progress').value=0;$('#transfer-count').textContent='No verified transfer selected';
+ $('#transfer-checksum').hidden=true;$('#transfer-checksum').textContent='';
+ transferMessage('Monitor cleared. Existing files and server receipts are unchanged.');
+ transferControls();
+}
+function bindTransferUi(){
+ $('#transfer-source').addEventListener('input',transferControls);
+ $('#transfer-destination').addEventListener('input',transferControls);
+ bind('#transfer-refresh',refreshTransfers);
+ bind('#transfer-send',()=>submitTransfer('pc_to_phone'));
+ bind('#transfer-receive',()=>submitTransfer('phone_to_pc'));
+ bind('#transfer-check',async()=>{
+   const id=$('#transfer-receipt').value.trim();
+   if(!transferIdentity(id)){transferMessage('Enter the 32-character retained transfer ID.');return;}
+   transferRemember(id);transferUi.row=null;transferControls();await pollTransfer(id);
+ });
+ bind('#transfer-clear',clearTransferMonitor);
+ bind('#transfer-resume',()=>submitTransfer(transferUi.row?.direction==='phone_to_pc'?'phone_to_pc':'pc_to_phone',true));
+ bind('#transfer-cancel',cancelMonitoredTransfer);
+ bind('#transfer-choose-source',()=>openTransferPicker('source'));
+ bind('#transfer-choose-destination',()=>openTransferPicker('destination'));
+ bind('#transfer-picker-close',()=>$('#transfer-picker').close());
+ bind('#transfer-folder-open',()=>browseTransferFolder($('#transfer-folder').value.trim()));
+ bind('#transfer-folder-up',()=>browseTransferFolder(transferParent(transferUi.folder)));
+ bind('#transfer-folder-select',selectTransferFolder);
+ $('#transfer-folder').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();browseTransferFolder(event.target.value.trim());}});
+ transferControls();
+}
+// END paired transfer workspace
+
 function bind(id,fn){$(id).addEventListener('click',async()=>{try{await fn()}catch(e){toast(e.message)}})}
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 bind('#connect',connect);bind('#reconnect',connect);$('#token').addEventListener('keydown',e=>{if(e.key==='Enter')connect()});
@@ -578,5 +859,6 @@ bind('#file-download',async()=>{if(!state.selectedFile)return;const blob=await r
 $('#file-upload').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;let path=($('#path').value==='.'?'':$('#path').value.replace(/\/$/,'')+'/')+file.name;try{await request('/files/upload'+qp({path}),{method:'PUT',body:file,headers:{'Content-Type':'application/octet-stream'}});toast('Uploaded '+file.name);await files()}catch(err){toast(err.message)}e.target.value=''});
 bind('#process-refresh',processes);bind('#system-refresh',system);
 bind('#diagnostic-refresh',loadDiagnostics);$('#diagnostic-app').addEventListener('keydown',e=>{if(e.key==='Enter')loadDiagnostics()});
+bindTransferUi();
 bindPointer($('#desktop-image'),'desktop');bindPointer($('#android-image'),'android');
 startScreenRefresh();

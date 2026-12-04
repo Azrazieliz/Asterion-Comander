@@ -774,8 +774,11 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
             _cancels.pop(key,None)
             _active_sources.pop(key,None)
 
-def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0):
-    dest=safe_path(data.pc_path)
+def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None):
+    try:
+        dest=safe_path(data.pc_path)
+    except PermissionError as exc:
+        raise HTTPException(403,"Destination path access denied") from exc
     if not dest.parent.is_dir() or dest.is_dir():
         raise HTTPException(422,"Select a Windows filename in an existing authorized directory")
     paired=phone_pairing()
@@ -783,8 +786,14 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0):
     destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
     pairing_key=hashlib.sha256(paired["token"].encode()).hexdigest()
     key=hashlib.sha256(("phone-export:"+data.export_id+":"+destination_key).encode()).hexdigest()[:32]
+    # Explicit resume must prove the original export and exact destination
+    # before any queue entry, path creation or network transfer is possible.
+    if expected_id is not None and expected_id!=key:
+        raise HTTPException(409,"Choose the original prepared file and exact Windows destination")
     with _guard:
         prior=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+        if expected_id is not None and prior is None:
+            raise HTTPException(404,"Original export receipt unavailable; no new transfer submitted")
         if prior is not None:
             if (prior.get("direction")!="phone_to_pc" or prior.get("export_id")!=data.export_id
                 or prior.get("destination_key")!=destination_key or prior.get("pairing_key")!=pairing_key):

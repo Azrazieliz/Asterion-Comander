@@ -1863,7 +1863,8 @@ public final class MainActivity extends Activity {
       .setNegativeButton("Cancel",null).show();
   }
 
-  private void promptPhoneExport(){
+  private void promptPhoneExport(){promptPhoneExport("");}
+  private void promptPhoneExport(String resumeId){
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
     io.execute(()->{
       try{
@@ -1871,7 +1872,8 @@ public final class MainActivity extends Activity {
         JSONObject entry=exports.optJSONObject(0);
         runOnUiThread(()->{
           if(destroyed)return;
-          if(entry!=null)showPhoneExport(entry);
+          if(entry!=null)showPhoneExport(entry,resumeId);
+          else if(!resumeId.isEmpty())transferStatus("Original prepared file is no longer available. A new selection cannot resume its receipt.");
           else{
             Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
             picker.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1895,7 +1897,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
               transferSubmitting=false;if(destroyed)return;
               transferStatus("Phone file prepared · "+entry.optString("name")+" · "+entry.optLong("size")+" bytes");
-              showPhoneExport(entry);
+              showPhoneExport(entry,"");
             });
           }catch(Exception e){runOnUiThread(()->{
             transferSubmitting=false;if(!destroyed)transferStatus("File preparation failed: "+e.getClass().getSimpleName());
@@ -1903,13 +1905,13 @@ public final class MainActivity extends Activity {
         });
       }).setNegativeButton("Cancel",null).show();
   }
-  private void showPhoneExport(JSONObject entry){
+  private void showPhoneExport(JSONObject entry,String resumeId){
     String id=entry.optString("id"),name=entry.optString("name");
     if(!id.matches("[a-f0-9]{32}")){toast("Invalid prepared file");return;}
     new AlertDialog.Builder(this).setTitle(name)
       .setMessage(entry.optLong("size")+" bytes ready for the paired Windows worker.\n\nSHA-256: "+entry.optString("sha256")+
         "\n\nUse Receive on Windows when its paired LAN API is reachable. The Windows worker can also retrieve this same authorized file through its native WSS session. To resume, choose the same Windows destination.")
-      .setPositiveButton("Receive on Windows",(dialog,which)->promptPhoneExportDestination(entry))
+      .setPositiveButton(resumeId.isEmpty()?"Receive on Windows":"Resume on Windows",(dialog,which)->promptPhoneExportDestination(entry,resumeId))
       .setNeutralButton("Revoke",(dialog,which)->new AlertDialog.Builder(this)
         .setTitle("Revoke prepared copy?").setMessage("This removes only Control's private snapshot, not the original document. Incomplete receives cannot resume after revocation.")
         .setPositiveButton("Revoke",(d,w)->{
@@ -1920,7 +1922,7 @@ public final class MainActivity extends Activity {
         }).setNegativeButton("Cancel",null).show())
       .setNegativeButton("Close",null).show();
   }
-  private void promptPhoneExportDestination(JSONObject entry){
+  private void promptPhoneExportDestination(JSONObject entry,String resumeId){
     String id=entry.optString("id");
     EditText field=input("Downloads\\"+entry.optString("name","phone-file"),false,"Authorized Windows file path");
     new AlertDialog.Builder(this).setTitle("Windows destination")
@@ -1928,18 +1930,21 @@ public final class MainActivity extends Activity {
       .setView(field).setPositiveButton("Receive",(dialog,which)->{
         String path=field.getText().toString().trim();
         if(path.isEmpty()){toast("Choose a destination filename");return;}
-        submitPhoneExport(id,path);
+        submitPhoneExport(id,path,resumeId);
       }).setNegativeButton("Cancel",null).show();
   }
-  private void submitPhoneExport(String exportId,String pcPath){
+  private void submitPhoneExport(String exportId,String pcPath,String resumeId){
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
     transferSubmitting=true;transferStatus("Requesting a verified Windows receive…");
     io.execute(()->{
       try{
-        JSONObject result=pcTransferRequest("/api/v1/phone/exports/receive","POST",
+        String endpoint=resumeId.isEmpty()?"/api/v1/phone/exports/receive":
+            "/api/v1/phone/exports/"+resumeId+"/resume";
+        JSONObject result=pcTransferRequest(endpoint,"POST",
             new JSONObject().put("export_id",exportId).put("pc_path",pcPath));
         String id=result.getString("id");
-        if(!id.matches("[a-f0-9]{32}")||!"phone_to_pc".equals(result.optString("direction")))
+        if(!id.matches("[a-f0-9]{32}")||(!resumeId.isEmpty()&&!resumeId.equals(id))||
+            !"phone_to_pc".equals(result.optString("direction")))
           throw new IllegalStateException("Invalid receive receipt");
         runOnUiThread(()->{
           transferSubmitting=false;rememberTransfer(id);
@@ -1973,7 +1978,9 @@ public final class MainActivity extends Activity {
       toast("Check or finish the current transfer first");return;
     }
     if("phone_to_pc".equals(prefs.getString("last_transfer_direction",""))){
-      promptPhoneExport();return;
+      String original=prefs.getString("last_transfer_id","");
+      if(!original.matches("[a-f0-9]{32}")){toast("No retained receive receipt");return;}
+      promptPhoneExport(original);return;
     }
     String id=prefs.getString("last_transfer_id","");
     if(!id.matches("[a-f0-9]{32}")){
