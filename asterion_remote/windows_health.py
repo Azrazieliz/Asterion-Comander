@@ -25,9 +25,9 @@ $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
 function Q($key,$ns,$class,$props,$filter='') {
   try {
-    $args=@{Namespace=$ns;ClassName=$class;OperationTimeoutSec=2;ErrorAction='Stop'}
-    if($filter){$args.Filter=$filter}
-    $rows=@(Get-CimInstance @args | Select-Object -Property $props)
+    $queryParams=@{Namespace=$ns;ClassName=$class;OperationTimeoutSec=2;ErrorAction='Stop'}
+    if($filter){$queryParams.Filter=$filter}
+    $rows=@(Get-CimInstance @queryParams | Select-Object -Property $props)
     [pscustomobject]@{key=$key;ok=$true;rows=$rows}|ConvertTo-Json -Depth 4 -Compress
     return
   } catch {
@@ -193,6 +193,8 @@ def _battery_packs(records, report):
     # never assume that the order of multiple battery providers matches.
     if not packs:
         packs = copy.deepcopy(reported)
+        for pack in packs:
+            pack["report_sampled_at"] = report.get("sampled_at")
     elif len(packs) == len(reported) == 1:
         pack = packs[0]
         used = []
@@ -210,7 +212,7 @@ def _battery_packs(records, report):
     return packs
 
 
-_ENGINE = re.compile(r"^(?:pid_\d+_)?(luid_[^ ]+?_phys_\d+_eng_\d+_engtype_.+)$", re.I)
+_ENGINE = re.compile(r"^(?:pid_\d+_)?(luid_[^ ]+?_phys_\d+_eng_\d+)(?:_engtype_.*)?$", re.I)
 
 
 def _gpu_utilization(rows, source):
