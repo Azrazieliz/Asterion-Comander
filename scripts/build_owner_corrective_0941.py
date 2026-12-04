@@ -26,7 +26,7 @@ WORK=ROOT/"_owner_0941"
 WORK.mkdir(exist_ok=True)
 LOG=WORK/"build.log"
 ENV=dict(os.environ,JAVA_HOME=str(JAVA),ANDROID_HOME=str(SDK),ANDROID_SDK_ROOT=str(SDK),
-         ASTERION_OWNER_KEYSTORE_PATH=str(KEY),GRADLE_USER_HOME="D:/AsterionGradleCache",
+         ASTERION_OWNER_KEYSTORE_PATH=str(KEY),GRADLE_USER_HOME=str(WORK/"gradle-home"),
          GIT_TERMINAL_PROMPT="0",GCM_INTERACTIVE="Never",
          TEMP=str(WORK/"tmp"),TMP=str(WORK/"tmp"))
 (WORK/"tmp").mkdir(exist_ok=True)
@@ -155,7 +155,10 @@ def main():
             ("nativeLoadProfile","nativeGenerate","nativeConfigureContext","nativeAnalyzeImage","nativeVisionAvailable","nativeBackendReport","nativeVulkanProbe")),"Native JNI contract mismatch")
     emit("runtime_assets_verified",artifact=ARTIFACT,native_sha256=native_sha,model_sha256=MODEL_SHA)
     g=gradle()
-    emit("building_signed_candidate",gradle="9.3.1",version="0.9.41")
+    # The shared Windows transform cache failed to expose the Tor AAR's actual
+    # classes despite a valid download. Use an isolated Gradle home. Do not
+    # alter shared caches, installed dependencies or owner toolchains.
+    emit("building_signed_candidate",gradle="9.3.1",version="0.9.41",isolated_cache=True)
     with LOG.open("wb") as out:
         run([g,"--no-daemon","--max-workers=2","--console=plain",":app:assembleRelease"],cwd=ROOT/"android",stdout=out,stderr=subprocess.STDOUT,timeout=1800)
     apk=ROOT/"android/app/build/outputs/apk/release/app-release.apk"
