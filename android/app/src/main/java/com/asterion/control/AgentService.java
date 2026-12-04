@@ -462,6 +462,17 @@ public final class AgentService extends Service {
       try { json(out,200,continuation.dispatch()); }
       catch(Exception e){json(out,400,error(e.getMessage()));}return;
     }
+    // POST is deliberate: export reads must pass the owner's file-transfer
+    // policy even though the immutable range read is idempotent.
+    if(method.equals("POST")&&path.equals("/transfer/export/list")){
+      try{if(body.length()!=0)throw new IllegalArgumentException("Invalid export list request");
+        json(out,200,PhoneExportStore.list(this));}
+      catch(Exception e){json(out,400,error("Prepared export unavailable"));}return;
+    }
+    if(method.equals("POST")&&path.equals("/transfer/export/chunk")){
+      try{json(out,200,PhoneExportStore.chunk(this,body));}
+      catch(Exception e){json(out,400,error("Export not authorized or invalid range"));}return;
+    }
     if(method.equals("GET")&&path.startsWith("/transfer/status/")){
       try{json(out,200,transfers.status(path.substring("/transfer/status/".length())));}
       catch(Exception e){json(out,404,error("Transfer not found or expired"));}

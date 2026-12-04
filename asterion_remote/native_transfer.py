@@ -1,4 +1,4 @@
-"""PC-to-Samsung Wi-Fi transfer through the paired Asterion native agent.
+"""Bidirectional file transfer through the paired Asterion native agent.
 
 The file bytes travel directly between Windows and Android over the user's
 private LAN/VPN. No GitHub, cloud, ADB, Desktop Commander or public URL carries
@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import base64
 import os
+import re
 import stat
 import threading
 import time
@@ -36,6 +37,10 @@ class TransferRequest(BaseModel):
     name: str | None = Field(default=None,max_length=180)
 
 class ResumeTransferRequest(BaseModel):
+    pc_path: str = Field(min_length=1,max_length=2048)
+
+class ExportReceiveRequest(BaseModel):
+    export_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     pc_path: str = Field(min_length=1,max_length=2048)
 
 def _name(value: str) -> str:
@@ -76,7 +81,7 @@ class _TransferTransport:
             payload={"transfer_id":identity,"offset":int(kwargs["headers"]["X-Transfer-Offset"]),
                 "data":base64.b64encode(kwargs["content"]).decode("ascii")}
             method="POST"
-        elif path.startswith("/transfer/") and path!="/transfer/start":
+        elif path.startswith("/transfer/") and path!="/transfer/start" and not path.startswith("/transfer/export/"):
             path,identity=path.rsplit("/",1)
             payload={"transfer_id":identity}
             method="POST"
@@ -99,6 +104,25 @@ class _TransferTransport:
             pass
         # Safe read fallback; authorization and transfer identity are unchanged.
         rsp=self._via(alternate,"GET",url,**kwargs)
+        if rsp.is_success:self.route=alternate
+        return rsp
+
+    def export_read(self,path,payload):
+        # Both endpoints are strictly read-only; POST merely preserves the
+        # Android file-transfer policy. Unlike a write, a lost reply is safe
+        # to retry using the same immutable export identity and exact range.
+        if path not in ("/transfer/export/list","/transfer/export/chunk"):
+            raise ValueError("Unsupported export read")
+        url=self.base+path
+        preferred=self.route
+        alternate="native-wss" if preferred=="private-wifi" else "private-wifi"
+        kwargs={"json":payload,"headers":{"Authorization":"Bearer "+self.token}}
+        try:
+            rsp=self._via(preferred,"POST",url,**kwargs)
+            if rsp.status_code not in (502,503,504):return rsp
+        except httpx.TransportError:
+            pass
+        rsp=self._via(alternate,"POST",url,**kwargs)
         if rsp.is_success:self.route=alternate
         return rsp
 
@@ -463,7 +487,7 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
         if record is None:raise HTTPException(404,"Unknown transfer")
         identity=record.get("phone_transfer_id")
         digest=record.get("sha256")
-        if (record.get("state")!="outcome_unknown" or not isinstance(identity,str)
+        if (record.get("direction")=="phone_to_pc" or record.get("state")!="outcome_unknown" or not isinstance(identity,str)
             or not identity or len(identity)>64 or not all(c.isalnum() or c in "_-" for c in identity)
             or not isinstance(digest,str) or len(digest)!=64
             or any(c not in "0123456789abcdef" for c in digest)):
@@ -498,6 +522,7 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
 
 def _reconcile_receipt(job: dict) -> dict:
     """Read only: an interrupted transfer must never dispatch a new start/finish."""
+    if job.get("direction")=="phone_to_pc":return job
     identity=job.get("phone_transfer_id")
     checksum=job.get("sha256")
     if job.get("state")!="outcome_unknown" or not identity or not checksum:
@@ -578,3 +603,221 @@ def cancel_transfer(key: str):
             return {"ok":False,"state":job["state"]}
         _cancels[key].set()
     return {"ok":True,"state":"cancelling"}
+
+
+# Reverse transfer uses the SAME queue, pairing, receipt ledger and transport.
+# The phone is the source authority; Windows never supplies an Android path.
+def _export_list(client):
+    response=client.export_read("/transfer/export/list",{})
+    response.raise_for_status()
+    body=response.json()
+    if not isinstance(body,dict) or body.get("ok") is not True:
+        raise ValueError("Invalid export list")
+    entries=body.get("exports")
+    if not isinstance(entries,list) or len(entries)>1:
+        raise ValueError("Invalid export list")
+    for row in entries:
+        if (not isinstance(row,dict) or not re.fullmatch(r"[a-f0-9]{32}",str(row.get("id","")))
+            or row.get("state")!="ready" or type(row.get("size")) is not int
+            or not 0<=row["size"]<=TRANSFER_LIMIT or not isinstance(row.get("name"),str)
+            or not 1<=len(row["name"])<=180 or not re.fullmatch(r"[a-f0-9]{64}",str(row.get("sha256","")))
+            or type(row.get("chunk_max")) is not int or not 1<=row["chunk_max"]<=CHUNK
+            or type(row.get("expires_at_ms")) is not int):
+            raise ValueError("Invalid prepared export metadata")
+    return entries
+
+def list_phone_exports():
+    paired=phone_pairing()
+    if not paired:raise HTTPException(503,"Phone not paired")
+    try:
+        with httpx.Client(timeout=httpx.Timeout(12.0,connect=3.0),trust_env=False,follow_redirects=False) as http:
+            client=_TransferTransport(http,paired["base_url"],paired["token"])
+            client.route="native-wss"
+            return {"ok":True,"exports":_export_list(client),"transport":client.route}
+    except (httpx.HTTPError,ValueError,TypeError) as exc:
+        raise HTTPException(503,"Prepared phone exports unavailable: "+type(exc).__name__) from exc
+
+def _read_export_chunk(client,meta,offset,length):
+    response=client.export_read("/transfer/export/chunk",
+        {"export_id":meta["id"],"offset":offset,"length":length})
+    response.raise_for_status()
+    row=response.json()
+    if (not isinstance(row,dict) or row.get("id")!=meta["id"] or row.get("sha256")!=meta["sha256"]
+        or type(row.get("size")) is not int or row["size"]!=meta["size"]
+        or row.get("state")!="ready" or type(row.get("offset")) is not int or row["offset"]!=offset
+        or type(row.get("length")) is not int or row["length"]!=length):
+        raise ValueError("Prepared export identity or range changed")
+    encoded=row.get("data")
+    if not isinstance(encoded,str) or len(encoded)!=4*((length+2)//3):
+        raise ValueError("Invalid export chunk length")
+    chunk=base64.b64decode(encoded,validate=True)
+    if len(chunk)!=length or hashlib.sha256(chunk).hexdigest()!=row.get("chunk_sha256"):
+        raise ValueError("Export chunk checksum mismatch")
+    return chunk
+
+def _digest_file(path,expected_size,cancel):
+    digest=hashlib.sha256()
+    total=0
+    before=path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size!=expected_size:
+        raise ValueError("Destination is not the expected regular file")
+    with path.open("rb") as f:
+        opened=os.fstat(f.fileno())
+        if _source_signature(opened)!=_source_signature(before):
+            raise ValueError("Destination changed during verification")
+        while data:=f.read(1024*1024):
+            if cancel.is_set():raise InterruptedError("Cancelled")
+            digest.update(data);total+=len(data)
+        _require_source_unchanged(f,_source_signature(opened))
+    if total!=expected_size or _source_signature(path.lstat())!=_source_signature(before):
+        raise ValueError("Destination changed during verification")
+    return digest.hexdigest()
+
+def _publish_export(part,dest):
+    # No overwrite, including a race after admission. Windows rename fails
+    # when the target exists. POSIX link is atomic/no-clobber; both paths are
+    # in the same directory. Fail closed if the filesystem lacks support.
+    if os.name=="nt":
+        os.rename(part,dest)
+    else:
+        os.link(part,dest)
+        part.unlink()
+
+def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
+    part=dest.parent/(".asterion-export-"+key+".part")
+    try:
+        with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),trust_env=False,follow_redirects=False) as http:
+            route=_TransferTransport(http,paired["base_url"],paired["token"])
+            route.route="native-wss"
+            row=dict(_jobs[key])
+            offered=_export_list(route)
+            meta=next((x for x in offered if x["id"]==row["export_id"]),None)
+            if meta is None:raise ValueError("Selected phone export expired or was revoked")
+            size,digest=meta["size"],meta["sha256"]
+            if max_upload and size>max_upload:
+                raise ValueError("Configured Windows upload limit exceeded")
+            if row.get("sha256") and (row["sha256"]!=digest or row["size"]!=size):
+                raise ValueError("Retained export identity changed")
+            if safe_path(str(dest))!=dest or not dest.parent.is_dir():
+                raise ValueError("Destination authorization changed")
+            _update(key,state="transferring",size=size,sha256=digest,android_name=meta["name"],transport=route.route)
+            # If publication succeeded but its acknowledgment was lost, verify
+            # the already-existing file. Do not overwrite or create a copy.
+            if dest.exists() or dest.is_symlink():
+                if row.get("sha256")!=digest or row.get("bytes_sent")!=size:
+                    raise FileExistsError("Destination exists; no overwrite")
+                if _digest_file(dest,size,cancel)!=digest:
+                    raise ValueError("Existing destination checksum differs")
+                if part.exists() and not part.is_symlink() and part.samefile(dest):
+                    part.unlink()
+            else:
+                flags=os.O_RDWR|os.O_CREAT|os.O_EXCL|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)
+                if part.exists() or part.is_symlink():
+                    if not row.get("sha256"):
+                        raise ValueError("Unassociated partial file; no reuse")
+                    before=part.lstat()
+                    if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1:
+                        raise ValueError("Invalid partial file")
+                    fd=os.open(part,os.O_RDWR|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0))
+                    opened=os.fstat(fd)
+                    if (opened.st_dev,opened.st_ino)!=(before.st_dev,before.st_ino):
+                        os.close(fd);raise ValueError("Partial file changed")
+                else:
+                    if row.get("bytes_sent",0)>0:
+                        raise ValueError("Retained partial bytes unavailable")
+                    fd=os.open(part,flags,0o600)
+                with os.fdopen(fd,"r+b") as output:
+                    offset=os.fstat(output.fileno()).st_size
+                    if not row.get("bytes_sent",0)<=offset<=size:
+                        raise ValueError("Retained partial offset changed")
+                    # Re-hash all locally retained bytes before resuming.
+                    checksum=hashlib.sha256()
+                    output.seek(0)
+                    remaining=offset
+                    while remaining:
+                        if cancel.is_set():raise InterruptedError("Cancelled")
+                        chunk=output.read(min(1024*1024,remaining))
+                        if not chunk:raise ValueError("Partial file truncated")
+                        checksum.update(chunk);remaining-=len(chunk)
+                    output.seek(offset)
+                    _update(key,bytes_sent=offset,recovered_bytes=offset,transport=route.route)
+                    while offset<size:
+                        if cancel.is_set():raise InterruptedError("Cancelled")
+                        if phone_pairing()!=paired:
+                            raise ValueError("Phone registration changed")
+                        length=min(meta["chunk_max"],size-offset)
+                        chunk=_read_export_chunk(route,meta,offset,length)
+                        output.write(chunk);output.flush();os.fsync(output.fileno())
+                        checksum.update(chunk);offset+=len(chunk)
+                        _update(key,bytes_sent=offset,transport=route.route)
+                    if checksum.hexdigest()!=digest:
+                        raise ValueError("Complete export checksum mismatch")
+                _update(key,state="verifying",bytes_sent=size)
+                if cancel.is_set():raise InterruptedError("Cancelled")
+                if safe_path(str(dest))!=dest or phone_pairing()!=paired:
+                    raise ValueError("Destination or phone authorization changed")
+                # Recheck the staged file itself, not just the streamed hash.
+                if _digest_file(part,size,cancel)!=digest:
+                    raise ValueError("Staged Windows file checksum mismatch")
+                _publish_export(part,dest)
+                if _digest_file(dest,size,threading.Event())!=digest:
+                    raise ValueError("Published Windows checksum mismatch")
+            _update(key,state="completed",bytes_sent=size,result={
+                "name":dest.name,"size":size,"sha256":digest,"verified":True,
+                "direction":"phone_to_pc","transport":route.route})
+    except Exception as e:
+        # Keep committed bytes for an explicit resume. Never replay a
+        # publication, delete the original Android file or replace a target.
+        _update(key,state="outcome_unknown",error=type(e).__name__+": "+str(e)[:160])
+    finally:
+        with _guard:
+            _cancels.pop(key,None)
+            _active_sources.pop(key,None)
+
+def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0):
+    dest=safe_path(data.pc_path)
+    if not dest.parent.is_dir() or dest.is_dir():
+        raise HTTPException(422,"Select a Windows filename in an existing authorized directory")
+    paired=phone_pairing()
+    if not paired:raise HTTPException(503,"Phone not paired")
+    destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
+    pairing_key=hashlib.sha256(paired["token"].encode()).hexdigest()
+    key=hashlib.sha256(("phone-export:"+data.export_id+":"+destination_key).encode()).hexdigest()[:32]
+    with _guard:
+        prior=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+        if prior is not None:
+            if (prior.get("direction")!="phone_to_pc" or prior.get("export_id")!=data.export_id
+                or prior.get("destination_key")!=destination_key or prior.get("pairing_key")!=pairing_key):
+                raise HTTPException(409,"Retained export authorization changed")
+            if key in _cancels or prior.get("state")=="completed":
+                return {"id":key,"status":prior["state"],"direction":"phone_to_pc"}
+            if prior.get("state")!="outcome_unknown":
+                raise HTTPException(409,"Retained export cannot resume")
+        elif dest.exists() or dest.is_symlink():
+            raise HTTPException(409,"Destination already exists; choose a different filename")
+        if len(_cancels)>=3:
+            raise HTTPException(429,"Asterion Control transfer queue full")
+        for active in _active_sources.values():
+            if active[0]=="receive:"+destination_key:
+                raise HTTPException(409,"Destination has an active receive")
+        record=dict(prior or {"id":key,"direction":"phone_to_pc","export_id":data.export_id,
+            "destination_key":destination_key,"pairing_key":pairing_key,"pc_name":dest.name,
+            "bytes_sent":0,"size":0,"created_at":time.time(),"result":None},
+            state="queued",error=None,updated_at=time.time())
+        try:
+            saved=session_journal.save_transfer_receipt(record)
+            if saved.get("state")!="queued":raise RuntimeError("Retained receipt advanced")
+        except Exception as exc:
+            raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
+        _jobs[key]=record
+        cancel=threading.Event()
+        _cancels[key]=cancel
+        _active_sources[key]=("receive:"+destination_key,"receive:"+key)
+    try:
+        _workers.submit(_receive_export,key,dest,paired,cancel,safe_path,max_upload)
+    except Exception:
+        with _guard:
+            _cancels.pop(key,None);_active_sources.pop(key,None)
+            _update(key,state="outcome_unknown",error="Receive worker unavailable")
+        raise HTTPException(503,"Receive worker unavailable")
+    return {"id":key,"status":"queued","direction":"phone_to_pc"}

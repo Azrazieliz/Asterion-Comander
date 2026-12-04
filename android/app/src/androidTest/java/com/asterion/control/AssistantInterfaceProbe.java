@@ -56,6 +56,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         Context context = getTargetContext();
         verifyAdaptiveAdmission(context);
         verifySymbolicComputation(context);
+        verifyPhoneExport(context);
         AssistantConversation conversation = new AssistantConversation();
         long revision = conversation.begin("Estimate a transfer");
         conversation.update(revision, "```asterion_ui\n" + DOCUMENT + "```", "completed");
@@ -228,6 +229,61 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             "verified deterministic calculation without model inference");
     }
 
+
+    private static void verifyPhoneExport(Context context)throws Exception{
+        // Actual Android document provider, private staging and random-access
+        // read, on the disposable emulator only. Never touch an owner device.
+        byte[] source=new byte[PhoneExportStore.CHUNK_MAX*2+37];
+        new java.util.Random(6511).nextBytes(source);
+        android.content.ContentValues values=new android.content.ContentValues();
+        values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"control-export-fixture.bin");
+        values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream");
+        values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"Download/Asterion Control Test");
+        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+        android.content.ContentResolver resolver=context.getContentResolver();
+        android.net.Uri uri=resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+        require(uri!=null,"emulator fixture creation");
+        try{
+            try(java.io.OutputStream out=resolver.openOutputStream(uri)){out.write(source);}
+            android.content.ContentValues published=new android.content.ContentValues();
+            published.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);
+            resolver.update(uri,published,null,null);
+            require(PhoneExportStore.list(context).getJSONArray("exports").length()==0,"no implicit phone export");
+            JSONObject export=PhoneExportStore.prepare(context,uri);
+            String id=export.getString("id");
+            String sha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(source));
+            require(sha.equals(export.getString("sha256"))&&export.getLong("size")==source.length,"actual Android snapshot SHA-256");
+            require(PhoneExportStore.list(context).getJSONArray("exports").getJSONObject(0).getString("id").equals(id),"durable export identity");
+            java.io.ByteArrayOutputStream combined=new java.io.ByteArrayOutputStream();
+            for(int offset=0;offset<source.length;){
+                int length=Math.min(PhoneExportStore.CHUNK_MAX,source.length-offset);
+                JSONObject args=new JSONObject().put("export_id",id).put("offset",offset).put("length",length);
+                JSONObject row=PhoneExportStore.chunk(context,args);
+                byte[] raw=java.util.Base64.getDecoder().decode(row.getString("data"));
+                require(java.util.Arrays.equals(raw,java.util.Arrays.copyOfRange(source,offset,offset+length)),"exact exported range");
+                require(row.getString("data").equals(PhoneExportStore.chunk(context,args).getString("data")),"idempotent export retry");
+                combined.write(raw);offset+=length;
+            }
+            require(java.util.Arrays.equals(source,combined.toByteArray()),"Android multichunk reconstruction");
+            for(JSONObject invalid:new JSONObject[]{
+                new JSONObject().put("export_id","../private").put("offset",0).put("length",1),
+                new JSONObject().put("export_id",id).put("offset",source.length).put("length",1),
+                new JSONObject().put("export_id",id).put("offset",0).put("length",1).put("path","/sdcard")
+            }){
+                try{PhoneExportStore.chunk(context,invalid);throw new AssertionError("unapproved export range accepted");}
+                catch(IllegalArgumentException expected){}
+            }
+            PhoneExportStore.revoke(context);
+            require(PhoneExportStore.list(context).getJSONArray("exports").length()==0,"revocation removes export");
+            try{PhoneExportStore.chunk(context,new JSONObject().put("export_id",id).put("offset",0).put("length",1));throw new AssertionError("revoked export still readable");}
+            catch(IllegalArgumentException expected){}
+            try(java.io.InputStream in=resolver.openInputStream(uri)){
+                require(java.util.Arrays.equals(source,in.readAllBytes()),"original document unchanged by revocation");
+            }
+        }finally{
+            PhoneExportStore.revoke(context);resolver.delete(uri,null,null);
+        }
+    }
 
     private static long metric(String report,String label){
         java.util.regex.Matcher m=java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label)+": ([0-9]+)").matcher(report);

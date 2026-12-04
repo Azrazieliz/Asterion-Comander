@@ -48,6 +48,8 @@ final class AndroidMcp {
     tools.put(tool("control_phone_transfer_status","Read an existing transfer receipt",args("transfer_id","string"),"transfer_id"));
     tools.put(tool("control_phone_transfer_finish","Request verified publication of an existing transfer",args("transfer_id","string"),"transfer_id"));
     tools.put(tool("control_phone_transfer_cancel","Cancel an existing unpublished transfer",args("transfer_id","string"),"transfer_id"));
+    tools.put(tool("control_phone_transfer_export_list","List only the locally selected, time-limited phone file export",null));
+    tools.put(tool("control_phone_transfer_export_chunk","Read a verified range of a locally selected export",args("export_id","string","offset","integer","length","integer"),"export_id","offset","length"));
     tools.put(tool("control_phone_performance_status","Read applied Android workload controls and observed pressure",null));
     tools.put(tool("control_phone_performance_mode","Set bounded phone workload mode: automatic, foreground, full, quiet",
       args("mode","string"),"mode"));
@@ -148,6 +150,10 @@ final class AndroidMcp {
         ControlPermissionMatrix.status(owner));
       case "control_phone_vpn_status":return textContent(ControlPrivateVpn.status(owner));
       case "control_phone_health":return textContent(owner.health());
+      case "control_phone_transfer_export_list":
+        if(args.length()!=0)throw new IllegalArgumentException("Invalid export list request");
+        return textContent(PhoneExportStore.list(owner));
+      case "control_phone_transfer_export_chunk":return textContent(PhoneExportStore.chunk(owner,args));
       case "control_phone_transfer_start":
         return textContent(owner.transferStore().start(args));
       case "control_phone_transfer_chunk":{

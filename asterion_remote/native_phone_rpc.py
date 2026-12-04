@@ -32,6 +32,8 @@ ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/transfer/status"): "control_phone_transfer_status",
     ("POST", "/transfer/finish"): "control_phone_transfer_finish",
     ("POST", "/transfer/cancel"): "control_phone_transfer_cancel",
+    ("POST", "/transfer/export/list"): "control_phone_transfer_export_list",
+    ("POST", "/transfer/export/chunk"): "control_phone_transfer_export_chunk",
     ("GET", "/ui"): "control_phone_ui",
     ("GET", "/screen"): "control_phone_screen",
     ("GET", "/apps"): "control_phone_apps",
@@ -91,6 +93,17 @@ class LocalPhoneRequest(BaseModel):
 def validate_transfer_arguments(path: str, args: dict):
     def invalid():
         raise HTTPException(422,detail={"state":"invalid_transfer_arguments","dispatched":False})
+    if path=="/transfer/export/list":
+        if args:invalid()
+        return
+    if path=="/transfer/export/chunk":
+        identity,offset,length=args.get("export_id"),args.get("offset"),args.get("length")
+        if (set(args)!={"export_id","offset","length"} or not isinstance(identity,str) or
+            not re.fullmatch("[a-f0-9]{32}",identity) or type(offset) is not int or
+            type(length) is not int or not 1<=length<=512*1024 or
+            not 0<=offset<=2*1024**3-length):
+            invalid()
+        return
     if path=="/transfer/start":
         name,size,digest=args.get("name"),args.get("size"),args.get("sha256")
         if (set(args)!={"name","size","sha256"} or not isinstance(name,str) or

@@ -223,7 +223,14 @@ final class PhoneDirectMcp {
       for(int b=7;b>=0;b--)out.write((int)(length>>>(b*8))&255);
     }
     byte[] mask=new byte[4];RANDOM.nextBytes(mask);out.write(mask);
-    for(int i=0;i<payload.length;i++)out.write(payload[i]^mask[i%4]);
+    // Bounded bulk writes avoid a TLS write/record for every masked byte.
+    // Keep RFC 6455 masking across buffer boundaries.
+    byte[] block=new byte[Math.min(32768,payload.length)];
+    for(int offset=0;offset<payload.length;){
+      int n=Math.min(block.length,payload.length-offset);
+      for(int i=0;i<n;i++)block[i]=(byte)(payload[offset+i]^mask[(offset+i)&3]);
+      out.write(block,0,n);offset+=n;
+    }
     out.flush();
   }
   private static long unsigned(InputStream in)throws Exception{

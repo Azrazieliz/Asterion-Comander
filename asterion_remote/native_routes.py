@@ -7,7 +7,8 @@ from fastapi.responses import Response
 from pydantic import AfterValidator, BaseModel, Field
 from .security import require_token
 from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
-from .native_transfer import TransferRequest, ResumeTransferRequest, start_transfer, resume_transfer, transfer_status, cancel_transfer
+from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportReceiveRequest,
+    start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive)
 
 router = APIRouter(prefix='/api/v1', dependencies=[Depends(require_token)])
 
@@ -159,6 +160,18 @@ def phone_transfer_cancel(key: str):
 def phone_transfer_resume(key: str,data: ResumeTransferRequest):
     from .app import safe_path
     return resume_transfer(key,data,safe_path)
+
+
+# Reverse direction: the source is selected and authorized on Android.
+# No Windows-supplied phone filesystem paths or arbitrary content URIs.
+@router.get('/phone/exports')
+def phone_exports():
+    return list_phone_exports()
+
+@router.post('/phone/exports/receive')
+def receive_phone_export(data: ExportReceiveRequest):
+    from .app import safe_path, MAX_UPLOAD
+    return start_export_receive(data,safe_path,MAX_UPLOAD)
 
 
 # A session executes explicitly authorized UI steps locally without a ChatGPT turn per gesture.

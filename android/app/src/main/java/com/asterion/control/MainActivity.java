@@ -82,7 +82,7 @@ public final class MainActivity extends Activity {
     MainActivity current=visibleActivity.get();
     return current==null||current.isFinishing()||current.isDestroyed()?null:current;
   }
-  private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122;
+  private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122,PHONE_EXPORT_REQUEST=123;
   private boolean pendingVpnFullTunnel=false;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -1359,8 +1359,9 @@ public final class MainActivity extends Activity {
     wide(toolsBody,integrations);
 
     gap(advancedPanel,12);LinearLayout transfer=card();
-    rowTitle(transfer,"Private file transfer","PC → Phone · Paired LAN or existing native WSS",icon("download",DesignSystem.TEAL,24));
-    gap(transfer,12);button(transfer,"Send a PC file to this phone","share",true,this::promptWifiTransfer);
+    rowTitle(transfer,"Private file transfer","Windows ↔ Phone · Paired LAN or native WSS",icon("download",DesignSystem.TEAL,24));
+    gap(transfer,12);button(transfer,"Receive a Windows file","share",true,this::promptWifiTransfer);
+    gap(transfer,9);button(transfer,"Send a phone file to Windows","share",true,this::promptPhoneExport);
     gap(transfer,9);button(transfer,"Check transfer status","refresh",false,this::checkLastTransfer);
      gap(transfer,9);button(transfer,"Resume retained transfer","refresh",false,this::promptResumeTransfer);
     transferCancelAction=v();button(transferCancelAction,"Cancel transfer","power",false,this::cancelWifiTransfer);
@@ -1820,6 +1821,95 @@ public final class MainActivity extends Activity {
       .setNegativeButton("Cancel",null).show();
   }
 
+  private void promptPhoneExport(){
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    io.execute(()->{
+      try{
+        JSONArray exports=PhoneExportStore.list(this).getJSONArray("exports");
+        JSONObject entry=exports.optJSONObject(0);
+        runOnUiThread(()->{
+          if(destroyed)return;
+          if(entry!=null)showPhoneExport(entry);
+          else{
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("*/*");picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try{startActivityForResult(picker,PHONE_EXPORT_REQUEST);}
+            catch(Exception unavailable){toast("Android document picker unavailable");}
+          }
+        });
+      }catch(Exception e){runOnUiThread(()->toast("Prepared file unavailable: "+e.getClass().getSimpleName()));}
+    });
+  }
+  private void preparePhoneExport(Uri uri){
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    new AlertDialog.Builder(this).setTitle("Prepare selected phone file")
+      .setMessage("Allow only the paired Windows computer to retrieve a private, checksum-verified copy of this selected document. The original is unchanged. Access expires after 24 hours or when you revoke it. Maximum 2 GiB.")
+      .setPositiveButton("Prepare",(dialog,which)->{
+        transferSubmitting=true;transferStatus("Preparing selected file and computing SHA-256…");
+        io.execute(()->{
+          try{
+            JSONObject entry=PhoneExportStore.prepare(this,uri);
+            runOnUiThread(()->{
+              transferSubmitting=false;if(destroyed)return;
+              transferStatus("Phone file prepared · "+entry.optString("name")+" · "+entry.optLong("size")+" bytes");
+              showPhoneExport(entry);
+            });
+          }catch(Exception e){runOnUiThread(()->{
+            transferSubmitting=false;if(!destroyed)transferStatus("File preparation failed: "+e.getClass().getSimpleName());
+          });}
+        });
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void showPhoneExport(JSONObject entry){
+    String id=entry.optString("id"),name=entry.optString("name");
+    if(!id.matches("[a-f0-9]{32}")){toast("Invalid prepared file");return;}
+    new AlertDialog.Builder(this).setTitle(name)
+      .setMessage(entry.optLong("size")+" bytes ready for the paired Windows worker.\n\nSHA-256: "+entry.optString("sha256")+
+        "\n\nUse Receive on Windows when its paired LAN API is reachable. The Windows worker can also retrieve this same authorized file through its native WSS session. To resume, choose the same Windows destination.")
+      .setPositiveButton("Receive on Windows",(dialog,which)->promptPhoneExportDestination(entry))
+      .setNeutralButton("Revoke",(dialog,which)->new AlertDialog.Builder(this)
+        .setTitle("Revoke prepared copy?").setMessage("This removes only Control's private snapshot, not the original document. Incomplete receives cannot resume after revocation.")
+        .setPositiveButton("Revoke",(d,w)->{
+          io.execute(()->{
+            try{PhoneExportStore.revoke(this);runOnUiThread(()->{if(!destroyed)transferStatus("Prepared copy revoked");});}
+            catch(Exception e){runOnUiThread(()->toast("Could not remove prepared copy: "+e.getClass().getSimpleName()));}
+          });
+        }).setNegativeButton("Cancel",null).show())
+      .setNegativeButton("Close",null).show();
+  }
+  private void promptPhoneExportDestination(JSONObject entry){
+    String id=entry.optString("id");
+    EditText field=input("Downloads\\"+entry.optString("name","phone-file"),false,"Authorized Windows file path");
+    new AlertDialog.Builder(this).setTitle("Windows destination")
+      .setMessage("Enter an authorized Windows path, including the filename. Existing files are never overwritten. For an interrupted receive, select the same path.")
+      .setView(field).setPositiveButton("Receive",(dialog,which)->{
+        String path=field.getText().toString().trim();
+        if(path.isEmpty()){toast("Choose a destination filename");return;}
+        submitPhoneExport(id,path);
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void submitPhoneExport(String exportId,String pcPath){
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    transferSubmitting=true;transferStatus("Requesting a verified Windows receive…");
+    io.execute(()->{
+      try{
+        JSONObject result=pcTransferRequest("/api/v1/phone/exports/receive","POST",
+            new JSONObject().put("export_id",exportId).put("pc_path",pcPath));
+        String id=result.getString("id");
+        if(!id.matches("[a-f0-9]{32}")||!"phone_to_pc".equals(result.optString("direction")))
+          throw new IllegalStateException("Invalid receive receipt");
+        runOnUiThread(()->{
+          transferSubmitting=false;rememberTransfer(id);
+          prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
+          if(!destroyed){transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id);}
+        });
+      }catch(Exception e){runOnUiThread(()->{
+        transferSubmitting=false;
+        if(!destroyed)transferStatus("Windows receive not confirmed. Prepared copy retained; retry the same destination or retrieve from the paired worker. No new file identity will be generated.");
+      });}
+    });
+  }
   private void promptWifiTransfer(){
     if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
       toast("Pair your Windows computer first");return;
@@ -1839,6 +1929,9 @@ public final class MainActivity extends Activity {
   private void promptResumeTransfer(){
     if(transferSubmitting||activeTransferId!=null){
       toast("Check or finish the current transfer first");return;
+    }
+    if("phone_to_pc".equals(prefs.getString("last_transfer_direction",""))){
+      promptPhoneExport();return;
     }
     String id=prefs.getString("last_transfer_id","");
     if(!id.matches("[a-f0-9]{32}")){
@@ -1949,6 +2042,7 @@ public final class MainActivity extends Activity {
         runOnUiThread(()->{
           transferSubmitting=false;
           rememberTransfer(id);
+          prefs.edit().putString("last_transfer_direction","pc_to_phone").commit();
           if(destroyed)return;
           transferStatus("Transfer accepted · awaiting first progress");
           beginTransferPolling(id);
@@ -1979,10 +2073,20 @@ public final class MainActivity extends Activity {
             return;
           }
           String state=job.optString("state","unknown");
+          boolean reverse="phone_to_pc".equals(job.optString("direction",""));
+          prefs.edit().putString("last_transfer_direction",reverse?"phone_to_pc":"pc_to_phone").apply();
           long sent=job.optLong("bytes_sent",0),total=job.optLong("size",0);
           if(state.equals("completed")){
             JSONObject receipt=job.optJSONObject("result");
             releaseTransferMonitor();
+            if(reverse){
+              boolean verified=receipt!=null&&receipt.optBoolean("verified",false)&&total>=0&&sent==total&&
+                receipt.optLong("size",-1)==total&&"phone_to_pc".equals(receipt.optString("direction"))&&
+                receipt.optString("sha256").matches("[a-f0-9]{64}");
+              transferStatus(verified?"Windows file verified · "+receipt.optString("name")+"\nSHA-256: "+receipt.optString("sha256"):
+                "Windows receipt incomplete; publication not verified");
+              return;
+            }
             boolean verified=receipt!=null&&receipt.optBoolean("verified",false)&&
               total>=0&&sent==total&&receipt.optLong("size",-1)==total&&
               receipt.optString("location").startsWith("Downloads/Asterion Control/")&&
@@ -1997,7 +2101,8 @@ public final class MainActivity extends Activity {
             transferStatus("Transfer "+state+": "+job.optString("error",""));
           }else if(state.equals("outcome_unknown")&&!job.optBoolean("worker_active",true)){
             releaseTransferMonitor();
-            transferStatus("Transfer outcome unknown. Original receipt retained. Use Resume retained transfer to reselect the source, if Android still has the identity.");
+            transferStatus(reverse?"Receive interrupted or unverified. Use Send a phone file to Windows and select the same destination to resume.":
+              "Transfer outcome unknown. Original receipt retained. Use Resume retained transfer to reselect the source, if Android still has the identity.");
           }else{
             double percent=total>0?Math.max(0,Math.min(100.0,100.0*sent/total)):0;
             transferStatus(state+" · "+sent+" / "+total+" bytes · "+
@@ -3196,6 +3301,10 @@ public final class MainActivity extends Activity {
           "Screen sharing authorization was not granted by Android");
       }
       handler.postDelayed(this::updateConnectionIssue,500);
+    }
+    if(request==PHONE_EXPORT_REQUEST){
+      if(code==RESULT_OK&&data!=null&&data.getData()!=null)preparePhoneExport(data.getData());
+      return;
     }
     if(request==VPN_IMPORT_REQUEST){
       if(code==RESULT_OK&&data!=null&&data.getData()!=null){
