@@ -2423,8 +2423,12 @@ public final class MainActivity extends Activity {
     if(batteryMeter!=null)batteryMeter.setProgress(percent<0?0:(float)(percent/100));
     if(memoryMeter!=null)memoryMeter.setProgress((float)(1.0-(double)m.availMem/(double)m.totalMem));
     if(storageMeter!=null)storageMeter.setProgress((float)(1.0-(double)fs.getAvailableBytes()/(double)fs.getTotalBytes()));
+    // Touch authorization and the phone transport are independent. Stopping
+    // the agent does not revoke Accessibility, so always expose the local
+    // start action when the listener needs recovery, regardless of permission.
     if(phoneAccessAction!=null)phoneAccessAction.setVisibility(
-      ControlAccessibilityService.active==null?View.VISIBLE:View.GONE);
+      (!AgentService.running||!AgentService.listenerReady||ControlAccessibilityService.active==null)
+        ?View.VISIBLE:View.GONE);
     if(phoneCaptureAction!=null)phoneCaptureAction.setVisibility(
       CaptureService.active?View.GONE:View.VISIBLE);
     if(phoneStopAction!=null)phoneStopAction.setVisibility(
