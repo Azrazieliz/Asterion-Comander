@@ -217,6 +217,15 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         JSONObject metrics=OnDeviceLlm.status(context).getJSONObject("last_completed_generation");
         require("native_symbolic".equals(metrics.getString("engine"))&&!metrics.getBoolean("model_used")
             &&metrics.getBoolean("local_compute_verified"),"truthful model-free telemetry");
+        InferenceGate.Request arithmetic=new InferenceGate.Request();
+        String calculated=OnDeviceLlm.generate(context,
+            "What's √64/0.125+1.11 and is it bigger than 65.9?",arithmetic);
+        require(calculated.contains("No. 65.11 < 65.9")&&"end_of_generation".equals(arithmetic.finishReason()),
+            "owner audit arithmetic end-to-end regression");
+        JSONObject calculationMetrics=OnDeviceLlm.status(context).getJSONObject("last_completed_generation");
+        require("native_calculator".equals(calculationMetrics.getString("engine"))&&
+            !calculationMetrics.getBoolean("model_used")&&calculationMetrics.getBoolean("local_compute_verified"),
+            "verified deterministic calculation without model inference");
     }
 
 
