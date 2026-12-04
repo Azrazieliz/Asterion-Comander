@@ -18,7 +18,36 @@ public final class BrowserNavigationPolicyTest {
         for(String bad:new String[]{"javascript:alert(1)","file:///etc/passwd","data:text/html,test","intent://x","https://user:pass@example.com/","https://example.com:65536","https://example.com:0","https://example.com\\evil","https://example.com\nother","https://","https://example.com:bad"}){
             equal(home,BrowserNavigationPolicy.resolve(bad,P));
         }
-        equal("https://example.com/a%20b",BrowserNavigationPolicy.sessionUrl("https://example.com/a%20b?token=secret#oauth"));
+        // The former path-only fallback silently reopened the wrong page.
+        // Refusing a non-replayable/sensitive link preserves the privacy gate.
+        equal(home,BrowserNavigationPolicy.sessionUrl("https://example.com/a%20b?token=secret#oauth"));
+        String images="https://www.bing.com/images/search?q=olive+oil&form=HDRSC3&first=1&cw=1080&ch=2340";
+        String other="https://www.bing.com/images/search?q=black+olives&form=HDRSC3&first=1";
+        equal(images,BrowserNavigationPolicy.sessionUrl(images));
+        equal(other,BrowserNavigationPolicy.sessionUrl(other));
+        equal(false,BrowserNavigationPolicy.sessionUrl(images).equals(BrowserNavigationPolicy.sessionUrl(other)));
+        String encoded="https://www.bing.com/images/search?q=huile%20d%27olive%20%26%20citron&FORM=HDRSC3#results";
+        equal(encoded,BrowserNavigationPolicy.sessionUrl(encoded));
+        equal(encoded,BrowserNavigationPolicy.resolve(BrowserNavigationPolicy.sessionUrl(encoded),P));
+        equal("https://www.google.com/search?q=olive+oil&tbm=isch",BrowserNavigationPolicy.sessionUrl("https://www.google.com/search?q=olive+oil&tbm=isch"));
+        equal("https://duckduckgo.com/?q=olive+oil&ia=images",BrowserNavigationPolicy.sessionUrl("https://duckduckgo.com/?q=olive+oil&ia=images"));
+        equal("https://search.brave.com/images?q=olive+oil&source=web",BrowserNavigationPolicy.sessionUrl("https://search.brave.com/images?q=olive+oil&source=web"));
+        equal("https://example.com/article?page=2#section-3",BrowserNavigationPolicy.sessionUrl("https://example.com/article?page=2#section-3"));
+        equal("https://example.com/a%20b",BrowserNavigationPolicy.sessionUrl("https://example.com/a%20b"));
+        for(String sensitive:new String[]{
+            "https://example.com/?access_token=secret",
+            "https://example.com/?%74oken=secret",
+            "https://example.com/?q=olive+oil&code=secret",
+            "https://example.com/?q=olive+oil;token=secret",
+            "https://example.com/?q=https%3A%2F%2Fexample.com%2F%3Ftoken%3Dsecret",
+            "https://example.com/?q=olive%0Aoil",
+            "https://example.com/?q=olive+oil#access_token=secret",
+            "https://example.com/oauth/callback?q=secret",
+            "https://example.com/reset/secret",
+            "https://www.bing.com.evil.test/images/search?q=olive+oil&form=HDRSC3",
+            "https://example.com/article?unclassified=secret",
+            "https://example.com/?q=x&"
+        })equal(home,BrowserNavigationPolicy.sessionUrl(sensitive));
         equal(home,BrowserNavigationPolicy.sessionUrl("https://user@example.com/"));
         equal(home,BrowserNavigationPolicy.sessionUrl("file:///private"));
         equal(home,BrowserNavigationPolicy.sessionUrl(null));
