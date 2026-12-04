@@ -84,7 +84,14 @@ def patch_routes(local,new):
     local="".join(lines)
     require(not any(x in functions(local) for x in ("phone_transfer_resume","phone_exports","receive_phone_export","resume_phone_export")),
             "Live reverse route already present; do not duplicate")
-    require("import re" in local.splitlines(),"Live route regex dependency missing")
+    if "import re" not in local.splitlines():
+        # This older production route module did not need regex validation.
+        # Add only the standard-library dependency used by reverse resume.
+        tree=ast.parse(local)
+        anchor=next(n for n in tree.body if isinstance(n,(ast.Import,ast.ImportFrom)) and not (isinstance(n,ast.ImportFrom) and n.module=="__future__"))
+        lines=local.splitlines(keepends=True)
+        lines.insert(anchor.lineno-1,"import re\n")
+        local="".join(lines)
     begin=new.index("@router.post('/phone/transfers/{key}/resume')")
     end=new.index("# A session executes",begin)
     marker="# A session executes"
