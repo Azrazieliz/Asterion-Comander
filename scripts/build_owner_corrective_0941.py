@@ -51,8 +51,11 @@ def capture(args,timeout=120):
     return run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,text=True,encoding="utf-8",errors="replace").stdout
 def get_cert(path,signer):
     report=capture([signer,"verify","--print-certs",path],180)
-    certs=re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]{64})",report)
-    require([x.lower() for x in certs]==[CERT],"APK signing certificate differs from original owner")
+    # SDK 35 uses "Signer #1"; SDK 37 labels the signature scheme.
+    # Require every reported APK signing certificate to equal the owner pin.
+    certs=re.findall(r"(?m)^\s*(?:Signer #\d+|V[234](?:\.\d+)? Signer):?\s+certificate SHA-256 digest:\s*([0-9a-fA-F]{64})\s*$",report)
+    require(bool(certs),"APK signer fingerprint missing from verification output")
+    require(set(x.lower() for x in certs)=={CERT},"APK signing certificate differs from original owner")
     return CERT
 def copy_member(z,name,target,expected=None):
     info=z.getinfo(name)
