@@ -83,6 +83,37 @@ def download(url,path,expected,token=None):
     with urllib.request.urlopen(req,timeout=90) as r,tmp.open("wb") as f:shutil.copyfileobj(r,f,1024*1024)
     require(sha(tmp)==expected,"Downloaded archive checksum mismatch")
     os.replace(tmp,path)
+def select_java():
+    """Match Java 25 CI; Tor contains Java 24 (major 68) bytecode."""
+    candidates=[JAVA,Path(os.environ.get("JAVA_HOME","C:/nonexistent"))]
+    for base in (Path("C:/Program Files/Java"),Path("C:/Program Files/Eclipse Adoptium"),
+        Path("C:/Program Files/Microsoft"),Path("D:/Tools"),Path.home()/".jdks",
+        Path.home()/".gradle/jdks",Path("D:/AsterionGradleCache/jdks"),WORK/"jdk25"):
+        if base.is_dir():candidates.extend(p for p in base.iterdir() if p.is_dir())
+    def usable(p):
+        compiler=p/"bin/javac.exe"
+        if not compiler.is_file():return False
+        r=subprocess.run([str(compiler),"-version"],capture_output=True,text=True,errors="replace",timeout=20)
+        return r.returncode==0 and re.match(r"javac 25(?:\.|\s|$)",(r.stdout+r.stderr).strip()) is not None
+    home=next((p for p in candidates if usable(p)),None)
+    if home is None:
+        # Official free Temurin release, immutable SHA-256 from vendor's release.
+        archive=WORK/"OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip"
+        digest="849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b"
+        url="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip"
+        download(url,archive,digest)
+        folder=WORK/"jdk25";folder.mkdir(exist_ok=True)
+        with zipfile.ZipFile(archive) as z:
+            for entry in z.infolist():
+                require((folder/entry.filename).resolve().is_relative_to(folder.resolve()),"Invalid JDK archive path")
+            z.extractall(folder)
+        home=next((p for p in folder.iterdir() if p.is_dir() and usable(p)),None)
+    require(home is not None,"Compatible verified Java 25 compiler unavailable")
+    ENV["JAVA_HOME"]=str(home)
+    ENV["PATH"]=str(home/"bin")+os.pathsep+os.environ.get("PATH","")
+    emit("java_toolchain_verified",version=capture([home/"bin/javac.exe","-version"],20).strip())
+    return home
+
 def gradle():
     # Match the verified CI Gradle version. Reuse an existing installation if present.
     roots=[Path.home()/".gradle/wrapper/dists/gradle-9.3.1-bin",
@@ -154,6 +185,7 @@ def main():
         require("AArch64" in elf and all("Java_com_asterion_control_OnDeviceLlm_"+name in elf for name in
             ("nativeLoadProfile","nativeGenerate","nativeConfigureContext","nativeAnalyzeImage","nativeVisionAvailable","nativeBackendReport","nativeVulkanProbe")),"Native JNI contract mismatch")
     emit("runtime_assets_verified",artifact=ARTIFACT,native_sha256=native_sha,model_sha256=MODEL_SHA)
+    select_java()
     g=gradle()
     # The shared Windows transform cache failed to expose the Tor AAR's actual
     # classes despite a valid download. Use an isolated Gradle home. Do not
