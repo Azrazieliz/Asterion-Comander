@@ -33,6 +33,17 @@ final class PhoneDirectMcp {
   private static volatile Socket active;
   private static volatile String phase="stopped",lastError="",lastStage="idle",lastErrorDetail="";
   private static volatile Network socketNetwork;
+  private static volatile String socketRoute="";
+  private static String eligibleRoute(ConnectivityManager manager,Network network){
+    if(manager==null||network==null)return "";
+    android.net.NetworkCapabilities caps=manager.getNetworkCapabilities(network);
+    if(caps==null||!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))return "";
+    // A VPN is itself the active network. Keep the existing pin and bearer;
+    // never select an underlying bypass socket for this public TLS endpoint.
+    if(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))
+      return "self_hosted_vpn";
+    return CellularEndpoint.isCellular(manager,network)?"self_hosted_cellular":"";
+  }
   private static volatile Context appContext;
   private static volatile long lastSuccess=0;
   private static volatile long lastWireResponseMs=0;
@@ -61,8 +72,9 @@ final class PhoneDirectMcp {
       ConnectivityManager manager=(ConnectivityManager)context.getSystemService(
         Context.CONNECTIVITY_SERVICE);
       Network current=manager==null?null:manager.getActiveNetwork();
-      if(current!=null&&current.equals(socketNetwork)&&CellularEndpoint.isCellular(manager,current))return;
+      if(current!=null&&current.equals(socketNetwork)&&!eligibleRoute(manager,current).isEmpty())return;
     }
+    connected=false;
     closeActiveSocket();
     synchronized(RETRY){
       networkRevision++;
@@ -87,7 +99,7 @@ final class PhoneDirectMcp {
       age>=0&&age<=HEALTHY_WSS_WINDOW_MS;
     return new JSONObject().put("transport","direct_wss")
       .put("connected",fresh).put("socket_open",connected).put("phase",phase)
-      .put("route",fresh?"self_hosted_cellular":"")
+      .put("route",fresh?socketRoute:"")
       .put("wire_last_authenticated_frame_ms",lastWireResponseMs)
       .put("last_heartbeat_pong_ms",lastPongMs)
       .put("last_unanswered_ping_ms",outstandingPingAtMs)
@@ -103,7 +115,8 @@ final class PhoneDirectMcp {
       while(!stop){
         long revision=networkRevision;
         Network network=manager==null?null:manager.getActiveNetwork();
-        if(!CellularEndpoint.isCellular(manager,network)){
+        String route=eligibleRoute(manager,network);
+        if(route.isEmpty()){
           phase="waiting_for_cellular";lastStage="network";lastError="";lastErrorDetail="";
           retry=2800;
           pause(15000,revision);
@@ -121,6 +134,7 @@ final class PhoneDirectMcp {
           phase="connecting";
           lastStage="endpoint";
           CellularEndpoint endpoint=CellularEndpoint.load(owner);
+          socketRoute=route;
           session(owner,manager,network,endpoint,key);
           lastError="";lastErrorDetail="";
         }catch(Exception e){
@@ -136,7 +150,7 @@ final class PhoneDirectMcp {
               "disconnected",name,0);
             Log.w("AsterionDirectMcp","Direct cellular relay disconnected: "+name);
           }
-        }finally{connected=false;closeActiveSocket();active=null;socketNetwork=null;}
+        }finally{connected=false;closeActiveSocket();active=null;socketNetwork=null;socketRoute="";}
         if(previousSuccess!=lastSuccess)retry=2800;
         pause(retry,revision);
         retry=Math.min(30000,retry*2);
@@ -272,7 +286,7 @@ final class PhoneDirectMcp {
       Socket plain=null;
       try{
         if(stop||!network.equals(manager.getActiveNetwork()))
-          throw new IOException("Cellular route changed");
+          throw new IOException("Authenticated native route changed");
         lastStage="tcp";
         plain=network.getSocketFactory().createSocket();
         socketNetwork=network;
@@ -301,7 +315,7 @@ final class PhoneDirectMcp {
       CellularEndpoint endpoint,String pairedToken)throws Exception{
     try(SSLSocket sock=openBoundTlsSocket(manager,network,endpoint)){
       if(stop||!network.equals(manager.getActiveNetwork()))
-        throw new IOException("Cellular route changed");
+        throw new IOException("Authenticated native route changed");
       sock.setSoTimeout(20000);
       lastStage="wss_upgrade";handshake(sock,pairedToken,endpoint.authority());
       connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();

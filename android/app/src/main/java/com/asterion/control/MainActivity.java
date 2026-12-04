@@ -84,6 +84,7 @@ public final class MainActivity extends Activity {
   }
   private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122,PHONE_EXPORT_REQUEST=123;
   private boolean pendingVpnFullTunnel=false;
+  private boolean pendingVpnKeepLan=false;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
   private SharedPreferences prefs;
@@ -118,7 +119,7 @@ public final class MainActivity extends Activity {
   private boolean destroyed=false;
   private boolean runVoiceTestAfterPermission=false;
   private TextView voiceTestStatus;
-  private final Runnable ticker=new Runnable(){@Override public void run(){if(destroyed)return;updateHealth();handler.postDelayed(this,3500);}};
+  private final Runnable ticker=new Runnable(){@Override public void run(){if(destroyed)return;suspendChangedPairedLan();updateHealth();handler.postDelayed(this,3500);}};
 
   private int dp(float x){return DesignSystem.dp(this,x);}
   private LinearLayout v(){return DesignSystem.vertical(this);}
@@ -157,6 +158,7 @@ public final class MainActivity extends Activity {
     LinearLayout r=h();DesignSystem.Icon ic=icon("activity",color,19);r.addView(ic);LinearLayout values=v();values.setPadding(dp(12),0,0,0);values.addView(t(title,13,DesignSystem.MUTED,false));margin(values,current,4);r.addView(values,new LinearLayout.LayoutParams(0,-2,1));if(desc!=null){TextView tag=t(desc,11,DesignSystem.MUTED,false);r.addView(tag);}wide(parent,r);
   }
   @Override public void onCreate(Bundle b){super.onCreate(b);DesignSystem.configure(this);
+    if(b!=null)pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
     getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
     prefs=getSharedPreferences("control",MODE_PRIVATE);
     // Existing pre-v0.6 keys may have been exposed on the former connections page.
@@ -284,8 +286,8 @@ public final class MainActivity extends Activity {
     web=new WebView(this);web.setBackgroundColor(DesignSystem.SURFACE);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);
     settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setCacheMode(WebSettings.LOAD_NO_CACHE);settings.setBuiltInZoomControls(false);settings.setDisplayZoomControls(false);
     web.setWebViewClient(new WebViewClient(){
-      @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !sameOrigin(request.getUrl().toString(),prefs.getString("url",""));}
-      @Override public void onPageFinished(WebView view,String url){if(!sameOrigin(url,prefs.getString("url","")))return;
+      @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !ControlPrivateVpn.pairedLanStillValid(MainActivity.this)||!sameOrigin(request.getUrl().toString(),prefs.getString("url",""));}
+      @Override public void onPageFinished(WebView view,String url){if(!ControlPrivateVpn.pairedLanStillValid(MainActivity.this)||!sameOrigin(url,prefs.getString("url","")))return;
         String token=prefs.getString("token","");
         String css="header,footer,.headline,.authbar,.notice,.tabs{display:none!important}.app{padding:7px 9px!important}main{margin:0!important}.tabs{margin:0 0 12px!important}.tabs button{padding:9px 14px!important}.tabs button[data-page=files],.tabs button[data-page=processes],.tabs button[data-page=system]{display:none!important}.sectiontitle{flex-wrap:wrap!important}body{background:#13192b!important}.phone-viewer{min-height:270px!important}";
         String script="(function(){if(!document.getElementById('asterion-embedded')){const st=document.createElement('style');st.id='asterion-embedded';st.textContent="+JSONObject.quote(css)+";document.head.appendChild(st);}const t=document.querySelector('#token');const b=document.querySelector('#connect');if(t&&b){t.value="+JSONObject.quote(token)+";b.click();}})()";
@@ -701,6 +703,7 @@ public final class MainActivity extends Activity {
   }
   private void showVpnVerification(){
     String[] actions={
+      "Observe current public IP and country now",
       "1. Measure normal public IP & speed before VPN",
       "2. Verify public IP change and speed with VPN active",
       "3. Record 30-second normal throughput baseline",
@@ -708,8 +711,9 @@ public final class MainActivity extends Activity {
     };
     new AlertDialog.Builder(this).setTitle("VPN proof · this phone")
       .setItems(actions,(dialog,index)->{
-        final boolean baseline=index==0||index==2;
-        final boolean sustained=index>=2;
+        if(index==0){showVpnExitObservation();return;}
+        final boolean baseline=index==1||index==3;
+        final boolean sustained=index>=3;
         if(sustained){showVpnSustainedMeasurement(baseline);return;}
         new AlertDialog.Builder(this)
           .setTitle("Owner-approved external network test")
@@ -733,7 +737,7 @@ public final class MainActivity extends Activity {
                   .append("Physical transport: ").append(evidence.optString("physical_transport","unknown"))
                   .append("\nObserved public IPv6: ").append(evidence.optString("public_ipv6","").isEmpty()?"Unavailable":evidence.optString("public_ipv6"))
                   .append("\nAndroid VPN route: ").append(evidence.optBoolean("android_vpn_route_observed")?"Observed":"No")
-                  .append("\nDefault IPv4/IPv6 routes: ").append(evidence.optBoolean("default_ipv4_route_observed")?"yes":"no").append(" / ").append(evidence.optBoolean("default_ipv6_route_observed")?"yes":"no")
+                  .append("\nPublic IPv4/IPv6 route coverage: ").append(evidence.optBoolean("public_ipv4_route_coverage")?"yes":"no").append(" / ").append(evidence.optBoolean("public_ipv6_route_coverage")?"yes":"no")
                   .append("\nSelected-network DNS resolution: ").append(evidence.optBoolean("dns_resolution_through_selected_network")?"Observed":"Unavailable").append("\n");
                 if(baseline)builder.append(
                   "\nBaseline recorded for the next 24 hours. "+
@@ -773,6 +777,31 @@ public final class MainActivity extends Activity {
             });
           }).setNegativeButton("Cancel",null).show();
       }).setNegativeButton("Close",null).show();
+  }
+
+  private void showVpnExitObservation(){
+    new AlertDialog.Builder(this).setTitle("Check actual egress")
+      .setMessage("This contacts ipify and Cloudflare over the current Android network to observe public IPv4, IPv6 and the reported country. These providers see your IP. No private files, credentials or WireGuard keys are sent. Country is reported only when the observed IPs agree; this does not change or measure GPS.")
+      .setPositiveButton("Check now",(d,w)->{
+        toast("Checking current public addresses…");
+        io.execute(()->{
+          String report;
+          try{
+            JSONObject r=ControlVpnVerification.observeExit(getApplicationContext());
+            String country=r.optString("observed_country_code","");
+            report="Public IPv4: "+r.optString("public_ipv4","Unavailable")+
+              "\nPublic IPv6: "+(r.optString("public_ipv6","").isEmpty()?"Unavailable":r.optString("public_ipv6"))+
+              "\nReported country: "+(country.isEmpty()?"Not verified":country)+
+              "\nVPN route observed: "+(r.optBoolean("vpn_route_observed")?"Yes":"No")+
+              "\nPublic route coverage: "+(r.optBoolean("public_route_coverage")?"Observed":"Not established")+
+              "\n\nA different country requires a suitable verified exit provider; WARP does not guarantee country selection.";
+          }catch(Exception e){report="Current egress could not be verified: "+e.getClass().getSimpleName()+". No location change is claimed.";}
+          final String result=report;runOnUiThread(()->{
+            if(!destroyed)new AlertDialog.Builder(this).setTitle("Actual network egress")
+              .setMessage(result).setPositiveButton("Close",null).show();
+          });
+        });
+      }).setNegativeButton("Cancel",null).show();
   }
 
   private void showVpnSustainedMeasurement(boolean baseline){
@@ -870,6 +899,11 @@ public final class MainActivity extends Activity {
       gap(proof,9);
       wide(proof,t("Transferred  •  "+(rx/1024)+" KB received / "+
           (tx/1024)+" KB sent",12,DesignSystem.TEXT,false));
+      gap(proof,9);
+      wide(proof,t(tunnel.optBoolean("paired_private_host_exception")?
+          tunnel.optBoolean("paired_lan_exception_current")?"Paired Windows LAN exception · current private link":
+          "Original paired LAN changed · reconnect VPN to authorize a new link":
+          "Paired LAN exception · none",12,DesignSystem.MUTED,false));
       gap(proof,9);
       wide(proof,t("Exit-IP replacement  •  Not yet measured",
           12,DesignSystem.WARNING,false));
@@ -993,7 +1027,15 @@ public final class MainActivity extends Activity {
       }).show();
   }
   private void requestVpnConsentAndConnect(){
+    new AlertDialog.Builder(this).setTitle("VPN and your paired Windows computer")
+      .setMessage("Keep the existing Windows link by excluding only its currently reachable, paired private LAN address. All public IPv4 and IPv6 destinations stay in the VPN. No application or public host is excluded. On another network, the private link may require reconnecting the VPN.")
+      .setPositiveButton("Connect + keep Windows",(d,w)->requestVpnConsentAndConnect(true))
+      .setNeutralButton("Strict tunnel",(d,w)->requestVpnConsentAndConnect(false))
+      .setNegativeButton("Cancel",null).show();
+  }
+  private void requestVpnConsentAndConnect(boolean keepLan){
     try{
+      pendingVpnKeepLan=keepLan;
       Intent permission=ControlPrivateVpn.consentIntent(this);
       if(permission!=null){
         new AlertDialog.Builder(this).setTitle("Android VPN approval")
@@ -1002,7 +1044,7 @@ public final class MainActivity extends Activity {
           .setPositiveButton("Continue",(d,w)->startActivityForResult(permission,VPN_REQUEST))
           .show();
       }else{
-        ControlPrivateVpn.connect(this,this::toast);
+        ControlPrivateVpn.connect(this,pendingVpnKeepLan,this::toast);
       }
     }catch(Exception e){toast("Unable to start VPN: "+e.getClass().getSimpleName());}
   }
@@ -1585,8 +1627,8 @@ public final class MainActivity extends Activity {
       HttpURLConnection connection=null;
       String message;
       try{
-        connection=(HttpURLConnection)new URL(host+
-          "/api/v1/intelligence/capabilities").openConnection();
+        connection=ControlPrivateVpn.openPairedPc(this,new URL(host+
+          "/api/v1/intelligence/capabilities"));
         connection.setConnectTimeout(4000);
         connection.setReadTimeout(8000);
         connection.setRequestProperty("Authorization","Bearer "+token);
@@ -1631,7 +1673,7 @@ public final class MainActivity extends Activity {
       throw new IllegalArgumentException("Unsupported owner status route");
     HttpURLConnection conn=null;
     try{
-      conn=(HttpURLConnection)new URL(host+path).openConnection();
+      conn=ControlPrivateVpn.openPairedPc(this,new URL(host+path));
       conn.setRequestMethod("GET");
       conn.setConnectTimeout(4000);conn.setReadTimeout(8000);
       conn.setRequestProperty("Authorization","Bearer "+token);
@@ -1988,7 +2030,7 @@ public final class MainActivity extends Activity {
     String url=prefs.getString("url","").replaceAll("/+$","");
     String token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
-    HttpURLConnection conn=(HttpURLConnection)new URL(url+path).openConnection();
+    HttpURLConnection conn=ControlPrivateVpn.openPairedPc(this,new URL(url+path));
     try{
       conn.setConnectTimeout(4000);conn.setReadTimeout(9000);
       conn.setInstanceFollowRedirects(false);
@@ -2325,7 +2367,17 @@ public final class MainActivity extends Activity {
   }
   private void save(){prefs.edit().putString("url",serverUrl.getText().toString().trim())
     .putString("phoneip",localAddress.getText().toString().trim()).apply();updateHealth();}
+  void suspendChangedPairedLan(){
+    if(ControlPrivateVpn.pairedLanStillValid(this))return;
+    if(webStarted&&web!=null){
+      web.stopLoading();web.loadUrl("about:blank");webStarted=false;
+      web.setVisibility(View.GONE);
+    }
+    if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);
+    if(remoteConnection!=null)remoteConnection.setText("Original paired LAN changed · reconnect VPN before using Windows LAN");
+  }
   private void connectRemote(boolean force){String url=prefs.getString("url","");String token=prefs.getString("token","");
+    if(!ControlPrivateVpn.pairedLanStillValid(this)){suspendChangedPairedLan();return;}
     if(!url.matches("(?i)^https?://[^\\s/]+(?:/.*)?$")||token.isEmpty()){
       if(remoteConnection!=null)remoteConnection.setText("Not paired · Open Devices to configure");
       if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);if(web!=null)web.setVisibility(View.GONE);return;}
@@ -2424,8 +2476,8 @@ public final class MainActivity extends Activity {
       String result;
       java.net.HttpURLConnection connection=null;
       try{
-        connection=(java.net.HttpURLConnection)new java.net.URL(
-          url+"/api/v1/performance/jobs").openConnection();
+        connection=ControlPrivateVpn.openPairedPc(this,new java.net.URL(
+          url+"/api/v1/performance/jobs"));
         connection.setRequestMethod("POST");
         connection.setConnectTimeout(4000);connection.setReadTimeout(6000);
         connection.setDoOutput(true);
@@ -2449,7 +2501,7 @@ public final class MainActivity extends Activity {
     });
   }
   private String thermalName(int level){switch(level){case PowerManager.THERMAL_STATUS_NONE:return "Nominal";case PowerManager.THERMAL_STATUS_LIGHT:return "Light";case PowerManager.THERMAL_STATUS_MODERATE:return "Moderate";case PowerManager.THERMAL_STATUS_SEVERE:return "Severe";case PowerManager.THERMAL_STATUS_CRITICAL:return "Critical";case PowerManager.THERMAL_STATUS_EMERGENCY:return "Emergency";case PowerManager.THERMAL_STATUS_SHUTDOWN:return "Shutdown";default:return "Unavailable";}}
-  private String networkName(){try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap==null)return "Offline";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))return "Wi-Fi connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))return "Mobile data";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return "VPN connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))return "Ethernet";return "Connected";}catch(Exception e){return "Unavailable";}}
+  private String networkName(){try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap==null)return "Offline";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return "VPN connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))return "Wi-Fi connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))return "Mobile data";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))return "Ethernet";return "Connected";}catch(Exception e){return "Unavailable";}}
   private void checkHost(){
     // The Windows HTTP dashboard is LAN-scoped. Do not issue an unreachable
     // LAN probe or generate a fake outage on an authenticated cellular WSS.
@@ -2481,7 +2533,7 @@ public final class MainActivity extends Activity {
       String status="Offline · Check connection",metric="Windows telemetry unavailable";
       String peer="Worker not reachable";
       try{
-        HttpURLConnection c=(HttpURLConnection)new URL(url+"/api/v1/device-health").openConnection();
+        HttpURLConnection c=ControlPrivateVpn.openPairedPc(this,new URL(url+"/api/v1/device-health"));
         try{
           c.setConnectTimeout(2400);c.setReadTimeout(2600);
           c.setRequestProperty("Authorization","Bearer "+token);
@@ -2505,7 +2557,7 @@ public final class MainActivity extends Activity {
           }
         }finally{c.disconnect();}
         if(status.startsWith("Online")){
-          HttpURLConnection phoneConn=(HttpURLConnection)new URL(url+"/api/v1/phone").openConnection();
+          HttpURLConnection phoneConn=ControlPrivateVpn.openPairedPc(this,new URL(url+"/api/v1/phone"));
           try{
             phoneConn.setConnectTimeout(2800);phoneConn.setReadTimeout(4500);
             phoneConn.setRequestProperty("Authorization","Bearer "+token);
@@ -3341,8 +3393,9 @@ public final class MainActivity extends Activity {
       }
     }
     if(request==VPN_REQUEST){
-      if(code==RESULT_OK)ControlPrivateVpn.connect(this,this::toast);
+      if(code==RESULT_OK)ControlPrivateVpn.connect(this,pendingVpnKeepLan,this::toast);
       else toast("Android VPN authorization declined; existing connection unchanged");
+      pendingVpnKeepLan=false;
     }
   }
   private void registerPhone(){
@@ -3393,7 +3446,7 @@ public final class MainActivity extends Activity {
       for(int attempt=0;attempt<4;attempt++){
         HttpURLConnection conn=null;
         try{
-          conn=(HttpURLConnection)new URL(raw+"/api/v1/phone/register").openConnection();
+          conn=ControlPrivateVpn.openPairedPc(this,new URL(raw+"/api/v1/phone/register"));
           conn.setConnectTimeout(3500);conn.setReadTimeout(4000);
           conn.setRequestMethod("POST");conn.setDoOutput(true);
           conn.setRequestProperty("Authorization","Bearer "+bearer);
@@ -3449,20 +3502,25 @@ public final class MainActivity extends Activity {
   /** Select the phone address Windows can actually reach, not an arbitrary VPN/cellular interface. */
   private String localIpForPeer(String host){
     try{
+      if(!ControlPrivateVpn.pairedLanStillValid(this))return "Unavailable";
       URL u=new URL(host);
       int port=u.getPort()<0?u.getDefaultPort():u.getPort();
       try(Socket sock=new Socket()){
         sock.connect(new InetSocketAddress(u.getHost(),port),1800);
         java.net.InetAddress addr=sock.getLocalAddress();
-        if(addr instanceof Inet4Address&&!addr.isLoopbackAddress()&&addr.isSiteLocalAddress())
-          return addr.getHostAddress();
+        if(VpnRouteScope.pairedPrivateHost(addr.getAddress()))
+          return addr.getAddress().length==16?"["+addr.getHostAddress()+"]":addr.getHostAddress();
       }
     }catch(Exception ignored){}
-    return ipAddress();
+    // Never register a guessed VPN/tunnel or unrelated interface address.
+    return "Unavailable";
   }
   private static boolean sameOrigin(String a,String b){try{URL u=new URL(a),v=new URL(b);int p=u.getPort()<0?u.getDefaultPort():u.getPort();int q=v.getPort()<0?v.getDefaultPort():v.getPort();return u.getProtocol().equals(v.getProtocol())&&u.getHost().equalsIgnoreCase(v.getHost())&&p==q;}catch(Exception ex){return false;}}
   private static String ipAddress(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(java.net.InetAddress a:Collections.list(n.getInetAddresses())){if(a instanceof Inet4Address&&!a.isLoopbackAddress()&&a.isSiteLocalAddress())return a.getHostAddress();}}}catch(Exception ignored){}return "Unavailable";}
   @Override public void onBackPressed(){if(currentTab==1&&web!=null&&web.canGoBack())web.goBack();else if(currentTab!=0)show(0);else super.onBackPressed();}
+  @Override protected void onSaveInstanceState(Bundle out){
+    out.putBoolean("pending_vpn_keep_lan",pendingVpnKeepLan);super.onSaveInstanceState(out);
+  }
   @Override protected void onPause(){
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();

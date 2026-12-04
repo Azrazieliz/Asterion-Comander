@@ -5,6 +5,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.VpnService;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.LinkProperties;
+import android.net.RouteInfo;
+import android.net.InetAddresses;
 import android.os.Handler;
 import android.os.Looper;
 import android.security.keystore.KeyGenParameterSpec;
@@ -19,6 +25,11 @@ import com.wireguard.config.InetNetwork;
 import com.wireguard.config.Peer;
 import java.io.ByteArrayInputStream;
 import java.net.InetAddress;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.concurrent.ExecutorService;
@@ -46,10 +57,20 @@ final class ControlPrivateVpn {
   private static final java.util.concurrent.atomic.AtomicBoolean TRANSITION=new java.util.concurrent.atomic.AtomicBoolean(false);
   private static volatile String connectionState="off";
   private static volatile String lastErrorCode="";
+  private static volatile LanException activeLan;
+  private static final class LanException {
+    final Network network;
+    final InetAddress host;
+    final String origin;
+    LanException(Network network,InetAddress host,String origin){
+      this.network=network;this.host=host;this.origin=origin;
+    }
+  }
   private static final Tunnel TUNNEL=new Tunnel(){
     @Override public String getName(){return "AsterionPrivate";}
     @Override public void onStateChange(State state){
       connectionState=state==State.UP?"tunnel_up":"off";
+      if(state!=State.UP)activeLan=null;
     }
   };
   private ControlPrivateVpn(){}
@@ -127,6 +148,116 @@ final class ControlPrivateVpn {
     }
     return config;
   }
+  private static boolean directlyAttached(ConnectivityManager cm,Network network,InetAddress host){
+    if(cm==null||network==null||host==null)return false;
+    NetworkCapabilities caps=cm.getNetworkCapabilities(network);
+    LinkProperties link=cm.getLinkProperties(network);
+    if(caps==null||link==null||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||
+       !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))
+      return false;
+    for(RouteInfo route:link.getRoutes()){
+      if((android.os.Build.VERSION.SDK_INT<33||route.getType()==RouteInfo.RTN_UNICAST)&&!route.hasGateway()&&!route.isDefaultRoute()&&
+         route.matches(host))return true;
+    }
+    return false;
+  }
+  /** No arbitrary address lookup and no broadcast/subnet or app-wide bypass.
+   * Only a presently reachable, existing authorized private Windows origin. */
+  private static LanException pairedLan(Context c)throws Exception{
+    SharedPreferences saved=c.getSharedPreferences("control",Context.MODE_PRIVATE);
+    String origin=saved.getString("url","").replaceAll("/+$","");
+    String bearer=saved.getString("token","");
+    if(bearer.length()<32||origin.isEmpty())return null;
+    URI uri=URI.create(origin);
+    String host=uri.getHost();
+    if(host==null||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null||
+       (uri.getRawPath()!=null&&!uri.getRawPath().isEmpty())||
+       !("http".equals(uri.getScheme())||"https".equals(uri.getScheme()))||
+       uri.getPort()<1||uri.getPort()>65535)return null;
+    if(host.startsWith("[")&&host.endsWith("]"))host=host.substring(1,host.length()-1);
+    if(!host.matches("[0-9a-fA-F:.]+")||host.contains("%"))return null;
+    InetAddress ip=InetAddresses.parseNumericAddress(host);
+    if(!VpnRouteScope.pairedPrivateHost(ip.getAddress()))return null;
+    ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+    Network network=cm==null?null:cm.getActiveNetwork();
+    if(!directlyAttached(cm,network,ip))return null;
+    HttpURLConnection conn=null;
+    try{
+      conn=(HttpURLConnection)network.openConnection(new URL(origin+"/api/v1/device-health"));
+      conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(2500);conn.setReadTimeout(3000);
+      conn.setRequestProperty("Authorization","Bearer "+bearer);
+      if(conn.getResponseCode()!=200)return null;
+      // Do not infer identity or link availability from a TCP SYN alone.
+      try(java.io.InputStream in=conn.getInputStream()){
+        byte[] raw=in.readNBytes(65537);
+        if(raw.length>65536)return null;
+        JSONObject evidence=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+        if(evidence.length()==0)return null;
+      }
+    }finally{if(conn!=null)conn.disconnect();}
+    if(!directlyAttached(cm,network,ip)||!network.equals(cm.getActiveNetwork())||
+       !origin.equals(saved.getString("url","").replaceAll("/+$",""))||
+       !bearer.equals(saved.getString("token","")))return null;
+    return new LanException(network,ip,origin);
+  }
+  private static Config withPairedLan(Config original,LanException lan)throws Exception{
+    byte[] host=lan.host.getAddress();
+    for(InetAddress dns:original.getInterface().getDnsServers())
+      if(dns.equals(lan.host))throw new IllegalArgumentException("Paired peer conflicts with tunnel DNS");
+    for(InetNetwork local:original.getInterface().getAddresses())
+      if(local.getAddress().equals(lan.host))throw new IllegalArgumentException("Paired peer conflicts with tunnel address");
+    Config.Builder config=new Config.Builder().setInterface(original.getInterface());
+    List<VpnRouteScope.Prefix> all=new ArrayList<>();
+    for(Peer old:original.getPeers()){
+      Peer.Builder peer=new Peer.Builder().setPublicKey(old.getPublicKey());
+      if(old.getEndpoint().isPresent())peer.setEndpoint(old.getEndpoint().get());
+      if(old.getPersistentKeepalive().isPresent())peer.setPersistentKeepalive(old.getPersistentKeepalive().get());
+      if(old.getPreSharedKey().isPresent())peer.setPreSharedKey(old.getPreSharedKey().get());
+      for(InetNetwork allowed:old.getAllowedIps()){
+        VpnRouteScope.Prefix prefix=new VpnRouteScope.Prefix(allowed.getAddress().getAddress(),allowed.getMask());
+        for(VpnRouteScope.Prefix route:VpnRouteScope.minusHost(prefix,host)){
+          all.add(route);
+          peer.addAllowedIp(InetNetwork.parse(InetAddress.getByAddress(route.address).getHostAddress()+"/"+route.bits));
+        }
+      }
+      config.addPeer(peer.build());
+    }
+    if(!VpnRouteScope.coversExcept(all,4,host.length==4?host:null)||
+       !VpnRouteScope.coversExcept(all,16,host.length==16?host:null))
+      throw new IllegalStateException("Public route coverage could not be preserved");
+    return config.build();
+  }
+  static byte[] pairedLanException(){
+    LanException lan=activeLan;
+    return lan==null?null:lan.host.getAddress();
+  }
+  static boolean pairedLanStillValid(Context c){
+    LanException lan=activeLan;
+    if(lan==null)return true;
+    try{
+      String saved=c.getSharedPreferences("control",Context.MODE_PRIVATE)
+          .getString("url","").replaceAll("/+$","");
+      return lan.origin.equals(saved)&&directlyAttached(c.getSystemService(ConnectivityManager.class),lan.network,lan.host);
+    }catch(Exception unavailable){return false;}
+  }
+  /** Bind only app-owned requests to their verified paired private network.
+   * A changed LAN never silently receives saved Windows credentials. Public
+   * Browser, VPN verification and other destinations use normal VPN routing. */
+  static HttpURLConnection openPairedPc(Context c,URL url)throws Exception{
+    LanException lan=activeLan;
+    if(lan==null){
+      HttpURLConnection connection=(HttpURLConnection)url.openConnection();
+      connection.setInstanceFollowRedirects(false);return connection;
+    }
+    URI origin=URI.create(lan.origin);
+    if(!pairedLanStillValid(c)||!origin.getScheme().equalsIgnoreCase(url.getProtocol())||
+       !origin.getHost().equalsIgnoreCase(url.getHost())||origin.getPort()!=url.getPort())
+      throw new java.io.IOException("Original paired LAN no longer available");
+    // Respect the actual installed VPN routes and Android lockdown policy.
+    // Do not request bypass privileges or bind the entire process.
+    HttpURLConnection connection=(HttpURLConnection)url.openConnection();
+    connection.setInstanceFollowRedirects(false);return connection;
+  }
   private static boolean tunnelUp() throws Exception{
     return backend!=null&&backend.getState(TUNNEL)==Tunnel.State.UP;
   }
@@ -181,7 +312,7 @@ final class ControlPrivateVpn {
     requireLocal(owner);
     return VpnService.prepare(owner); // Returns non-null for real Android OS dialog.
   }
-  static void connect(Activity owner,Consumer<String> report){
+  static void connect(Activity owner,boolean keepPairedLan,Consumer<String> report){
     requireLocal(owner);
     final Context context=owner.getApplicationContext();
     if(VpnService.prepare(owner)!=null){
@@ -201,8 +332,13 @@ final class ControlPrivateVpn {
     WORKER.submit(()->{
       long started=android.os.SystemClock.elapsedRealtime();
       try{
-        Config config=parseAndValidate(decrypt(context),
-          pref(context).getBoolean("allow_full_tunnel",false));
+        boolean full=pref(context).getBoolean("allow_full_tunnel",false);
+        Config config=parseAndValidate(decrypt(context),full);
+        LanException lan=null;
+        if(full&&keepPairedLan){
+          try{lan=pairedLan(context);}catch(Exception unavailable){lan=null;}
+          if(lan!=null)config=withPairedLan(config,lan);
+        }
         GoBackend instance=backend;
         if(instance==null){
           instance=new GoBackend(context);
@@ -211,10 +347,14 @@ final class ControlPrivateVpn {
         Tunnel.State after=instance.setState(TUNNEL,Tunnel.State.UP,config);
         if(after!=Tunnel.State.UP)
           throw new IllegalStateException("VPN engine did not reach UP");
+        activeLan=lan;
         connectionState="tunnel_up";lastErrorCode="";
+        final boolean preserved=lan!=null;
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "connected","backend_up",android.os.SystemClock.elapsedRealtime()-started);
-        MAIN.post(()->report.accept("VPN tunnel is up. Peer reachability is not yet verified."));
+        MAIN.post(()->report.accept(preserved?
+            "Tunnel up with one paired private Windows host route. Verify actual reachability and public IP.":
+            "Tunnel up. No paired LAN exception applied. Verify actual reachability and public IP."));
       }catch(Exception|LinkageError e){
         connectionState="error";lastErrorCode=e.getClass().getSimpleName();
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
@@ -235,7 +375,7 @@ final class ControlPrivateVpn {
           if(after!=Tunnel.State.DOWN||instance.getState(TUNNEL)!=Tunnel.State.DOWN)
             throw new IllegalStateException("Tunnel did not reach DOWN");
         }
-        connectionState="off";
+        activeLan=null;connectionState="off";
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "disconnected","owner_requested",0);
         MAIN.post(()->report.accept("Asterion VPN disconnected"));
@@ -283,6 +423,9 @@ final class ControlPrivateVpn {
     }catch(Exception ignored){}
     return new JSONObject().put("ok",true)
       .put("android_validated_vpn_route",systemVpnRoute)
+      .put("paired_private_host_exception",up&&activeLan!=null)
+      .put("paired_lan_exception_current",up&&activeLan!=null&&pairedLanStillValid(c))
+      .put("public_traffic_bypass_allowed",false)
       .put("provider_enrollment_state",providerEnrollmentState(c))
       .put("verified_active_tunnel",up&&peerVerified&&systemVpnRoute)
       .put("transition_in_progress",TRANSITION.get())

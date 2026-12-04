@@ -73,6 +73,55 @@ final class ControlVpnVerification {
         }finally{if(conn!=null)conn.disconnect();}
     }
 
+    /** Separate, quick owner-triggered egress observation. Cloudflare's
+     * reported country is useful evidence, not proof of city/GPS location or
+     * a guaranteed provider country. No speed or provider trust claim. */
+    static JSONObject observeExit(Context context)throws Exception{
+        if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
+        try{
+            RouteSnapshot before=new RouteSnapshot(context);
+            String ipv4=fetchPublicIp(before.network,false);
+            String ipv6="";
+            try{ipv6=fetchPublicIp(before.network,true);}catch(Exception unavailable){}
+            String country="",traceIp="";
+            HttpURLConnection connection=null;
+            try{
+                connection=(HttpURLConnection)before.network.openConnection(new URL("https://www.cloudflare.com/cdn-cgi/trace"));
+                connection.setConnectTimeout(5000);connection.setReadTimeout(6000);
+                connection.setInstanceFollowRedirects(false);connection.setUseCaches(false);
+                if(connection.getResponseCode()==200){
+                    try(InputStream in=connection.getInputStream()){
+                        byte[] raw=in.readNBytes(4097);
+                        if(raw.length<=4096){
+                            String report=new String(raw,StandardCharsets.UTF_8);
+                            for(String line:report.split("\\R")){
+                                if(line.startsWith("ip="))traceIp=line.substring(3).strip();
+                                if(line.startsWith("loc="))country=line.substring(4).strip();
+                            }
+                        }
+                    }
+                }
+            }catch(Exception unavailable){country="";}
+            finally{if(connection!=null)connection.disconnect();}
+            boolean matches=false;
+            try{
+                if(traceIp.matches("[0-9a-fA-F:.]+")){
+                    InetAddress reported=android.net.InetAddresses.parseNumericAddress(traceIp);
+                    matches=reported.equals(android.net.InetAddresses.parseNumericAddress(ipv4))||
+                        (!ipv6.isEmpty()&&reported.equals(android.net.InetAddresses.parseNumericAddress(ipv6)));
+                }
+            }catch(Exception invalid){}
+            if(!matches||!country.matches("[A-Z]{2}")||"XX".equals(country))country="";
+            if(!before.stable(new RouteSnapshot(context)))throw new IllegalStateException("Network changed during exit observation");
+            return new JSONObject().put("ok",true).put("public_ipv4",ipv4).put("public_ipv6",ipv6)
+                .put("observed_country_code",country).put("country_cross_checked",!country.isEmpty())
+                .put("vpn_route_observed",before.vpn)
+                .put("public_route_coverage",before.covered4&&before.covered6)
+                .put("physical_transport",before.transport)
+                .put("provider_country_verified",false).put("gps_location_measured",false);
+        }finally{MEASURING.set(false);}
+    }
+
     private static double sampleSpeedMbps(Network network,int trial) throws Exception {
         HttpURLConnection conn=null;
         try {
@@ -112,7 +161,8 @@ final class ControlVpnVerification {
     }
 
     private static final class RouteSnapshot{
-        final Network network;final boolean vpn,validated,default4,default6,privateDns;final String transport;final int dns;
+        final Network network;final boolean vpn,validated,default4,default6,covered4,covered6,privateDns;
+        final String transport;final int dns;final byte[] pairedException;
         RouteSnapshot(Context context)throws Exception{
             ConnectivityManager cm=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
             if(cm==null||(network=cm.getActiveNetwork())==null)throw new IllegalStateException("No active Android network");
@@ -123,15 +173,44 @@ final class ControlVpnVerification {
             validated=caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
             boolean wifi=caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),cell=caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),ethernet=caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
             int physical=(wifi?1:0)+(cell?1:0)+(ethernet?1:0);
-            transport=physical!=1?"unknown":wifi?"wifi":cell?"cellular":"ethernet";
-            boolean v4=false,v6=false;
-            for(RouteInfo route:link.getRoutes())if(route.isDefaultRoute()){
-                if(route.getDestination().getAddress() instanceof Inet6Address)v6=true;else v4=true;
+            // VPN capabilities may omit underlying transport information.
+            // Never guess a comparable baseline when multiple physical
+            // networks remain eligible.
+            if(vpn&&physical==0){
+                int eligible=0;
+                for(Network other:cm.getAllNetworks()){
+                    NetworkCapabilities candidate=cm.getNetworkCapabilities(other);
+                    if(candidate==null||candidate.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||
+                       !candidate.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))continue;
+                    boolean w=candidate.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                        m=candidate.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+                        e=candidate.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+                    if((w?1:0)+(m?1:0)+(e?1:0)!=1)continue;
+                    eligible++;wifi=w;cell=m;ethernet=e;
+                }
+                physical=eligible==1?1:0;
             }
-            default4=v4;default6=v6;dns=link.getDnsServers().size();privateDns=link.isPrivateDnsActive();
+            transport=physical!=1?"unknown":wifi?"wifi":cell?"cellular":"ethernet";
+            pairedException=vpn?ControlPrivateVpn.pairedLanException():null;
+            boolean v4=false,v6=false;
+            java.util.List<VpnRouteScope.Prefix> routes=new java.util.ArrayList<>();
+            for(RouteInfo route:link.getRoutes()){
+                if(android.os.Build.VERSION.SDK_INT>=33&&route.getType()!=RouteInfo.RTN_UNICAST)continue;
+                android.net.IpPrefix destination=route.getDestination();
+                routes.add(new VpnRouteScope.Prefix(destination.getAddress().getAddress(),destination.getPrefixLength()));
+                if(route.isDefaultRoute()){
+                    if(destination.getAddress() instanceof Inet6Address)v6=true;else v4=true;
+                }
+            }
+            default4=v4;default6=v6;
+            covered4=VpnRouteScope.coversExcept(routes,4,pairedException!=null&&pairedException.length==4?pairedException:null);
+            covered6=VpnRouteScope.coversExcept(routes,16,pairedException!=null&&pairedException.length==16?pairedException:null);
+            dns=link.getDnsServers().size();privateDns=link.isPrivateDnsActive();
         }
         boolean stable(RouteSnapshot other){return network.equals(other.network)&&vpn==other.vpn&&validated==other.validated&&
-            transport.equals(other.transport)&&default4==other.default4&&default6==other.default6&&dns==other.dns&&privateDns==other.privateDns;}
+            transport.equals(other.transport)&&default4==other.default4&&default6==other.default6&&
+            covered4==other.covered4&&covered6==other.covered6&&Arrays.equals(pairedException,other.pairedException)&&
+            dns==other.dns&&privateDns==other.privateDns;}
     }
 
     /** Must run off UI thread and only after an explicit owner button press. */
@@ -148,7 +227,7 @@ final class ControlVpnVerification {
         if(!beforeRoute.validated||!VpnEvidencePolicy.knownTransport(beforeRoute.transport))
             throw new IllegalStateException("validated_known_network_required");
         if(!baseline&&!VpnEvidencePolicy.fullRoute(beforeRoute.vpn,beforeRoute.validated,
-            beforeRoute.default4,beforeRoute.default6,beforeRoute.dns))
+            beforeRoute.covered4,beforeRoute.covered6,beforeRoute.dns))
             throw new IllegalStateException("full_vpn_route_not_observed");
         SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
         if(baseline&&!prefs.edit().remove("baseline_timestamp_ms").commit())
@@ -174,6 +253,9 @@ final class ControlVpnVerification {
             .put("android_network_validated",beforeRoute.validated)
             .put("default_ipv4_route_observed",beforeRoute.default4)
             .put("default_ipv6_route_observed",beforeRoute.default6)
+            .put("public_ipv4_route_coverage",beforeRoute.covered4)
+            .put("public_ipv6_route_coverage",beforeRoute.covered6)
+            .put("paired_private_host_exception",beforeRoute.pairedException!=null)
             .put("configured_dns_server_count",beforeRoute.dns)
             .put("android_private_dns_active",beforeRoute.privateDns)
             .put("dns_resolution_through_selected_network",dnsResolved)
@@ -201,7 +283,7 @@ final class ControlVpnVerification {
         boolean valid=!oldIp.isEmpty()&&VpnEvidencePolicy.comparable(
             prefs.getString("baseline_transport","unknown"),beforeRoute.transport,age,BASELINE_MAX_AGE_MS);
         boolean route=VpnEvidencePolicy.fullRoute(beforeRoute.vpn,beforeRoute.validated,
-            beforeRoute.default4,beforeRoute.default6,beforeRoute.dns);
+            beforeRoute.covered4,beforeRoute.covered6,beforeRoute.dns);
         boolean different=VpnEvidencePolicy.exitReplaced(valid,route,peer,oldIp,ip);
         result.put("phase","tunnel_check").put("baseline_available",valid)
             .put("ip_replacement_verified",different)
@@ -238,7 +320,7 @@ final class ControlVpnVerification {
             if(baseline?(active||initial.vpn):(!active||!initial.vpn))
                 throw new IllegalStateException("incorrect_vpn_measurement_phase");
             if(!baseline&&!VpnEvidencePolicy.fullRoute(initial.vpn,initial.validated,
-                initial.default4,initial.default6,initial.dns))
+                initial.covered4,initial.covered6,initial.dns))
                 throw new IllegalStateException("full_vpn_route_not_observed");
             SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
             if(baseline&&!prefs.edit().remove("long_timestamp_ms").commit())
@@ -306,7 +388,7 @@ final class ControlVpnVerification {
                 initial.transport,now-prefs.getLong("long_timestamp_ms",0),SUSTAINED_BASELINE_AGE)&&
                 !previous.isEmpty()&&Double.isFinite(old)&&old>0;
             boolean replaced=VpnEvidencePolicy.exitReplaced(comparable,
-                VpnEvidencePolicy.fullRoute(initial.vpn,initial.validated,initial.default4,initial.default6,initial.dns),
+                VpnEvidencePolicy.fullRoute(initial.vpn,initial.validated,initial.covered4,initial.covered6,initial.dns),
                 peer,previous,ip);
             double ratio=VpnEvidencePolicy.ratio(old,mbps);
             return result.put("baseline_available",comparable).put("ip_replacement_verified",replaced)
