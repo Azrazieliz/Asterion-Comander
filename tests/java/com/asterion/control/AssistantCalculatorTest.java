@@ -28,6 +28,26 @@ public final class AssistantCalculatorTest {
         try{invalid.reference();throw new AssertionError("invalid result admitted");}catch(IllegalStateException expected){}
         if(AssistantCalculator.evaluate("ordinary answer")!=null)throw new AssertionError();
         equal("ordinary answer",AssistantCalculator.attachResult("ordinary answer"));
+        equal("65.11",AssistantCalculator.calculate("√64/0.125+1.11"));
+        equal("7",AssistantCalculator.calculate("sqrt(49)"));
+        equal("10",AssistantCalculator.calculate("√(36)+4"));
+        equal("2",AssistantCalculator.calculate("√√16"));
+        rejects("sqrt(-4)");rejects("sqrt 4");rejects("√".repeat(25)+"4");
+        AssistantCalculator.DirectReceipt audit=AssistantCalculator.directQuestion("What's √64/0.125+1.11 and is it bigger than 65.9?");
+        if(audit==null||!audit.verified||!audit.answer.contains("No. 65.11 < 65.9"))throw new AssertionError("Owner arithmetic regression");
+        AssistantCalculator.DirectReceipt compare=AssistantCalculator.directQuestion("Is 2^3 greater than or equal to 8?");
+        if(compare==null||!compare.verified||!compare.answer.contains("Yes. 8 = 8"))throw new AssertionError("Comparison");
+        compare=AssistantCalculator.directQuestion("2.5 × 4 ≥ 11");
+        if(compare==null||!compare.verified||!compare.answer.contains("No. 10 < 11"))throw new AssertionError("Symbol comparison");
+        compare=AssistantCalculator.directQuestion("What is 1/3 and is it equal to 0.3333333333333333333333333333333333?");
+        if(compare==null||compare.verified||!compare.answer.contains("not certified"))throw new AssertionError("Rounded comparison cannot be certified");
+        compare=AssistantCalculator.directQuestion("Calculate sqrt(2)");
+        if(compare==null||compare.verified||!compare.answer.contains("approximately"))throw new AssertionError("Irrational root approximation");
+        compare=AssistantCalculator.directQuestion("Calculate 2/0");
+        if(compare==null||compare.verified||!compare.answer.contains("No result was certified"))throw new AssertionError("Invalid arithmetic must not reach model");
+        for(String ordinary:new String[]{"2026-12-04","04/12/2026","42","123-456-7890","Explain 2+2 in the document","Write code for sqrt(64)","What app are you in?","Calculate the size of the file 2+2","2+2\nand explain the PDF"})
+            if(AssistantCalculator.looksDirect(ordinary)||AssistantCalculator.directQuestion(ordinary)!=null)
+                throw new AssertionError("Unexpected fast path: "+ordinary);
         System.out.println("Native calculator behavior passed");
     }
 }

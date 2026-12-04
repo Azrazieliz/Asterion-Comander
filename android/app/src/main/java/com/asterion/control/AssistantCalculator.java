@@ -3,27 +3,58 @@ package com.asterion.control;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** A pure, bounded local arithmetic tool. Model text is only data, never code. */
 final class AssistantCalculator {
     static final String FENCE="asterion_calculation";
-    static final String GUIDANCE="When actual arithmetic is needed, request the local calculator by one complete fenced asterion_calculation block containing exactly expression|EXPRESSION. Use decimal numbers, parentheses, + - * / % and ^ with integer exponent from -100 to 100. Do not invent the computed value; the local tool will return its actual result for a bounded follow-up reasoning pass.";
+    static final String GUIDANCE="When actual arithmetic is needed, request the local calculator by one complete fenced asterion_calculation block containing exactly expression|EXPRESSION. Use decimal numbers, parentheses, + - * / % and ^ with integer exponent from -100 to 100, and sqrt(EXPRESSION) or √NUMBER. Do not invent the computed value; the local tool will return its actual result for a bounded follow-up reasoning pass.";
     private static final MathContext MC=new MathContext(34,RoundingMode.HALF_EVEN);
     private final String input;
     private int index,depth,operations;
+    private boolean exact=true;
     private AssistantCalculator(String input){
         if(input==null||input.length()>512||input.isBlank())throw new IllegalArgumentException("invalid_expression_length");
         this.input=input;
     }
-    static String calculate(String expression){
+    private static final class NumberResult {
+        final BigDecimal number;
+        final boolean exact;
+        NumberResult(BigDecimal number,boolean exact){this.number=number;this.exact=exact;}
+        String text(){return format(number);}
+    }
+    static String calculate(String expression){return number(expression).text();}
+    private static NumberResult number(String expression){
         AssistantCalculator p=new AssistantCalculator(expression);
         BigDecimal value=p.expression();
         p.space();
         if(p.index!=p.input.length())throw new IllegalArgumentException("unexpected_calculator_token");
-        value=bounded(value).stripTrailingZeros();
+        return new NumberResult(bounded(value).stripTrailingZeros(),p.exact);
+    }
+    private static String format(BigDecimal value){
+        value=value.stripTrailingZeros();
         if(value.signum()==0)return "0";
         int magnitude=value.precision()-value.scale()-1;
         return magnitude>120||magnitude<-100?value.toEngineeringString():value.toPlainString();
+    }
+    private BigDecimal round(BigDecimal value){
+        BigDecimal rounded=bounded(value.round(MC));
+        if(value.compareTo(rounded)!=0)exact=false;
+        return rounded;
+    }
+    private BigDecimal divide(BigDecimal a,BigDecimal b){
+        if(b.signum()==0)throw new ArithmeticException("division_by_zero");
+        try{return round(a.divide(b));}
+        catch(ArithmeticException rounded){
+            exact=false;return bounded(a.divide(b,MC));
+        }
+    }
+    private BigDecimal squareRoot(BigDecimal value){
+        count();
+        BigDecimal result=bounded(value.sqrt(MC));
+        if(result.multiply(result).compareTo(value)!=0)exact=false;
+        return result;
     }
     private static BigDecimal bounded(BigDecimal x){
         if(Math.abs((long)x.precision()-x.scale())>1000)throw new ArithmeticException("calculation_magnitude_limit");
@@ -35,17 +66,17 @@ final class AssistantCalculator {
     private BigDecimal expression(){
         BigDecimal x=term();
         while(true){
-            if(take('+')){count();x=bounded(x.add(term(),MC));}
-            else if(take('-')){count();x=bounded(x.subtract(term(),MC));}
+            if(take('+')){count();x=round(x.add(term()));}
+            else if(take('-')){count();x=round(x.subtract(term()));}
             else return x;
         }
     }
     private BigDecimal term(){
         BigDecimal x=unary();
         while(true){
-            if(take('*')){count();x=bounded(x.multiply(unary(),MC));}
-            else if(take('/')){count();x=bounded(x.divide(unary(),MC));}
-            else if(take('%')){count();x=bounded(x.remainder(unary(),MC));}
+            if(take('*')){count();x=round(x.multiply(unary()));}
+            else if(take('/')){count();x=divide(x,unary());}
+            else if(take('%')){count();x=round(x.remainder(unary()));}
             else return x;
         }
     }
@@ -58,12 +89,24 @@ final class AssistantCalculator {
             if(take('^')){
                 count();int power=unary().intValueExact();
                 if(power<-100||power>100)throw new ArithmeticException("calculation_power_limit");
-                x=bounded(power<0?BigDecimal.ONE.divide(x.pow(-power,MC),MC):x.pow(power,MC));
+                x=power<0?divide(BigDecimal.ONE,x.pow(-power)):round(x.pow(power));
             }
             return x;
         }finally{depth--;}
     }
     private BigDecimal atom(){
+        space();
+        if(take('√')){
+            if(++depth>24)throw new IllegalArgumentException("calculation_depth_limit");
+            try{return squareRoot(atom());}finally{depth--;}
+        }
+        if(input.regionMatches(true,index,"sqrt",0,4)){
+            index+=4;
+            if(!take('('))throw new IllegalArgumentException("sqrt_requires_parentheses");
+            BigDecimal x=expression();
+            if(!take(')'))throw new IllegalArgumentException("missing_closing_parenthesis");
+            return squareRoot(x);
+        }
         if(take('(')){
             BigDecimal x=expression();
             if(!take(')'))throw new IllegalArgumentException("missing_closing_parenthesis");
@@ -77,7 +120,91 @@ final class AssistantCalculator {
             else break;
         }
         if(digits==0||digits>64)throw new IllegalArgumentException("invalid_decimal");
-        return bounded(new BigDecimal(input.substring(start,index),MC));
+        return round(new BigDecimal(input.substring(start,index)));
+    }
+
+    // Admit only an unambiguous standalone mathematical request. Never extract
+    // an expression from a larger document, coding, action or research prompt.
+    private static final String RELATION="greater than or equal to|less than or equal to|bigger than or equal to|smaller than or equal to|greater than|bigger than|larger than|more than|less than|smaller than|lower than|at least|at most|equal to|the same as|not equal to";
+    private static final Pattern ASK=Pattern.compile("(?i)^(?:what(?:'s| is)\\s+|calculate\\s+|compute\\s+|evaluate\\s+)(.+)$");
+    private static final Pattern AND_COMPARE=Pattern.compile("(?i)^(.+?)\\s+and\\s+is\\s+it\\s+("+RELATION+")\\s+(.+)$");
+    private static final Pattern IS_COMPARE=Pattern.compile("(?i)^is\\s+(.+?)\\s+("+RELATION+")\\s+(.+)$");
+    private static final Pattern SYMBOL_COMPARE=Pattern.compile("^(.+?)\\s*(>=|<=|==|!=|≥|≤|≠|>|<|=)\\s*(.+)$");
+    private static final class DirectInput {
+        final String left,right,relation;
+        DirectInput(String left,String right,String relation){this.left=left;this.right=right;this.relation=relation;}
+    }
+    static final class DirectReceipt {
+        final String answer;
+        final boolean verified;
+        DirectReceipt(String answer,boolean verified){this.answer=answer;this.verified=verified;}
+    }
+    private static String normalized(String s){
+        return s.replace('×','*').replace('÷','/').replace('−','-').replace('’','\'')
+            .replace("²","^2").replace("³","^3").strip();
+    }
+    private static boolean expressionShape(String expression){
+        if(expression==null||expression.isBlank()||expression.length()>512)return false;
+        String cleaned=expression.replaceAll("(?i)sqrt(?=\\s*\\()","");
+        return cleaned.matches("[0-9.()+*/%^√\\- \\t]+")&&cleaned.matches("(?s).*[0-9].*");
+    }
+    private static String relation(String phrase){
+        String p=phrase.toLowerCase(java.util.Locale.ROOT);
+        if(p.equals(">=")||p.equals("≥")||p.equals("at least")||p.contains("than or equal to")&&(p.startsWith("greater")||p.startsWith("bigger")))return ">=";
+        if(p.equals("<=")||p.equals("≤")||p.equals("at most")||p.contains("than or equal to")&&(p.startsWith("less")||p.startsWith("smaller")))return "<=";
+        if(p.equals(">")||p.equals("greater than")||p.equals("bigger than")||p.equals("larger than")||p.equals("more than"))return ">";
+        if(p.equals("<")||p.equals("less than")||p.equals("smaller than")||p.equals("lower than"))return "<";
+        if(p.equals("!=")||p.equals("≠")||p.equals("not equal to"))return "!=";
+        return "=";
+    }
+    private static DirectInput directInput(String raw){
+        if(raw==null||raw.length()>640||raw.indexOf('\n')>=0||raw.indexOf('\r')>=0)return null;
+        String text=normalized(raw);
+        if(text.endsWith("?"))text=text.substring(0,text.length()-1).strip();
+        Matcher ask=ASK.matcher(text);
+        boolean explicitlyAsked=ask.matches();
+        String body=explicitlyAsked?ask.group(1).strip():text;
+        Matcher cmp=AND_COMPARE.matcher(body);
+        if(!cmp.matches())cmp=IS_COMPARE.matcher(body);
+        if(!cmp.matches())cmp=SYMBOL_COMPARE.matcher(body);
+        if(cmp.matches()){
+            String left=cmp.group(1).strip(),right=cmp.group(3).strip();
+            if(expressionShape(left)&&expressionShape(right))return new DirectInput(left,right,relation(cmp.group(2)));
+            return null;
+        }
+        if(!expressionShape(body))return null;
+        // A date, plain number, or bare hyphenated phone-like string is not a
+        // standalone calculation unless the owner explicitly asks to calculate.
+        if(!explicitlyAsked&&(!body.matches("(?s).*[+*/%^√()].*")||
+            body.matches("\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}")))return null;
+        return new DirectInput(body,"","");
+    }
+    static boolean looksDirect(String text){return directInput(text)!=null;}
+    static DirectReceipt directQuestion(String text){
+        DirectInput input=directInput(text);
+        if(input==null)return null;
+        try{
+            NumberResult left=number(input.left);
+            if(input.relation.isEmpty())return new DirectReceipt(
+                "**"+left.text()+"**"+(left.exact?"":" (approximately)")+"\n\nLocal calculator: "+input.left+(left.exact?" = ":" ≈ ")+left.text()+".",left.exact);
+            NumberResult right=number(input.right);
+            if(!left.exact||!right.exact)return new DirectReceipt(
+                "Local calculator: "+left.text()+" and "+right.text()+". At least one value is rounded; an exact comparison is not certified.",false);
+            int cmp=left.number.compareTo(right.number);
+            boolean truth;
+            switch(input.relation){
+                case ">":truth=cmp>0;break;
+                case ">=":truth=cmp>=0;break;
+                case "<":truth=cmp<0;break;
+                case "<=":truth=cmp<=0;break;
+                case "!=":truth=cmp!=0;break;
+                default:truth=cmp==0;
+            }
+            String actual=cmp<0?" < ":cmp>0?" > ":" = ";
+            return new DirectReceipt("**"+left.text()+"**\n\n"+(truth?"Yes. ":"No. ")+left.text()+actual+right.text()+".\n\nVerified local calculation: "+input.left+" = "+left.text()+".",true);
+        }catch(IllegalArgumentException|ArithmeticException invalid){
+            return new DirectReceipt("The local calculator could not evaluate this expression within its supported arithmetic bounds. No result was certified.",false);
+        }
     }
     static final class Receipt {
         final String expression,value,error;

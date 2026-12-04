@@ -589,6 +589,23 @@ final class OnDeviceLlm {
                 request.recordFinishReason("end_of_generation");
                 return result;
             }
+            // Standalone arithmetic has a deterministic native route; the
+            // model must not reinterpret or contradict its verified result.
+            if(research==null){
+                long started=System.nanoTime();
+                AssistantCalculator.DirectReceipt direct=AssistantCalculator.directQuestion(userPrompt);
+                if(direct!=null){
+                    if(request.isCancelled())throw new InterruptedException("user_cancelled");
+                    if(listener!=null)listener.tool("Local calculator");
+                    lastCompletedGeneration=new JSONObject().put("engine","native_calculator")
+                        .put("model_used",false).put("local_compute_operation","arithmetic")
+                        .put("local_compute_verified",direct.verified)
+                        .put("request_total_ms",(System.nanoTime()-started)/1_000_000)
+                        .put("finish_reason","end_of_generation").put("answer_complete",true);
+                    request.recordFinishReason("end_of_generation");
+                    return direct.answer;
+                }
+            }
             List<OnDeviceModelProfile> tiers=OnDeviceModelProfile.readProfiles(context);
             if(userPrompt.length()>tiers.stream().mapToInt(p->p.inputChars).max().orElse(0))
                 throw new IllegalArgumentException("prompt_length_invalid");

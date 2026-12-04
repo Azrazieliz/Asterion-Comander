@@ -132,8 +132,9 @@ public final class AssistantActivity extends Activity {
         if(!idle())return;
         String prompt=composer.getText().toString().trim();if(prompt.isEmpty())return;
         try{
-            boolean direct=session.conversation.researchSelection==null&&AssistantCompute.explicit(prompt);
-            if(prompt.length()>(direct?AssistantCompute.LIMIT+64:OnDeviceModelProfile.read(this).inputChars)){
+            boolean symbolic=session.conversation.researchSelection==null&&AssistantCompute.explicit(prompt);
+            boolean arithmetic=session.conversation.researchSelection==null&&AssistantCalculator.looksDirect(prompt);
+            if(prompt.length()>(symbolic?AssistantCompute.LIMIT+64:arithmetic?640:OnDeviceModelProfile.read(this).inputChars)){
                 notice("This message exceeds the current input budget. Attach a shorter excerpt.");return;
             }
         }
