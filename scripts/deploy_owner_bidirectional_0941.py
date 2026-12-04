@@ -167,7 +167,7 @@ from asterion_remote.app import app
 from asterion_remote import native_transfer as t
 from asterion_remote.native_phone_rpc import resolved_tool
 from asterion_remote import session_journal as j
-paths={r.path for r in app.routes}
+paths=set(app.openapi()['paths'])
 assert {"/api/v1/phone/transfers","/api/v1/phone/transfers/{key}/resume","/api/v1/phone/exports","/api/v1/phone/exports/receive","/api/v1/phone/exports/{key}/resume"}<=paths
 assert resolved_tool("POST","/transfer/export/list",{})[0]=="control_phone_transfer_export_list"
 token=os.environ["ASTERION_API_TOKEN"]
