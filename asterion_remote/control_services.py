@@ -115,7 +115,7 @@ def host_health() -> dict:
         except (OSError, PermissionError):
             continue
     net = psutil.net_io_counters()
-    return {"host": platform.node(), "os": platform.platform(),
+    health = {"host": platform.node(), "os": platform.platform(),
         "sampled_at": time.time(), "cpu_percent": psutil.cpu_percent(interval=None),
         "memory": psutil.virtual_memory()._asdict(), "swap": psutil.swap_memory()._asdict(),
         "disks": disk,
@@ -124,3 +124,24 @@ def host_health() -> dict:
                     "seconds_left": battery.secsleft} if battery else None),
         "thermals": thermal_info(),
         "gpu": {"available": False, "reason": "No supported GPU telemetry provider installed"}}
+    if platform.system() == "Windows":
+        from .windows_health import collect_windows_health
+        native = collect_windows_health()
+        packs = native["battery_packs"]
+        if packs or native["battery_report_packs"]:
+            if health["battery"] is None:
+                health["battery"] = {"percent": None, "plugged": None, "seconds_left": None}
+            health["battery"]["packs"] = packs
+            if len(packs) == 1:
+                health["battery"].update({k: v for k, v in packs[0].items() if k != "index"})
+            if native["battery_report_packs"]:
+                health["battery"]["report_packs"] = native["battery_report_packs"]
+        if native["thermals"]["available"]:
+            health["thermals"]["sensors"].extend(native["thermals"]["sensors"])
+            health["thermals"]["available"] = True
+        health["gpu"] = native["gpu"]
+        health["hardware_telemetry"] = {
+            k: v for k, v in native.items()
+            if k not in ("battery_packs", "battery_report_packs", "thermals", "gpu")
+        }
+    return health
