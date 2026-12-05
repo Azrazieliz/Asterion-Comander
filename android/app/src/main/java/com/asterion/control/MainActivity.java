@@ -1905,39 +1905,63 @@ public final class MainActivity extends Activity {
     io.execute(()->{
       try{
         JSONArray exports=PhoneExportStore.list(this).getJSONArray("exports");
-        JSONObject entry=exports.optJSONObject(0);
         runOnUiThread(()->{
           if(destroyed)return;
-          if(entry!=null)showPhoneExport(entry,resumeId);
-          else if(!resumeId.isEmpty())transferStatus("Original prepared file is no longer available. A new selection cannot resume its receipt.");
-          else{
-            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            picker.addCategory(Intent.CATEGORY_OPENABLE);
-            picker.setType("*/*");picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            try{startActivityForResult(picker,PHONE_EXPORT_REQUEST);}
-            catch(Exception unavailable){toast("Android document picker unavailable");}
+          if(exports.length()==0){
+            if(resumeId.isEmpty())pickPhoneFiles();
+            else transferStatus("The original prepared file has expired or was revoked.");
+            return;
           }
+          String[] names=new String[exports.length()];
+          for(int i=0;i<names.length;i++){
+            JSONObject row=exports.optJSONObject(i);
+            names[i]=row.optString("name")+" · "+android.text.format.Formatter.formatFileSize(this,row.optLong("size"));
+          }
+          AlertDialog.Builder chooser=new AlertDialog.Builder(this).setTitle("Prepared phone files")
+            .setItems(names,(d,i)->showPhoneExport(exports.optJSONObject(i),resumeId))
+            .setNegativeButton("Close",null);
+          if(resumeId.isEmpty())chooser.setPositiveButton("Choose more files",(d,w)->pickPhoneFiles());
+          chooser.show();
         });
-      }catch(Exception e){runOnUiThread(()->toast("Prepared file unavailable: "+e.getClass().getSimpleName()));}
+      }catch(Exception e){runOnUiThread(()->toast("Prepared files unavailable: "+e.getClass().getSimpleName()));}
     });
   }
-  private void preparePhoneExport(Uri uri){
+  private void pickPhoneFiles(){
+    Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    picker.addCategory(Intent.CATEGORY_OPENABLE);
+    picker.setType("*/*");picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+    picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    try{startActivityForResult(picker,PHONE_EXPORT_REQUEST);}
+    catch(Exception unavailable){toast("Android document picker unavailable");}
+  }
+  private void preparePhoneExports(Intent selection){
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
-    new AlertDialog.Builder(this).setTitle("Prepare selected phone file")
-      .setMessage("Allow only the paired Windows computer to retrieve a private, checksum-verified copy of this selected document. The original is unchanged. Access expires after 24 hours or when you revoke it. Maximum 2 GiB.")
+    java.util.LinkedHashSet<Uri> files=new java.util.LinkedHashSet<>();
+    ClipData items=selection.getClipData();
+    if(items!=null)for(int i=0;i<items.getItemCount();i++){
+      Uri uri=items.getItemAt(i).getUri();if(uri!=null)files.add(uri);
+    }
+    if(selection.getData()!=null)files.add(selection.getData());
+    if(files.isEmpty())return;
+    if(files.size()>PhoneExportStore.MAX_EXPORTS){toast("Choose up to 64 files at a time");return;}
+    new AlertDialog.Builder(this).setTitle(files.size()==1?"Prepare selected file?":"Prepare "+files.size()+" files?")
+      .setMessage("Your paired Windows computer can retrieve each selected file for 24 hours. You can revoke each copy separately.")
       .setPositiveButton("Prepare",(dialog,which)->{
-        transferSubmitting=true;transferStatus("Preparing selected file and computing SHA-256…");
+        transferSubmitting=true;
         io.execute(()->{
+          int count=0;
           try{
-            JSONObject entry=PhoneExportStore.prepare(this,uri);
-            runOnUiThread(()->{
-              transferSubmitting=false;if(destroyed)return;
-              transferStatus("Phone file prepared · "+entry.optString("name")+" · "+entry.optLong("size")+" bytes");
-              showPhoneExport(entry,"");
-            });
-          }catch(Exception e){runOnUiThread(()->{
-            transferSubmitting=false;if(!destroyed)transferStatus("File preparation failed: "+e.getClass().getSimpleName());
-          });}
+            for(Uri uri:files){
+              final int index=count+1;
+              runOnUiThread(()->{if(!destroyed)transferStatus("Preparing file "+index+" of "+files.size()+"…");});
+              PhoneExportStore.prepare(this,uri);count++;
+            }
+            runOnUiThread(()->{transferSubmitting=false;if(!destroyed){transferStatus(files.size()+" prepared");promptPhoneExport();}});
+          }catch(Exception e){
+            final int ready=count;
+            runOnUiThread(()->{transferSubmitting=false;if(!destroyed)transferStatus(
+              ready+" of "+files.size()+" files prepared. "+(e.getMessage()==null?"Selected file could not be read.":e.getMessage()));});
+          }
         });
       }).setNegativeButton("Cancel",null).show();
   }
@@ -1952,7 +1976,7 @@ public final class MainActivity extends Activity {
         .setTitle("Revoke prepared copy?").setMessage("This removes only Control's private snapshot, not the original document. Incomplete receives cannot resume after revocation.")
         .setPositiveButton("Revoke",(d,w)->{
           io.execute(()->{
-            try{PhoneExportStore.revoke(this);runOnUiThread(()->{if(!destroyed)transferStatus("Prepared copy revoked");});}
+            try{PhoneExportStore.revoke(this,id);runOnUiThread(()->{if(!destroyed)transferStatus("Prepared copy revoked");});}
             catch(Exception e){runOnUiThread(()->toast("Could not remove prepared copy: "+e.getClass().getSimpleName()));}
           });
         }).setNegativeButton("Cancel",null).show())
@@ -3418,7 +3442,7 @@ public final class MainActivity extends Activity {
       handler.postDelayed(this::updateConnectionIssue,500);
     }
     if(request==PHONE_EXPORT_REQUEST){
-      if(code==RESULT_OK&&data!=null&&data.getData()!=null)preparePhoneExport(data.getData());
+      if(code==RESULT_OK&&data!=null)preparePhoneExports(data);
       return;
     }
     if(request==VPN_IMPORT_REQUEST){
@@ -3488,7 +3512,7 @@ public final class MainActivity extends Activity {
           .put("token",AgentService.token(this)).put("device",Build.MODEL);
         try(OutputStream out=connection.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
         if(connection.getResponseCode()!=200)throw new java.io.IOException("Registration rejected");
-        runOnUiThread(()->{if(!destroyed){setPairingFeedback("Windows accepted phone access");checkHost();}});
+        runOnUiThread(()->{if(!destroyed){setPairingFeedback("Phone registration accepted by Windows · testing live reachability");checkHost();}});
       }catch(Exception e){
         ConnectionDiagnostics.failure(this,"initial_registration","Windows could not verify the new phone registration");
         runOnUiThread(()->{if(!destroyed)setPairingFeedback("Windows pairing saved. Phone registration is unverified.");});

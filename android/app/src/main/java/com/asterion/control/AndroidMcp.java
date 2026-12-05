@@ -163,7 +163,7 @@ final class AndroidMcp {
         if(!id.matches("[A-Za-z0-9_-]{8,64}")||encoded.length()>699052||offset<0)
           throw new IllegalArgumentException("Invalid bounded transfer chunk");
         byte[] bytes=java.util.Base64.getDecoder().decode(encoded);
-        if(bytes.length<1||bytes.length>512*1024||offset>2L*1024*1024*1024-bytes.length)
+        if(bytes.length<1||bytes.length>512*1024||offset>TransferCapacityPolicy.MAX_FILE_BYTES-bytes.length)
           throw new IllegalArgumentException("Invalid transfer chunk size");
         return textContent(owner.transferStore().append(id,offset,new java.io.ByteArrayInputStream(bytes),bytes.length));
       }

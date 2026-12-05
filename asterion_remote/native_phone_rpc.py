@@ -90,6 +90,8 @@ class LocalPhoneRequest(BaseModel):
     timeout_seconds: float = Field(default=5.0, ge=0.5, le=22.0)
 
 
+MAX_TRANSFER_BYTES = (1 << 53) - 1
+
 def validate_transfer_arguments(path: str, args: dict):
     def invalid():
         raise HTTPException(422,detail={"state":"invalid_transfer_arguments","dispatched":False})
@@ -101,7 +103,7 @@ def validate_transfer_arguments(path: str, args: dict):
         if (set(args)!={"export_id","offset","length"} or not isinstance(identity,str) or
             not re.fullmatch("[a-f0-9]{32}",identity) or type(offset) is not int or
             type(length) is not int or not 1<=length<=512*1024 or
-            not 0<=offset<=2*1024**3-length):
+            not 0<=offset<=MAX_TRANSFER_BYTES-length):
             invalid()
         return
     if path=="/transfer/start":
@@ -109,7 +111,7 @@ def validate_transfer_arguments(path: str, args: dict):
         if (set(args)!={"name","size","sha256"} or not isinstance(name,str) or
             not 1<=len(name)<=180 or name.startswith(".") or
             any(c in name for c in ("/","\\",":")) or any(ord(c)<32 or ord(c)==127 for c in name) or
-            type(size) is not int or not 0<=size<=2*1024**3 or
+            type(size) is not int or not 0<=size<=MAX_TRANSFER_BYTES or
             not isinstance(digest,str) or not re.fullmatch("[a-f0-9]{64}",digest)):
             invalid()
         return
@@ -121,11 +123,11 @@ def validate_transfer_arguments(path: str, args: dict):
         return
     offset,data=args.get("offset"),args.get("data")
     if (set(args)!={"transfer_id","offset","data"} or type(offset) is not int or
-        not 0<=offset<2*1024**3 or not isinstance(data,str) or not 1<=len(data)<=699052):
+        not 0<=offset<MAX_TRANSFER_BYTES or not isinstance(data,str) or not 1<=len(data)<=699052):
         invalid()
     try: decoded=base64.b64decode(data,validate=True)
     except (ValueError,binascii.Error):invalid()
-    if not 1<=len(decoded)<=512*1024 or offset+len(decoded)>2*1024**3:invalid()
+    if not 1<=len(decoded)<=512*1024 or offset+len(decoded)>MAX_TRANSFER_BYTES:invalid()
 
 
 def resolved_tool(method: str, path: str, payload: dict | None) -> tuple[str, dict]:

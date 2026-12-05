@@ -180,7 +180,7 @@ def test_atomic_publication_never_overwrites(tmp_path):
     {"export_id":ID,"offset":-1,"length":1},
     {"export_id":ID,"offset":0,"length":0},
     {"export_id":ID,"offset":0,"length":512*1024+1},
-    {"export_id":ID,"offset":2*1024**3-1,"length":2},
+    {"export_id":ID,"offset":2**53-2,"length":2},
     {"export_id":ID,"offset":0,"length":1,"path":"/sdcard/private"},
 ])
 def test_export_rpc_rejects_unscoped_or_invalid_ranges(args):
@@ -219,3 +219,24 @@ def test_reverse_resume_missing_receipt_never_starts_transfer(receiver,tmp_path)
         receive(dest,expected_id=missing)
     assert exc.value.status_code==404
     assert peer.routes==[] and not dest.exists()
+
+def test_export_read_accepts_large_offsets_without_allowing_oversized_ranges():
+    args = {"export_id":ID,"offset":5*1024**3+123,"length":512*1024}
+    assert rpc.resolved_tool("POST","/transfer/export/chunk",args)[1] == args
+
+
+def test_receive_follows_authenticated_address_change_but_rejects_replaced_pairing():
+    addresses = []
+    token = "existing-grant"
+    pair = {"base_url":"http://192.168.1.10:8973","token":token}
+    def read(request):
+        addresses.append(request.url.host)
+        return httpx.Response(200,json={"ok":True})
+    with httpx.Client(transport=httpx.MockTransport(read)) as client:
+        route=t._TransferTransport(client,pair['base_url'],token,lambda:pair)
+        route.export_read("/transfer/export/list",{})
+        pair["base_url"]="http://192.168.1.28:8973"
+        route.export_read("/transfer/export/list",{})
+        pair["token"]="revoked-and-replaced"
+        with pytest.raises(ValueError): route.export_read("/transfer/export/list",{})
+    assert addresses==["192.168.1.10","192.168.1.28"]

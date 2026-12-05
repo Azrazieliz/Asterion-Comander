@@ -273,6 +273,13 @@ public final class AssistantInterfaceProbe extends Instrumentation {
                 try{PhoneExportStore.chunk(context,invalid);throw new AssertionError("unapproved export range accepted");}
                 catch(IllegalArgumentException expected){}
             }
+            // Simulate an existing 0.9.41 prepared receipt, then add a second file.
+            java.io.File folder=new java.io.File(context.getNoBackupFilesDir(),"native-phone-export-v1");
+            require(new java.io.File(folder,id+".json").renameTo(new java.io.File(folder,"active.json")),"retained legacy receipt");
+            JSONObject second=PhoneExportStore.prepare(context,uri);
+            require(!id.equals(second.getString("id"))&&PhoneExportStore.list(context).getJSONArray("exports").length()==2,"independent prepared files");
+            PhoneExportStore.revoke(context,second.getString("id"));
+            require(PhoneExportStore.chunk(context,new JSONObject().put("export_id",id).put("offset",0).put("length",1)).getString("sha256").equals(sha),"revoking sibling preserves original");
             PhoneExportStore.revoke(context);
             require(PhoneExportStore.list(context).getJSONArray("exports").length()==0,"revocation removes export");
             try{PhoneExportStore.chunk(context,new JSONObject().put("export_id",id).put("offset",0).put("length",1));throw new AssertionError("revoked export still readable");}

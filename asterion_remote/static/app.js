@@ -545,7 +545,7 @@ async function system(){
 // A single visible receipt, backed by the existing durable Windows job ledger.
 // Never replay a mutating submission automatically. Only read-only status polls
 // and exact-range export reads are repeatable.
-const transferUi={offer:null,row:null,id:'',busy:false,poll:null,generation:0,
+const transferUi={offer:null,offers:[],row:null,id:'',busy:false,poll:null,generation:0,
  pickerMode:'source',folder:'.',folderRevision:0,offerRevision:0,unresolved:false};
 function transferMessage(message){$('#transfer-status').textContent=message;}
 function transferError(err){
@@ -656,28 +656,47 @@ async function pollTransfer(id){
   transferControls();
  }
 }
+function selectTransferOffer(id){
+ const previous=transferUi.offer;
+ const offer=transferUi.offers.find(row=>row.id===id);
+ transferUi.offer=offer||null;
+ if(offer){
+  $('#transfer-files-choice').value=offer.id;
+  $('#transfer-offer').textContent=offer.name+'\n'+transferSize(offer.size)+' · Expires '+new Date(offer.expires_at_ms).toLocaleString();
+  const field=$('#transfer-destination');
+  if(!field.value.trim()||field.value==='Downloads/'+previous?.name)field.value='Downloads/'+offer.name;
+ }
+ transferControls();
+}
 async function refreshTransferOffer(){
  const generation=++transferUi.offerRevision;
- transferUi.offer=null;transferControls();
- $('#transfer-offer').textContent='Checking the selected phone export…';
+ const previous=transferUi.offer?.id;
+ transferUi.offers=[];transferUi.offer=null;transferControls();
+ const selector=$('#transfer-files-choice');
+ selector.replaceChildren();selector.hidden=true;$('#transfer-choice-label').hidden=true;
+ $('#transfer-offer').textContent='Checking prepared phone files…';
  try{
   const response=await request('/phone/exports');
   if(generation!==transferUi.offerRevision)return;
-  if(response?.ok!==true||!Array.isArray(response.exports)||response.exports.length>1)throw Error('Invalid export response');
-  const offer=response.exports[0];
-  if(!offer){
-   $('#transfer-offer').textContent='No prepared phone file. Choose and confirm a document in Control on Android.';
-   return;
+  if(response?.ok!==true||!Array.isArray(response.exports)||response.exports.length>64)throw Error('Invalid export response');
+  const ids=new Set();
+  for(const offer of response.exports){
+   if(!offer||!transferIdentity(offer.id)||ids.has(offer.id)||offer.state!=='ready'||typeof offer.name!=='string'||
+     !offer.name.trim()||offer.name.length>180||!Number.isSafeInteger(offer.size)||offer.size<0||
+     !/^[a-f0-9]{64}$/.test(offer.sha256||'')||!Number.isSafeInteger(offer.expires_at_ms))throw Error('Invalid prepared file receipt');
+   ids.add(offer.id);
   }
-  if(!transferIdentity(offer.id)||offer.state!=='ready'||typeof offer.name!=='string'||
-    !offer.name.trim()||offer.name.length>180||!Number.isSafeInteger(offer.size)||offer.size<0||
-    !/^[a-f0-9]{64}$/.test(offer.sha256||'')||!Number.isSafeInteger(offer.expires_at_ms))throw Error('Invalid prepared file receipt');
-  transferUi.offer=offer;
-  $('#transfer-offer').textContent=offer.name+'\n'+transferSize(offer.size)+' · Owner-authorized copy\nExpires '+new Date(offer.expires_at_ms).toLocaleString();
-  if(!$('#transfer-destination').value.trim())$('#transfer-destination').value='Downloads/'+offer.name;
+  if(!ids.size){$('#transfer-offer').textContent='Choose files in Control on your phone to make them available here.';return;}
+  transferUi.offers=response.exports;
+  for(const offer of transferUi.offers){
+   const option=document.createElement('option');option.value=offer.id;option.textContent=offer.name+' · '+transferSize(offer.size);
+   selector.append(option);
+  }
+  selector.hidden=ids.size<2;$('#transfer-choice-label').hidden=selector.hidden;
+  selectTransferOffer(ids.has(previous)?previous:ids.has(transferUi.row?.export_id)?transferUi.row.export_id:response.exports[0].id);
  }catch(err){
   if(generation!==transferUi.offerRevision)return;
-  $('#transfer-offer').textContent='Prepared phone file unavailable. '+transferError(err);
+  $('#transfer-offer').textContent='Prepared phone files unavailable. '+transferError(err);
  }finally{if(generation===transferUi.offerRevision)transferControls();}
 }
 async function refreshTransfers(){
@@ -797,6 +816,7 @@ function clearTransferMonitor(){
  transferControls();
 }
 function bindTransferUi(){
+ $('#transfer-files-choice').addEventListener('change',e=>selectTransferOffer(e.target.value));
  $('#transfer-source').addEventListener('input',transferControls);
  $('#transfer-destination').addEventListener('input',transferControls);
  bind('#transfer-refresh',refreshTransfers);

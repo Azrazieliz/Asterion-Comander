@@ -21,10 +21,11 @@ import java.util.UUID;
  * Reverse half of Control's native transfer contract. Only a file explicitly
  * selected through Android's document picker and confirmed locally may be
  * staged. Neither LAN nor WSS accepts an arbitrary Android path or URI.
- * One immutable, app-private, time-limited snapshot; no cloud or GitHub bytes.
+ * Immutable, app-private, time-limited snapshots; no cloud or GitHub bytes.
  */
 final class PhoneExportStore {
-    static final long FILE_MAX=2L*1024*1024*1024;
+    static final long FILE_MAX=TransferCapacityPolicy.MAX_FILE_BYTES;
+    static final int MAX_EXPORTS=64;
     static final int CHUNK_MAX=512*1024;
     static final long TTL_MS=24L*60*60*1000;
     private static final Object LOCK=new Object();
@@ -32,7 +33,7 @@ final class PhoneExportStore {
     private PhoneExportStore(){}
 
     private static File dir(Context c){return new File(c.getNoBackupFilesDir(),"native-phone-export-v1");}
-    private static AtomicFile record(Context c){return new AtomicFile(new File(dir(c),"active.json"));}
+    private static AtomicFile record(Context c,String key){return new AtomicFile(new File(dir(c),key+".json"));}
     private static File bytes(Context c,String id){return new File(dir(c),id+".bin");}
     private static boolean identity(String id){return id!=null&&id.matches("[a-f0-9]{32}");}
     private static String hex(byte[] bytes){
@@ -56,15 +57,15 @@ final class PhoneExportStore {
         if(name.length()>180)name=name.substring(0,180);
         return name;
     }
-    private static JSONObject read(Context c)throws Exception{
-        AtomicFile file=record(c);
+    private static JSONObject read(Context c,String key)throws Exception{
+        AtomicFile file=record(c,key);
         if(!file.getBaseFile().exists()&&!new File(file.getBaseFile()+".bak").exists())return null;
         try(FileInputStream in=file.openRead()){
             byte[] raw=in.readNBytes(8193);
             if(raw.length>8192)throw new IllegalStateException("Export receipt invalid");
             JSONObject r=new JSONObject(new String(raw,StandardCharsets.UTF_8));
             String id=r.optString("id");
-            if(!identity(id)||r.optInt("schema")!=1||
+            if(!identity(id)||(!"active".equals(key)&&!key.equals(id))||r.optInt("schema")!=1||
                 !r.optString("sha256").matches("[a-f0-9]{64}")||
                 r.optLong("size",-1)<0||r.optLong("size")>FILE_MAX)
                 throw new IllegalStateException("Export receipt invalid");
@@ -84,11 +85,29 @@ final class PhoneExportStore {
             .put("expires_at_ms",r.getLong("created_at_ms")+TTL_MS)
             .put("chunk_max",CHUNK_MAX).put("state","ready");
     }
+    private static java.util.SortedSet<String> recordKeys(Context c){
+        java.util.SortedSet<String> keys=new java.util.TreeSet<>();
+        keys.add("active"); // A prepared file from 0.9.41 retains its ID and original lifetime.
+        String[] names=dir(c).list();
+        if(names!=null)for(String name:names){
+            if(name.matches("[a-f0-9]{32}\\.json(?:\\.bak)?"))keys.add(name.substring(0,32));
+        }
+        return keys;
+    }
+    private static JSONObject find(Context c,String id)throws Exception{
+        if(!identity(id))return null;
+        JSONObject row=read(c,id);
+        if(row!=null)return row;
+        row=read(c,"active");
+        return row!=null&&id.equals(row.getString("id"))?row:null;
+    }
     static JSONObject list(Context c)throws Exception{
         synchronized(LOCK){
-            JSONObject r=read(c);
             JSONArray entries=new JSONArray();
-            if(r!=null)entries.put(publicRecord(r));
+            for(String key:recordKeys(c)){
+                JSONObject row=read(c,key);
+                if(row!=null)entries.put(publicRecord(row));
+            }
             return new JSONObject().put("ok",true).put("exports",entries);
         }
     }
@@ -100,10 +119,13 @@ final class PhoneExportStore {
         String bound=pairing(c);
         File folder=dir(c),data=bytes(c,id);
         synchronized(LOCK){
-            if(preparing||read(c)!=null)throw new IllegalStateException("Revoke the existing export first");
+            if(preparing)throw new IllegalStateException("Another file is being prepared");
             if(!folder.isDirectory()&&!folder.mkdirs())throw new IllegalStateException("Private storage unavailable");
-            // Remove only orphaned Control-owned snapshots, never original documents.
-            File[] stale=folder.listFiles((d,n)->n.matches("[a-f0-9]{32}\\.bin"));
+            JSONArray entries=list(c).getJSONArray("exports");
+            if(entries.length()>=MAX_EXPORTS)throw new IllegalStateException("64 files are already prepared");
+            java.util.Set<String> retained=new java.util.HashSet<>();
+            for(int i=0;i<entries.length();i++)retained.add(entries.getJSONObject(i).getString("id")+".bin");
+            File[] stale=folder.listFiles((d,n)->n.matches("[a-f0-9]{32}\\.bin")&&!retained.contains(n));
             if(stale!=null)for(File f:stale)if(!f.delete())throw new IllegalStateException("Old export cleanup failed");
             preparing=true;
         }
@@ -112,6 +134,10 @@ final class PhoneExportStore {
             String name=displayName(c,uri);
             MessageDigest hash=MessageDigest.getInstance("SHA-256");
             long size=0;
+            try(Cursor meta=c.getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){
+                if(meta!=null&&meta.moveToFirst()&&!meta.isNull(0)&&meta.getLong(0)>folder.getUsableSpace())
+                    throw new java.io.IOException("Insufficient phone storage for the prepared copy");
+            }catch(IllegalArgumentException ignored){ /* Some document providers omit the optional size. */ }
             try(InputStream in=c.getContentResolver().openInputStream(uri);
                 FileOutputStream out=new FileOutputStream(data)){
                 if(in==null)throw new IllegalStateException("Selected document is unavailable");
@@ -121,7 +147,7 @@ final class PhoneExportStore {
                     if(Thread.currentThread().isInterrupted())throw new InterruptedException("Export preparation stopped");
                     if(n==0)continue;
                     size+=n;
-                    if(size>FILE_MAX)throw new IllegalArgumentException("File exceeds 2 GiB limit");
+                    if(size>FILE_MAX)throw new IllegalArgumentException("File exceeds the exact wire-size range");
                     hash.update(buffer,0,n);out.write(buffer,0,n);
                 }
                 out.flush();out.getFD().sync();
@@ -132,7 +158,7 @@ final class PhoneExportStore {
             synchronized(LOCK){
                 if(Thread.currentThread().isInterrupted()||!bound.equals(pairing(c)))
                     throw new IllegalStateException("Preparation or pairing changed");
-                AtomicFile atomic=record(c);FileOutputStream stream=atomic.startWrite();
+                AtomicFile atomic=record(c,id);FileOutputStream stream=atomic.startWrite();
                 try{stream.write(r.toString().getBytes(StandardCharsets.UTF_8));stream.getFD().sync();atomic.finishWrite(stream);}
                 catch(Exception e){atomic.failWrite(stream);throw e;}
                 ready=true;
@@ -155,8 +181,8 @@ final class PhoneExportStore {
             throw new IllegalArgumentException("Invalid export range");
         long offset=((Number)o).longValue(),length=((Number)l).longValue();
         synchronized(LOCK){
-            JSONObject r=read(c);
-            if(!identity(id)||r==null||!id.equals(r.getString("id")))
+            JSONObject r=find(c,id);
+            if(r==null||!id.equals(r.getString("id")))
                 throw new IllegalArgumentException("Export not authorized or expired");
             long size=r.getLong("size");
             if(offset<0||length<1||length>CHUNK_MAX||offset>size||length>size-offset)
@@ -171,13 +197,23 @@ final class PhoneExportStore {
         }
     }
     /** Only the local UI may revoke the selected snapshot. Original is untouched. */
+    static void revoke(Context c,String id)throws Exception{
+        synchronized(LOCK){
+            if(!identity(id))throw new IllegalArgumentException("Invalid prepared file");
+            JSONObject legacy=read(c,"active");
+            String key=legacy!=null&&id.equals(legacy.getString("id"))?"active":id;
+            record(c,key).delete();
+            File snapshot=bytes(c,id);
+            if(snapshot.exists()&&!snapshot.delete())throw new IllegalStateException("Authorization removed; copy cleanup pending");
+        }
+    }
     static void revoke(Context c)throws Exception{
         synchronized(LOCK){
             if(preparing)throw new IllegalStateException("Preparation still active");
-            record(c).delete();
+            for(String key:recordKeys(c))record(c,key).delete();
             File[] snapshots=dir(c).listFiles((d,n)->n.matches("[a-f0-9]{32}\\.bin"));
             if(snapshots!=null)for(File data:snapshots)if(!data.delete())
-                throw new IllegalStateException("Snapshot cleanup failed; authorization removed");
+                throw new IllegalStateException("Authorization removed; copy cleanup pending");
         }
     }
 }

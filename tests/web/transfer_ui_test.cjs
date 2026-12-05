@@ -135,3 +135,14 @@ test('cancellation is requested once and terminal receipt is read',async()=>{
  assert.equal(f.$('#transfer-phase').textContent,'Cancelled');
  assert.equal(f.$('#transfer-cancel').disabled,true);
 });
+test('choose the second prepared file without submitting the first',async()=>{
+ const second={...offer,id:'3'.repeat(32),name:'second.bin'};
+ const f=fixture(url=>url==='/phone/exports'?{ok:true,exports:[offer,second]}:Promise.reject(Error(url)));
+ await f.ui.refreshTransfers();
+ const picker=f.$('#transfer-files-choice');
+ assert.equal(picker.hidden,false);
+ picker.listeners.change({target:{value:second.id}});
+ assert.equal(f.ui.transferUi.offer.id,second.id);
+ assert.equal(f.$('#transfer-destination').value,'Downloads/second.bin');
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
+});

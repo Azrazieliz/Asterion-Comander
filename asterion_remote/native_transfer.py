@@ -11,6 +11,7 @@ import base64
 import os
 import re
 import stat
+import shutil
 import threading
 import time
 import uuid
@@ -24,7 +25,9 @@ from pydantic import BaseModel, Field
 from .phone_bridge import load as phone_pairing
 from . import session_journal
 
-TRANSFER_LIMIT = 2 * 1024 * 1024 * 1024
+from .native_phone_rpc import MAX_TRANSFER_BYTES as TRANSFER_LIMIT
+
+MAX_PHONE_EXPORTS = 64
 CHUNK = 512 * 1024
 _workers = ThreadPoolExecutor(max_workers=2,thread_name_prefix="asterion-wifi-file")
 _guard = threading.RLock()
@@ -66,14 +69,23 @@ class _TransferTransport:
     Only read operations may switch paths automatically. After an ambiguous write
     the chunk state machine reads the committed offset before another write.
     """
-    def __init__(self,client,base,token):
+    def __init__(self,client,base,token, pairing_lookup=None):
         self.client,self.base,self.token=client,base,token
+        self.pairing_lookup=pairing_lookup
         self.route="private-wifi"
 
     def _via(self,route,method,url,**kwargs):
-        if route=="private-wifi":
-            return getattr(self.client,method.lower())(url,**kwargs)
+        if not url.startswith(self.base+"/"):
+            raise ValueError("Invalid transfer endpoint")
         path=url[len(self.base):]
+        base=self.base
+        if self.pairing_lookup is not None:
+            current=self.pairing_lookup()
+            if not current or current.get("token")!=self.token:
+                raise ValueError("Phone authorization changed")
+            base=current["base_url"]
+        if route=="private-wifi":
+            return getattr(self.client,method.lower())(base+path,**kwargs)
         payload=kwargs.get("json")
         if method=="PUT":
             identity=path.rsplit("/",1)[-1]
@@ -287,7 +299,7 @@ def _admit_source(path):
     try:
         signature=_source_signature(path.stat(follow_symlinks=False))
         if signature[2]>TRANSFER_LIMIT:
-            raise HTTPException(422,"File exceeds 2 GiB transfer limit")
+            raise HTTPException(422,"File exceeds the exact wire-size range")
         with path.open("rb") as file:
             _require_source_unchanged(file,signature)
         return signature
@@ -346,7 +358,7 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                 raise ValueError("Selected source does not match the retained transfer")
             with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),
                               trust_env=False,follow_redirects=False) as http:
-                client=_TransferTransport(http,base,paired["token"])
+                client=_TransferTransport(http,base,paired["token"],phone_pairing)
                 # Select a working authenticated route with a read before any write.
                 client.get(base+"/health",headers=headers).raise_for_status()
                 _require_source_unchanged(file,admitted)
@@ -412,7 +424,7 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
         if transfer_id and aborted:
             try:
                 with httpx.Client(timeout=4,trust_env=False,follow_redirects=False) as c:
-                    route=_TransferTransport(c,base,paired["token"])
+                    route=_TransferTransport(c,base,paired["token"],phone_pairing)
                     route.get(base+"/health",headers=headers).raise_for_status()
                     reply=route.post(base+"/transfer/cancel/"+transfer_id,json={},headers=headers)
                     reply.raise_for_status()
@@ -533,7 +545,7 @@ def _reconcile_receipt(job: dict) -> dict:
         base=paired["base_url"]
         headers={"Authorization":"Bearer "+paired["token"]}
         with httpx.Client(timeout=httpx.Timeout(5.0,connect=2.0),trust_env=False,follow_redirects=False) as http:
-            route=_TransferTransport(http,base,paired["token"])
+            route=_TransferTransport(http,base,paired["token"],phone_pairing)
             probe=route.get(base+"/transfer/status/"+identity,headers=headers)
             probe.raise_for_status()
             state=probe.json()
@@ -614,8 +626,9 @@ def _export_list(client):
     if not isinstance(body,dict) or body.get("ok") is not True:
         raise ValueError("Invalid export list")
     entries=body.get("exports")
-    if not isinstance(entries,list) or len(entries)>1:
+    if not isinstance(entries,list) or len(entries)>MAX_PHONE_EXPORTS:
         raise ValueError("Invalid export list")
+    seen=set()
     for row in entries:
         if (not isinstance(row,dict) or not re.fullmatch(r"[a-f0-9]{32}",str(row.get("id","")))
             or row.get("state")!="ready" or type(row.get("size")) is not int
@@ -624,6 +637,8 @@ def _export_list(client):
             or type(row.get("chunk_max")) is not int or not 1<=row["chunk_max"]<=CHUNK
             or type(row.get("expires_at_ms")) is not int):
             raise ValueError("Invalid prepared export metadata")
+        if row["id"] in seen: raise ValueError("Duplicate prepared export identity")
+        seen.add(row["id"])
     return entries
 
 def list_phone_exports():
@@ -631,7 +646,7 @@ def list_phone_exports():
     if not paired:raise HTTPException(503,"Phone not paired")
     try:
         with httpx.Client(timeout=httpx.Timeout(12.0,connect=3.0),trust_env=False,follow_redirects=False) as http:
-            client=_TransferTransport(http,paired["base_url"],paired["token"])
+            client=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing)
             client.route="native-wss"
             return {"ok":True,"exports":_export_list(client),"transport":client.route}
     except (httpx.HTTPError,ValueError,TypeError) as exc:
@@ -687,7 +702,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
     part=dest.parent/(".asterion-export-"+key+".part")
     try:
         with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),trust_env=False,follow_redirects=False) as http:
-            route=_TransferTransport(http,paired["base_url"],paired["token"])
+            route=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing)
             route.route="native-wss"
             row=dict(_jobs[key])
             offered=_export_list(route)
@@ -728,6 +743,8 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
                     fd=os.open(part,flags,0o600)
                 with os.fdopen(fd,"r+b") as output:
                     offset=os.fstat(output.fileno()).st_size
+                    if size-offset>shutil.disk_usage(dest.parent).free:
+                        raise OSError("Insufficient Windows storage to finish receiving this file")
                     if not row.get("bytes_sent",0)<=offset<=size:
                         raise ValueError("Retained partial offset changed")
                     # Re-hash all locally retained bytes before resuming.
@@ -743,8 +760,6 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
                     _update(key,bytes_sent=offset,recovered_bytes=offset,transport=route.route)
                     while offset<size:
                         if cancel.is_set():raise InterruptedError("Cancelled")
-                        if phone_pairing()!=paired:
-                            raise ValueError("Phone registration changed")
                         length=min(meta["chunk_max"],size-offset)
                         chunk=_read_export_chunk(route,meta,offset,length)
                         output.write(chunk);output.flush();os.fsync(output.fileno())
@@ -754,7 +769,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
                         raise ValueError("Complete export checksum mismatch")
                 _update(key,state="verifying",bytes_sent=size)
                 if cancel.is_set():raise InterruptedError("Cancelled")
-                if safe_path(str(dest))!=dest or phone_pairing()!=paired:
+                if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
                     raise ValueError("Destination or phone authorization changed")
                 # Recheck the staged file itself, not just the streamed hash.
                 if _digest_file(part,size,cancel)!=digest:

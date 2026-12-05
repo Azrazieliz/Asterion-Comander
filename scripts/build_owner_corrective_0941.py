@@ -64,6 +64,22 @@ def copy_member(z,name,target,expected=None):
     with z.open(info) as inp,target.open("wb") as out:shutil.copyfileobj(inp,out,1024*1024)
     if expected:require(sha(target)==expected,"Asset checksum mismatch: "+target.name)
     return sha(target)
+def verify_packaged_runtime(apk, profile, native_sha, endpoint_sha):
+    expected = {MODEL: (profile["bytes"], MODEL_SHA),
+                ENDPOINT: (None, endpoint_sha),
+                "lib/arm64-v8a/libasterion_llm.so": (None, native_sha)}
+    require(MODEL == "assets/models/"+profile["file"] and
+            profile["sha256"] == MODEL_SHA, "Packaged model does not match signed profile")
+    with zipfile.ZipFile(apk) as archive:
+        for name, (size, digest) in expected.items():
+            require(archive.namelist().count(name)==1, "Missing or ambiguous packaged asset: "+name)
+            entry=archive.getinfo(name)
+            require(entry.file_size>0 and (size is None or entry.file_size==size), "Packaged size differs: "+name)
+            h=hashlib.sha256()
+            with archive.open(entry) as stream:
+                for chunk in iter(lambda:stream.read(1024*1024),b""):h.update(chunk)
+            require(h.hexdigest()==digest, "Packaged asset differs: "+name)
+
 def github_token():
     gh=shutil.which("gh")
     if gh:
@@ -199,14 +215,8 @@ def main():
     badging=capture([aapt,"dump","badging",apk],120)
     require("package: name='com.asterion.control'" in badging and "versionCode='941'" in badging
         and "versionName='0.9.41'" in badging and "application-debuggable" not in badging,"APK package/version/debuggable mismatch")
-    with zipfile.ZipFile(apk) as z:
-        for member,expected in [(MODEL,MODEL_SHA),(ENDPOINT,endpoint_sha),("lib/arm64-v8a/libasterion_llm.so",native_sha)]:
-            # Packaging may strip native debug symbols; in that case verify all
-            # required JNI symbols with the retained binary and refuse silent alteration.
-            h=hashlib.sha256()
-            with z.open(member) as f:
-                for chunk in iter(lambda:f.read(1024*1024),b""):h.update(chunk)
-            require(h.hexdigest()==expected,"Packaged asset differs: "+member)
+    profile=json.loads((ROOT/"android/app/src/main/assets/models/control-model.json").read_text("utf-8"))
+    verify_packaged_runtime(apk,profile,native_sha,endpoint_sha)
     dest=ROOT/"Asterion-Control-v0.9.41-owner-candidate.apk"
     require(not dest.exists() or sha(dest)==sha(apk),"Conflicting existing candidate")
     if not dest.exists():shutil.copyfile(apk,dest)
