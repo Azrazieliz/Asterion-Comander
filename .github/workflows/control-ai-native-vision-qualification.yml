@@ -1,8 +1,11 @@
 name: Control native vision pixel qualification
 on:
   push:
-    branches: [ai-candidate/native-vision-20261128]
-    paths: ['.github/workflows/control-ai-native-vision-qualification.yml']
+    branches: [ai-candidate/native-vision-20261128, ai-candidate/multimodal-visual-sequences-20261129]
+    paths:
+      - '.github/workflows/control-ai-native-vision-qualification.yml'
+      - 'android/app/src/main/cpp/native_vision.cpp'
+      - 'tests/native/vision_probe.cpp'
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +16,7 @@ jobs:
   visual-inference:
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,74 +34,118 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Pin licensed visual model inventory and verify exact actual weights
+      - name: Restore both exact model pairs and create isolated RGB fixtures
         run: |
-          python -m pip install huggingface-hub==0.34.4
-          mkdir -p evidence
+          python -m pip install huggingface-hub==0.34.4 pillow==11.3.0
           python - <<'PY'
           from huggingface_hub import HfApi,hf_hub_download
+          from PIL import Image,ImageDraw,ImageFont
           from pathlib import Path
           import hashlib,json
-          repo="ggml-org/SmolVLM2-500M-Video-Instruct-GGUF"
+          candidates={
+            "500m":("ggml-org/SmolVLM2-500M-Video-Instruct-GGUF","ccd7aae53bcb1997355c2f094959e72b3642ce17",
+              ("SmolVLM2-500M-Video-Instruct-Q8_0.gguf",436808704,"6f67b8036b2469fcd71728702720c6b51aebd759b78137a8120733b4d66438bc"),
+              ("mmproj-SmolVLM2-500M-Video-Instruct-f16.gguf",199470624,"b5dc8ebe7cbeab66a5369693960a52515d7824f13d4063ceca78431f2a6b59b0")),
+            "2.2b":("ggml-org/SmolVLM2-2.2B-Instruct-GGUF","1bc3c9f74ceafd4c8d4411cc9cf188bba3798f91",
+              ("SmolVLM2-2.2B-Instruct-Q4_K_M.gguf",1112602656,"0cf76814555b8665149075b74ab6b5c1d428ea1d3d01c1918c12012e8d7c9f58"),
+              ("mmproj-SmolVLM2-2.2B-Instruct-Q8_0.gguf",592523200,"ae07ea1facd07dd3230c4483b63e8cda96c6944ad2481f33d531f79e892dd024"))}
           api=HfApi(token=False)
-          revision=api.model_info(repo).sha
-          assert len(revision)==40
-          info=api.model_info(repo,revision=revision,files_metadata=True)
-          assert info.sha==revision and (info.card_data or {}).get("license")=="apache-2.0"
-          models=[x for x in info.siblings if x.rfilename.lower().endswith("q8_0.gguf") and "mmproj" not in x.rfilename.lower()]
-          projectors=[x for x in info.siblings if "mmproj" in x.rfilename.lower() and x.rfilename.lower().endswith("f16.gguf")]
-          if len(projectors)==0:
-              projectors=[x for x in info.siblings if "mmproj" in x.rfilename.lower() and x.rfilename.lower().endswith(".gguf")]
-          assert len(models)==1 and len(projectors)==1, [x.rfilename for x in info.siblings]
-          def fetch(entry):
-              assert entry.size and entry.lfs and entry.lfs.sha256 and "/" not in entry.rfilename
-              p=Path(hf_hub_download(repo,entry.rfilename,revision=revision,token=False,local_dir="vision"))
-              with p.open("rb") as f:actual=hashlib.file_digest(f,"sha256").hexdigest()
-              assert actual==entry.lfs.sha256 and p.stat().st_size==entry.size
-              return {"file":p.name,"bytes":p.stat().st_size,"sha256":actual}
-          base,projection=fetch(models[0]),fetch(projectors[0])
-          projection["base_sha256"]=base["sha256"]
-          profile={"schema_version":1,"distribution":"owner_import","source":repo+"@"+revision,
-              "base":base,"projector":projection,"context_tokens":2048,"max_new_tokens":384,
-              "workspace_bytes":768<<20,"max_image_side":1024}
-          Path("evidence/control-vision.candidate.json").write_text(json.dumps(profile,indent=2)+"\n")
-          Path("evidence/vision-lineage.json").write_text(json.dumps({"repository":repo,"revision":revision,"license":"apache-2.0","profile":profile,"production_promoted":False},indent=2)+"\n")
-          # Original synthetic image fixtures; test the same question against distinct pixels.
-          for name,color,shape in (("red-square",(220,20,20),"square"),("blue-circle",(20,60,220),"circle")):
-              rgb=bytearray()
-              for y in range(384):
-                  for x in range(384):
-                      inside=(92<=x<292 and 92<=y<292) if shape=="square" else (x-192)**2+(y-192)**2<=100**2
-                      rgb.extend(color if inside else (255,255,255))
-              Path("evidence/"+name+".rgb").write_bytes(rgb)
+          evidence=Path("evidence");evidence.mkdir()
+          for name,(repository,revision,base,projector) in candidates.items():
+              target=evidence/name;target.mkdir()
+              info=api.model_info(repository,revision=revision,files_metadata=True)
+              assert info.sha==revision and (info.card_data or {}).get("license")=="apache-2.0"
+              files={entry.rfilename:entry for entry in info.siblings}
+              def checked(entry):
+                  filename,size,digest=entry
+                  assert files[filename].size==size and files[filename].lfs.sha256==digest
+                  path=Path(hf_hub_download(repository,filename,revision=revision,token=False,local_dir=f"vision/{name}"))
+                  with path.open("rb") as data:actual=hashlib.file_digest(data,"sha256").hexdigest()
+                  assert actual==digest and path.stat().st_size==size
+                  return {"file":filename,"bytes":size,"sha256":digest}
+              weights,projection=checked(base),checked(projector)
+              projection["base_sha256"]=weights["sha256"]
+              profile={"schema_version":1,"distribution":"owner_import","source":repository+"@"+revision,
+                  "base":weights,"projector":projection,"context_tokens":2048,"max_new_tokens":384,
+                  "workspace_bytes":768<<20,"max_image_side":1024,"max_image_inputs":4}
+              (target/"control-vision.candidate.json").write_text(json.dumps(profile,indent=2)+"\n")
+          for name,color,figure in (("red-square",(220,20,20),"rectangle"),("blue-circle",(20,60,220),"ellipse")):
+              image=Image.new("RGB",(384,384),"white")
+              getattr(ImageDraw.Draw(image),figure)((92,92,292,292),fill=color)
+              (evidence/(name+".rgb")).write_bytes(image.tobytes())
+          invoice=Image.new("RGB",(384,384),"white")
+          draw=ImageDraw.Draw(invoice)
+          font=ImageFont.load_default(size=32)
+          for i,line in enumerate(("Invoice 712","Subtotal: $24","Tax: $3","Total: $27")):
+              draw.text((36,44+i*65),line,font=font,fill="black")
+          (evidence/"invoice.rgb").write_bytes(invoice.tobytes())
+          for step,(state,progress) in enumerate((("Waiting",0),("Running",48),("Failed",48),("Recovered",100)),1):
+              screen=Image.new("RGB",(384,384),"#101826")
+              draw=ImageDraw.Draw(screen)
+              draw.rounded_rectangle((19,54,365,304),radius=16,fill="#f2f4f8")
+              for row,text in enumerate(("File transfer","Backup job 721","State: "+state,"Progress: "+str(progress)+"%")):
+                  draw.text((38,71+row*49),text,font=ImageFont.load_default(size=24),fill="#172233")
+              draw.rectangle((38,275,338,285),fill="#a8aec0")
+              draw.rectangle((38,275,38+progress*3,285),fill="#509976")
+              (evidence/f"transfer-{step}.rgb").write_bytes(screen.tobytes())
           PY
       - name: Compile the same native vision core used by Android
         run: |
           cmake -S android/app/src/main/cpp -B host-vision -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_SOURCE_DIR="$PWD/runtime" -DGGML_VULKAN=OFF -DASTERION_BUILD_VISION_PROBE=ON
           cmake --build host-vision --target asterion_vision_probe asterion_llm -j 4
-      - name: Execute actual image embeddings and answer each image independently
-        timeout-minutes: 15
+      - name: Evaluate actual RGB observations across both signed-profile candidates
+        timeout-minutes: 25
         run: |
-          MODEL="$(python -c 'import json;print(json.load(open("evidence/control-vision.candidate.json"))["base"]["file"])')"
-          PROJ="$(python -c 'import json;print(json.load(open("evidence/control-vision.candidate.json"))["projector"]["file"])')"
-          for fixture in red-square blue-circle; do
-            /usr/bin/time -v -o "evidence/$fixture.resources" host-vision/asterion_vision_probe "vision/$MODEL" "vision/$PROJ" 384 384 "evidence/$fixture.rgb" 'What is the color and shape of the object in this image? Answer in one short sentence.' > "evidence/$fixture.txt" 2> "evidence/$fixture.log"
-            test -s "evidence/$fixture.txt"
-          done
           python - <<'PY'
           from pathlib import Path
-          import json,re,hashlib
+          import hashlib,json,re,subprocess
           p=Path("evidence")
-          rows=[]
-          for name,color,shape in (("red-square","red","square"),("blue-circle","blue","circle")):
-              raw=(p/(name+".txt")).read_text()
-              rows.append({"fixture":name,"decoded_rgb_sha256":hashlib.sha256((p/(name+".rgb")).read_bytes()).hexdigest(),"answer":raw,"expected_color":color,"expected_shape":shape,"matches_both":color in raw.lower() and shape in raw.lower(),"peak_rss_kib":int(re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)",(p/(name+".resources")).read_text()).group(1))})
-          report={"native_pixel_inference_executed":True,"cases":rows,"distinct_outputs":rows[0]["answer"]!=rows[1]["answer"],"production_promoted":False,"physical_phone_verified":False,"broad_visual_accuracy_certified":False}
+          cases={
+            "red-square":(["red-square"],"What is the color and shape of the object? Answer in one short sentence.",["red","square"]),
+            "blue-circle":(["blue-circle"],"What is the color and shape of the object? Answer in one short sentence.",["blue","circle"]),
+            "red-blue":(["red-square","blue-circle"],"Describe the object in each of the two numbered inputs in order. Give exactly two numbered lines, one per input, with color and shape.",["red","blue"]),
+            "blue-red":(["blue-circle","red-square"],"Describe the object in each of the two numbered inputs in order. Give exactly two numbered lines, one per input, with color and shape.",["blue","red"]),
+            "four-inputs":(["red-square","blue-circle","red-square","blue-circle"],"There are four numbered inputs. Give four lines, one per input in order. Report each object's color and shape. Include every input.",["red","blue","red","blue"]),
+            "invoice":(["invoice"],"Read the displayed invoice. What is its total amount in dollars? Give only the number.",["27"]),
+            "transfer-state-sequence":([f"transfer-{n}" for n in range(1,5)],
+              "Read the State field from the screenshots. Give four lines with the states in sequence. Report every screenshot including any failure and recovery.",
+              ["waiting","running","failed","recovered"])}
+          verdicts={}
+          for variant in ("500m","2.2b"):
+              output=p/variant
+              profile=json.loads((output/"control-vision.candidate.json").read_text())
+              base=Path("vision")/variant/profile["base"]["file"]
+              projector=Path("vision")/variant/profile["projector"]["file"]
+              rows=[]
+              for name,(images,question,expected) in cases.items():
+                  files=[p/(entry+".rgb") for entry in images]
+                  with (output/(name+".txt")).open("w") as answer,(output/(name+".log")).open("w") as log:
+                      run=subprocess.run(["/usr/bin/time","-v","-o",str(output/(name+".resources")),
+                          "host-vision/asterion_vision_probe",str(base),str(projector),"384","384",
+                          *map(str,files),question],stdout=answer,stderr=log,timeout=240)
+                  answer=(output/(name+".txt")).read_text()
+                  stats=(output/(name+".resources")).read_text()
+                  peak=re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)",stats)
+                  colors=re.findall(r"\b(?:red|blue)\b",answer.lower())
+                  if name=="transfer-state-sequence":
+                      states=re.findall(r"\b(?:waiting|running|failed|recovered)\b",answer.lower())
+                      passed=states==expected
+                  elif len(images)>1:
+                      passed=colors==expected
+                  else:
+                      passed=all(re.search(r"\b"+word+r"\b",answer.lower()) for word in expected)
+                  rows.append({"case":name,"question":question,"expected":expected,"raw_answer":answer,
+                      "decoded_rgb_sha256":[hashlib.sha256(file.read_bytes()).hexdigest() for file in files],
+                      "passed":run.returncode==0 and passed,"exit_code":run.returncode,
+                      "peak_rss_kib":int(peak[1]) if peak else None})
+              verdicts[variant]={"cases":rows,"all_diagnostics_passed":all(row["passed"] for row in rows)}
+          report={"candidates":verdicts,"production_promoted":False,"physical_phone_verified":False,
+                  "broad_visual_accuracy_certified":False}
           (p/"vision-evaluation.json").write_text(json.dumps(report,indent=2)+"\n")
           print(json.dumps(report,indent=2))
-          assert report["distinct_outputs"] and all(x["matches_both"] for x in rows)
+          assert any(variant["all_diagnostics_passed"] for variant in verdicts.values())
           PY
-      - name: Retain exact visual evidence, not multi-gigabyte weights or APK
+      - name: Retain raw answers and measured resources
         if: always()
         uses: actions/upload-artifact@v4
         with:

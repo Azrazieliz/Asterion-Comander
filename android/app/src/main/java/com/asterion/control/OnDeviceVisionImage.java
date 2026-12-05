@@ -43,23 +43,26 @@ final class OnDeviceVisionImage implements AutoCloseable {
                 decoder.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB));
                 decoder.setOnPartialImageListener(error->false);
             });
-            int w=bitmap.getWidth(),h=bitmap.getHeight();
-            if(w<1||h<1||w>maxSide||h>maxSide)throw new IllegalStateException("decoded_image_budget");
-            int[] row=new int[w];byte[] rgb=new byte[w*h*3];boolean complete=false;
-            try{
-                for(int y=0;y<h;y++){
-                    if(request.isCancelled())throw new InterruptedException("user_cancelled");
-                    bitmap.getPixels(row,0,w,0,y,w,1);
-                    for(int x=0;x<w;x++){
-                        int p=row[x],a=p>>>24,at=(y*w+x)*3;
-                        rgb[at]=(byte)((((p>>>16)&255)*a+255*(255-a)+127)/255);
-                        rgb[at+1]=(byte)((((p>>>8)&255)*a+255*(255-a)+127)/255);
-                        rgb[at+2]=(byte)(((p&255)*a+255*(255-a)+127)/255);
-                    }
-                }
-                OnDeviceVisionImage image=new OnDeviceVisionImage(w,h,rgb);complete=true;return image;
-            }finally{Arrays.fill(row,0);if(!complete)Arrays.fill(rgb,(byte)0);}
+            return fromBitmap(bitmap,maxSide,request);
         }finally{Arrays.fill(source,(byte)0);if(bitmap!=null)bitmap.recycle();}
+    }
+    static OnDeviceVisionImage fromBitmap(Bitmap bitmap,int maxSide,InferenceGate.Request request)throws Exception{
+        int w=bitmap.getWidth(),h=bitmap.getHeight();
+        if(w<1||h<1||w>maxSide||h>maxSide)throw new IllegalStateException("decoded_image_budget");
+        int[] row=new int[w];byte[] rgb=new byte[w*h*3];boolean complete=false;
+        try{
+            for(int y=0;y<h;y++){
+                if(request.isCancelled())throw new InterruptedException("user_cancelled");
+                bitmap.getPixels(row,0,w,0,y,w,1);
+                for(int x=0;x<w;x++){
+                    int p=row[x],a=p>>>24,at=(y*w+x)*3;
+                    rgb[at]=(byte)((((p>>>16)&255)*a+255*(255-a)+127)/255);
+                    rgb[at+1]=(byte)((((p>>>8)&255)*a+255*(255-a)+127)/255);
+                    rgb[at+2]=(byte)(((p&255)*a+255*(255-a)+127)/255);
+                }
+            }
+            OnDeviceVisionImage image=new OnDeviceVisionImage(w,h,rgb);complete=true;return image;
+        }finally{Arrays.fill(row,0);if(!complete)Arrays.fill(rgb,(byte)0);}
     }
     @Override public void close(){Arrays.fill(rgb,(byte)0);}
 }

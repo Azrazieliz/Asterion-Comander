@@ -227,8 +227,10 @@ def test_native_image_mode_uses_actual_pixels_signed_weights_and_same_inference_
     session=(JAVA/"AssistantSession.java").read_text(encoding="utf-8")
     image=(JAVA/"OnDeviceVisionImage.java").read_text(encoding="utf-8")
     profile=(JAVA/"OnDeviceVisionProfile.java").read_text(encoding="utf-8")
-    assert 'mtmd_bitmap_init(width,height,rgb.data())' in native
-    assert 'mtmd_helper_eval_chunks(visual.get(),ctx.get(),chunks.get()' in native
+    assert 'mtmd_bitmap_init(frame.width,frame.height,frame.rgb)' in native
+    assert 'bitmaps.data(),bitmaps.size()' in native
+    assert 'mtmd_helper_eval_chunks(visual,ctx.get(),chunks.get()' in native
+    assert 'infer(model.get(),visual.get(),{frames[i]},one_image' in native
     assert 'llama_sampler_sample(sampler.get(),ctx.get(),-1)' in native
     assert 'target_link_libraries(asterion_llm PRIVATE asterion_vision_core)' in cmake
     assert 'target_link_libraries(asterion_vision_probe PRIVATE asterion_vision_core)' in cmake
@@ -236,9 +238,12 @@ def test_native_image_mode_uses_actual_pixels_signed_weights_and_same_inference_
     visual=llm.split('static VisualAnswer generateImage(',1)[1]
     assert visual.index('GATE.begin(request)')<visual.index('clearModelLocked()')<visual.index('nativeAnalyzeImage(')
     assert 'File projection=stageArtifact(c,folder,profile.projector.file' in llm
-    assert 'nativeAnalyzeImage(model.getAbsolutePath(),projection.getAbsolutePath(),image.width,image.height' in llm
+    assert 'nativeAnalyzeImages(model.getAbsolutePath(),projection.getAbsolutePath(),widths,heights,rgb' in llm
     assert 'ImageDecoder.decodeBitmap' in image and 'bitmap.getPixels(row' in image
     assert 'projector_identity_mismatch' in profile and 'visual_text_artifact_collision' in profile
-    assert 'response.visual=image!=null' in session
+    assert 'response.visual=input!=null' in session
     assert '!message.visual' in session
     assert 'visual.evidence' in session
+    assert 'max_image_inputs' in profile
+    selection=(JAVA/'OnDeviceVisualInput.java').read_text(encoding='utf-8')
+    assert 'getScaledFrameAtTime' in selection and 'requestedTimesMs.add(timeMs)' in selection

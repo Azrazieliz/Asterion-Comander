@@ -10,50 +10,29 @@ namespace {
 template<class T,void(*Free)(T*)> using owned=std::unique_ptr<T,decltype(Free)>;
 bool cancelled(void *data){return (*static_cast<const VisionCancel*>(data))();}
 }
-bool run_native_vision(const std::string &model_path,const std::string &projector_path,
-                       int width,int height,const std::vector<uint8_t>& rgb,
-                       const std::string &question,int context_tokens,int output_tokens,int threads,
-                       const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
-                       VisionResult &out,std::string &error) {
+static bool infer(llama_model *model,mtmd_context *visual,const std::vector<VisionFrame>& frames,
+                  const char *system,const std::string &user,int context_tokens,int output_tokens,int threads,
+                  const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
+                  VisionResult &out,std::string &error){
     auto fail=[&](const char *why){error=why;return false;};
-    out=VisionResult{};
-    if(width<1||height<1||width>1024||height>1024||
-        rgb.size()!=static_cast<size_t>(width)*height*3||question.empty()||question.size()>8192||
-        context_tokens<512||context_tokens>4096||output_tokens<1||output_tokens>1024||
-        output_tokens+128>context_tokens||threads<1||threads>8)
-        return fail("vision_input_invalid");
-    if(cancel())return fail("vision_cancelled");
-    // All allocations are local to this invocation; no simultaneous 7B text model.
-    auto mp=llama_model_default_params();
-    ggml_backend_dev_t cpu_only[]={nullptr};
-    mp.devices=cpu_only;mp.n_gpu_layers=0;mp.load_mode=LLAMA_LOAD_MODE_MMAP;mp.use_extra_bufts=false;
-    mp.progress_callback=[](float,void *data){return !cancelled(data);};
-    mp.progress_callback_user_data=const_cast<VisionCancel*>(&cancel);
-    owned<llama_model,llama_model_free> model(llama_model_load_from_file(model_path.c_str(),mp),llama_model_free);
-    if(!model||cancel())return fail("vision_model_load_failed");
-    auto vp=mtmd_context_params_default();
-    vp.use_gpu=false;vp.device=nullptr;vp.print_timings=false;vp.warmup=false;vp.n_threads=threads;
-    vp.progress_callback=[](float,void *data){return !cancelled(data);};
-    vp.progress_callback_user_data=const_cast<VisionCancel*>(&cancel);
-    owned<mtmd_context,mtmd_free> visual(mtmd_init_from_file(projector_path.c_str(),model.get(),vp),mtmd_free);
-    if(!visual||!mtmd_support_vision(visual.get())||cancel())return fail("vision_projector_load_failed");
-    owned<mtmd_bitmap,mtmd_bitmap_free> bitmap(mtmd_bitmap_init(width,height,rgb.data()),mtmd_bitmap_free);
-    if(!bitmap)return fail("vision_bitmap_failed");
-    const char *marker=mtmd_get_marker(visual.get());
-    const char *tmpl=llama_model_chat_template(model.get(),nullptr);
-    if(!marker||!*marker||!tmpl||question.find(marker)!=std::string::npos)
-        return fail("vision_template_invalid");
-    std::string user=std::string(marker)+"\n"+question;
-    const char *system="Answer the question using the actual supplied image. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
+    const char *tmpl=llama_model_chat_template(model,nullptr);
+    if(!tmpl)return fail("vision_template_invalid");
+    std::vector<owned<mtmd_bitmap,mtmd_bitmap_free>> owners;
+    std::vector<const mtmd_bitmap*> bitmaps;
+    for(const auto &frame:frames){
+        if(cancel())return fail("vision_cancelled");
+        owners.emplace_back(mtmd_bitmap_init(frame.width,frame.height,frame.rgb),mtmd_bitmap_free);
+        if(!owners.back())return fail("vision_bitmap_failed");
+        bitmaps.push_back(owners.back().get());
+    }
     llama_chat_message messages[]={{"system",system},{"user",user.c_str()}};
     std::vector<char> rendered(user.size()*3+4096);
     int size=llama_chat_apply_template(tmpl,messages,2,true,rendered.data(),rendered.size());
     if(size<1||static_cast<size_t>(size)>=rendered.size())return fail("vision_template_render_failed");
     std::string prompt(rendered.data(),size);
     mtmd_input_text input{prompt.c_str(),prompt.size(),true,true};
-    const mtmd_bitmap *bitmaps[]={bitmap.get()};
     owned<mtmd_input_chunks,mtmd_input_chunks_free> chunks(mtmd_input_chunks_init(),mtmd_input_chunks_free);
-    if(!chunks||mtmd_tokenize(visual.get(),chunks.get(),&input,bitmaps,1)!=0)
+    if(!chunks||mtmd_tokenize(visual,chunks.get(),&input,bitmaps.data(),bitmaps.size())!=0)
         return fail("vision_tokenization_failed");
     size_t tokens=mtmd_helper_get_n_tokens(chunks.get());
     llama_pos positions=mtmd_helper_get_n_pos(chunks.get());
@@ -66,18 +45,18 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
     cp.n_ctx=context_tokens;cp.n_batch=128;cp.n_ubatch=64;cp.n_threads=threads;cp.n_threads_batch=threads;
     cp.offload_kqv=false;cp.op_offload=false;
     cp.abort_callback=cancelled;cp.abort_callback_data=const_cast<VisionCancel*>(&cancel);
-    owned<llama_context,llama_free> ctx(llama_init_from_model(model.get(),cp),llama_free);
+    owned<llama_context,llama_free> ctx(llama_init_from_model(model,cp),llama_free);
     if(!ctx)return fail("vision_context_failed");
     llama_pos pos=0;
     // Evaluates actual image embeddings through the model; no OCR or text surrogate.
-    if(mtmd_helper_eval_chunks(visual.get(),ctx.get(),chunks.get(),0,0,64,true,&pos)!=0||cancel())
+    if(mtmd_helper_eval_chunks(visual,ctx.get(),chunks.get(),0,0,64,true,&pos)!=0||cancel())
         return fail("vision_prefill_failed");
     owned<llama_sampler,llama_sampler_free> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
     if(!sampler)return fail("vision_sampler_failed");
     llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
     owned<llama_batch_ext,llama_batch_ext_free> batch(llama_batch_ext_init(ctx.get()),llama_batch_ext_free);
     if(!batch)return fail("vision_batch_failed");
-    const llama_vocab *vocab=llama_model_get_vocab(model.get());
+    const llama_vocab *vocab=llama_model_get_vocab(model);
     for(int i=0;i<output_tokens;i++){
         if(cancel())return fail("vision_cancelled");
         llama_token token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
@@ -96,4 +75,80 @@ bool run_native_vision(const std::string &model_path,const std::string &projecto
         if(llama_process(ctx.get(),LLAMA_PROCESS_TYPE_DECODE,batch.get())!=0)return fail("vision_decode_failed");
     }
     return !out.text.empty()||fail("vision_empty_output");
+}
+bool run_native_vision(const std::string &model_path,const std::string &projector_path,
+                       const std::vector<VisionFrame>& frames,
+                       const std::string &question,int context_tokens,int output_tokens,int threads,
+                       const VisionCancel &cancel,const VisionStart &start,const VisionPiece &piece,
+                       VisionResult &out,std::string &error) {
+    auto fail=[&](const char *why){error=why;return false;};
+    out=VisionResult{};
+    if(frames.empty()||frames.size()>4||question.empty()||question.size()>8192||
+        context_tokens<512||context_tokens>4096||output_tokens<1||output_tokens>1024||
+        output_tokens+128>context_tokens||threads<1||threads>8)
+        return fail("vision_input_invalid");
+    for(const auto &frame:frames){
+        if(!frame.rgb||frame.width<1||frame.height<1||frame.width>1024||frame.height>1024||
+            frame.size!=static_cast<size_t>(frame.width)*frame.height*3)
+            return fail("vision_input_invalid");
+    }
+    if(cancel())return fail("vision_cancelled");
+    // All allocations are local to this invocation; no simultaneous 7B text model.
+    auto mp=llama_model_default_params();
+    ggml_backend_dev_t cpu_only[]={nullptr};
+    mp.devices=cpu_only;mp.n_gpu_layers=0;mp.load_mode=LLAMA_LOAD_MODE_MMAP;mp.use_extra_bufts=false;
+    mp.progress_callback=[](float,void *data){return !cancelled(data);};
+    mp.progress_callback_user_data=const_cast<VisionCancel*>(&cancel);
+    owned<llama_model,llama_model_free> model(llama_model_load_from_file(model_path.c_str(),mp),llama_model_free);
+    if(!model||cancel())return fail("vision_model_load_failed");
+    auto vp=mtmd_context_params_default();
+    vp.use_gpu=false;vp.device=nullptr;vp.print_timings=false;vp.warmup=false;vp.n_threads=threads;
+    vp.progress_callback=[](float,void *data){return !cancelled(data);};
+    vp.progress_callback_user_data=const_cast<VisionCancel*>(&cancel);
+    owned<mtmd_context,mtmd_free> visual(mtmd_init_from_file(projector_path.c_str(),model.get(),vp),mtmd_free);
+    if(!visual||!mtmd_support_vision(visual.get())||cancel())return fail("vision_projector_load_failed");
+    const char *marker=mtmd_get_marker(visual.get());
+    if(!marker||!*marker||question.find(marker)!=std::string::npos)
+        return fail("vision_template_invalid");
+    const char *system="Answer using the actual supplied images in order. Distinguish what is visible from uncertainty. Do not invent actions or claim independent verification.";
+    if(frames.size()<3){
+        std::string user;
+        for(size_t i=0;i<frames.size();i++){
+            if(frames.size()>1)user+="Input "+std::to_string(i+1)+"\n";
+            user+=std::string(marker)+"\n";
+        }
+        return infer(model.get(),visual.get(),frames,system,user+question,context_tokens,output_tokens,
+            threads,cancel,start,piece,out,error);
+    }
+
+    // A single visual attention context with four equal placeholders can lose their order.
+    // Keep the model and projector resident, but inspect each actual frame independently.
+    std::vector<std::string> observations;
+    for(size_t i=0;i<frames.size();i++){
+        if(cancel())return fail("vision_cancelled");
+        VisionResult observation;
+        std::string prompt=std::string(marker)+"\nThis is just one image. The following request is for several "
+            "images. Identify the visible value or object relevant to the request in this image alone. "
+            "Do not enumerate the other images. Report the visible value or object once.\nRequest context:\n"+question+
+            "\nProvide one short observation for this image.";
+        const char *one_image="Read and describe the single image in view. If asked about text or a visible field, quote its value.";
+        if(!infer(model.get(),visual.get(),{frames[i]},one_image,prompt,context_tokens,
+            std::min(56,output_tokens),threads,cancel,[](int){return true;},[](const char*,int){return true;},
+            observation,error))return false;
+        // Deactivate visual placeholders and embedded model tokens in observations before synthesis.
+        std::replace(observation.text.begin(),observation.text.end(),'<',' ');
+        std::replace(observation.text.begin(),observation.text.end(),'\n',' ');
+        observations.emplace_back(std::move(observation.text));
+    }
+    std::string ordered="Here is one source observation per input. The order is authoritative.\n";
+    for(size_t i=0;i<observations.size();i++)
+        ordered+="Input "+std::to_string(i+1)+": ["+observations[i]+"]\n";
+    ordered+="\nQuestion: "+question;
+    const char *synthesis="Use each numbered source separately. If asked to list values in order, copy the relevant "
+        "value or detail from each matching source number. Do not shift values between inputs or omit a source. "
+        "If asked about changes, identify the exact input numbers that support the answer.";
+    bool ok=infer(model.get(),visual.get(),{},synthesis,ordered,context_tokens,output_tokens,
+        threads,cancel,start,piece,out,error);
+    out.frame_observations=std::move(observations);
+    return ok;
 }

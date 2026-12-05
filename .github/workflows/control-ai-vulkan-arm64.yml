@@ -7,6 +7,7 @@ on:
       - ai-candidate/applied-agent-integration-20261128
       - ai-candidate/native-vision-20261128
       - ai-candidate/final-native-runtime-20261129
+      - ai-candidate/multimodal-visual-sequences-20261129
     paths:
       - '.github/workflows/control-ai-vulkan-arm64.yml'
       - 'android/app/src/main/cpp/**'
@@ -78,7 +79,7 @@ jobs:
           grep -q Java_com_asterion_control_OnDeviceLlm_nativeBackendReport evidence/native-elf.txt
           grep -q Java_com_asterion_control_OnDeviceLlm_nativeVulkanProbe evidence/native-elf.txt
           grep -q Java_com_asterion_control_OnDeviceLlm_nativeGenerate evidence/native-elf.txt
-          grep -q Java_com_asterion_control_OnDeviceLlm_nativeAnalyzeImage evidence/native-elf.txt
+          grep -q Java_com_asterion_control_OnDeviceLlm_nativeAnalyzeImages evidence/native-elf.txt
           grep -q Java_com_asterion_control_OnDeviceLlm_nativeVisionAvailable evidence/native-elf.txt
           sha256sum "$SO" > evidence/native.sha256
           cp "$SO" evidence/libasterion_llm.so
