@@ -182,12 +182,22 @@ final class BrowserProtection {
                 "var root=document.head||document.documentElement;"+
                 "if(!root)return;"+
                 "var node=document.getElementById(id);"+
+                "if(node&&node.tagName!=='STYLE')return;"+
                 "if(!node){node=document.createElement('style');node.id=id;root.appendChild(node);}"+
-                "node.textContent="+JSONObject.quote(css)+";"+
+                "var css="+JSONObject.quote(css)+";"+
+                "if(node.textContent!==css)node.textContent=css;"+
+                // CSS already applies to new DOM elements. Restore only our
+                // style if a framework replaces the head's direct children.
+                "if(!node.__asterionObserver&&typeof MutationObserver==='function'){"+
+                "var observer=new MutationObserver(function(){"+
+                "if(node.isConnected)return;"+
+                "var current=document.head||document.documentElement;"+
+                "if(current&&!document.getElementById(id)){current.appendChild(node);observer.disconnect();observer.observe(current,{childList:true});}"+
+                "});node.__asterionObserver=observer;observer.observe(root,{childList:true});}"+
                 "})();";
             view.post(()->{
                 if(!enabled||isAllowedSite(page)||active.get()!=observed||
-                   !site.equals(host(view.getUrl())))return;
+                   !page.equals(view.getUrl()))return;
                 view.evaluateJavascript(js,null);
             });
         });

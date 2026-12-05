@@ -43,6 +43,11 @@ final class BrowserCosmeticFilters {
         if(selector.isEmpty()||selector.length()>MAX_SELECTOR_CHARS)return false;
         String lower=selector.toLowerCase(Locale.ROOT);
         if(Arrays.asList("*","body","html",":root").contains(lower)||
+           // Never hide a root document element through a selector list or
+           // compound root qualifier. Root-prefixed descendant expressions
+           // are skipped conservatively, rather than risk blanking a page.
+           java.util.regex.Pattern.compile("(?:^|,)\\s*(?:html|body|:root|\\*)(?:$|[\\s.#:,>+~\\[])")
+               .matcher(lower).find()||
            lower.contains(":-abp-")||lower.contains(":has-text(")||
            lower.contains(":matches-css(")||lower.contains(":xpath(")||
            lower.contains(":remove(")||lower.contains("url(")||
@@ -118,12 +123,16 @@ final class BrowserCosmeticFilters {
             if(rawHost==null)return "";
             String host=rawHost.toLowerCase(Locale.ROOT);
             if(!domainValid(host))return "";
-            Set<String> hides=new LinkedHashSet<>(),exceptions=new LinkedHashSet<>();
+            Set<String> targeted=new LinkedHashSet<>(),generic=new LinkedHashSet<>(),exceptions=new LinkedHashSet<>();
             for(Rule rule:rules){
                 if(!rule.applies(host))continue;
                 if(rule.exception)exceptions.add(rule.selector);
-                else hides.add(rule.selector);
+                else if(rule.domains.length>0)targeted.add(rule.selector);
+                else generic.add(rule.selector);
             }
+            // Site-scoped rules should not be starved by the generic CSS
+            // budget. Still apply every matching exception before output.
+            Set<String> hides=new LinkedHashSet<>(targeted);hides.addAll(generic);
             StringBuilder out=new StringBuilder();
             for(String selector:hides){
                 if(exceptions.contains(selector))continue;
