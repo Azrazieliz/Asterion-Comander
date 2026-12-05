@@ -240,3 +240,48 @@ def test_receive_follows_authenticated_address_change_but_rejects_replaced_pairi
         pair["token"]="revoked-and-replaced"
         with pytest.raises(ValueError): route.export_read("/transfer/export/list",{})
     assert addresses==["192.168.1.10","192.168.1.28"]
+
+
+def test_publication_receipt_recovers_without_phone_after_restart(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"published-before-receipt.bin"
+    update=t._update
+    def lose_completion(key,**values):
+        if values.get("state")=="completed":
+            raise RuntimeError("simulated process loss after atomic publication")
+        return update(key,**values)
+    monkeypatch.setattr(t,"_update",lose_completion)
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and row["publication_pending"] is True
+    assert dest.read_bytes()==DATA
+    retained=journal.get_transfer_receipt(row["id"])
+    assert retained["publication_pending"] is True
+    monkeypatch.setattr(t,"_update",update)
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.revoked=True
+    peer.routes.clear()
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="completed",resumed
+    assert resumed["result"]["verified"] is True
+    assert resumed["result"]["reconciled_local"] is True
+    assert resumed["publication_pending"] is False
+    assert peer.routes==[] and dest.read_bytes()==DATA
+
+def test_local_publication_recovery_never_accepts_modified_destination(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"modified-after-publication.bin"
+    update=t._update
+    def lose_completion(key,**values):
+        if values.get("state")=="completed":
+            raise RuntimeError("lost completion")
+        return update(key,**values)
+    monkeypatch.setattr(t,"_update",lose_completion)
+    row=receive(dest)
+    assert row["publication_pending"] is True
+    dest.write_bytes(b"x"*len(DATA))
+    monkeypatch.setattr(t,"_update",update)
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.routes.clear()
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="outcome_unknown"
+    assert peer.routes==[] and dest.read_bytes()==b"x"*len(DATA)

@@ -189,7 +189,8 @@ def save_transfer_receipt(row: dict) -> dict:
         raise ValueError("Invalid transfer receipt identity")
     fields=("id","state","pc_name","android_name","bytes_sent","size",
             "created_at","updated_at","result","error","transport","recovered_bytes",
-            "phone_transfer_id","sha256","direction","export_id","destination_key","pairing_key")
+            "phone_transfer_id","sha256","direction","export_id","destination_key","pairing_key",
+            "publication_pending")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):
         record["error"]="Transfer requires status review"

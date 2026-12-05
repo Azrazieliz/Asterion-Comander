@@ -104,11 +104,24 @@ final class PhoneExportStore {
     static JSONObject list(Context c)throws Exception{
         synchronized(LOCK){
             JSONArray entries=new JSONArray();
+            java.util.Set<String> seen=new java.util.HashSet<>();
+            int unavailable=0;
             for(String key:recordKeys(c)){
-                JSONObject row=read(c,key);
-                if(row!=null)entries.put(publicRecord(row));
+                try{
+                    JSONObject row=read(c,key);
+                    if(row!=null){
+                        if(seen.add(row.getString("id")))entries.put(publicRecord(row));
+                        else unavailable++;
+                    }
+                }catch(Exception invalid){
+                    // One interrupted or damaged receipt must not hide every
+                    // independent authorized snapshot. Do not grant access to,
+                    // repair or delete an unreadable record automatically.
+                    unavailable++;
+                }
             }
-            return new JSONObject().put("ok",true).put("exports",entries);
+            return new JSONObject().put("ok",true).put("exports",entries)
+                .put("unavailable_count",unavailable);
         }
     }
     /** Called only by the owner-confirmed picker workflow, off the UI thread. */
@@ -121,12 +134,19 @@ final class PhoneExportStore {
         synchronized(LOCK){
             if(preparing)throw new IllegalStateException("Another file is being prepared");
             if(!folder.isDirectory()&&!folder.mkdirs())throw new IllegalStateException("Private storage unavailable");
-            JSONArray entries=list(c).getJSONArray("exports");
-            if(entries.length()>=MAX_EXPORTS)throw new IllegalStateException("64 files are already prepared");
+            JSONObject inventory=list(c);
+            JSONArray entries=inventory.getJSONArray("exports");
+            int unavailable=inventory.getInt("unavailable_count");
+            if(entries.length()+unavailable>=MAX_EXPORTS)
+                throw new IllegalStateException("Prepared-file limit reached; revoke copies first");
             java.util.Set<String> retained=new java.util.HashSet<>();
             for(int i=0;i<entries.length();i++)retained.add(entries.getJSONObject(i).getString("id")+".bin");
-            File[] stale=folder.listFiles((d,n)->n.matches("[a-f0-9]{32}\\.bin")&&!retained.contains(n));
-            if(stale!=null)for(File f:stale)if(!f.delete())throw new IllegalStateException("Old export cleanup failed");
+            // A damaged legacy receipt may refer to an otherwise unknown
+            // snapshot. Do not infer orphan status or delete those bytes.
+            if(unavailable==0){
+                File[] stale=folder.listFiles((d,n)->n.matches("[a-f0-9]{32}\\.bin")&&!retained.contains(n));
+                if(stale!=null)for(File f:stale)if(!f.delete())throw new IllegalStateException("Old export cleanup failed");
+            }
             preparing=true;
         }
         boolean ready=false;
@@ -200,9 +220,15 @@ final class PhoneExportStore {
     static void revoke(Context c,String id)throws Exception{
         synchronized(LOCK){
             if(!identity(id))throw new IllegalArgumentException("Invalid prepared file");
-            JSONObject legacy=read(c,"active");
-            String key=legacy!=null&&id.equals(legacy.getString("id"))?"active":id;
-            record(c,key).delete();
+            // Revoke the exact ID even if an unrelated legacy record is
+            // damaged. A legacy copy is removed only when its ID is proved.
+            record(c,id).delete();
+            try{
+                JSONObject legacy=read(c,"active");
+                if(legacy!=null&&id.equals(legacy.getString("id")))record(c,"active").delete();
+            }catch(Exception damagedLegacy){
+                // Local full revocation remains available; never infer its ID.
+            }
             File snapshot=bytes(c,id);
             if(snapshot.exists()&&!snapshot.delete())throw new IllegalStateException("Authorization removed; copy cleanup pending");
         }

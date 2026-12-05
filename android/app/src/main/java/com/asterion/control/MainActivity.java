@@ -1930,10 +1930,12 @@ public final class MainActivity extends Activity {
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
     io.execute(()->{
       try{
-        JSONArray exports=PhoneExportStore.list(this).getJSONArray("exports");
+        JSONObject inventory=PhoneExportStore.list(this);
+        JSONArray exports=inventory.getJSONArray("exports");
+        int unavailable=inventory.optInt("unavailable_count",0);
         runOnUiThread(()->{
           if(destroyed)return;
-          if(exports.length()==0){
+          if(exports.length()==0&&unavailable==0){
             if(resumeId.isEmpty())pickPhoneFiles();
             else transferStatus("The original prepared file has expired or was revoked.");
             return;
@@ -1943,14 +1945,29 @@ public final class MainActivity extends Activity {
             JSONObject row=exports.optJSONObject(i);
             names[i]=row.optString("name")+" · "+android.text.format.Formatter.formatFileSize(this,row.optLong("size"));
           }
-          AlertDialog.Builder chooser=new AlertDialog.Builder(this).setTitle("Prepared phone files")
+          AlertDialog.Builder chooser=new AlertDialog.Builder(this)
+            .setTitle(unavailable==0?"Prepared phone files":
+              exports.length()+" ready · "+unavailable+" unavailable")
             .setItems(names,(d,i)->showPhoneExport(exports.optJSONObject(i),resumeId))
             .setNegativeButton("Close",null);
-          if(resumeId.isEmpty())chooser.setPositiveButton("Choose more files",(d,w)->pickPhoneFiles());
+          if(resumeId.isEmpty()){
+            chooser.setPositiveButton("Choose more files",(d,w)->pickPhoneFiles());
+            if(unavailable>0)chooser.setNeutralButton("Clear copies",(d,w)->confirmClearPreparedPhoneFiles());
+          }
           chooser.show();
         });
       }catch(Exception e){runOnUiThread(()->toast("Prepared files unavailable: "+e.getClass().getSimpleName()));}
     });
+  }
+  private void confirmClearPreparedPhoneFiles(){
+    new AlertDialog.Builder(this).setTitle("Revoke every prepared copy?")
+      .setMessage("This removes all Control-prepared snapshots, including unavailable ones. Original documents are unchanged. Incomplete receives cannot resume from these copies.")
+      .setPositiveButton("Revoke all",(d,w)->io.execute(()->{
+        try{
+          PhoneExportStore.revoke(this);
+          runOnUiThread(()->{if(!destroyed)transferStatus("All prepared copies revoked");});
+        }catch(Exception e){runOnUiThread(()->toast("Some private copies could not be removed"));}
+      })).setNegativeButton("Cancel",null).show();
   }
   private void pickPhoneFiles(){
     Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1975,19 +1992,21 @@ public final class MainActivity extends Activity {
       .setPositiveButton("Prepare",(dialog,which)->{
         transferSubmitting=true;
         io.execute(()->{
-          int count=0;
-          try{
-            for(Uri uri:files){
-              final int index=count+1;
-              runOnUiThread(()->{if(!destroyed)transferStatus("Preparing file "+index+" of "+files.size()+"…");});
-              PhoneExportStore.prepare(this,uri);count++;
-            }
-            runOnUiThread(()->{transferSubmitting=false;if(!destroyed){transferStatus(files.size()+" prepared");promptPhoneExport();}});
-          }catch(Exception e){
-            final int ready=count;
-            runOnUiThread(()->{transferSubmitting=false;if(!destroyed)transferStatus(
-              ready+" of "+files.size()+" files prepared. "+(e.getMessage()==null?"Selected file could not be read.":e.getMessage()));});
+          int count=0,failed=0,attempted=0;
+          for(Uri uri:files){
+            if(Thread.currentThread().isInterrupted())break;
+            final int index=++attempted;
+            runOnUiThread(()->{if(!destroyed)transferStatus("Preparing file "+index+" of "+files.size()+"…");});
+            try{PhoneExportStore.prepare(this,uri);count++;}
+            catch(InterruptedException stopped){Thread.currentThread().interrupt();break;}
+            catch(Exception unavailable){failed++;}
           }
+          final int ready=count,errors=failed,remaining=files.size()-count-failed;
+          runOnUiThread(()->{
+            transferSubmitting=false;if(destroyed)return;
+            transferStatus(ready+" prepared · "+errors+" failed · "+remaining+" not prepared");
+            if(ready>0)promptPhoneExport();
+          });
         });
       }).setNegativeButton("Cancel",null).show();
   }

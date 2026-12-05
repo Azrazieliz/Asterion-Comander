@@ -278,6 +278,13 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             require(new java.io.File(folder,id+".json").renameTo(new java.io.File(folder,"active.json")),"retained legacy receipt");
             JSONObject second=PhoneExportStore.prepare(context,uri);
             require(!id.equals(second.getString("id"))&&PhoneExportStore.list(context).getJSONArray("exports").length()==2,"independent prepared files");
+            // A damaged independent record cannot prevent listing/reading
+            // the valid sibling, or cause automatic deletion of its bytes.
+            String broken="a".repeat(32);
+            java.nio.file.Files.writeString(new java.io.File(folder,broken+".json").toPath(),"{invalid");
+            JSONObject inventory=PhoneExportStore.list(context);
+            require(inventory.getInt("unavailable_count")==1&&inventory.getJSONArray("exports").length()==2,"damaged receipt isolated");
+            require(PhoneExportStore.chunk(context,new JSONObject().put("export_id",second.getString("id")).put("offset",0).put("length",1)).getString("sha256").equals(sha),"valid sibling remains readable");
             PhoneExportStore.revoke(context,second.getString("id"));
             require(PhoneExportStore.chunk(context,new JSONObject().put("export_id",id).put("offset",0).put("length",1)).getString("sha256").equals(sha),"revoking sibling preserves original");
             PhoneExportStore.revoke(context);

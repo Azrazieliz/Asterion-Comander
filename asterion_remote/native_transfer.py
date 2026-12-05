@@ -705,6 +705,30 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
             route=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing)
             route.route="native-wss"
             row=dict(_jobs[key])
+            # A durable publication-intent receipt proves that all selected
+            # bytes were staged and verified before the no-clobber rename.
+            # If the process died after publication, reconcile that exact
+            # destination locally even if the phone is currently unavailable.
+            # Never initiate a new transfer, overwrite or publish on this path.
+            if row.get("publication_pending") is True and (dest.exists() or dest.is_symlink()):
+                size,digest=row.get("size"),row.get("sha256")
+                if (type(size) is not int or not 0<=size<=TRANSFER_LIMIT or
+                    row.get("bytes_sent")!=size or not isinstance(digest,str) or
+                    not re.fullmatch(r"[a-f0-9]{64}",digest)):
+                    raise ValueError("Invalid publication recovery receipt")
+                if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
+                    raise ValueError("Destination or phone authorization changed")
+                if _digest_file(dest,size,cancel)!=digest:
+                    raise ValueError("Existing destination checksum differs")
+                if cancel.is_set():
+                    raise InterruptedError("Cancelled")
+                if part.exists() and not part.is_symlink() and part.samefile(dest):
+                    part.unlink()
+                _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
+                    "name":dest.name,"size":size,"sha256":digest,"verified":True,
+                    "direction":"phone_to_pc","transport":row.get("transport","unknown"),
+                    "reconciled_local":True})
+                return
             offered=_export_list(route)
             meta=next((x for x in offered if x["id"]==row["export_id"]),None)
             if meta is None:raise ValueError("Selected phone export expired or was revoked")
@@ -774,10 +798,17 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
                 # Recheck the staged file itself, not just the streamed hash.
                 if _digest_file(part,size,cancel)!=digest:
                     raise ValueError("Staged Windows file checksum mismatch")
+                # Persist verified intent before the only publication step.
+                # A crash at any later instruction can be reconciled without
+                # dispatching an additional remote read or overwriting anything.
+                _update(key,publication_pending=True,transport=route.route)
+                if cancel.is_set():raise InterruptedError("Cancelled")
+                if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
+                    raise ValueError("Destination or phone authorization changed")
                 _publish_export(part,dest)
                 if _digest_file(dest,size,threading.Event())!=digest:
                     raise ValueError("Published Windows checksum mismatch")
-            _update(key,state="completed",bytes_sent=size,result={
+            _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
                 "name":dest.name,"size":size,"sha256":digest,"verified":True,
                 "direction":"phone_to_pc","transport":route.route})
     except Exception as e:
