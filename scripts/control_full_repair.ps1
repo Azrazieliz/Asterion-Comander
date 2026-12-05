@@ -3,6 +3,7 @@
 param([ValidateSet('auto','force')][string]$Mode='auto',
       [ValidatePattern('^[0-9a-f]{32}$')][string]$RepairId)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $state=Join-Path $env:LOCALAPPDATA 'AsterionControl'
 $report=Join-Path $state 'full-repair.json'
@@ -17,13 +18,15 @@ function Write-Receipt([string]$phase,[bool]$ok,[string]$error='') {
 }
 function Worker-Health($url,$token) {
   try {
-    $result=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -TimeoutSec 3
+    if(-not (Test-ControlWorkerUrl $url)){return $false}
+    $result=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 3
     return [bool]$result.ok
   }catch{return $false}
 }
 function Phone-Probe($url,$token) {
   try{
-    return Invoke-RestMethod ($url+'/api/v1/phone') -Headers @{Authorization=('Bearer '+$token)} -TimeoutSec 5
+    if(-not (Test-ControlWorkerUrl $url)){return $null}
+    return Invoke-RestMethod ($url+'/api/v1/phone') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 5
   }catch{return $null}
 }
 try {
@@ -71,9 +74,10 @@ try {
   if($ready){
     $accessible=[bool]$phone.info.accessible
     $capture=[bool]$phone.info.capture
-    $transport=$phone.info.remote_transport.direct_mcp
-    # Historical internal field name is "direct_mcp"; it reports the existing native WSS.
-    $direct=[bool]($transport.connected -and $transport.transport -eq 'direct_wss')
+    try{
+      $evidence=Invoke-RestMethod ($url+'/api/v1/phone/bridge/status') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 9
+      $direct=[bool]($evidence.windows_native_roundtrip.verified -and $evidence.windows_native_roundtrip.transport -eq 'native_wss')
+    }catch{$direct=$false}
   }
   $steps['native_websocket']=if($direct){'verified'}else{'not_connected'}
   $steps['accessibility']=if($accessible){'verified'}else{'android_permission_required'}
@@ -93,6 +97,7 @@ try {
     Write-Receipt 'restarting' $false
     exit 0
   }
+  $steps['control_link']=if($worker -and $ready){'roundtrip_verified'}else{'unreachable'}
   $verified=$worker -and $ready -and $direct -and $accessible -and $capture
   if($verified){Write-Receipt 'verified' $true}
   elseif($worker -and $ready -and $direct -and $accessible -and -not $capture){

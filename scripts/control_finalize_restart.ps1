@@ -2,6 +2,7 @@
 # Refuse restarting an in-use worker. No token rotation, clearing, or re-pairing.
 param([ValidatePattern('^[0-9a-f]{32}$')][string]$RepairId)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
 $state=Join-Path $env:LOCALAPPDATA 'AsterionControl'
 $file=Join-Path $state 'full-repair.json'
 function Save-Result([string]$phase,[bool]$ok,[string]$problem,[hashtable]$steps){
@@ -25,15 +26,17 @@ try{
   $headers=@{Authorization=('Bearer '+$token)}
   $worker=$false;$phone=$false;$direct=$false;$accessible=$false;$capture=$false
   for($i=0;$i -lt 20;$i++){
+    $worker=$false;$phone=$false;$direct=$false;$accessible=$false;$capture=$false
     try{
-      $w=Invoke-RestMethod ($url+'/api/v1/health') -Headers $headers -TimeoutSec 2
+      if(-not (Test-ControlWorkerUrl $url)){break}
+      $w=Invoke-RestMethod ($url+'/api/v1/health') -Headers $headers -MaximumRedirection 0 -TimeoutSec 2
       $worker=[bool]$w.ok
       if($worker){
-        $p=Invoke-RestMethod ($url+'/api/v1/phone') -Headers $headers -TimeoutSec 4
+        $p=Invoke-RestMethod ($url+'/api/v1/phone') -Headers $headers -MaximumRedirection 0 -TimeoutSec 4
         $phone=[bool]($p.paired -and $p.reachable)
         if($phone){
-          $direct=[bool]($p.info.remote_transport.direct_mcp.connected -and
-            $p.info.remote_transport.direct_mcp.transport -eq 'direct_wss')
+          $evidence=Invoke-RestMethod ($url+'/api/v1/phone/bridge/status') -Headers $headers -MaximumRedirection 0 -TimeoutSec 9
+          $direct=[bool]($evidence.windows_native_roundtrip.verified -and $evidence.windows_native_roundtrip.transport -eq 'native_wss')
           $accessible=[bool]$p.info.accessible
           $capture=[bool]$p.info.capture
           if($direct){break}

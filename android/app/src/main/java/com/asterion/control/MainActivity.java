@@ -115,7 +115,15 @@ public final class MainActivity extends Activity {
   private boolean fullRepairInProgress=false;
   private String fullRepairTicket="";
   private String workerPhoneState="Windows-to-phone connection not checked yet";
+  private Network verifiedPhoneNetwork;
+  private long verifiedPhoneElapsed;
   private long lastHostRefresh=0;
+  private boolean recentPhoneRoundtrip(){
+    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+    return AgentService.running&&verifiedPhoneNetwork!=null&&cm!=null&&
+      verifiedPhoneNetwork.equals(cm.getActiveNetwork())&&
+      android.os.SystemClock.elapsedRealtime()-verifiedPhoneElapsed<=25000;
+  }
   private boolean destroyed=false;
   private boolean runVoiceTestAfterPermission=false;
   private TextView voiceTestStatus;
@@ -182,6 +190,11 @@ public final class MainActivity extends Activity {
     for(View page:pages){page.setVisibility(View.GONE);stage.addView(page,new FrameLayout.LayoutParams(-1,-1));}
     buildNav();show(getIntent().getBooleanExtra("assistant_settings",false)?4:0);updateHealth();handler.postDelayed(ticker,3500);
     if(getIntent().getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));
+    String savedRepair=prefs.getString("pending_repair_receipt","");
+    if(savedRepair.matches("[a-f0-9]{32}")){
+      fullRepairInProgress=true;
+      followRepair(savedRepair,false);
+    }
     String savedTransfer=prefs.getString("active_transfer_id","");
     if(savedTransfer.matches("[a-f0-9]{32}")){
       activeTransferId=savedTransfer;
@@ -1094,14 +1107,15 @@ public final class MainActivity extends Activity {
       .getBoolean(AgentService.PREF_REMOTE_ENABLED,false);
     String issue;
     if(direct){
-      // A native phone-outbound authenticated WSS is NOT a broken Windows
+      // A native phone-outbound authenticated WSS is a distinct route to the Windows
       // connection because optional private-LAN screen sharing is unavailable.
-      issue="Secure Asterion link connected over "+path;
+      issue=recentPhoneRoundtrip()?"Windows verified this phone on "+path:"Phone relay connected over "+path;
       if(ControlAccessibilityService.active==null)
         issue+="\nRemote touch requires Android Accessibility consent";
       if(!CaptureService.active)
         issue+="\nScreen streaming is off (Android approval required)";
-    }else if(!wanted)issue="Phone control agent is disabled";
+    }else if(recentPhoneRoundtrip())issue="Windows verified this phone on "+path;
+    else if(!wanted)issue="Phone control agent is disabled";
     else if(!AgentService.running)issue="Android Control agent is stopped";
     else if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty())
       issue="Windows private-LAN pairing is not configured";
@@ -1114,15 +1128,15 @@ public final class MainActivity extends Activity {
     if(connectionIssue!=null)connectionIssue.setText(detail);
     // Home communicates the primary state, not a permanent incident log.
     // Screen/Permissions/Incidents own capture, OS approval and stack traces.
-    String homeSummary=direct?
-      "Secure Windows link connected · "+path:
+    String homeSummary=recentPhoneRoundtrip()?"Windows verified this phone · "+path:
+      direct?"Phone relay connected · "+path:
       !wanted?"Phone access off · Enable it from Connections":
       !AgentService.running?"Phone control service stopped · Open Connections":
       "Windows link reconnecting · Open Connections for details";
     if(homeConnectionIssue!=null){
       homeConnectionIssue.setText(homeSummary);
       homeConnectionIssue.setMaxLines(2);
-      homeConnectionIssue.setTextColor(direct?DesignSystem.TEAL:
+      homeConnectionIssue.setTextColor(direct||recentPhoneRoundtrip()?DesignSystem.TEAL:
           wanted?DesignSystem.WARNING:DesignSystem.MUTED);
     }
   }
@@ -1136,6 +1150,10 @@ public final class MainActivity extends Activity {
     }else beginFullRepair(false);
   }
   private void beginFullRepair(boolean force){
+    String pending=prefs.getString("pending_repair_receipt","");
+    if(pending.matches("[a-f0-9]{32}")){
+      fullRepairInProgress=true;followRepair(pending,force);return;
+    }
     if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
       setPairingFeedback("No saved Windows pairing. Discover your existing computer; nothing was reset.");
       discoverComputer();return;
@@ -1144,49 +1162,63 @@ public final class MainActivity extends Activity {
     fullRepairTicket="";
     setPairingFeedback(force?"Force reinitialize: recovering Windows, native WebSocket and Android…":
       "Auto-repair: checking Windows, native WebSocket, Android and video…");
-    if(force){
-      // Android only: restart listener without revoking saved authorization.
-      stopService(new Intent(this,AgentService.class));
-      handler.postDelayed(()->{if(!destroyed){startAgent();submitFullRepair(force,0);}},1200);
-    }else{startAgent();submitFullRepair(force,0);}
+    startAgent();
+    registerPhone();
+    awaitRepairWorker(force,0);
   }
-  private void submitFullRepair(boolean force,int retry){
+  private void awaitRepairWorker(boolean force,int attempt){
     if(destroyed||!fullRepairInProgress)return;
     io.execute(()->{
       try{
-        JSONObject job=pcTransferRequest("/api/v1/recovery/start","POST",
-          new JSONObject().put("mode",force?"force":"auto"));
-        String ticket=job.getString("id");
+        JSONObject current=pcTransferRequest("/api/v1/recovery/status","GET",null);
+        String existing=current.optString("id","");
+        String phase=current.optString("phase","");
+        if(existing.matches("[a-f0-9]{32}")&&("running".equals(phase)||"restarting".equals(phase))){
+          runOnUiThread(()->followRepair(existing,force));return;
+        }
+      }catch(Exception offline){
         runOnUiThread(()->{
           if(destroyed||!fullRepairInProgress)return;
-          fullRepairTicket=ticket;
-          setPairingFeedback("Windows repair started · verifying worker, phone, direct WebSocket and video…");
-          if(AgentService.running)registerPhone();
-          pollFullRepair(ticket,0,force);
-        });
-      }catch(Exception e){
-        runOnUiThread(()->{
-          if(destroyed||!fullRepairInProgress)return;
-          if(retry<15){
-            setPairingFeedback("Waiting for the independent Windows worker watchdog · "+
-              (retry+1)+"/16 checks. Pairing preserved.");
-            handler.postDelayed(()->submitFullRepair(force,retry+1),4000);
+          if(attempt<15){
+            setPairingFeedback("Waiting for the Windows worker. Phone recovery is active.");
+            handler.postDelayed(()->awaitRepairWorker(force,attempt+1),4000);
           }else{
             fullRepairInProgress=false;
-            setPairingFeedback("Full recovery incomplete: Windows worker or recovery endpoint "+
-              "could not be contacted. The independent Windows watchdog must be installed. "+
-              "Existing pairing was not changed.");
+            setPairingFeedback("The Windows worker has not answered. Phone access and the saved pairing are retained.");
           }
-        });
+        });return;
       }
+      String requestId=java.util.UUID.randomUUID().toString().replace("-","");
+      if(!prefs.edit().putString("pending_repair_receipt",requestId).commit()){
+        runOnUiThread(()->{fullRepairInProgress=false;setPairingFeedback("Could not save a repair receipt on this phone.");});
+        return;
+      }
+      String ticket=requestId;
+      try{
+        JSONObject job=pcTransferRequest("/api/v1/recovery/start","POST",
+          new JSONObject().put("mode",force?"force":"auto").put("request_id",requestId));
+        String acknowledged=job.getString("id");
+        if(acknowledged.matches("[a-f0-9]{32}"))ticket=acknowledged;
+      }catch(Exception uncertain){
+        // A lost response can follow a successful launch. Only read its receipt.
+      }
+      final String check=ticket;
+      runOnUiThread(()->followRepair(check,force));
     });
+  }
+  private void followRepair(String ticket,boolean force){
+    if(destroyed||!fullRepairInProgress)return;
+    fullRepairTicket=ticket;
+    prefs.edit().putString("pending_repair_receipt",ticket).apply();
+    setPairingFeedback("Checking the Windows repair receipt…");
+    pollFullRepair(ticket,0,force);
   }
   private void pollFullRepair(String ticket,int attempt,boolean force){
     if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
     io.execute(()->{
       String phase="running",detail="Waiting for native recovery verification";
       try{
-        JSONObject result=pcTransferRequest("/api/v1/recovery/status","GET",null);
+        JSONObject result=pcTransferRequest("/api/v1/recovery/status?request_id="+ticket,"GET",null);
         if(!ticket.equals(result.optString("id")))
           throw new IllegalStateException("Different repair receipt: no replay");
         phase=result.optString("phase","running");
@@ -1198,10 +1230,14 @@ public final class MainActivity extends Activity {
           "\nVideo: "+(steps==null?"unchecked":steps.optString("live_video","checking"));
         if(result.has("error")&&!result.optString("error").isEmpty())
           detail+="\n"+result.optString("error","");
+      }catch(TransferRequestFailure e){
+        if(e.status==404&&attempt>=2){phase="unrecorded";detail="Windows has no receipt for this repair.";}
+        else detail="Waiting for the Windows repair receipt";
       }catch(Exception e){detail="Windows recovery receipt unavailable: "+e.getClass().getSimpleName();}
       final String state=phase,summary=detail;
       runOnUiThread(()->{
         if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
+        if(!"running".equals(state)&&!"restarting".equals(state))prefs.edit().remove("pending_repair_receipt").apply();
         if("verified".equals(state)){
           fullRepairInProgress=false;
           setPairingFeedback("FULL PATH VERIFIED\n"+summary);
@@ -1209,8 +1245,8 @@ public final class MainActivity extends Activity {
         }else if("permission_required".equals(state)){
           fullRepairInProgress=false;
           setPairingFeedback("Direct Windows/phone link recovered. Android consent required.\n"+summary);
-          if(!CaptureService.active)beginCapture();
-        }else if("partial".equals(state)||"failed".equals(state)||"stale".equals(state)||attempt>=45){
+          updateConnectionIssue();
+        }else if("partial".equals(state)||"failed".equals(state)||"unrecorded".equals(state)||"stale".equals(state)||attempt>=45){
           fullRepairInProgress=false;
           setPairingFeedback("Full repair NOT verified. Pairing preserved.\n"+summary);
           updateConnectionIssue();
@@ -2305,10 +2341,13 @@ public final class MainActivity extends Activity {
   }
   private void completePairing(String address,String code){
     if(!code.matches("[0-9]{8}")){toast("Enter the eight-digit code");return;}
+    Network authorizedNetwork=getSystemService(ConnectivityManager.class).getActiveNetwork();
+    if(authorizedNetwork==null){toast("Connect to your computer’s private network");return;}
     io.execute(()->{
       HttpURLConnection conn=null;
       try{
-        conn=(HttpURLConnection)new URL(address+"/api/v1/pair").openConnection();
+        conn=(HttpURLConnection)authorizedNetwork.openConnection(new URL(address+"/api/v1/pair"),java.net.Proxy.NO_PROXY);
+        conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setConnectTimeout(4500);conn.setReadTimeout(6000);
         conn.setRequestProperty("Content-Type","application/json");
         byte[] body=new JSONObject().put("name",Build.MODEL).put("code",code).toString().getBytes(StandardCharsets.UTF_8);
@@ -2328,7 +2367,7 @@ public final class MainActivity extends Activity {
           setPairingFeedback("Windows paired. Starting phone control and registering this device…");
           checkHost();toast("Windows paired; checking device registration");show(3);
           startAgent();
-          handler.postDelayed(()->{if(AgentService.running)registerPhone();else if(remoteConnection!=null)remoteConnection.setText("Windows paired; turn on phone access to register this device");},1400);
+          handler.postDelayed(()->{if(AgentService.running)registerNewPhone(address,token,authorizedNetwork);else if(remoteConnection!=null)remoteConnection.setText("Windows paired; turn on phone access to register this device");},1400);
         });
       }catch(Exception e){
         String message=e instanceof java.net.SocketTimeoutException?"Windows connection timed out":e instanceof java.net.ConnectException?"Cannot reach Windows on this network":e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
@@ -2520,9 +2559,9 @@ public final class MainActivity extends Activity {
       JSONObject nativeStatus=PhoneDirectMcp.status();
       JSONObject networkStatus=TransportConnectivity.report(this);
       if(nativeStatus.optBoolean("connected")&&
-          networkStatus.optBoolean("validated",false)){
+          networkStatus.optBoolean("validated",false)&&"cellular".equals(networkStatus.optString("network"))){
         String bearerNetwork=networkStatus.optString("network","internet");
-        workerPhoneState="Windows authenticated native link connected · "+bearerNetwork;
+        workerPhoneState="Authenticated phone relay connected · "+bearerNetwork;
         if(pcConnection!=null)pcConnection.setText("Connected · secure "+bearerNetwork+" link");
         if(hostHealth!=null)hostHealth.setText(
           "Encrypted Windows control is connected. Live remote desktop requires its own screen stream.");
@@ -2540,7 +2579,9 @@ public final class MainActivity extends Activity {
       updateConnectionIssue();return;
     }
     hostRefreshing=true;
+    final Network checkedNetwork=getSystemService(ConnectivityManager.class).getActiveNetwork();
     io.execute(()->{
+      boolean phoneVerified=false;
       String status="Offline · Check connection",metric="Windows telemetry unavailable";
       String peer="Worker not reachable";
       try{
@@ -2576,6 +2617,7 @@ public final class MainActivity extends Activity {
             if(code==200){
               JSONObject p=new JSONObject(new String(phoneConn.getInputStream().readNBytes(16384),StandardCharsets.UTF_8));
               if(p.optBoolean("reachable")){
+                phoneVerified=true;
                 peer="Windows verified native phone agent reachable";
                 ConnectionDiagnostics.success(this);
               }else{
@@ -2593,9 +2635,14 @@ public final class MainActivity extends Activity {
         peer="Windows link probe failed: "+ex.getClass().getSimpleName();
         ConnectionDiagnostics.failure(this,"worker_probe_failed",peer);
       }
+      final boolean checkedPhone=phoneVerified;
       final String state=status,details=metric,phoneStatus=peer;
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
+        if(!java.util.Objects.equals(checkedNetwork,getSystemService(ConnectivityManager.class).getActiveNetwork())||
+           !url.equals(prefs.getString("url","").replaceAll("/+$","")))return;
+        verifiedPhoneNetwork=checkedPhone?checkedNetwork:null;
+        verifiedPhoneElapsed=android.os.SystemClock.elapsedRealtime();
         workerPhoneState=phoneStatus;
         if(pcConnection!=null)pcConnection.setText(state);
         if(hostHealth!=null)hostHealth.setText(details);
@@ -2614,6 +2661,7 @@ public final class MainActivity extends Activity {
       prefs.edit().putBoolean("asked_notification",true).apply();
       requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_REQUEST);
     }
+    getSharedPreferences("agent",MODE_PRIVATE).edit().putBoolean(AgentService.PREF_REMOTE_ENABLED,true).apply();
     startForegroundService(new Intent(this,AgentService.class));handler.postDelayed(()->{updateHealth();toast(AgentService.running?"Phone agent enabled":"Agent could not start; check device permissions");},700);
     }catch(Exception e){toast("Unable to start agent: "+e.getClass().getSimpleName());}}
   private void stopAgent(){
@@ -2627,14 +2675,20 @@ public final class MainActivity extends Activity {
       JSONObject network=TransportConnectivity.report(this);
       JSONObject direct=PhoneDirectMcp.status();
       boolean ready=direct.optBoolean("connected",false);
-      String report="Network: "+network.optString("network","offline")+
-        "\nInternet validated: "+network.optBoolean("validated")+
-        "\nDirect authenticated connection: "+ready+
-        "\nState: "+direct.optString("phase","stopped")+
-        "\nLast direct success: "+direct.optLong("last_success_ms",0)+
-        "\nLast error: "+direct.optString("last_error","none");
-      new AlertDialog.Builder(this).setTitle("Direct mobile-data Control")
-        .setMessage(report).setPositiveButton("Close",null).show();
+      String route=network.optString("network","offline");
+      String phase=direct.optString("phase","stopped");
+      String title=ready?"Phone relay connected":"Phone relay offline";
+      String detail=ready?"Authenticated on "+route:
+        "waiting_for_network".equals(phase)?"Waiting for a Wi-Fi, Ethernet, mobile or VPN connection.":
+        "stopped".equals(phase)?"Turn on phone access in Connections.":
+        "Trying the saved relay over "+route+".";
+      long when=direct.optLong("wire_last_authenticated_frame_ms",0);
+      if(when>0)detail+="\n\nLast response · "+java.text.DateFormat.getDateTimeInstance(
+        java.text.DateFormat.SHORT,java.text.DateFormat.MEDIUM).format(new java.util.Date(when));
+      if(!ready&&!direct.optString("last_error","").isEmpty())
+        detail+="\nLast attempt · "+direct.optString("last_stage","connection").replace('_',' ')+
+          " ("+direct.optString("last_error")+")";
+      new AlertDialog.Builder(this).setTitle(title).setMessage(detail).setPositiveButton("Close",null).show();
     }catch(Exception e){toast("Direct connection status unavailable");}
   }
   private void showCycleStatus(){
@@ -3343,10 +3397,8 @@ public final class MainActivity extends Activity {
       }
       return;
     }
-    if(request==NOTIFICATION_REQUEST&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED){
-      startAgent();
-      if(!prefs.getString("token","").isEmpty())handler.postDelayed(()->{if(AgentService.running)registerPhone();},1400);
-    }}
+    if(request==NOTIFICATION_REQUEST)updateHealth();
+  }
   private void beginCapture(){try{MediaProjectionManager p=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);startActivityForResult(p.createScreenCaptureIntent(),CAPTURE_REQUEST);}catch(Exception e){toast("Screen capture not available");}}
   @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);
     if(request==CAPTURE_REQUEST){
@@ -3410,104 +3462,37 @@ public final class MainActivity extends Activity {
     }
   }
   private void registerPhone(){
-    // Native authenticated phone-outbound WSS already registers this device.
-    // The optional Windows-to-phone LAN callback is not mandatory on mobile
-    // data and must never overwrite a healthy WSS with a false outage.
-    try{
-      JSONObject direct=PhoneDirectMcp.status();
-      if(direct.optBoolean("connected")){
-        workerPhoneState="Windows reachable through authenticated native WSS";
-        setPairingFeedback("Connected securely through the existing Android relay");
-        updateConnectionIssue();
-        return;
-      }
-    }catch(Exception ignored){}
-    if(!AgentService.running){
-      ConnectionDiagnostics.failure(this,"agent_not_running","Android phone agent is not running");
-      setPairingFeedback("Enable phone access to register this device");updateConnectionIssue();return;
-    }
+    AgentService.refreshPairedAddress();
+  }
+
+  /** Initial exchange follows only an explicit, successful Windows pairing on this network. */
+  private void registerNewPhone(String origin,String windowsToken,Network authorizedNetwork){
+    if(authorizedNetwork==null)return;
     io.execute(()->{
-      String raw=prefs.getString("url","").replaceAll("/+$","");
-      if(raw.isEmpty()){
-        ConnectionDiagnostics.failure(this,"windows_not_paired","No saved Windows pairing");
-        runOnUiThread(()->{toast("Windows is not paired");updateConnectionIssue();});return;
-      }
-      String ip=localIpForPeer(raw);
-      if(ip.equals("Unavailable")){
-        try{
-          if(PhoneDirectMcp.status().optBoolean("connected",false)){
-            ConnectionDiagnostics.success(this);
-            runOnUiThread(()->{
-              workerPhoneState="Native authenticated WSS active; private LAN registration not required";
-              setPairingFeedback("Direct Asterion connection active over mobile network");
-              updateConnectionIssue();
-            });
-            return;
-          }
-        }catch(Exception ignored){}
-        ConnectionDiagnostics.failure(this,"no_private_route",
-          "Private-LAN registration unavailable; native WSS not verified");
-        runOnUiThread(()->{
-          workerPhoneState="Private LAN unavailable; awaiting direct relay reconnection";
-          updateConnectionIssue();
-        });
-        return;
-      }
-      String bearer=prefs.getString("token","");
-      for(int attempt=0;attempt<4;attempt++){
-        HttpURLConnection conn=null;
-        try{
-          conn=ControlPrivateVpn.openPairedPc(this,new URL(raw+"/api/v1/phone/register"));
-          conn.setConnectTimeout(3500);conn.setReadTimeout(4000);
-          conn.setRequestMethod("POST");conn.setDoOutput(true);
-          conn.setRequestProperty("Authorization","Bearer "+bearer);
-          conn.setRequestProperty("Content-Type","application/json");
-          JSONObject body=new JSONObject().put("base_url","http://"+ip+":"+AgentService.PORT)
-                                      .put("token",AgentService.token(this))
-                                      .put("device",Build.MODEL);
-          try(OutputStream out=conn.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
-          int status=conn.getResponseCode();
-          if(status==200){
-            ConnectionDiagnostics.success(this);
-            runOnUiThread(()->{
-              workerPhoneState="Phone registered; Windows reachability being verified";
-              setPairingFeedback("Phone registration accepted by Windows · testing live reachability");
-              updateConnectionIssue();
-              toast("Phone registered with Windows");
-              updateHealth();
-            });return;
-          }
-          if(status!=502&&status!=503){
-            final int failure=status;
-            ConnectionDiagnostics.failure(this,"registration_http_"+failure,
-              failure==401||failure==403?"Windows rejected saved phone registration authorization"
-                :"Windows registration returned HTTP "+failure);
-            runOnUiThread(()->{
-              workerPhoneState="Registration rejected: HTTP "+failure;
-              setPairingFeedback("Phone registration HTTP "+failure+" — use Auto-repair connection");
-              updateConnectionIssue();
-              toast("Phone registration returned HTTP "+failure);
-            });return;
-          }
-        }catch(Exception e){
-          if(attempt==3){
-            final String failure=e.getClass().getSimpleName();
-            ConnectionDiagnostics.failure(this,"registration_exception",
-              "Phone registration failed: "+failure);
-            runOnUiThread(()->{
-              workerPhoneState="Registration failed: "+failure;
-              setPairingFeedback("Phone registration failed: "+failure+" — use Force activate connection");
-              updateConnectionIssue();
-              toast("Phone registration failed: "+failure);
-            });
-          }
-        }finally{if(conn!=null)conn.disconnect();}
-        try{Thread.sleep(700);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
-      }
-      ConnectionDiagnostics.failure(this,"registration_retry_exhausted",
-        "Windows could not confirm reaching the Android phone after registration attempts");
-      runOnUiThread(()->{workerPhoneState="Windows cannot reach phone after retries";
-        toast("Phone agent is not reachable from Windows");updateConnectionIssue();});
+      ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+      if(!AgentService.running||!authorizedNetwork.equals(cm.getActiveNetwork())||
+         !origin.equals(prefs.getString("url",""))||!windowsToken.equals(prefs.getString("token","")))return;
+      HttpURLConnection connection=null;
+      try{
+        String ip=localIpForPeer(origin);
+        if("Unavailable".equals(ip))throw new java.io.IOException("No private route");
+        if(!authorizedNetwork.equals(cm.getActiveNetwork()))return;
+        connection=(HttpURLConnection)authorizedNetwork.openConnection(
+          new URL(origin+"/api/v1/phone/register"),java.net.Proxy.NO_PROXY);
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(3500);connection.setReadTimeout(6000);
+        connection.setRequestMethod("POST");connection.setDoOutput(true);
+        connection.setRequestProperty("Authorization","Bearer "+windowsToken);
+        connection.setRequestProperty("Content-Type","application/json");
+        JSONObject body=new JSONObject().put("base_url","http://"+ip+":"+AgentService.PORT)
+          .put("token",AgentService.token(this)).put("device",Build.MODEL);
+        try(OutputStream out=connection.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
+        if(connection.getResponseCode()!=200)throw new java.io.IOException("Registration rejected");
+        runOnUiThread(()->{if(!destroyed){setPairingFeedback("Windows accepted phone access");checkHost();}});
+      }catch(Exception e){
+        ConnectionDiagnostics.failure(this,"initial_registration","Windows could not verify the new phone registration");
+        runOnUiThread(()->{if(!destroyed)setPairingFeedback("Windows pairing saved. Phone registration is unverified.");});
+      }finally{if(connection!=null)connection.disconnect();}
     });
   }
   /** Select the phone address Windows can actually reach, not an arbitrary VPN/cellular interface. */

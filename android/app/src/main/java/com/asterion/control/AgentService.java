@@ -39,7 +39,8 @@ public final class AgentService extends Service {
   public static volatile boolean running = false;
   public static volatile boolean listenerReady = false;
   private volatile boolean alive = false;
-  private ServerSocket server;
+  private volatile ServerSocket server;
+  private static volatile AgentService listenerOwner;
   private Thread acceptThread;
   private final ExecutorService clients=Executors.newFixedThreadPool(6);
   // Continuous native screen-sharing sessions cannot exhaust command workers.
@@ -60,15 +61,20 @@ public final class AgentService extends Service {
   // Does nothing until the owner explicitly enables the encrypted private bridge.
   private final java.util.concurrent.ScheduledExecutorService phoneBridgePoller =
       java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-   private android.net.ConnectivityManager networkManager;
+  private android.net.ConnectivityManager networkManager;
+  private volatile PairedLanRefresh lanRefresh;
+  static void refreshPairedAddress(){
+    AgentService owner=listenerOwner;
+    if(owner!=null&&owner.lanRefresh!=null)owner.lanRefresh.retryNow();
+  }
   private android.net.ConnectivityManager.NetworkCallback networkCallback;
   private void wakePrivateBridge(){
     // The bound socket itself filters duplicate notifications. Throttling all
     // callbacks can suppress the actual second handover inside a five-second window.
     PhoneDirectMcp.networkChanged();
+    if(lanRefresh!=null)lanRefresh.networkChanged();
   }
-  @Override public void onCreate(){
-    super.onCreate();
+  private void initializeAuthorizedService(){
     ControlEventJournal.write(this,"service_started","lifecycle","running","user_enabled",0);
     transfers=new TransferStore(this);
     continuation=ContinuationLedger.get(this);
@@ -93,11 +99,16 @@ public final class AgentService extends Service {
       catch(Exception e){android.util.Log.w("AsterionAgent","Phone bridge poll failed",e);}
     },1,3,java.util.concurrent.TimeUnit.SECONDS);
     // The standard phone-initiated TLS transport remains separately available.
+    lanRefresh=new PairedLanRefresh(this);
     try{
       networkManager=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
       networkCallback=new android.net.ConnectivityManager.NetworkCallback(){
         @Override public void onAvailable(android.net.Network network){wakePrivateBridge();}
         @Override public void onLost(android.net.Network network){wakePrivateBridge();}
+        @Override public void onLinkPropertiesChanged(android.net.Network network,
+            android.net.LinkProperties properties){
+          if(lanRefresh!=null)lanRefresh.networkChanged();
+        }
         @Override public void onCapabilitiesChanged(android.net.Network network,
             android.net.NetworkCapabilities caps){
           if(caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
@@ -143,13 +154,13 @@ public final class AgentService extends Service {
       stopSelf();return START_NOT_STICKY;
     }
     // START_STICKY is only honored for a service deliberately enabled by the owner.
-    if(i==null&&!remotePrefs.getBoolean(PREF_REMOTE_ENABLED,false)){
+    if(!remotePrefs.getBoolean(PREF_REMOTE_ENABLED,false)){
       stopSelf();return START_NOT_STICKY;
     }
-    remotePrefs.edit().putBoolean(PREF_REMOTE_ENABLED,true).apply();
     startForeground(2101,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+    if(transfers==null)initializeAuthorizedService();
     if(!alive||acceptThread==null||!acceptThread.isAlive()){
-      alive=true;acceptThread=new Thread(this::serve,"asterion-agent");
+      listenerOwner=this;alive=true;acceptThread=new Thread(this::serve,"asterion-agent");
       acceptThread.start();
     }
     running=true;PhoneDirectMcp.start(this);return START_STICKY;
@@ -168,8 +179,13 @@ public final class AgentService extends Service {
   }
   private void serve(){
     while(alive){
-      try(ServerSocket s=new ServerSocket(PORT)){
-        server=s;s.setReuseAddress(true);listenerReady=true;
+      try(ServerSocket s=new ServerSocket()){
+        server=s;s.setReuseAddress(true);
+        if(!alive||listenerOwner!=this)break;
+        s.bind(new java.net.InetSocketAddress(PORT));
+        if(!alive||listenerOwner!=this)break;
+        listenerReady=true;
+        if(lanRefresh!=null)lanRefresh.networkChanged();
         while(alive){
           Socket client=s.accept();
           if(!privatePeer(client.getInetAddress())){
@@ -180,7 +196,7 @@ public final class AgentService extends Service {
           clients.execute(()->handle(client));
         }
       }catch(Exception e){
-        listenerReady=false;
+        if(listenerOwner==this)listenerReady=false;
         if(alive){
           ConnectionDiagnostics.failure(this,"listener_error","Phone listener failed: "+e.getClass().getSimpleName()+"; retrying");
           android.util.Log.w("AsterionAgent","Listener will retry after network failure",e);
@@ -188,7 +204,8 @@ public final class AgentService extends Service {
         }
       }
     }
-    alive=false;running=false;listenerReady=false;
+    alive=false;
+    if(listenerOwner==this){running=false;listenerReady=false;}
   }
   JSONObject nativeStreamStatus()throws Exception{
     long frameAt=CaptureService.latestAtMs;
@@ -644,11 +661,14 @@ public final class AgentService extends Service {
   @Override public void onDestroy(){
     if(getSharedPreferences("agent",MODE_PRIVATE).getBoolean(PREF_REMOTE_ENABLED,false))
       ConnectionDiagnostics.failure(this,"agent_stopped","Android stopped the phone control service");
-    alive=false;running=false;listenerReady=false;try{if(server!=null)server.close();}catch(Exception ignored){}
+    alive=false;
+    if(listenerOwner==this){listenerOwner=null;running=false;listenerReady=false;}
+    if(lanRefresh!=null)lanRefresh.close();
+    try{if(server!=null)server.close();}catch(Exception ignored){}
     if(networkManager!=null&&networkCallback!=null){
       try{networkManager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}
     }
-    PhoneDirectMcp.stop();clients.shutdownNow();observer.shutdownNow();
+    PhoneDirectMcp.stop(this);clients.shutdownNow();observer.shutdownNow();
     cycleSupervisor.shutdownNow();phoneBridgePoller.shutdownNow();super.onDestroy();}
   @Override public IBinder onBind(Intent i){return null;}
 }

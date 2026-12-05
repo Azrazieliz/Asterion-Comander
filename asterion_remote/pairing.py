@@ -48,6 +48,17 @@ def is_authorized(token:str)->bool:
         return any(hmac.compare_digest(item.get('hash',''),digest) for item in devices)
     except (OSError,ValueError,TypeError):return False
 
+def authorized_hashes() -> list[str]:
+    """Local pairing verifiers for the scoped LAN renewal handshake."""
+    import re
+    with _lock:
+        try:
+            rows=json.loads(PAIRED.read_text("utf-8"))
+            return [row["hash"] for row in rows if isinstance(row,dict)
+                    and isinstance(row.get("hash"),str) and re.fullmatch(r"[a-f0-9]{64}",row["hash"])]
+        except (OSError, ValueError, TypeError):
+            return []
+
 def authorized_devices()->list[dict]:
     with _lock:
         try:return [{k:v for k,v in d.items() if k!='hash'} for d in json.loads(PAIRED.read_text('utf-8'))]

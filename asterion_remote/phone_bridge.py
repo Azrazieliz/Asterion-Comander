@@ -219,11 +219,17 @@ def register(p: PairPhone) -> dict:
             info=r.json()
         except httpx.HTTPError as exc:
             raise HTTPException(503, 'Phone agent not reachable at supplied private address') from exc
-    STATE.parent.mkdir(parents=True, exist_ok=True)
     obj={'base_url':base,'token':p.token,'device':info.get('device','Android')}
+    save_pairing(obj)
+    return {'ok':True,'device':obj['device'],'address':base,'capabilities':['health','screen','input','ui']}
+
+def save_pairing(obj: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
     tmp=STATE.with_suffix('.tmp')
     with _lock:
-        tmp.write_text(json.dumps(obj),'utf-8')
-        if os.name != 'nt': os.chmod(tmp,0o600)
+        with os.fdopen(os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as out:
+            if os.name != 'nt': os.fchmod(out.fileno(),0o600)
+            json.dump(obj,out)
+            out.flush()
+            os.fsync(out.fileno())
         tmp.replace(STATE)
-    return {'ok':True,'device':obj['device'],'address':base,'capabilities':['health','screen','input','ui']}

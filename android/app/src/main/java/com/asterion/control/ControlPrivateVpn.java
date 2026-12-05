@@ -148,7 +148,7 @@ final class ControlPrivateVpn {
     }
     return config;
   }
-  private static boolean directlyAttached(ConnectivityManager cm,Network network,InetAddress host){
+  static boolean directlyAttached(ConnectivityManager cm,Network network,InetAddress host){
     if(cm==null||network==null||host==null)return false;
     NetworkCapabilities caps=cm.getNetworkCapabilities(network);
     LinkProperties link=cm.getLinkProperties(network);

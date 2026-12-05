@@ -15,10 +15,13 @@ $observed=Get-ScheduledTask -TaskName $task -ErrorAction Stop
 $settings=$observed.Settings
 $settings.ExecutionTimeLimit='PT45S'
 $settings.StartWhenAvailable=$true
+$settings.DisallowStartIfOnBatteries=$false
+$settings.StopIfGoingOnBatteries=$false
 Set-ScheduledTask -TaskName $task -Settings $settings -ErrorAction Stop | Out-Null
 $observed=Get-ScheduledTask -TaskName $task -ErrorAction Stop
 if($observed.Settings.ExecutionTimeLimit -ne 'PT45S' -or
-   -not $observed.Settings.StartWhenAvailable){
+   -not $observed.Settings.StartWhenAvailable -or
+   $observed.Settings.DisallowStartIfOnBatteries -or $observed.Settings.StopIfGoingOnBatteries){
    throw 'Task recovery settings were not retained'
 }
 $action=@($observed.Actions)[0]

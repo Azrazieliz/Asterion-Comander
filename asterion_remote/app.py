@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from .command_contract import PC_COMMAND_MAX_CHARS
 from .security import configured_token, require_token
+from .lan_renewal import Renewal, renew
 from .native_routes import router as phone_router
 from .diagnostic_routes import router as diagnostic_router
 from .control_v2_routes import router as control_v2_router
@@ -117,6 +118,10 @@ def private_discovery(request: Request):
     if not request.client or not private_peer(request.client.host):
         raise HTTPException(403, 'Discovery requires a private LAN or VPN peer')
     return {'service':'asterion-control','version':1,'port':8911,'name':platform.node()}
+
+@app.post('/api/v1/pair/renew-address')
+def renew_phone_address(data: Renewal, request: Request):
+    return renew(data, request)
 
 
 @app.get('/api/v1/health', dependencies=[Depends(require_token)])

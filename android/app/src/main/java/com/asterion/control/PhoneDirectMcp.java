@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 
-/** Cellular RPC over pinned TLS using the existing Android pairing. */
+/** RPC over the active network, using the provisioned TLS pin and existing pairing. */
 final class PhoneDirectMcp {
   private static final String PATH="/phone/live";
   private static final String GUID="258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -42,17 +42,23 @@ final class PhoneDirectMcp {
     // never select an underlying bypass socket for this public TLS endpoint.
     if(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))
       return "self_hosted_vpn";
+    if(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))return "self_hosted_wifi";
+    if(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))return "self_hosted_ethernet";
     return CellularEndpoint.isCellular(manager,network)?"self_hosted_cellular":"";
   }
   private static volatile Context appContext;
   private static volatile long lastSuccess=0;
   private static volatile long lastWireResponseMs=0;
+  private static volatile long lastWireElapsed=0;
+  private static volatile long unansweredSinceElapsed=0;
   private static volatile long lastPongMs=0;
   private static volatile long outstandingPingAtMs=0;
   private static final long HEALTHY_WSS_WINDOW_MS=65000L;
   private static final long HEARTBEAT_GRACE_MS=35000L;
   private static final Object RETRY=new Object();
   private static volatile long networkRevision=0;
+  private static Network observedNetwork;
+  private static String observedRoute="";
   private static Thread worker;
   private static AgentService requestedOwner;
   private PhoneDirectMcp(){}
@@ -72,29 +78,36 @@ final class PhoneDirectMcp {
       ConnectivityManager manager=(ConnectivityManager)context.getSystemService(
         Context.CONNECTIVITY_SERVICE);
       Network current=manager==null?null:manager.getActiveNetwork();
-      if(current!=null&&current.equals(socketNetwork)&&!eligibleRoute(manager,current).isEmpty())return;
-    }
-    connected=false;
-    closeActiveSocket();
-    synchronized(RETRY){
-      networkRevision++;
-      RETRY.notifyAll();
+      String route=eligibleRoute(manager,current);
+      synchronized(RETRY){
+        if(java.util.Objects.equals(current,observedNetwork)&&route.equals(observedRoute))return;
+        observedNetwork=current;observedRoute=route;
+        networkRevision++;
+        if(!route.isEmpty()&&current.equals(socketNetwork)&&route.equals(socketRoute)){
+          RETRY.notifyAll();return;
+        }
+        connected=false;
+        closeActiveSocket();
+        RETRY.notifyAll();
+      }
     }
   }
   private static void closeActiveSocket(){
     Socket sock=active;
     if(sock!=null)try{sock.close();}catch(Exception ignored){}
   }
-  static synchronized void stop(){
+  static synchronized void stop(AgentService owner){
+    if(requestedOwner!=owner)return;
     requestedOwner=null;
     stop=true;
+    connected=false;
     // Explicit service shutdown must close even an unchanged bound network.
     closeActiveSocket();
     Thread thread=worker;
     if(thread!=null)thread.interrupt();
   }
   static JSONObject status()throws Exception{
-    long age=System.currentTimeMillis()-lastWireResponseMs;
+    long age=android.os.SystemClock.elapsedRealtime()-lastWireElapsed;
     boolean fresh=connected&&lastWireResponseMs>0&&
       age>=0&&age<=HEALTHY_WSS_WINDOW_MS;
     return new JSONObject().put("transport","direct_wss")
@@ -117,7 +130,7 @@ final class PhoneDirectMcp {
         Network network=manager==null?null:manager.getActiveNetwork();
         String route=eligibleRoute(manager,network);
         if(route.isEmpty()){
-          phase="waiting_for_cellular";lastStage="network";lastError="";lastErrorDetail="";
+          phase="waiting_for_network";lastStage="network";lastError="";lastErrorDetail="";
           retry=2800;
           pause(15000,revision);
           continue;
@@ -320,6 +333,7 @@ final class PhoneDirectMcp {
       lastStage="wss_upgrade";handshake(sock,pairedToken,endpoint.authority());
       connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();
       lastWireResponseMs=lastSuccess;
+      lastWireElapsed=android.os.SystemClock.elapsedRealtime();
       lastPongMs=0;
       outstandingPingAtMs=0;
       ControlEventJournal.write(owner,"transport_connected","wss_upgrade","connected","authenticated",0);
@@ -329,12 +343,13 @@ final class PhoneDirectMcp {
         try{frame=readFrame(in);}
         catch(SocketTimeoutException timeout){
           if(stop||!pairedToken.equals(AgentService.token(owner)))break;
-          long now=System.currentTimeMillis();
+          long now=android.os.SystemClock.elapsedRealtime();
           if(outstandingPingAtMs>0 &&
-             now-outstandingPingAtMs>HEARTBEAT_GRACE_MS)
+             now-unansweredSinceElapsed>HEARTBEAT_GRACE_MS)
             throw new IOException("Authenticated WSS heartbeat was not acknowledged");
           if(outstandingPingAtMs==0){
-            outstandingPingAtMs=now;
+            outstandingPingAtMs=System.currentTimeMillis();
+            unansweredSinceElapsed=now;
             writeMasked(out,9,new byte[0]);
           }
           continue;
@@ -343,16 +358,19 @@ final class PhoneDirectMcp {
         if(frame.opcode==8)break;
         if(frame.opcode==9){
           lastWireResponseMs=System.currentTimeMillis();
+          lastWireElapsed=android.os.SystemClock.elapsedRealtime();
           writeMasked(out,10,frame.payload);continue;
         }
         if(frame.opcode==10){
           lastPongMs=System.currentTimeMillis();
           lastWireResponseMs=lastPongMs;
+          lastWireElapsed=android.os.SystemClock.elapsedRealtime();
           outstandingPingAtMs=0;
           continue;
         }
         if(frame.opcode!=1)throw new IllegalArgumentException("Unknown WebSocket frame type");
         lastWireResponseMs=System.currentTimeMillis();
+        lastWireElapsed=android.os.SystemClock.elapsedRealtime();
         outstandingPingAtMs=0;
         JSONObject event=new JSONObject(new String(frame.payload,StandardCharsets.UTF_8));
         String id=event.optString("id","");

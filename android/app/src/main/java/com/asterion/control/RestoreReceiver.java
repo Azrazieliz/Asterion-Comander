@@ -48,6 +48,8 @@ public final class RestoreReceiver extends BroadcastReceiver {
         if(Build.VERSION.SDK_INT>=26)context.startForegroundService(start);
         else context.startService(start);
       }catch(RuntimeException e){
+        ConnectionDiagnostics.failure(context,"service_start_deferred",
+          "Android deferred the previously enabled phone service ("+e.getClass().getSimpleName()+")");
         Log.w("AsterionRestore","Android deferred private phone agent",e);
       }
     }
