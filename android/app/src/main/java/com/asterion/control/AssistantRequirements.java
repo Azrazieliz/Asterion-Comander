@@ -55,9 +55,10 @@ final class AssistantRequirements {
     }
 
     static String context(Context context,String query,String project){
+        if(!DocumentEvidence.asksForRequirements(query))return "";
         try{
             JSONObject index=index(context);
-            Set<String> words=terms(query+" "+project);
+            Set<String> words=terms(query);
             JSONArray records=index.getJSONArray("records");
             ArrayList<Scored> ranked=new ArrayList<>();
             for(int i=0;i<records.length();i++){
@@ -86,7 +87,7 @@ final class AssistantRequirements {
                 value.append(passage);
                 if(++included==4)break;
             }
-            return value.toString();
+            return included==0?"":value.toString();
         }catch(Exception unavailable){
             return "Canonical Control requirement passages unavailable for this turn.";
         }

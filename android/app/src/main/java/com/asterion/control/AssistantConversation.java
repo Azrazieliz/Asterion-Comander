@@ -9,6 +9,7 @@ final class AssistantConversation {
     static final class Message {
         final String id,role;
         String text,state;
+        String sourceId="",sourceName="",sourceProject="";
         int omittedContextMessages=0,omittedReferenceBlocks=0;
         AssistantActionRecord actionRecord;
         AssistantInterfaceState interfaceState;
@@ -21,7 +22,16 @@ final class AssistantConversation {
     }
     final String id;
     String title="New conversation",project="General";
+    String pendingSourceId="",pendingSourceName="";
     AssistantResearchSelection researchSelection;
+    void selectSource(String id,String name){
+        if(running())throw new IllegalStateException("conversation_busy");
+        pendingSourceId=id;pendingSourceName=name;revision++;
+    }
+    private void restoreSource(Message message){
+        if(!message.sourceId.isEmpty()&&!project.equals(message.sourceProject))throw new IllegalStateException("selected_document_scope");
+        selectSource(message.sourceId,message.sourceName);
+    }
     final List<Message> messages=new ArrayList<>();
     long revision=0;
     AssistantConversation(){this(UUID.randomUUID().toString());}
@@ -30,14 +40,20 @@ final class AssistantConversation {
         if(text==null||text.isBlank())throw new IllegalArgumentException("empty_message");
         if(running())throw new IllegalStateException("conversation_busy");
         if(messages.isEmpty())title=text.strip().replace('\n',' ').substring(0,Math.min(64,text.strip().replace('\n',' ').length()));
-        messages.add(new Message(UUID.randomUUID().toString(),"user",text,"completed"));
+        Message question=new Message(UUID.randomUUID().toString(),"user",text,"completed");
+        question.sourceId=pendingSourceId;question.sourceName=pendingSourceName;
+        question.sourceProject=pendingSourceId.isEmpty()?"":project;
+        pendingSourceId="";pendingSourceName="";
+        messages.add(question);
         messages.add(new Message(UUID.randomUUID().toString(),"assistant","","running"));
         return ++revision;
     }
     AssistantConversation fork(){
         AssistantConversation copy=new AssistantConversation();
+        copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
+            cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;
             cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;copy.messages.add(cloned);}
         return copy;
     }
@@ -54,6 +70,7 @@ final class AssistantConversation {
     void editFrom(int index,String text){
         if(running()||index<0||index>=messages.size()||!messages.get(index).role.equals("user"))
             throw new IllegalStateException("invalid_edit");
+        restoreSource(messages.get(index));
         messages.subList(index,messages.size()).clear();
         revision++;
     }
@@ -61,6 +78,7 @@ final class AssistantConversation {
         if(running()||messages.size()<2)throw new IllegalStateException("invalid_retry");
         int at=messages.size()-2;
         if(!messages.get(at).role.equals("user"))throw new IllegalStateException("invalid_retry");
+        restoreSource(messages.get(at));
         String prompt=messages.get(at).text;
         messages.subList(at,messages.size()).clear();revision++;
         return prompt;

@@ -33,7 +33,7 @@ public final class AssistantActivity extends Activity {
     private final Runnable observer=this::render;
     private LinearLayout root,body;
     private ScrollView transcript;
-    private TextView title,status,send,model,project;
+    private TextView title,status,send,model,project,selectedDocument;
     private EditText composer;
     private int bg,text,muted,panel,accent,edge;
     private TextToSpeech speech;
@@ -84,6 +84,11 @@ public final class AssistantActivity extends Activity {
         root.addView(transcript,new LinearLayout.LayoutParams(-1,0,1));
         status=label("",12,muted,false);status.setPadding(dp(20),dp(6),dp(20),dp(6));status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(status);
         LinearLayout box=DesignSystem.vertical(this);box.setPadding(dp(14),dp(8),dp(14),dp(10));
+        selectedDocument=control("",()->{
+            if(!idle())return;
+            session.conversation.selectSource("","");session.save(this);render();
+        });
+        box.addView(selectedDocument);
         composer=new EditText(this);composer.setTextColor(text);composer.setTextSize(16);composer.setHintTextColor(muted);composer.setHint("Message Asterion");
         composer.setMaxLines(7);composer.setMinLines(1);composer.setPadding(dp(14),dp(12),dp(14),dp(12));
         composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -132,9 +137,10 @@ public final class AssistantActivity extends Activity {
         if(!idle())return;
         String prompt=composer.getText().toString().trim();if(prompt.isEmpty())return;
         try{
-            boolean symbolic=session.conversation.researchSelection==null&&AssistantCompute.explicit(prompt);
-            boolean arithmetic=session.conversation.researchSelection==null&&AssistantCalculator.looksDirect(prompt);
-            if(prompt.length()>(symbolic?AssistantCompute.LIMIT+64:arithmetic?640:OnDeviceModelProfile.read(this).inputChars)){
+            boolean symbolic=session.conversation.pendingSourceId.isEmpty()&&session.conversation.researchSelection==null&&AssistantCompute.explicit(prompt);
+            boolean arithmetic=session.conversation.pendingSourceId.isEmpty()&&session.conversation.researchSelection==null&&AssistantCalculator.looksDirect(prompt);
+            boolean inventory=session.conversation.pendingSourceId.isEmpty()&&session.conversation.researchSelection==null&&DocumentEvidence.asksForInventory(prompt);
+            if(!inventory&&prompt.length()>(symbolic?AssistantCompute.LIMIT+64:arithmetic?640:OnDeviceModelProfile.read(this).inputChars)){
                 notice("This message exceeds the current input budget. Attach a shorter excerpt.");return;
             }
         }
@@ -144,8 +150,11 @@ public final class AssistantActivity extends Activity {
     private void render(){
         if(!alive)return;
         AssistantConversation c=session.conversation;
-        if(ControlAssistantPreferences.saveHistory(this)&&!c.messages.isEmpty())getSharedPreferences("control",MODE_PRIVATE).edit().putString("assistant_last_conversation",c.id).apply();
+        if(ControlAssistantPreferences.saveHistory(this)&&(!c.messages.isEmpty()||!c.pendingSourceId.isEmpty()))getSharedPreferences("control",MODE_PRIVATE).edit().putString("assistant_last_conversation",c.id).apply();
         title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
+        selectedDocument.setText(c.pendingSourceName+"   ×");
+        selectedDocument.setContentDescription("Remove attached document "+c.pendingSourceName);
+        selectedDocument.setVisibility(c.pendingSourceId.isEmpty()?View.GONE:View.VISIBLE);
         model.setText("On device · "+ControlAssistantPreferences.effort(this));
         send.setText(c.running()||session.importingModel()?"Stop":"Send");
         send.setEnabled(!session.busy()||c.running()||session.importingModel());
@@ -167,9 +176,11 @@ public final class AssistantActivity extends Activity {
                 LinearLayout turn=DesignSystem.vertical(this);turn.setPadding(dp(14),dp(12),dp(14),dp(12));
                 if(m.role.equals("user"))turn.setBackground(DesignSystem.shape(this,panel,0,16));
                 TextView role=label(m.role.equals("user")?"You":m.visual?"Asterion · visual model":"Asterion",12,muted,true);turn.addView(role);
+                boolean sourced=m.role.equals("assistant")&&index>0&&!c.messages.get(index-1).sourceId.isEmpty();
+                if(!m.sourceName.isEmpty())turn.addView(label(m.sourceName,13,accent,true));
                 LinearLayout answer=DesignSystem.vertical(this);turn.addView(answer);
                 if(m.state.equals("running")){liveAnswer=answer;liveText=m.text;}
-                if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual)
+                if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced)
                     AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),
                         this::exportArtifact,interfaceHost(c,m));
                 else AssistantMarkdown.render(this,answer,m.text,text,muted,panel);
@@ -178,7 +189,7 @@ public final class AssistantActivity extends Activity {
                     tools.addView(control("Copy",()->((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Asterion",m.text))));
                     if(m.role.equals("user")){
                         if(i+1<c.messages.size()&&c.messages.get(i+1).visual)tools.addView(control("New image question",this::chooseImage));
-                        else tools.addView(control("Edit",()->edit(index)));
+                        else if(m.sourceId.isEmpty()||m.sourceProject.equals(c.project))tools.addView(control("Edit",()->edit(index)));
                     }
                     else{
                         tools.addView(control("Read",()->readAnswer(m)));
@@ -188,17 +199,23 @@ public final class AssistantActivity extends Activity {
                         }else if(i==c.messages.size()-1){
                             turn.addView(tools);tools=DesignSystem.horizontal(this);
                             tools.addView(control("Retry",this::retry));
-                            tools.addView(control("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
+                            if(sourced){
+                                AssistantConversation.Message previous=c.messages.get(index-1);
+                                tools.addView(control("Ask about this source",()->{
+                                    if(!idle()||session.conversation!=c||!c.project.equals(previous.sourceProject))return;
+                                    c.selectSource(previous.sourceId,previous.sourceName);session.save(this);render();composer.requestFocus();
+                                }));
+                            }else tools.addView(control("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
                         }
                         if(m.actionRecord!=null){
                             tools.addView(control("Check receipt",()->session.recheck(this,c,m)));
                              tools.addView(control("Interpret receipt",()->interpretReceipt(c,m)));
-                        }else if(!m.visual)try{JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;if(proposal!=null)tools.addView(control("Review action",()->reviewAction(c,m,proposal)));}catch(Exception ignored){}
-                        if(!m.visual&&m.state.equals("completed"))try{
+                        }else if(!m.visual&&!sourced)try{JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;if(proposal!=null)tools.addView(control("Review action",()->reviewAction(c,m,proposal)));}catch(Exception ignored){}
+                        if(!m.visual&&!sourced&&m.state.equals("completed"))try{
                             String query=AssistantResearchPlan.parse(m.text);
                             if(query!=null)tools.addView(control("Review search",()->reviewResearch(c,m,query)));
                         }catch(IllegalArgumentException ignored){}
-                        if(!m.visual&&m.state.equals("completed"))try{
+                        if(!m.visual&&!sourced&&m.state.equals("completed"))try{
                             AssistantSchedulePlan schedule=AssistantSchedulePlan.parse(m.text);
                             if(schedule!=null)tools.addView(control("Review schedule",()->{
                                 if(idle()&&session.conversation==c&&c.messages.contains(m))
@@ -271,7 +288,8 @@ public final class AssistantActivity extends Activity {
     private void changeProject(){
         if(!idle())return;
         input("Project context",session.conversation.project,value->{
-            if(!value.equals(session.conversation.project))session.conversation.researchSelection=null;
+            if(!value.matches("[A-Za-z0-9_. -]{1,80}")){notice("Use a project name of up to 80 letters, numbers, spaces or . _ -");return;}
+            if(!value.equals(session.conversation.project)){session.conversation.researchSelection=null;session.conversation.selectSource("","");}
             session.conversation.project=value;session.conversation.revision++;session.save(this);render();
         });
     }
@@ -492,6 +510,7 @@ public final class AssistantActivity extends Activity {
         }catch(Exception missing){notice("No signed visual model profile in this release.");}
     }
     private void chooseImage(){
+        if(!session.conversation.pendingSourceId.isEmpty()){notice("Remove the attached text document before attaching an image.");return;}
         if(!idle())return;
         try{
             OnDeviceVisionProfile.read(this);
@@ -527,11 +546,12 @@ public final class AssistantActivity extends Activity {
             }).setNegativeButton("Cancel",null).show();
     }
     private void showProjectSources(String scope){
+        AssistantConversation owner=session.conversation;
         session.work.execute(()->{
             try{
                 JSONArray sources=ControlAssistantMemory.projectSources(this,scope);
                 runOnUiThread(()->{
-                    if(!alive||!scope.equals(session.conversation.project))return;
+                    if(!alive||owner!=session.conversation||!scope.equals(owner.project))return;
                     String[] labels=new String[sources.length()];
                     for(int i=0;i<labels.length;i++){
                         JSONObject row=sources.optJSONObject(i);
@@ -542,7 +562,12 @@ public final class AssistantActivity extends Activity {
                         JSONObject selected=sources.optJSONObject(index);
                         new AlertDialog.Builder(this).setTitle(selected.optString("name"))
                             .setMessage("SHA-256: "+selected.optString("sha256")+"\nSource characters: "+selected.optLong("chars")+
-                                "\nDelete the imported copy and all searchable passages? The original file is not changed.")
+                                "\nSelect this source for one answer or manage its imported copy.")
+                            .setNeutralButton("Use for next answer",(x,y)->{
+                                if(!idle()||owner!=session.conversation||!scope.equals(owner.project))return;
+                                if(owner.researchSelection!=null){notice("Open a regular conversation to use a project document.");return;}
+                                owner.selectSource(selected.optString("id"),selected.optString("name"));session.save(this);render();
+                            })
                             .setPositiveButton("Delete imported source",(x,y)->session.work.execute(()->{
                                 try{
                                     boolean removed=ControlAssistantMemory.deleteProjectSource(this,scope,selected.optString("id"));
@@ -652,6 +677,7 @@ public final class AssistantActivity extends Activity {
                 .setMessage("Store a private encrypted copy in "+scope+"? Only UTF-8 text up to 2 MiB is accepted. It is retrieved in local chat as reference data, not executed or uploaded.")
                 .setPositiveButton("Import",(d,w)->{
                     if(!idle()||!scope.equals(session.conversation.project))return;
+                    AssistantConversation owner=session.conversation;
                     notice("Importing encrypted project source");
                     session.work.execute(()->{
                         try{
@@ -667,8 +693,14 @@ public final class AssistantActivity extends Activity {
                             ProjectSourceText source;
                             try{source=new ProjectSourceText(name,bytes);}
                             finally{java.util.Arrays.fill(bytes,(byte)0);}
-                            ControlAssistantMemory.importProjectSource(this,scope,source);
-                            runOnUiThread(()->{if(alive)notice("Encrypted source available in "+scope+".");});
+                            String id=ControlAssistantMemory.importProjectSource(this,scope,source);
+                            runOnUiThread(()->{
+                                if(!alive||owner!=session.conversation||!scope.equals(owner.project))return;
+                                if(!session.busy()&&owner.researchSelection==null){
+                                    owner.selectSource(id,source.name);session.save(this);render();
+                                }
+                                notice("Encrypted source available in "+scope+".");
+                            });
                         }catch(Exception failure){runOnUiThread(()->{if(alive)notice("Source not imported. Check UTF-8 encoding, size and local storage.");});}
                     });
                 }).setNegativeButton("Cancel",null).show();
