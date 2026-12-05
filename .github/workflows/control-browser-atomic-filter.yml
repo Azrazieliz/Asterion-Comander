@@ -69,6 +69,13 @@ jobs:
             tests/java/com/asterion/control/BrowserCosmeticFiltersTest.java
           java -cp /tmp/asterion-browser-atomic-classes \
             com.asterion.control.BrowserCosmeticFiltersTest
+      - name: Exercise first-party, scoped and exception network matching
+        run: |
+          javac -encoding UTF-8 -d /tmp/asterion-browser-atomic-classes \
+            android/app/src/main/java/com/asterion/control/BrowserNetworkRules.java \
+            tests/java/com/asterion/control/BrowserNetworkRulesTest.java
+          java -cp /tmp/asterion-browser-atomic-classes \
+            com.asterion.control.BrowserNetworkRulesTest
       - name: Execute Browser navigation and privacy regressions
         run: |
           javac -encoding UTF-8 -d /tmp/asterion-browser-atomic-classes \

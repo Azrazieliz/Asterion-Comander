@@ -1125,14 +1125,14 @@ public final class BrowserActivity extends Activity {
         boolean siteAllowed=protection.isAllowedSite(currentUrl);
         final boolean privateSite=tab!=null&&tab.privateProfile!=null;
         String details="Status: "+(protection.isEnabled()?"Enabled":"Disabled")+
-            "\nReal supported filter domains: "+protection.domainRules()+
+            "\nSupported network rules: "+protection.domainRules()+
             "\nOfficial subscriptions loaded: "+protection.subscriptionsLoaded()+
             "\nRequests blocked on this tab: "+blocked+
             "\nPopups blocked: "+popups+
             "\nThis site excepted: "+siteAllowed+
             "\nLast updated: "+(protection.lastUpdated()>0?
                   new java.util.Date(protection.lastUpdated()).toString():"Not downloaded")+
-            "\n\nEasyList and EasyPrivacy resource rules apply only where Android WebView exposes an interceptable request. In-stream and opaque service-worker advertising may remain.";
+            "\n\nEasyList and EasyPrivacy apply to interceptable resource requests, supported URL patterns and explicit request-type metadata. Unsupported filter syntax, in-stream and opaque service-worker advertising may remain.";
         final String[] options={"Update real filters",
             protection.isEnabled()?"Turn shield off":"Turn shield on",
             siteAllowed?"Protect this site":"Allow this site"};

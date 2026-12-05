@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Browser network shield owned by Browser, not by Downloader. Downloads genuine
- * EasyList and EasyPrivacy over HTTPS. Third-party hostname rules and a
+ * EasyList and EasyPrivacy over HTTPS. Scoped hostname and URL rules and a
  * bounded domain-scoped cosmetic CSS subset are enforced by the same subscription.
  * Unsupported ABP procedures/scriptlets, in-stream ads and opaque
  * service-worker traffic are NOT represented as blocked.
@@ -57,64 +57,31 @@ final class BrowserProtection {
     private final SharedPreferences pref;
     private final File folder;
     private final AtomicReference<Rules> active=new AtomicReference<>(new Rules(
-        SEED,Collections.emptySet(),false,
+        false,new BrowserNetworkRules.Builder().build(),
         new BrowserCosmeticFilters.Builder().build()));
     private volatile boolean enabled;
     private volatile boolean updating;
 
     private static final class Rules {
-        final Set<String> deny;
-        final Set<String> allow;
         final boolean loaded;
+        final BrowserNetworkRules.Book network;
         final BrowserCosmeticFilters.Book cosmetic;
-        Rules(Set<String> blocked,Set<String> exception,boolean cached,
+        Rules(boolean cached,BrowserNetworkRules.Book networkRules,
               BrowserCosmeticFilters.Book cosmeticRules){
-            deny=Collections.unmodifiableSet(new HashSet<>(blocked));
-            allow=Collections.unmodifiableSet(new HashSet<>(exception));
-            loaded=cached;
-            cosmetic=cosmeticRules;
+            loaded=cached;network=networkRules;cosmetic=cosmeticRules;
         }
     }
     private static final class Builder {
-        final Set<String> deny=new HashSet<>(SEED);
-        final Set<String> allow=new HashSet<>();
+        final BrowserNetworkRules.Builder network=new BrowserNetworkRules.Builder();
         final BrowserCosmeticFilters.Builder cosmetics=new BrowserCosmeticFilters.Builder();
         int parsed=0;
         void accept(String line) {
             String rule=line.trim();
             if(rule.startsWith("!")||rule.startsWith("["))return;
-            // Generic EasyList ## rules begin with '#'; parse them before
-            // the hostname-only network-rule guard below.
             cosmetics.accept(rule);
-            if(rule.startsWith("#"))return;
-            boolean exception=rule.startsWith("@@");
-            if(exception)rule=rule.substring(2);
-            if(!rule.startsWith("||"))return;
-            int from=2,at=from;
-            while(at<rule.length()){
-                char ch=rule.charAt(at);
-                if(Character.isLetterOrDigit(ch)||ch=='.'||ch=='-')at++;
-                else break;
-            }
-            if(at-from<4||at-from>180)return;
-            String host=rule.substring(from,at).toLowerCase(Locale.ROOT);
-            if(!host.contains(".")||host.contains("..")||
-                host.startsWith(".")||host.endsWith(".")||
-                !host.matches("[a-z0-9.-]+"))return;
-            String remainder=rule.substring(at);
-            // Scope constraints cannot be safely reduced to whole-host matches.
-            if(remainder.contains("domain=")||remainder.contains("denyallow=")||
-               remainder.contains("~third-party")||remainder.contains("redirect=")||
-               remainder.contains("rewrite="))return;
-            if(!(remainder.isEmpty()||remainder.equals("^")||
-                 remainder.startsWith("^$")||remainder.startsWith("$")))return;
-            if(exception){
-                // Only unscoped whole-host exceptions prevent false positives.
-                if(remainder.isEmpty()||remainder.equals("^"))allow.add(host);
-            }else deny.add(host);
-            parsed++;
+            if(network.accept(rule))parsed++;
         }
-        Rules build(){return new Rules(deny,allow,true,cosmetics.build());}
+        Rules build(){return new Rules(true,network.build(),cosmetics.build());}
     }
     BrowserProtection(Context ctx){
         Context app=ctx.getApplicationContext();
@@ -130,7 +97,7 @@ final class BrowserProtection {
     }
     boolean isUpdating(){return updating;}
     boolean subscriptionsLoaded(){return active.get().loaded;}
-    int domainRules(){return active.get().deny.size();}
+    int domainRules(){return active.get().network.count()+SEED.size();}
     long lastUpdated(){return pref.getLong("updated_ms",0);}
     String sourceDigest(){return pref.getString("lists_sha256","");}
     String updateError(){return pref.getString("update_error","");}
@@ -176,18 +143,21 @@ final class BrowserProtection {
         if(h.isEmpty()||h.length()>180)throw new IllegalArgumentException("No valid site");
         pref.edit().putBoolean("allow:"+h,value).apply();
     }
-    boolean blocks(String resource,String page){
+    private boolean blocks(String resource,String page,String type,boolean navigation){
         if(!enabled||isAllowedSite(page))return false;
         String target=host(resource),origin=host(page);
         if(target.isEmpty()||origin.isEmpty())return false;
-        if(rootDomain(target).equals(rootDomain(origin)))return false;
-        Rules rules=active.get();
-        if(matchesRule(rules.allow,target))return false;
-        if(matchesRule(rules.deny,target))return true;
-        return false;
+        int decision=active.get().network.decision(resource,page,type,navigation);
+        if(decision!=0)return decision>0;
+        // The small bootstrap list remains third-party only.
+        return !rootDomain(target).equals(rootDomain(origin))&&matchesRule(SEED,target);
+    }
+    boolean blocks(String resource,String page){
+        return blocks(resource,page,"",true);
     }
     WebResourceResponse intercept(WebResourceRequest req,String page){
-        if(req==null||req.isForMainFrame()||!blocks(req.getUrl().toString(),page))return null;
+        if(req==null||req.isForMainFrame()||
+           !blocks(req.getUrl().toString(),page,BrowserNetworkRules.requestType(req.getRequestHeaders()),false))return null;
         return new WebResourceResponse("text/plain","UTF-8",403,
             "Blocked by Asterion Browser",
             Collections.singletonMap("Cache-Control","no-store"),
