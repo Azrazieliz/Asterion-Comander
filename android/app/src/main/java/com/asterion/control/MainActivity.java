@@ -794,7 +794,7 @@ public final class MainActivity extends Activity {
 
   private void showVpnExitObservation(){
     new AlertDialog.Builder(this).setTitle("Check actual egress")
-      .setMessage("This contacts ipify and Cloudflare over the current Android network to observe public IPv4, IPv6 and the reported country. These providers see your IP. No private files, credentials or WireGuard keys are sent. Country is reported only when the observed IPs agree; this does not change or measure GPS.")
+      .setMessage("This contacts ipify and Cloudflare over the current Android network to observe public IPv4, IPv6 and the reported country. These providers see your IP. With VPN off, Control saves the observed address and country on this phone for the next comparison. With VPN on, it compares observations on the same connection. GPS is separate.")
       .setPositiveButton("Check now",(d,w)->{
         toast("Checking current public addresses…");
         io.execute(()->{
@@ -802,12 +802,16 @@ public final class MainActivity extends Activity {
           try{
             JSONObject r=ControlVpnVerification.observeExit(getApplicationContext());
             String country=r.optString("observed_country_code","");
-            report="Public IPv4: "+r.optString("public_ipv4","Unavailable")+
-              "\nPublic IPv6: "+(r.optString("public_ipv6","").isEmpty()?"Unavailable":r.optString("public_ipv6"))+
-              "\nReported country: "+(country.isEmpty()?"Not verified":country)+
-              "\nVPN route observed: "+(r.optBoolean("vpn_route_observed")?"Yes":"No")+
-              "\nPublic route coverage: "+(r.optBoolean("public_route_coverage")?"Observed":"Not established")+
-              "\n\nA different country requires a suitable verified exit provider; WARP does not guarantee country selection.";
+            String comparison=r.optString("exit_comparison"),previous=r.optString("baseline_country_code");
+            String outcome="normal_baseline".equals(comparison)?"Normal exit recorded":
+              "different_country".equals(comparison)?"Observed country changed from "+previous+" to "+country:
+              "same_country".equals(comparison)?"Observed country stayed "+country:
+              "A comparable country change could not be established";
+            String v6=r.optString("public_ipv6","");
+            report=outcome+"\n\nPublic IPv4 · "+r.getString("public_ipv4")+
+              "\nPublic IPv6 · "+(v6.isEmpty()?"Unavailable":v6)+
+              "\nCountry · "+(country.isEmpty()?"Unavailable":country)+
+              (r.has("ipv4_changed")?"\nIPv4 address · "+(r.optBoolean("ipv4_changed")?"Changed":"Unchanged"):"");
           }catch(Exception e){report="Current egress could not be verified: "+e.getClass().getSimpleName()+". No location change is claimed.";}
           final String result=report;runOnUiThread(()->{
             if(!destroyed)new AlertDialog.Builder(this).setTitle("Actual network egress")
@@ -954,6 +958,8 @@ public final class MainActivity extends Activity {
         close.run();showVpnVerification();
       });
       gap(controls,10);
+      button(controls,"Saved VPN exits","shield",false,()->{close.run();showSavedVpnExits();});
+      gap(controls,10);
       button(controls,"Advanced WireGuard peer settings","settings",false,()->{
         close.run();showVpnImportType();
       });
@@ -975,6 +981,26 @@ public final class MainActivity extends Activity {
     }catch(Exception e){
       toast("VPN status unavailable: "+e.getClass().getSimpleName());
     }
+  }
+  private void showSavedVpnExits(){
+    try{
+      String[] names=ControlPrivateVpn.savedExitNames(this);
+      AlertDialog.Builder menu=new AlertDialog.Builder(this).setTitle("Saved VPN exits").setNegativeButton("Close",null);
+      if(names.length==0)menu.setMessage("Save a configured WireGuard exit here to switch back to it. Its provider determines the public location.");
+      else menu.setItems(names,(d,i)->{
+        try{ControlPrivateVpn.selectExit(this,names[i]);requestVpnConsentAndConnect();}
+        catch(Exception e){toast(e.getMessage());}
+      });
+      if(ControlPrivateVpn.configured(this))menu.setPositiveButton("Save current exit",(d,w)->{
+        EditText name=input("",false,"Provider or location name");
+        new AlertDialog.Builder(this).setTitle("Name this exit").setView(name).setNegativeButton("Cancel",null)
+          .setPositiveButton("Save",(dialog,which)->{
+            try{ControlPrivateVpn.rememberExit(this,name.getText().toString());showSavedVpnExits();}
+            catch(Exception e){toast(e.getMessage());}
+          }).show();
+      });
+      menu.setNeutralButton("Import profile",(d,w)->showVpnImportType()).show();
+    }catch(Exception e){toast("Saved exits could not be opened");}
   }
   private void showFreeVpnConfigSetup(){
     if(ControlFreeVpnProvisioner.busy()){

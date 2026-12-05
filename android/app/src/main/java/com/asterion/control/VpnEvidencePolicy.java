@@ -18,6 +18,9 @@ final class VpnEvidencePolicy {
     static boolean comparable(String before,String after,long age,long maxAge){
         return knownTransport(before)&&before.equals(after)&&age>=0&&age<maxAge;
     }
+    static boolean sameBaseline(long activeNetwork,long savedNetwork,int boot,int savedBoot,long age,long maxAge){
+        return activeNetwork!=0&&activeNetwork==savedNetwork&&boot>=0&&boot==savedBoot&&age>=0&&age<maxAge;
+    }
     static boolean exitReplaced(boolean baseline,boolean route,boolean peer,String before,String after){
         return baseline&&route&&peer&&before!=null&&!before.isEmpty()&&after!=null&&!after.isEmpty()&&!before.equals(after);
     }

@@ -80,6 +80,7 @@ final class ControlVpnVerification {
         if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
         try{
             RouteSnapshot before=new RouteSnapshot(context);
+            long firstPhysicalHandle=before.physicalHandle(context);
             String ipv4=fetchPublicIp(before.network,false);
             String ipv6="";
             try{ipv6=fetchPublicIp(before.network,true);}catch(Exception unavailable){}
@@ -113,12 +114,38 @@ final class ControlVpnVerification {
             }catch(Exception invalid){}
             if(!matches||!country.matches("[A-Z]{2}")||"XX".equals(country))country="";
             if(!before.stable(new RouteSnapshot(context)))throw new IllegalStateException("Network changed during exit observation");
-            return new JSONObject().put("ok",true).put("public_ipv4",ipv4).put("public_ipv6",ipv6)
-                .put("observed_country_code",country).put("country_cross_checked",!country.isEmpty())
+            JSONObject receipt=new JSONObject().put("ok",true).put("public_ipv4",ipv4).put("public_ipv6",ipv6)
+                .put("observed_country_code",country).put("exit_ip_agreement",matches)
+                .put("country_source",country.isEmpty()?JSONObject.NULL:"Cloudflare trace")
                 .put("vpn_route_observed",before.vpn)
                 .put("public_route_coverage",before.covered4&&before.covered6)
                 .put("physical_transport",before.transport)
                 .put("provider_country_verified",false).put("gps_location_measured",false);
+            SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
+            long now=android.os.SystemClock.elapsedRealtime();
+            long handle=before.physicalHandle(context);
+            if(handle!=firstPhysicalHandle)throw new IllegalStateException("Physical network changed during exit observation");
+            int boot=android.provider.Settings.Global.getInt(context.getContentResolver(),
+                android.provider.Settings.Global.BOOT_COUNT,-1);
+            if(!before.vpn){
+                if(!prefs.edit().putString("exit_normal_country",country).putString("exit_normal_ipv4",ipv4)
+                    .putLong("exit_normal_time",now).putLong("exit_normal_network",handle)
+                    .putInt("exit_normal_boot",boot).commit())throw new java.io.IOException("Baseline could not be saved");
+                return receipt.put("exit_comparison","normal_baseline");
+            }
+            long age=now-prefs.getLong("exit_normal_time",-1);
+            boolean comparable=VpnEvidencePolicy.sameBaseline(handle,prefs.getLong("exit_normal_network",0),
+                boot,prefs.getInt("exit_normal_boot",-1),age,BASELINE_MAX_AGE_MS);
+            boolean ourTunnel=ControlPrivateVpn.status(context).optBoolean("verified_active_tunnel")&&
+                before.stable(new RouteSnapshot(context));
+            String previous=prefs.getString("exit_normal_country","");
+            if(!comparable||!ourTunnel||!VpnEvidencePolicy.fullRoute(before.vpn,before.validated,before.covered4,before.covered6,before.dns))
+                return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
+            receipt.put("baseline_country_code",previous).put("ipv4_changed",
+                !ipv4.equals(prefs.getString("exit_normal_ipv4","")));
+            String comparison=previous.isEmpty()||country.isEmpty()?"country_unavailable":
+                previous.equals(country)?"same_country":"different_country";
+            return receipt.put("exit_comparison",comparison);
         }finally{MEASURING.set(false);}
     }
 
@@ -163,6 +190,19 @@ final class ControlVpnVerification {
     private static final class RouteSnapshot{
         final Network network;final boolean vpn,validated,default4,default6,covered4,covered6,privateDns;
         final String transport;final int dns;final byte[] pairedException;
+        long physicalHandle(Context context){
+            if(!vpn)return network.getNetworkHandle();
+            ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
+            long candidate=0;
+            for(Network n:cm.getAllNetworks()){
+                NetworkCapabilities c=cm.getNetworkCapabilities(n);
+                if(c==null||c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||
+                   !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))continue;
+                if(candidate!=0)return 0;
+                candidate=n.getNetworkHandle();
+            }
+            return candidate;
+        }
         RouteSnapshot(Context context)throws Exception{
             ConnectivityManager cm=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
             if(cm==null||(network=cm.getActiveNetwork())==null)throw new IllegalStateException("No active Android network");

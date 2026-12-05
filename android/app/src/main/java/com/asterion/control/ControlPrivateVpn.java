@@ -261,7 +261,7 @@ final class ControlPrivateVpn {
   private static boolean tunnelUp() throws Exception{
     return backend!=null&&backend.getState(TUNNEL)==Tunnel.State.UP;
   }
-  private static boolean configured(Context context){
+  static boolean configured(Context context){
     return !pref(context).getString("encrypted_configuration","").isEmpty();
   }
   static synchronized String reserveProviderEnrollment(Activity owner)throws Exception{
@@ -298,6 +298,40 @@ final class ControlPrivateVpn {
         .putBoolean("allow_full_tunnel",full).remove("provider_attempt")
         .putString("provider_enrollment_state",enrollment).commit())
       throw new IllegalStateException("Could not save encrypted config");
+  }
+  static synchronized String[] savedExitNames(Context c)throws Exception{
+    JSONObject profiles=new JSONObject(pref(c).getString("saved_exits","{}"));
+    java.util.List<String> names=new java.util.ArrayList<>();
+    profiles.keys().forEachRemaining(names::add);
+    java.util.Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
+    return names.toArray(new String[0]);
+  }
+  static synchronized void rememberExit(Activity owner,String label)throws Exception{
+    requireLocal(owner);
+    String name=label.strip();
+    if(name.isEmpty()||name.length()>64||name.chars().anyMatch(Character::isISOControl))
+      throw new IllegalArgumentException("Enter a name between 1 and 64 characters");
+    SharedPreferences settings=pref(owner);
+    String encrypted=settings.getString("encrypted_configuration","");
+    if(encrypted.isEmpty())throw new IllegalStateException("Configure a tunnel first");
+    JSONObject saved=new JSONObject(settings.getString("saved_exits","{}"));
+    if(saved.has(name))throw new IllegalArgumentException("This exit name is already in use");
+    if(saved.length()>=32)throw new IllegalArgumentException("The saved exit list is full");
+    saved.put(name,new JSONObject().put("profile",encrypted)
+      .put("full",settings.getBoolean("allow_full_tunnel",false))
+      .put("source",settings.getString("provider_enrollment_state","manual_profile")));
+    if(!settings.edit().putString("saved_exits",saved.toString()).commit())
+      throw new java.io.IOException("Could not save this exit");
+  }
+  static synchronized void selectExit(Activity owner,String name)throws Exception{
+    requireLocal(owner);
+    if(TRANSITION.get()||tunnelUp())throw new IllegalStateException("Disconnect before switching exits");
+    SharedPreferences settings=pref(owner);
+    JSONObject row=new JSONObject(settings.getString("saved_exits","{}")).getJSONObject(name);
+    if(!settings.edit().putString("encrypted_configuration",row.getString("profile"))
+       .putBoolean("allow_full_tunnel",row.getBoolean("full")).remove("provider_attempt")
+       .putString("provider_enrollment_state",row.getString("source")).commit())
+      throw new java.io.IOException("Could not select this exit");
   }
   static synchronized void importLocally(Activity owner,String text,boolean allowFullTunnel)
       throws Exception{

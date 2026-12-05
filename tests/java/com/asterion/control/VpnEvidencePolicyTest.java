@@ -24,6 +24,13 @@ public final class VpnEvidencePolicyTest {
         expect("ipv6_address_changed",VpnEvidencePolicy.ipv6Assessment(true,true,true,"2001:db8::1","2001:db8::2"));
         expect("inconclusive_ipv6_unavailable",VpnEvidencePolicy.ipv6Assessment(true,true,true,"2001:db8::1",""));
         expect("inconclusive",VpnEvidencePolicy.ipv6Assessment(true,false,true,"2001:db8::1","2001:db8::2"));
+        expect(true,VpnEvidencePolicy.sameBaseline(4,4,8,8,3,100));
+        expect(false,VpnEvidencePolicy.sameBaseline(4,5,8,8,3,100));
+        expect(false,VpnEvidencePolicy.sameBaseline(4,4,8,7,3,100));
+        expect(false,VpnEvidencePolicy.sameBaseline(0,0,8,8,3,100));
+        expect(false,VpnEvidencePolicy.sameBaseline(4,4,-1,-1,3,100));
+        expect(false,VpnEvidencePolicy.sameBaseline(4,4,8,8,-2,100));
+        expect(false,VpnEvidencePolicy.sameBaseline(4,4,8,8,100,100));
         expect(0.75,VpnEvidencePolicy.ratio(100,75));
         expect(0.0,VpnEvidencePolicy.ratio(0,75));
         expect(0.0,VpnEvidencePolicy.ratio(Double.NaN,75));
