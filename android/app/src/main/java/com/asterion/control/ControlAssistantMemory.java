@@ -355,7 +355,8 @@ final class ControlAssistantMemory {
             for(AssistantConversation.Message m:conversation.messages){
                 JSONObject entry=new JSONObject().put("id",m.id).put("role",m.role).put("text",m.text).put("state",m.state)
                     .put("omitted_context_messages",m.omittedContextMessages).put("omitted_reference_blocks",m.omittedReferenceBlocks)
-                    .put("visual",m.visual).put("visual_evidence",m.visualEvidence);
+                    .put("visual",m.visual).put("visual_evidence",m.visualEvidence)
+                    .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 AssistantActionRecord record=m.actionRecord;
                 if(record!=null)entry.put("action_receipt",new JSONObject().put("id",record.requestId)
@@ -364,6 +365,7 @@ final class ControlAssistantMemory {
                 messages.put(entry);
             }
             JSONObject record=new JSONObject().put("title",conversation.title).put("project",conversation.project)
+                .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
                 .put("messages",messages);
             if(conversation.researchSelection!=null&&BrowserResearchText.PROJECT.equals(conversation.project)){
                 AssistantResearchSelection selection=conversation.researchSelection;
@@ -397,6 +399,7 @@ final class ControlAssistantMemory {
                 JSONObject saved=new JSONObject(new String(cipher.doFinal(cursor.getBlob(1)),StandardCharsets.UTF_8));
                 AssistantConversation out=new AssistantConversation(id);
                 out.title=saved.getString("title");out.project=saved.getString("project");
+                out.pendingSourceId=saved.optString("pending_source");out.pendingSourceName=saved.optString("pending_source_name");
                 JSONObject selection=saved.optJSONObject("research_selection");
                 if(selection!=null&&BrowserResearchText.PROJECT.equals(out.project)){
                     ArrayList<String> ids=new ArrayList<>(),digests=new ArrayList<>();
@@ -416,6 +419,7 @@ final class ControlAssistantMemory {
                     out.messages.get(out.messages.size()-1).omittedContextMessages=m.optInt("omitted_context_messages",0);
                     out.messages.get(out.messages.size()-1).omittedReferenceBlocks=m.optInt("omitted_reference_blocks",0);
                     AssistantConversation.Message loaded=out.messages.get(out.messages.size()-1);
+                    loaded.sourceId=m.optString("source_id");loaded.sourceName=m.optString("source_name");loaded.sourceProject=m.optString("source_project");
                     loaded.visual=m.optBoolean("visual",false);
                     loaded.visualEvidence=m.optString("visual_evidence","");
                     if(loaded.visualEvidence.length()>2048)throw new IllegalStateException("invalid_visual_evidence");

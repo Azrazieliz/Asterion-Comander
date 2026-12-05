@@ -1,0 +1,287 @@
+"""Real Windows/Linux filesystem receive with immutable Android export protocol.
+
+No owner file or physical-device side effects. Android peer is a test-only
+HTTP/WSS envelope fixture; emulator tests separately exercise its actual store.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import threading
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi import HTTPException
+
+from asterion_remote import native_transfer as t
+from asterion_remote import native_phone_rpc as rpc
+from asterion_remote import session_journal as journal
+
+ID="1"*32
+DATA=bytes(range(256))*4099+b"tail"
+SHA=hashlib.sha256(DATA).hexdigest()
+META={"id":ID,"name":"fixture.bin","size":len(DATA),"sha256":SHA,
+      "state":"ready","expires_at_ms":9_000_000_000_000,"chunk_max":512*1024}
+PAIR={"base_url":"http://192.168.10.8:8973","token":"x"*64}
+
+class Immediate:
+    def submit(self,fn,*args):fn(*args)
+
+class Peer:
+    def __init__(self):
+        self.offsets=[]
+        self.routes=[]
+        self.fail_at=None
+        self.corrupt=False
+        self.revoked=False
+        self.no_wss=False
+        self.deny_wss=False
+    def __call__(self,req):
+        body=json.loads(req.content)
+        native=req.url.host=="127.0.0.1"
+        path=body["path"] if native else req.url.path
+        args=body.get("payload") if native else body
+        self.routes.append((native,path))
+        assert req.headers["authorization"]=="Bearer "+PAIR["token"]
+        if native and self.no_wss:return httpx.Response(503,json={"detail":{"state":"no_session"}})
+        if native and self.deny_wss:return httpx.Response(403,json={"detail":"denied"})
+        if path=="/transfer/export/list":
+            assert args=={}
+            value={"ok":True,"exports":[] if self.revoked else [META]}
+        else:
+            assert path=="/transfer/export/chunk"
+            assert args["export_id"]==ID
+            offset,length=args["offset"],args["length"]
+            self.offsets.append(offset)
+            if self.fail_at==offset:raise httpx.ReadTimeout("test interruption",request=req)
+            chunk=DATA[offset:offset+length]
+            assert len(chunk)==length
+            value={**META,"offset":offset,"length":length,
+                "chunk_sha256":hashlib.sha256(chunk).hexdigest(),
+                "data":base64.b64encode(chunk).decode()}
+            if self.corrupt:value["chunk_sha256"]="0"*64
+        return httpx.Response(200,json={"kind":"json","value":value} if native else value)
+
+@pytest.fixture
+def receiver(monkeypatch,tmp_path):
+    peer=Peer()
+    real_client=httpx.Client
+    monkeypatch.setattr(t.httpx,"Client",lambda **kwargs:real_client(transport=httpx.MockTransport(peer),**kwargs))
+    monkeypatch.setattr(t,"phone_pairing",lambda:dict(PAIR))
+    monkeypatch.setattr(t,"_jobs",{})
+    monkeypatch.setattr(t,"_cancels",{})
+    monkeypatch.setattr(t,"_active_sources",{})
+    monkeypatch.setattr(t,"_workers",Immediate())
+    # Use the actual durable SQLite transfer ledger in a disposable directory.
+    monkeypatch.setattr(journal,"_connection",_isolated_connection(tmp_path/"journal.db"))
+    def safe(value):
+        p=Path(value).resolve()
+        if not p.is_relative_to(tmp_path.resolve()):raise HTTPException(403,"outside authorized root")
+        return p
+    def receive(dest,expected_id=None,export_id=ID):
+        result=t.start_export_receive(t.ExportReceiveRequest(export_id=export_id,pc_path=str(dest)),safe,expected_id=expected_id)
+        return t.transfer_status(result["id"])
+    return peer,receive
+
+def _isolated_connection(path):
+    import sqlite3
+    def open_db():
+        db=sqlite3.connect(path)
+        db.execute("PRAGMA journal_mode=WAL")
+        return db
+    return open_db
+
+def test_reverse_native_wss_real_multichunk_publication(receiver,tmp_path):
+    peer,receive=receiver
+    dest=tmp_path/"received.bin"
+    row=receive(dest)
+    assert row["state"]=="completed",row
+    assert row["result"]["direction"]=="phone_to_pc"
+    assert row["result"]["sha256"]==SHA
+    assert dest.read_bytes()==DATA
+    assert peer.offsets==[0,512*1024,1024*1024]
+    assert all(native for native,path in peer.routes)
+    assert not list(tmp_path.glob(".asterion-export-*.part"))
+    # Duplicate receive of the same identity and path is historical, no new writes.
+    assert receive(dest)["id"]==row["id"]
+    assert len(peer.offsets)==3
+
+def test_reverse_resume_after_worker_restart(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"resumed.bin"
+    peer.fail_at=512*1024
+    first=receive(dest)
+    assert first["state"]=="outcome_unknown",first
+    assert first["bytes_sent"]==512*1024
+    assert not dest.exists()
+    partial=list(tmp_path.glob(".asterion-export-*.part"))
+    assert len(partial)==1 and partial[0].read_bytes()==DATA[:512*1024]
+    monkeypatch.setattr(t,"_jobs",{})  # Reload the actual durable receipt.
+    peer.fail_at=None
+    peer.offsets.clear()
+    second=receive(dest,expected_id=first["id"])
+    assert second["id"]==first["id"]
+    assert second["state"]=="completed",second
+    assert second["recovered_bytes"]==512*1024
+    assert peer.offsets==[512*1024,1024*1024]
+    assert dest.read_bytes()==DATA
+
+def test_lan_fallback_reads_only_the_same_export(receiver,tmp_path):
+    peer,receive=receiver
+    peer.no_wss=True
+    row=receive(tmp_path/"lan.bin")
+    assert row["state"]=="completed",row
+    assert row["result"]["transport"]=="private-wifi"
+    assert peer.routes[0]==(True,"/transfer/export/list")
+    assert all(not native for native,path in peer.routes[1:])
+
+def test_no_fallback_after_explicit_denial(receiver,tmp_path):
+    peer,receive=receiver
+    peer.deny_wss=True
+    dest=tmp_path/"denied.bin"
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown"
+    assert peer.routes==[(True,"/transfer/export/list")]
+    assert not dest.exists()
+
+def test_refuse_corrupt_chunk_and_existing_target(receiver,tmp_path):
+    peer,receive=receiver
+    peer.corrupt=True
+    dest=tmp_path/"bad.bin"
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and not dest.exists()
+    assert row["bytes_sent"]==0
+    existing=tmp_path/"owner.bin"
+    existing.write_bytes(b"keep")
+    with pytest.raises(HTTPException) as exc:receive(existing)
+    assert exc.value.status_code==409 and existing.read_bytes()==b"keep"
+
+def test_revoked_export_no_publication(receiver,tmp_path):
+    peer,receive=receiver
+    peer.revoked=True
+    dest=tmp_path/"revoked.bin"
+    assert receive(dest)["state"]=="outcome_unknown"
+    assert not dest.exists() and peer.offsets==[]
+
+def test_atomic_publication_never_overwrites(tmp_path):
+    part=tmp_path/"part"
+    dest=tmp_path/"target"
+    part.write_bytes(b"candidate")
+    dest.write_bytes(b"owner")
+    with pytest.raises(FileExistsError):t._publish_export(part,dest)
+    assert dest.read_bytes()==b"owner"
+    assert part.read_bytes()==b"candidate"
+
+@pytest.mark.parametrize("args",[
+    {"export_id":"../escape","offset":0,"length":1},
+    {"export_id":ID,"offset":True,"length":1},
+    {"export_id":ID,"offset":-1,"length":1},
+    {"export_id":ID,"offset":0,"length":0},
+    {"export_id":ID,"offset":0,"length":512*1024+1},
+    {"export_id":ID,"offset":2**53-2,"length":2},
+    {"export_id":ID,"offset":0,"length":1,"path":"/sdcard/private"},
+])
+def test_export_rpc_rejects_unscoped_or_invalid_ranges(args):
+    with pytest.raises(HTTPException) as exc:rpc.resolved_tool("POST","/transfer/export/chunk",args)
+    assert exc.value.status_code==422
+
+def test_export_rpc_preserves_read_identity_and_range():
+    args={"export_id":ID,"offset":23,"length":512*1024}
+    assert rpc.resolved_tool("POST","/transfer/export/chunk",args)==(
+        "control_phone_transfer_export_chunk",args)
+    assert rpc.resolved_tool("POST","/transfer/export/list",{})==(
+        "control_phone_transfer_export_list",{})
+    with pytest.raises(HTTPException):rpc.resolved_tool("POST","/transfer/export/list",{"path":"/sdcard"})
+
+def test_reverse_resume_refuses_changed_path_or_source_before_dispatch(receiver,tmp_path):
+    peer,receive=receiver
+    dest=tmp_path/"original.bin"
+    peer.fail_at=512*1024
+    first=receive(dest)
+    assert first["state"]=="outcome_unknown"
+    previous=list(peer.routes)
+    for wrong_path,wrong_id in [(tmp_path/"different.bin",ID),(dest,"2"*32)]:
+        with pytest.raises(HTTPException) as exc:
+            receive(wrong_path,expected_id=first["id"],export_id=wrong_id)
+        assert exc.value.status_code==409
+    assert peer.routes==previous
+    assert not (tmp_path/"different.bin").exists()
+    assert len(list(tmp_path.glob(".asterion-export-*.part")))==1
+
+def test_reverse_resume_missing_receipt_never_starts_transfer(receiver,tmp_path):
+    peer,receive=receiver
+    dest=tmp_path/"missing.bin"
+    key_hash=hashlib.sha256(t.os.path.normcase(str(dest.resolve())).encode()).hexdigest()
+    missing=hashlib.sha256(("phone-export:"+ID+":"+key_hash).encode()).hexdigest()[:32]
+    with pytest.raises(HTTPException) as exc:
+        receive(dest,expected_id=missing)
+    assert exc.value.status_code==404
+    assert peer.routes==[] and not dest.exists()
+
+def test_export_read_accepts_large_offsets_without_allowing_oversized_ranges():
+    args = {"export_id":ID,"offset":5*1024**3+123,"length":512*1024}
+    assert rpc.resolved_tool("POST","/transfer/export/chunk",args)[1] == args
+
+
+def test_receive_follows_authenticated_address_change_but_rejects_replaced_pairing():
+    addresses = []
+    token = "existing-grant"
+    pair = {"base_url":"http://192.168.1.10:8973","token":token}
+    def read(request):
+        addresses.append(request.url.host)
+        return httpx.Response(200,json={"ok":True})
+    with httpx.Client(transport=httpx.MockTransport(read)) as client:
+        route=t._TransferTransport(client,pair['base_url'],token,lambda:pair)
+        route.export_read("/transfer/export/list",{})
+        pair["base_url"]="http://192.168.1.28:8973"
+        route.export_read("/transfer/export/list",{})
+        pair["token"]="revoked-and-replaced"
+        with pytest.raises(ValueError): route.export_read("/transfer/export/list",{})
+    assert addresses==["192.168.1.10","192.168.1.28"]
+
+
+def test_publication_receipt_recovers_without_phone_after_restart(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"published-before-receipt.bin"
+    update=t._update
+    def lose_completion(key,**values):
+        if values.get("state")=="completed":
+            raise RuntimeError("simulated process loss after atomic publication")
+        return update(key,**values)
+    monkeypatch.setattr(t,"_update",lose_completion)
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and row["publication_pending"] is True
+    assert dest.read_bytes()==DATA
+    retained=journal.get_transfer_receipt(row["id"])
+    assert retained["publication_pending"] is True
+    monkeypatch.setattr(t,"_update",update)
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.revoked=True
+    peer.routes.clear()
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="completed",resumed
+    assert resumed["result"]["verified"] is True
+    assert resumed["result"]["reconciled_local"] is True
+    assert resumed["publication_pending"] is False
+    assert peer.routes==[] and dest.read_bytes()==DATA
+
+def test_local_publication_recovery_never_accepts_modified_destination(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"modified-after-publication.bin"
+    update=t._update
+    def lose_completion(key,**values):
+        if values.get("state")=="completed":
+            raise RuntimeError("lost completion")
+        return update(key,**values)
+    monkeypatch.setattr(t,"_update",lose_completion)
+    row=receive(dest)
+    assert row["publication_pending"] is True
+    dest.write_bytes(b"x"*len(DATA))
+    monkeypatch.setattr(t,"_update",update)
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.routes.clear()
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="outcome_unknown"
+    assert peer.routes==[] and dest.read_bytes()==b"x"*len(DATA)

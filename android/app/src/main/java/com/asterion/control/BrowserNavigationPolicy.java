@@ -1,9 +1,11 @@
 package com.asterion.control;
 
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Set;
 
 /** Original Browser navigation and privacy rules, independent of the Android view lifecycle. */
 final class BrowserNavigationPolicy {
@@ -32,13 +34,72 @@ final class BrowserNavigationPolicy {
                 (u.getPort()==-1||(u.getPort()>0&&u.getPort()<=65535));
         }catch(Exception invalid){return false;}
     }
-    /** Persist only safe paths, never query/fragment/userinfo carrying credentials or OAuth state. */
+    // Persist an exact replayable destination or none. Never silently turn a
+    // search, deep link or protected callback into a different page. The
+    // conservative navigation allowlist is intentionally narrower than isWeb().
+    private static final Set<String> NAVIGATION_KEYS=Set.of(
+        "q","query","search","page","p","offset","start","limit","sort","order",
+        "lang","hl","locale","category","tag","topic","section","view","type","id",
+        "v","t","tab","filter","slug","ref","utm_source","utm_medium","utm_campaign",
+        "utm_term","utm_content");
+    private static final Set<String> BING_KEYS=Set.of(
+        "form","first","count","qft","filters","qpvt","pq","qs","sc","sk","sp",
+        "cvid","ghsh","ghacc","ghpl","ajaxhist","ajaxserp","vt","sim","cw","ch",
+        "tsc","adlt","setlang","setmkt","mkt","cc","safesearch","rdr","lq","iss");
+    private static final Set<String> GOOGLE_KEYS=Set.of(
+        "tbm","udm","oq","source","sourceid","ie","oe","safe","num","filter",
+        "gl","ei","ved","biw","bih","sclient","client","uact","sa","gs_lcrp",
+        "gs_lp","sca_esv");
+    private static final Set<String> DUCKDUCKGO_KEYS=Set.of(
+        "ia","iax","iar","iaf","kl","kp","kz","k1","kae","kav","df","t","atb");
+    private static final Set<String> BRAVE_KEYS=Set.of("source","spellcheck","offset","country","safesearch","tf");
+    private static boolean hostOrSubdomain(String host,String domain){
+        return host.equals(domain)||host.endsWith("."+domain);
+    }
+    private static boolean publicSearch(String host,String path,String key){
+        if(hostOrSubdomain(host,"bing.com")&&(path.equals("/search")||path.equals("/images/search")||
+            path.equals("/videos/search")||path.equals("/news/search")))return BING_KEYS.contains(key);
+        if((host.equals("www.google.com")||host.equals("google.com"))&&path.equals("/search"))
+            return GOOGLE_KEYS.contains(key);
+        if(hostOrSubdomain(host,"duckduckgo.com")&&(path.isEmpty()||path.equals("/")))
+            return DUCKDUCKGO_KEYS.contains(key);
+        if(host.equals("search.brave.com")&&(path.equals("/search")||path.equals("/images")||
+            path.equals("/videos")||path.equals("/news")))return BRAVE_KEYS.contains(key);
+        return false;
+    }
     static String sessionUrl(String value){
-        if(!isWeb(value))return HOME;
-        URI u=URI.create(value);
-        String path=u.getRawPath();
-        String clean=u.getScheme()+"://"+u.getRawAuthority()+(path==null?"":path);
-        return clean.length()<=1200?clean:HOME;
+        if(!isWeb(value)||value.length()>4096)return HOME;
+        try{
+            URI u=URI.create(value);
+            String rawPath=u.getRawPath()==null?"":u.getRawPath();
+            if(u.getScheme().length()+3+u.getRawAuthority().length()+rawPath.length()>1200)return HOME;
+            String path=u.getPath()==null?"":u.getPath().toLowerCase(Locale.ROOT);
+            // Do not retain authentication, authorization or password-reset
+            // destinations. Never accept nested/encoded query delimiters in keys.
+            if(path.matches("(?s).*(?:^|/)(?:oauth2?|auth|authorize|authorization|callback|sso|signin|sign-in|login|logout|token|password|reset|reset-password|verify|magic-link|session)(?:/|$).*"))return HOME;
+            String query=u.getRawQuery();
+            if(query!=null&&!query.isEmpty()){
+                String host=u.getHost().toLowerCase(Locale.ROOT);
+                String[] parts=query.split("&",-1);
+                if(parts.length>64)return HOME;
+                for(String part:parts){
+                    int split=part.indexOf('=');
+                    if(split<=0||part.indexOf(';')>=0)return HOME;
+                    String key=URLDecoder.decode(part.substring(0,split),StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+                    if(!key.matches("[a-z][a-z0-9_]{0,40}")||
+                        (!NAVIGATION_KEYS.contains(key)&&!publicSearch(host,path,key)))return HOME;
+                    String decoded=URLDecoder.decode(part.substring(split+1),StandardCharsets.UTF_8);
+                    if(decoded.length()>2048||decoded.chars().anyMatch(c->c<32||c==127)||
+                        decoded.matches("(?is).*(?:https?://|(?:access_token|refresh_token|id_token|client_secret|password|authorization|oauth_token|api_key|signature|session_id)\\s*=).*"))return HOME;
+                }
+            }
+            String fragment=u.getRawFragment();
+            if(fragment!=null&&!fragment.isEmpty()){
+                String anchor=URLDecoder.decode(fragment,StandardCharsets.UTF_8);
+                if(!anchor.matches("[\\p{L}\\p{N}_.:-]{1,160}"))return HOME;
+            }
+            return value;
+        }catch(IllegalArgumentException invalid){return HOME;}
     }
     static boolean allowPopup(boolean gesture,boolean foreground,boolean hasRoom){
         return gesture&&foreground&&hasRoom;

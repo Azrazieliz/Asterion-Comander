@@ -7,6 +7,7 @@ on:
       - 'work/control-six-domain-hardening-*'
     paths:
       - '.github/workflows/control-nonai-full-regression.yml'
+      - 'requirements.txt'
       - 'asterion_remote/**'
       - 'android/app/src/main/java/com/asterion/control/**'
       - 'scripts/**'
@@ -15,6 +16,7 @@ on:
     branches: [work/control-native-ai-reconstruction-20261126]
     paths:
       - '.github/workflows/control-nonai-full-regression.yml'
+      - 'requirements.txt'
       - 'asterion_remote/**'
       - 'android/app/src/main/java/com/asterion/control/**'
       - 'scripts/**'

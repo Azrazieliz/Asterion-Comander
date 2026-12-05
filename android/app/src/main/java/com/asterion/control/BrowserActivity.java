@@ -209,6 +209,7 @@ public final class BrowserActivity extends Activity {
         address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);address.setPadding(dp(12),0,dp(12),0);address.setSelectAllOnFocus(true);
         address.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,16));
+        address.setOnFocusChangeListener((view,focused)->{if(!focused&&status!=null)refreshToolbar();});
         address.setOnEditorActionListener((view,action,event)->{
             if(action==EditorInfo.IME_ACTION_GO||(event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN)){
                 navigate(address.getText().toString());return true;
@@ -223,15 +224,19 @@ public final class BrowserActivity extends Activity {
         root.addView(progress,new LinearLayout.LayoutParams(-1,dp(2)));
         viewport=new FrameLayout(this);root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
         navigation=DesignSystem.horizontal(this);navigation.setBackgroundColor(DesignSystem.SURFACE);
-        back=navButton("back","Back",()->{BrowserTab t=current();if(t!=null&&t.web.canGoBack())t.web.goBack();});
-        forward=navButton("forward","Forward",()->{BrowserTab t=current();if(t!=null&&t.web.canGoForward())t.web.goForward();});
+        back=navButton("back","Back",()->{BrowserTab t=current();if(t!=null&&t.web.canGoBack()){leaveAddressEdit();t.web.goBack();}});
+        forward=navButton("forward","Forward",()->{BrowserTab t=current();if(t!=null&&t.web.canGoForward()){leaveAddressEdit();t.web.goForward();}});
         navButton("home","Home",()->navigate(""));
-        navButton("reload","Reload",()->{BrowserTab t=current();if(t!=null&&!START.equals(t.pageUrl))t.web.reload();});
+        navButton("reload","Reload",()->{BrowserTab t=current();if(t!=null&&!START.equals(t.pageUrl)){leaveAddressEdit();t.web.reload();}});
         navButton("download","Downloads",this::showDownloadProgress);
         counter=control("1",this::showTabSwitcher);counter.setTextSize(16);counter.setPadding(0,0,0,0);
         navigation.addView(counter,new LinearLayout.LayoutParams(0,dp(48),1));
         navButton("menu","Browser menu",this::showBrowserMenu);
-        status=label("",11,DesignSystem.MUTED,false);
+        status=label("",12,DesignSystem.MUTED,false);
+        status.setMaxLines(1);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status.setPadding(dp(16),dp(7),dp(16),dp(7));
+        status.setBackgroundColor(DesignSystem.SURFACE);
+        root.addView(status,root.indexOfChild(viewport),new LinearLayout.LayoutParams(-1,-2));
         add(root,navigation);root.requestFocus();root.requestApplyInsets();
 
         if(saved != null) {
@@ -295,7 +300,9 @@ public final class BrowserActivity extends Activity {
             view.setSaveEnabled(false);view.setSaveFromParentEnabled(false);
             view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         }
-        view.setBackgroundColor(Color.WHITE);
+        // Match native chrome during a new document's initial paint. Sites
+        // still supply their own document backgrounds and rendered colors.
+        view.setBackgroundColor(DesignSystem.BG);
         WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -343,6 +350,7 @@ public final class BrowserActivity extends Activity {
                 tab.pageUrl=url;
                 tab.blocked.set(0);
                 if(current()==tab){
+                    leaveAddressEdit();
                     if(!START.equals(url)&&tab.web.getParent()!=viewport)showTab(active);
                     else if(START.equals(url)&&tab.web.getParent()==viewport)showTab(active);
                     refreshToolbar();
@@ -354,13 +362,26 @@ public final class BrowserActivity extends Activity {
                 if(current()==tab) notice("Certificate verification failed; page blocked");
             }
             @Override public void doUpdateVisitedHistory(WebView web,String url,boolean reload){
-                if(!reload&&BrowserNavigationPolicy.sameHttpsOrigin(tab.committedUrl,url)&&url.equals(web.getUrl())){
+                if(!tabs.contains(tab)||url==null||!url.equals(web.getUrl()))return;
+                // Same-origin history/SPA changes can have a new query or
+                // fragment without a fresh page-start/page-finished pair.
+                if(!reload&&BrowserNavigationPolicy.sameHttpsOrigin(tab.committedUrl,url)){
+                    boolean changed=!url.equals(tab.committedUrl);
                     tab.committedUrl=url;tab.pageUrl=url;
-                    if(current()==tab)refreshToolbar();persistTabs();
+                    rememberCommittedPage(tab);
+                    if(changed)protection.applyCosmetic(web,url);
+                    if(current()==tab){if(changed)leaveAddressEdit();refreshToolbar();}
+                    persistTabs();
                 }
             }
             @Override public void onPageCommitVisible(WebView web,String url){
-                if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl()))tab.committedUrl=url;
+                if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl())){
+                    tab.committedUrl=url;tab.pageUrl=url;
+                    rememberCommittedPage(tab);
+                    protection.applyCosmetic(web,url);
+                    if(current()==tab)refreshToolbar();
+                    persistTabs();
+                }
             }
             @Override public void onReceivedError(WebView web,WebResourceRequest request,android.webkit.WebResourceError error){
                 if(request.isForMainFrame()){
@@ -372,7 +393,7 @@ public final class BrowserActivity extends Activity {
                 if(!tabs.contains(tab)||!url.equals(web.getUrl()))return;
                 tab.pageUrl=url;
                 protection.applyCosmetic(web,url);
-                if(tab.privateProfile==null){CookieManager.getInstance().flush();rememberPage(url,tab.title);}
+                if(tab.privateProfile==null){CookieManager.getInstance().flush();rememberCommittedPage(tab);}
                 if(current()==tab) refreshToolbar();
                 refreshTabs();persistTabs();
             }
@@ -415,6 +436,7 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onReceivedTitle(WebView web, String title) {
                 tab.title=title==null||title.isBlank()?"New tab":title;
+                if(tabs.contains(tab))rememberCommittedPage(tab);
                 refreshTabs();
             }
         });
@@ -435,6 +457,7 @@ public final class BrowserActivity extends Activity {
         viewport.removeAllViews();
         active=index;
         BrowserTab selected=current();
+        leaveAddressEdit();
         if(START.equals(selected.pageUrl)){
             viewport.addView(createNativeHome(),new FrameLayout.LayoutParams(-1,-1));
         }else{
@@ -489,6 +512,12 @@ public final class BrowserActivity extends Activity {
             .setPositiveButton("Shields",(d,w)->showProtectionDetails())
             .setNeutralButton("Permissions",(d,w)->showSitePermissions()).setNegativeButton("Close",null).show();
     }
+    private void leaveAddressEdit(){
+        if(address==null||root==null)return;
+        address.clearFocus();root.requestFocus();
+        android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+        if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);
+    }
     private void refreshToolbar() {
         BrowserTab tab=current();
         if(tab==null) return;
@@ -496,7 +525,10 @@ public final class BrowserActivity extends Activity {
         address.setHint("Search with "+providerName()+" or enter URL");
         address.setImeOptions(EditorInfo.IME_ACTION_GO|(tab.privateProfile!=null?EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING:0));
         if(url!=null && !address.hasFocus()) address.setText(START.equals(url)?"":url);
-        site.setText(tab.privateProfile!=null?"Private":(START.equals(url)?"Site":("https".equalsIgnoreCase(Uri.parse(url).getScheme())?"HTTPS":"HTTP")));
+        boolean committed=BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl());
+        site.setText(tab.privateProfile!=null?"Private":(START.equals(url)?"Site":
+            ("https".equalsIgnoreCase(Uri.parse(url).getScheme())?
+              (committed&&tab.web.getCertificate()!=null?"HTTPS":"Loading"):"HTTP")));
         site.setContentDescription("Site information and protection");
         back.setEnabled(tab.web.canGoBack());
         forward.setEnabled(tab.web.canGoForward());
@@ -505,12 +537,13 @@ public final class BrowserActivity extends Activity {
         if(url!=null) {
             if(tab.privateProfile!=null){status.setText("Isolated private profile · "+tab.blocked.get()+" requests blocked");}
             else if(START.equals(url)){
-                status.setText("Asterion home • "+providerName()+" search • "+
-                    (protection.isEnabled()?"Shields enabled":"Shields disabled"));
+                status.setText(providerName()+" search · "+
+                    (protection.isEnabled()?"Shield on":"Shield off"));
             }else try {
-                status.setText(Uri.parse(url).getHost()+
-                    " • "+tab.blocked.get()+" requests blocked"+
-                    (protection.isEnabled()?"":" • Shield off"));
+                String domain=Uri.parse(url).getHost();
+                status.setText((committed?"":"Page not yet verified · ")+domain+
+                    " · "+tab.blocked.get()+" blocked"+
+                    (protection.isEnabled()?"":" · Shield off"));
             }catch(Exception ignored){status.setText("Browser");}
         }
     }
@@ -545,9 +578,7 @@ public final class BrowserActivity extends Activity {
                 viewport.addView(tab.web,new FrameLayout.LayoutParams(-1,-1));tab.web.onResume();
             }tab.web.loadUrl(url);
         }
-        address.clearFocus();root.requestFocus();
-        android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
-        if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);
+        leaveAddressEdit();
         refreshToolbar();persistTabs();
     }
     private static final class SiteRequest {
@@ -861,96 +892,195 @@ public final class BrowserActivity extends Activity {
                 if(current()!=null&&START.equals(current().pageUrl))showTab(active);
             }).setNegativeButton("Cancel",null).show();
     }
+    /** Scrollable native actions organized by purpose; no flat index dispatch.
+     * Each row exposes an existing real operation and its current relevant state.
+     */
+    private LinearLayout browserActionPanel(){
+        LinearLayout panel=DesignSystem.vertical(this);
+        panel.setPadding(dp(16),dp(8),dp(16),dp(12));
+        return panel;
+    }
+    private void actionHeading(LinearLayout panel,String title){
+        TextView heading=DesignSystem.eyebrow(this,title);
+        heading.setPadding(dp(4),dp(16),0,dp(8));add(panel,heading);
+    }
+    private View browserAction(String icon,String title,String subtitle,Runnable action){
+        LinearLayout row=DesignSystem.horizontal(this);
+        row.setMinimumHeight(dp(64));row.setPadding(dp(12),dp(11),dp(12),dp(11));
+        DesignSystem.clickable(row,this,DesignSystem.SURFACE,DesignSystem.EDGE,15);
+        DesignSystem.Icon graphic=new DesignSystem.Icon(this,icon,DesignSystem.PURPLE);
+        row.addView(graphic,new LinearLayout.LayoutParams(dp(24),dp(24)));
+        LinearLayout details=DesignSystem.vertical(this);
+        details.setPadding(dp(12),0,dp(8),0);
+        TextView heading=label(title,15,DesignSystem.TEXT,true);add(details,heading);
+        if(subtitle!=null&&!subtitle.isBlank()){
+            TextView desc=label(subtitle,12,DesignSystem.MUTED,false);
+            desc.setPadding(0,dp(4),0,0);add(details,desc);
+        }
+        row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+        DesignSystem.Icon arrow=new DesignSystem.Icon(this,"arrow",DesignSystem.MUTED);
+        row.addView(arrow,new LinearLayout.LayoutParams(dp(19),dp(19)));
+        row.setFocusable(true);row.setContentDescription(title+(subtitle==null?"":", "+subtitle));
+        row.setOnClickListener(v->action.run());
+        return row;
+    }
+    private void addAction(LinearLayout panel,String icon,String title,String sub,Runnable action){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.bottomMargin=dp(7);panel.addView(browserAction(icon,title,sub,action),lp);
+    }
+    private void menuAction(LinearLayout panel,AlertDialog dialog,String icon,String title,String sub,Runnable action){
+        addAction(panel,icon,title,sub,()->{dialog.dismiss();action.run();});
+    }
+    private void toggleDesktopSite(){
+        BrowserTab t=current();if(t==null)return;
+        WebSettings settings=t.web.getSettings();
+        boolean desktop=!t.desktop;t.desktop=desktop;
+        settings.setUserAgentString(desktop?"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36":t.mobileUserAgent);
+        settings.setUseWideViewPort(desktop);settings.setLoadWithOverviewMode(desktop);
+        notice(desktop?"Desktop viewport enabled":"Mobile viewport enabled");
+        if(!START.equals(t.pageUrl))t.web.reload();
+    }
     private void showBrowserMenu(){
-        String[] actions={
-            "Home","Search engine • "+providerName(),
-            "Shields and trackers","Encrypted vault",
-            "Bookmarks and history","Extract page evidence",
-            "Android downloads","Desktop site","Asterion assistant","New private tab","Tor network","Pin page to research board","Research board"};
-        new AlertDialog.Builder(this).setTitle("Asterion Browser")
-            .setItems(actions,(d,choice)->{
-                switch(choice){
-                    case 0:navigate("");break;
-                    case 1:chooseSearchProvider();break;
-                    case 2:showProtectionDetails();break;
-                    case 3:showVault();break;
-                    case 4:showSavedPages();break;
-                    case 5:extractVisiblePage();break;
-                    case 6:showDownloadProgress();break;
-                    case 7:{
-                        BrowserTab t=current();
-                        if(t==null)break;
-                        WebSettings settings=t.web.getSettings();
-                        boolean desktop=!t.desktop;
-                        t.desktop=desktop;
-                        settings.setUserAgentString(desktop?"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36":t.mobileUserAgent);
-                        settings.setUseWideViewPort(desktop);
-                        settings.setLoadWithOverviewMode(desktop);
-                        notice(desktop?"Desktop viewport enabled":"Mobile viewport enabled");
-                        if(!START.equals(t.pageUrl))t.web.reload();
-                        break;
-                    }
-                    case 8:startActivity(new Intent(this,AssistantActivity.class));break;
-                    case 9:newPrivateTab();break;
-                    case 10:showTorOptions();break;
-                    case 11:pinResearchPage();break;
-                    case 12:startActivity(new Intent(this,BrowserResearchActivity.class));break;
-                }
-            }).setNegativeButton("Close",null).show();
+        BrowserTab tab=current();boolean priv=tab!=null&&tab.privateProfile!=null;
+        LinearLayout panel=browserActionPanel();
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.addView(panel);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Browser workspace")
+            .setView(scroll).setNegativeButton("Close",null).create();
+        actionHeading(panel,"BROWSE");
+        menuAction(panel,dialog,"home","Home","Return to this tab's start page",()->navigate(""));
+        menuAction(panel,dialog,"globe","Search engine",providerName(),this::chooseSearchProvider);
+        menuAction(panel,dialog,"devices","Tabs",tabs.size()+" of "+MAX_TABS+" open",this::showTabSwitcher);
+        menuAction(panel,dialog,"monitor",tab!=null&&tab.desktop?"Mobile site":"Desktop site",
+            tab!=null&&tab.desktop?"Desktop layout active":"Mobile layout active",this::toggleDesktopSite);
+        if(!priv){
+            actionHeading(panel,"LIBRARY");
+            menuAction(panel,dialog,"storage","Bookmarks & history","Search, open and manage saved pages",this::showSavedPages);
+        }
+        menuAction(panel,dialog,"storage","Downloads","Actual Android download activity",this::showDownloadProgress);
+        menuAction(panel,dialog,"copy","Copy current link","Copy the committed page address",this::copyCurrentPageLink);
+        actionHeading(panel,"PRIVACY & SECURITY");
+        menuAction(panel,dialog,"shield","Shields",protection.isEnabled()?"Enabled · "+(tab==null?0:tab.blocked.get())+" blocked in this tab":"Disabled",this::showProtectionDetails);
+        menuAction(panel,dialog,"settings","Site permissions","Manage this website's permissions",this::showSitePermissions);
+        menuAction(panel,dialog,"shield","Encrypted vault","Passwords and sessions",this::showVault);
+        menuAction(panel,dialog,"shield","New private tab","Separate site storage and no saved history",this::newPrivateTab);
+        menuAction(panel,dialog,"globe","Tor network","Restricted embedded browsing or existing Tor route",this::showTorOptions);
+        actionHeading(panel,"RESEARCH");
+        menuAction(panel,dialog,"copy","Extract visible page","Read the actual rendered page text",this::extractVisiblePage);
+        if(!priv){
+            menuAction(panel,dialog,"storage","Pin research source","Retain an approved local source",this::pinResearchPage);
+            menuAction(panel,dialog,"activity","Research board","Open collected evidence",()->startActivity(new Intent(this,BrowserResearchActivity.class)));
+        }
+        menuAction(panel,dialog,"activity","Assistant","Open native assistant",()->startActivity(new Intent(this,AssistantActivity.class)));
+        dialog.show();
+    }
+    private void focusSearch(){
+        address.requestFocus();
+        android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+        if(keyboard!=null)keyboard.showSoftInput(address,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
     }
     private View createNativeHome(){
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(DesignSystem.BG);
-        LinearLayout body=DesignSystem.vertical(this);body.setPadding(dp(20),dp(24),dp(20),dp(24));scroll.addView(body);
+        LinearLayout body=DesignSystem.vertical(this);body.setPadding(dp(20),dp(22),dp(20),dp(24));scroll.addView(body);
+        boolean privateHome=current()!=null&&current().privateProfile!=null;
         LinearLayout heading=DesignSystem.horizontal(this);
         DesignSystem.AsterionMark mark=new DesignSystem.AsterionMark(this);
-        heading.addView(mark,new LinearLayout.LayoutParams(dp(38),dp(38)));
-        boolean privateHome=current()!=null&&current().privateProfile!=null;
-        TextView title=label(privateHome?"Private browsing":"Asterion Browser",22,DesignSystem.TEXT,true);title.setPadding(dp(12),0,0,0);
-        heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));add(body,heading);
-        TextView search=control("Search with "+providerName(),()->{
-            address.requestFocus();
-            android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
-            if(keyboard!=null)keyboard.showSoftInput(address,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-        });
-        LinearLayout.LayoutParams searchLp=new LinearLayout.LayoutParams(-1,dp(52));searchLp.topMargin=dp(20);body.addView(search,searchLp);
+        heading.addView(mark,new LinearLayout.LayoutParams(dp(43),dp(43)));
+        LinearLayout identity=DesignSystem.vertical(this);identity.setPadding(dp(13),0,0,0);
+        add(identity,DesignSystem.eyebrow(this,privateHome?"PRIVATE SESSION":"ASTERION CONTROL"));
+        TextView title=label(privateHome?"Private browsing":"Browser",25,DesignSystem.TEXT,true);
+        title.setPadding(0,dp(5),0,0);add(identity,title);
+        heading.addView(identity,new LinearLayout.LayoutParams(0,-2,1));add(body,heading);
+        LinearLayout searchCard=DesignSystem.card(this);
+        add(searchCard,label("Where to?",20,DesignSystem.TEXT,true));
+        TextView desc=label("Search or enter an address using "+providerName(),13,DesignSystem.MUTED,false);
+        desc.setPadding(0,dp(7),0,dp(13));add(searchCard,desc);
+        addAction(searchCard,"globe","Search the web","Focus the address field",this::focusSearch);
+        LinearLayout.LayoutParams searchLp=new LinearLayout.LayoutParams(-1,-2);
+        searchLp.topMargin=dp(22);body.addView(searchCard,searchLp);
+        LinearLayout shortcuts=DesignSystem.horizontal(this);shortcuts.setPadding(0,dp(12),0,dp(8));
+        TextView shield=control(protection.isEnabled()?"Shield on":"Shield off",this::showProtectionDetails);
+        shield.setTextColor(protection.isEnabled()?DesignSystem.TEAL:DesignSystem.WARNING);
+        LinearLayout.LayoutParams half=new LinearLayout.LayoutParams(0,-2,1);
+        half.rightMargin=dp(7);shortcuts.addView(shield,half);
+        shortcuts.addView(control("Tabs · "+tabs.size(),this::showTabSwitcher),new LinearLayout.LayoutParams(0,-2,1));
+        add(body,shortcuts);
         if(privateHome){
-            TextView detail=label("Separate website storage. This tab is not restored or saved in browsing history. Site-data cleanup is requested on close. After an unexpected stop, cleanup is retried at the next Browser process start. Downloads and network providers are outside this isolation.",14,DesignSystem.MUTED,false);
-            detail.setPadding(0,dp(22),0,dp(22));add(body,detail);
+            LinearLayout privacy=DesignSystem.card(this);
+            add(privacy,label("Your private session",17,DesignSystem.TEXT,true));
+            TextView detail=label("Separate website storage. This tab is not restored or saved in browsing history. Site-data cleanup is requested on close and retried on the next Browser start after an unexpected stop. Downloads and network providers are outside this isolation.",14,DesignSystem.MUTED,false);
+            detail.setPadding(0,dp(10),0,0);add(privacy,detail);add(body,privacy);
         }else{
-            homeSection(body,"Bookmarks","bookmarks",8);homeSection(body,"Recent activity","history",5);
+            homeSection(body,"Bookmarks","bookmarks",8);
+            homeSection(body,"Recent pages","history",5);
         }
-        TextView settings=control("Search engine · "+providerName(),this::chooseSearchProvider);
-        add(body,settings);return scroll;
+        return scroll;
+    }
+    private String entryHost(String url){
+        String host=Uri.parse(url).getHost();return host==null?"Saved page":host;
+    }
+    private String entryTitle(JSONObject entry,String url){
+        String title=entry.optString("title","").strip();
+        return title.isEmpty()?entryHost(url):title;
+    }
+    private String entrySubtitle(JSONObject entry,String url,String key){
+        String host=entryHost(url);
+        long stamp=entry.optLong("at",0);
+        return "history".equals(key)&&stamp>0?host+" · "+
+            android.text.format.DateUtils.getRelativeTimeSpanString(stamp,System.currentTimeMillis(),
+                android.text.format.DateUtils.MINUTE_IN_MILLIS):host;
+    }
+    private JSONArray storedPages(String key)throws Exception{
+        return new JSONArray(browserPrefs.getString(key,"[]"));
     }
     private void homeSection(LinearLayout body,String heading,String key,int limit){
-        LinearLayout bar=DesignSystem.horizontal(this);bar.setPadding(0,dp(20),0,dp(4));
-        TextView label=label(heading,17,DesignSystem.TEXT,true);bar.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        if(key.equals("bookmarks"))bar.addView(control("Add",this::addHomeBookmark));
-        bar.addView(control("View all",()->showEntryList(key,heading)));add(body,bar);
+        LinearLayout bar=DesignSystem.horizontal(this);bar.setPadding(0,dp(18),0,dp(8));
+        TextView title=label(heading,18,DesignSystem.TEXT,true);bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        if("bookmarks".equals(key)){
+            TextView plus=control("Add",this::addHomeBookmark);bar.addView(plus);
+        }
+        TextView all=control("View all",()->showEntryList(key,heading));
+        LinearLayout.LayoutParams more=new LinearLayout.LayoutParams(-2,-2);more.leftMargin=dp(6);
+        bar.addView(all,more);add(body,bar);
         try{
-            JSONArray entries=new JSONArray(browserPrefs.getString(key,"[]"));
-            if(entries.length()==0){
-                TextView empty=label(key.equals("bookmarks")?"No bookmarks saved":"No recent pages",13,DesignSystem.MUTED,false);
-                empty.setPadding(0,dp(8),0,dp(12));add(body,empty);return;
+            JSONArray entries=storedPages(key);int shown=0;
+            if("bookmarks".equals(key)){
+                LinearLayout row=null;
+                for(int i=0;i<entries.length()&&shown<limit;i++){
+                    JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
+                    String url=safeSessionUrl(entry.optString("url",START));if(START.equals(url))continue;
+                    String name=entryTitle(entry,url);
+                    if(shown%2==0){
+                        row=DesignSystem.horizontal(this);row.setGravity(Gravity.TOP);
+                        LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);rowLp.bottomMargin=dp(8);body.addView(row,rowLp);
+                    }
+                    LinearLayout tile=DesignSystem.vertical(this);
+                    tile.setPadding(dp(12),dp(12),dp(12),dp(12));tile.setMinimumHeight(dp(100));
+                    DesignSystem.clickable(tile,this,DesignSystem.SURFACE,DesignSystem.EDGE,16);
+                    TextView initial=label(name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(java.util.Locale.ROOT),19,DesignSystem.PURPLE,true);
+                    add(tile,initial);
+                    TextView primary=label(name,14,DesignSystem.TEXT,true);
+                    primary.setPadding(0,dp(7),0,dp(4));primary.setMaxLines(1);primary.setEllipsize(android.text.TextUtils.TruncateAt.END);add(tile,primary);
+                    TextView domain=label(entryHost(url),12,DesignSystem.MUTED,false);
+                    domain.setMaxLines(1);domain.setEllipsize(android.text.TextUtils.TruncateAt.END);add(tile,domain);
+                    tile.setFocusable(true);tile.setContentDescription(name+", "+entryHost(url));
+                    tile.setOnClickListener(v->navigate(url));tile.setOnLongClickListener(v->{editBookmark(url,name);return true;});
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(shown%2==0)lp.rightMargin=dp(8);row.addView(tile,lp);shown++;
+                }
+                if(row!=null&&shown%2!=0)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+            }else{
+                for(int i=0;i<entries.length()&&shown<limit;i++){
+                    JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
+                    String url=safeSessionUrl(entry.optString("url",START));if(START.equals(url))continue;
+                    addAction(body,"globe",entryTitle(entry,url),entrySubtitle(entry,url,key),()->navigate(url));shown++;
+                }
             }
-            for(int i=0;i<Math.min(limit,entries.length());i++){
-                JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
-                String url=entry.optString("url",START);String name=entry.optString("title","");
-                if(name.isBlank())name=url;
-                TextView shortcut=control(name,()->navigate(url));shortcut.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-                shortcut.setSingleLine(true);shortcut.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                shortcut.setMinHeight(dp(48));shortcut.setContentDescription(name+", "+Uri.parse(url).getHost());
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(5);body.addView(shortcut,lp);
-                if(key.equals("bookmarks"))shortcut.setOnLongClickListener(v->{
-                    new AlertDialog.Builder(this).setTitle("Remove bookmark?").setPositiveButton("Remove",(d,w)->{
-                        try{JSONArray old=new JSONArray(browserPrefs.getString("bookmarks","[]"));JSONArray next=new JSONArray();
-                            for(int j=0;j<old.length();j++){JSONObject e=old.optJSONObject(j);if(e!=null&&!url.equals(e.optString("url")))next.put(e);}
-                            browserPrefs.edit().putString("bookmarks",next.toString()).apply();showTab(active);
-                        }catch(Exception ignored){notice("Unable to remove bookmark");}
-                    }).setNegativeButton("Cancel",null).show();return true;
-                });
+            if(shown==0){
+                LinearLayout empty=DesignSystem.card(this);
+                add(empty,label("bookmarks".equals(key)?"Save your first page":"No recent pages",15,DesignSystem.TEXT,true));
+                TextView note=label("bookmarks".equals(key)?"Use Add or bookmark the page you are viewing.":"Pages you visit in normal tabs appear here.",12,DesignSystem.MUTED,false);
+                note.setPadding(0,dp(6),0,0);add(empty,note);add(body,empty);
             }
-        }catch(Exception ignored){notice("Saved pages unavailable");}
+        }catch(Exception invalid){notice("Saved pages unavailable");}
     }
 
     private static String safeSessionUrl(String value){
@@ -975,6 +1105,32 @@ public final class BrowserActivity extends Activity {
                     browserPrefs.getInt("active",0))));
         }catch(Exception ignored){}
     }
+    private String currentCommittedPageLink(){
+        BrowserTab tab=current();
+        if(tab==null||tab.web.getParent()!=viewport||
+            !BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return null;
+        return tab.committedUrl;
+    }
+    private void copyCurrentPageLink(){
+        String url=currentCommittedPageLink();
+        if(url==null){notice("Wait for the current page to load before copying its link");return;}
+        ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+        if(clipboard==null){notice("Clipboard unavailable");return;}
+        ClipData clip=ClipData.newPlainText("Current page",url);
+        // URLs which cannot safely be persisted may carry credentials.
+        if(START.equals(safeSessionUrl(url))&&Build.VERSION.SDK_INT>=33){
+            android.os.PersistableBundle extras=new android.os.PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+            clip.getDescription().setExtras(extras);
+        }
+        clipboard.setPrimaryClip(clip);
+        notice("Current page link copied");
+    }
+    private void rememberCommittedPage(BrowserTab tab){
+        if(tab.privateProfile!=null||!BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return;
+        String title=tab.web.getTitle();
+        rememberPage(tab.committedUrl,title==null||title.isBlank()?tab.committedUrl:title);
+    }
     private void rememberPage(String url,String title){
         String safe=safeSessionUrl(url);
         if(safe.equals(START)||safe.isEmpty())return;
@@ -982,7 +1138,7 @@ public final class BrowserActivity extends Activity {
             JSONArray old=new JSONArray(browserPrefs.getString("history","[]"));
             JSONArray now=new JSONArray();
             JSONObject fresh=new JSONObject().put("url",safe)
-                .put("title",title).put("at",System.currentTimeMillis());
+                .put("title",title).put("at",System.currentTimeMillis()).put("url_format",2);
             now.put(fresh);
             for(int i=0;i<old.length()&&now.length()<180;i++){
                 JSONObject entry=old.optJSONObject(i);
@@ -998,7 +1154,7 @@ public final class BrowserActivity extends Activity {
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Add shortcut").setView(fields).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
             String raw=link.getText().toString().trim();if(!raw.contains("://"))raw="https://"+raw;
-            String url=safeSessionUrl(raw);if(url.equals(START)){link.setError("Enter a valid website address");return;}
+            String url=safeSessionUrl(raw);if(url.equals(START)){link.setError("This address is invalid, sensitive or not safely restorable. Use a public page link.");return;}
             String title=name.getText().toString().trim();if(title.isEmpty())title=Uri.parse(url).getHost();
             if(saveBookmark(url,title)){dialog.dismiss();showTab(active);}
         }));dialog.show();
@@ -1007,63 +1163,164 @@ public final class BrowserActivity extends Activity {
         BrowserTab tab=current();
         if(tab==null)return;
         if(tab.privateProfile!=null){notice("Private pages are not saved to the library");return;}
-        saveBookmark(tab.web.getUrl(),tab.title);
+        String url=currentCommittedPageLink();
+        if(url==null){notice("Wait for the current page to load before saving it");return;}
+        saveBookmark(url,tab.title);
     }
     private boolean saveBookmark(String raw,String title){
         String url=safeSessionUrl(raw);
-        if(url.equals(START))return false;
+        if(url.equals(START)){notice("This link cannot be safely saved without changing its destination");return false;}
         try{
             JSONArray previous=new JSONArray(browserPrefs.getString("bookmarks","[]"));
             JSONArray next=new JSONArray();
-            next.put(new JSONObject().put("url",url).put("title",title));
+            next.put(new JSONObject().put("url",url).put("title",title).put("url_format",2));
             for(int i=0;i<previous.length()&&next.length()<100;i++){
                 JSONObject e=previous.optJSONObject(i);
                 if(e!=null&&!url.equals(e.optString("url")))next.put(e);
             }
-            browserPrefs.edit().putString("bookmarks",next.toString()).apply();
+            if(!browserPrefs.edit().putString("bookmarks",next.toString()).commit()){
+                notice("Unable to persist bookmark");return false;
+            }
             notice("Bookmark saved");return true;
         }catch(Exception error){notice("Unable to save bookmark");return false;}
     }
     private void showSavedPages(){
         if(current()!=null&&current().privateProfile!=null){notice("Switch to a regular tab to use the browsing library");return;}
-        String[] choices={"Open bookmarks","Open history","Bookmark this page",
-            "Android downloads","Clear browsing history"};
-        new AlertDialog.Builder(this).setTitle("Browser library")
-            .setItems(choices,(d,which)->{
-                if(which==0)showEntryList("bookmarks","Saved bookmarks");
-                else if(which==1)showEntryList("history","Recent history");
-                else if(which==2)bookmarkCurrent();
-                else if(which==3){
-                    showDownloadProgress();
-                }else if(which==4){
-                    new AlertDialog.Builder(this).setTitle("Clear browser history?")
-                        .setMessage("This clears only Asterion Browser's navigation history. Saved bookmarks and signed Control sessions are preserved.")
-                        .setPositiveButton("Clear",(ok,n)->browserPrefs.edit()
-                            .remove("history").apply())
-                        .setNegativeButton("Cancel",null).show();
-                }
-            }).show();
+        showEntryList("bookmarks","Saved bookmarks");
     }
     private void showEntryList(String key,String heading){
-        try{
-            JSONArray entries=new JSONArray(browserPrefs.getString(key,"[]"));
-            int n=Math.min(50,entries.length());
-            if(n==0){notice("No saved pages");return;}
-            String[] titles=new String[n];
-            String[] urls=new String[n];
-            for(int i=0;i<n;i++){
-                JSONObject entry=entries.optJSONObject(i);
-                urls[i]=entry==null?START:entry.optString("url",START);
-                titles[i]=entry==null?"Page":entry.optString("title","Page");
-                if(titles[i].isEmpty())titles[i]=urls[i];
-                if(titles[i].length()>65)titles[i]=titles[i].substring(0,65)+"…";
-            }
-            new AlertDialog.Builder(this).setTitle(heading)
-                .setItems(titles,(dialog,which)->{
-                    BrowserTab tab=current();
-                    if(tab!=null)navigate(urls[which]);
-                }).setNegativeButton("Close",null).show();
-        }catch(Exception ignored){notice("Saved pages unavailable");}
+        if(current()!=null&&current().privateProfile!=null){notice("Private tabs cannot open the persistent library");return;}
+        final boolean bookmarks="bookmarks".equals(key);
+        LinearLayout panel=browserActionPanel();
+        LinearLayout filters=DesignSystem.horizontal(this);
+        TextView saved=control("Bookmarks",()->{}),history=control("History",()->{});
+        saved.setTextColor(bookmarks?DesignSystem.PURPLE:DesignSystem.MUTED);
+        history.setTextColor(!bookmarks?DesignSystem.PURPLE:DesignSystem.MUTED);
+        LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,dp(48),1);left.rightMargin=dp(6);
+        filters.addView(saved,left);filters.addView(history,new LinearLayout.LayoutParams(0,dp(48),1));add(panel,filters);
+        EditText search=new EditText(this);
+        search.setSingleLine(true);search.setHint("Search titles or addresses");search.setTextSize(15);
+        search.setTextColor(DesignSystem.TEXT);search.setHintTextColor(DesignSystem.MUTED);
+        search.setPadding(dp(12),0,dp(12),0);search.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,14));
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        LinearLayout.LayoutParams queryLp=new LinearLayout.LayoutParams(-1,dp(48));queryLp.topMargin=dp(10);queryLp.bottomMargin=dp(10);panel.addView(search,queryLp);
+        TextView count=label("",12,DesignSystem.MUTED,false);count.setPadding(0,dp(2),0,dp(8));add(panel,count);
+        ScrollView scroll=new ScrollView(this);LinearLayout rows=DesignSystem.vertical(this);scroll.addView(rows);
+        panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Browsing library").setView(panel).setNegativeButton("Close",null);
+        if(bookmarks)builder.setPositiveButton("Add link",(d,w)->addHomeBookmark()).setNeutralButton("Save page",(d,w)->bookmarkCurrent());
+        else builder.setPositiveButton("Clear history",(d,w)->confirmClearBrowserHistory());
+        AlertDialog dialog=builder.create();
+        saved.setOnClickListener(v->{if(!bookmarks){dialog.dismiss();showEntryList("bookmarks","Saved bookmarks");}});
+        history.setOnClickListener(v->{if(bookmarks){dialog.dismiss();showEntryList("history","Recent history");}});
+        Runnable render=()->{
+            rows.removeAllViews();
+            try{
+                JSONArray entries=storedPages(key);
+                String term=search.getText().toString().strip().toLowerCase(java.util.Locale.ROOT);
+                int matched=0;
+                for(int i=0;i<entries.length();i++){
+                    JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
+                    String url=safeSessionUrl(entry.optString("url",START));if(START.equals(url))continue;
+                    String name=entryTitle(entry,url);
+                    if(!term.isEmpty()&&!name.toLowerCase(java.util.Locale.ROOT).contains(term)&&
+                        !url.toLowerCase(java.util.Locale.ROOT).contains(term))continue;
+                    matched++;
+                    LinearLayout item=DesignSystem.horizontal(this);
+                    View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{dialog.dismiss();navigate(url);});
+                    item.addView(open,new LinearLayout.LayoutParams(0,-2,1));
+                    TextView manage=control(bookmarks?"Edit":"Remove",()->{
+                        dialog.dismiss();
+                        if(bookmarks)editBookmark(url,name);
+                        else confirmRemoveSavedPage(key,url,name);
+                    });
+                    manage.setContentDescription((bookmarks?"Edit ":"Remove ")+name);
+                    LinearLayout.LayoutParams actionLp=new LinearLayout.LayoutParams(-2,dp(48));actionLp.leftMargin=dp(6);item.addView(manage,actionLp);
+                    LinearLayout.LayoutParams itemLp=new LinearLayout.LayoutParams(-1,-2);itemLp.bottomMargin=dp(7);rows.addView(item,itemLp);
+                }
+                count.setText(matched+(matched==1?" page":" pages"));
+                if(matched==0){
+                    TextView no=label(term.isEmpty()?"No pages saved here.":"No matching pages.",14,DesignSystem.MUTED,false);
+                    no.setPadding(0,dp(14),0,dp(14));add(rows,no);
+                }
+            }catch(Exception invalid){count.setText("Library unavailable");}
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        render.run();
+        dialog.show();
+        if(dialog.getWindow()!=null){
+            // Keep the search and close actions visible in portrait or landscape.
+            android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
+            dialog.getWindow().setLayout(Math.min(metrics.widthPixels-dp(20),dp(620)),
+                Math.min(metrics.heightPixels-dp(64),dp(680)));
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+        panel.setFocusableInTouchMode(true);panel.requestFocus();
+    }
+    private void confirmClearBrowserHistory(){
+        new AlertDialog.Builder(this).setTitle("Clear browsing history?")
+            .setMessage("Only Asterion Browser's saved navigation history is cleared. Bookmarks and signed Control sessions are preserved.")
+            .setPositiveButton("Clear",(d,w)->{
+                if(browserPrefs.edit().remove("history").commit()){
+                    notice("History cleared");if(current()!=null&&START.equals(current().pageUrl))showTab(active);
+                    showEntryList("history","Recent history");
+                }else notice("Unable to clear history");
+            }).setNegativeButton("Cancel",(d,w)->showEntryList("history","Recent history")).show();
+    }
+    private void confirmRemoveSavedPage(String key,String url,String name){
+        new AlertDialog.Builder(this).setTitle("Remove "+("bookmarks".equals(key)?"bookmark":"history entry")+"?")
+            .setMessage(name).setPositiveButton("Remove",(d,w)->{
+                try{
+                    JSONArray old=storedPages(key),next=new JSONArray();
+                    for(int i=0;i<old.length();i++){
+                        JSONObject entry=old.optJSONObject(i);
+                        if(entry!=null&&!url.equals(entry.optString("url")))next.put(entry);
+                    }
+                    if(!browserPrefs.edit().putString(key,next.toString()).commit())throw new IllegalStateException();
+                    notice("Page removed");if(current()!=null&&START.equals(current().pageUrl))showTab(active);
+                    showEntryList(key,"bookmarks".equals(key)?"Saved bookmarks":"Recent history");
+                }catch(Exception invalid){notice("Unable to remove page");}
+            }).setNegativeButton("Cancel",(d,w)->showEntryList(key,"Saved pages")).show();
+    }
+    private void editBookmark(String original,String name){
+        if(current()!=null&&current().privateProfile!=null)return;
+        LinearLayout fields=browserActionPanel();
+        add(fields,label("Bookmark name",13,DesignSystem.MUTED,true));
+        EditText title=new EditText(this);title.setSingleLine(true);title.setText(name);add(fields,title);
+        add(fields,label("Exact destination",13,DesignSystem.MUTED,true));
+        EditText link=new EditText(this);link.setSingleLine(true);link.setText(original);
+        link.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);add(fields,link);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Edit bookmark").setView(fields)
+            .setPositiveButton("Save",null).setNeutralButton("Remove",(d,w)->confirmRemoveSavedPage("bookmarks",original,name))
+            .setNegativeButton("Cancel",(d,w)->showEntryList("bookmarks","Saved bookmarks")).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+            String raw=link.getText().toString().strip();
+            String url=safeSessionUrl(raw);
+            if(START.equals(url)){link.setError("Use a valid, safely restorable public link.");return;}
+            try{
+                JSONArray old=storedPages("bookmarks"),next=new JSONArray();boolean found=false;
+                String newTitle=title.getText().toString().strip();
+                if(newTitle.isEmpty())newTitle=entryHost(url);
+                for(int i=0;i<old.length();i++){
+                    JSONObject entry=old.optJSONObject(i);if(entry==null)continue;
+                    String saved=entry.optString("url");
+                    if(original.equals(saved)&&!found){
+                        next.put(new JSONObject().put("url",url).put("title",newTitle).put("url_format",2));found=true;
+                    }else if(!url.equals(saved)&&!original.equals(saved))next.put(entry);
+                }
+                if(!found){notice("Original bookmark no longer exists");return;}
+                if(!browserPrefs.edit().putString("bookmarks",next.toString()).commit())throw new IllegalStateException();
+                dialog.dismiss();notice("Bookmark updated");
+                if(current()!=null&&START.equals(current().pageUrl))showTab(active);
+                showEntryList("bookmarks","Saved bookmarks");
+            }catch(Exception invalid){notice("Unable to update bookmark");}
+        }));
+        dialog.show();
     }
     private void showProtectionDetails(){
         BrowserTab tab=current();
@@ -1075,14 +1332,14 @@ public final class BrowserActivity extends Activity {
         boolean siteAllowed=protection.isAllowedSite(currentUrl);
         final boolean privateSite=tab!=null&&tab.privateProfile!=null;
         String details="Status: "+(protection.isEnabled()?"Enabled":"Disabled")+
-            "\nReal supported filter domains: "+protection.domainRules()+
+            "\nSupported network rules: "+protection.domainRules()+
             "\nOfficial subscriptions loaded: "+protection.subscriptionsLoaded()+
             "\nRequests blocked on this tab: "+blocked+
             "\nPopups blocked: "+popups+
             "\nThis site excepted: "+siteAllowed+
             "\nLast updated: "+(protection.lastUpdated()>0?
                   new java.util.Date(protection.lastUpdated()).toString():"Not downloaded")+
-            "\n\nEasyList and EasyPrivacy resource rules apply only where Android WebView exposes an interceptable request. In-stream and opaque service-worker advertising may remain.";
+            "\n\nEasyList and EasyPrivacy apply to interceptable resource requests, supported URL patterns and explicit request-type metadata. Unsupported filter syntax, in-stream and opaque service-worker advertising may remain.";
         final String[] options={"Update real filters",
             protection.isEnabled()?"Turn shield off":"Turn shield on",
             siteAllowed?"Protect this site":"Allow this site"};

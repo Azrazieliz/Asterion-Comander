@@ -64,3 +64,39 @@ body.embedded #desktop-shot,body.embedded #refresh-devices{display:none!importan
 
 /* No data is not a card; hide vacant diagnostics panels on small screens. */
 .diagnostic-panel[hidden]{display:none!important}
+
+/* Functional paired-transfer workspace. No additional backend or file engine. */
+.tabs:has([data-page="transfers"]){max-width:760px}
+.transfer-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.transfer-card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:20px;min-width:0;display:grid;gap:12px;align-content:start}
+.transfer-card h4,.transfer-picker h4{font-size:16px;line-height:1.35;margin:0;font-weight:650;overflow-wrap:anywhere}
+.transfer-card p{color:var(--muted);font-size:13px;line-height:1.6;margin:0}
+.transfer-card label,.transfer-picker label{font-size:12px;color:#cad3e9;font-weight:600}
+.transfer-field{display:flex;gap:8px;align-items:stretch}
+.transfer-field input{width:0;flex:1}
+.transfer-field button{flex:none}
+.transfer-card button.primary{justify-self:start}
+.transfer-card button:disabled,.transfer-picker button:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.transfer-offer{background:#10182b;border:1px solid #35435e;border-radius:12px;color:#c5d4ee;font-size:13px;padding:12px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-line}
+.transfer-monitor{margin-top:16px}
+.transfer-monitor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.transfer-monitor-head .overline{margin-bottom:5px}
+.transfer-phase{font-size:12px;color:#c8d7f0;border-radius:999px;border:1px solid #42506d;padding:7px 12px;flex:none}
+.transfer-phase[data-kind="success"]{background:#10372e;color:#a6f2d5;border-color:#24614c}
+.transfer-phase[data-kind="warning"]{background:#392c28;color:#ffcf9f;border-color:#745744}
+.transfer-monitor progress{width:100%;height:13px;accent-color:#65dfd4}
+.transfer-monitor-detail{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.transfer-status{line-height:1.55;font-size:13px;overflow-wrap:anywhere}
+.transfer-checksum{font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;color:#b9c9e6;background:#0e1526;padding:10px;border-radius:8px}
+.transfer-actions,.transfer-picker-tools{display:flex;gap:8px;flex-wrap:wrap}
+.transfer-picker{width:min(590px,calc(100% - 32px));max-height:85vh;background:var(--surface);color:#f3f5ff;border:1px solid var(--border);border-radius:18px;padding:20px}
+.transfer-picker[open]{display:grid;gap:12px}
+.transfer-picker::backdrop{background:#020713c0}
+.transfer-picker-header{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.transfer-files{display:grid;gap:5px;max-height:42vh;overflow:auto}
+.transfer-files button{display:flex;justify-content:space-between;text-align:left;gap:10px;overflow-wrap:anywhere;min-width:0;align-items:center}
+.transfer-files button span:first-child{min-width:0;overflow-wrap:anywhere}
+.transfer-files button span:last-child{flex:none;color:var(--muted);font-size:11px}
+#transfer-folder-state{font-size:12px;color:var(--muted);min-height:18px;line-height:1.5;overflow-wrap:anywhere}
+body.embedded .transfer-intro{display:block!important}
+@media(max-width:700px){.tabs:has([data-page="transfers"]){max-width:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.transfer-layout{grid-template-columns:1fr;gap:12px}.transfer-card{padding:15px}.transfer-picker{padding:15px}.transfer-monitor-head{flex-wrap:wrap}.transfer-field button{padding:9px 10px}}

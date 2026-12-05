@@ -1,0 +1,148 @@
+// Run actual transfer workspace functions without an external UI dependency.
+// The server-side suite exercises real filesystem publication independently.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const root=path.resolve(__dirname,'../..');
+const app=fs.readFileSync(path.join(root,'asterion_remote/static/app.js'),'utf8');
+const html=fs.readFileSync(path.join(root,'asterion_remote/static/index.html'),'utf8');
+const region=app.split('// BEGIN paired transfer workspace')[1].split('// END paired transfer workspace')[0];
+const ID='1'.repeat(32),JOB='2'.repeat(32),SHA='a'.repeat(64);
+const offer={id:ID,name:'sample.bin',state:'ready',size:1024,sha256:SHA,expires_at_ms:1893456000000};
+function fixture(handler){
+ const nodes=new Map(),storage=new Map(),calls=[];
+ function node(){
+  return {value:'',textContent:'',disabled:false,hidden:false,dataset:{},children:[],listeners:{},open:false,
+    append(...args){this.children.push(...args);},replaceChildren(...args){this.children=args;},
+    addEventListener(name,fn){this.listeners[name]=fn;},removeAttribute(name){delete this[name];},
+    showModal(){this.open=true;},close(){this.open=false;}};
+ }
+ function $(key){if(!nodes.has(key))nodes.set(key,node());return nodes.get(key);}
+ const state={token:'fixture',page:'transfers'};
+ const context=vm.createContext({$,state,document:{createElement:node},human:n=>n+' B',
+  qp:obj=>'?'+new URLSearchParams(obj).toString(),request:async(url,options={})=>{
+   calls.push({url,method:options.method||'GET',body:options.body});return handler(url,options);
+  },sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  setTimeout:()=>1,clearTimeout:()=>{},confirm:()=>true,bind:(key,fn)=>$(key).addEventListener('click',fn)});
+ vm.runInContext(region+'\n globalThis.ui={transferUi,refreshTransfers,submitTransfer,pollTransfer,renderTransfer,transferRemember,transferVerified,transferControls,clearTransferMonitor,selectTransferFolder,browseTransferFolder,transferParent,transferJoin,cancelMonitoredTransfer,bindTransferUi};',context);
+ context.ui.bindTransferUi();
+ return {ui:context.ui,$,calls,storage};
+}
+function receipt(extra={}){
+ return {id:JOB,direction:'phone_to_pc',pc_name:'sample.bin',export_id:ID,size:1024,bytes_sent:1024,sha256:SHA,
+   state:'completed',worker_active:false,result:{verified:true,direction:'phone_to_pc',name:'sample.bin',size:1024,sha256:SHA},...extra};
+}
+test('visible transfer workspace has every bound control',()=>{
+ assert.match(html,/<section id="transfers" class="page"/);
+ assert.match(html,/data-page="transfers"/);
+ for(const match of region.matchAll(/['"]#(transfer-[a-z-]+)['"]/g))
+   assert.equal((html.match(new RegExp('id="'+match[1]+'"','g'))||[]).length,1,match[1]);
+});
+test('receive uses authorized export and verifies durable completion',async()=>{
+ const f=fixture((url)=>{
+   if(url==='/phone/exports')return {ok:true,exports:[offer]};
+   if(url==='/phone/exports/receive')return {id:JOB,direction:'phone_to_pc'};
+   if(url==='/phone/transfers/'+JOB)return receipt();
+   throw Error('unexpected '+url);
+ });
+ await f.ui.refreshTransfers();
+ assert.match(f.$('#transfer-offer').textContent,/sample\.bin/);
+ assert.equal(f.$('#transfer-destination').value,'Downloads/sample.bin');
+ assert.equal(f.$('#transfer-receive').disabled,false);
+ f.$('#transfer-destination').value='D:/chosen/sample.bin';
+ await f.ui.submitTransfer('phone_to_pc');
+ assert.equal(f.$('#transfer-phase').textContent,'Verified');
+ assert.equal(f.$('#transfer-progress').value,100);
+ assert.match(f.$('#transfer-checksum').textContent,new RegExp(SHA));
+ assert.equal(f.storage.get('asterion_transfer_receipt'),JOB);
+ const writes=f.calls.filter(c=>c.method==='POST');
+ assert.equal(writes.length,1);
+ assert.equal(writes[0].url,'/phone/exports/receive');
+ assert.equal(writes[0].body.export_id,ID);
+ assert.equal(writes[0].body.pc_path,'D:/chosen/sample.bin');
+});
+test('explicit resume uses retained identity endpoint, not new receive',async()=>{
+ const f=fixture((url)=>{
+   if(url==='/phone/exports')return {ok:true,exports:[offer]};
+   if(url==='/phone/exports/'+JOB+'/resume')return {id:JOB,direction:'phone_to_pc'};
+   if(url==='/phone/transfers/'+JOB)return receipt();
+   throw Error('unexpected '+url);
+ });
+ await f.ui.refreshTransfers();f.ui.transferRemember(JOB);
+ f.ui.renderTransfer(receipt({state:'outcome_unknown',bytes_sent:512,result:null}));
+ f.$('#transfer-destination').value='D:/original/sample.bin';
+ await f.ui.submitTransfer('phone_to_pc',true);
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+ assert.equal(f.calls.find(c=>c.method==='POST').url,'/phone/exports/'+JOB+'/resume');
+ assert.equal(f.$('#transfer-phase').textContent,'Verified');
+});
+test('forward submission has correct path and inconsistent receipt is not a success',async()=>{
+ const f=fixture((url)=>{
+   if(url==='/phone/transfers')return {id:JOB};
+   if(url==='/phone/transfers/'+JOB)return receipt({direction:'pc_to_phone',result:{
+     verified:true,name:'sample.bin',size:1024,sha256:'b'.repeat(64),
+     location:'Downloads/Asterion Control/sample.bin',android_uri:'content://media/1'}});
+   throw Error('unexpected '+url);
+ });
+ f.$('#transfer-source').value='D:/chosen/sample.bin';
+ await f.ui.submitTransfer('pc_to_phone');
+ assert.equal(f.calls[0].url,'/phone/transfers');
+ assert.equal(f.calls[0].body.pc_path,'D:/chosen/sample.bin');
+ assert.equal(f.$('#transfer-phase').textContent,'Unverified receipt');
+ assert.equal(f.$('#transfer-checksum').hidden,true);
+});
+test('uncertain submission blocks automatic replay until explicit review',async()=>{
+ const f=fixture(()=>{throw Error('connection lost');});
+ f.$('#transfer-source').value='original.bin';
+ await f.ui.submitTransfer('pc_to_phone');
+ await f.ui.submitTransfer('pc_to_phone');
+ assert.equal(f.calls.length,1);
+ assert.equal(f.$('#transfer-send').disabled,true);
+ assert.match(f.$('#transfer-status').textContent,/No automatic resend/);
+ f.ui.clearTransferMonitor();
+ assert.equal(f.$('#transfer-send').disabled,false);
+ assert.equal(f.calls.length,1);
+});
+test('browse uses only authorized directory entries and preserves path',async()=>{
+ const f=fixture((url)=>{
+   if(url.startsWith('/files?'))return {path:'D:/folder',items:[
+    {name:'inside',path:'D:/folder/inside',directory:true},
+    {name:'<sample>.bin',path:'D:/folder/<sample>.bin',directory:false,size:32}]};
+   throw Error('unexpected '+url);
+ });
+ await f.ui.browseTransferFolder('D:/folder');
+ assert.equal(f.$('#transfer-folder-items').children.length,2);
+ const file=f.$('#transfer-folder-items').children[1];
+ assert.equal(file.children[0].textContent,'<sample>.bin');
+ file.listeners.click();
+ assert.equal(f.$('#transfer-source').value,'D:/folder/<sample>.bin');
+ assert.equal(f.ui.transferParent('D:/folder'),'D:/');
+ assert.equal(f.ui.transferParent('D:/'),'D:/');
+ assert.equal(f.ui.transferJoin('D:/','sample.bin'),'D:/sample.bin');
+});
+test('cancellation is requested once and terminal receipt is read',async()=>{
+ const f=fixture((url)=>{
+   if(url==='/phone/transfers/'+JOB+'/cancel')return {ok:true};
+   if(url==='/phone/transfers/'+JOB)return receipt({state:'cancelled',worker_active:false,result:null,bytes_sent:10});
+   throw Error('unexpected '+url);
+ });
+ f.ui.transferRemember(JOB);
+ f.ui.renderTransfer(receipt({state:'transferring',worker_active:true,bytes_sent:10,result:null}));
+ await f.ui.cancelMonitoredTransfer();
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+ assert.equal(f.$('#transfer-phase').textContent,'Cancelled');
+ assert.equal(f.$('#transfer-cancel').disabled,true);
+});
+test('choose the second prepared file without submitting the first',async()=>{
+ const second={...offer,id:'3'.repeat(32),name:'second.bin'};
+ const f=fixture(url=>url==='/phone/exports'?{ok:true,exports:[offer,second]}:Promise.reject(Error(url)));
+ await f.ui.refreshTransfers();
+ const picker=f.$('#transfer-files-choice');
+ assert.equal(picker.hidden,false);
+ picker.listeners.change({target:{value:second.id}});
+ assert.equal(f.ui.transferUi.offer.id,second.id);
+ assert.equal(f.$('#transfer-destination').value,'Downloads/second.bin');
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
+});

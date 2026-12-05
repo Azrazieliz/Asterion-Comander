@@ -28,7 +28,8 @@ public final class ConnectionDiagnostics {
     if(reason.isEmpty())return "No disconnection reason recorded yet.";
     long when=p.getLong("last_failure_time",0);
     String at=when>0?DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(when)):"unknown time";
-    return "Last failure ("+at+"): "+reason;
+    long success=p.getLong("last_success_time",0);
+    return (success>when?"Earlier failure (":"Last failed check (")+at+"): "+reason;
   }
   public static long lastSuccess(Context context){
     return context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)

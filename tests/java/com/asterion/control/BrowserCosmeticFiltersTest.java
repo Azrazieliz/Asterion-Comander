@@ -24,6 +24,9 @@ public final class BrowserCosmeticFiltersTest {
     b.accept("safe.example.com#@#.generic-ad");
     b.accept("news.test#@#.multi-site-banner");
     b.accept("##body");
+    b.accept("##.ad, body");
+    b.accept("##html:has(.ad)");
+    b.accept("##.ad, *");
     b.accept("##*");
     b.accept("##:root");
     b.accept("##div;body{display:none}");
@@ -53,6 +56,14 @@ public final class BrowserCosmeticFiltersTest {
     lacks(other,".targeted-ad{display:none!important;","unrelated domain");
     lacks(other,".multi-site-banner{display:none!important;","unrelated multi");
     lacks(other,"body{display:none", "never hide entire body");
+    lacks(other,".ad, body", "selector list cannot hide body");
+    lacks(other,"html:has", "compound root selector rejected");
+    lacks(other,".ad, *", "selector list cannot hide every element");
+    BrowserCosmeticFilters.Builder limited=new BrowserCosmeticFilters.Builder();
+    for(int i=0;i<6000;i++)limited.accept("##.generic-fixture-"+i+"-long-selector");
+    limited.accept("publisher.test##.site-critical-ad");
+    String prioritized=limited.build().cssForHost("publisher.test");
+    has(prioritized,".site-critical-ad{display:none","site rule survives generic CSS cap");
     lacks(other,":root{display:none", "never hide root");
     lacks(other,"div;body", "no CSS rule injection");
     lacks(other,"{color:red}", "no arbitrary CSS declaration");

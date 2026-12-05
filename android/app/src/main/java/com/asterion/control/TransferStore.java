@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
 /** Authenticated, chunked Wi-Fi receive. Android owns the files; no ADB is used. */
 final class TransferStore {
   static final int CHUNK_MAX = 1024 * 1024;
-  private static final long FILE_MAX = 2L * 1024 * 1024 * 1024;
+  private static final long FILE_MAX = TransferCapacityPolicy.MAX_FILE_BYTES;
   private final Context app;
   private final File journalDir;
   private final File stagingDir;

@@ -12,10 +12,13 @@ if(-not(Test-Path $hostFile) -or -not(Test-Path $key)){exit 1}
 $url=(Get-Content $hostFile -Raw).Trim()
 $token=(Get-Content $key -Raw).Trim()
 if($url -notmatch '^http://[0-9.]+:8911$' -or $token.Length -lt 32){exit 2}
+. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
+$probeLocal=Test-ControlWorkerUrl $url
 $workerOk=$false
 try{
-  $health=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -TimeoutSec 2
-  $workerOk=[bool]$health.ok
+  if(-not $probeLocal){throw 'Saved worker address is no longer local'}
+  $health=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 2
+  $workerOk=[bool]($health.ok -and $health.app -eq 'Asterion Control')
 }catch{}
 # Monitor the private command relay independently of Windows API health.
 # A live process is NOT proof it has fetched or acknowledged a command.
@@ -145,6 +148,20 @@ if($workerOk){
   if($misses -lt 3){exit 0} # Transient outage: avoid unnecessary restarts.
   $listener=Get-NetTCPConnection -State Listen -LocalPort 8911 -ErrorAction SilentlyContinue|Select-Object -First 1
   if($listener){
+    $actual='http://'+$listener.LocalAddress+':8911'
+    if($actual -ne $url -and (Test-ControlWorkerUrl $actual)){
+      # An obsolete address file is not grounds to kill a live worker.
+      $owner=Get-CimInstance Win32_Process -Filter ('ProcessId='+$listener.OwningProcess) -ErrorAction SilentlyContinue
+      if(-not $owner -or $owner.CommandLine -notmatch 'uvicorn\s+asterion_remote\.app:app'){exit 3}
+      try{
+        $live=Invoke-RestMethod ($actual+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop
+        if($live.ok -and $live.app -eq 'Asterion Control'){
+          [IO.File]::WriteAllText($hostFile+'.repair',$actual,(New-Object Text.UTF8Encoding($false)))
+          Move-Item -LiteralPath ($hostFile+'.repair') -Destination $hostFile -Force
+          exit 0
+        }
+      }catch{}
+    }
     $owner=Get-CimInstance Win32_Process -Filter ('ProcessId='+$listener.OwningProcess) -ErrorAction SilentlyContinue
     # Explicitly target the known Asterion worker only, never an unknown listener.
     if(-not $owner -or $owner.CommandLine -notmatch 'uvicorn\s+asterion_remote\.app:app'){exit 3}
@@ -236,7 +253,7 @@ if($nativeRelayOk){
 $nativeFailuresFile=Join-Path $state 'native-wss-handshake-failures.txt'
 $nativeLastRestartFile=Join-Path $state 'native-wss-last-restart.txt'
 try{
-  $phone=Invoke-RestMethod ($url+'/api/v1/phone') -Headers @{Authorization=('Bearer '+$token)} -TimeoutSec 3
+  $phone=Invoke-RestMethod ($url+'/api/v1/phone') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 3
   $direct=$phone.info.remote_transport.direct_mcp
   $rejected=[bool]($nativeRelayOk -and $phone.reachable -and $direct -and
     -not $direct.connected -and $direct.last_stage -eq 'wss_upgrade' -and

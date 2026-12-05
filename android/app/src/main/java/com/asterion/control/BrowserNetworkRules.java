@@ -1,0 +1,241 @@
+package com.asterion.control;
+
+import java.net.URI;
+import java.util.*;
+
+/**
+ * Bounded network-rule subset for BrowserProtection's existing subscriptions.
+ * Does not execute subscription code or regular expressions. Rules whose
+ * required context WebView cannot establish are not treated as host blocks.
+ */
+final class BrowserNetworkRules {
+    private static final int MAX_RULES=120000, MAX_PATTERN=256, MAX_URL=8192, GRAM=5;
+    private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument");
+    private static final String[] MULTIPART={"co","com","org","net","ac","gov","edu"};
+    private BrowserNetworkRules(){}
+
+    private static String lower(String s){return s.toLowerCase(Locale.ROOT);}
+    private static boolean hostValid(String s){
+        return s.length()>=4&&s.length()<=180&&s.contains(".")&&
+            !s.startsWith(".")&&!s.endsWith(".")&&!s.contains("..")&&s.matches("[a-z0-9.-]+");
+    }
+    private static boolean under(String h,String d){return h.equals(d)||h.endsWith("."+d);}
+    private static String site(String host){
+        String[] parts=host.split("\\.");
+        if(parts.length<2)return host;
+        int n=2;
+        if(parts.length>=3&&parts[parts.length-1].length()==2&&
+                Arrays.asList(MULTIPART).contains(parts[parts.length-2]))n=3;
+        return String.join(".",Arrays.copyOfRange(parts,parts.length-n,parts.length));
+    }
+    private static final class Address {
+        final String raw,folded,host,tail;
+        Address(String value){
+            URI u=URI.create(value);
+            if(value.length()>MAX_URL||u.getHost()==null||u.getRawUserInfo()!=null||
+               !("http".equalsIgnoreCase(u.getScheme())||"https".equalsIgnoreCase(u.getScheme())))
+                throw new IllegalArgumentException("Invalid web address");
+            raw=value; folded=lower(value);host=lower(u.getHost());
+            String path=u.getRawPath();
+            tail=(u.getPort()<0?"":":"+u.getPort())+(path==null?"":path)+
+                (u.getRawQuery()==null?"":"?"+u.getRawQuery());
+        }
+    }
+    /** Only explicit request metadata is used; extensions do not prove types. */
+    static String requestType(Map<String,String> headers){
+        if(headers==null)return "";
+        String dest="";
+        for(Map.Entry<String,String> e:headers.entrySet())
+            if("sec-fetch-dest".equalsIgnoreCase(e.getKey())&&e.getValue()!=null)
+                dest=lower(e.getValue().trim());
+        switch(dest){
+            case "script":case "worker":case "sharedworker":case "serviceworker":return "script";
+            case "image":return "image";
+            case "style":return "stylesheet";
+            case "font":return "font";
+            case "audio":case "video":case "track":return "media";
+            case "iframe":case "frame":return "subdocument";
+            default:return "";
+        }
+    }
+    private static final class Rule {
+        String domain="",pattern="",gram="";
+        boolean exception,caseSensitive,start,end;
+        int party=0; // 0 any, 1 third-party, -1 first-party
+        final Set<String> include=new HashSet<>(),exclude=new HashSet<>(),
+            types=new HashSet<>(),excludedTypes=new HashSet<>();
+        boolean applies(Address a,Address page,String type,boolean navigation){
+            if(navigation){
+                // Automatic main-frame redirect protection is deliberately
+                // narrower than resource interception. Do not treat arbitrary
+                // path/asset filters as document-navigation policy.
+                if(domain.isEmpty()||!"^".equals(pattern)||!types.isEmpty()||
+                   !excludedTypes.isEmpty()||party==-1||site(a.host).equals(site(page.host)))return false;
+            }
+            if(!domain.isEmpty()&&!under(a.host,domain))return false;
+            for(String d:exclude)if(under(page.host,d))return false;
+            if(!include.isEmpty()&&include.stream().noneMatch(d->under(page.host,d)))return false;
+            if(party!=0&&((!site(a.host).equals(site(page.host)))!=(party==1)))return false;
+            if((!types.isEmpty()||!excludedTypes.isEmpty())&&type.isEmpty())return false;
+            if(!types.isEmpty()&&!types.contains(type)||excludedTypes.contains(type))return false;
+            String value=domain.isEmpty()?a.raw:a.tail;
+            if(!caseSensitive)value=domain.isEmpty()?a.folded:lower(value);
+            return glob(value,pattern,start||!domain.isEmpty(),end);
+        }
+    }
+
+    /** Linear-space wildcard NFA: '*' matches any sequence and '^' matches
+     * an ABP separator (or end of URL). No regex backtracking on network data. */
+    private static boolean glob(String value,String pattern,boolean start,boolean end){
+        if(pattern.isEmpty())return true;
+        if(pattern.indexOf('*')<0&&pattern.indexOf('^')<0){
+            if(start&&end)return value.equals(pattern);
+            if(start)return value.startsWith(pattern);
+            if(end)return value.endsWith(pattern);
+            return value.contains(pattern);
+        }
+        int m=pattern.length();
+        boolean[] state=new boolean[m+1],next=new boolean[m+1];
+        state[0]=true;
+        for(int i=0;i<=value.length();i++){
+            if(!start)state[0]=true;
+            for(int j=0;j<m;j++)if(state[j]&&(pattern.charAt(j)=='*'||
+                (i==value.length()&&pattern.charAt(j)=='^')))state[j+1]=true;
+            if(state[m]&&(!end||i==value.length()))return true;
+            if(i==value.length())break;
+            Arrays.fill(next,false);
+            char c=value.charAt(i);
+            for(int j=0;j<m;j++)if(state[j]){
+                char p=pattern.charAt(j);
+                if(p=='*')next[j]=true;
+                else if(p=='^'?separator(c):p==c)next[j+1]=true;
+            }
+            boolean[] swap=state;state=next;next=swap;
+        }
+        return false;
+    }
+    private static boolean separator(char c){
+        return !((c>='a'&&c<='z')||(c>='A'&&c<='Z')||
+            (c>='0'&&c<='9')||c=='_'||c=='-'||c=='.'||c=='%');
+    }
+    private static String gram(String pattern){
+        String best="";
+        for(String literal:pattern.split("[*^]",-1))
+            if(literal.length()>best.length())best=literal;
+        return best.length()<GRAM?"":lower(best.substring(best.length()-GRAM));
+    }
+    private static Rule parse(String raw){
+        if(raw==null)return null;
+        String s=raw.trim();
+        if(s.isEmpty()||s.length()>1000||s.startsWith("!")||s.startsWith("[")||
+            s.startsWith("#")||s.contains("##")||s.contains("#@#")||
+            s.contains("#?#")||s.contains("#$#"))return null;
+        Rule r=new Rule();
+        if(s.startsWith("@@")){r.exception=true;s=s.substring(2);}
+        int dollar=s.indexOf('$');
+        if(dollar>=0){
+            String options=s.substring(dollar+1);s=s.substring(0,dollar);
+            if(options.isEmpty())return null;
+            for(String option:options.split(",",-1)){
+                String opt=lower(option);
+                if("third-party".equals(opt)||"~third-party".equals(opt)){
+                    int n=opt.startsWith("~")?-1:1;
+                    if(r.party!=0&&r.party!=n)return null;
+                    r.party=n;
+                }else if("match-case".equals(opt))r.caseSensitive=true;
+                else if(opt.startsWith("domain=")){
+                    String[] domains=opt.substring(7).split("\\|",-1);
+                    if(domains.length>64)return null;
+                    for(String d:domains){
+                        boolean excluded=d.startsWith("~");
+                        if(excluded)d=d.substring(1);
+                        if(!hostValid(d))return null;
+                        (excluded?r.exclude:r.include).add(d);
+                    }
+                }else{
+                    boolean excluded=opt.startsWith("~");
+                    String type=excluded?opt.substring(1):opt;
+                    if(!TYPES.contains(type))return null;
+                    (excluded?r.excludedTypes:r.types).add(type);
+                }
+            }
+        }
+        if(s.startsWith("||")){
+            s=s.substring(2);int at=0;
+            while(at<s.length()){
+                char c=s.charAt(at);
+                if((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='.'||c=='-')at++;
+                else break;
+            }
+            r.domain=lower(s.substring(0,at));
+            if(!hostValid(r.domain))return null;
+            s=s.substring(at);
+            // Do not mistake a partial domain glob for a whole hostname.
+            if(!s.isEmpty()&&s.charAt(0)!='^'&&s.charAt(0)!='/'&&s.charAt(0)!=':'&&s.charAt(0)!='|')return null;
+            if(s.isEmpty())s="^";
+            r.start=true;
+        }else if(s.startsWith("|")){r.start=true;s=s.substring(1);}
+        if(s.endsWith("|")){r.end=true;s=s.substring(0,s.length()-1);}
+        if(s.isEmpty()||s.length()>MAX_PATTERN||s.indexOf('|')>=0||s.indexOf('\\')>=0||
+            (r.domain.isEmpty()&&s.startsWith("/")&&s.endsWith("/"))||
+            s.chars().anyMatch(c->c<33||c>126))return null;
+        r.pattern=r.caseSensitive?s:lower(s);
+        if(r.domain.isEmpty()){
+            r.gram=gram(s);
+            if(r.gram.isEmpty())return null; // No unindexed broad rules.
+        }
+        return r;
+    }
+    static final class Builder {
+        private final Map<String,List<Rule>> byHost=new HashMap<>(),byGram=new HashMap<>();
+        private final Set<String> seen=new HashSet<>();
+        private int count=0;
+        boolean accept(String line){
+            if(count>=MAX_RULES||line==null||seen.contains(line))return false;
+            Rule r=parse(line);
+            if(r==null)return false;
+            seen.add(line);
+            Map<String,List<Rule>> index=r.domain.isEmpty()?byGram:byHost;
+            index.computeIfAbsent(r.domain.isEmpty()?r.gram:r.domain,k->new ArrayList<>()).add(r);
+            count++;return true;
+        }
+        Book build(){return new Book(byHost,byGram,count);}
+    }
+    static final class Book {
+        private final Map<String,List<Rule>> hosts,grams;
+        private final int count;
+        Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n){
+            hosts=copy(h);grams=copy(g);count=n;
+        }
+        private static Map<String,List<Rule>> copy(Map<String,List<Rule>> from){
+            Map<String,List<Rule>> out=new HashMap<>();
+            from.forEach((k,v)->out.put(k,Collections.unmodifiableList(new ArrayList<>(v))));
+            return Collections.unmodifiableMap(out);
+        }
+        int count(){return count;}
+        // -1 exception, 0 no match, 1 block
+        int decision(String resource,String page,String type,boolean navigation){
+            if(resource==null||page==null||resource.length()>MAX_URL||page.length()>MAX_URL)return 0;
+            final Address a,o;
+            try{a=new Address(resource);o=new Address(page);}catch(IllegalArgumentException ex){return 0;}
+            Set<Rule> candidates=new LinkedHashSet<>();
+            for(String h=a.host;;){
+                List<Rule> rules=hosts.get(h);if(rules!=null)candidates.addAll(rules);
+                int dot=h.indexOf('.');if(dot<0)break;h=h.substring(dot+1);
+            }
+            if(!navigation){
+                for(int i=0;i+GRAM<=a.folded.length();i++){
+                    List<Rule> rules=grams.get(a.folded.substring(i,i+GRAM));
+                    if(rules!=null)candidates.addAll(rules);
+                }
+            }
+            boolean blocked=false;
+            for(Rule r:candidates){
+                if(!r.applies(a,o,type==null?"":type,navigation))continue;
+                if(r.exception)return -1;
+                blocked=true;
+            }
+            return blocked?1:0;
+        }
+    }
+}

@@ -1,0 +1,70 @@
+package com.asterion.control;
+
+import java.util.Map;
+
+/** Real network rule parser + matcher, without Android or a benchmark fixture. */
+public final class BrowserNetworkRulesTest {
+    private static int checks;
+    private static void check(boolean ok,String msg){checks++;if(!ok)throw new AssertionError(msg);}
+    private static void expect(BrowserNetworkRules.Book b,String resource,String page,String type,boolean nav,int expected){
+        int actual=b.decision(resource,page,type,nav);
+        check(actual==expected,resource+" / "+page+" "+type+" expected "+expected+" got "+actual);
+    }
+    public static void main(String[] args){
+        BrowserNetworkRules.Builder builder=new BrowserNetworkRules.Builder();
+        String[] rules={
+            "||adnet.test^","||publisher.test/assets/promotions/*$~third-party",
+            "/scripts/promotion.js","||cdn.test/ad.js$script,domain=publisher.test|~safe.publisher.test",
+            "@@||cdn.test/ad.js$script,domain=members.publisher.test",
+            "||tracker.test^$third-party","||cdn.test/CaseOnly.js$match-case",
+            "|https://fixed.test/sponsor.js|","@@||adnet.test/essential.js",
+            "||scoped.test^$image","||excluded.test^$~image",
+            "||publisher.test/banners^","||publisher.test/unsafe.js$redirect=noopjs",
+            "||ignored.test^$xmlhttprequest","/complex.*regex/","##.advert",
+            "||bad.test*foo","||cdn.test/ads.js$domain="};
+        int accepted=0;
+        for(String r:rules)if(builder.accept(r))accepted++;
+        check(accepted==12,"exact supported subset "+accepted);
+        check(!builder.accept(rules[0]),"deduplicate");
+        BrowserNetworkRules.Book b=builder.build();
+        check(b.count()==accepted,"count only accepted network rules");
+        expect(b,"https://sub.adnet.test/pixel","https://publisher.test","",false,1);
+        expect(b,"https://adnet.test/essential.js","https://publisher.test","script",false,-1);
+        expect(b,"https://adnet.test.evil.test/pixel","https://publisher.test","",false,0);
+        expect(b,"https://publisher.test/assets/promotions/ad.png","https://publisher.test","image",false,1);
+        expect(b,"https://publisher.test/assets/promotions/ad.png","https://other.test","image",false,0);
+        expect(b,"https://publisher.test/scripts/promotion.js","https://publisher.test","",false,1);
+        expect(b,"https://publisher.test/scripts/main.js","https://publisher.test","script",false,0);
+        expect(b,"https://cdn.test/ad.js","https://publisher.test","script",false,1);
+        expect(b,"https://cdn.test/ad.js","https://publisher.test","image",false,0);
+        expect(b,"https://cdn.test/ad.js","https://publisher.test","",false,0);
+        expect(b,"https://cdn.test/ad.js","https://members.publisher.test","script",false,-1);
+        expect(b,"https://cdn.test/ad.js","https://safe.publisher.test","script",false,0);
+        expect(b,"https://cdn.test/ad.js","https://unrelated.test","script",false,0);
+        expect(b,"https://tracker.test/pixel","https://shop.tracker.test","image",false,0);
+        expect(b,"https://tracker.test/pixel","https://publisher.test","image",false,1);
+        expect(b,"https://cdn.test/CaseOnly.js","https://publisher.test","",false,1);
+        expect(b,"https://cdn.test/caseonly.js","https://publisher.test","",false,0);
+        expect(b,"https://fixed.test/sponsor.js","https://publisher.test","",false,1);
+        expect(b,"https://fixed.test/sponsor.js?x=1","https://publisher.test","",false,0);
+        expect(b,"https://scoped.test/logo.png","https://publisher.test","image",false,1);
+        expect(b,"https://scoped.test/code.js","https://publisher.test","script",false,0);
+        expect(b,"https://excluded.test/logo.png","https://publisher.test","image",false,0);
+        expect(b,"https://excluded.test/code.js","https://publisher.test","script",false,1);
+        expect(b,"https://excluded.test/code.js","https://publisher.test","",false,0);
+        expect(b,"https://publisher.test/banners?x=1","https://publisher.test","",false,1);
+        expect(b,"https://publisher.test/banners","https://publisher.test","",false,1);
+        expect(b,"https://publisher.test/bannersettings","https://publisher.test","",false,0);
+        expect(b,"https://publisher.test/unsafe.js","https://publisher.test","script",false,0);
+        expect(b,"https://ignored.test/","https://publisher.test","",false,0);
+        expect(b,"https://publisher.test/scripts/promotion.js","https://publisher.test","",true,0);
+        expect(b,"https://adnet.test/","https://publisher.test","",true,1);
+        expect(b,"https://adnet.test/","https://adnet.test","",true,0);
+        expect(b,"file:///ads.js","https://publisher.test","",false,0);
+        expect(b,"https://publisher.test/","about:blank","",false,0);
+        check("script".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","script"))),"script evidence");
+        check("".equals(BrowserNetworkRules.requestType(Map.of("Accept","*/*"))),"unknown type");
+        check("stylesheet".equals(BrowserNetworkRules.requestType(Map.of("sec-fetch-dest","style"))),"stylesheet evidence");
+        System.out.println("BROWSER_NETWORK_RULES_PASS "+checks+" assertions");
+    }
+}

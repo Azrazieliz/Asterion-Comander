@@ -34,28 +34,53 @@ public final class AssistantInterfaceProbe extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
-        runOnMainSync(() -> {
-            try {
-                verify();
-                result.putString("stream", "native_interface_passed");
-            } catch (Exception | AssertionError failure) {
-                result.putString("stream", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+        try {
+            Context context=getTargetContext();
+            // The production paths run file preparation and computation off the UI
+            // thread. Mirror that contract; emulator disk I/O must not starve
+            // Android's main looper during a cold boot.
+            android.util.Log.i("ControlInterfaceProbe","adaptive admission");
+            verifyAdaptiveAdmission(context);
+            android.util.Log.i("ControlInterfaceProbe","symbolic computation");
+            verifySymbolicComputation(context);
+            android.util.Log.i("ControlInterfaceProbe","phone export");
+            verifyPhoneExport(context);
+            verifyIncidentSnapshot(context);
+            android.util.Log.i("ControlInterfaceProbe","native interface");
+            runOnMainSync(() -> {
+                try {
+                    verify();
+                    result.putString("stream", "native_interface_passed");
+                } catch (Exception | AssertionError | LinkageError failure) {
+                    android.util.Log.e("ControlInterfaceProbe","Native interface assertion",failure);
+                    result.putString("stream", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+                }
+            });
+            if("native_interface_passed".equals(result.getString("stream"))){
+                android.util.Log.i("ControlInterfaceProbe","indexed project memory");
+                result.putString("memory_scale",verifyIndexedProjectMemory(context).toString());
             }
-        });
-        if("native_interface_passed".equals(result.getString("stream"))){
-            try{
-                result.putString("memory_scale",verifyIndexedProjectMemory(getTargetContext()).toString());
-            }catch(Exception|AssertionError failure){
-                result.putString("stream",failure.getClass().getSimpleName()+": "+failure.getMessage());
-            }
+        } catch(Exception | AssertionError | LinkageError failure){
+            android.util.Log.e("ControlInterfaceProbe","Integration assertion",failure);
+            result.putString("stream",failure.getClass().getSimpleName()+": "+failure.getMessage());
         }
         finish("native_interface_passed".equals(result.getString("stream")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+    private static void verifyIncidentSnapshot(Context context)throws Exception{
+        long before=ControlEventJournal.snapshot(context,1).getLong("retained_count");
+        ControlEventJournal.write(context,"probe_event","isolated_test","failed","fixture_failure",23);
+        ControlEventJournal.write(context,"probe_event","isolated_test","completed","fixture_success",42);
+        JSONObject snap=ControlEventJournal.snapshot(context,2);
+        org.json.JSONArray rows=snap.getJSONArray("events");
+        require(rows.length()==2&&snap.getLong("retained_count")>=2,"bounded retained count");
+        require(rows.getJSONObject(0).getLong("seq")>rows.getJSONObject(1).getLong("seq"),"newest first evidence");
+        require(rows.getJSONObject(0).getLong("utc_ms")>0,"recorded timestamp");
+        require("completed".equals(rows.getJSONObject(0).getString("state"))&&"fixture_failure".equals(rows.getJSONObject(1).getString("reason_code")),"observed state and reason");
+        if(before<4900)require(snap.getLong("retained_count")==before+2,"retained count is not sequence");
     }
 
     private void verify() throws Exception {
         Context context = getTargetContext();
-        verifyAdaptiveAdmission(context);
-        verifySymbolicComputation(context);
         AssistantConversation conversation = new AssistantConversation();
         long revision = conversation.begin("Estimate a transfer");
         conversation.update(revision, "```asterion_ui\n" + DOCUMENT + "```", "completed");
@@ -217,8 +242,86 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         JSONObject metrics=OnDeviceLlm.status(context).getJSONObject("last_completed_generation");
         require("native_symbolic".equals(metrics.getString("engine"))&&!metrics.getBoolean("model_used")
             &&metrics.getBoolean("local_compute_verified"),"truthful model-free telemetry");
+        InferenceGate.Request arithmetic=new InferenceGate.Request();
+        String calculated=OnDeviceLlm.generate(context,
+            "What's √64/0.125+1.11 and is it bigger than 65.9?",arithmetic);
+        require(calculated.contains("No. 65.11 < 65.9")&&"end_of_generation".equals(arithmetic.finishReason()),
+            "owner audit arithmetic end-to-end regression");
+        JSONObject calculationMetrics=OnDeviceLlm.status(context).getJSONObject("last_completed_generation");
+        require("native_calculator".equals(calculationMetrics.getString("engine"))&&
+            !calculationMetrics.getBoolean("model_used")&&calculationMetrics.getBoolean("local_compute_verified"),
+            "verified deterministic calculation without model inference");
     }
 
+
+    private static void verifyPhoneExport(Context context)throws Exception{
+        // Actual Android document provider, private staging and random-access
+        // read, on the disposable emulator only. Never touch an owner device.
+        byte[] source=new byte[PhoneExportStore.CHUNK_MAX*2+37];
+        new java.util.Random(6511).nextBytes(source);
+        android.content.ContentValues values=new android.content.ContentValues();
+        values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"control-export-fixture.bin");
+        values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream");
+        values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"Download/Asterion Control Test");
+        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+        android.content.ContentResolver resolver=context.getContentResolver();
+        android.net.Uri uri=resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+        require(uri!=null,"emulator fixture creation");
+        try{
+            try(java.io.OutputStream out=resolver.openOutputStream(uri)){out.write(source);}
+            android.content.ContentValues published=new android.content.ContentValues();
+            published.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);
+            resolver.update(uri,published,null,null);
+            require(PhoneExportStore.list(context).getJSONArray("exports").length()==0,"no implicit phone export");
+            JSONObject export=PhoneExportStore.prepare(context,uri);
+            String id=export.getString("id");
+            String sha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(source));
+            require(sha.equals(export.getString("sha256"))&&export.getLong("size")==source.length,"actual Android snapshot SHA-256");
+            require(PhoneExportStore.list(context).getJSONArray("exports").getJSONObject(0).getString("id").equals(id),"durable export identity");
+            java.io.ByteArrayOutputStream combined=new java.io.ByteArrayOutputStream();
+            for(int offset=0;offset<source.length;){
+                int length=Math.min(PhoneExportStore.CHUNK_MAX,source.length-offset);
+                JSONObject args=new JSONObject().put("export_id",id).put("offset",offset).put("length",length);
+                JSONObject row=PhoneExportStore.chunk(context,args);
+                byte[] raw=java.util.Base64.getDecoder().decode(row.getString("data"));
+                require(java.util.Arrays.equals(raw,java.util.Arrays.copyOfRange(source,offset,offset+length)),"exact exported range");
+                require(row.getString("data").equals(PhoneExportStore.chunk(context,args).getString("data")),"idempotent export retry");
+                combined.write(raw);offset+=length;
+            }
+            require(java.util.Arrays.equals(source,combined.toByteArray()),"Android multichunk reconstruction");
+            for(JSONObject invalid:new JSONObject[]{
+                new JSONObject().put("export_id","../private").put("offset",0).put("length",1),
+                new JSONObject().put("export_id",id).put("offset",source.length).put("length",1),
+                new JSONObject().put("export_id",id).put("offset",0).put("length",1).put("path","/sdcard")
+            }){
+                try{PhoneExportStore.chunk(context,invalid);throw new AssertionError("unapproved export range accepted");}
+                catch(IllegalArgumentException expected){}
+            }
+            // Simulate an existing 0.9.41 prepared receipt, then add a second file.
+            java.io.File folder=new java.io.File(context.getNoBackupFilesDir(),"native-phone-export-v1");
+            require(new java.io.File(folder,id+".json").renameTo(new java.io.File(folder,"active.json")),"retained legacy receipt");
+            JSONObject second=PhoneExportStore.prepare(context,uri);
+            require(!id.equals(second.getString("id"))&&PhoneExportStore.list(context).getJSONArray("exports").length()==2,"independent prepared files");
+            // A damaged independent record cannot prevent listing/reading
+            // the valid sibling, or cause automatic deletion of its bytes.
+            String broken="a".repeat(32);
+            java.nio.file.Files.writeString(new java.io.File(folder,broken+".json").toPath(),"{invalid");
+            JSONObject inventory=PhoneExportStore.list(context);
+            require(inventory.getInt("unavailable_count")==1&&inventory.getJSONArray("exports").length()==2,"damaged receipt isolated");
+            require(PhoneExportStore.chunk(context,new JSONObject().put("export_id",second.getString("id")).put("offset",0).put("length",1)).getString("sha256").equals(sha),"valid sibling remains readable");
+            PhoneExportStore.revoke(context,second.getString("id"));
+            require(PhoneExportStore.chunk(context,new JSONObject().put("export_id",id).put("offset",0).put("length",1)).getString("sha256").equals(sha),"revoking sibling preserves original");
+            PhoneExportStore.revoke(context);
+            require(PhoneExportStore.list(context).getJSONArray("exports").length()==0,"revocation removes export");
+            try{PhoneExportStore.chunk(context,new JSONObject().put("export_id",id).put("offset",0).put("length",1));throw new AssertionError("revoked export still readable");}
+            catch(IllegalArgumentException expected){}
+            try(java.io.InputStream in=resolver.openInputStream(uri)){
+                require(java.util.Arrays.equals(source,in.readAllBytes()),"original document unchanged by revocation");
+            }
+        }finally{
+            PhoneExportStore.revoke(context);resolver.delete(uri,null,null);
+        }
+    }
 
     private static long metric(String report,String label){
         java.util.regex.Matcher m=java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label)+": ([0-9]+)").matcher(report);

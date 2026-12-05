@@ -3,11 +3,39 @@ on:
   push:
     branches: [work/control-native-compute-20261201]
     paths: ['.github/workflows/control-native-compute.yml', 'android/app/src/main/java/com/asterion/control/AssistantCompute.java', 'android/app/src/main/java/com/asterion/control/OnDeviceLlm.java', 'android/app/src/main/java/com/asterion/control/AssistantActivity.java', 'android/app/src/androidTest/java/com/asterion/control/AssistantInterfaceProbe.java']
+  pull_request:
+    branches: [work/control-native-ai-reconstruction-20261126]
+    paths:
+      - '.github/workflows/control-native-compute.yml'
+      - 'android/app/src/main/java/com/asterion/control/AssistantCalculator.java'
+      - 'android/app/src/main/java/com/asterion/control/OnDeviceLlm.java'
+      - 'android/app/src/main/java/com/asterion/control/AssistantActivity.java'
+      - 'android/app/src/androidTest/java/com/asterion/control/AssistantInterfaceProbe.java'
+      - 'tests/java/com/asterion/control/AssistantCalculatorTest.java'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  calculator-jvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Run existing and owner-audit arithmetic regressions
+        run: |
+          mkdir -p /tmp/control-calculator
+          SRC=android/app/src/main/java/com/asterion/control
+          TEST=tests/java/com/asterion/control
+          javac -encoding UTF-8 -d /tmp/control-calculator "$SRC"/{AssistantCalculator,AssistantStructured}.java "$TEST"/AssistantCalculatorTest.java
+          java -ea -cp /tmp/control-calculator com.asterion.control.AssistantCalculatorTest
   verify-interface:
+    needs: calculator-jvm
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -49,7 +77,8 @@ jobs:
             mkdir -p evidence
             adb install android/app/build/outputs/apk/debug/app-debug.apk
             adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w -r com.asterion.control.test/com.asterion.control.AssistantInterfaceProbe > evidence/native-interface.txt
+            adb shell am instrument -w -r com.asterion.control.test/com.asterion.control.AssistantInterfaceProbe > evidence/native-interface.txt || { adb logcat -d -b crash -t 500 > evidence/emulator-crash.txt; exit 1; }
+            adb logcat -d -b crash -t 500 > evidence/emulator-crash.txt || true
             cat evidence/native-interface.txt
             grep -Fx 'INSTRUMENTATION_RESULT: stream=native_interface_passed' evidence/native-interface.txt
             grep -Fx 'INSTRUMENTATION_CODE: -1' evidence/native-interface.txt

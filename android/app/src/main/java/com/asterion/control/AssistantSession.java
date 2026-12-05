@@ -93,6 +93,7 @@ final class AssistantSession {
                         "android_memory_pressure".equals(reason)?"Stopped because Android reported memory pressure. Partial response retained.":
                         "android_thermal_pressure".equals(reason)?"Stopped because Android reported severe thermal pressure. Partial response retained.":
                         image!=null?"Image analysis did not complete. Check signed visual files, image size and available memory; reattach the image to retry.":
+                        reason!=null&&reason.startsWith("selected_document")?"The selected passages could not be used. Reopen Project sources to check the file or select a smaller page range.":
                         reason!=null&&reason.startsWith("selected_research_source")?"A selected research capture is missing or changed. Reopen the research board to review the selection.":
                         "The local model could not finish. Your message is retained; you can retry.";
                     save(app);changed();
@@ -101,7 +102,9 @@ final class AssistantSession {
         });
     }
     private boolean canOperate(AssistantConversation owner,AssistantConversation.Message message){
-        return !busy()&&conversation==owner&&owner.messages.contains(message)&&message.role.equals("assistant")&&message.state.equals("completed")&&!message.visual;
+        int index=owner.messages.indexOf(message);
+        return !busy()&&conversation==owner&&index>0&&owner.messages.get(index-1).sourceId.isEmpty()&&
+            message.role.equals("assistant")&&message.state.equals("completed")&&!message.visual;
     }
     void authorize(Context context,AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
         if(!canOperate(owner,message)||message.actionRecord!=null)return;
@@ -159,12 +162,13 @@ final class AssistantSession {
     void importPdf(Context context,android.net.Uri uri,String project,int first,int last){
         if(busy()||!project.equals(conversation.project))return;
         Context app=context.getApplicationContext();
+        AssistantConversation owner=conversation;
         actionBusy=true;status="Extracting selected PDF pages locally";changed();
         work.execute(()->{
-            String outcome;
+            String outcome,sourceId="",sourceName="";
             try{
                 ProjectSourceText source=AssistantPdfImport.extract(app,uri,first,last);
-                ControlAssistantMemory.importProjectSource(app,project,source);
+                sourceId=ControlAssistantMemory.importProjectSource(app,project,source);sourceName=source.name;
                 outcome="Encrypted PDF text available: "+source.name+
                     ". Only extracted text is searchable; images and diagrams have not been analyzed.";
             }catch(Exception failure){
@@ -173,8 +177,14 @@ final class AssistantSession {
                 else if("pdf_text_budget".equals(reason))outcome="Selected text exceeds the import budget. Choose a smaller page range.";
                 else outcome="PDF not imported. Check document size, encryption, page range and local storage.";
             }
-            String report=outcome;
-            main.post(()->{actionBusy=false;status=report;changed();});
+            String report=outcome,id=sourceId,name=sourceName;
+            main.post(()->{
+                actionBusy=false;
+                if(owner==conversation&&project.equals(owner.project)&&!id.isEmpty()&&owner.researchSelection==null){
+                    owner.selectSource(id,name);save(app);
+                }
+                status=report;changed();
+            });
         });
     }
     void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter){importModel(context,documents,adapter,false,0);}
