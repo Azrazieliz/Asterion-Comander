@@ -75,6 +75,30 @@ final class ControlEventJournal extends SQLiteOpenHelper {
       }
     } catch(Exception ignored){}
   }
+  /** A bounded newest-first snapshot for the owner-facing incident workspace.
+   * Sequence numbers are identifiers, not counts (old events may be pruned). */
+  static JSONObject snapshot(Context context,int limit)throws Exception{
+    if(limit<1||limit>200)throw new IllegalArgumentException("Invalid snapshot limit");
+    ControlEventJournal journal=get(context);
+    JSONArray rows=new JSONArray();
+    long count=0;
+    synchronized(journal){
+      SQLiteDatabase db=journal.getReadableDatabase();
+      try(Cursor c=db.rawQuery("SELECT COUNT(*) FROM events",null)){
+        if(c.moveToFirst())count=c.getLong(0);
+      }
+      try(Cursor c=db.rawQuery(
+        "SELECT seq,utc_ms,kind,stage,state,reason_code,duration_ms FROM events "+
+        "ORDER BY seq DESC LIMIT ?",new String[]{Integer.toString(limit)})){
+        while(c.moveToNext())rows.put(new JSONObject().put("seq",c.getLong(0))
+          .put("utc_ms",c.getLong(1)).put("kind",c.getString(2))
+          .put("stage",c.getString(3)).put("state",c.getString(4))
+          .put("reason_code",c.getString(5)).put("duration_ms",c.getLong(6)));
+      }
+    }
+    return new JSONObject().put("retained_count",count).put("events",rows)
+      .put("scope","asterion_control_process_only");
+  }
   static JSONObject recent(Context context,long since,int limit)throws Exception{
     if(since<0||limit<1||limit>200)throw new IllegalArgumentException("Invalid cursor or limit");
     ControlEventJournal journal=get(context);

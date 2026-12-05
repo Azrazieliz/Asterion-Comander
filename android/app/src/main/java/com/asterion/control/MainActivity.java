@@ -421,68 +421,90 @@ public final class MainActivity extends Activity {
       default:return "Other or unidentified Android exit";
     }
   }
+  private String eventLabel(String s){
+    return s==null||s.isEmpty()?"Not recorded":s.replace('_',' ').replace(':',' ');
+  }
+  private String incidentTime(long when){
+    return when>0?android.text.format.DateFormat.format("dd MMM yyyy · HH:mm:ss",new java.util.Date(when)).toString():"Time unavailable";
+  }
+  private boolean requiresIncidentReview(JSONObject event){
+    String kind=event.optString("kind"),state=event.optString("state"),reason=event.optString("reason_code");
+    if("owner_requested".equals(reason)||"owner_policy_denied".equals(reason))return false;
+    return kind.endsWith("_error")||kind.endsWith("_failure")||
+      "failed".equals(state)||"error".equals(state)||"timeout".equals(state)||
+      "unavailable".equals(state)||"outcome_unknown".equals(state);
+  }
   private void showLocalDiagnostics(){
-    try{
-      JSONObject head=ControlEventJournal.recent(this,0,1);
-      long latest=head.optLong("latest_sequence",0);
-      JSONObject log=ControlEventJournal.recent(
-        this,Math.max(0,latest-18),20);
-      JSONObject exits=ControlCrashDiagnostics.recentExitHistory(this);
-      org.json.JSONArray entries=log.optJSONArray("events");
-      org.json.JSONArray history=exits.optJSONArray("exits");
-      int crashCount=0,exitCount=history==null?0:history.length();
-      StringBuilder report=new StringBuilder();
-      report.append("Control recorded ").append(latest)
-        .append(" local events. These are only from Control, not other apps.\n");
-      report.append("\nRecent connection and service activity:\n");
-      if(entries==null||entries.length()==0)
-        report.append("No local events in this stored sample.\n");
-      else for(int i=Math.max(0,entries.length()-10);i<entries.length();i++){
-        JSONObject event=entries.optJSONObject(i);
-        if(event==null)continue;
-        String kind=event.optString("kind","event");
-        String state=event.optString("state","");
-        String label=kind.replace('_',' ');
-        if(kind.contains("transport")||kind.contains("wss"))
-          label="Control connection";
-        else if(kind.contains("service"))
-          label="Control background service";
-        report.append("• ").append(label);
-        if(!state.isEmpty())report.append(" — ").append(state.replace('_',' '));
-        report.append("\n");
-      }
-      report.append("\nAndroid process exits (historical): ")
-        .append(exitCount).append("\n");
-      if(history!=null)
-        for(int i=0;i<Math.min(8,history.length());i++){
-          JSONObject exit=history.optJSONObject(i);
-          if(exit==null)continue;
-          int reason=exit.optInt("reason_code",-1);
-          if(reason==4||reason==5||reason==6)crashCount++;
-          report.append("• ").append(localExitMeaning(reason));
-          long at=exit.optLong("timestamp_ms",0);
-          if(at>0)report.append(" · ").append(
-            android.text.format.DateFormat.format(
-              "dd MMM yyyy HH:mm",new java.util.Date(at)));
-          report.append("\n");
-        }
-      report.append("\n").append(crashCount)
-        .append(" crashes/freezes classified among the displayed exit entries. ")
-        .append("Other exits may be normal and do not automatically indicate failures.")
-        .append("\n\nTo investigate another Asterion app, open Incident investigation. ")
-        .append("Its own engine must report events to Control.");
-      new AlertDialog.Builder(this)
-        .setTitle("Control connection & exit history")
-        .setMessage(report.toString())
-        .setNeutralButton("All app incidents",(d,w)->
-          showRemoteSection("diagnostics"))
-        .setPositiveButton("Close",null).show();
-    }catch(Exception e){
-      new AlertDialog.Builder(this).setTitle("History unavailable")
-        .setMessage("Control could not read its own stored history. No conclusion "+
-          "about other apps or current crashes is possible.")
-        .setPositiveButton("Close",null).show();
+    io.execute(()->{
+      JSONObject log,exits;
+      try{log=ControlEventJournal.snapshot(this,120);}
+      catch(Exception e){runOnUiThread(()->{if(!destroyed)toast("Control event history unavailable.");});return;}
+      try{exits=ControlCrashDiagnostics.recentExitHistory(this);}
+      catch(Exception e){exits=new JSONObject();}
+      final JSONObject data=log,exitData=exits;
+      runOnUiThread(()->{if(!destroyed)renderLocalDiagnostics(data,exitData);});
+    });
+  }
+  private void renderLocalDiagnostics(JSONObject data,JSONObject exits){
+    org.json.JSONArray events=data.optJSONArray("events"),history=exits.optJSONArray("exits");
+    int n=events==null?0:events.length(),review=0,crashes=0;
+    for(int i=0;i<n;i++){JSONObject e=events.optJSONObject(i);if(e!=null&&requiresIncidentReview(e))review++;}
+    if(history!=null)for(int i=0;i<history.length();i++){
+      JSONObject e=history.optJSONObject(i);int code=e==null?-1:e.optInt("reason_code",-1);
+      if(code==4||code==5||code==6)crashes++;
     }
+    LinearLayout page=v();pad(page,16,12);
+    LinearLayout overview=card();
+    rowTitle(overview,"Control incidents","Local process and connection evidence",icon("activity",DesignSystem.TEAL,24));
+    margin(overview,t(data.optLong("retained_count")+" retained events · "+n+" shown",14,DesignSystem.TEXT,true),12);
+    margin(overview,t(review+" recorded events for review · "+crashes+" crash/ANR exit records",12,review>0||crashes>0?DesignSystem.WARNING:DesignSystem.MUTED,true),6);
+    margin(overview,t("This is historical evidence, not a live health guarantee. Repeated events may refer to the same incident.",12,DesignSystem.MUTED,false),8);
+    wide(page,overview);gap(page,12);
+    android.widget.Spinner filter=new android.widget.Spinner(this);
+    android.widget.ArrayAdapter<String> options=new android.widget.ArrayAdapter<>(this,
+      android.R.layout.simple_spinner_dropdown_item,new String[]{"All recorded activity","Events for review","Android process exits"});
+    filter.setAdapter(options);wide(page,filter);gap(page,8);
+    LinearLayout entries=v();wide(page,entries);
+    Runnable render=()->{
+      entries.removeAllViews();
+      int mode=filter.getSelectedItemPosition(),shown=0;
+      if(mode==2){
+        if(history==null){
+          wide(entries,t("Android process exit history is unavailable on this device or could not be read.",13,DesignSystem.MUTED,false));
+          return;
+        }
+        for(int i=0;i<history.length();i++){
+          JSONObject e=history.optJSONObject(i);if(e==null)continue;
+          int reason=e.optInt("reason_code",-1);LinearLayout item=card();
+          wide(item,t(localExitMeaning(reason),15,DesignSystem.TEXT,true));
+          margin(item,t(incidentTime(e.optLong("timestamp_ms")),12,DesignSystem.MUTED,false),6);
+          margin(item,t("Android exit reason "+reason+" · status "+e.optInt("status"),12,DesignSystem.MUTED,false),5);
+          wide(entries,item);gap(entries,8);shown++;
+        }
+      }else if(events!=null){
+        for(int i=0;i<events.length();i++){
+          JSONObject e=events.optJSONObject(i);if(e==null)continue;
+          boolean attention=requiresIncidentReview(e);if(mode==1&&!attention)continue;
+          LinearLayout item=card();
+          wide(item,t(eventLabel(e.optString("kind")),15,attention?DesignSystem.WARNING:DesignSystem.TEXT,true));
+          margin(item,t(incidentTime(e.optLong("utc_ms"))+" · "+eventLabel(e.optString("state")),12,DesignSystem.MUTED,false),6);
+          margin(item,t("Stage: "+eventLabel(e.optString("stage")),12,DesignSystem.TEXT,false),6);
+          margin(item,t("Recorded reason: "+eventLabel(e.optString("reason_code"))+
+            (e.optLong("duration_ms")>0?" · "+e.optLong("duration_ms")+" ms":""),12,DesignSystem.MUTED,false),4);
+          wide(entries,item);gap(entries,8);shown++;
+        }
+      }
+      if(shown==0)wide(entries,t("No matching records in this snapshot.",13,DesignSystem.MUTED,false));
+    };
+    filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+      @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){render.run();}
+      @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
+    });
+    ScrollView scroll=new ScrollView(this);scroll.addView(page);render.run();
+    new AlertDialog.Builder(this).setTitle("Incident investigation").setView(scroll)
+      .setPositiveButton("Refresh",(d,w)->showLocalDiagnostics())
+      .setNeutralButton("Other apps",(d,w)->showCrossAppDiagnostics())
+      .setNegativeButton("Close",null).show();
   }
   /** A single readable incident UI, not competing raw JSON dialogs. */
   /** Phone-head diagnostics: query the installed Android partner catalog
@@ -541,7 +563,7 @@ public final class MainActivity extends Activity {
           scroll.setVerticalScrollBarEnabled(false);
           LinearLayout entries=v();entries.setPadding(0,0,0,dp(10));
           scroll.addView(entries);
-          page.addView(scroll,new LinearLayout.LayoutParams(-1,dp(370)));
+          page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
           final AlertDialog dialog=new AlertDialog.Builder(this)
             .setTitle("Asterion apps & diagnostics")
             .setView(page)
@@ -598,6 +620,10 @@ public final class MainActivity extends Activity {
           });
           render.run();
           dialog.show();
+          if(dialog.getWindow()!=null){
+            int height=getResources().getDisplayMetrics().heightPixels;
+            dialog.getWindow().setLayout(-1,Math.min(dp(700),Math.max(dp(240),height-dp(72))));
+          }
         });
       }catch(Exception e){
         runOnUiThread(()->{
@@ -637,29 +663,33 @@ public final class MainActivity extends Activity {
         PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
         battery=power!=null&&power.isIgnoringBatteryOptimizations(getPackageName());
       }catch(Exception ignored){}
-      String[] rows={
-        "Remote touch · Required for phone input · "+(accessibility?"Enabled":"Not granted"),
-        "Screen sharing · Consent per session · "+(capture?"Active":"Not active"),
-        "Notifications · Recommended for background service · "+(notifications?"Allowed":"Not granted"),
-        "Microphone · Optional voice · "+(mic?"Allowed":"Not granted"),
-        "Usage access · Optional app observation · "+(usage?"Allowed":"Not granted"),
-        "Battery restrictions · Recommended for unattended jobs · "+
-          (battery?"Optimization exemption":"Check Samsung settings"),
-        "Install APK updates · Optional · "+(installs?"Allowed":"Not granted"),
-        "WireGuard VPN · Optional, never automatic · "+
-          (state.optBoolean("asterion_vpn_active")?"Active":"Inactive"),
-        "All Android app permissions · View Control settings",
-        "Developer options · Optional diagnostics only · "+
-          (state.optBoolean("developer_options_enabled")?"Enabled":"Disabled")
-      };
-      // Do not setMessage with setItems: Android otherwise hides the list.
-      new AlertDialog.Builder(this).setTitle("Permissions · tap a setting")
-        .setItems(rows,(dlg,item)->openPermissionStep(item))
-        .setPositiveButton("Refresh", (d,w)->showPermissionsHub())
-        .setNegativeButton("Close",null).show();
+      LinearLayout page=v();pad(page,16,10);
+      wide(page,t("Required permissions support specific functions. Android and your explicit consent remain the authority for granting them.",13,DesignSystem.MUTED,false));gap(page,12);
+      final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Permissions & access")
+        .setNegativeButton("Close",null).setPositiveButton("Refresh",(d,w)->showPermissionsHub()).create();
+      permissionRow(page,dialog,0,"Remote touch","Required for phone input",accessibility?"Enabled":"Not granted",accessibility);
+      permissionRow(page,dialog,1,"Screen sharing","Android consent for every capture session",capture?"Active":"Not active",capture);
+      permissionRow(page,dialog,2,"Notifications","Recommended for the background service",notifications?"Allowed":"Not granted",notifications);
+      permissionRow(page,dialog,3,"Microphone","Optional voice input",mic?"Allowed":"Not granted",mic);
+      permissionRow(page,dialog,4,"Usage access","Optional application observation",usage?"Allowed":"Not granted",usage);
+      permissionRow(page,dialog,5,"Battery restrictions","Background reliability depends on system settings",battery?"Optimization exemption":"Check device settings",battery);
+      permissionRow(page,dialog,6,"Install APK updates","Optional; Android confirms installation",installs?"Allowed":"Not granted",installs);
+      boolean vpn=state.optBoolean("asterion_vpn_active");
+      permissionRow(page,dialog,7,"WireGuard VPN","Optional, never enabled automatically",vpn?"Active":"Inactive",vpn);
+      permissionRow(page,dialog,8,"Android app settings","View all Control permissions","Open settings",false);
+      boolean dev=state.optBoolean("developer_options_enabled");
+      permissionRow(page,dialog,9,"Developer options","Optional diagnostics only",dev?"Enabled":"Disabled",dev);
+      ScrollView scroll=new ScrollView(this);scroll.addView(page);dialog.setView(scroll);dialog.show();
     }catch(Exception e){
       toast("Permission status unavailable: "+e.getClass().getSimpleName());
     }
+  }
+  private void permissionRow(LinearLayout page,AlertDialog dialog,int index,String title,String detail,String status,boolean granted){
+    LinearLayout row=clickableCard(()->{dialog.dismiss();openPermissionStep(index);});
+    rowTitle(row,title,detail,icon("arrow",DesignSystem.MUTED,20));
+    margin(row,t(status,13,granted?DesignSystem.TEAL:DesignSystem.MUTED,true),8);
+    row.setContentDescription(title+", "+detail+", "+status+", open settings");
+    wide(page,row);gap(page,8);
   }
   private void openPermissionStep(int selected){
     try{
