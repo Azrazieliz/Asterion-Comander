@@ -44,6 +44,16 @@ public final class AssistantWorkspaceTest {
         truth(passages.excerpts(text).contains("Anorthite crystallizes here"));
         truth(passages.receipt("notes").contains("p. 9"));
         truth(passages.spans.size()<=3);
+        truth(passages.coverage().contains("partial excerpt coverage"));
+        String tiny="First paragraph about apples.\nSecond paragraph about oranges.";
+        DocumentEvidence full=DocumentEvidence.select(tiny,"Explain this document",2000,12);
+        truth(full.coverage().contains("complete extracted text"));truth(full.excerpts(tiny).contains("oranges"));
+        StringBuilder many=new StringBuilder("PDF text extraction (not image or OCR analysis)\nOriginal PDF SHA-256: sample\n");
+        for(int page=1;page<=10;page++)many.append("[PDF page ").append(page).append("]\n").append(("Page "+page+" distinct material. ").repeat(20)).append("\n");
+        DocumentEvidence overview=DocumentEvidence.select(many.toString(),"Summarize the whole document",6000,10);
+        truth(overview.coveredPages>=8);truth(overview.coveredPages<=overview.totalPages);
+        truth(overview.coveredCharacters<=overview.sourceCharacters);truth(overview.spans.size()<=10);
+        truth(overview.coverage().contains("text-bearing pages represented"));
         for(DocumentEvidence.Span span:passages.spans)truth(passages.excerpts(text).contains(text.substring(span.start,span.end)));
         truth(!DocumentEvidence.asksForRequirements("Tell me about a project, please"));
         truth(!DocumentEvidence.asksForRequirements("driver license requirements"));

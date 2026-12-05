@@ -15,7 +15,9 @@ final class DocumentEvidence {
     private static final Pattern PAGE=Pattern.compile("(?m)^\\[PDF page (\\d{1,6})\\]\\r?$");
     private static final Set<String> COMMON=Set.of("and","are","can","does","for","from","have","how","please",
         "that","the","this","was","what","with","would","your","document","file","pdf","about","summary",
-        "les","des","est","que","dans","sur","cette","fichier","texte","résumé");
+        "les","des","est","que","dans","sur","cette","fichier","texte","résumé",
+        "understand","explain","summarize","summarise","overview","comprehensive","describe","contents","read",
+        "expliquer","explique","résumer","comprendre","compris","ensemble","contenu");
     private static final Pattern SPEC=Pattern.compile("\\b(?:ctl-\\d{3}|[rmsb]\\d{2})\\b|\\b(?:specifications?|requirements?|roadmap|milestones?|exigences?|spécifications?)\\b");
     static boolean asksForRequirements(String query){
         if(query==null)return false;
@@ -40,9 +42,20 @@ final class DocumentEvidence {
         String label(){return (page==0?"":"p. "+page+", ")+"chars "+start+"–"+end;}
     }
     final List<Span> spans;
-    private DocumentEvidence(List<Span> spans){this.spans=spans;}
-    static DocumentEvidence select(String source,String question){
+    final int totalSpans,sourceCharacters,coveredCharacters,totalPages,coveredPages;
+    private DocumentEvidence(List<Span> spans,List<Span> all){
+        this.spans=List.copyOf(spans);totalSpans=all.size();
+        int source=0,covered=0;Set<Integer> pages=new HashSet<>(),included=new HashSet<>();
+        for(Span s:all){source+=s.end-s.start;if(s.page>0)pages.add(s.page);}
+        for(Span s:spans){covered+=s.end-s.start;if(s.page>0)included.add(s.page);}
+        sourceCharacters=source;coveredCharacters=covered;totalPages=pages.size();coveredPages=included.size();
+    }
+    static DocumentEvidence select(String source,String question){return select(source,question,7200,3);}
+    /** Exact source blocks, bounded UTF-8 envelope; native tokenization remains final authority. */
+    static DocumentEvidence select(String source,String question,int byteBudget,int maxSpans){
         if(source==null||source.isBlank())throw new IllegalArgumentException("selected_document_empty");
+        if(byteBudget<256||maxSpans<1||maxSpans>64)throw new IllegalArgumentException("selected_document_budget");
+        if(question==null)question="";
         Set<String> query=new HashSet<>();
         Matcher words=WORD.matcher(question.toLowerCase(Locale.ROOT));
         while(words.find()&&query.size()<48){
@@ -63,13 +76,52 @@ final class DocumentEvidence {
         List<Span> ranked=new ArrayList<>(spans);
         ranked.sort(Comparator.comparingInt((Span item)->item.score).reversed().thenComparingInt(item->item.start));
         List<Span> chosen=new ArrayList<>();
-        for(Span span:ranked)if(span.score>0&&chosen.size()<3)chosen.add(span);
-        for(int pos:new int[]{0,spans.size()/2,spans.size()-1}){
-            Span span=spans.get(pos);
-            if(chosen.size()<3&&!chosen.contains(span))chosen.add(span);
+        java.util.Map<Span,Integer> costs=new java.util.IdentityHashMap<>();
+        long allBytes=0;
+        for(Span s:spans){int cost=bytes(source,s);costs.put(s,cost);allBytes+=cost;}
+        if(spans.size()<=maxSpans&&allBytes<=byteBudget)return new DocumentEvidence(spans,spans);
+        boolean overview=query.isEmpty()||question.toLowerCase(Locale.ROOT).matches(
+            "(?s).*(?:summari[sz]|overview|understand|entire document|whole document|résum|compris|ensemble du document).*");
+        int relevantLimit=overview?Math.max(1,maxSpans/3):Math.max(1,(maxSpans*2+2)/3);
+        Set<Integer> selectedPages=new HashSet<>();int used=0;
+        for(Span span:ranked){
+            if(span.score<=0||chosen.size()>=relevantLimit)break;
+            if(overview&&span.page>0&&selectedPages.contains(span.page))continue;
+            int cost=costs.get(span);if(used+cost>byteBudget)continue;
+            chosen.add(span);selectedPages.add(span.page);used+=cost;
         }
+        // Spread the remaining budget over distinct pages and regions, rather than
+        // filling the entire overview with adjacent matches from a single page.
+        while(chosen.size()<maxSpans){
+            Span best=null;double priority=-1;
+            for(Span span:spans){
+                if(chosen.contains(span)||used+costs.get(span)>byteBudget)continue;
+                double distance=chosen.isEmpty()?1.0-(double)span.start/Math.max(1,source.length()):1.0;
+                for(Span other:chosen)distance=Math.min(distance,
+                    (double)Math.abs(span.start-other.start)/Math.max(1,source.length()));
+                double value=distance+(span.page>0&&!selectedPages.contains(span.page)?2.0:0.0)+
+                    (overview?0.0:Math.min(1.0,span.score/8.0));
+                if(value>priority){priority=value;best=span;}
+            }
+            if(best==null)break;
+            chosen.add(best);selectedPages.add(best.page);used+=costs.get(best);
+        }
+        if(chosen.isEmpty())throw new IllegalArgumentException("selected_document_context_too_small");
         chosen.sort(Comparator.comparingInt(span->span.start));
-        return new DocumentEvidence(chosen);
+        return new DocumentEvidence(chosen,spans);
+    }
+    private static int bytes(String source,Span span){
+        int n=span.label().getBytes(java.nio.charset.StandardCharsets.UTF_8).length+12;
+        for(int i=span.start;i<span.end;){
+            int cp=source.codePointAt(i);i+=Character.charCount(cp);
+            n+=cp<32?6:cp=='"'||cp==92?2:cp<128?1:cp<2048?2:cp<65536?3:4;
+        }
+        return n;
+    }
+    String coverage(){
+        return spans.size()+" of "+totalSpans+" text blocks; "+coveredCharacters+" of "+sourceCharacters+
+            " extracted text characters"+(totalPages>0?"; "+coveredPages+" of "+totalPages+" text-bearing pages represented":"")+
+            (spans.size()==totalSpans?" · complete extracted text":" · partial excerpt coverage");
     }
     private static void add(List<Span> spans,String source,int start,int stop,int page,Set<String> query){
         while(start<stop){
@@ -98,6 +150,6 @@ final class DocumentEvidence {
     String receipt(String name){
         List<String> labels=new ArrayList<>();
         for(Span span:spans)labels.add(span.label());
-        return "\n\nSource excerpts supplied · "+name+" · "+String.join(" / ",labels);
+        return "\n\nSource excerpts supplied · "+name+" · "+coverage()+"\n"+String.join(" / ",labels);
     }
 }

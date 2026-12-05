@@ -77,7 +77,8 @@ jobs:
             mkdir -p evidence
             adb install android/app/build/outputs/apk/debug/app-debug.apk
             adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w -r com.asterion.control.test/com.asterion.control.AssistantInterfaceProbe > evidence/native-interface.txt
+            adb shell am instrument -w -r com.asterion.control.test/com.asterion.control.AssistantInterfaceProbe > evidence/native-interface.txt || { adb logcat -d -b crash -t 500 > evidence/emulator-crash.txt; exit 1; }
+            adb logcat -d -b crash -t 500 > evidence/emulator-crash.txt || true
             cat evidence/native-interface.txt
             grep -Fx 'INSTRUMENTATION_RESULT: stream=native_interface_passed' evidence/native-interface.txt
             grep -Fx 'INSTRUMENTATION_CODE: -1' evidence/native-interface.txt
