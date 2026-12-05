@@ -64,3 +64,24 @@ def test_owner_corpus_targets_have_exact_source_spans_and_no_teacher_outputs(tmp
     assert receipt["holdout"]["count"]==12
     assert not metadata["proprietary_teacher_outputs"]
     assert not receipt["maturity_certified"]
+
+
+def test_resume_uses_last_sealed_checkpoint_and_rejects_changed_optimizer(tmp_path):
+    plan={"trainer":"verified", "steps":16}
+    module.atomic_json(tmp_path/"training-plan.json",plan)
+    checkpoints=tmp_path/"checkpoints"
+    complete=checkpoints/"checkpoint-8"
+    complete.mkdir(parents=True)
+    for name in module.RESUME_FILES:
+        (complete/name).write_bytes(name.encode())
+    module.atomic_json(complete/"trainer_state.json",{"global_step":8})
+    module.seal_checkpoint(complete,8,module.digest(plan))
+    partial=checkpoints/"checkpoint-16"
+    partial.mkdir()
+    (partial/"optimizer.pt").write_bytes(b"partial")
+    assert module.resume_checkpoint(tmp_path,plan)==complete
+    with pytest.raises(ValueError,match="plan_mismatch"):
+        module.resume_checkpoint(tmp_path,{**plan,"steps":24})
+    (complete/"optimizer.pt").write_bytes(b"changed")
+    with pytest.raises(ValueError,match="integrity_mismatch"):
+        module.resume_checkpoint(tmp_path,plan)

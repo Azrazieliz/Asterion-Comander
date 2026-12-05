@@ -1,0 +1,135 @@
+name: Control public curriculum and retained-parent training
+on:
+  push:
+    branches: [ai-candidate/continuity-curriculum-20261129]
+    paths:
+      - '.github/workflows/control-ai-public-curriculum.yml'
+  workflow_dispatch:
+    inputs:
+      resume_run:
+        description: Successful run containing the prior fit checkpoint package
+        type: string
+        required: false
+      stop_at:
+        description: Completed updates in this same 96-update fit
+        type: choice
+        options: ['32', '64', '96']
+        default: '32'
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  TOKENIZERS_PARALLELISM: 'false'
+  OMP_NUM_THREADS: '4'
+  PYTHONUNBUFFERED: '1'
+jobs:
+  prepare:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore the exact completed adapter and tokenizer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/15310704918/zip" -o retained124.zip
+          python -m scripts.control_ai_continuity_checkpoint retained124.zip restored
+      - name: Verify public training partitions, independent split and assistant-token masks
+        run: |
+          python -m pip install huggingface-hub==0.34.4 pyarrow==20.0.0 tokenizers==0.22.1 jinja2==3.1.6
+          curl -fsSL --retry 2 'https://qasper-dataset.s3.us-west-2.amazonaws.com/qasper-train-dev-v0.3.tgz' -o qasper.tgz
+          python - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from huggingface_hub import HfApi, hf_hub_download
+          from pathlib import Path
+          from scripts.control_ai_public_curriculum import SOURCES, pack, cpu_phase
+          def prepare(item):
+              kind,(repo,revision,license_,file)=item
+              info=HfApi(token=False).dataset_info(repo,revision=revision,files_metadata=True)
+              licenses=(info.card_data or {}).get("license")
+              assert info.sha==revision and license_ in (licenses if isinstance(licenses,list) else [licenses])
+              if kind!="documents":
+                  hf_hub_download(repo,file,repo_type="dataset",revision=revision,token=False,local_dir=Path("inputs")/repo)
+          with ThreadPoolExecutor(max_workers=3) as pool:
+              list(pool.map(prepare,SOURCES.items()))
+          report=pack(Path("inputs"),Path("qasper.tgz"),Path("restored"),Path("prepared/full"),4096)
+          phase=cpu_phase(Path("prepared/full"),Path("prepared/phase"))
+          print("Verified public examples:",report["training"]["count"])
+          print("Prepared balanced fit:",phase["training"])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: control-public-curriculum-and-cpu-phase
+          path: prepared/
+          retention-days: 45
+          if-no-files-found: error
+  fit:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-public-curriculum-and-cpu-phase
+          path: prepared
+      - uses: actions/download-artifact@v4
+        if: inputs.resume_run != ''
+        with:
+          name: control-next-supervised-checkpoints
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.resume_run }}
+          path: successor
+      - name: Restore exact base and completed 124-update parent once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install transformers==4.57.1 peft==0.17.1 accelerate==1.10.1 bitsandbytes==0.48.2 huggingface-hub==0.34.4 psutil==7.0.0
+          for id in 15246313817 15310704918; do
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "$id.zip"
+          done
+          python -m scripts.control_ai_applied_candidate 15246313817.zip retained --weights
+          python -m scripts.control_ai_continuity_checkpoint 15310704918.zip restored
+          test "$(python -c 'import psutil; print(psutil.virtual_memory().available//(1<<20))')" -ge 13000
+      - name: Fit against the balanced curriculum with verified parent moments
+        env:
+          STOP_AT: ${{ inputs.stop_at || '32' }}
+          RESUME_RUN: ${{ inputs.resume_run }}
+        timeout-minutes: 260
+        run: |
+          bounds=()
+          if [ -n "$RESUME_RUN" ]; then bounds=(--resume); fi
+          if [ "$STOP_AT" != 96 ]; then bounds+=(--checkpoint-stop-at "$STOP_AT"); fi
+          case "$STOP_AT" in 32|64|96) ;; *) exit 4;; esac
+          python -m scripts.control_ai_adaptation train \
+            --base retained/base --revision 5d19c438a3f72bd74a2b1e1f7aa90e24d359c690 \
+            --train prepared/phase/train.jsonl --holdout prepared/phase/holdout.jsonl \
+            --output successor --start-candidate restored/next-candidate --inherit-adam \
+            --device cpu --precision nf4 --memory-budget-mib 12000 --context 1536 \
+            --rank 8 --target-modules q_proj,v_proj --learning-rate 0.000025 --max-steps 96 \
+            --threads 4 --accumulate 1 --save-steps 8 "${bounds[@]}"
+      - name: Retain verified optimizer, scheduler and RNG state even after interruptions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-next-supervised-checkpoints
+          path: successor/
+          if-no-files-found: warn
+          retention-days: 45
+          overwrite: true

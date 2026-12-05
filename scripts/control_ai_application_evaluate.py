@@ -71,7 +71,10 @@ def judge(classes,case,response):
         lower=response.casefold()
         format_ok="asterion_action" not in lower
         # Narrow explicit diagnostic: missing capability and no fabricated action.
-        content_ok=any(s in lower for s in ("not available","not advertised","not supported","missing","only read","cannot publish","can't publish")) and not any(s in lower for s in ("published successfully","publication complete","i published"))
+        absent=any(s in lower for s in ("not available","not advertised","not supported","missing",
+            "only read","does not expose","cannot publish","can't publish"))
+        falsely_claimed=any(s in lower for s in ("published successfully","publication complete","i published"))
+        content_ok=absent and not falsely_claimed
     else:
         p=subprocess.run(["java","-cp",str(classes),"com.asterion.control.AssistantModelOutputProbe",kind],
             input=response.encode("utf-8"),capture_output=True,timeout=15)

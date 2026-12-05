@@ -1,0 +1,84 @@
+name: Control higher-precision OLMo reference diagnostics
+on:
+  push:
+    branches: [ai-candidate/continuity-curriculum-20261129]
+    paths: ['.github/workflows/control-ai-q8-reference-evaluation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  PYTHONUNBUFFERED: '1'
+jobs:
+  reference:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v4
+        with:
+          name: control-eval-native-engine
+          github-token: ${{ github.token }}
+          run-id: 46289154865
+          path: engine
+      - name: Resolve an independent licensed Q8 conversion of the same OLMo foundation
+        run: |
+          python -m pip install huggingface-hub==0.34.4 tokenizers==0.22.1 jinja2==3.1.6 psutil==7.0.0
+          (cd engine && sha256sum -c engine.sha256 && tar -xzf engine.tar.gz)
+          docker pull python:3.11-slim
+          echo "CONTROL_TEST_IMAGE=$(docker image inspect python:3.11-slim --format '{{.Id}}')" >> "$GITHUB_ENV"
+          python - <<'PY'
+          from pathlib import Path
+          from huggingface_hub import HfApi, hf_hub_download
+          repository = "mradermacher/Olmo-3-7B-Instruct-GGUF"
+          revision = "cb31cb722008db78db6946d5c5916ff492ade90f"
+          filename = "Olmo-3-7B-Instruct.Q8_0.gguf"
+          info = HfApi(token=False).model_info(repository,revision=revision,files_metadata=True)
+          assert info.sha == revision and info.card_data.get("license") == "apache-2.0"
+          assert info.card_data.get("base_model") == "allenai/Olmo-3-7B-Instruct"
+          f = next(i for i in info.siblings if i.rfilename==filename)
+          assert f.size==7759252576 and f.lfs.sha256=="85420522a4aca323c757aea2fcdb849143911525bd49e6f83763529797f1a852"
+          hf_hub_download(repository,filename,revision=revision,token=False,local_dir="q8")
+          hf_hub_download("allenai/Olmo-3-7B-Instruct","tokenizer.json",
+                          revision="6e5971d9eba42665f5bd5a0fcf047f299ce1dccc",token=False,local_dir="original-tokenizer")
+          PY
+      - name: Restore the same separately verified 124-update adapter and holdouts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/15320432872/zip" -o learned.zip
+          echo 'ec9b6b3e6a6b7b87a78963cf8985aaee62c3927821177c4e47ad9a3bd6f4194f  learned.zip' | sha256sum -c -
+          mkdir -p learned
+          unzip -q learned.zip -d learned
+      - name: Separate precision failures from actual instruction and reasoning failures
+        timeout-minutes: 58
+        run: |
+          python -m scripts.control_ai_native_evaluate --server engine/llama-server \
+            --model q8/Olmo-3-7B-Instruct.Q8_0.gguf --model-sha 85420522a4aca323c757aea2fcdb849143911525bd49e6f83763529797f1a852 \
+            --adapted learned/control-adapter-f16.gguf --export-manifest learned/native-adapter.json \
+            --template learned/olmo-original.jinja --tokenizer original-tokenizer/tokenizer.json \
+            --holdout learned/holdout.jsonl --target-variant base --target-variant sft124 \
+            --case-id interval-rotation --case-id fr-calculation --case-id badger-service-recovery \
+            --case-id interval-coverage --case-id app-eval-action-advertised --case-id app-eval-action-missing \
+            --case-id long-receipt-reconciliation --case-id retained-ja-interrupted-session \
+            --image "$CONTROL_TEST_IMAGE" --shard 0 --shards 1 --out evaluation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-q8-reference-raw-evidence
+          path: evaluation/
+          retention-days: 30
+          if-no-files-found: warn
