@@ -27,14 +27,23 @@ class VisibleNativeChoices(unittest.TestCase):
         self.assertIn(".setItems(actions,",self.app)
 
     def test_permission_items_are_displayed_not_hidden(self):
-        first=self.permissions.split(".setItems(rows,",1)[0].split(
-            "new AlertDialog.Builder(this)")[-1]
-        self.assertNotIn(".setMessage(",first)
-        self.assertIn("Permissions",first)
-        self.assertIn(".setItems(rows,(dlg,item)->openPermissionStep(item))",self.permissions)
-        for expected in ("Remote touch","Screen sharing","Microphone",
-                         "Usage access","Install APK updates","WireGuard VPN"):
-            self.assertIn(expected,self.permissions)
+        # The reconstructed permission workspace uses one explicit scrollable
+        # view instead of competing AlertDialog message/list panels. Retain the
+        # original behavioral gate, now including every row-to-action mapping.
+        self.assertNotIn(".setMessage(",self.permissions)
+        self.assertIn('setTitle("Permissions & access")',self.permissions)
+        self.assertIn("ScrollView scroll=new ScrollView(this);scroll.addView(page);dialog.setView(scroll);dialog.show();",self.permissions)
+        self.assertIn("LinearLayout row=clickableCard(()->{dialog.dismiss();openPermissionStep(index);});",self.permissions)
+        self.assertIn("wide(page,row)",self.permissions)
+        self.assertIn("row.setContentDescription",self.permissions)
+        expected=("Remote touch","Screen sharing","Notifications","Microphone",
+                  "Usage access","Battery restrictions","Install APK updates",
+                  "WireGuard VPN","Android app settings","Developer options")
+        for i,title in enumerate(expected):
+            self.assertIn(f'permissionRow(page,dialog,{i},"{title}"',self.permissions)
+        self.assertEqual(self.permissions.count("permissionRow(page,dialog,"),len(expected))
+        self.assertIn("ControlPermissionMatrix.status(this)",self.permissions)
+        self.assertIn('setPositiveButton("Refresh",(d,w)->showPermissionsHub())',self.permissions)
 
     def test_approval_confirmation_remains_owner_local(self):
         self.assertIn("if(!bridge)",self.app)
