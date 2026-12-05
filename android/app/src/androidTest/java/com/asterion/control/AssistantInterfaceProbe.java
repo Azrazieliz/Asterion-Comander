@@ -34,29 +34,53 @@ public final class AssistantInterfaceProbe extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
-        runOnMainSync(() -> {
-            try {
-                verify();
-                result.putString("stream", "native_interface_passed");
-            } catch (Exception | AssertionError failure) {
-                result.putString("stream", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+        try {
+            Context context=getTargetContext();
+            // The production paths run file preparation and computation off the UI
+            // thread. Mirror that contract; emulator disk I/O must not starve
+            // Android's main looper during a cold boot.
+            android.util.Log.i("ControlInterfaceProbe","adaptive admission");
+            verifyAdaptiveAdmission(context);
+            android.util.Log.i("ControlInterfaceProbe","symbolic computation");
+            verifySymbolicComputation(context);
+            android.util.Log.i("ControlInterfaceProbe","phone export");
+            verifyPhoneExport(context);
+            verifyIncidentSnapshot(context);
+            android.util.Log.i("ControlInterfaceProbe","native interface");
+            runOnMainSync(() -> {
+                try {
+                    verify();
+                    result.putString("stream", "native_interface_passed");
+                } catch (Exception | AssertionError | LinkageError failure) {
+                    android.util.Log.e("ControlInterfaceProbe","Native interface assertion",failure);
+                    result.putString("stream", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+                }
+            });
+            if("native_interface_passed".equals(result.getString("stream"))){
+                android.util.Log.i("ControlInterfaceProbe","indexed project memory");
+                result.putString("memory_scale",verifyIndexedProjectMemory(context).toString());
             }
-        });
-        if("native_interface_passed".equals(result.getString("stream"))){
-            try{
-                result.putString("memory_scale",verifyIndexedProjectMemory(getTargetContext()).toString());
-            }catch(Exception|AssertionError failure){
-                result.putString("stream",failure.getClass().getSimpleName()+": "+failure.getMessage());
-            }
+        } catch(Exception | AssertionError | LinkageError failure){
+            android.util.Log.e("ControlInterfaceProbe","Integration assertion",failure);
+            result.putString("stream",failure.getClass().getSimpleName()+": "+failure.getMessage());
         }
         finish("native_interface_passed".equals(result.getString("stream")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+    private static void verifyIncidentSnapshot(Context context)throws Exception{
+        long before=ControlEventJournal.snapshot(context,1).getLong("retained_count");
+        ControlEventJournal.write(context,"probe_event","isolated_test","failed","fixture_failure",23);
+        ControlEventJournal.write(context,"probe_event","isolated_test","completed","fixture_success",42);
+        JSONObject snap=ControlEventJournal.snapshot(context,2);
+        org.json.JSONArray rows=snap.getJSONArray("events");
+        require(rows.length()==2&&snap.getLong("retained_count")>=2,"bounded retained count");
+        require(rows.getJSONObject(0).getLong("seq")>rows.getJSONObject(1).getLong("seq"),"newest first evidence");
+        require(rows.getJSONObject(0).getLong("utc_ms")>0,"recorded timestamp");
+        require("completed".equals(rows.getJSONObject(0).getString("state"))&&"fixture_failure".equals(rows.getJSONObject(1).getString("reason_code")),"observed state and reason");
+        if(before<4900)require(snap.getLong("retained_count")==before+2,"retained count is not sequence");
     }
 
     private void verify() throws Exception {
         Context context = getTargetContext();
-        verifyAdaptiveAdmission(context);
-        verifySymbolicComputation(context);
-        verifyPhoneExport(context);
         AssistantConversation conversation = new AssistantConversation();
         long revision = conversation.begin("Estimate a transfer");
         conversation.update(revision, "```asterion_ui\n" + DOCUMENT + "```", "completed");
