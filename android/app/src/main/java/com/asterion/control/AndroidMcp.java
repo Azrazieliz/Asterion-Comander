@@ -56,6 +56,8 @@ final class AndroidMcp {
     tools.put(tool("control_phone_performance_optimize","Prioritize foreground app for 20 minutes by lowering Control overhead",null));
     tools.put(tool("control_phone_ui","Accessible active Android UI hierarchy",null));
     tools.put(tool("control_phone_screen","Current consented live native screen frame",null));
+    tools.put(tool("control_phone_screen_detail","Lossless region of current consented native raster, maximum 131072 pixels",
+      args("left","integer","top","integer","width","integer","height","integer"),"left","top","width","height"));
     tools.put(tool("control_phone_stream_status","Inspect ongoing consented native Android screen-sharing stream without screenshots",null));
     tools.put(tool("control_phone_input","Authorized Android gesture or UI action",args(
       "action","string","x","number","y","number","x2","number","y2","number",
@@ -122,10 +124,22 @@ final class AndroidMcp {
       new JSONObject().put("type","text").put("text",String.valueOf(value))));
   }
   private static JSONObject imageContent(byte[] jpeg)throws Exception{
-    if(jpeg==null||jpeg.length==0)throw new IllegalStateException("Authorized screen frame not ready");
+    return imageContent(jpeg,"image/jpeg");
+  }
+  private static JSONObject imageContent(byte[] pixels,String mime)throws Exception{
+    if(pixels==null||pixels.length==0)throw new IllegalStateException("Authorized screen frame not ready");
+    if(!"image/jpeg".equals(mime)&&!"image/png".equals(mime))throw new IllegalArgumentException("Invalid raster encoding");
     return new JSONObject().put("content",new JSONArray().put(
-      new JSONObject().put("type","image").put("mimeType","image/jpeg")
-      .put("data",Base64.encodeToString(jpeg,Base64.NO_WRAP))));
+      new JSONObject().put("type","image").put("mimeType",mime)
+      .put("data",Base64.encodeToString(pixels,Base64.NO_WRAP))));
+  }
+  private static int pixelArgument(JSONObject args,String key)throws Exception{
+    Object value=args.get(key);
+    if(!(value instanceof Integer)&&!(value instanceof Long))
+      throw new IllegalArgumentException("Native pixel coordinates must be integers");
+    long n=((Number)value).longValue();
+    if(n<0||n>8192)throw new IllegalArgumentException("Native pixel coordinate out of range");
+    return (int)n;
   }
   private static JSONObject invoke(AgentService owner,String name,JSONObject args)throws Exception{
     if(!ControlSecurityPolicy.canTool(owner,name))
@@ -179,6 +193,11 @@ final class AndroidMcp {
         ControlAccessibilityService service=ControlAccessibilityService.active;
         if(service==null)throw new IllegalStateException("Owner has not enabled Android Accessibility");
         return textContent(service.dump());
+      }
+      case "control_phone_screen_detail":{
+        if(args.length()!=4)throw new IllegalArgumentException("Exactly four native pixel bounds required");
+        return imageContent(CaptureService.detailPng(pixelArgument(args,"left"),pixelArgument(args,"top"),
+          pixelArgument(args,"width"),pixelArgument(args,"height")),"image/png");
       }
       case "control_phone_screen":{
         CaptureService.Frame frame=CaptureService.currentFrame(5000L);
