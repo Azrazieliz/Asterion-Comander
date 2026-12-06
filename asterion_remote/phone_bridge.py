@@ -174,7 +174,15 @@ def probe_native_wss_roundtrip(timeout: float = 5.0) -> dict:
                 "error_type": type(exc).__name__}
 
 
-def request(path: str, method: str='GET', payload: dict | None=None, timeout: float=5.0) -> httpx.Response:
+def require_current_pairing(expected:dict) -> dict:
+    current=load()
+    if not current or current.get('base_url')!=expected.get('base_url') or current.get('token')!=expected.get('token'):
+        raise HTTPException(409,'Phone pairing or private callback changed; reconnect before continuing')
+    return current
+
+
+def request(path: str, method: str='GET', payload: dict | None=None, timeout: float=5.0,
+            *,expected_pairing:dict|None=None) -> httpx.Response:
     if path not in {'/health', '/ui', '/input', '/screen', '/stream/status', '/continuation/status', '/continuation/queue', '/continuation/dispatch', '/observation/status', '/observation/events', '/observation/frame', '/voice/status', '/voice/question', '/voice/ack', '/voice/enable', '/voice/stop', '/voice/settings', '/cycles/status', '/cycles/start', '/cycles/pause', '/cycles/resume', '/cycles/stop', '/cycles/confirm-new-chat', '/network/status', '/github-bridge/status', '/performance/status', '/performance/mode', '/performance/optimize', '/diagnostics/logcat', '/diagnostics/exit-history', '/diagnostics/events', '/diagnostics/security', '/diagnostics/permissions', '/diagnostics/vpn', '/apps', '/apps/launch', '/app-bridge/apps', '/app-bridge/invoke', '/app-bridge/operation', '/app-bridge/capabilities', '/intent/dispatch', '/ai/model/status', '/ai/jobs/submit', '/ai/jobs/status', '/ai/jobs/cancel', '/continuation/ack', '/continuation/cancel', '/chat/new' } and not re.fullmatch(r'/observation/frame/frame-[0-9]{10,15}\.jpg',path) and not re.fullmatch(r'/screen/detail/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}',path):
         raise HTTPException(400, 'Unsupported phone API call')
     if method not in ('GET','POST'):
@@ -184,13 +192,17 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
         if method!='GET' or payload:
             raise HTTPException(405,'Screen detail is a read-only native operation')
         screen_detail_path(*map(int,path.split('/')[3:]))
-    p=load()
+    p=require_current_pairing(expected_pairing) if expected_pairing is not None else load()
     if not p: raise HTTPException(503, 'Phone agent not registered')
     started=time.perf_counter()
     headers={'Authorization':'Bearer '+p['token']}
     native = _request_via_outbound_wss(path, method, payload, timeout, p['token'])
     if native is not None:
+        require_current_pairing(p)
         return native
+    # Never carry a former pairing's bearer to a callback that was replaced
+    # while the outbound relay was being tried.
+    require_current_pairing(p)
     # Retrying a GET is safe; POST may already have executed on the phone.
     # A transport-level failure of a POST is an UNKNOWN OUTCOME, not permission
     # to repeat a tap, install, delete, or ChatGPT Send.
@@ -206,6 +218,7 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
             raise HTTPException(503, "Phone command outcome unknown: "+type(exc).__name__) from exc
         try:
             # Fresh socket rather than replaying over a stale pooled connection.
+            require_current_pairing(p)
             with httpx.Client(timeout=timeout,trust_env=False,follow_redirects=False) as retry:
                 r=retry.get(p['base_url']+path,headers=headers)
         except httpx.HTTPError as retry_exc:
@@ -221,6 +234,7 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
         try_record("transport_error",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"phone_http_error"})
         raise HTTPException(503, f'Phone returned {r.status_code}: '+r.text[:300])
+    require_current_pairing(p)
     elapsed=round((time.perf_counter()-started)*1000,1)
     if elapsed>1000:
         try_record("slow_request",component="native_phone_http",severity="warning",
