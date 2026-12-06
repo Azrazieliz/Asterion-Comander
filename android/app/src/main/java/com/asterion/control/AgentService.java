@@ -218,6 +218,8 @@ public final class AgentService extends Service {
       .put("stream_path","/stream")
       .put("requires_bearer_on_private_network",true)
       .put("frame_width",frame==null?0:frame.width).put("frame_height",frame==null?0:frame.height)
+      .put("native_width",frame==null?0:frame.nativeWidth).put("native_height",frame==null?0:frame.nativeHeight)
+      .put("detail_ready",ready).put("detail_max_pixels",131072)
       .put("captured_at_ms",frame==null?JSONObject.NULL:frame.capturedAtMs)
       .put("last_frame_age_ms",frameAge).put("frames_encoded",CaptureService.framesEncoded)
       .put("stream_clients",liveStreamClients.get()).put("stream_client_limit",2);
@@ -565,6 +567,16 @@ public final class AgentService extends Service {
       ControlAccessibilityService a=ControlAccessibilityService.active;
       if(a==null){json(out,503,error("Enable Asterion accessibility service"));return;}
       boolean ok=a.action(body);json(out,ok?200:400,new JSONObject().put("ok",ok));return;
+    }
+    if(method.equals("GET")&&path.matches("/screen/detail/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}")){
+      String[] bounds=path.substring("/screen/detail/".length()).split("/");
+      try{
+        byte[] png=CaptureService.detailPng(Integer.parseInt(bounds[0]),Integer.parseInt(bounds[1]),
+          Integer.parseInt(bounds[2]),Integer.parseInt(bounds[3]));
+        write(out,200,"image/png",png);
+      }catch(IllegalArgumentException invalid){json(out,400,error("Invalid native-pixel region"));}
+      catch(Exception unavailable){json(out,503,error("Fresh authorized native screen detail unavailable"));}
+      return;
     }
     if(method.equals("GET")&&path.equals("/screen")){
       CaptureService.Frame frame=CaptureService.currentFrame(5000L);
