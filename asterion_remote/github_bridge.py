@@ -37,6 +37,8 @@ ALLOWED={
  'phone_bridge_status':('GET','/api/v1/phone/bridge/status'),
  'phone_health':('GET','/api/v1/phone/health'),
  'phone_screen':('GET','/api/v1/phone/screen'),
+ 'phone_screen_status':('GET','/api/v1/phone/screen/status'),
+ 'phone_screen_detail':('GET','/api/v1/phone/screen/detail'),
  'phone_ui':('GET','/api/v1/phone/ui'),
  'phone_input':('POST','/api/v1/phone/input'),
  'phone_continuation_status':('GET','/api/v1/phone/continuation/status'),
@@ -370,6 +372,17 @@ def run(request,key):
         if args.keys()&region and not region<=args.keys():
             raise ValueError("Screenshot region requires left, top, width and height")
         return pc(path+("?" + urllib.parse.urlencode(args) if args else ""),key,binary=True)
+    if op=='phone_screen_detail':
+        fields=("left","top","width","height")
+        if set(args)!=set(fields) or any(type(args[k]) is not int or not 0<=args[k]<=8192 for k in fields):
+            raise ValueError("Invalid native pixel bounds")
+        if (not 0<args["width"]*args["height"]<=131072 or
+                args["left"]+args["width"]>8192 or args["top"]+args["height"]>8192):
+            raise ValueError("Native detail region exceeds bounds")
+        result=pc(path+"?"+urllib.parse.urlencode(args),key,binary=True)
+        if result.get("mime")!="image/png" or (result.get("width"),result.get("height"))!=(args["width"],args["height"]):
+            raise ValueError("Native detail dimensions or encoding differ from request")
+        return result
     if op=='phone_observation_get_frame':
         frame=args.get("frame_id")
         if set(args)!={"frame_id"} or not isinstance(frame,str) or not re.fullmatch(r"frame-[0-9]{10,15}\.jpg",frame):
