@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 import httpx
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from .diagnostic_core import try_record
 import time
 
@@ -36,6 +36,26 @@ class PhoneInput(BaseModel):
     y2: float | None = None
     duration_ms: int | None = Field(default=None, ge=100, le=5000)
     text: str | None = Field(default=None, max_length=2000)
+    preview_width: int | None = Field(default=None,strict=True,ge=1,le=8192)
+    preview_height: int | None = Field(default=None,strict=True,ge=1,le=8192)
+
+    @model_validator(mode="after")
+    def preview_geometry(self):
+        if (self.preview_width is None)!=(self.preview_height is None):
+            raise ValueError("Both preview dimensions are required")
+        if self.preview_width is not None and self.action not in ("tap","swipe","long_press"):
+            raise ValueError("Preview geometry is only valid for a coordinate gesture")
+        if self.action in ("tap","swipe","long_press"):
+            import math
+            points=[self.x,self.y]
+            if self.action=="swipe":points.extend((self.x2,self.y2))
+            if any(v is None or not math.isfinite(v) or v<0 for v in points):
+                raise ValueError("Explicit finite gesture coordinates required")
+            if self.preview_width is not None and any(
+                v>=self.preview_width if i%2==0 else v>=self.preview_height
+                for i,v in enumerate(points)):
+                raise ValueError("Gesture outside preview")
+        return self
 
 def validate_base(base: str) -> str:
     u = urlparse(base)
