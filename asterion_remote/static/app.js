@@ -77,14 +77,40 @@ async function connect(){
    toast(e);
  }
 }
-async function shot(url,img,placeholder,key){if(!state.token)return;const blob=await request(url,{blob:true});const object=URL.createObjectURL(blob);if(state[key])URL.revokeObjectURL(state[key]);state[key]=object;img.src=object;img.classList.add('shown');$(placeholder).style.display='none';}
+async function showDecodedFrame(img,blob,placeholder,key){
+ const object=URL.createObjectURL(blob);
+ const old=img.dataset.objectUrl;
+ const previous=state[key];
+ img.dataset.frameAt='';img.dataset.objectUrl=object;state[key]=object;
+ img.src=object;
+ if(old&&old!==object)URL.revokeObjectURL(old);
+ if(previous&&previous!==old&&previous!==object)URL.revokeObjectURL(previous);
+ try{await img.decode();}catch(e){return false;}
+ if(img.dataset.objectUrl!==object||img.src!==object||!img.naturalWidth||!img.naturalHeight)return false;
+ img.dataset.frameAt=String(performance.now());
+ img.classList.add('shown');$(placeholder).style.display='none';
+ return true;
+}
+async function shot(url,img,placeholder,key){
+ if(!state.token)return;
+ const page=state.page,device=state.device;
+ const blob=await request(url,{blob:true});
+ if(state.page!==page||state.device!==device)return;
+ await showDecodedFrame(img,blob,placeholder,key);
+}
 async function screen(){
  if(!state.token||state.busy)return;
- if(state.page==='android'&&state.device==='native'&&state.phoneInfo?.capture===false){
-   phoneStatus('Phone connected · Screen sharing is paused. Start it in Control.');return;
- }
  state.busy=true;
  try{
+   if(state.page==='android'&&state.device==='native'&&state.phoneInfo?.capture===false){
+     // A cached paused flag must not permanently suppress capture after
+     // the owner accepts Android's normal screen-sharing consent.
+     const current=await request('/phone/health');
+     if(state.page!=='android'||state.device!=='native')return;
+     state.phoneInfo=current;
+     if(!current.capture){phoneStatus('Phone connected · Screen sharing is paused. Start it in Control.');return;}
+     if(!live)startLive();
+   }
    if(state.page==='desktop')await shot('/screen'+qp({monitor:$('#desktop-monitor').value}),$('#desktop-image'),'#desktop-empty','imageUrl');
    else if(state.page==='android'&&state.device)await shot(state.device==='native'?'/phone/screen':'/android/'+encodeURIComponent(state.device)+'/screen',$('#android-image'),'#android-empty','phoneUrl');
  }catch(e){
@@ -431,7 +457,9 @@ async function loadDiagnostics(){
 async function discoverMonitors(){try{const data=await request('/monitors');const select=$('#desktop-monitor');select.replaceChildren();for(const m of data.items){const o=document.createElement('option');o.value=m.index;o.textContent=m.index===0?'All monitors':'Monitor '+m.index;select.append(o);}select.value=String(data.items.length>1?1:0);}catch(e){toast(e.message)}}
 function startScreenRefresh(){clearInterval(frameTimer);frameTimer=setInterval(()=>{if(live&&live.readyState===WebSocket.OPEN)return;if(!state.token)return;if(state.page==='desktop'||state.page==='android'&&state.device)screen();},1600);}
 function startLive(){
- clearTimeout(liveRetry);clearPendingInputs(new Error('Live stream replaced'));if(live){live.onclose=null;live.close();live=null;} liveTarget=null;
+ clearTimeout(liveRetry);clearPendingInputs(new Error('Live stream replaced'));
+ if(liveTarget==='phone')$('#android-image').dataset.frameAt='';
+ if(live){live.onclose=null;live.close();live=null;} liveTarget=null;
  if(!state.token)return;
  if(state.page==='android'&&state.device==='native'&&state.phoneInfo?.capture===false)return;
  const target=state.page==='desktop'?'desktop':state.page==='android'&&state.device==='native'?'phone':null;
@@ -440,7 +468,9 @@ function startLive(){
  const ws=new WebSocket(protocol+'//'+location.host+'/api/v1/stream/'+target);
  live=ws;liveTarget=target;ws.binaryType='blob';
  ws.onopen=()=>ws.send(JSON.stringify({token:state.token,monitor:Number($('#desktop-monitor').value),fps:Number($('#desktop-fps').value)}));
+ let continuous=true;
  ws.onmessage=e=>{
+   if(live!==ws)return;
    if(typeof e.data==='string'){
      try{
        const data=JSON.parse(e.data);
@@ -451,12 +481,14 @@ function startLive(){
            if(data.ok){
              const rtt=Math.round(performance.now()-entry.started);
              const signal=document.querySelector('.signal');
-             if(signal)signal.textContent='● DIRECT LIVE · input '+rtt+' ms';
+             if(signal)signal.textContent=(continuous?'● LIVE':'● AUTHENTICATED SCREEN READS')+' · input '+rtt+' ms';
              entry.resolve({ok:true,rtt_ms:rtt,device_ms:data.device_ms});
            }else entry.reject(new Error(data.error||'Input refused'));
          }
+       }else if(data.type==='stream_transport'){
+         continuous=data.continuous===true;
        }else if(data.type==='error'){
-         if(target==='phone')phoneStatus(friendlyError(data.error||'Live phone stream unavailable'));
+         if(target==='phone'){$('#android-image').dataset.frameAt='';phoneStatus(friendlyError(data.error||'Live phone stream unavailable'));}
          else toast(data.error||'Live stream error');
        }else if(data.error){if(target==='phone')phoneStatus(friendlyError(data.error));else toast(data.error);}
      }catch(ex){toast('Invalid stream response');}
@@ -464,17 +496,82 @@ function startLive(){
    }
    if(state.page!==(target==='desktop'?'desktop':'android'))return;
    const img=target==='desktop'?$('#desktop-image'):$('#android-image');
-   const obj=URL.createObjectURL(e.data);const old=img.dataset.objectUrl;
-   img.src=obj;img.dataset.objectUrl=obj;img.classList.add('shown');
-   (target==='desktop'?$('#desktop-empty'):$('#android-empty')).style.display='none';
-    if(target==='phone')phoneStatus('Phone connected · Live screen sharing', 'good');
-   if(old)URL.revokeObjectURL(old);
+   showDecodedFrame(img,e.data,target==='desktop'?'#desktop-empty':'#android-empty',
+     target==='desktop'?'imageUrl':'phoneUrl').then(shown=>{
+       if(shown&&live===ws&&target==='phone')
+         phoneStatus(continuous?'Phone connected · Continuous screen sharing':'Phone connected · Authenticated screen updates','good');
+     });
  };
- ws.onclose=()=>{if(live===ws){live=null;liveTarget=null;clearPendingInputs(new Error('Live connection lost'));liveRetry=setTimeout(startLive,2500);}};
+ ws.onclose=()=>{if(live===ws){
+   if(target==='phone')$('#android-image').dataset.frameAt='';
+   live=null;liveTarget=null;clearPendingInputs(new Error('Live connection lost'));liveRetry=setTimeout(startLive,2500);
+ }};
  ws.onerror=()=>{};
 }
-function screenCoords(img, ev){const r=img.getBoundingClientRect();const width=img.naturalWidth,height=img.naturalHeight;const scale=Math.min(r.width/width,r.height/height);const renderW=width*scale,renderH=height*scale;const offsetX=(r.width-renderW)/2, offsetY=(r.height-renderH)/2;const x=Math.round((ev.clientX-r.left-offsetX)/scale),y=Math.round((ev.clientY-r.top-offsetY)/scale);if(x<0||y<0||x>=width||y>=height)return null;return {x,y};}
-function bindPointer(img,mode){let pressed=null;img.addEventListener('pointerdown',ev=>{pressed={...screenCoords(img,ev),time:Date.now()};if(!Number.isFinite(pressed.x))pressed=null;img.setPointerCapture(ev.pointerId)});img.addEventListener('pointerup',async ev=>{if(!pressed)return;const end=screenCoords(img,ev);if(!end){pressed=null;return;}const begin=pressed;pressed=null;const elapsed=Date.now()-begin.time;const distance=Math.hypot(end.x-begin.x,end.y-begin.y);try{if(mode==='desktop'){if(distance>18){await controlInput('desktop',{action:'drag',monitor:Number($('#desktop-monitor').value),x:begin.x,y:begin.y,to_x:end.x,to_y:end.y,seconds:Math.max(.2,Math.min(3,elapsed/1000))})}else{await controlInput('desktop',{action:state.desktopRight?'right_click':'click',monitor:Number($('#desktop-monitor').value),...end});}}else if(state.device){const action=distance>30?'swipe':elapsed>600?'long_press':'tap';if(state.device==='native'){const inf=state.phoneInfo||{};const sx=(inf.screen_width||img.naturalWidth)/img.naturalWidth,sy=(inf.screen_height||img.naturalHeight)/img.naturalHeight;await androidAction({action,x:Math.round(begin.x*sx),y:Math.round(begin.y*sy),x2:Math.round(end.x*sx),y2:Math.round(end.y*sy),duration_ms:Math.max(200,Math.min(5000,elapsed))});}else await androidAction({action,x:begin.x,y:begin.y,to_x:end.x,to_y:end.y,duration_ms:Math.max(200,Math.min(10000,elapsed))});}if(!live)setTimeout(screen,250);}catch(e){toast(e.message)}});img.addEventListener('contextmenu',e=>e.preventDefault());}
+function screenCoords(img,ev){
+ const r=img.getBoundingClientRect(),width=img.naturalWidth,height=img.naturalHeight;
+ if(!img.complete||!width||!height||r.width<=0||r.height<=0)return null;
+ const scale=Math.min(r.width/width,r.height/height);
+ const offsetX=(r.width-width*scale)/2,offsetY=(r.height-height*scale)/2;
+ const x=Math.floor((ev.clientX-r.left-offsetX)/scale),y=Math.floor((ev.clientY-r.top-offsetY)/scale);
+ if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=width||y>=height)return null;
+ return {x,y};
+}
+function previewGesture(action,begin,end,elapsed,width,height,info){
+ const duration_ms=Math.max(200,Math.min(5000,elapsed));
+ if(info?.screen_preview_input_v1===true)
+   return {action,x:begin.x,y:begin.y,x2:end.x,y2:end.y,duration_ms,preview_width:width,preview_height:height};
+ // Compatibility with the installed older phone: use only fresh measured
+ // dimensions from the legacy API, and reject letterboxed/rotated geometry.
+ const sw=Number(info?.screen_width),sh=Number(info?.screen_height);
+ if(!info?.capture||info.frame_width!==width||info.frame_height!==height||
+    !Number.isInteger(sw)||!Number.isInteger(sh)||sw<1||sh<1||
+    Math.abs(height-sh*width/sw)>1)
+   throw Error('Phone capture geometry changed; refresh the screen before touching it');
+ const map=(n,src,dst)=>Math.max(0,Math.min(dst-1,Math.round((n+.5)*dst/src-.5)));
+ return {action,x:map(begin.x,width,sw),y:map(begin.y,height,sh),
+    x2:map(end.x,width,sw),y2:map(end.y,height,sh),duration_ms};
+}
+function bindPointer(img,mode){
+ let pressed=null;
+ const fresh=()=>img.dataset.frameAt!==''&&Number.isFinite(Number(img.dataset.frameAt))&&
+   performance.now()-Number(img.dataset.frameAt)<=5000;
+ img.addEventListener('pointerdown',ev=>{
+   const point=screenCoords(img,ev);
+   if(!point||!fresh()||!ev.isPrimary){pressed=null;return;}
+   pressed={...point,time:Date.now(),pointer:ev.pointerId,w:img.naturalWidth,h:img.naturalHeight,
+     monitor:Number($('#desktop-monitor').value),device:state.device,page:state.page};
+   img.setPointerCapture(ev.pointerId);
+ });
+ img.addEventListener('pointercancel',()=>{pressed=null;});
+ img.addEventListener('lostpointercapture',()=>{pressed=null;});
+ img.addEventListener('pointerup',async ev=>{
+   if(!pressed||pressed.pointer!==ev.pointerId)return;
+   const begin=pressed;pressed=null;
+   const end=screenCoords(img,ev);
+   if(!end||!fresh()||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||
+      begin.page!==state.page||begin.device!==state.device)return;
+   const elapsed=Date.now()-begin.time,distance=Math.hypot(end.x-begin.x,end.y-begin.y);
+   try{
+     if(mode==='desktop'){
+       if(begin.monitor!==Number($('#desktop-monitor').value))return;
+       if(distance>18)await controlInput('desktop',{action:'drag',monitor:begin.monitor,x:begin.x,y:begin.y,to_x:end.x,to_y:end.y,seconds:Math.max(.2,Math.min(3,elapsed/1000))});
+       else await controlInput('desktop',{action:state.desktopRight?'right_click':'click',monitor:begin.monitor,...end});
+     }else if(state.device==='native'){
+       const action=distance>30?'swipe':elapsed>600?'long_press':'tap';
+       let info=state.phoneInfo;
+       if(info?.screen_preview_input_v1!==true){
+         info=await request('/phone/health');
+         if(state.page!==begin.page||state.device!==begin.device||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||!fresh())return;
+         state.phoneInfo=info;
+       }
+       await androidAction(previewGesture(action,begin,end,elapsed,begin.w,begin.h,info));
+     }
+     if(!live)setTimeout(screen,250);
+   }catch(e){toast(e.message);}
+ });
+ img.addEventListener('contextmenu',ev=>ev.preventDefault());
+}
 async function discover(){
  const select=$('#device-select');select.replaceChildren();
  let native=null;
