@@ -208,16 +208,17 @@ public final class AgentService extends Service {
     if(listenerOwner==this){running=false;listenerReady=false;}
   }
   JSONObject nativeStreamStatus()throws Exception{
-    long frameAt=CaptureService.latestAtMs;
-    long frameAge=frameAt<=0?-1:Math.max(0,System.currentTimeMillis()-frameAt);
-    boolean ready=CaptureService.active&&CaptureService.latest!=null
-        &&frameAge>=0&&frameAge<5000L;
+    CaptureService.Frame frame=CaptureService.lastFrameMetadata();
+    long now=android.os.SystemClock.elapsedRealtime();
+    long frameAge=frame==null?-1:frame.ageMs(now);
+    boolean ready=frame!=null&&frame.fresh(now,5000L);
     return new JSONObject().put("ok",true).put("capture_authorized",CaptureService.active)
       .put("stream_ready",ready).put("stream_format","multipart/x-mixed-replace")
       .put("transport","native_android_mediaprojection_mjpeg")
       .put("stream_path","/stream")
       .put("requires_bearer_on_private_network",true)
-      .put("frame_width",CaptureService.width).put("frame_height",CaptureService.height)
+      .put("frame_width",frame==null?0:frame.width).put("frame_height",frame==null?0:frame.height)
+      .put("captured_at_ms",frame==null?JSONObject.NULL:frame.capturedAtMs)
       .put("last_frame_age_ms",frameAge).put("frames_encoded",CaptureService.framesEncoded)
       .put("stream_clients",liveStreamClients.get()).put("stream_client_limit",2);
   }
@@ -566,9 +567,10 @@ public final class AgentService extends Service {
       boolean ok=a.action(body);json(out,ok?200:400,new JSONObject().put("ok",ok));return;
     }
     if(method.equals("GET")&&path.equals("/screen")){
-      byte[] b=CaptureService.latest;
-      if(b==null){json(out,503,error("Start screen sharing on the phone"));return;}
-      write(out,200,"image/jpeg",b);return;
+      CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+      if(frame==null){json(out,503,error(CaptureService.active?
+        "No fresh screen frame; wait for live capture":"Start screen sharing on the phone"));return;}
+      write(out,200,"image/jpeg",frame.jpeg);return;
     }
     if(method.equals("GET")&&path.equals("/stream/status")){
       json(out,200,nativeStreamStatus());return;
@@ -587,17 +589,16 @@ public final class AgentService extends Service {
           +"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
           +"Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
-        long lastSentAt=0L;
+        CaptureService.Frame lastSent=null;
         while(alive&&CaptureService.active&&!s.isClosed()){
-          byte[] frame=CaptureService.latest;
-          long frameAt=CaptureService.latestAtMs;
-          if(frameAt<=0||System.currentTimeMillis()-frameAt>10000L)break;
-          if(frame!=null&&frameAt>lastSentAt){
+          CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+          if(frame==null)break;
+          if(frame!=lastSent){
             String headers="--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "
-              +frame.length+"\r\n\r\n";
+              +frame.jpeg.length+"\r\n\r\n";
             out.write(headers.getBytes(StandardCharsets.UTF_8));
-            out.write(frame);out.write("\r\n".getBytes(StandardCharsets.UTF_8));
-            out.flush();lastSentAt=frameAt;
+            out.write(frame.jpeg);out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();lastSent=frame;
           }
           Thread.sleep(35);
         }
