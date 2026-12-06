@@ -637,13 +637,23 @@ public final class ControlAccessibilityService extends AccessibilityService {
           android.view.WindowManager manager=getSystemService(android.view.WindowManager.class);
           if(manager==null){ticket.complete(false);return;}
           manager.getDefaultDisplay().getRealMetrics(metrics);
-          float x=validatedCoordinate(a,"x",metrics.widthPixels),
-                y=validatedCoordinate(a,"y",metrics.heightPixels);
+          int sourceW=metrics.widthPixels,sourceH=metrics.heightPixels;
+          if(a.has("preview_width")||a.has("preview_height")){
+            int requestedW=exactDimension(a,"preview_width"),requestedH=exactDimension(a,"preview_height");
+            CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+            if(frame==null||!ScreenGesturePolicy.compatible(requestedW,requestedH,frame.width,frame.height,
+                frame.nativeWidth,frame.nativeHeight,metrics.widthPixels,metrics.heightPixels)){
+              ticket.complete(false);return;
+            }
+            sourceW=requestedW;sourceH=requestedH;
+          }
+          float x=validatedCoordinate(a,"x",sourceW,metrics.widthPixels),
+                y=validatedCoordinate(a,"y",sourceH,metrics.heightPixels);
           Path p = new Path(); p.moveTo(x,y);
           long duration = 55;
           if(cmd.equals("swipe")){
-            p.lineTo(validatedCoordinate(a,"x2",metrics.widthPixels),
-                     validatedCoordinate(a,"y2",metrics.heightPixels));
+            p.lineTo(validatedCoordinate(a,"x2",sourceW,metrics.widthPixels),
+                     validatedCoordinate(a,"y2",sourceH,metrics.heightPixels));
             duration=Math.max(100,Math.min(5000,a.optLong("duration_ms",400)));
           }
           if(cmd.equals("long_press")) duration = Math.max(550,Math.min(2500,a.optLong("duration_ms",900)));
@@ -677,13 +687,18 @@ public final class ControlAccessibilityService extends AccessibilityService {
     try{return ticket.await(7,TimeUnit.SECONDS);}
     finally{main.removeCallbacks(dispatch);}
   }
-  private static float validatedCoordinate(JSONObject value,String name,int bound)throws Exception{
+  private static int exactDimension(JSONObject value,String name)throws Exception{
+    Object raw=value.get(name);
+    if(!(raw instanceof Integer)&&!(raw instanceof Long))
+      throw new IllegalArgumentException("Preview geometry must use integer pixels");
+    long n=((Number)raw).longValue();
+    if(n<1||n>8192)throw new IllegalArgumentException("Invalid preview geometry");
+    return (int)n;
+  }
+  private static float validatedCoordinate(JSONObject value,String name,int source,int destination)throws Exception{
     Object raw=value.get(name);
     if(!(raw instanceof Number))throw new IllegalArgumentException("Invalid remote gesture coordinate");
-    double n=((Number)raw).doubleValue();
-    if(!Double.isFinite(n)||n<0||n>=bound)throw new IllegalArgumentException("Remote gesture outside display");
-    // Prevent rounding a valid double into the out-of-range final pixel.
-    return (float)Math.min(n,bound-1.0);
+    return ScreenGesturePolicy.coordinate(((Number)raw).doubleValue(),source,destination);
   }
   /** Current visible package, sampled on Accessibility's main thread.
    * Used only to prevent screen evidence from crossing application boundaries.
