@@ -1,4 +1,20 @@
 plugins { id 'com.android.application' }
+
+// A real owner candidate must use the exact staged model/runtime delivery.
+// Debug/source-only CI retains its existing test fixture assets.
+def aiDeliveryPath = System.getenv('ASTERION_CONTROL_AI_DELIVERY_ROOT')
+def aiDelivery = aiDeliveryPath ? file(aiDeliveryPath) : null
+def aiPackPython = System.getenv('ASTERION_CONTROL_PACK_PYTHON') ?: 'python'
+def aiPackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_ai_release_pack.py')
+def ownerVersionCode = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_CODE')
+def ownerVersionName = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_NAME')
+if ((ownerVersionCode == null) != (ownerVersionName == null)) {
+  throw new GradleException('Both owner release version values must be supplied together')
+}
+if (ownerVersionCode != null && (!(ownerVersionCode ==~ /[0-9]{1,9}/) ||
+    ownerVersionCode.toInteger() <= 941 || !(ownerVersionName ==~ /[0-9]+\.[0-9]+\.[0-9]+/))) {
+  throw new GradleException('Owner candidate needs a new, explicit upgrade version')
+}
 android {
   namespace 'com.asterion.control'
   compileSdk 37
@@ -6,9 +22,19 @@ android {
     applicationId 'com.asterion.control'
     minSdk 29
     targetSdk 35
-    versionCode 941
-    versionName '0.9.41'
+    versionCode ownerVersionCode == null ? 941 : ownerVersionCode.toInteger()
+    versionName ownerVersionName == null ? '0.9.41' : ownerVersionName
     testInstrumentationRunner 'com.asterion.control.AssistantInterfaceProbe'
+  }
+  if (aiDelivery != null) {
+    // Replace the entire main asset tree, not an overlay that leaves behind
+    // old donor weights. The staging tool preserves non-AI assets.
+    sourceSets {
+      main {
+        assets.setSrcDirs([new File(aiDelivery, 'assets')])
+        jniLibs.setSrcDirs([new File(aiDelivery, 'jniLibs')])
+      }
+    }
   }
   androidResources { noCompress += ['gguf'] }
   packaging { jniLibs { keepDebugSymbols += ['**/libasterion_llm.so'] } }
@@ -41,6 +67,39 @@ android {
     }
   }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17; coreLibraryDesugaringEnabled true }
+}
+
+// Owner release packaging must never silently select the legacy baseline.
+def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery') {
+  doLast {
+    if (aiDelivery == null || ownerVersionCode == null ||
+        !System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
+      throw new GradleException('Owner packaging requires verified AI delivery, original signer and explicit upgrade version')
+    }
+    project.exec {
+      commandLine aiPackPython, aiPackTool.absolutePath, 'verify-stage', aiDelivery.absolutePath,
+        '--purpose', 'production'
+    }
+  }
+}
+// Preflight is evaluated only when the actual release assets/package are
+// requested. Pure debug source checks do not imply a release or installation.
+tasks.matching { it.name == 'mergeReleaseAssets' || it.name == 'packageRelease' ||
+  it.name == 'bundleRelease' }.configureEach {
+  dependsOn verifyOwnerAiDelivery
+}
+def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk') {
+  dependsOn 'packageRelease'
+  doLast {
+    project.exec {
+      commandLine aiPackPython, aiPackTool.absolutePath, 'verify-apk',
+        layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath,
+        aiDelivery.absolutePath, '--purpose', 'production'
+    }
+  }
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+  dependsOn verifyOwnerApk
 }
 
 // Official audited WireGuard GoBackend. VPN remains OFF until owner approval
