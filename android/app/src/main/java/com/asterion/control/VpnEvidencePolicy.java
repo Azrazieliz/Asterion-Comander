@@ -9,6 +9,26 @@ final class VpnEvidencePolicy {
         return expected!=null&&!expected.isEmpty()&&expected.equals(current)&&
             !configured&&!transition&&!active;
     }
+    // In-memory identity of both existing pairing secrets; never persisted
+    // or exposed by the VPN status API. A rotated or revoked pairing must
+    // not inherit the previous network exception.
+    static String pairingIdentity(String windows,String phone)throws java.security.GeneralSecurityException{
+        if(windows==null||phone==null||windows.length()<32||phone.length()<32)return "";
+        java.security.MessageDigest sha=java.security.MessageDigest.getInstance("SHA-256");
+        byte[] first=sha.digest(windows.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        byte[] second=sha.digest(phone.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        sha.update("Asterion VPN paired LAN v1".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        sha.update(first);sha.update(second);
+        byte[] digest=sha.digest();
+        StringBuilder text=new StringBuilder(64);
+        for(byte v:digest)text.append(Character.forDigit((v&255)>>>4,16)).append(Character.forDigit(v&15,16));
+        return text.toString();
+    }
+    static boolean retainsPairedLan(String original,String current,String originalPairing,
+                                    String currentPairing,boolean directlyAttached){
+        return directlyAttached&&original!=null&&original.equals(current)&&
+            originalPairing!=null&&!originalPairing.isEmpty()&&originalPairing.equals(currentPairing);
+    }
     static boolean fullRoute(boolean vpn,boolean validated,boolean ipv4,boolean ipv6,int dnsCount){
         return vpn&&validated&&ipv4&&ipv6&&dnsCount>0;
     }
