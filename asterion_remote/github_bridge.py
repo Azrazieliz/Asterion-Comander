@@ -2,7 +2,7 @@
 The only executor is the already authenticated Asterion Control Windows API.
 Only operate the private repo explicitly owned by the user; no public endpoints.
 """
-import base64, json, os, re, subprocess, time, urllib.request, urllib.error, urllib.parse
+import base64, hashlib, io, json, os, re, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 from .command_contract import PC_COMMAND_MAX_CHARS
 
@@ -50,6 +50,7 @@ ALLOWED={
  'phone_observation_status':('GET','/api/v1/phone/observation/status'),
  'phone_observation_events':('GET','/api/v1/phone/observation/events'),
  'phone_observation_frame':('GET','/api/v1/phone/observation/frame'),
+ 'phone_observation_get_frame':('GET','/api/v1/phone/observation/frames'),
  'phone_observation_timeline':('GET','/api/v1/phone/observation/timeline'),
  'phone_voice_status':('GET','/api/v1/phone/voice/status'),
  'phone_voice_question':('POST','/api/v1/phone/voice/question'),
@@ -109,19 +110,65 @@ def local_token():
             if len(key)>30: return key
     raise ValueError('Asterion Control Windows credentials unavailable')
 
+# Keep inline results under the existing GitHub contents-read budget, but
+# do not reject a valid ordinary frame merely because it exceeds 400 KB.
+# An explicitly requested PC region is the exact native rectangle, not
+# an automatically downscaled or silently recompressed substitute.
+INLINE_PIXEL_LIMIT=640*1024
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        raise urllib.error.HTTPError(req.full_url,code,"Control redirect refused",headers,fp)
+
+
+def pixel_receipt(raw,mime):
+    from PIL import Image
+    media=mime.split(";",1)[0].strip().lower()
+    expected={"image/jpeg":"JPEG","image/png":"PNG"}.get(media)
+    if expected is None:
+        raise ValueError("Unexpected screen content type")
+    if not raw or len(raw)>INLINE_PIXEL_LIMIT:
+        raise ValueError("Pixel response exceeds inline limit; request a smaller explicit region")
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format!=expected:
+                raise ValueError("Screen image format mismatch")
+            width,height=im.size
+            if width<1 or height<1 or width*height>32_000_000:
+                raise ValueError("Invalid screen raster size")
+            im.load()
+    except (OSError,ValueError,Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid or incomplete screen image") from exc
+    payload=base64.b64encode(raw).decode("ascii")
+    result={"mime":media,"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest(),
+            "width":width,"height":height,"image_b64":payload,"decoded_pixels_verified":True}
+    # Retain the original receipt contract for existing JPEG readers.
+    if media=="image/jpeg":
+        result["jpeg_b64"]=payload
+        # Avoid storing the same image twice in the GitHub receipt.
+        del result["image_b64"]
+    return result
+
+
 def http(url,token,method='GET',body=None,control=False,binary=False):
     hdr={'Authorization':'Bearer '+token,'User-Agent':'Asterion-Control-Private-Bridge/0.1',
-         'Accept':'application/json' if control else 'application/vnd.github+json'}
+         'Accept':('image/jpeg,image/png' if binary else 'application/json') if control else 'application/vnd.github+json'}
     data=None
     if body is not None:
         data=json.dumps(body,ensure_ascii=False).encode('utf-8')
         hdr['Content-Type']='application/json'
     req=urllib.request.Request(url,data=data,headers=hdr,method=method)
-    with urllib.request.urlopen(req,timeout=20) as rsp:
-        out=rsp.read(400000)
-        if len(out)>=400000: raise ValueError('Response too large')
-        if binary: return {'mime':rsp.headers.get('Content-Type','image/jpeg'),'bytes':len(out),
-                           'jpeg_b64':base64.b64encode(out).decode('ascii')}
+    # Never follow a redirected local Control response with its bearer.
+    # GitHub's established HTTPS request flow remains unchanged.
+    opener=urllib.request.build_opener(_NoRedirect()) if control else None
+    opened=opener.open(req,timeout=20) if opener is not None else urllib.request.urlopen(req,timeout=20)
+    with opened as rsp:
+        limit=INLINE_PIXEL_LIMIT if binary else 400000
+        out=rsp.read(limit+1)
+        if len(out)>limit:
+            raise ValueError("Pixel response exceeds inline limit; request a smaller explicit region" if binary else "Response too large")
+        if binary:
+            return pixel_receipt(out,rsp.headers.get('Content-Type',''))
         return json.loads(out)
 
 def gh(path,key,method='GET',body=None):
@@ -281,6 +328,27 @@ def run(request,key):
                 raise ValueError('Invalid diagnostic bound '+name)
         query=urllib.parse.urlencode(args)
         return pc(path+('?' + query if query else ''),key)
+    if op=='pc_screen':
+        # The existing screenshot route accepts a monitor and encoder
+        # quality; add explicit monitor-relative native rectangle and format.
+        allowed={"monitor","quality","format","left","top","width","height"}
+        if set(args)-allowed:
+            raise ValueError("Unsupported screenshot argument")
+        for field,lo,hi in (("monitor",0,16),("quality",25,95),("left",0,32768),
+                            ("top",0,32768),("width",1,16384),("height",1,16384)):
+            if field in args and (type(args[field]) is not int or not lo<=args[field]<=hi):
+                raise ValueError("Invalid screenshot bound "+field)
+        if "format" in args and args["format"] not in ("jpeg","png"):
+            raise ValueError("Invalid screenshot format")
+        region={"left","top","width","height"}
+        if args.keys()&region and not region<=args.keys():
+            raise ValueError("Screenshot region requires left, top, width and height")
+        return pc(path+("?" + urllib.parse.urlencode(args) if args else ""),key,binary=True)
+    if op=='phone_observation_get_frame':
+        frame=args.get("frame_id")
+        if set(args)!={"frame_id"} or not isinstance(frame,str) or not re.fullmatch(r"frame-[0-9]{10,15}\.jpg",frame):
+            raise ValueError("Invalid recorded phone frame identity")
+        return pc(path+"/"+frame,key,binary=True)
     if method=='GET' and args:raise ValueError('GET takes no body')
     if op=='pc_command' and (not isinstance(args.get('command'),str) or
                             not 1<=len(args['command'])<=PC_COMMAND_MAX_CHARS):
