@@ -244,7 +244,7 @@ public final class BrowserActivity extends Activity {
             if(urls != null) {
                 for(String url : urls) {
                     if(tabs.size() >= MAX_TABS) break;
-                    addTab(safeAddress(url));
+                    restoreTab(url);
                 }
                 if(!tabs.isEmpty()) showTab(Math.min(tabs.size()-1,
                     Math.max(0, saved.getInt("current",0))));
@@ -292,6 +292,16 @@ public final class BrowserActivity extends Activity {
         catch(RuntimeException failure){notice("Private profile could not be opened");}
     }
     private void addTab(String url){addTab(url,true,null);}
+    /** A restored URL is an already admitted destination, not a new search.
+     * Defer network loading until the owner actually selects this tab. */
+    private void restoreTab(String stored){
+        String url=BrowserNavigationPolicy.sessionUrl(stored);
+        addTab(url,false,null);
+        BrowserTab tab=tabs.get(tabs.size()-1);
+        tab.savedUrl=url;
+        tab.restorePending=!START.equals(url);
+        if(tab.restorePending)tab.title=Uri.parse(url).getHost();
+    }
     private void addTab(String url,boolean load,String privateProfile) {
         WebView view = new WebView(this);
         if(privateProfile!=null){
@@ -347,7 +357,9 @@ public final class BrowserActivity extends Activity {
                 if(pendingSiteRequest!=null&&pendingSiteRequest.tab==tab)finishSiteRequest(false);
                 tab.siteGrants.clear();
                 tab.committedUrl=null;
+                tab.failedUrl=null;
                 tab.pageUrl=url;
+                if(START.equals(url))tab.savedUrl=START;
                 tab.blocked.set(0);
                 if(current()==tab){
                     leaveAddressEdit();
@@ -357,8 +369,9 @@ public final class BrowserActivity extends Activity {
                 }
             }
             @Override public void onReceivedSslError(WebView web, SslErrorHandler handler, SslError error) {
-                tab.committedUrl=null;
                 handler.cancel();
+                if(error!=null&&error.getUrl()!=null&&error.getUrl().equals(tab.pageUrl))
+                    recordFailedNavigation(tab,error.getUrl());
                 if(current()==tab) notice("Certificate verification failed; page blocked");
             }
             @Override public void doUpdateVisitedHistory(WebView web,String url,boolean reload){
@@ -368,6 +381,7 @@ public final class BrowserActivity extends Activity {
                 if(!reload&&BrowserNavigationPolicy.sameHttpsOrigin(tab.committedUrl,url)){
                     boolean changed=!url.equals(tab.committedUrl);
                     tab.committedUrl=url;tab.pageUrl=url;
+                    tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
                     rememberCommittedPage(tab);
                     if(changed)protection.applyCosmetic(web,url);
                     if(current()==tab){if(changed)leaveAddressEdit();refreshToolbar();}
@@ -375,8 +389,10 @@ public final class BrowserActivity extends Activity {
                 }
             }
             @Override public void onPageCommitVisible(WebView web,String url){
-                if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl())){
+                if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl())&&
+                    !url.equals(tab.failedUrl)){
                     tab.committedUrl=url;tab.pageUrl=url;
+                    tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
                     rememberCommittedPage(tab);
                     protection.applyCosmetic(web,url);
                     if(current()==tab)refreshToolbar();
@@ -385,8 +401,14 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onReceivedError(WebView web,WebResourceRequest request,android.webkit.WebResourceError error){
                 if(request.isForMainFrame()){
-                    tab.committedUrl=null;
+                    recordFailedNavigation(tab,request.getUrl().toString());
                     if(current()==tab)notice("Page could not load: "+error.getDescription());
+                }
+            }
+            @Override public void onReceivedHttpError(WebView web,WebResourceRequest request,WebResourceResponse error){
+                if(request.isForMainFrame()&&error.getStatusCode()>=400){
+                    recordFailedNavigation(tab,request.getUrl().toString());
+                    if(current()==tab)notice("Page returned HTTP "+error.getStatusCode());
                 }
             }
             @Override public void onPageFinished(WebView web, String url) {
@@ -446,6 +468,14 @@ public final class BrowserActivity extends Activity {
         tabs.add(tab);
         if(load)view.loadUrl(url);
     }
+    private void recordFailedNavigation(BrowserTab tab,String failed){
+        if(!tabs.contains(tab)||failed==null||!failed.equals(tab.pageUrl))return;
+        tab.failedUrl=failed;
+        tab.committedUrl=null;
+        tab.savedUrl=START;
+        persistTabs();
+        if(current()==tab)refreshToolbar();
+    }
     private void showTab(int index) {
         if(index<0||index>=tabs.size()) return;
         BrowserTab before=current();
@@ -465,6 +495,10 @@ public final class BrowserActivity extends Activity {
                 ((android.view.ViewGroup)selected.web.getParent()).removeView(selected.web);
             viewport.addView(selected.web,new FrameLayout.LayoutParams(-1,-1));
             selected.web.onResume();
+            if(selected.restorePending){
+                selected.restorePending=false;
+                selected.web.loadUrl(selected.savedUrl);
+            }
         }
         refreshToolbar();
         refreshTabs();
@@ -568,8 +602,11 @@ public final class BrowserActivity extends Activity {
         if(START.equals(url)&&value!=null&&!value.trim().isEmpty()&&!START.equals(value.trim())){notice("Unsupported or invalid address");return;}
         if(pendingSiteRequest!=null)finishSiteRequest(false);
         tab.committedUrl=null;
+        tab.failedUrl=null;
+        tab.restorePending=false;
         tab.pageUrl=url;
         if(START.equals(url)){
+            tab.savedUrl=START;
             tab.web.stopLoading();tab.web.loadUrl(START);tab.title="New tab";showTab(active);
         }else{
             if(tab.web.getParent()!=viewport){
@@ -1088,7 +1125,7 @@ public final class BrowserActivity extends Activity {
     }
     private void persistTabs(){
         JSONArray saved=new JSONArray();
-        for(BrowserTab tab:tabs)if(tab.privateProfile==null)saved.put(safeSessionUrl(tab.pageUrl));
+        for(BrowserTab tab:tabs)if(tab.privateProfile==null)saved.put(safeSessionUrl(tab.savedUrl));
         browserPrefs.edit().putString("tabs",saved.toString())
             .putInt("active",normalActiveIndex()).apply();
     }
@@ -1097,8 +1134,7 @@ public final class BrowserActivity extends Activity {
         try{
             JSONArray stored=new JSONArray(browserPrefs.getString("tabs","[]"));
             for(int i=0;i<stored.length()&&tabs.size()<MAX_TABS;i++){
-                String url=safeAddress(stored.optString(i,START));
-                addTab(url);
+                restoreTab(stored.optString(i,START));
             }
             if(!tabs.isEmpty())
                 showTab(Math.max(0,Math.min(tabs.size()-1,
@@ -1650,7 +1686,7 @@ public final class BrowserActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         ArrayList<String> urls=new ArrayList<>();
-        for(BrowserTab tab:tabs)if(tab.privateProfile==null)urls.add(safeSessionUrl(tab.pageUrl));
+        for(BrowserTab tab:tabs)if(tab.privateProfile==null)urls.add(safeSessionUrl(tab.savedUrl));
         out.putStringArrayList("urls",urls);
         out.putInt("current",normalActiveIndex());
     }
@@ -1680,7 +1716,9 @@ public final class BrowserActivity extends Activity {
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
-        String committedUrl;
+        String committedUrl,failedUrl;
+        String savedUrl=START;
+        boolean restorePending;
         BrowserTab(WebView view,String profile){web=view;privateProfile=profile;mobileUserAgent=view.getSettings().getUserAgentString();}
     }
 }
