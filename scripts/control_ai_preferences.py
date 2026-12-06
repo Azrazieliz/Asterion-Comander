@@ -10,9 +10,9 @@ from pathlib import Path
 
 def read_preferences(path, train, holdout):
     """Keep whole workflow families out of both SFT and preference training."""
-    from scripts.control_ai_adaptation import digest
+    from scripts.control_ai_adaptation import all_user_prompts, prompt_key
 
-    reserved = {key for key, _ in holdout}
+    reserved = all_user_prompts(holdout)
     held_families = {row.get("workflow_family") for _, row in holdout}
     if None in held_families or any(not isinstance(family, str) or not family.strip() for family in held_families):
         raise ValueError("preference_training_requires_holdout_workflow_families")
@@ -42,8 +42,9 @@ def read_preferences(path, train, holdout):
                 roles = roles[1:]
             if roles != ["user", "assistant"] * (len(roles) // 2) + ["user"]:
                 raise ValueError("invalid_preference_roles")
-            key = digest(" ".join(messages[-1]["content"].casefold().split()))
-            if key in reserved or key in seen:
+            key = prompt_key(messages[-1]["content"])
+            prompt_history={prompt_key(m["content"]) for m in messages if m["role"]=="user"}
+            if prompt_history & reserved or key in seen:
                 raise ValueError("preference_prompt_contamination")
             chosen, rejected = row.get("chosen"), row.get("rejected")
             if not all(isinstance(value, str) and value.strip() for value in (chosen, rejected)) or chosen.strip() == rejected.strip():
