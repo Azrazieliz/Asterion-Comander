@@ -35,10 +35,13 @@ public final class CaptureService extends Service {
   static final class Frame {
     final byte[] jpeg;
     final long capturedAtMs, capturedElapsedMs;
-    final int width, height;
+    final int width, height,nativeWidth,nativeHeight;
     Frame(byte[] jpeg,long capturedAtMs,long capturedElapsedMs,int width,int height){
+      this(jpeg,capturedAtMs,capturedElapsedMs,width,height,width,height);
+    }
+    Frame(byte[] jpeg,long capturedAtMs,long capturedElapsedMs,int width,int height,int nativeWidth,int nativeHeight){
       this.jpeg=jpeg;this.capturedAtMs=capturedAtMs;this.capturedElapsedMs=capturedElapsedMs;
-      this.width=width;this.height=height;
+      this.width=width;this.height=height;this.nativeWidth=nativeWidth;this.nativeHeight=nativeHeight;
     }
     long ageMs(long elapsed){
       return elapsed<capturedElapsedMs?-1L:elapsed-capturedElapsedMs;
@@ -60,12 +63,6 @@ public final class CaptureService extends Service {
     if(nativePixels!=null){nativePixels.recycle();nativePixels=null;}
     captureGeneration++;
   }
-  static int nativeWidth(){
-    synchronized(FRAME_LOCK){return active&&nativePixels!=null?nativePixels.getWidth():0;}
-  }
-  static int nativeHeight(){
-    synchronized(FRAME_LOCK){return active&&nativePixels!=null?nativePixels.getHeight():0;}
-  }
   static boolean detailBounds(int left,int top,int w,int h,int fullW,int fullH){
     return left>=0&&top>=0&&w>0&&h>0&&(long)w*h<=131072L&&
       (long)left+w<=fullW&&(long)top+h<=fullH;
@@ -79,7 +76,7 @@ public final class CaptureService extends Service {
     synchronized(FRAME_LOCK){
       Frame frame=currentFrame(5000L);
       if(frame==null||nativePixels==null)throw new IllegalStateException("No fresh authorized native raster");
-      if(!detailBounds(left,top,w,h,nativePixels.getWidth(),nativePixels.getHeight()))
+      if(!detailBounds(left,top,w,h,frame.nativeWidth,frame.nativeHeight))
         throw new IllegalArgumentException("Invalid native-pixel region (maximum 131072 pixels)");
       owner=captureOwner;generation=captureGeneration;
       crop=Bitmap.createBitmap(nativePixels,left,top,w,h);
@@ -124,7 +121,7 @@ public final class CaptureService extends Service {
   }
   @Override public int onStartCommand(Intent intent,int flags,int startId){
     if(intent==null){stopSelf();return START_NOT_STICKY;}
-    if("STOP".equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
+    if("STOP".equals(intent.getAction())){stopCapture();stopSelf();return START_NOT_STICKY;}
     startForeground(2102,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
     try {
       if(active) stopCapture();
@@ -209,7 +206,7 @@ public final class CaptureService extends Service {
         ByteArrayOutputStream bytes=new ByteArrayOutputStream(previewW*previewH/4);
         if(!preview.compress(Bitmap.CompressFormat.JPEG,PerformanceManager.jpegQuality(),bytes))
           throw new IllegalStateException("Capture JPEG encode failed");
-        Frame frame=new Frame(bytes.toByteArray(),wall,elapsed,previewW,previewH);
+        Frame frame=new Frame(bytes.toByteArray(),wall,elapsed,previewW,previewH,frameW,frameH);
         synchronized(FRAME_LOCK){
           if(!active||captureOwner!=this||reader!=r||projection!=session)return;
           if(nativePixels!=null)nativePixels.recycle();
