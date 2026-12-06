@@ -2651,25 +2651,35 @@ public final class MainActivity extends Activity {
   }
   private String thermalName(int level){switch(level){case PowerManager.THERMAL_STATUS_NONE:return "Nominal";case PowerManager.THERMAL_STATUS_LIGHT:return "Light";case PowerManager.THERMAL_STATUS_MODERATE:return "Moderate";case PowerManager.THERMAL_STATUS_SEVERE:return "Severe";case PowerManager.THERMAL_STATUS_CRITICAL:return "Critical";case PowerManager.THERMAL_STATUS_EMERGENCY:return "Emergency";case PowerManager.THERMAL_STATUS_SHUTDOWN:return "Shutdown";default:return "Unavailable";}}
   private String networkName(){try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap==null)return "Offline";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return "VPN connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))return "Wi-Fi connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))return "Mobile data";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))return "Ethernet";return "Connected";}catch(Exception e){return "Unavailable";}}
-  private void checkHost(){
-    // The Windows HTTP dashboard is LAN-scoped. Do not issue an unreachable
-    // LAN probe or generate a fake outage on an authenticated cellular WSS.
+  private String authenticatedNativeRoute(){
     try{
-      JSONObject nativeStatus=PhoneDirectMcp.status();
-      JSONObject networkStatus=TransportConnectivity.report(this);
-      if(nativeStatus.optBoolean("connected")&&
-          networkStatus.optBoolean("validated",false)&&"cellular".equals(networkStatus.optString("network"))){
-        String bearerNetwork=networkStatus.optString("network","internet");
-        workerPhoneState="Authenticated phone relay connected · "+bearerNetwork;
-        if(pcConnection!=null)pcConnection.setText("Connected · secure "+bearerNetwork+" link");
-        if(hostHealth!=null)hostHealth.setText(
-          "Encrypted Windows control is connected. Live remote desktop requires its own screen stream.");
-        if(remoteConnection!=null)remoteConnection.setText(
-          "Native Windows link connected · "+bearerNetwork);
-        updateConnectionIssue();
-        return;
-      }
-    }catch(Exception ignored){}
+      JSONObject direct=PhoneDirectMcp.status();
+      JSONObject network=TransportConnectivity.report(this);
+      String mode=network.optString("network","");
+      String route=direct.optString("route","");
+      if(!direct.optBoolean("connected")||!network.optBoolean("connected")||
+         !route.equals("self_hosted_"+mode))return "";
+      return mode;
+    }catch(Exception unavailable){return "";}
+  }
+  private boolean reportNativeOnlyConnection(String route){
+    if(route.isEmpty())return false;
+    // The WSS round trip proves phone control, not a live desktop
+    // stream or the private HTTP dashboard. Keep those states separate.
+    workerPhoneState="Authenticated phone relay connected · "+route;
+    if(pcConnection!=null)pcConnection.setText("Connected · secure "+route+" relay");
+    if(hostHealth!=null)hostHealth.setText("Phone relay connected. Windows telemetry and desktop stream are separate.");
+    if(remoteConnection!=null)remoteConnection.setText("Native phone relay connected · Windows dashboard unavailable");
+    updateConnectionIssue();
+    return true;
+  }
+  private void checkHost(){
+    // Avoid a doomed private HTTP request on cellular or after the one
+    // approved VPN LAN exception has become invalid. Do not suppress
+    // working LAN telemetry merely because WSS is also connected.
+    String nativeRoute=authenticatedNativeRoute();
+    if(("cellular".equals(nativeRoute)||!ControlPrivateVpn.pairedLanStillValid(this))
+        &&reportNativeOnlyConnection(nativeRoute))return;
     String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty()){
       workerPhoneState="Windows not paired";
@@ -2739,9 +2749,13 @@ public final class MainActivity extends Activity {
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
         if(!java.util.Objects.equals(checkedNetwork,getSystemService(ConnectivityManager.class).getActiveNetwork())||
-           !url.equals(prefs.getString("url","").replaceAll("/+$","")))return;
+           !url.equals(prefs.getString("url","").replaceAll("/+$",""))||
+           !token.equals(prefs.getString("token","")))return;
         verifiedPhoneNetwork=checkedPhone?checkedNetwork:null;
         verifiedPhoneElapsed=android.os.SystemClock.elapsedRealtime();
+        // A failed private HTTP probe does not make an authenticated WSS
+        // disconnected, particularly when a VPN becomes the default route.
+        if(!state.startsWith("Online")&&reportNativeOnlyConnection(authenticatedNativeRoute()))return;
         workerPhoneState=phoneStatus;
         if(pcConnection!=null)pcConnection.setText(state);
         if(hostHealth!=null)hostHealth.setText(details);
