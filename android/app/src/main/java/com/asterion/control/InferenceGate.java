@@ -6,8 +6,15 @@ final class InferenceGate {
         private volatile boolean cancelled;
         private boolean started;
         private volatile String finishReason="unknown";
+        private volatile String generationEvidence="";
         boolean isCancelled() { return cancelled; }
         String finishReason(){return finishReason;}
+        String generationEvidence(){return generationEvidence;}
+        synchronized void recordGenerationEvidence(String json){
+            if(json==null||json.isBlank()||!generationEvidence.isEmpty())
+                throw new IllegalStateException("invalid_generation_evidence");
+            generationEvidence=json;
+        }
         void recordFinishReason(String reason){
             if(!"end_of_generation".equals(reason)&&!"length_limit".equals(reason)&&!"unknown".equals(reason))
                 throw new IllegalArgumentException("invalid_native_finish_reason");
