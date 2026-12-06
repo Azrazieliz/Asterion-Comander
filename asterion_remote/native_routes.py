@@ -137,7 +137,10 @@ def phone_health():return request('/health').json()
 def phone_ui():return request('/ui').json()
 
 @router.post('/phone/input')
-def phone_input(data:PhoneInput):return request('/input','POST',data.model_dump(exclude_none=True)).json()
+def phone_input(data:PhoneInput):
+    # Android's input ticket can wait up to seven seconds. Shorter outer
+    # deadlines abandon valid five-second swipes before Android answers.
+    return request('/input','POST',data.model_dump(exclude_none=True),timeout=9).json()
 
 @router.get('/phone/screen')
 def phone_screen():return Response(request('/screen').content,media_type='image/jpeg',headers={'Cache-Control':'no-store'})
