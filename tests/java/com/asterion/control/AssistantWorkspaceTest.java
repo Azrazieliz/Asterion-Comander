@@ -21,7 +21,15 @@ public final class AssistantWorkspaceTest {
         try { gate.begin(queued); throw new AssertionError("cancelled request restarted"); }
         catch (InterruptedException expected) { equal(nativeCalls[0],1); }
         InferenceGate.Request completed=new InferenceGate.Request(), next=new InferenceGate.Request();
-        gate.begin(completed); gate.end(completed); gate.begin(next);
+        gate.begin(completed);
+        completed.recordGenerationEvidence("first-generation");
+        gate.end(completed); gate.begin(next);
+        equal(next.generationEvidence(),"");
+        next.recordGenerationEvidence("second-generation");
+        equal(completed.generationEvidence(),"first-generation");
+        equal(next.generationEvidence(),"second-generation");
+        try { completed.recordGenerationEvidence("substitution"); throw new AssertionError("receipt overwritten"); }
+        catch(IllegalStateException expected){ checks++; }
         gate.cancel(completed); gate.end(completed);
         truth(gate.busy()); truth(!next.isCancelled()); equal(nativeCalls[1],1);
         truth(!gate.abortActive(completed)); equal(nativeCalls[1],1);
