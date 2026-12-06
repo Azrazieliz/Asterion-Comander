@@ -3512,7 +3512,18 @@ public final class MainActivity extends Activity {
     }
     if(request==NOTIFICATION_REQUEST)updateHealth();
   }
-  private void beginCapture(){try{MediaProjectionManager p=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);startActivityForResult(p.createScreenCaptureIntent(),CAPTURE_REQUEST);}catch(Exception e){toast("Screen capture not available");}}
+  private void beginCapture(){
+    try{
+      MediaProjectionManager p=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+      // The remote touchscreen needs coordinates in the actual display,
+      // not a letterboxed app-only projection. Android still presents
+      // its normal consent dialog and can decline or restrict sharing.
+      Intent consent=Build.VERSION.SDK_INT>=34?
+        p.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()):
+        p.createScreenCaptureIntent();
+      startActivityForResult(consent,CAPTURE_REQUEST);
+    }catch(Exception e){toast("Screen capture not available");}
+  }
   @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);
     if(request==CAPTURE_REQUEST){
       if(code==RESULT_OK&&data!=null){
