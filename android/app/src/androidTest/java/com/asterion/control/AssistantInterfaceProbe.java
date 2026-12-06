@@ -46,6 +46,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             android.util.Log.i("ControlInterfaceProbe","phone export");
             verifyPhoneExport(context);
             verifyIncidentSnapshot(context);
+            verifyCaptureFreshness();
             android.util.Log.i("ControlInterfaceProbe","native interface");
             runOnMainSync(() -> {
                 try {
@@ -77,6 +78,19 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         require(rows.getJSONObject(0).getLong("utc_ms")>0,"recorded timestamp");
         require("completed".equals(rows.getJSONObject(0).getString("state"))&&"fixture_failure".equals(rows.getJSONObject(1).getString("reason_code")),"observed state and reason");
         if(before<4900)require(snap.getLong("retained_count")==before+2,"retained count is not sequence");
+    }
+
+    private static void verifyCaptureFreshness(){
+        // This is a timestamp/availability test, not a MediaProjection grant.
+        CaptureService.Frame frame=new CaptureService.Frame(new byte[]{1,2,3},100000L,2000L,900,1950);
+        require(frame.fresh(2000L,5000L),"new frame available");
+        require(frame.fresh(6999L,5000L),"frame just before expiry");
+        require(!frame.fresh(7000L,5000L),"expired frame unavailable");
+        require(!frame.fresh(1999L,5000L),"future elapsed time rejected");
+        require(frame.ageMs(3000L)==1000L,"freshness independent of wall clock");
+        require(frame.width==900&&frame.height==1950,"dimensions attached to frame");
+        require(!new CaptureService.Frame(new byte[0],100000L,2000L,900,1950)
+            .fresh(2000L,5000L),"empty pixels not available");
     }
 
     private void verify() throws Exception {
