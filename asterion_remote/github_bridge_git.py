@@ -86,6 +86,11 @@ def ensure_agent(key):
 # Rotate checks without ever reexecuting a submitted side effect.
 _RECONCILE_CURSOR = 0
 RECONCILE_PER_CYCLE = 3
+TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume",
+                              "phone_export_receive","phone_export_resume"))
+REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
+TRANSFER_STATES=frozenset(("queued","transferring","verifying","cancelling",
+                           "completed","failed","cancelled","outcome_unknown"))
 
 def reconcile_slice(pending):
     global _RECONCILE_CURSOR
@@ -160,7 +165,7 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                 error='Native job identifier unavailable'))
             continue
         try:
-            if receipt.get('operation')=='phone_transfer_start':
+            if receipt.get('operation') in TRANSFER_OPERATIONS:
                 job=run({'op':'phone_transfer_status','params':{'transfer_id':ident}},key)
             else:
                 job=run({'op':'pc_job_status','params':{'job_id':ident}},key)
@@ -173,20 +178,29 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             # commands. Keep its accepted receipt and revisit on rotation.
             print('Native job reconciliation deferred:',type(exc).__name__,flush=True)
             continue
-        if receipt.get('operation')=='phone_transfer_start':
+        if receipt.get('operation') in TRANSFER_OPERATIONS:
             if not isinstance(job,dict) or job.get('id')!=ident:continue
             state=job.get('state')
             if state=='outcome_unknown' and job.get('worker_active') is not False:continue
             if state not in ('completed','failed','cancelled','outcome_unknown'):continue
             result=job.get('result')
-            verified=(state=='completed' and isinstance(result,dict) and
+            common=(state=='completed' and isinstance(result,dict) and
                 result.get('verified') is True and type(result.get('size')) is int and
                 result['size']==job.get('size')==job.get('bytes_sent') and
                 isinstance(result.get('sha256'),str) and
-                re.fullmatch('[a-f0-9]{64}',result['sha256']) is not None and
-                isinstance(result.get('location'),str) and
-                result['location'].startswith('Downloads/Asterion Control/') and
-                isinstance(result.get('android_uri'),str) and result['android_uri'].startswith('content://'))
+                re.fullmatch('[a-f0-9]{64}',result['sha256']) is not None)
+            reverse=receipt.get('operation') in REVERSE_OPERATIONS
+            if reverse:
+                verified=bool(common and job.get('direction')=='phone_to_pc' and
+                    result.get('direction')=='phone_to_pc' and
+                    result.get('sha256')==job.get('sha256') and
+                    isinstance(result.get('name'),str) and result['name']==job.get('pc_name') and
+                    result['name'] not in ('','.','..') and not re.search(r'[/\\\\:\x00-\x1f]',result['name']))
+            else:
+                verified=bool(common and job.get('direction')!='phone_to_pc' and
+                    isinstance(result.get('location'),str) and
+                    result['location'].startswith('Downloads/Asterion Control/') and
+                    isinstance(result.get('android_uri'),str) and result['android_uri'].startswith('content://'))
             terminal='complete' if verified else ('error' if state in ('failed','cancelled') else 'uncertain')
             record(identity,dict(receipt,ok=verified,status=terminal,
                 result={'id':ident,'state':state,'receipt':result if verified else None},
@@ -529,12 +543,14 @@ def cycle(key):
             if task.get('id')!=identity or not isinstance(task.get('op'),str):
                 raise ValueError('Invalid request identity')
             response=run(task,key)
-            asynchronous=task['op'] in ('pc_command','phone_transfer_start')
-            expected='queued' if task['op']=='phone_transfer_start' else 'running'
+            transfer=task['op'] in TRANSFER_OPERATIONS
+            asynchronous=task['op']=='pc_command' or transfer
+            expected=TRANSFER_STATES if transfer else frozenset(("running",))
             accepted=(asynchronous and isinstance(response,dict)
-                and response.get('status')==expected
+                and response.get('status') in expected
                 and isinstance(response.get('id'),str)
-                and len(response['id'])==32)
+                and re.fullmatch(r"[a-f0-9]{32}",response['id']) is not None
+                and (task['op'] not in REVERSE_OPERATIONS or response.get('direction')=='phone_to_pc'))
             if asynchronous and not accepted:
                 reply={'id':identity,'ok':False,'status':'uncertain',
                        'error':'No durable asynchronous job id from native Control',
@@ -543,8 +559,8 @@ def cycle(key):
                 reply={'id':identity,'ok':True,
                        'status':'accepted' if accepted else 'complete',
                        'result':response}
-            if accepted and task['op']=='phone_transfer_start':
-                reply['operation']='phone_transfer_start'
+            if accepted and transfer:
+                reply['operation']=task['op']
             reply['elapsed_ms']=round((time.monotonic()-started)*1000)
         except urllib.error.HTTPError as exc:
             reply={'id':identity,'ok':False,'status':'error',
