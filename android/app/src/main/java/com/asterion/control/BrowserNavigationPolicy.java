@@ -101,6 +101,9 @@ final class BrowserNavigationPolicy {
             return value;
         }catch(IllegalArgumentException invalid){return HOME;}
     }
+    static String committedSessionUrl(String current,String committed,String failed){
+        return sameDocument(committed,current)&&!current.equals(failed)?sessionUrl(current):HOME;
+    }
     static boolean allowPopup(boolean gesture,boolean foreground,boolean hasRoom){
         return gesture&&foreground&&hasRoom;
     }
