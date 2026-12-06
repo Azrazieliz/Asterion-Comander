@@ -1,0 +1,104 @@
+"""Exercise the actual dashboard ASGI stream, pixel transport and input dispatch."""
+import io
+import threading
+import time
+
+import httpx
+import pytest
+from PIL import Image
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from asterion_remote import live_stream as live, phone_bridge
+
+TOKEN="windows-"+"w"*40
+PAIR={"base_url":"http://192.168.3.8:8973","token":"phone-"+"p"*40}
+
+
+def jpeg():
+    out=io.BytesIO()
+    Image.new("RGB",(20,30),(10,100,200)).save(out,format="JPEG",quality=95)
+    return out.getvalue()
+
+
+def setup(monkeypatch,lan_status):
+    data=jpeg()
+    pairing=dict(PAIR)
+    calls=[]
+    monkeypatch.setattr(live,"configured_token",lambda:TOKEN)
+    monkeypatch.setattr(live,"is_authorized",lambda _:False)
+    monkeypatch.setattr(live,"load_phone_pairing",lambda:dict(pairing))
+    monkeypatch.setattr(phone_bridge,"load",lambda:dict(pairing))
+    def handler(req):
+        calls.append(("lan",req.url.path))
+        assert req.headers["authorization"]=="Bearer "+PAIR["token"]
+        if lan_status is None:
+            raise httpx.ConnectError("LAN not attached",request=req)
+        return httpx.Response(lan_status)
+    real_client=httpx.AsyncClient
+    monkeypatch.setattr(live.httpx,"AsyncClient",lambda **kw:
+                        real_client(transport=httpx.MockTransport(handler),**kw))
+    def request(path,method="GET",payload=None,timeout=5,*,expected_pairing=None):
+        phone_bridge.require_current_pairing(expected_pairing)
+        calls.append(("rpc",path,method,payload))
+        if path=="/screen":
+            return httpx.Response(200,content=data,headers={"content-type":"image/jpeg"})
+        return httpx.Response(200,json={"ok":True})
+    monkeypatch.setattr(live,"phone_request",request)
+    app=FastAPI()
+    live.install_stream(app,lambda _:pytest.fail("Unexpected desktop capture"),
+                        lambda _:pytest.fail("Unexpected desktop input"))
+    return app,data,calls,pairing
+
+
+def receive_ack(socket,id_):
+    for _ in range(10):
+        message=socket.receive()
+        if "text" not in message:continue
+        import json
+        result=json.loads(message["text"])
+        if result.get("type")=="input_ack" and result.get("id")==id_:
+            return result
+    pytest.fail("No input acknowledgement")
+
+
+def test_lan_outage_uses_native_screen_and_native_input_once(monkeypatch):
+    app,data,calls,pairing=setup(monkeypatch,None)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":12})
+        assert ws.receive_json()=={"type":"stream_transport",
+                                   "transport":"authenticated_snapshot_rpc","continuous":False}
+        assert ws.receive_bytes()==data
+        command={"type":"input","id":"once","payload":{"action":"back"}}
+        ws.send_json(command)
+        assert receive_ack(ws,"once")["ok"]
+        ws.send_json(command)
+        assert not receive_ack(ws,"once")["ok"]
+        assert [c for c in calls if c[:2]==("rpc","/input")]==[
+            ("rpc","/input","POST",{"action":"back"})]
+        # An already authenticated view cannot continue under a replaced
+        # phone registration. Do not fetch new pixels or dispatch new input.
+        pairing["token"]="new-"+"n"*40
+        result=ws.receive_json()
+        assert result["type"]=="error"
+        assert "pairing" in result["error"].lower()
+        assert [c for c in calls if c[:2]==("rpc","/input")]==[
+            ("rpc","/input","POST",{"action":"back"})]
+
+
+@pytest.mark.parametrize("status",[401,403])
+def test_explicit_lan_authorization_denial_cannot_fallback(monkeypatch,status):
+    app,_,calls,_=setup(monkeypatch,status)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":12})
+        assert ws.receive_json()["type"]=="error"
+    assert calls==[("lan","/stream")]
+
+
+def test_parser_rejects_bad_frame_terminator():
+    data=jpeg()
+    buffer=bytearray(b"--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+
+                     str(len(data)).encode()+b"\r\n\r\n"+data+b"XX")
+    with pytest.raises(ValueError,match="Malformed JPEG"):
+        live._take_mjpeg_frame(buffer)
