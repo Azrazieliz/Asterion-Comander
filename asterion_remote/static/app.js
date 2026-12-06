@@ -21,8 +21,8 @@ async function controlInput(source,payload){
   return new Promise((resolve,reject)=>{
     const started=performance.now();
     const timeout=setTimeout(()=>{
-      livePending.delete(id);reject(new Error('Live input acknowledgement timed out'));
-    },3500);
+      livePending.delete(id);reject(new Error('Live input outcome unknown; inspect the device before retrying'));
+    },source==='phone'?14000:5000);
     livePending.set(id,{resolve,reject,timeout,started});
     try{live.send(JSON.stringify({type:'input',id,payload}));}
     catch(e){clearTimeout(timeout);livePending.delete(id);reject(e);}
