@@ -109,7 +109,9 @@ def install_stream(app, desktop_capture, desktop_input):
                                                 trust_env=False,follow_redirects=False) as stream_client:
                         async with stream_client.stream('GET',phone['base_url']+'/stream',headers=headers) as response:
                             # Never use the relay to get around explicit owner
-                            # policy, authorization or capture-consent errors.
+                            # policy or authorization errors. A missing stream
+                            # endpoint or unavailable preview permits only the
+                            # independently authorized current-screen read.
                             if response.status_code in (401,403):
                                 raise HTTPException(response.status_code,'Phone stream denied')
                             if response.status_code not in (404,503):
@@ -119,19 +121,23 @@ def install_stream(app, desktop_capture, desktop_input):
                                 buf=bytearray()
                                 last_push=0.0
                                 await report({'type':'stream_transport','transport':'private_lan_mjpeg','continuous':True})
-                                async for chunk in response.aiter_bytes(chunk_size=65536):
+                                async for chunk in response.aiter_bytes():
                                     if closed.is_set():return
                                     verify_session()
-                                    buf.extend(chunk)
-                                    if len(buf)>4_100_000:raise ValueError('Native stream buffer exceeded')
-                                    while True:
-                                        frame=_take_mjpeg_frame(buf)
-                                        if frame is None:break
-                                        now=time.perf_counter()
-                                        if now-last_push>=interval*0.95:
-                                            verify_session()
-                                            async with outgoing:await websocket.send_bytes(frame)
-                                            last_push=now
+                                    # Bound retained parser memory without
+                                    # waiting for a 64 KiB transport chunk:
+                                    # small frames must be delivered promptly.
+                                    for offset in range(0,len(chunk),65536):
+                                        buf.extend(chunk[offset:offset+65536])
+                                        if len(buf)>4_100_000:raise ValueError('Native stream buffer exceeded')
+                                        while True:
+                                            frame=_take_mjpeg_frame(buf)
+                                            if frame is None:break
+                                            now=time.perf_counter()
+                                            if now-last_push>=interval*0.95:
+                                                verify_session()
+                                                async with outgoing:await websocket.send_bytes(frame)
+                                                last_push=now
                 except httpx.TransportError:
                     # Only transport loss permits the independent existing
                     # native route to be tried. Authorization is rechecked.
@@ -148,7 +154,7 @@ def install_stream(app, desktop_capture, desktop_input):
                     frame=response.content
                     if (response.headers.get('content-type','').split(';',1)[0]!='image/jpeg' or
                         not 4<=len(frame)<=4_000_000 or
-                        not frame.startswith(b'\\xff\\xd8') or not frame.endswith(b'\\xff\\xd9')):
+                        not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9')):
                         raise ValueError('Invalid authenticated phone screen pixels')
                     verify_session()
                     async with outgoing:await websocket.send_bytes(frame)
