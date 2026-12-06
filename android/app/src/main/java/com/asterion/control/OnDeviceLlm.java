@@ -37,6 +37,12 @@ final class OnDeviceLlm {
     private static final InferenceGate GATE=new InferenceGate(
         ()->{if(LIBRARY_LOADED)nativeResetCancel();}, ()->{if(LIBRARY_LOADED)nativeCancel();});
     private OnDeviceLlm(){}
+    // Bind evidence to the request that actually ran, while the gate is still
+    // owned. The global diagnostic is not an authoritative job receipt.
+    private static void recordGeneration(InferenceGate.Request request,JSONObject evidence)throws Exception{
+        request.recordGenerationEvidence(evidence.toString());
+        lastCompletedGeneration=evidence;
+    }
     private static native boolean nativeLoad(String privateFile);
     private static native boolean nativeLoadProfile(String file,String adapter,String backend,int layers,boolean mappedNoRepack);
     private static native void nativeConfigureContext(int threads,int kvBits,int batch,int microbatch);
@@ -128,12 +134,13 @@ final class OnDeviceLlm {
                     " · SHA-256 (dimensions + decoded RGB): "+image.sha256+
                     " · model SHA-256: "+profile.base.sha+" · projector SHA-256: "+profile.projector.sha+
                     ". Image resized to signed budget; image pixels are not retained. Model interpretation is not independently verified.";
-                lastCompletedGeneration=new JSONObject().put("engine","native_mtmd_image")
+                recordGeneration(request,new JSONObject().put("engine","native_mtmd_image")
+                    .put("model_used",true)
                     .put("base_sha256",profile.base.sha).put("projector_sha256",profile.projector.sha)
                     .put("input_width",image.width).put("input_height",image.height)
                     .put("finish_reason",stream.finishReason).put("generated_tokens",stream.generatedTokens)
                     .put("elapsed_ms",(System.nanoTime()-started)/1000000L)
-                    .put("resource_observation",resourceGuard.evidence(new OnDeviceModelResources(c)));
+                    .put("resource_observation",resourceGuard.evidence(new OnDeviceModelResources(c))));
                 return new VisualAnswer(answer,evidence);
             }
         }finally{try{if(resourceGuard!=null)resourceGuard.close();}finally{GATE.end(request);}}
@@ -585,11 +592,11 @@ final class OnDeviceLlm {
                 if(request.isCancelled())throw new InterruptedException("user_cancelled");
                 String result=direct.render().strip();
                 if(listener!=null)listener.tool("Local symbolic computation");
-                lastCompletedGeneration=new JSONObject().put("engine","native_symbolic")
+                recordGeneration(request,new JSONObject().put("engine","native_symbolic")
                     .put("model_used",false).put("local_compute_operation",direct.operation)
                     .put("local_compute_verified",direct.ok())
                     .put("request_total_ms",(System.nanoTime()-start)/1_000_000)
-                    .put("finish_reason","end_of_generation").put("answer_complete",true);
+                    .put("finish_reason","end_of_generation").put("answer_complete",true));
                 request.recordFinishReason("end_of_generation");
                 return result;
             }
@@ -601,11 +608,11 @@ final class OnDeviceLlm {
                 if(direct!=null){
                     if(request.isCancelled())throw new InterruptedException("user_cancelled");
                     if(listener!=null)listener.tool("Local calculator");
-                    lastCompletedGeneration=new JSONObject().put("engine","native_calculator")
+                    recordGeneration(request,new JSONObject().put("engine","native_calculator")
                         .put("model_used",false).put("local_compute_operation","arithmetic")
                         .put("local_compute_verified",direct.verified)
                         .put("request_total_ms",(System.nanoTime()-started)/1_000_000)
-                        .put("finish_reason","end_of_generation").put("answer_complete",true);
+                        .put("finish_reason","end_of_generation").put("answer_complete",true));
                     request.recordFinishReason("end_of_generation");
                     return direct.answer;
                 }
@@ -615,9 +622,9 @@ final class OnDeviceLlm {
                 listener.tool("Reading installed capabilities");
                 String result=AssistantCapabilities.inventory(context);
                 if(request.isCancelled())throw new InterruptedException("user_cancelled");
-                lastCompletedGeneration=new JSONObject().put("engine","installed_capability_inventory")
+                recordGeneration(request,new JSONObject().put("engine","installed_capability_inventory")
                     .put("model_used",false).put("request_total_ms",(System.nanoTime()-started)/1_000_000)
-                    .put("finish_reason","end_of_generation").put("answer_complete",true);
+                    .put("finish_reason","end_of_generation").put("answer_complete",true));
                 request.recordFinishReason("end_of_generation");
                 return result;
             }
@@ -798,7 +805,9 @@ final class OnDeviceLlm {
             long answerReady=System.nanoTime();
             if(stream.firstVisibleNanos==0)stream.firstVisibleNanos=answerReady;
             OnDeviceModelResources after=new OnDeviceModelResources(context);
-            lastCompletedGeneration=new JSONObject()
+            recordGeneration(request,new JSONObject()
+                .put("engine","native_llama_cpp")
+                .put("model_used",true)
                 .put("base_sha256",profile.sha256)
                 .put("adapter_sha256",profile.adapterSha256)
                 .put("weight_precision",profile.precision)
@@ -839,7 +848,7 @@ final class OnDeviceLlm {
                 .put("available_bytes_before_context",resources.memory.availMem)
                 .put("available_bytes_after",after.memory.availMem)
                 .put("thermal_before",resources.thermalStatus)
-                .put("thermal_after",after.thermalStatus);
+                .put("thermal_after",after.thermalStatus));
             request.recordFinishReason(finishReason);
             return result;
         }finally{
