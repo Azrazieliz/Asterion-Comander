@@ -242,10 +242,20 @@ def test_actual_websocket_session_revocation_and_reconnect(monkeypatch):
             future=pool.submit(request,TOKEN)
             answer(old,"wifi")
             assert future.result(timeout=5).json()["value"]["network"]=="wifi"
-            # A second valid socket cannot steal the live pairing.
-            with pytest.raises(WebSocketDisconnect):
-                with client.websocket_connect("/phone/live",headers=headers(TOKEN)):
-                    pytest.fail("authorized session silently replaced")
+            # A second valid socket cannot steal a live pairing which
+            # answers the actual authenticated liveness challenge.
+            def duplicate():
+                with pytest.raises(WebSocketDisconnect):
+                    with client.websocket_connect("/phone/live",headers=headers(TOKEN)):
+                        pytest.fail("responsive authorized session silently replaced")
+            rejected=pool.submit(duplicate)
+            ping=old.receive_json()
+            assert ping["rpc"]["method"]=="ping"
+            old.send_json({"id":ping["id"],"rpc":{"jsonrpc":"2.0","id":ping["rpc"]["id"],"result":{}}})
+            rejected.result(timeout=5)
+            future=pool.submit(request,TOKEN)
+            answer(old,"wifi")
+            assert future.result(timeout=5).json()["value"]["network"]=="wifi"
             state["token"]=next_token
             assert request(next_token).status_code==503
             assert request(TOKEN).status_code==401
@@ -255,3 +265,45 @@ def test_actual_websocket_session_revocation_and_reconnect(monkeypatch):
                 result=future.result(timeout=5)
                 assert result.status_code==200 and result.json()["value"]["network"]=="cellular"
             assert not live.connected()
+
+
+def test_actual_asgi_stale_session_reconnect_and_response_identity(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import asyncio
+    from asterion_remote import native_phone_live as live
+    monkeypatch.setattr(live,"load_registered_phone",lambda:{"token":TOKEN})
+    monkeypatch.setattr(rpc,"load_registered_phone",lambda:{"token":TOKEN})
+    monkeypatch.setattr(live,"paired_device_is_authorized",lambda _:False)
+    monkeypatch.setattr(live,"try_record",lambda *a,**kw:None)
+    monkeypatch.setattr(live,"_active",None)
+    monkeypatch.setattr(live,"_active_registration",None)
+    monkeypatch.setattr(live,"_pending",{})
+    monkeypatch.setattr(live,"_send_lock",asyncio.Lock())
+    app=FastAPI()
+    app.include_router(live.router)
+    app.include_router(rpc.router)
+    headers={"Authorization":"Bearer "+TOKEN}
+    with TestClient(app,client=("127.0.0.1",8123)) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        def request():
+            return client.post("/phone/rpc",headers=headers,json={"path":"/health","timeout_seconds":2})
+        with client.websocket_connect("/phone/live",headers=headers) as stale:
+            # No answer from the original authenticated socket. The real
+            # server-side challenge must time out, close it and admit the
+            # same paired device, not require a credential change.
+            with client.websocket_connect("/phone/live",headers=headers) as replacement:
+                abandoned=stale.receive_json()
+                assert abandoned["rpc"]["method"]=="ping"
+                future=pool.submit(request)
+                message=replacement.receive_json()
+                assert message["rpc"]["params"]["name"]=="control_phone_health"
+                replacement.send_json({"id":message["id"],"rpc":{
+                    "jsonrpc":"2.0","id":"wrong-request",
+                    "result":{"content":[{"type":"text","text":'{"ok":true}'}]}}})
+                assert future.result(timeout=5).status_code==504
+                future=pool.submit(request)
+                message=replacement.receive_json()
+                replacement.send_json({"id":message["id"],"rpc":{
+                    "jsonrpc":"2.0","id":message["rpc"]["id"],
+                    "result":{"content":[{"type":"text","text":'{"ok":true}'}]}}})
+                assert future.result(timeout=5).json()["value"]=={"ok":True}
+        assert not live.connected()
