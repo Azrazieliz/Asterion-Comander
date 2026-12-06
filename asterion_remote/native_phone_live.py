@@ -28,6 +28,10 @@ router = APIRouter()
 _active: WebSocket | None = None
 _active_registration: str | None = None
 _pending: dict[str, asyncio.Future] = {}
+# Increment only after a response matched a currently outstanding request.
+# A different operation answering during a reconnect challenge is proof
+# that the old socket is not dead, even if the challenge itself times out.
+_response_epoch=0
 _send_lock = asyncio.Lock()
 
 
@@ -88,17 +92,19 @@ async def _idle_session_unresponsive(previous: WebSocket, candidate: str) -> boo
     if _active is not previous or _pending or not _session_authorized(previous):
         return False
     nonce=secrets.token_hex(16)
+    epoch=_response_epoch
     try:
         answer=await invoke({"jsonrpc":"2.0","id":nonce,"method":"ping"},timeout=2.0)
-        return not (answer.get("jsonrpc")=="2.0" and answer.get("id")==nonce
-                    and answer.get("error") is None and isinstance(answer.get("result"),dict))
+        # A matched authenticated RPC response, even an error, is liveness.
+        # The ping need not succeed as an application operation.
+        return False
     except (DirectPhoneUncertain,ConnectionError):
-        return True
+        return _active is previous and _response_epoch==epoch
 
 
 @router.websocket("/phone/live")
 async def phone_live(ws: WebSocket):
-    global _active, _active_registration
+    global _active, _active_registration, _response_epoch
     header = ws.headers.get("authorization", "")
     # Record exact server-side rejection stage, NEVER the bearer or source IP.
     if not header.startswith("Bearer ") or not _authorized(header[7:]):
@@ -110,6 +116,7 @@ async def phone_live(ws: WebSocket):
     # The challenge must run outside the send lock so the old session can
     # actually answer it. Revalidate the exact predecessor under that lock.
     previous=_active
+    before_probe=_response_epoch
     stale=False
     if previous is not None and _session_authorized(previous):
         stale=await _idle_session_unresponsive(previous,header[7:])
@@ -119,7 +126,8 @@ async def phone_live(ws: WebSocket):
         # old session with the same registered bearer may be retired.
         if _active is not None:
             if _session_authorized(_active) and not (
-                    stale and _active is previous and not _pending):
+                    stale and _active is previous and not _pending
+                    and _response_epoch==before_probe):
                 try_record("transport_error",component="phone_wss_relay",severity="warning",
                            state="failed",attributes={"stage":"upgrade","reason":"session_already_active"})
                 await ws.close(code=1008)
@@ -199,14 +207,24 @@ async def invoke(rpc: dict[str, Any], timeout: float = 22.0) -> dict:
             if _active is not ws or not _session_authorized(ws):
                 raise DirectPhoneUncertain("Phone session or pairing changed before dispatch")
             await ws.send_text(json.dumps({"id": id_, "rpc": rpc}, separators=(",", ":")))
-        return await future
+        answer=await future
+        if answer.get("id")!=rpc.get("id"):
+            raise DirectPhoneUncertain("Native RPC response identity mismatch")
+        return answer
     try:
         # A stalled send or lock acquisition must consume the same bounded
         # budget as the response. A timeout is uncertain, never replayable.
-        return await asyncio.wait_for(dispatch_and_wait(), timeout)
+        answer=await asyncio.wait_for(dispatch_and_wait(), timeout)
+        global _response_epoch
+        _response_epoch+=1
+        return answer
     except (asyncio.TimeoutError, WebSocketDisconnect, RuntimeError, OSError) as exc:
         raise DirectPhoneUncertain("Android direct native RPC command outcome uncertain") from exc
     finally:
         _pending.pop(id_, None)
         if not future.done():
             future.cancel()
+        elif not future.cancelled():
+            # A send failure may race revocation before this future is
+            # awaited. Retrieve its terminal exception, never replay.
+            future.exception()
