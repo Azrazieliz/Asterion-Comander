@@ -552,23 +552,52 @@ def device_health():
     return host_health()
 
 @app.get('/api/v1/screen', dependencies=[Depends(require_token)])
-def screenshot(monitor: int = Query(1, ge=0, le=16), quality: int = Query(75, ge=25, le=95)):
+def screenshot(monitor: int = Query(1, ge=0, le=16), quality: int = Query(75, ge=25, le=95),
+               format: str = Query("jpeg", pattern="^(jpeg|png)$"),
+               left: int | None = Query(None, ge=0, le=32768),
+               top: int | None = Query(None, ge=0, le=32768),
+               width: int | None = Query(None, ge=1, le=16384),
+               height: int | None = Query(None, ge=1, le=16384)):
+    # The stream callback also calls this function directly. Use ordinary
+    # defaults there, rather than treating FastAPI Query descriptors as data.
+    from fastapi.params import Query as QueryParameter
+    if isinstance(format,QueryParameter):format="jpeg"
+    left=None if isinstance(left,QueryParameter) else left
+    top=None if isinstance(top,QueryParameter) else top
+    width=None if isinstance(width,QueryParameter) else width
+    height=None if isinstance(height,QueryParameter) else height
     try:
         import mss
         from PIL import Image
+        if format not in ("jpeg","png"):
+            raise HTTPException(422,'Unsupported screen format')
+        region=(left,top,width,height)
+        if any(value is not None for value in region) and not all(type(value) is int for value in region):
+            raise HTTPException(422,'Provide all four monitor-relative region bounds')
         with mss.mss() as sct:
             if monitor >= len(sct.monitors):
                 raise HTTPException(422, 'Monitor does not exist')
-            shot = sct.grab(sct.monitors[monitor])
+            bounds=dict(sct.monitors[monitor])
+            if left is not None:
+                if (left<0 or top<0 or width<1 or height<1 or
+                        left+width>bounds["width"] or top+height>bounds["height"]):
+                    raise HTTPException(422,'Screen region outside selected monitor')
+                bounds={"left":bounds["left"]+left,"top":bounds["top"]+top,
+                        "width":width,"height":height}
+            if bounds["width"]*bounds["height"]>32_000_000:
+                raise HTTPException(413,'Select a smaller native screen region')
+            shot = sct.grab(bounds)
             im = Image.frombytes('RGB', shot.size, shot.rgb)
             buffer = io.BytesIO()
-            im.save(buffer, format='JPEG', quality=quality)
-        return Response(buffer.getvalue(), media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
+            if format=="png":
+                im.save(buffer,format="PNG",compress_level=3)
+            else:
+                im.save(buffer, format='JPEG', quality=quality,subsampling=0 if quality>=90 else 2)
+        return Response(buffer.getvalue(), media_type='image/'+format, headers={'Cache-Control': 'no-store'})
     except HTTPException:
         raise
     except Exception as exc:
         raise api_error(exc, 'Desktop screen capture')
-
 
 @app.get('/api/v1/monitors', dependencies=[Depends(require_token)])
 def monitors():
