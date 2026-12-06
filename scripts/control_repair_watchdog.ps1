@@ -6,20 +6,34 @@ $state=Join-Path $env:LOCALAPPDATA 'AsterionControl'
 # Owner-initiated hard relay recovery: prevent the minute watchdog from
 # recreating a relay while its original Git worktree is being backed up.
 if(Test-Path (Join-Path $state 'control-relay-maintenance.lock')){exit 0}
-$hostFile=Join-Path $state 'agent-host.txt'
-$key=Join-Path $state 'control-token.txt'
-if(-not(Test-Path $hostFile) -or -not(Test-Path $key)){exit 1}
-$url=(Get-Content $hostFile -Raw).Trim()
-$token=(Get-Content $key -Raw).Trim()
-if($url -notmatch '^http://[0-9.]+:8911$' -or $token.Length -lt 32){exit 2}
-. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
-$probeLocal=Test-ControlWorkerUrl $url
-$workerOk=$false
-try{
-  if(-not $probeLocal){throw 'Saved worker address is no longer local'}
-  $health=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 2
-  $workerOk=[bool]($health.ok -and $health.app -eq 'Asterion Control')
+# Supervise the existing native phone relay independently. The Windows
+# command API and the phone's TLS ingress are separate failure domains.
+# Never revive a historical public forwarding/tunnel from a retained flag.
+$env:ASTERION_CONTROL_STATE=$state
+$nativeRelayOk=$false
+try {
+  $probe=Invoke-RestMethod 'http://127.0.0.1:8995/healthz' -TimeoutSec 2
+  $nativeRelayOk=($probe.ok -and $probe.service -eq 'asterion-native-phone-wss')
 }catch{}
+if(-not $nativeRelayOk){
+  $occupied=@(Get-NetTCPConnection -State Listen -LocalPort 8995 -ErrorAction SilentlyContinue)
+  $launching=@(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object {$_.CommandLine -match 'asterion_remote\.native_phone_relay:app'})
+  # An existing launch may not have bound its port yet. Never start a second
+  # instance, and do not touch an unknown process occupying the private port.
+  if($occupied.Count -eq 0 -and $launching.Count -eq 0 -and
+      (Test-Path -LiteralPath (Join-Path $state 'phone-pairing.json'))){
+    $python=Join-Path $root '.venv\Scripts\python.exe'
+    if(Test-Path -LiteralPath $python){
+      Start-Process -FilePath $python -ArgumentList @('-m','uvicorn',
+        'asterion_remote.native_phone_relay:app','--host','127.0.0.1','--port','8995') `
+        -WorkingDirectory $root -WindowStyle Hidden `
+        -RedirectStandardOutput (Join-Path $state 'native-wss.stdout.log') `
+        -RedirectStandardError (Join-Path $state 'native-wss.stderr.log')|Out-Null
+    }
+  }
+}
+
 # Monitor the private command relay independently of Windows API health.
 # A live process is NOT proof it has fetched or acknowledged a command.
 # This block must run BEFORE API failure branches that exit this watchdog.
@@ -137,6 +151,34 @@ if($bridge.Count -eq 0){
   Add-Content $bridgeLog ('Multiple Git relay workers detected; manual inspection required '+(Get-Date -Format o))
 }
 
+$hostFile=Join-Path $state 'agent-host.txt'
+$key=Join-Path $state 'control-token.txt'
+if(-not(Test-Path -LiteralPath $key)){
+  Add-Content $bridgeLog ('Existing Windows authorization missing; no credential regenerated '+(Get-Date -Format o))
+  exit 1
+}
+$token=(Get-Content -LiteralPath $key -Raw).Trim()
+if($token.Length -lt 32){exit 2}
+$url=if(Test-Path -LiteralPath $hostFile){(Get-Content -LiteralPath $hostFile -Raw).Trim()}else{''}
+if($url -notmatch '^http://[0-9.]+:8911
+. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
+$probeLocal=Test-ControlWorkerUrl $url
+$workerOk=$false
+try{
+  if(-not $probeLocal){throw 'Saved worker address is no longer local'}
+  $health=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 2
+  $workerOk=[bool]($health.ok -and $health.app -eq 'Asterion Control')
+}catch{}
+){$url=''}
+. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
+$probeLocal=Test-ControlWorkerUrl $url
+$workerOk=$false
+try{
+  if(-not $probeLocal){throw 'Saved worker address is no longer local'}
+  $health=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 2
+  $workerOk=[bool]($health.ok -and $health.app -eq 'Asterion Control')
+}catch{}
+
 $missesFile=Join-Path $state 'control-watchdog-misses.txt'
 $misses=0
 if($workerOk){
@@ -176,45 +218,6 @@ if($workerOk){
     Start-Process powershell.exe -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+$launcher+'"')) -WindowStyle Hidden -WorkingDirectory $root|Out-Null
   }
   exit 0 # The next scheduled check verifies actual startup, never assume success.
-}
-# The retired MCP gateway is deliberately NOT monitored, launched, restarted,
-# or required. Only the existing Windows worker and private GitHub relay are
-# authorized watchdog targets. The phone's native WSS is independent.
-# Keep the original phone-outbound WSS working on the same local port as
-# the established stable HTTPS forwarding. This is a MINIMAL native relay:
-# /phone/live and /healthz ONLY, never MCP, OAuth or ChatGPT tool discovery.
-$nativeRelayOk=$false
-try{
-  $probe=Invoke-RestMethod 'http://127.0.0.1:8995/healthz' -TimeoutSec 2
-  $nativeRelayOk=($probe.ok -and $probe.service -eq 'asterion-native-phone-wss')
-}catch{}
-if(-not $nativeRelayOk){
-  $occupied=@(Get-NetTCPConnection -State Listen -LocalPort 8995 -ErrorAction SilentlyContinue)
-  if($occupied.Count -eq 0){
-    $python=Join-Path $root '.venv\Scripts\python.exe'
-    if(Test-Path $python){
-      Start-Process -FilePath $python -ArgumentList @('-m','uvicorn',
-        'asterion_remote.native_phone_relay:app','--host','127.0.0.1','--port','8995') `
-        -WorkingDirectory $root -WindowStyle Hidden `
-        -RedirectStandardOutput (Join-Path $state 'native-wss.stdout.log') `
-        -RedirectStandardError (Join-Path $state 'native-wss.stderr.log')|Out-Null
-    }
-  }
-  # A different service owns 8995: never kill it blindly or claim WSS ready.
-}
-$nativeFlag=Join-Path $state 'native-wss-enabled.flag'
-if(Test-Path $nativeFlag){
-  $supervised=@(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue|
-    Where-Object{$_.CommandLine -match 'start_native_wss_tunnel\.py'})
-  if($supervised.Count -eq 0){
-    $python=Join-Path $root '.venv\Scripts\python.exe'
-    $script=Join-Path $PSScriptRoot 'start_native_wss_tunnel.py'
-    if((Test-Path $python) -and (Test-Path $script)){
-      Start-Process -FilePath $python -ArgumentList @($script) -WorkingDirectory $root `
-        -WindowStyle Hidden -RedirectStandardOutput (Join-Path $state 'native-wss-tunnel.stdout.log') `
-        -RedirectStandardError (Join-Path $state 'native-wss-tunnel.stderr.log')|Out-Null
-    }
-  }
 }
 # Private Git bridge liveness is checked above, before native API recovery exits.
 
@@ -257,7 +260,7 @@ try{
   $direct=$phone.info.remote_transport.direct_mcp
   $rejected=[bool]($nativeRelayOk -and $phone.reachable -and $direct -and
     -not $direct.connected -and $direct.last_stage -eq 'wss_upgrade' -and
-    $direct.last_error_detail -match 'WSS handshake rejected|WSS upgrade HTTP (400|403|502)')
+    $direct.last_error_detail -match 'WSS handshake rejected|WSS upgrade HTTP (400|502)')
   $failures=0
   if($rejected){
     if(Test-Path $nativeFailuresFile){
