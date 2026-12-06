@@ -82,11 +82,21 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
         if method == 'GET': return None  # Idempotent reads may use direct LAN.
         raise HTTPException(503, 'Phone command outcome unknown over native WSS: '
                             + type(exc).__name__) from exc
-    if resp.status_code in (404, 503):
+    if resp.status_code in (404, 503, 504):
         try: detail = resp.json().get('detail', {})
-        except ValueError: detail = {}
-        if isinstance(detail, dict) and detail.get('dispatched') is False:
-            return None
+        except (ValueError, AttributeError): detail = {}
+        if isinstance(detail, dict):
+            # A definitely undispatched operation may use the existing LAN.
+            if detail.get('dispatched') is False and detail.get('state') in (
+                    'no_session','unsupported_route'):
+                return None
+            # A read-only native query may also recover via LAN when the
+            # old socket timed out AFTER dispatch. Never replay a mutation,
+            # authorization failure, or genuine Android tool error.
+            if (method == 'GET' and resp.status_code in (503,504) and
+                    detail.get('dispatched') is True and
+                    detail.get('state') in ('outcome_unknown','relay_error')):
+                return None
     if resp.status_code >= 400:
         try: detail = resp.json().get('detail', {})
         except ValueError: detail = {}
