@@ -56,11 +56,19 @@ public final class CaptureService extends Service {
   // Retain precisely one native-resolution raster. Only the small preview is
   // JPEG-compressed. Detail reads crop the original pixels, not that preview.
   private static Bitmap nativePixels;
+  // Two native buffers and one preview buffer, reused across frames. No
+  // whole-screen Bitmap allocation or full-resolution crop on every tick.
+  // The capture callback borrows only buffers that are not published.
+  private static Bitmap sparePixels,sparePreview;
+  private static ByteBuffer spareAlignment;
   private static CaptureService captureOwner;
   private static long captureGeneration;
   private static void clearFrameLocked(){
     published=null;latest=null;latestAtMs=0L;width=0;height=0;
     if(nativePixels!=null){nativePixels.recycle();nativePixels=null;}
+    if(sparePixels!=null){sparePixels.recycle();sparePixels=null;}
+    if(sparePreview!=null){sparePreview.recycle();sparePreview=null;}
+    spareAlignment=null;
     captureGeneration++;
   }
   static boolean detailBounds(int left,int top,int w,int h,int fullW,int fullH){
@@ -79,9 +87,12 @@ public final class CaptureService extends Service {
       if(!detailBounds(left,top,w,h,frame.nativeWidth,frame.nativeHeight))
         throw new IllegalArgumentException("Invalid native-pixel region (maximum 131072 pixels)");
       owner=captureOwner;generation=captureGeneration;
-      crop=Bitmap.createBitmap(nativePixels,left,top,w,h);
-      if(crop==nativePixels)crop=nativePixels.copy(Bitmap.Config.ARGB_8888,false);
-      if(crop==null)throw new IllegalStateException("Native pixel copy failed");
+      // Copy the exact selected pixels while the publication is locked.
+      // No shared Bitmap storage can be reused by the next frame while
+      // the PNG encoder is running outside the lock.
+      int[] pixels=new int[w*h];
+      nativePixels.getPixels(pixels,0,w,left,top,w,h);
+      crop=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
     }
     try{
       ByteArrayOutputStream out=new ByteArrayOutputStream(w*h*4);
@@ -124,7 +135,7 @@ public final class CaptureService extends Service {
     if("STOP".equals(intent.getAction())){stopCapture();stopSelf();return START_NOT_STICKY;}
     startForeground(2102,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
     try {
-      if(active) stopCapture();
+      if(projection!=null||reader!=null||display!=null)stopCapture();
       Intent result;
       if(Build.VERSION.SDK_INT>=33) result=intent.getParcelableExtra("data",Intent.class);
       else result=(Intent)intent.getParcelableExtra("data");
@@ -154,11 +165,13 @@ public final class CaptureService extends Service {
       thread=new HandlerThread("asterion-capture");thread.start();
       ImageReader initial=createReader(session,metrics.widthPixels,metrics.heightPixels);
       reader=initial;rasterW=metrics.widthPixels;rasterH=metrics.heightPixels;
+      // Set the owner before the first image can arrive. Readiness still
+      // requires a real fresh publication, not just an active permission.
+      synchronized(FRAME_LOCK){
+        clearFrameLocked();captureOwner=this;active=true;lastFrame=0;
+      }
       display=projection.createVirtualDisplay("AsterionScreen",rasterW,rasterH,densityDpi,
         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,initial.getSurface(),null,new Handler(thread.getLooper()));
-      synchronized(FRAME_LOCK){
-        clearFrameLocked();captureOwner=this;active=true;
-      }
     }catch(Exception e){
       ConnectionDiagnostics.failure(this,"capture_failed","Screen capture failed: "+e.getClass().getSimpleName());
       android.util.Log.e("AsterionCapture","Capture failed",e);stopCapture();stopSelf();}
@@ -168,6 +181,17 @@ public final class CaptureService extends Service {
     if(w<1||h<1||w>8192||h>8192||(long)w*h>16000000L)
       throw new IllegalArgumentException("Unsupported native capture geometry");
   }
+  private static Bitmap ensureBuffer(Bitmap bitmap,int w,int h){
+    if(bitmap!=null){
+      if(!bitmap.isRecycled()&&bitmap.getWidth()==w&&bitmap.getHeight()==h)return bitmap;
+      if(!bitmap.isRecycled())bitmap.recycle();
+    }
+    return Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+  }
+  private boolean currentReader(MediaProjection session,ImageReader source){
+    // Called with FRAME_LOCK held.
+    return active&&captureOwner==this&&reader==source&&projection==session;
+  }
   private ImageReader createReader(MediaProjection session,int frameW,int frameH){
     validateRaster(frameW,frameH);
     // Keep the VirtualDisplay at actual captured content size. Scaling
@@ -176,15 +200,21 @@ public final class CaptureService extends Service {
     final int previewH=Math.max(1,(int)Math.round((double)frameH*previewW/frameW));
     ImageReader next=ImageReader.newInstance(frameW,frameH,PixelFormat.RGBA_8888,2);
     next.setOnImageAvailableListener(r->{
-      Image im=null;Bitmap raw=null,nativeImage=null,preview=null,retained=null;
+      Image im=null;Bitmap raw=null,preview=null;
+      ByteBuffer aligned=null;
       try{
         im=r.acquireLatestImage();if(im==null)return;
-        if(r!=reader||projection!=session)return;
         long elapsed=android.os.SystemClock.elapsedRealtime();
-        if(lastFrame>0&&elapsed-lastFrame<PerformanceManager.captureIntervalMs()){
-          framesSkipped++;return;
+        synchronized(FRAME_LOCK){
+          if(!currentReader(session,r))return;
+          if(lastFrame>0&&elapsed-lastFrame<PerformanceManager.captureIntervalMs()){
+            framesSkipped++;return;
+          }
+          lastFrame=elapsed;
+          raw=sparePixels;sparePixels=null;
+          preview=sparePreview;sparePreview=null;
+          aligned=spareAlignment;spareAlignment=null;
         }
-        lastFrame=elapsed;
         long wall=System.currentTimeMillis();
         Image.Plane plane=im.getPlanes()[0];ByteBuffer buf=plane.getBuffer();
         int stride=plane.getPixelStride(),rowStride=plane.getRowStride();
@@ -196,21 +226,30 @@ public final class CaptureService extends Service {
         if(buf.remaining()<required||expected>Integer.MAX_VALUE)
           throw new IllegalStateException("Truncated capture pixels");
         if(buf.remaining()<expected){
-          ByteBuffer aligned=ByteBuffer.allocateDirect((int)expected);
-          aligned.put(buf);aligned.position(0);buf=aligned;
+          if(aligned==null||aligned.capacity()!=(int)expected)
+            aligned=ByteBuffer.allocateDirect((int)expected);
+          aligned.clear();aligned.put(buf);aligned.position(0);buf=aligned;
         }
-        raw=Bitmap.createBitmap(padded,frameH,Bitmap.Config.ARGB_8888);
+        // Keep row padding in the reusable native raster. The published
+        // geometry and detail extraction expose only the real pixel width.
+        raw=ensureBuffer(raw,padded,frameH);
         raw.copyPixelsFromBuffer(buf);
-        nativeImage=Bitmap.createBitmap(raw,0,0,frameW,frameH);
-        preview=Bitmap.createScaledBitmap(nativeImage,previewW,previewH,true);
+        preview=ensureBuffer(preview,previewW,previewH);
+        android.graphics.Canvas canvas=new android.graphics.Canvas(preview);
+        android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC));
+        canvas.drawBitmap(raw,new android.graphics.Rect(0,0,frameW,frameH),
+          new android.graphics.Rect(0,0,previewW,previewH),paint);
         ByteArrayOutputStream bytes=new ByteArrayOutputStream(previewW*previewH/4);
         if(!preview.compress(Bitmap.CompressFormat.JPEG,PerformanceManager.jpegQuality(),bytes))
           throw new IllegalStateException("Capture JPEG encode failed");
         Frame frame=new Frame(bytes.toByteArray(),wall,elapsed,previewW,previewH,frameW,frameH);
         synchronized(FRAME_LOCK){
-          if(!active||captureOwner!=this||reader!=r||projection!=session)return;
-          if(nativePixels!=null)nativePixels.recycle();
-          nativePixels=nativeImage;retained=nativeImage;
+          if(!currentReader(session,r))return;
+          // Swap the previous immutable publication into the scratch slot.
+          // All detail copies finish under this same lock before reuse.
+          Bitmap previous=nativePixels;
+          nativePixels=raw;raw=previous;
           published=frame;latest=frame.jpeg;latestAtMs=frame.capturedAtMs;
           width=previewW;height=previewH;framesEncoded++;
           lastEncodeDurationMs=android.os.SystemClock.elapsedRealtime()-elapsed;
@@ -218,9 +257,15 @@ public final class CaptureService extends Service {
       }catch(Exception failure){
         android.util.Log.w("AsterionCapture","Frame encoding failed: "+failure.getClass().getSimpleName());
       }finally{
-        if(preview!=null&&preview!=nativeImage&&preview!=raw&&preview!=retained)preview.recycle();
-        if(nativeImage!=null&&nativeImage!=raw&&nativeImage!=retained)nativeImage.recycle();
-        if(raw!=null&&raw!=retained)raw.recycle();
+        synchronized(FRAME_LOCK){
+          if(currentReader(session,r)){
+            if(raw!=null&&sparePixels==null){sparePixels=raw;raw=null;}
+            if(preview!=null&&sparePreview==null){sparePreview=preview;preview=null;}
+            if(aligned!=null&&spareAlignment==null)spareAlignment=aligned;
+          }
+        }
+        if(raw!=null&&!raw.isRecycled())raw.recycle();
+        if(preview!=null&&!preview.isRecycled())preview.recycle();
         if(im!=null)im.close();
       }
     },new Handler(thread.getLooper()));
@@ -242,7 +287,19 @@ public final class CaptureService extends Service {
     }catch(RuntimeException failure){
       if(reader!=next)next.close();
       throw failure;
-    }finally{if(old!=null)old.close();}
+    }finally{retireReader(old,thread);}
+  }
+  // Release ImageReader only after its executing image callback returns.
+  // Closing a reader on the main thread while its plane buffer is being
+  // copied can invalidate native storage underneath that callback.
+  private static void retireReader(ImageReader old,HandlerThread owner){
+    if(old==null)return;
+    try{
+      if(owner!=null&&owner.isAlive()&&new Handler(owner.getLooper()).post(()->{
+        try{old.close();}catch(Exception ignored){}
+      }))return;
+    }catch(Exception ignored){}
+    try{old.close();}catch(Exception ignored){}
   }
   @Override public void onConfigurationChanged(android.content.res.Configuration config){
     super.onConfigurationChanged(config);
@@ -265,8 +322,9 @@ public final class CaptureService extends Service {
       }
     }
     try{if(display!=null)display.release();}catch(Exception ignored){}display=null;
-    try{if(oldReader!=null)oldReader.close();}catch(Exception ignored){}
-    try{if(thread!=null)thread.quitSafely();}catch(Exception ignored){}thread=null;
+    HandlerThread oldThread=thread;thread=null;
+    retireReader(oldReader,oldThread);
+    try{if(oldThread!=null)oldThread.quitSafely();}catch(Exception ignored){}
     try{if(old!=null)old.stop();}catch(Exception ignored){}
   }
   @Override public void onDestroy(){stopCapture();super.onDestroy();}
