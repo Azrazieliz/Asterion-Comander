@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
@@ -552,20 +552,13 @@ def device_health():
     return host_health()
 
 @app.get('/api/v1/screen', dependencies=[Depends(require_token)])
-def screenshot(monitor: int = Query(1, ge=0, le=16), quality: int = Query(75, ge=25, le=95),
-               format: str = Query("jpeg", pattern="^(jpeg|png)$"),
-               left: int | None = Query(None, ge=0, le=32768),
-               top: int | None = Query(None, ge=0, le=32768),
-               width: int | None = Query(None, ge=1, le=16384),
-               height: int | None = Query(None, ge=1, le=16384)):
-    # The stream callback also calls this function directly. Use ordinary
-    # defaults there, rather than treating FastAPI Query descriptors as data.
-    from fastapi.params import Query as QueryParameter
-    if isinstance(format,QueryParameter):format="jpeg"
-    left=None if isinstance(left,QueryParameter) else left
-    top=None if isinstance(top,QueryParameter) else top
-    width=None if isinstance(width,QueryParameter) else width
-    height=None if isinstance(height,QueryParameter) else height
+def screenshot(monitor: Annotated[int, Query(ge=0, le=16)] = 1,
+               quality: Annotated[int, Query(ge=25, le=95)] = 75,
+               format: Annotated[Literal["jpeg", "png"], Query()] = "jpeg",
+               left: Annotated[int | None, Query(ge=0, le=32768)] = None,
+               top: Annotated[int | None, Query(ge=0, le=32768)] = None,
+               width: Annotated[int | None, Query(ge=1, le=16384)] = None,
+               height: Annotated[int | None, Query(ge=1, le=16384)] = None):
     try:
         import mss
         from PIL import Image
@@ -575,7 +568,7 @@ def screenshot(monitor: int = Query(1, ge=0, le=16), quality: int = Query(75, ge
         if any(value is not None for value in region) and not all(type(value) is int for value in region):
             raise HTTPException(422,'Provide all four monitor-relative region bounds')
         with mss.mss() as sct:
-            if monitor >= len(sct.monitors):
+            if not 0 <= monitor < len(sct.monitors):
                 raise HTTPException(422, 'Monitor does not exist')
             bounds=dict(sct.monitors[monitor])
             if left is not None:
