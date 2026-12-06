@@ -305,7 +305,12 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             // A damaged independent record cannot prevent listing/reading
             // the valid sibling, or cause automatic deletion of its bytes.
             String broken="a".repeat(32);
-            java.nio.file.Files.writeString(new java.io.File(folder,broken+".json").toPath(),"{invalid");
+            // Use Android-supported stream I/O, not Java SE Files.writeString.
+            // Deliberately retain invalid JSON to exercise damaged-receipt isolation.
+            try (java.io.FileOutputStream invalid = new java.io.FileOutputStream(new java.io.File(folder, broken + ".json"))) {
+                invalid.write("{invalid".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                invalid.getFD().sync();
+            }
             JSONObject inventory=PhoneExportStore.list(context);
             require(inventory.getInt("unavailable_count")==1&&inventory.getJSONArray("exports").length()==2,"damaged receipt isolated");
             require(PhoneExportStore.chunk(context,new JSONObject().put("export_id",second.getString("id")).put("offset",0).put("length",1)).getString("sha256").equals(sha),"valid sibling remains readable");
