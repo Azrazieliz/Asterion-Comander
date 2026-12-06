@@ -2,7 +2,22 @@ package com.asterion.control;
 public final class VpnEvidencePolicyTest {
     private static int n;
     static void expect(Object expected,Object actual){n++;if(!expected.equals(actual))throw new AssertionError("case "+n);}
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
+        String windows="w".repeat(43),phone="p".repeat(43);
+        String identity=VpnEvidencePolicy.pairingIdentity(windows,phone);
+        expect(64,identity.length());
+        expect(identity,VpnEvidencePolicy.pairingIdentity(windows,phone));
+        expect(false,identity.equals(VpnEvidencePolicy.pairingIdentity("x".repeat(43),phone)));
+        expect(false,identity.equals(VpnEvidencePolicy.pairingIdentity(windows,"q".repeat(43))));
+        expect(false,identity.equals(VpnEvidencePolicy.pairingIdentity(phone,windows)));
+        expect("",VpnEvidencePolicy.pairingIdentity(windows,""));
+        expect("",VpnEvidencePolicy.pairingIdentity("",phone));
+        String origin="http://192.168.1.42:8911";
+        expect(true,VpnEvidencePolicy.retainsPairedLan(origin,origin,identity,identity,true));
+        expect(false,VpnEvidencePolicy.retainsPairedLan(origin,origin,identity,identity,false));
+        expect(false,VpnEvidencePolicy.retainsPairedLan(origin,"http://192.168.1.43:8911",identity,identity,true));
+        expect(false,VpnEvidencePolicy.retainsPairedLan(origin,origin,identity,VpnEvidencePolicy.pairingIdentity(windows,"q".repeat(43)),true));
+        expect(false,VpnEvidencePolicy.retainsPairedLan(origin,origin,"","",true));
         expect(true,VpnEvidencePolicy.mayCommitEnrollment("attempt","attempt",false,false,false));
         expect(false,VpnEvidencePolicy.mayCommitEnrollment("old","new",false,false,false));
         expect(false,VpnEvidencePolicy.mayCommitEnrollment(null,"attempt",false,false,false));
