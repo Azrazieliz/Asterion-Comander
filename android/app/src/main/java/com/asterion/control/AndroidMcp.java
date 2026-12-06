@@ -61,7 +61,7 @@ final class AndroidMcp {
     tools.put(tool("control_phone_stream_status","Inspect ongoing consented native Android screen-sharing stream without screenshots",null));
     tools.put(tool("control_phone_input","Authorized Android gesture or UI action",args(
       "action","string","x","number","y","number","x2","number","y2","number",
-      "duration_ms","integer","text","string"),"action"));
+      "duration_ms","integer","text","string","preview_width","integer","preview_height","integer"),"action"));
     tools.put(tool("control_phone_apps","Discover launchable installed Android apps",null));
     tools.put(tool("control_phone_app_bridges","List installed partner app bridges and on-device approval state",null));
     tools.put(tool("control_phone_ai_model_status","Real native inference library, verified weight and model readiness on this Android phone",null));
