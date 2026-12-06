@@ -180,7 +180,11 @@ final class AndroidMcp {
         if(service==null)throw new IllegalStateException("Owner has not enabled Android Accessibility");
         return textContent(service.dump());
       }
-      case "control_phone_screen":return imageContent(CaptureService.latest);
+      case "control_phone_screen":{
+        CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+        if(frame==null)throw new IllegalStateException("No fresh authorized screen frame");
+        return imageContent(frame.jpeg);
+      }
       case "control_phone_stream_status":return textContent(owner.nativeStreamStatus());
       case "control_phone_input":{
         ControlAccessibilityService access=ControlAccessibilityService.active;
