@@ -17,6 +17,13 @@ public final class AssistantMemorySearchTest {
         require(result.length()<=4500,"bounded output");
         AssistantMemorySearch noTerms=new AssistantMemorySearch("the and please");
         require(noTerms.empty(),"stop words");
+        AssistantMemorySearch named=new AssistantMemorySearch("Can you tell me about Bella Alice?");
+        named.add("old-document","General","NoWorld atlas",
+            "The atlas can tell me about version and manifestation. This is a document explanation.",100,true);
+        require(named.render().isEmpty(),"unrelated document does not match request preamble");
+        named.add("subject","General","Research","Bella Alice is a subject of this record.",1,true);
+        require(named.render().contains("Memory ID: subject"),"actual subject retained");
+        require(!named.render().contains("Memory ID: old-document"),"unrelated atlas excluded");
         AssistantMemorySearch ranked=new AssistantMemorySearch("database encryption");
         ranked.add("recent","General","note","database",100,false);
         ranked.add("specific","Project","note","database encryption",1,true);
