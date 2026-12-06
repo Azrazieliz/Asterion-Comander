@@ -38,6 +38,9 @@ public final class AssistantWorkspaceTest {
         AssistantConversation branch=docTurn.fork();
         equal(branch.retry(),"Explain this document");equal(branch.pendingSourceId,"one");
         docTurn.begin("Unrelated question");truth(docTurn.modelMessages().get(2).sourceId.isEmpty());
+        truth(docTurn.modelMessages().get(1).text.contains("Historical document-bound model answer"));
+        truth(docTurn.modelMessages().get(1).text.contains("not a retrieved source"));
+        equal(docTurn.messages.get(1).text,"Answer");
         String text="PDF text extraction (not image or OCR analysis)\nOriginal PDF SHA-256: sample\n"+
             "[PDF page 8]\n"+("Unrelated passage. ".repeat(120))+"\n[PDF page 9]\nAnorthite crystallizes here.\n";
         DocumentEvidence passages=DocumentEvidence.select(text,"Where does anorthite crystallize?");
