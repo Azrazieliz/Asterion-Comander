@@ -129,8 +129,8 @@ async def phone_live(ws: WebSocket):
             _active_registration=None
             _fail_pending("Phone pairing or authenticated session changed; previous request outcome uncertain")
             try:
-                await revoked.close(code=1008)
-            except (RuntimeError,WebSocketDisconnect,OSError):
+                await asyncio.wait_for(revoked.close(code=1008),1.0)
+            except (RuntimeError,WebSocketDisconnect,OSError,asyncio.TimeoutError):
                 pass
         # Recheck after the previous asynchronous close.
         if not _authorized(header[7:]):
@@ -194,13 +194,16 @@ async def invoke(rpc: dict[str, Any], timeout: float = 22.0) -> dict:
     id_ = secrets.token_hex(16)
     future = asyncio.get_running_loop().create_future()
     _pending[id_] = future
-    try:
+    async def dispatch_and_wait():
         async with _send_lock:
             if _active is not ws or not _session_authorized(ws):
                 raise DirectPhoneUncertain("Phone session or pairing changed before dispatch")
             await ws.send_text(json.dumps({"id": id_, "rpc": rpc}, separators=(",", ":")))
-        # Timeout means the phone might have executed the request.
-        return await asyncio.wait_for(future, timeout)
+        return await future
+    try:
+        # A stalled send or lock acquisition must consume the same bounded
+        # budget as the response. A timeout is uncertain, never replayable.
+        return await asyncio.wait_for(dispatch_and_wait(), timeout)
     except (asyncio.TimeoutError, WebSocketDisconnect, RuntimeError, OSError) as exc:
         raise DirectPhoneUncertain("Android direct native RPC command outcome uncertain") from exc
     finally:
