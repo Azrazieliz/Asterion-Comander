@@ -285,3 +285,39 @@ def test_local_publication_recovery_never_accepts_modified_destination(receiver,
     resumed=receive(dest,expected_id=row["id"])
     assert resumed["state"]=="outcome_unknown"
     assert peer.routes==[] and dest.read_bytes()==b"x"*len(DATA)
+
+def test_repeat_receive_does_not_resume_after_uncertain_reply(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"interrupted.bin"
+    peer.fail_at=512*1024
+    first=receive(dest)
+    assert first["state"]=="outcome_unknown"
+    previous=list(peer.routes)
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.fail_at=None
+    duplicate=receive(dest)
+    assert duplicate["id"]==first["id"] and duplicate["state"]=="outcome_unknown"
+    assert peer.routes==previous and not dest.exists()
+    assert receive(dest,expected_id=first["id"])["state"]=="completed"
+    assert dest.read_bytes()==DATA
+
+def test_matching_external_file_does_not_establish_publication(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"external-file.bin"
+    original=t._update
+    def lose_intent(key,**values):
+        if values.get("publication_pending") is True:
+            raise RuntimeError("interrupted before durable publication intent")
+        return original(key,**values)
+    monkeypatch.setattr(t,"_update",lose_intent)
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and row["bytes_sent"]==len(DATA)
+    assert row.get("publication_pending") is not True
+    assert not dest.exists()
+    dest.write_bytes(DATA)  # independently created user file, identical content
+    monkeypatch.setattr(t,"_update",original)
+    monkeypatch.setattr(t,"_jobs",{})
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="outcome_unknown"
+    assert dest.read_bytes()==DATA
+    assert len(list(tmp_path.glob(".asterion-export-*.part")))==1
