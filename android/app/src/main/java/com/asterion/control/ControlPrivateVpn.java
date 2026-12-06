@@ -162,8 +162,12 @@ final class ControlPrivateVpn {
     }
     return false;
   }
+  private static String existingPhoneToken(Context c){
+    // Token retrieval for status and proof must not generate a credential.
+    return c.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token","");
+  }
   private static String pairingIdentity(Context c,String windowsToken)throws Exception{
-    return VpnEvidencePolicy.pairingIdentity(windowsToken,AgentService.token(c));
+    return VpnEvidencePolicy.pairingIdentity(windowsToken,existingPhoneToken(c));
   }
   /** No arbitrary address lookup and no broadcast/subnet or app-wide bypass.
    * Only a presently reachable, existing authorized private Windows origin. */
@@ -185,8 +189,8 @@ final class ControlPrivateVpn {
     ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
     Network network=cm==null?null:cm.getActiveNetwork();
     if(!directlyAttached(cm,network,ip))return null;
-    String phoneToken=AgentService.token(c);
-    String identity=pairingIdentity(c,bearer);
+    String phoneToken=existingPhoneToken(c);
+    String identity=VpnEvidencePolicy.pairingIdentity(bearer,phoneToken);
     if(identity.isEmpty())return null;
     // Use the existing two-secret LAN renewal proof to authenticate Windows
     // before ever sending its reusable bearer to a host on this network.
@@ -400,8 +404,10 @@ final class ControlPrivateVpn {
       android.net.ConnectivityManager cm=owner.getSystemService(android.net.ConnectivityManager.class);
       android.net.Network n=cm==null?null:cm.getActiveNetwork();
       android.net.NetworkCapabilities caps=n==null?null:cm.getNetworkCapabilities(n);
-      if(caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)&&
-          (backend==null||backend.getState(TUNNEL)!=Tunnel.State.UP)){
+      if(tunnelUp()){
+        TRANSITION.set(false);report.accept("Asterion VPN is already active. Disconnect before changing routes.");return;
+      }
+      if(caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)){
         TRANSITION.set(false);report.accept("Disconnect the existing Android VPN before connecting Asterion");return;
       }
     }catch(Exception e){TRANSITION.set(false);report.accept("Could not verify existing VPN state");return;}
