@@ -204,7 +204,7 @@ def install_stream(app, desktop_capture, desktop_input):
                         from .phone_bridge import PhoneInput
                         action=PhoneInput(**payload)
                         response=await asyncio.to_thread(
-                            phone_request,'/input','POST',action.model_dump(exclude_none=True),5,
+                            phone_request,'/input','POST',action.model_dump(exclude_none=True),9,
                             expected_pairing=phone)
                         result=response.json()
                     verify_session()
