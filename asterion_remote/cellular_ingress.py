@@ -255,49 +255,104 @@ async def resolve_addresses(host: str) -> tuple[str, ...]:
     return tuple(addresses)
 
 
-async def maintain_listener(state: dict) -> None:
-    try:
-        config = json.loads((IDENTITY / "endpoint.json").read_text(encoding="utf-8"))
-        host = configured_host(config)
-        context = tls_context(IDENTITY)
-    except FileNotFoundError:
-        state["state"] = "unprovisioned" if not IDENTITY.exists() else "identity_invalid"
-        return
-    except (OSError, KeyError, ValueError, TypeError):
-        state["state"] = "identity_invalid"
-        return
+def _identity_revision():
+    # The local provisioning directory is the existing authority. Check its
+    # revision, but never export certificates, private keys or endpoint values.
+    return tuple((p.stat().st_size,p.stat().st_mtime_ns,p.stat().st_ino)
+                 for p in (IDENTITY/"endpoint.json",IDENTITY/"server.pem",IDENTITY/"server-key.pem"))
 
-    handler = make_handler(host)
-    server, current = None, None
+
+def _read_listener_identity():
+    config=json.loads((IDENTITY/"endpoint.json").read_text(encoding="utf-8"))
+    host=configured_host(config)
+    certificate=ssl.PEM_cert_to_DER_cert((IDENTITY/"server.pem").read_text(encoding="ascii"))
+    pin=config.get("certificate_der_b64")
+    if not isinstance(pin,str) or not hmac.compare_digest(base64.b64encode(certificate).decode("ascii"),pin):
+        raise ValueError("stored_cellular_pin_mismatch")
+    return host,tls_context(IDENTITY)
+
+
+def _address_assigned(address: str) -> bool:
+    # Binding an ephemeral socket without listening proves that the OS still
+    # owns the address, even when DNS and an old asyncio.Server remain green.
+    # No extra ingress, routing change or packet is sent by this probe.
+    try:
+        with socket.socket(socket.AF_INET6,socket.SOCK_STREAM) as probe:
+            probe.bind((address,0,0,0))
+        return True
+    except OSError:
+        return False
+
+
+async def maintain_listener(state: dict) -> None:
+    server,current=None,None
+    revision=None
+    host,context,handler=None,None,None
+
+    async def close_listener():
+        nonlocal server,current
+        previous=server
+        server,current=None,None
+        if previous is not None:
+            previous.close()
+            await previous.wait_closed()
+
     try:
         while True:
             try:
-                addresses = await resolve_addresses(host)
-            except (OSError, TimeoutError):
-                state["state"] = "lookup_failed"
+                # Missing or temporarily inconsistent provisioning is a
+                # recoverable state, not permanent termination of the supervisor.
+                observed=await asyncio.to_thread(_identity_revision)
+                if observed!=revision:
+                    next_host,next_context=await asyncio.to_thread(_read_listener_identity)
+                    if await asyncio.to_thread(_identity_revision)!=observed:
+                        raise ValueError("cellular_identity_changed_during_read")
+                    await close_listener()
+                    host,context=next_host,next_context
+                    handler=make_handler(host)
+                    revision=observed
+            except FileNotFoundError:
+                await close_listener()
+                revision=None
+                state.update(state="unprovisioned" if not IDENTITY.exists() else "identity_invalid",
+                             listener_active=False)
+                await asyncio.sleep(10)
+                continue
+            except (OSError,KeyError,ValueError,TypeError):
+                await close_listener()
+                revision=None
+                state.update(state="identity_invalid",listener_active=False)
+                await asyncio.sleep(10)
+                continue
+            try:
+                addresses=await resolve_addresses(host)
+            except (OSError,TimeoutError):
+                if server is not None and (not server.is_serving() or not _address_assigned(current)):
+                    await close_listener()
+                state.update(state="listening_dns_unverified" if server else "lookup_failed",
+                             listener_active=server is not None)
             else:
-                if current not in addresses:
-                    replacement, bound = None, None
+                if server is not None and (not server.is_serving() or
+                        not _address_assigned(current) or current not in addresses):
+                    await close_listener()
+                if server is None:
                     for address in addresses:
+                        if not _address_assigned(address):
+                            continue
                         try:
-                            replacement = await asyncio.start_server(
-                                handler, host=address, port=PORT, family=socket.AF_INET6,
-                                ssl=context, ssl_handshake_timeout=5, limit=LIMIT, backlog=16)
+                            server=await asyncio.start_server(
+                                handler,host=address,port=PORT,family=socket.AF_INET6,
+                                ssl=context,ssl_handshake_timeout=5,limit=LIMIT,backlog=16)
                         except OSError:
                             continue
-                        bound = address
+                        current=address
                         break
-                    previous = server
-                    server, current = replacement, bound
-                    if previous:
-                        previous.close()
-                        await previous.wait_closed()
-                state["state"] = "listening" if server else "bind_unavailable"
+                state.update(state="listening" if server else "bind_unavailable",
+                             listener_active=server is not None)
             await asyncio.sleep(10)
     finally:
-        if server:
-            server.close()
-            await server.wait_closed()
+        await close_listener()
+        state.update(state="stopped",listener_active=False)
 
 
 def main():
