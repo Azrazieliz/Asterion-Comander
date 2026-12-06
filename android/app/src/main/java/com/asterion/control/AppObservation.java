@@ -121,8 +121,9 @@ final class AppObservation {
     ControlAccessibilityService access=ControlAccessibilityService.active;
     if(access==null || !target(c).equals(access.currentPackage()))return;
     if(!target(c).equals(foreground))return;
-    if(now-CaptureService.latestAtMs>1200L || CaptureService.latestAtMs<=0L)return;
-    byte[] frame=CaptureService.latest;
+    CaptureService.Frame snapshot=CaptureService.currentFrame(1200L);
+    if(snapshot==null)return;
+    byte[] frame=snapshot.jpeg;
     if(frame==null||frame.length<2048)return;
     byte[] bytes=frame.clone();
     // Recheck before storing to reduce cross-app frame mix-ups at app switches.
