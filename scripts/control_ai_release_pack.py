@@ -15,12 +15,14 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
 import zipfile
 
 _NAME=re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.gguf")
 _SHA=re.compile(r"[0-9a-f]{64}")
 _LEGACY_SHA="373db06783953f0981572d008f183eb2167b93304f5adbf7c4ce6ed6a91ee437"
+_OWNER_CERT="9bc439712a0a460cc4703ebf254aaaf9bf3cc6e67b0ced6fc12162ed3ca3b9ad"
 _NATIVE="jniLibs/arm64-v8a/libasterion_llm.so"
 _TEXT="assets/models/control-model.json"
 _VISION="assets/models/control-vision.json"
@@ -323,8 +325,40 @@ def verify_stage(root,*,purpose=None):
     return manifest
 
 
-def verify_apk(apk,root,*,purpose=None):
+def _tool_output(executable,*args):
+    tool=Path(executable).resolve(strict=True)
+    if not tool.is_file():
+        raise ValueError("invalid_android_verification_tool")
+    command=[str(tool),*(str(x) for x in args)]
+    if os.name=="nt" and tool.suffix.lower() in (".bat",".cmd"):
+        command=["cmd.exe","/d","/c",subprocess.list2cmdline(command)]
+    result=subprocess.run(command,capture_output=True,text=True,encoding="utf-8",
+                          errors="replace",check=True,timeout=180)
+    return result.stdout
+
+
+def _verify_owner_apk_identity(apk,apksigner,aapt,version_code,version_name):
+    if (apksigner is None or aapt is None or type(version_code) is not int
+        or version_code<=941 or not isinstance(version_name,str)
+        or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version_name)):
+        raise ValueError("owner_signer_and_new_version_verification_required")
+    report=_tool_output(apksigner,"verify","--print-certs",apk)
+    certs=re.findall(r"(?m)^\s*(?:Signer #\d+|V[234](?:\.\d+)? Signer):?\s+certificate SHA-256 digest:\s*([0-9a-fA-F]{64})\s*$",report)
+    if not certs or set(x.lower() for x in certs)!={_OWNER_CERT}:
+        raise ValueError("apk_original_signer_mismatch")
+    badging=_tool_output(aapt,"dump","badging",apk)
+    if (not re.search(r"(?m)^package: name='com\.asterion\.control' versionCode='"+str(version_code)+
+                      r"' versionName='"+re.escape(version_name)+r"'(?:\s|$)",badging)
+        or "application-debuggable" in badging):
+        raise ValueError("apk_package_version_or_debuggable_mismatch")
+    return _OWNER_CERT
+
+
+def verify_apk(apk,root,*,purpose=None,apksigner=None,aapt=None,version_code=None,version_name=None):
     manifest=verify_stage(root,purpose=purpose)
+    certificate=None
+    if manifest["purpose"]=="production" or apksigner is not None:
+        certificate=_verify_owner_apk_identity(apk,apksigner,aapt,version_code,version_name)
     expected={}
     for rel,row in manifest["files"].items():
         if rel.startswith("assets/"):
@@ -354,7 +388,8 @@ def verify_apk(apk,root,*,purpose=None):
             "apk_sha256":_digest(Path(apk)),"runtime_sha256":manifest["runtime_sha256"],
             "bundled":[x["file"] for x in manifest["artifacts"] if x["distribution"]=="bundled"],
             "required_owner_import":[x["file"] for x in manifest["artifacts"] if x["distribution"]=="owner_import"],
-            "signature_verified":False,"installed":False,"owner_accepted":False}
+            "signature_verified":certificate is not None,"signer_sha256":certificate,
+            "installed":False,"owner_accepted":False}
 
 
 def main():
@@ -372,6 +407,10 @@ def main():
     apk.add_argument("apk",type=Path)
     apk.add_argument("root",type=Path)
     apk.add_argument("--purpose",choices=("diagnostic","production"))
+    apk.add_argument("--apksigner",type=Path)
+    apk.add_argument("--aapt",type=Path)
+    apk.add_argument("--version-code",type=int)
+    apk.add_argument("--version-name")
     args=parser.parse_args()
     if args.command=="stage":
         report=stage(args.destination,args.model_dir,args.text_profile,args.vision_profile,args.native_library,
@@ -379,7 +418,8 @@ def main():
     elif args.command=="verify-stage":
         report=verify_stage(args.root,purpose=args.purpose)
     else:
-        report=verify_apk(args.apk,args.root,purpose=args.purpose)
+        report=verify_apk(args.apk,args.root,purpose=args.purpose,apksigner=args.apksigner,
+            aapt=args.aapt,version_code=args.version_code,version_name=args.version_name)
     print(json.dumps(report,indent=2))
 
 
