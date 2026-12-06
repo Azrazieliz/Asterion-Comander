@@ -1,0 +1,140 @@
+"""Exercise the actual native relay coroutine; no replacement transport."""
+import asyncio
+import json
+
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
+from asterion_remote import native_phone_live as relay
+
+TOKEN="p"*64
+
+
+class Socket:
+    def __init__(self, token=TOKEN, responds=False, stall_send=False):
+        self.headers={"authorization":"Bearer "+token}
+        self.responds=responds
+        self.stall_send=stall_send
+        self.incoming=asyncio.Queue()
+        self.accepted=asyncio.Event()
+        self.closed=asyncio.Event()
+        self.sent=[]
+        self.code=None
+
+    async def accept(self):
+        self.accepted.set()
+
+    async def close(self,code=1000):
+        self.code=code
+        self.closed.set()
+        self.incoming.put_nowait(None)
+
+    async def receive_text(self):
+        value=await self.incoming.get()
+        if value is None:
+            raise WebSocketDisconnect(1000)
+        return value
+
+    async def send_text(self,raw):
+        item=json.loads(raw)
+        self.sent.append(item)
+        if self.stall_send:
+            await asyncio.Event().wait()
+        if self.responds:
+            self.incoming.put_nowait(json.dumps({
+                "id":item["id"],"rpc":{"jsonrpc":"2.0","id":item["rpc"]["id"],"result":{}}
+            }))
+
+
+def setup_relay(monkeypatch):
+    monkeypatch.setattr(relay,"_active",None)
+    monkeypatch.setattr(relay,"_active_registration",None)
+    monkeypatch.setattr(relay,"_pending",{})
+    monkeypatch.setattr(relay,"_send_lock",asyncio.Lock())
+    monkeypatch.setattr(relay,"load_registered_phone",lambda:{"token":TOKEN})
+    monkeypatch.setattr(relay,"paired_device_is_authorized",lambda _:False)
+    monkeypatch.setattr(relay,"try_record",lambda *a,**k:None)
+
+
+async def start(socket):
+    task=asyncio.create_task(relay.phone_live(socket))
+    await asyncio.wait_for(socket.accepted.wait(),1)
+    return task
+
+
+def test_healthy_same_pairing_is_not_replaced(monkeypatch):
+    async def scenario():
+        setup_relay(monkeypatch)
+        old=Socket(responds=True)
+        task=await start(old)
+        other=Socket()
+        await asyncio.wait_for(relay.phone_live(other),3)
+        assert other.code==1008 and not other.accepted.is_set()
+        assert relay._active is old and relay.connected()
+        assert [x["rpc"]["method"] for x in old.sent]==["ping"]
+        assert not relay._pending
+        await old.close()
+        await task
+    asyncio.run(scenario())
+
+
+def test_idle_stale_same_pairing_recovers_without_replaying(monkeypatch):
+    async def scenario():
+        setup_relay(monkeypatch)
+        old=Socket()
+        old_task=await start(old)
+        new=Socket(responds=True)
+        new_task=asyncio.create_task(relay.phone_live(new))
+        await asyncio.wait_for(new.accepted.wait(),4)
+        await asyncio.wait_for(old_task,1)
+        assert old.closed.is_set() and relay._active is new
+        assert [x["rpc"]["method"] for x in old.sent]==["ping"]
+        answer=await relay.invoke({"jsonrpc":"2.0","method":"ping","id":"fresh"},timeout=1)
+        assert answer["id"]=="fresh"
+        assert not relay._pending
+        await new.close()
+        await new_task
+    asyncio.run(scenario())
+
+
+def test_busy_session_is_not_interrupted_or_replayed(monkeypatch):
+    async def scenario():
+        setup_relay(monkeypatch)
+        old=Socket()
+        task=await start(old)
+        action=asyncio.create_task(relay.invoke({
+            "jsonrpc":"2.0","method":"tools/call","id":"once",
+            "params":{"name":"control_phone_input","arguments":{"action":"back"}}
+        },timeout=3))
+        for _ in range(50):
+            if old.sent:break
+            await asyncio.sleep(.01)
+        assert len(old.sent)==1
+        duplicate=Socket()
+        await asyncio.wait_for(relay.phone_live(duplicate),1)
+        assert duplicate.code==1008
+        assert len(old.sent)==1 and relay._active is old
+        item=old.sent[0]
+        old.incoming.put_nowait(json.dumps({
+            "id":item["id"],"rpc":{"jsonrpc":"2.0","id":"once","result":{}}
+        }))
+        assert (await action)["id"]=="once"
+        await old.close()
+        await task
+    asyncio.run(scenario())
+
+
+def test_stalled_send_consumes_total_rpc_deadline(monkeypatch):
+    async def scenario():
+        setup_relay(monkeypatch)
+        old=Socket(stall_send=True)
+        task=await start(old)
+        with pytest.raises(relay.DirectPhoneUncertain):
+            await asyncio.wait_for(relay.invoke({
+                "jsonrpc":"2.0","method":"ping","id":"never"
+            },timeout=.05),1)
+        assert len(old.sent)==1
+        assert not relay._pending and not relay._send_lock.locked()
+        await old.close()
+        await task
+    asyncio.run(scenario())
