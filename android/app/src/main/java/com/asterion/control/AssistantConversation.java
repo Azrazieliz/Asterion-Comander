@@ -100,6 +100,14 @@ final class AssistantConversation {
                         String observed=answer.text.replace("<","\\u003c").replace(">","\\u003e");
                         out.add(new Message(answer.id,answer.role,"Historical local visual model observation (unverified interpretation):\n"+
                             evidence+"\n"+observed,answer.state));
+                    }else if(!m.sourceId.isEmpty()){
+                        // The document itself was supplied only for that turn.
+                        // Preserve conversational continuity, but do not elevate
+                        // a prior generated interpretation into current evidence.
+                        String observed=answer.text.replace("<","\\u003c").replace(">","\\u003e");
+                        out.add(new Message(answer.id,answer.role,
+                            "Historical document-bound model answer (not a retrieved source; use only if relevant):\n"+
+                            observed,answer.state));
                     }else out.add(answer);
                 }
             }
