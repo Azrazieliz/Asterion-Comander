@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -24,11 +25,33 @@ class RepairRequest(BaseModel):
     mode: str = "auto"
     request_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
-def _read():
+def _receipt(path: Path, expected_id: str | None = None):
+    """Missing is not equivalent to damaged: an uncertain repair must not replay."""
     try:
-        return json.loads(REPORT.read_text("utf-8"))
-    except (OSError, ValueError, TypeError):
+        data = json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError) as exc:
+        raise HTTPException(503, "Recovery receipt unreadable; reconcile before retry") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(503, "Invalid recovery receipt; reconcile before retry")
+    identity = data.get("id")
+    updated = data.get("updated")
+    if (not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{32}", identity)
+            or (expected_id is not None and identity != expected_id)
+            or data.get("mode") not in ("auto", "force")
+            or not isinstance(data.get("phase"), str)
+            or not isinstance(data.get("steps"), dict)
+            or not isinstance(data.get("ok"), bool)
+            or type(updated) not in (int, float) or not math.isfinite(updated)):
+        raise HTTPException(503, "Invalid recovery receipt; reconcile before retry")
+    return data
+
+def _read():
+    data = _receipt(REPORT)
+    if data is None:
         return {"phase": "never_run", "ok": False, "steps": {}}
+    return data
 
 def _write(data):
     STATE.mkdir(parents=True, exist_ok=True)
@@ -48,10 +71,7 @@ def _remember(receipt):
     temporary.replace(target)
 
 def _saved(ticket):
-    try:
-        return json.loads((STATE / "repair-receipts" / (ticket + ".json")).read_text("utf-8"))
-    except FileNotFoundError:
-        return None
+    return _receipt(STATE / "repair-receipts" / (ticket + ".json"), ticket)
 
 @router.get("/status")
 def recovery_status(request_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{32}$")):
@@ -99,7 +119,9 @@ def recovery_start(request: RepairRequest):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=flags)
         except (OSError, ValueError) as exc:
-            _write({"id":ticket, "phase":"failed", "mode":request.mode, "updated":time.time(),
-                    "ok":False, "error":type(exc).__name__, "steps":{}})
+            failed = {"id":ticket, "phase":"failed", "mode":request.mode, "updated":time.time(),
+                      "ok":False, "error":type(exc).__name__, "steps":{}}
+            _remember(failed)
+            _write(failed)
             raise HTTPException(503, "Could not start the Windows recovery process") from exc
         return {"id":ticket, "phase":"running", "ok":False, "mode":request.mode}
