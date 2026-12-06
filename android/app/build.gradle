@@ -5,6 +5,7 @@ plugins { id 'com.android.application' }
 def aiDeliveryPath = System.getenv('ASTERION_CONTROL_AI_DELIVERY_ROOT')
 def aiDelivery = aiDeliveryPath ? file(aiDeliveryPath) : null
 def aiPackPython = System.getenv('ASTERION_CONTROL_PACK_PYTHON') ?: 'python'
+def ownerApkSigner = System.getenv('ASTERION_CONTROL_APKSIGNER')
 def aiPackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_ai_release_pack.py')
 def ownerVersionCode = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_CODE')
 def ownerVersionName = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_NAME')
@@ -22,8 +23,12 @@ android {
     applicationId 'com.asterion.control'
     minSdk 29
     targetSdk 35
-    versionCode ownerVersionCode == null ? 941 : ownerVersionCode.toInteger()
-    versionName ownerVersionName == null ? '0.9.41' : ownerVersionName
+    versionCode 941
+    versionName '0.9.41'
+    if (ownerVersionCode != null) {
+      versionCode ownerVersionCode.toInteger()
+      versionName ownerVersionName
+    }
     testInstrumentationRunner 'com.asterion.control.AssistantInterfaceProbe'
   }
   if (aiDelivery != null) {
@@ -70,15 +75,13 @@ android {
 }
 
 // Owner release packaging must never silently select the legacy baseline.
-def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery') {
-  doLast {
-    if (aiDelivery == null || ownerVersionCode == null ||
+def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery', Exec) {
+  commandLine aiPackPython, aiPackTool.absolutePath, 'verify-stage',
+    aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath, '--purpose', 'production'
+  doFirst {
+    if (aiDelivery == null || ownerVersionCode == null || !ownerApkSigner ||
         !System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
-      throw new GradleException('Owner packaging requires verified AI delivery, original signer and explicit upgrade version')
-    }
-    project.exec {
-      commandLine aiPackPython, aiPackTool.absolutePath, 'verify-stage', aiDelivery.absolutePath,
-        '--purpose', 'production'
+      throw new GradleException('Owner packaging requires verified AI delivery, original signer, apksigner and explicit upgrade version')
     }
   }
 }
@@ -88,15 +91,12 @@ tasks.matching { it.name == 'mergeReleaseAssets' || it.name == 'packageRelease' 
   it.name == 'bundleRelease' }.configureEach {
   dependsOn verifyOwnerAiDelivery
 }
-def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk') {
+def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk', Exec) {
   dependsOn 'packageRelease'
-  doLast {
-    project.exec {
-      commandLine aiPackPython, aiPackTool.absolutePath, 'verify-apk',
-        layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath,
-        aiDelivery.absolutePath, '--purpose', 'production'
-    }
-  }
+  commandLine aiPackPython, aiPackTool.absolutePath, 'verify-apk',
+    layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath,
+    aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath,
+    '--purpose', 'production', '--apksigner', ownerApkSigner ?: 'missing-apksigner'
 }
 tasks.matching { it.name == 'assembleRelease' }.configureEach {
   dependsOn verifyOwnerApk
