@@ -138,3 +138,24 @@ def test_stalled_send_consumes_total_rpc_deadline(monkeypatch):
         await old.close()
         await task
     asyncio.run(scenario())
+
+
+def test_native_read_timeout_recovers_lan_but_writes_and_denials_do_not(monkeypatch):
+    import httpx
+    from fastapi import HTTPException
+    from asterion_remote import phone_bridge
+    reply={"status":504,"state":"outcome_unknown","dispatched":True}
+    class LocalRelay:
+        def post(self,*args,**kwargs):
+            return httpx.Response(reply["status"],json={
+                "detail":{"state":reply["state"],"dispatched":reply["dispatched"]}})
+    monkeypatch.setattr(phone_bridge,"_phone_http",LocalRelay())
+    assert phone_bridge._request_via_outbound_wss("/health","GET",None,2,TOKEN) is None
+    with pytest.raises(HTTPException):
+        phone_bridge._request_via_outbound_wss("/input","POST",{"action":"back"},2,TOKEN)
+    reply.update(status=503,state="no_session",dispatched=False)
+    assert phone_bridge._request_via_outbound_wss("/input","POST",{"action":"back"},2,TOKEN) is None
+    for status,state in ((424,"phone_tool_error"),(401,"unauthorized"),(503,"owner_policy_denied")):
+        reply.update(status=status,state=state,dispatched=False)
+        with pytest.raises(HTTPException):
+            phone_bridge._request_via_outbound_wss("/health","GET",None,2,TOKEN)
