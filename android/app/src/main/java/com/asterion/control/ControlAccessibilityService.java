@@ -600,15 +600,20 @@ public final class ControlAccessibilityService extends AccessibilityService {
   @Override public void onDestroy() { if(active == this) active = null; super.onDestroy(); }
   public boolean action(JSONObject a) {
     final String cmd = a.optString("action", "");
-    final CountDownLatch done = new CountDownLatch(1);
-    final boolean[] result = { false };
-    main.post(() -> { try {
+    if(Looper.myLooper()==Looper.getMainLooper())
+      throw new IllegalStateException("Remote input must run off the accessibility main thread");
+    final RemoteInputTicket ticket=new RemoteInputTicket();
+    Runnable dispatch=()->{
+      if(!ticket.begin())return;
+      if(active!=this){ticket.complete(false);return;}
+      try {
       switch(cmd) {
-        case "back": result[0] = performGlobalAction(GLOBAL_ACTION_BACK); done.countDown(); return;
-        case "home": result[0] = performGlobalAction(GLOBAL_ACTION_HOME); done.countDown(); return;
-        case "recents": result[0] = performGlobalAction(GLOBAL_ACTION_RECENTS); done.countDown(); return;
-        case "notifications": result[0] = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); done.countDown(); return;
+        case "back": ticket.complete(performGlobalAction(GLOBAL_ACTION_BACK)); return;
+        case "home": ticket.complete(performGlobalAction(GLOBAL_ACTION_HOME)); return;
+        case "recents": ticket.complete(performGlobalAction(GLOBAL_ACTION_RECENTS)); return;
+        case "notifications": ticket.complete(performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)); return;
         case "type": {
+          boolean result=false;
           AccessibilityNodeInfo root = getRootInActiveWindow();
           AccessibilityNodeInfo target = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
           InputMethod.AccessibilityInputConnection nativeKeyboard=chatKeyboard();
@@ -617,45 +622,68 @@ public final class ControlAccessibilityService extends AccessibilityService {
             String intended=a.optString("text");
             if(current!=null&&current.isEmpty()&&!intended.isEmpty()&&intended.length()<=3800){
               nativeKeyboard.commitText(intended,1,null);
-              result[0]=intended.equals(inputText(nativeKeyboard));
+              result=intended.equals(inputText(nativeKeyboard));
             }
           }else if (target != null && target.isEditable() && !"com.openai.chatgpt".equals(
               root==null||root.getPackageName()==null?"":root.getPackageName().toString())) {
             Bundle b = new Bundle();
             b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,a.optString("text"));
-            result[0]=target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);
+            result=target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);
           }
-          done.countDown(); return;
+          ticket.complete(result); return;
         }
         case "tap": case "swipe": case "long_press": {
-          float x = (float)a.optDouble("x",0), y = (float)a.optDouble("y",0);
+          DisplayMetrics metrics=new DisplayMetrics();
+          android.view.WindowManager manager=getSystemService(android.view.WindowManager.class);
+          if(manager==null){ticket.complete(false);return;}
+          manager.getDefaultDisplay().getRealMetrics(metrics);
+          float x=validatedCoordinate(a,"x",metrics.widthPixels),
+                y=validatedCoordinate(a,"y",metrics.heightPixels);
           Path p = new Path(); p.moveTo(x,y);
           long duration = 55;
-          if(cmd.equals("swipe")) { p.lineTo((float)a.optDouble("x2",x),(float)a.optDouble("y2",y)); duration = Math.max(100,Math.min(5000,a.optLong("duration_ms",400))); }
+          if(cmd.equals("swipe")){
+            p.lineTo(validatedCoordinate(a,"x2",metrics.widthPixels),
+                     validatedCoordinate(a,"y2",metrics.heightPixels));
+            duration=Math.max(100,Math.min(5000,a.optLong("duration_ms",400)));
+          }
           if(cmd.equals("long_press")) duration = Math.max(550,Math.min(2500,a.optLong("duration_ms",900)));
           GestureDescription gd = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,duration)).build();
-          dispatchGesture(gd,new GestureResultCallback() {
-            @Override public void onCompleted(GestureDescription g){result[0]=true;done.countDown();}
-            @Override public void onCancelled(GestureDescription g){done.countDown();}
+          boolean dispatched=dispatchGesture(gd,new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription g){ticket.complete(true);}
+            @Override public void onCancelled(GestureDescription g){ticket.complete(false);}
           },main);
+          // dispatchGesture can return false without delivering a callback.
+          // Return a real rejection immediately instead of blocking for 7s.
+          if(!dispatched)ticket.complete(false);
           return;
         }
         case "click_text": {
+          boolean result=false;
           AccessibilityNodeInfo root=getRootInActiveWindow(); String text=a.optString("text");
           if(root != null && !text.isEmpty()) {
             for(AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(text)) {
               AccessibilityNodeInfo clickable=n;
               while(clickable!=null && !clickable.isClickable()) clickable=clickable.getParent();
-              if(clickable!=null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {result[0]=true;break;}
+              if(clickable!=null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {result=true;break;}
             }
           }
-          done.countDown();return;
+          ticket.complete(result);return;
         }
-        default: done.countDown();
+        default: ticket.complete(false);
       }
-    } catch(Exception e) { done.countDown(); } });
-    try { done.await(7,TimeUnit.SECONDS); } catch(InterruptedException e) {Thread.currentThread().interrupt();}
-    return result[0];
+    }catch(Exception e){ticket.complete(false);}
+    };
+    if(!main.post(dispatch))ticket.rejectBeforeDispatch();
+    try{return ticket.await(7,TimeUnit.SECONDS);}
+    finally{main.removeCallbacks(dispatch);}
+  }
+  private static float validatedCoordinate(JSONObject value,String name,int bound)throws Exception{
+    Object raw=value.get(name);
+    if(!(raw instanceof Number))throw new IllegalArgumentException("Invalid remote gesture coordinate");
+    double n=((Number)raw).doubleValue();
+    if(!Double.isFinite(n)||n<0||n>=bound)throw new IllegalArgumentException("Remote gesture outside display");
+    // Prevent rounding a valid double into the out-of-range final pixel.
+    return (float)Math.min(n,bound-1.0);
   }
   /** Current visible package, sampled on Accessibility's main thread.
    * Used only to prevent screen evidence from crossing application boundaries.
