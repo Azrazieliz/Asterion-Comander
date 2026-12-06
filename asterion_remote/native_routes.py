@@ -142,6 +142,32 @@ def phone_input(data:PhoneInput):return request('/input','POST',data.model_dump(
 @router.get('/phone/screen')
 def phone_screen():return Response(request('/screen').content,media_type='image/jpeg',headers={'Cache-Control':'no-store'})
 
+
+@router.get('/phone/screen/status')
+def phone_screen_status():
+    return request('/stream/status').json()
+
+
+@router.get('/phone/screen/detail')
+def phone_screen_detail(left:int,top:int,width:int,height:int):
+    from .native_phone_rpc import screen_detail_path
+    response=request(screen_detail_path(left,top,width,height),timeout=8)
+    # A transport or peer error is not an image. Check the real returned
+    # format, dimensions and decode the pixels before passing them onward.
+    from PIL import Image
+    import io
+    raw=response.content
+    if response.headers.get('content-type','').split(';',1)[0]!='image/png' or not 0<len(raw)<=640*1024:
+        raise HTTPException(502,'Invalid native screen detail response')
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format!='PNG' or im.size!=(width,height):
+                raise ValueError('native detail geometry mismatch')
+            im.load()
+    except (OSError,ValueError,Image.DecompressionBombError) as exc:
+        raise HTTPException(502,'Native screen detail pixels could not be decoded') from exc
+    return Response(raw,media_type='image/png',headers={'Cache-Control':'no-store'})
+
 # Direct private-Wi-Fi file transfer. Source paths are confined to the authorized PC root.
 @router.post('/phone/transfers')
 def submit_phone_transfer(data: TransferRequest):
