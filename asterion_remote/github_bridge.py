@@ -160,7 +160,7 @@ def http(url,token,method='GET',body=None,control=False,binary=False):
     req=urllib.request.Request(url,data=data,headers=hdr,method=method)
     # Never follow a redirected local Control response with its bearer.
     # GitHub's established HTTPS request flow remains unchanged.
-    opener=urllib.request.build_opener(_NoRedirect()) if control else None
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect()) if control else None
     opened=opener.open(req,timeout=20) if opener is not None else urllib.request.urlopen(req,timeout=20)
     with opened as rsp:
         limit=INLINE_PIXEL_LIMIT if binary else 400000
