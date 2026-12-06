@@ -61,9 +61,10 @@ final class ControlPrivateVpn {
   private static final class LanException {
     final Network network;
     final InetAddress host;
-    final String origin;
-    LanException(Network network,InetAddress host,String origin){
-      this.network=network;this.host=host;this.origin=origin;
+    final String origin, pairingIdentity;
+    volatile boolean invalidated;
+    LanException(Network network,InetAddress host,String origin,String pairingIdentity){
+      this.network=network;this.host=host;this.origin=origin;this.pairingIdentity=pairingIdentity;
     }
   }
   private static final Tunnel TUNNEL=new Tunnel(){
@@ -161,6 +162,9 @@ final class ControlPrivateVpn {
     }
     return false;
   }
+  private static String pairingIdentity(Context c,String windowsToken)throws Exception{
+    return VpnEvidencePolicy.pairingIdentity(windowsToken,AgentService.token(c));
+  }
   /** No arbitrary address lookup and no broadcast/subnet or app-wide bypass.
    * Only a presently reachable, existing authorized private Windows origin. */
   private static LanException pairedLan(Context c)throws Exception{
@@ -181,24 +185,46 @@ final class ControlPrivateVpn {
     ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
     Network network=cm==null?null:cm.getActiveNetwork();
     if(!directlyAttached(cm,network,ip))return null;
+    String phoneToken=AgentService.token(c);
+    String identity=pairingIdentity(c,bearer);
+    if(identity.isEmpty())return null;
+    // Use the existing two-secret LAN renewal proof to authenticate Windows
+    // before ever sending its reusable bearer to a host on this network.
+    // The hello challenge is read-only: do not confirm a callback move here.
+    String source;
+    try(java.net.DatagramSocket probe=new java.net.DatagramSocket()){
+      network.bindSocket(probe);
+      probe.connect(ip,uri.getPort());
+      if(!VpnRouteScope.pairedPrivateHost(probe.getLocalAddress().getAddress()))return null;
+      source=LanRenewalProof.hex(probe.getLocalAddress().getAddress());
+    }
+    LanRenewalProof proof=new LanRenewalProof(bearer,phoneToken);
+    String nonce=java.util.UUID.randomUUID().toString().replace("-","");
+    JSONObject hello=new JSONObject().put("grant",proof.grant).put("nonce",nonce)
+      .put("proof",proof.sign("hello",source,nonce,""));
     HttpURLConnection conn=null;
     try{
-      conn=(HttpURLConnection)network.openConnection(new URL(origin+"/api/v1/device-health"));
+      conn=(HttpURLConnection)network.openConnection(new URL(origin+"/api/v1/pair/renew-address"),java.net.Proxy.NO_PROXY);
       conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(2500);conn.setReadTimeout(3000);
-      conn.setRequestProperty("Authorization","Bearer "+bearer);
+      conn.setRequestMethod("POST");conn.setDoOutput(true);
+      conn.setRequestProperty("Content-Type","application/json");
+      byte[] payload=hello.toString().getBytes(StandardCharsets.UTF_8);
+      conn.setFixedLengthStreamingMode(payload.length);
+      try(java.io.OutputStream out=conn.getOutputStream()){out.write(payload);}
       if(conn.getResponseCode()!=200)return null;
-      // Do not infer identity or link availability from a TCP SYN alone.
       try(java.io.InputStream in=conn.getInputStream()){
-        byte[] raw=in.readNBytes(65537);
-        if(raw.length>65536)return null;
+        byte[] raw=in.readNBytes(1025);
+        if(raw.length>1024)return null;
         JSONObject evidence=new JSONObject(new String(raw,StandardCharsets.UTF_8));
-        if(evidence.length()==0)return null;
+        String challenge=evidence.getString("challenge");
+        if(!challenge.matches("[a-f0-9]{32}")||
+           !proof.matches(evidence.getString("proof"),"challenge",source,nonce,challenge))return null;
       }
     }finally{if(conn!=null)conn.disconnect();}
     if(!directlyAttached(cm,network,ip)||!network.equals(cm.getActiveNetwork())||
        !origin.equals(saved.getString("url","").replaceAll("/+$",""))||
-       !bearer.equals(saved.getString("token","")))return null;
-    return new LanException(network,ip,origin);
+       !identity.equals(pairingIdentity(c,saved.getString("token",""))))return null;
+    return new LanException(network,ip,origin,identity);
   }
   private static Config withPairedLan(Config original,LanException lan)throws Exception{
     byte[] host=lan.host.getAddress();
@@ -234,11 +260,28 @@ final class ControlPrivateVpn {
   static boolean pairedLanStillValid(Context c){
     LanException lan=activeLan;
     if(lan==null)return true;
+    if(lan.invalidated)return false;
     try{
-      String saved=c.getSharedPreferences("control",Context.MODE_PRIVATE)
-          .getString("url","").replaceAll("/+$","");
-      return lan.origin.equals(saved)&&directlyAttached(c.getSystemService(ConnectivityManager.class),lan.network,lan.host);
-    }catch(Exception unavailable){return false;}
+      SharedPreferences saved=c.getSharedPreferences("control",Context.MODE_PRIVATE);
+      boolean current=VpnEvidencePolicy.retainsPairedLan(lan.origin,
+          saved.getString("url","").replaceAll("/+$",""),
+          lan.pairingIdentity,pairingIdentity(c,saved.getString("token","")),
+          directlyAttached(c.getSystemService(ConnectivityManager.class),lan.network,lan.host));
+      if(!current)lan.invalidated=true;
+      return current&&activeLan==lan&&!lan.invalidated;
+    }catch(Exception unavailable){lan.invalidated=true;return false;}
+  }
+  // Existing signed renewal can keep Windows' callback address current on
+  // the single explicitly exempted private host while the VPN is the default.
+  // Never select a second LAN or the underlying network for a public request.
+  static Network pairedRenewalNetwork(Context c,String origin,InetAddress host){
+    ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+    LanException lan=activeLan;
+    if(lan!=null){
+      return pairedLanStillValid(c)&&lan.origin.equals(origin)&&lan.host.equals(host)?lan.network:null;
+    }
+    Network network=cm==null?null:cm.getActiveNetwork();
+    return directlyAttached(cm,network,host)?network:null;
   }
   /** Bind only app-owned requests to their verified paired private network.
    * A changed LAN never silently receives saved Windows credentials. Public
@@ -246,7 +289,7 @@ final class ControlPrivateVpn {
   static HttpURLConnection openPairedPc(Context c,URL url)throws Exception{
     LanException lan=activeLan;
     if(lan==null){
-      HttpURLConnection connection=(HttpURLConnection)url.openConnection();
+      HttpURLConnection connection=(HttpURLConnection)url.openConnection(java.net.Proxy.NO_PROXY);
       connection.setInstanceFollowRedirects(false);return connection;
     }
     URI origin=URI.create(lan.origin);
@@ -255,7 +298,7 @@ final class ControlPrivateVpn {
       throw new java.io.IOException("Original paired LAN no longer available");
     // Respect the actual installed VPN routes and Android lockdown policy.
     // Do not request bypass privileges or bind the entire process.
-    HttpURLConnection connection=(HttpURLConnection)url.openConnection();
+    HttpURLConnection connection=(HttpURLConnection)url.openConnection(java.net.Proxy.NO_PROXY);
     connection.setInstanceFollowRedirects(false);return connection;
   }
   private static boolean tunnelUp() throws Exception{
@@ -371,7 +414,16 @@ final class ControlPrivateVpn {
         LanException lan=null;
         if(full&&keepPairedLan){
           try{lan=pairedLan(context);}catch(Exception unavailable){lan=null;}
-          if(lan!=null)config=withPairedLan(config,lan);
+          if(lan==null){
+            // The chosen action explicitly promises preservation of the
+            // existing paired link. Do not silently activate a strict VPN
+            // which can cut it off. Strict mode is a separate owner choice.
+            connectionState="off";lastErrorCode="paired_lan_unverified";
+            ControlEventJournal.write(context,"vpn_tunnel","wireguard","blocked",lastErrorCode,0);
+            MAIN.post(()->report.accept("Windows pairing could not be verified on this LAN. VPN was not started. Restore the link or explicitly choose Strict tunnel."));
+            return;
+          }
+          config=withPairedLan(config,lan);
         }
         GoBackend instance=backend;
         if(instance==null){
@@ -382,12 +434,15 @@ final class ControlPrivateVpn {
         if(after!=Tunnel.State.UP)
           throw new IllegalStateException("VPN engine did not reach UP");
         activeLan=lan;
-        connectionState="tunnel_up";lastErrorCode="";
-        final boolean preserved=lan!=null;
+        boolean lanCurrent=lan!=null&&pairedLanStillValid(context);
+        connectionState="tunnel_up";lastErrorCode=lan!=null&&!lanCurrent?"paired_lan_changed_during_activation":"";
+        final boolean preserved=lanCurrent;
+        final boolean changed=lan!=null&&!lanCurrent;
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "connected","backend_up",android.os.SystemClock.elapsedRealtime()-started);
         MAIN.post(()->report.accept(preserved?
             "Tunnel up with one paired private Windows host route. Verify actual reachability and public IP.":
+            changed?"Tunnel up, but the original paired LAN changed during activation. Reconnect before using Windows LAN.":
             "Tunnel up. No paired LAN exception applied. Verify actual reachability and public IP."));
       }catch(Exception|LinkageError e){
         connectionState="error";lastErrorCode=e.getClass().getSimpleName();
