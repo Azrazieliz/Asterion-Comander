@@ -77,9 +77,8 @@ final class PairedLanRefresh {
                 hostname = hostname.substring(1, hostname.length() - 1);
             if (!InetAddresses.isNumericAddress(hostname) || hostname.contains("%")) return;
             InetAddress host = InetAddresses.parseNumericAddress(hostname);
-            Network network = manager.getActiveNetwork();
-            if (!VpnRouteScope.pairedPrivateHost(host.getAddress()) ||
-                !ControlPrivateVpn.directlyAttached(manager, network, host)) {
+            Network network = ControlPrivateVpn.pairedRenewalNetwork(owner,saved,host);
+            if (!VpnRouteScope.pairedPrivateHost(host.getAddress()) || network==null) {
                 previousPath = "";
                 return;
             }
@@ -129,8 +128,8 @@ final class PairedLanRefresh {
     }
 
     private JSONObject post(Network network, InetAddress host, URL target, JSONObject message) throws Exception {
-        if (!enabled() || !network.equals(manager.getActiveNetwork()) ||
-            !ControlPrivateVpn.directlyAttached(manager, network, host))
+        String origin=target.getProtocol()+"://"+target.getAuthority();
+        if (!enabled() || !network.equals(ControlPrivateVpn.pairedRenewalNetwork(owner,origin,host)))
             throw new IOException("Paired network changed");
         HttpURLConnection conn = (HttpURLConnection) network.openConnection(target, Proxy.NO_PROXY);
         active = conn;
