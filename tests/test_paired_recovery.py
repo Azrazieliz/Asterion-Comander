@@ -97,3 +97,35 @@ class PairedRecovery(unittest.TestCase):
             self.assertEqual(submit({'mode':'auto'}).status_code, 202)
             self.assertEqual(submit(first).json()['phase'], 'verified')
             self.assertEqual(launch.call_count, 2)
+
+    def test_corrupt_current_receipt_does_not_authorize_another_repair(self):
+        headers = {'Authorization': 'Bearer '+self.windows}
+        recovery.REPORT.write_text('{broken', encoding='utf-8')
+        with patch.object(recovery.subprocess, 'Popen') as launch, TestClient(self.app) as client:
+            response = client.post('/api/v1/recovery/start', json={'mode':'auto'}, headers=headers)
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(client.get('/api/v1/recovery/status', headers=headers).status_code, 503)
+            launch.assert_not_called()
+
+    def test_failed_launch_is_durable_and_not_replayed(self):
+        ticket = 'c' * 32
+        headers = {'Authorization':'Bearer '+self.windows}
+        with patch.object(recovery.subprocess, 'Popen', side_effect=OSError('fixture')) as launch, TestClient(self.app) as client:
+            data = {'mode':'auto','request_id':ticket}
+            self.assertEqual(client.post('/api/v1/recovery/start', json=data, headers=headers).status_code, 503)
+            result = client.get('/api/v1/recovery/status', params={'request_id':ticket}, headers=headers)
+            self.assertEqual(result.json()['phase'], 'failed')
+            self.assertEqual(recovery._saved(ticket)['phase'], 'failed')
+            self.assertEqual(client.post('/api/v1/recovery/start', json=data, headers=headers).json()['phase'], 'failed')
+            self.assertEqual(launch.call_count, 1)
+
+    def test_damaged_historical_ticket_blocks_replay(self):
+        ticket = 'd' * 32
+        headers = {'Authorization':'Bearer '+self.windows}
+        history = recovery.STATE / 'repair-receipts'
+        history.mkdir()
+        (history / (ticket+'.json')).write_text('[]', encoding='utf-8')
+        with patch.object(recovery.subprocess, 'Popen') as launch, TestClient(self.app) as client:
+            response = client.post('/api/v1/recovery/start', json={'mode':'auto','request_id':ticket}, headers=headers)
+            self.assertEqual(response.status_code, 503)
+            launch.assert_not_called()
