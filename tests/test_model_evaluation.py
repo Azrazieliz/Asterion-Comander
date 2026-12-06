@@ -228,5 +228,54 @@ class ModelEvaluationTests(unittest.TestCase):
         self.assertTrue(out["fully_evaluated"])
 
 
+    def test_exact_execution_identity_rejects_relabelled_or_stale_response(self):
+        identity={"base_sha256":"a"*64,"adapter_sha256":"b"*64,
+                  "runtime_sha256":"c"*64,"configuration_sha256":"d"*64}
+        revision=ev.execution_revision(identity)
+        self.write([self.case("bound-case","Actual local response")])
+        with self.assertRaisesRegex(ValueError,"requires_execution_identity"):
+            ev.run_batch(self.data,revision,self.provider)
+        wrong={**identity,"base_sha256":"e"*64}
+        def substituted(prompt,request):
+            return {"content":"Actual local response","execution_identity":wrong,
+                    "request_id":request,"execution_receipt_sha256":"f"*64}
+        denied=ev.run_batch(self.data,revision,substituted,execution_identity=identity)
+        self.assertEqual((denied["assessed"],denied["identity_bound_assessed"],denied["model_errors"]),(0,0,1))
+        def stale(prompt,request):
+            return {"content":"Actual local response","execution_identity":identity,
+                    "request_id":"old-request","execution_receipt_sha256":"f"*64}
+        denied=ev.run_batch(self.data,revision,stale,execution_identity=identity)
+        self.assertEqual((denied["assessed"],denied["model_errors"]),(0,1))
+        def exact(prompt,request):
+            return {"content":"Actual local response","execution_identity":identity,
+                    "request_id":request,"execution_receipt_sha256":"f"*64}
+        result=ev.run_batch(self.data,revision,exact,execution_identity=identity)
+        self.assertEqual((result["passed"],result["identity_bound_assessed"]),(1,1))
+        self.assertEqual(result["identity_bound_by_split"],{"holdout":1})
+        with closing(sqlite3.connect(self.root/"evaluation.sqlite3")) as db:
+            row=db.execute("SELECT identity_json,response,execution_receipt_sha256 FROM evaluation_execution").fetchone()
+            self.assertEqual(json.loads(row[0]),identity)
+            self.assertEqual(row[1:],("Actual local response","f"*64))
+        self.assertNotEqual(revision,ev.execution_revision(wrong))
+        self.assertNotEqual(revision,ev.execution_revision({**identity,"adapter_sha256":""}))
+
+    def test_unbound_historical_evaluation_does_not_count_as_exact_execution(self):
+        self.write([self.case("old-evidence","Actual local response")])
+        report=ev.run_batch(self.data,"legacy-label",self.provider)
+        self.assertEqual(report["passed"],1)
+        self.assertFalse(report["execution_identity_bound"])
+        self.assertEqual(report["identity_bound_assessed"],0)
+
+    def test_execution_receipts_are_bound_to_actual_variant_and_configuration(self):
+        identity={"base_sha256":"a"*64,"adapter_sha256":"",
+                  "runtime_sha256":"c"*64,"configuration_sha256":"d"*64}
+        self.write([self.case("config-change","Actual local response")])
+        with self.assertRaisesRegex(ValueError,"revision_execution_mismatch"):
+            ev.run_batch(self.data,ev.execution_revision(identity),self.provider,
+                         execution_identity={**identity,"configuration_sha256":"f"*64})
+        with self.assertRaisesRegex(ValueError,"invalid_evaluation_execution_identity"):
+            ev.execution_revision({**identity,"runtime_sha256":"runtime-name"})
+
+
 if __name__=="__main__":
     unittest.main()
