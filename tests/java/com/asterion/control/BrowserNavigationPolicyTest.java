@@ -52,6 +52,15 @@ public final class BrowserNavigationPolicyTest {
         equal(home,BrowserNavigationPolicy.sessionUrl("file:///private"));
         equal(home,BrowserNavigationPolicy.sessionUrl(null));
         equal(home,BrowserNavigationPolicy.sessionUrl("https://example.com/"+"x".repeat(1201)));
+        equal(images,BrowserNavigationPolicy.committedSessionUrl(images,images,null));
+        equal(other,BrowserNavigationPolicy.committedSessionUrl(other,other,images));
+        equal(home,BrowserNavigationPolicy.committedSessionUrl(images,images,images));
+        equal(home,BrowserNavigationPolicy.committedSessionUrl(images,null,null));
+        equal(home,BrowserNavigationPolicy.committedSessionUrl(images,other,null));
+        equal(home,BrowserNavigationPolicy.committedSessionUrl(null,null,null));
+        equal(home,BrowserNavigationPolicy.committedSessionUrl("https://example.com/?token=secret","https://example.com/?token=secret",null));
+        equal(home,BrowserNavigationPolicy.sessionUrl("not a stored address"));
+        equal(home,BrowserNavigationPolicy.sessionUrl("example.com"));
         for(int mask=0;mask<8;mask++){
             equal(mask==7,BrowserNavigationPolicy.allowPopup((mask&1)!=0,(mask&2)!=0,(mask&4)!=0));
         }
