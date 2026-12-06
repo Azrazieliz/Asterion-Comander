@@ -22,7 +22,15 @@ def test_consent_and_fresh_frame_rate_contract():
     assert 'Manifest.permission.RECORD_AUDIO' in voice
     assert '"/voice/enable"' in agent and '"/voice/stop"' in agent
     assert 'Thread.sleep(125)' not in agent
-    assert 'lastSentAt' in agent and 'CaptureService.latestAtMs' in agent
+    capture=(SRC/'CaptureService.java').read_text()
+    # Frame identity now replaces separate wall-clock timestamps; freshness
+    # uses monotonic elapsed time and the same immutable byte snapshot.
+    assert 'CaptureService.Frame lastSent=null' in agent
+    assert 'CaptureService.currentFrame(5000L)' in agent
+    assert 'if(frame!=lastSent)' in agent and 'lastSent=frame' in agent
+    assert 'out.write(frame.jpeg)' in agent
+    assert 'frame.fresh(android.os.SystemClock.elapsedRealtime(),maxAgeMs)' in capture
+    assert 'if(!active||captureOwner!=this||reader!=r||projection!=session)return' in capture
     assert 'tune(65,62,3000,mode,"normal")' in perf
     assert 'tune(65,62,3000,mode,"full_observation")' in perf
     assert callable(native_routes.phone_voice_enable)
