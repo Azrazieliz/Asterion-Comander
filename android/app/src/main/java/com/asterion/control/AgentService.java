@@ -665,6 +665,7 @@ public final class AgentService extends Service {
         packageInfo.getLongVersionCode():packageInfo.versionCode)
       .put("accessible",ControlAccessibilityService.active!=null).put("capture",CaptureService.active)
       .put("screen_width",m.widthPixels).put("screen_height",m.heightPixels)
+      .put("screen_preview_input_v1",true)
       .put("frame_width",CaptureService.width).put("frame_height",CaptureService.height)
       .put("battery",b).put("memory_available",mem.availMem).put("memory_total",mem.totalMem)
       .put("storage_available",disk.getAvailableBytes()).put("storage_total",disk.getTotalBytes())
