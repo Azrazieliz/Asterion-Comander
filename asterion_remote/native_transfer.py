@@ -740,15 +740,11 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
             if safe_path(str(dest))!=dest or not dest.parent.is_dir():
                 raise ValueError("Destination authorization changed")
             _update(key,state="transferring",size=size,sha256=digest,android_name=meta["name"],transport=route.route)
-            # If publication succeeded but its acknowledgment was lost, verify
-            # the already-existing file. Do not overwrite or create a copy.
+            # Only the durable publication-intent path above may reconcile
+            # an already-published file. Matching bytes alone do not prove
+            # that Control published a pre-existing user file.
             if dest.exists() or dest.is_symlink():
-                if row.get("sha256")!=digest or row.get("bytes_sent")!=size:
-                    raise FileExistsError("Destination exists; no overwrite")
-                if _digest_file(dest,size,cancel)!=digest:
-                    raise ValueError("Existing destination checksum differs")
-                if part.exists() and not part.is_symlink() and part.samefile(dest):
-                    part.unlink()
+                raise FileExistsError("Destination exists without verified publication intent; no overwrite")
             else:
                 flags=os.O_RDWR|os.O_CREAT|os.O_EXCL|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)
                 if part.exists() or part.is_symlink():
@@ -844,7 +840,9 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
             if (prior.get("direction")!="phone_to_pc" or prior.get("export_id")!=data.export_id
                 or prior.get("destination_key")!=destination_key or prior.get("pairing_key")!=pairing_key):
                 raise HTTPException(409,"Retained export authorization changed")
-            if key in _cancels or prior.get("state")=="completed":
+            if key in _cancels or prior.get("state")=="completed" or expected_id is None:
+                # A lost acknowledgement followed by the same Receive request
+                # is a status lookup, never permission to replay the operation.
                 return {"id":key,"status":prior["state"],"direction":"phone_to_pc"}
             if prior.get("state")!="outcome_unknown":
                 raise HTTPException(409,"Retained export cannot resume")
