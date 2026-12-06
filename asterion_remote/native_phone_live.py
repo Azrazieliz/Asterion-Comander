@@ -73,6 +73,29 @@ def _fail_pending(reason: str) -> None:
     _pending.clear()
 
 
+async def _idle_session_unresponsive(previous: WebSocket, candidate: str) -> bool:
+    """Challenge the old paired device before admitting its reconnect.
+
+    Only the same registered phone bearer can challenge an idle session.
+    A healthy connection or any dispatched request prevents takeover.
+    Use the installed Android native ping RPC, not a synthetic socket flag.
+    """
+    registered=load_registered_phone()
+    token=registered.get("token") if isinstance(registered,dict) else None
+    if (not isinstance(token,str) or not hmac.compare_digest(token,candidate)
+            or not hmac.compare_digest(previous.headers.get("authorization",""),"Bearer "+token)):
+        return False
+    if _active is not previous or _pending or not _session_authorized(previous):
+        return False
+    nonce=secrets.token_hex(16)
+    try:
+        answer=await invoke({"jsonrpc":"2.0","id":nonce,"method":"ping"},timeout=2.0)
+        return not (answer.get("jsonrpc")=="2.0" and answer.get("id")==nonce
+                    and answer.get("error") is None and isinstance(answer.get("result"),dict))
+    except (DirectPhoneUncertain,ConnectionError):
+        return True
+
+
 @router.websocket("/phone/live")
 async def phone_live(ws: WebSocket):
     global _active, _active_registration
@@ -84,12 +107,19 @@ async def phone_live(ws: WebSocket):
                        "reason":"missing_bearer_header" if not header.startswith("Bearer ") else "unapproved_phone_key"})
         await ws.close(code=1008)
         return
+    # The challenge must run outside the send lock so the old session can
+    # actually answer it. Revalidate the exact predecessor under that lock.
+    previous=_active
+    stale=False
+    if previous is not None and _session_authorized(previous):
+        stale=await _idle_session_unresponsive(previous,header[7:])
     async with _send_lock:
-        # A newly registered key must never be routed to an obsolete socket.
-        # Only retire a provably revoked session; a live authorized socket
-        # keeps its original no-replacement/no-replay behavior.
+        # Preserve a healthy or busy session and never replace a different
+        # predecessor that connected during the probe. An idle, unresponsive
+        # old session with the same registered bearer may be retired.
         if _active is not None:
-            if _session_authorized(_active):
+            if _session_authorized(_active) and not (
+                    stale and _active is previous and not _pending):
                 try_record("transport_error",component="phone_wss_relay",severity="warning",
                            state="failed",attributes={"stage":"upgrade","reason":"session_already_active"})
                 await ws.close(code=1008)
@@ -97,7 +127,7 @@ async def phone_live(ws: WebSocket):
             revoked=_active
             _active=None
             _active_registration=None
-            _fail_pending("Phone pairing changed; previous request outcome uncertain")
+            _fail_pending("Phone pairing or authenticated session changed; previous request outcome uncertain")
             try:
                 await revoked.close(code=1008)
             except (RuntimeError,WebSocketDisconnect,OSError):
