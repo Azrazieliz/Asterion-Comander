@@ -232,6 +232,32 @@ def run(request,key):
             any(ord(c)<32 or ord(c)==127 for c in name)):
             raise ValueError('Invalid transfer destination name')
         return pc('/api/v1/phone/transfers',key,'POST',args)
+    # Both directions reuse the same native transfer queue and durable
+    # receipts. Reverse reads require an owner-prepared, expiring phone export;
+    # Windows never supplies an arbitrary Android path or content URI.
+    if op=="phone_export_list":
+        if args:raise ValueError("Export inventory takes no arguments")
+        return pc("/api/v1/phone/exports",key)
+    if op in ("phone_transfer_resume","phone_export_receive","phone_export_resume"):
+        fields={"pc_path"}
+        if op!="phone_export_receive":fields.add("transfer_id")
+        if op!="phone_transfer_resume":fields.add("export_id")
+        if set(args)!=fields:raise ValueError("Invalid native transfer arguments")
+        path=args.get("pc_path")
+        if not isinstance(path,str) or not 1<=len(path)<=2048 or any(ord(c)<32 or ord(c)==127 for c in path):
+            raise ValueError("Invalid authorized Windows file path")
+        for field in fields-{"pc_path"}:
+            value=args[field]
+            if not isinstance(value,str) or not re.fullmatch(r"[a-f0-9]{32}",value):
+                raise ValueError("Invalid retained transfer or export identity")
+        body={k:v for k,v in args.items() if k!="transfer_id"}
+        if op=="phone_transfer_resume":
+            endpoint="/api/v1/phone/transfers/"+args["transfer_id"]+"/resume"
+        elif op=="phone_export_resume":
+            endpoint="/api/v1/phone/exports/"+args["transfer_id"]+"/resume"
+        else:
+            endpoint="/api/v1/phone/exports/receive"
+        return pc(endpoint,key,"POST",body)
     if op in ('phone_transfer_status','phone_transfer_cancel'):
         ident=args.get('transfer_id')
         if set(args)!={'transfer_id'} or not isinstance(ident,str) or not re.fullmatch('[0-9a-f]{32}',ident):
