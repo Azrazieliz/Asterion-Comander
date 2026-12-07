@@ -644,12 +644,12 @@ public final class VoiceDialogueService extends Service {
         if(id.equals(utteranceId)){
           ui.post(()->{
             if(active!=VoiceDialogueService.this||!id.equals(questionId)||!"speaking".equals(phase))return;
-            speakerPlaybackCompleted=speakerPlaybackStarted;
-            audioEvent(id,"speaker_finished");
-            if(!speakerPlaybackCompleted){
+            if(!speakerPlaybackStarted){
               clearDeadline();ownerCommandMode=false;speakOnly=false;
               state("failed","Speaker completion arrived without a start callback");return;
             }
+            speakerPlaybackCompleted=true;
+            audioEvent(id,"speaker_finished");
             releaseAudioFocus();
             if(speakOnly){
               clearDeadline();speakOnly=false;state("ready","");
@@ -1153,6 +1153,7 @@ public final class VoiceDialogueService extends Service {
       .put("offline_locale_recognition_observed",localeRecognitionObserved&&"on_device".equals(recognizerBackend))
       .put("applied_voice_confirmed",appliedVoiceConfirmed)
       .put("applied_voice_needs_network",appliedVoiceNeedsNetwork)
+      .put("high_quality_offline_voice",appliedVoiceConfirmed&&!appliedVoiceNeedsNetwork&&chosenVoiceQuality>=Voice.QUALITY_HIGH)
       .put("microphone_permission",checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
       .put("audio_timing",audioTrace.report(questionId,android.os.SystemClock.elapsedRealtime()))
       .put("local_test_receipt",new JSONObject(testReceiptJson))
