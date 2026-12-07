@@ -38,6 +38,7 @@ _active_sources: dict[str,tuple[str,str]] = {}
 class TransferRequest(BaseModel):
     pc_path: str = Field(min_length=1,max_length=2048)
     name: str | None = Field(default=None,max_length=180)
+    request_id: str | None = Field(default=None,pattern=r"^[a-f0-9]{32}$")
 
 class ResumeTransferRequest(BaseModel):
     pc_path: str = Field(min_length=1,max_length=2048)
@@ -52,15 +53,30 @@ def _name(value: str) -> str:
         raise HTTPException(422,"Unsafe Android destination filename")
     return value
 
+def _pairing_key(paired:dict)->str:
+    return hashlib.sha256(paired["token"].encode()).hexdigest()
+
+def _source_key(source:Path,name:str)->str:
+    # Private path binding, not a persisted raw path or credential.
+    return hashlib.sha256((os.path.normcase(str(source.resolve()))+"\0"+name).encode("utf-8")).hexdigest()
+
+def _paired_receipt(record:dict,paired:dict)->bool:
+    return record.get("pairing_key")==_pairing_key(paired)
+
 def _update(key: str, **values):
     with _guard:
         row=_jobs[key]
         candidate=dict(row,**values,updated_at=time.time())
         try:
-            session_journal.save_transfer_receipt(candidate)
+            durable=session_journal.save_transfer_receipt(candidate)
         except Exception:
             row.update(state="outcome_unknown",error="Transfer receipt persistence failed")
             raise RuntimeError("Transfer outcome uncertain: receipt persistence failed")
+        # Durable monotonic receipt wins if a concurrent observation already
+        # committed a more advanced or terminal state.
+        if durable.get("state")!=candidate.get("state") or durable.get("bytes_sent")!=candidate.get("bytes_sent"):
+            row.update(durable)
+            raise RuntimeError("Transfer outcome uncertain: receipt advanced")
         row.update(candidate)
 
 class _TransferTransport:
@@ -74,18 +90,28 @@ class _TransferTransport:
         self.pairing_lookup=pairing_lookup
         self.route="private-wifi"
 
+    def _check_pairing(self,*,after_dispatch=False):
+        if self.pairing_lookup is None:
+            return None
+        current=self.pairing_lookup()
+        if not current or current.get("token")!=self.token:
+            if after_dispatch:
+                raise RuntimeError("Transfer outcome uncertain: phone authorization changed during request")
+            raise ValueError("Phone authorization changed")
+        return current
+
     def _via(self,route,method,url,**kwargs):
         if not url.startswith(self.base+"/"):
             raise ValueError("Invalid transfer endpoint")
         path=url[len(self.base):]
         base=self.base
-        if self.pairing_lookup is not None:
-            current=self.pairing_lookup()
-            if not current or current.get("token")!=self.token:
-                raise ValueError("Phone authorization changed")
+        current=self._check_pairing()
+        if current is not None:
             base=current["base_url"]
         if route=="private-wifi":
-            return getattr(self.client,method.lower())(base+path,**kwargs)
+            rsp=getattr(self.client,method.lower())(base+path,**kwargs)
+            self._check_pairing(after_dispatch=True)
+            return rsp
         payload=kwargs.get("json")
         if method=="PUT":
             identity=path.rsplit("/",1)[-1]
@@ -100,6 +126,7 @@ class _TransferTransport:
         rsp=self.client.post("http://127.0.0.1:8995/phone/rpc",
             json={"path":path,"method":method,"payload":payload,"timeout_seconds":22},
             headers={"Authorization":"Bearer "+self.token},timeout=25)
+        self._check_pairing(after_dispatch=True)
         if rsp.status_code>=400:return rsp
         body=rsp.json()
         if body.get("kind")!="json" or not isinstance(body.get("value"),dict):
@@ -327,20 +354,22 @@ def _resume_remote(client,base,headers,receipt,checksum,size):
     if not receipt.get("bytes_sent",0)<=offset<=size:
         raise RuntimeError("Retained Android transfer offset is inconsistent")
     phase=init.get("phase")
-    if phase not in ("receiving","verifying","publishing","completed"):
+    if phase not in ("receiving","verifying","publishing","completed","cancelled"):
         raise RuntimeError("Retained Android transfer is not resumable")
     # Older installs may not expose an idempotent publication phase. Require
     # a real phase for recovery and never reissue a lost initial start.
-    if phase!="receiving" and offset!=size:
+    if phase not in ("receiving","cancelled") and offset!=size:
         raise RuntimeError("Retained Android transfer has incomplete publication")
     return init
 
 def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event, signature=None, resume=None):
     transfer_id=None
+    start_dispatched=False
     resume_admitted=False
     headers={"Authorization":"Bearer "+paired["token"]}
     base=paired["base_url"]
     try:
+        if cancel.is_set():raise InterruptedError("Cancelled by user")
         _update(key,state="hashing")
         expected=hashlib.sha256()
         size=0
@@ -360,12 +389,27 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                               trust_env=False,follow_redirects=False) as http:
                 client=_TransferTransport(http,base,paired["token"],phone_pairing)
                 # Select a working authenticated route with a read before any write.
-                client.get(base+"/health",headers=headers).raise_for_status()
+                if cancel.is_set():raise InterruptedError("Cancelled by user")
+                health=client.get(base+"/health",headers=headers)
+                health.raise_for_status()
+                capabilities=health.json()
+                if not isinstance(capabilities,dict) or capabilities.get("ok") is not True:
+                    raise RuntimeError("Phone health response was not verified")
                 _require_source_unchanged(file,admitted)
+                if cancel.is_set():raise InterruptedError("Cancelled by user")
                 _update(key,state="starting",size=size,sha256=checksum)
                 if resume is None:
-                    init=_post(client,base,paired["token"],"/transfer/start",
-                        {"name":name,"size":size,"sha256":checksum})
+                    start={"name":name,"size":size,"sha256":checksum}
+                    if capabilities.get("transfer_client_identity_v2") is True:
+                        start["request_id"]=key
+                        # Commit the precise Android ID BEFORE the only start
+                        # request. Lost start ACKs now permit read-only recovery.
+                        _update(key,phone_transfer_id=key,transfer_protocol=2)
+                    if cancel.is_set():raise InterruptedError("Cancelled by user")
+                    start_dispatched=True
+                    init=_post(client,base,paired["token"],"/transfer/start",start)
+                    if "request_id" in start and (init.get("id")!=key or init.get("name")!=name):
+                        raise RuntimeError("Transfer outcome uncertain: client identity acknowledgement mismatch")
                 else:
                     init=_resume_remote(client,base,headers,resume,checksum,size)
                     resume_admitted=True
@@ -383,6 +427,10 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                     raise RuntimeError("Phone returned invalid transfer offset")
                 _update(key,state="transferring",size=size,bytes_sent=offset,
                         recovered_bytes=offset,transport=client.route,phone_transfer_id=transfer_id)
+                if init.get("phase")=="cancelled":
+                    _update(key,state="cancelled",error=None)
+                    return
+                if cancel.is_set():raise InterruptedError("Cancelled by user")
                 if init.get("phase","receiving")!="receiving" and offset!=size:
                     raise RuntimeError("Android transfer no longer accepts incomplete file")
                 while offset<size:
@@ -396,6 +444,7 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                         checksum,size,offset,payload,cancel)
                     _update(key,bytes_sent=offset,transport=client.route)
                 _require_source_unchanged(file,admitted)
+                if cancel.is_set():raise InterruptedError("Cancelled by user")
                 _update(key,state="verifying")
                 done=finalize_verified_android_transfer(
                     client=client,base=base,token=paired["token"],
@@ -416,7 +465,10 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
             "outcome uncertain" in str(e).lower() or \
             "outcome_unknown" in str(e).lower() or \
             "cancel_ambiguous" in str(e).lower()
-        label="cancelled" if aborted and transfer_id is None else ("outcome_unknown" if unknown or aborted else "failed")
+        # A dispatched start with no validated identity acknowledgement is
+        # never a proven cancellation or failure, even for an old peer.
+        if start_dispatched and transfer_id is None:unknown=True
+        label="cancelled" if aborted and transfer_id is None and not start_dispatched else ("outcome_unknown" if unknown or aborted else "failed")
         if resume is not None and not resume_admitted:
             # Hash mismatch, temporarily unavailable device, or cancelled local
             # hashing must not erase the existing partial Android receipt.
@@ -428,7 +480,8 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                     route.get(base+"/health",headers=headers).raise_for_status()
                     reply=route.post(base+"/transfer/cancel/"+transfer_id,json={},headers=headers)
                     reply.raise_for_status()
-                    if reply.json().get("cancelled") is True:label="cancelled"
+                    receipt=reply.json()
+                    if receipt.get("cancelled") is True and receipt.get("id",transfer_id)==transfer_id:label="cancelled"
             except Exception:pass
         detail=("Source read access denied" if isinstance(e,PermissionError) else
                 "Source file unavailable" if isinstance(e,OSError) and not aborted else str(e)[:160])
@@ -454,22 +507,37 @@ def start_transfer(data: TransferRequest,safe_path):
     paired=phone_pairing()
     if not paired:raise HTTPException(503,"Phone not paired")
     name=_name(data.name or source.name)
+    key=data.request_id or uuid.uuid4().hex
+    source_key=_source_key(source,name)
+    pairing_key=_pairing_key(paired)
     with _guard:
+        prior=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+        if prior is not None:
+            if (prior.get("direction")!="pc_to_phone" or prior.get("source_key")!=source_key
+                    or prior.get("pairing_key")!=pairing_key):
+                raise HTTPException(409,"Transfer request identity is bound to another source or pairing")
+            # Same submission ID is a receipt lookup, never new work.
+            return {"id":key,"status":prior["state"],"direction":"pc_to_phone"}
         # Keep the active queue bounded; old results do not occupy worker slots.
         identity=(str(source.resolve()),name)
         for existing,active in _active_sources.items():
             if active==identity:
+                if data.request_id is not None:
+                    raise HTTPException(409,"Source already has an active transfer; check its receipt")
                 return {"id":existing,"status":"queued","transport":"PC-to-Android paired LAN / native WSS"}
             if active[1]==name:
                 raise HTTPException(409,"Destination filename already has an active transfer")
         if len(_cancels)>=3:
             raise HTTPException(429,"Asterion Control transfer queue full",headers={"Retry-After":"10"})
-        key=uuid.uuid4().hex
-        record={"id":key,"state":"queued","pc_name":source.name,"android_name":name,
+        record={"id":key,"state":"queued","direction":"pc_to_phone",
+                    "source_key":source_key,"pairing_key":pairing_key,
+                    "pc_name":source.name,"android_name":name,
                     "bytes_sent":0,"size":signature[2],
                     "created_at":time.time(),"updated_at":time.time(),"result":None,"error":None}
         try:
-            session_journal.save_transfer_receipt(record)
+            saved=session_journal.save_transfer_receipt(record)
+            if saved.get("state")!="queued" or saved.get("source_key")!=source_key or saved.get("pairing_key")!=pairing_key:
+                raise RuntimeError("Transfer receipt already exists")
         except Exception as exc:
             raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
         _jobs[key]=record
@@ -497,6 +565,8 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
             raise HTTPException(409,"Transfer already has an active worker")
         record=_jobs.get(key) or session_journal.get_transfer_receipt(key)
         if record is None:raise HTTPException(404,"Unknown transfer")
+        if not _paired_receipt(record,paired):
+            raise HTTPException(409,"Original transfer pairing cannot be verified; no resume dispatched")
         identity=record.get("phone_transfer_id")
         digest=record.get("sha256")
         if (record.get("direction")=="phone_to_pc" or record.get("state")!="outcome_unknown" or not isinstance(identity,str)
@@ -541,6 +611,10 @@ def _reconcile_receipt(job: dict) -> dict:
         return job
     paired=phone_pairing()
     if not paired:return job
+    if not _paired_receipt(job,paired):
+        # Older unbound receipts are kept for manual inspection; never probe
+        # their old Android identities on a replacement registration.
+        return dict(job,error="Original transfer pairing cannot be verified; no phone status dispatched")
     try:
         base=paired["base_url"]
         headers={"Authorization":"Bearer "+paired["token"]}
@@ -571,6 +645,8 @@ def _reconcile_receipt(job: dict) -> dict:
                 "transport":route.route,"verified":True})
         elif phase=="failed":
             observed.update(state="failed",error="Android reported publication failure")
+        elif phase=="cancelled":
+            observed.update(state="cancelled",error=None)
         else:
             observed["error"]="Android phase: "+phase if phase in ("receiving","verifying","publishing","outcome_unknown") else "Android outcome unverified"
         with _guard:
