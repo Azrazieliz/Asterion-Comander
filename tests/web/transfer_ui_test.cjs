@@ -27,7 +27,7 @@ function fixture(handler){
   },sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   crypto:{getRandomValues:array=>array.fill(0x22)},
   setTimeout:()=>1,clearTimeout:()=>{},confirm:()=>true,bind:(key,fn)=>$(key).addEventListener('click',fn)});
- vm.runInContext(region+'\n globalThis.ui={transferUi,refreshTransfers,submitTransfer,pollTransfer,renderTransfer,transferRemember,transferVerified,transferControls,clearTransferMonitor,selectTransferFolder,browseTransferFolder,transferParent,transferJoin,cancelMonitoredTransfer,bindTransferUi};',context);
+ vm.runInContext(region+'\n globalThis.ui={transferUi,refreshTransfers,submitTransfer,submitBatch,pollTransfer,renderTransfer,transferRemember,transferVerified,transferControls,clearTransferMonitor,selectTransferFolder,browseTransferFolder,transferParent,transferJoin,cancelMonitoredTransfer,bindTransferUi};',context);
  context.ui.bindTransferUi();
  return {ui:context.ui,$,calls,storage};
 }
@@ -173,4 +173,89 @@ test('lost forward submission retains exact receipt before dispatch and recovers
  assert.equal(f.$('#transfer-phase').textContent,'Needs review');
  assert.equal(f.$('#transfer-resume').disabled,false);
  assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
+
+
+const BATCH_CHILD='4'.repeat(32);
+function batchReceipt(extra={}){
+ const child={id:BATCH_CHILD,name:'sample.bin',state:'completed',size:1024,bytes_sent:1024,
+  verified:true,sha256:SHA,result:{verified:true,name:'sample.bin',size:1024,sha256:SHA,
+   location:'Downloads/Asterion Control/sample.bin',android_uri:'content://media/1'}};
+ return {id:JOB,kind:'batch',direction:'pc_to_phone',state:'completed',worker_active:false,
+  files_total:1,files_verified:1,size:1024,bytes_sent:1024,children:[child],...extra};
+}
+test('batch receipt retained before dispatch and each child checked',async()=>{
+ let f;
+ f=fixture((url,options)=>{
+  if(url==='/phone/transfer-batches'){
+   assert.equal(f.storage.get('asterion_transfer_receipt'),JOB);
+   assert.equal(options.body.request_id,JOB);
+   assert.deepEqual(Array.from(options.body.paths),['D:/sample.bin']);
+   return {id:JOB,kind:'batch',direction:'pc_to_phone'};
+  }
+  if(url==='/phone/transfers/'+JOB)return batchReceipt();
+  if(url==='/phone/transfers/'+BATCH_CHILD)return receipt({id:BATCH_CHILD,direction:'pc_to_phone',
+   result:batchReceipt().children[0].result});
+  throw Error(url);
+ });
+ f.$('#transfer-batch-source').value='D:/sample.bin';
+ await f.ui.submitBatch('pc_to_phone');
+ assert.equal(f.$('#transfer-phase').textContent,'Verified');
+ assert.match(f.$('#transfer-count').textContent,/1 \/ 1 files verified/);
+ assert.equal(f.$('#transfer-batch-children').hidden,false);
+ const panel=f.$('#transfer-batch-children').children[0];
+ await panel.children[panel.children.length-1].listeners.click();
+ assert.equal(f.ui.transferUi.id,BATCH_CHILD);
+ assert.equal(f.$('#transfer-phase').textContent,'Verified');
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
+test('batch lost acknowledgement never resends',async()=>{
+ let f;
+ f=fixture((url)=>{
+  if(url==='/phone/transfer-batches')throw Error('response lost');
+  if(url==='/phone/transfers/'+JOB)return batchReceipt({state:'outcome_unknown',files_verified:0,bytes_sent:0,
+   children:[{id:BATCH_CHILD,name:'sample.bin',state:'outcome_unknown',size:1024,bytes_sent:0,verified:false}]});
+  if(url==='/phone/exports')return {ok:true,exports:[]};
+  throw Error(url);
+ });
+ f.$('#transfer-batch-source').value='D:/sample.bin';
+ await f.ui.submitBatch('pc_to_phone');
+ assert.equal(f.$('#transfer-batch-send').disabled,true);
+ await f.ui.refreshTransfers();
+ assert.equal(f.$('#transfer-phase').textContent,'Needs review');
+ assert.equal(f.$('#transfer-resume').disabled,true);
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
+test('prepared files selected together into explicit Windows folder',async()=>{
+ const second={...offer,id:'3'.repeat(32),name:'second.bin'};
+ const f=fixture((url,options)=>{
+  if(url==='/phone/exports')return {ok:true,exports:[offer,second]};
+  if(url==='/phone/transfer-batches'){
+   assert.deepEqual(Array.from(options.body.export_ids),[ID,second.id]);
+   assert.equal(options.body.destination_folder,'D:/received');
+   return {id:JOB,kind:'batch',direction:'phone_to_pc'};
+  }
+  if(url==='/phone/transfers/'+JOB)return {id:JOB,kind:'batch',direction:'phone_to_pc',
+   state:'queued',worker_active:true,files_total:2,files_verified:0,size:2048,bytes_sent:0,
+   children:[{id:BATCH_CHILD,name:offer.name,state:'pending',size:1024,bytes_sent:0,verified:false},
+    {id:'5'.repeat(32),name:second.name,state:'pending',size:1024,bytes_sent:0,verified:false}]};
+  throw Error(url);
+ });
+ await f.ui.refreshTransfers();
+ for(const label of f.$('#transfer-batch-export-list').children){
+  label.children[0].checked=true;label.children[0].listeners.change();
+ }
+ f.$('#transfer-batch-folder').value='D:/received';
+ await f.ui.submitBatch('phone_to_pc');
+ assert.equal(f.$('#transfer-phase').textContent,'Queued');
+ assert.equal(f.$('#transfer-batch-receive').disabled,true);
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
+test('inconsistent aggregate or child checksum cannot report batch completion',async()=>{
+ const wrong=batchReceipt();wrong.children[0].result.sha256='b'.repeat(64);
+ const f=fixture(url=>url==='/phone/transfers/'+JOB?wrong:Promise.reject(Error(url)));
+ f.ui.transferRemember(JOB);await f.ui.pollTransfer(JOB);
+ assert.equal(f.ui.transferUi.unresolved,true);
+ assert.notEqual(f.$('#transfer-phase').textContent,'Verified');
+ assert.match(f.$('#transfer-status').textContent,/Unverified completed child/);
 });
