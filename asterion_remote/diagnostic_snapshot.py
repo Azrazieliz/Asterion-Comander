@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 from typing import Any
 from . import diagnostic_analysis
+from . import diagnostic_core
 from . import phone_bridge
 from .control_services import host_health
 
@@ -72,12 +73,15 @@ def _phone() -> dict[str, Any]:
     paired = phone_bridge.load()
     if not paired:
         return {"paired": False, "reachable": False, "reason": "no_existing_pairing"}
+    paired=dict(paired)
     result: dict[str, Any] = {
         "paired": True, "reachable": False, "device": str(paired.get("device", "Android"))[:80],
         "own_process_journal": "unavailable", "own_process_exit_history": "unavailable",
     }
+    def read(path,method="GET",payload=None,timeout=4):
+        return phone_bridge.request(path,method,payload,timeout=timeout,expected_pairing=paired).json()
     try:
-        info = phone_bridge.request("/health", timeout=4).json()
+        info = read("/health")
         if not isinstance(info, dict) or not info.get("ok"):
             raise ValueError("Invalid native health response")
         raw_transport=info.get("remote_transport") or {}
@@ -96,6 +100,7 @@ def _phone() -> dict[str, Any]:
                          "findings":_resource_findings("android","memory",ram)+
                                     _resource_findings("android","storage",storage)},
             "status_observation": "fresh_native_health_response",
+            "health_observed_utc_ms":time.time_ns()//1000000,
             "capture": info.get("capture") is True,
             "accessibility": info.get("accessible") is True,
             "android": str(info.get("android", "unknown"))[:20],
@@ -115,16 +120,13 @@ def _phone() -> dict[str, Any]:
     try:
         # This native endpoint accepts POST but only reads the owner's private
         # bounded SQLite journal; it does not perform a device action.
-        journal = phone_bridge.request(
-            "/diagnostics/events", "POST", {"since": 0, "limit": 1}, timeout=4
-        ).json()
+        journal = read("/diagnostics/events","POST",{"since":0,"limit":1})
         if journal.get("scope") != "asterion_control_process_only":
             raise ValueError("Unrecognized Android journal scope")
-        latest = int(journal.get("latest_sequence", 0))
-        page = phone_bridge.request(
-            "/diagnostics/events", "POST",
-            {"since": max(0, latest - 39), "limit": 40}, timeout=4
-        ).json()
+        latest=journal.get("latest_sequence")
+        if type(latest) is not int or latest<0:
+            raise ValueError("Invalid native journal cursor")
+        page=read("/diagnostics/events","POST",{"since":max(0,latest-40),"limit":40})
         if page.get("scope") != "asterion_control_process_only":
             raise ValueError("Unrecognized Android journal scope")
         events = page.get("events", [])
@@ -146,7 +148,7 @@ def _phone() -> dict[str, Any]:
             "available": False, "reason": type(exc).__name__,
         }
     try:
-        exits = phone_bridge.request("/diagnostics/exit-history", timeout=4).json()
+        exits = read("/diagnostics/exit-history")
         if (not isinstance(exits, dict) or
                 exits.get("scope") != "own_process_only"):
             raise ValueError("Unrecognized native exit-history scope")
@@ -165,6 +167,13 @@ def _phone() -> dict[str, Any]:
         result["own_process_exit_history"] = {
             "available": False, "reason": type(exc).__name__,
         }
+    try:
+        phone_bridge.require_current_pairing(paired)
+    except Exception:
+        # A long collection must never combine an old phone's health with a
+        # replacement device's journal or return private obsolete evidence.
+        return {"paired":phone_bridge.load() is not None,"reachable":False,
+                "reachability_verified":False,"reason":"pairing_changed_during_snapshot"}
     return result
 
 
@@ -180,6 +189,7 @@ def collect(*, app: str = "", phone: bool = True, limit: int = 600,
         "ok": True, "schema_version": 1, "snapshot_utc_ms": snapshot_ms,
         "side_effects_performed": False, "source": "authenticated_paired_control",
         "pc_instrumented_events": triage,
+        "pc_incidents":diagnostic_core.incidents(limit=100,app=app),
         "pc_resources": _pc_resources(),
         "android": _phone() if phone else {
             "requested": False, "reachability_verified": False
