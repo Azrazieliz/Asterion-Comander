@@ -818,7 +818,9 @@ function renderTransfer(row){
  }else if(row.state==='outcome_unknown'&&!row.worker_active){
   transferMessage(reverse?
     'Receive interrupted. The partial file and receipt are retained. Select the same prepared phone file and the original Windows destination, then resume.':
-    'Transfer outcome is uncertain. Use the original Windows source and the retained transfer identity to resume. No new transfer will be started by Resume.');
+    row.phone_transfer_id?
+    'Transfer outcome is uncertain. Use the original Windows source and retained transfer identity to resume. No new transfer will be started by Resume.':
+    'The Android transfer identity was not confirmed. Inspect the original phone before submitting another file.');
  }else if(row.state==='failed'||row.state==='cancelled'){
   transferMessage('Transfer '+row.state+'. '+(row.error||'No verified completion receipt.'));
  }else if(row.state==='verifying'||row.state==='publishing'){
@@ -917,8 +919,20 @@ async function submitTransfer(direction,resume=false){
   const endpoint=reverse?(resume?'/phone/exports/'+row.id+'/resume':'/phone/exports/receive'):
    resume?'/phone/transfers/'+row.id+'/resume':'/phone/transfers';
   const body=reverse?{export_id:transferUi.offer.id,pc_path:path}:{pc_path:path};
+  let submittedId=null;
+  if(!reverse&&!resume){
+   // The receipt is known and retained BEFORE dispatch, including on HTTP
+   // response loss or a dashboard reload. getRandomValues is supported
+   // on the existing authenticated private-LAN HTTP dashboard too.
+   submittedId=Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    b=>b.toString(16).padStart(2,'0')).join('');
+   body.request_id=submittedId;
+   transferRemember(submittedId);
+   transferUi.row=null;
+  }
   const result=await request(endpoint,{method:'POST',body});
-  if(!transferIdentity(result.id)||(reverse&&result.direction!=='phone_to_pc')||(resume&&result.id!==row.id))
+  if(!transferIdentity(result.id)||(reverse&&result.direction!=='phone_to_pc')||
+     (submittedId&&result.id!==submittedId)||(resume&&result.id!==row.id))
    throw Error('Submission returned an invalid identity');
   transferRemember(result.id);
   transferUi.row=null;
