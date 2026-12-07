@@ -190,7 +190,7 @@ def save_transfer_receipt(row: dict) -> dict:
     fields=("id","state","pc_name","android_name","bytes_sent","size",
             "created_at","updated_at","result","error","transport","recovered_bytes",
             "phone_transfer_id","sha256","direction","export_id","destination_key","pairing_key",
-            "publication_pending")
+            "publication_pending","source_key","transfer_protocol")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):
         record["error"]="Transfer requires status review"
@@ -206,6 +206,13 @@ def save_transfer_receipt(row: dict) -> dict:
                 prior=db.execute("SELECT receipt FROM transfer_receipts WHERE id=?",(ident,)).fetchone()
                 if prior:
                     previous=json.loads(prior[0])
+                    # Preserve the admitted source and peer identity across
+                    # every update; neither a restart nor a stale caller may
+                    # silently replace the authorized source or phone.
+                    for field in ("direction","source_key","pairing_key","destination_key","export_id",
+                                  "phone_transfer_id","sha256","transfer_protocol"):
+                        if field in previous and previous[field]!=record.get(field):
+                            raise ValueError("Transfer receipt identity changed")
                     # An earlier status read may arrive after a later terminal
                     # observation. Never downgrade verified terminal evidence.
                     if previous["state"] in ("completed","failed","cancelled") or (
