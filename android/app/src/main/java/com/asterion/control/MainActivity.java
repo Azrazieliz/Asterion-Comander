@@ -2552,8 +2552,16 @@ public final class MainActivity extends Activity {
     if(healthActionStatus!=null){
       JSONObject p=PerformanceManager.status(this);
       int every=p.optInt("capture_interval_ms",90);
-      String details="Automatic · "+p.optString("reason","normal")+
-        "\nConfigured capture target: "+every+" ms/frame (actual FPS not measured)";
+      String configured=p.optString("requested_mode","automatic");
+      String effective=p.optString("effective_mode",configured);
+      String details=configured.equals(effective)?configured:configured+" · Temporary "+effective;
+      details+=" · "+p.optString("reason","normal")+"\nCapture budget: "+every+" ms/frame";
+      if(p.optBoolean("measurement_available")&&!p.isNull("measured_fps")){
+        details+=String.format(Locale.US," · %.1f measured FPS",p.getDouble("measured_fps"));
+        if(!p.isNull("capture_encode_duty_percent"))
+          details+=String.format(Locale.US,"\nCapture encoding occupied %.1f%% of the observed window",
+            p.getDouble("capture_encode_duty_percent"));
+      }else details+=" · Waiting for a measured capture interval";
       healthActionStatus.setText(details);
     }
     if(healthStorage!=null)healthStorage.setText(String.format(Locale.US,"%.1f GB free of %.0f GB",fs.getAvailableBytes()/1e9,fs.getTotalBytes()/1e9));
