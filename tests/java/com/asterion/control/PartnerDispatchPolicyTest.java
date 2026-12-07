@@ -13,6 +13,19 @@ public final class PartnerDispatchPolicyTest {
     check(!PartnerDispatchPolicy.approved("a","b","a"));
     check(!PartnerDispatchPolicy.approved("a","a","b"));
     check(!PartnerDispatchPolicy.approved("","",""));
+    check(PartnerDispatchPolicy.validReceipt(true,"completed"));
+    check(!PartnerDispatchPolicy.validReceipt(true,"failed"));
+    check(!PartnerDispatchPolicy.validReceipt(false,"completed"));
+    check(!PartnerDispatchPolicy.validReceipt(true,""));
+    check(!PartnerDispatchPolicy.validReceipt(true,null));
+    check(PartnerDispatchPolicy.validReceipt(false,"outcome_unknown"));
+    check(PartnerDispatchPolicy.canObserve("accepted","running"));
+    check(PartnerDispatchPolicy.canObserve("running","completed"));
+    check(!PartnerDispatchPolicy.canObserve("running","queued"));
+    check(!PartnerDispatchPolicy.canObserve("completed","running"));
+    check(!PartnerDispatchPolicy.canObserve("completed","failed"));
+    check(PartnerDispatchPolicy.canObserve("cancel_requested","cancelled"));
+    check(!PartnerDispatchPolicy.canObserve("cancel_requested","running"));
     ThreadPoolExecutor executor=PartnerDispatchPolicy.executor();
     CountDownLatch started=new CountDownLatch(2),release=new CountDownLatch(1);
     try{
