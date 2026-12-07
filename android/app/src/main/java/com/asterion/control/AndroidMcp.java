@@ -43,7 +43,7 @@ final class AndroidMcp {
     tools.put(tool("control_phone_permission_matrix","Read actual Android developer and permission capabilities",null));
     tools.put(tool("control_phone_vpn_status","Read optional owner WireGuard tunnel state without starting VPN",null));
     tools.put(tool("control_phone_health","Android native battery, memory, thermal and screen state",null));
-    tools.put(tool("control_phone_transfer_start","Begin or resume an authenticated checksum-bound file transfer",args("name","string","size","integer","sha256","string"),"name","size","sha256"));
+    tools.put(tool("control_phone_transfer_start","Begin or resume an authenticated checksum-bound file transfer",args("name","string","size","integer","sha256","string","request_id","string"),"name","size","sha256"));
     tools.put(tool("control_phone_transfer_chunk","Append a bounded file chunk at an exact acknowledged offset",args("transfer_id","string","offset","integer","data","string"),"transfer_id","offset","data"));
     tools.put(tool("control_phone_transfer_status","Read an existing transfer receipt",args("transfer_id","string"),"transfer_id"));
     tools.put(tool("control_phone_transfer_finish","Request verified publication of an existing transfer",args("transfer_id","string"),"transfer_id"));
