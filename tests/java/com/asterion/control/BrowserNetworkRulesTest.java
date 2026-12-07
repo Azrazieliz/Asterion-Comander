@@ -20,11 +20,13 @@ public final class BrowserNetworkRulesTest {
             "|https://fixed.test/sponsor.js|","@@||adnet.test/essential.js",
             "||scoped.test^$image","||excluded.test^$~image",
             "||publisher.test/banners^","||publisher.test/unsafe.js$redirect=noopjs",
-            "||ignored.test^$xmlhttprequest","/complex.*regex/","##.advert",
-            "||bad.test*foo","||cdn.test/ads.js$domain="};
+            "||ajax.test^$xmlhttprequest","/complex.*regex/","##.advert",
+            "||bad.test*foo","||cdn.test/ads.js$domain=",
+            "||redirect.test^$document","@@||redirect.test/auth^$document",
+            "||adnet.test^","@@||publisher.test/members^$document"};
         int accepted=0;
         for(String r:rules)if(builder.accept(r))accepted++;
-        check(accepted==12,"exact supported subset "+accepted);
+        check(accepted==16,"exact supported subset "+accepted);
         check(!builder.accept(rules[0]),"deduplicate");
         BrowserNetworkRules.Book b=builder.build();
         check(b.count()==accepted,"count only accepted network rules");
@@ -56,7 +58,19 @@ public final class BrowserNetworkRulesTest {
         expect(b,"https://publisher.test/banners","https://publisher.test","",false,1);
         expect(b,"https://publisher.test/bannersettings","https://publisher.test","",false,0);
         expect(b,"https://publisher.test/unsafe.js","https://publisher.test","script",false,0);
-        expect(b,"https://ignored.test/","https://publisher.test","",false,0);
+        expect(b,"https://ajax.test/","https://publisher.test","",false,0);
+        expect(b,"https://ajax.test/","https://publisher.test","xmlhttprequest",false,1);
+        expect(b,"https://ajax.test/","https://publisher.test","image",false,0);
+        expect(b,"https://redirect.test/landing","https://publisher.test","",true,1);
+        expect(b,"https://redirect.test/auth?continue=1","https://publisher.test","",true,-1);
+        expect(b,"https://adnet.test/essential.js","https://publisher.test","",true,-1);
+        expect(b,"https://redirect.test/landing","https://redirect.test","",true,0);
+        check(b.documentAllowed("https://publisher.test/members?one=1"),"explicit document exception");
+        check(b.documentAllowed("https://publisher.test/members?one=1"),"cached exact document exception");
+        check(!b.documentAllowed("https://publisher.test/membership"),"separator boundary");
+        check(!b.documentAllowed("https://adnet.test/essential.js"),"resource exception is not document-wide");
+        check(!b.documentAllowed("https://publisher.test/ordinary"),"ordinary document remains shielded");
+        check(!b.documentAllowed("https://publisher.test.evil.test/members"),"lookalike not allowed");
         expect(b,"https://publisher.test/scripts/promotion.js","https://publisher.test","",true,0);
         expect(b,"https://adnet.test/","https://publisher.test","",true,1);
         expect(b,"https://adnet.test/","https://adnet.test","",true,0);
@@ -65,6 +79,11 @@ public final class BrowserNetworkRulesTest {
         check("script".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","script"))),"script evidence");
         check("".equals(BrowserNetworkRules.requestType(Map.of("Accept","*/*"))),"unknown type");
         check("stylesheet".equals(BrowserNetworkRules.requestType(Map.of("sec-fetch-dest","style"))),"stylesheet evidence");
+        check("xmlhttprequest".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","empty","Sec-Fetch-Mode","cors"))),"explicit fetch metadata");
+        check("xmlhttprequest".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","empty","Sec-Fetch-Mode","same-origin"))),"same-origin fetch metadata");
+        check("".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","empty","Sec-Fetch-Mode","no-cors"))),"ambiguous beacon/fetch not guessed");
+        check("".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Mode","cors"))),"absent destination is not empty");
+        check("document".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","document"))),"document evidence");
         System.out.println("BROWSER_NETWORK_RULES_PASS "+checks+" assertions");
     }
 }
