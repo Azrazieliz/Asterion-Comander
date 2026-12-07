@@ -132,8 +132,22 @@ def test_exact_manual_approval_revision_and_reserved_identity(monkeypatch):
         history=history_response["items"][0]
         assert history["approval_ms"]==body["approval_ms"] and history["request_id"]==body["request_id"]
         assert history["session"]["state"]=="completed"
+        second=client.post(url,json={**body,"request_id":"phone-workflow-"+"b"*32}).json()
+        assert terminal(second["session"]["id"])["state"]=="completed"
+        # Force distinct recency to avoid a wall-clock resolution dependency.
+        db=studio._db()
+        try:
+            db.execute("UPDATE skill_runs SET created_ms=0 WHERE request_id=?",(body["request_id"],))
+            db.commit()
+        finally:db.close()
+        history_url="/api/v1/v2/skills/"+saved["id"]+"/runs"
+        assert client.get(history_url,params={"limit":1}).json()["items"][0]["request_id"]!=body["request_id"]
+        exact=client.get(history_url,params={"limit":1,"request_id":body["request_id"]}).json()
+        assert exact["id"]==saved["id"] and len(exact["items"])==1 and exact["items"][0]["request_id"]==body["request_id"] and exact["items"][0]["session"]["id"]==history["session"]["id"]
+        assert client.get(history_url,params={"request_id":"phone-workflow-"+"c"*32}).json()["items"]==[]
+        assert client.get(history_url,params={"request_id":"?"}).status_code==422
         assert client.post(url,json={**body,"approval_ms":old["approved_ms"]}).status_code==422
-        assert studio.details(saved["id"])["executions"]==1
+        assert studio.details(saved["id"])["executions"]==2
 
 
 def test_preexisting_skill_run_table_migrates_without_replaying(tmp_path,monkeypatch):
