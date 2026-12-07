@@ -2105,7 +2105,8 @@ public final class MainActivity extends Activity {
         handler.postDelayed(()->monitorLocalFolder(id,offerResult),750);return;
       }
       folderMonitorId="";transferSubmitting=false;
-      if(offerResult&&"completed".equals(row.optString("state"))){
+      if(offerResult&&"completed".equals(row.optString("state"))&&row.optJSONObject("result")!=null&&
+          row.optJSONObject("result").optBoolean("verified",false)){
         if("prepare".equals(row.optString("action")))promptPhoneExport();
         else new AlertDialog.Builder(this).setTitle("Folder restored and verified")
           .setMessage(folderReceiptSummary(row)+"\nEvery restored file was read back and checked.")
@@ -2263,6 +2264,7 @@ public final class MainActivity extends Activity {
     });
   }
   private boolean transferReady(){
+    if(FolderLocalOperation.active()){toast("Review the active folder operation first");return false;}
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
     if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
       toast("Pair your Windows computer first");return false;
