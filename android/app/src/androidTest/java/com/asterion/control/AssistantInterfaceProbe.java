@@ -47,6 +47,8 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             verifyPhoneExport(context);
             TransferIdentityProbe.run(context);
             result.putString("transfer_identity","durable_identity_passed");
+            TransferBatchReceiptProbe.run();
+            result.putString("transfer_batch_receipt","bounded_batch_receipt_passed");
             ObservationIsolationProbe.run(context);
             result.putString("observation_isolation","session_isolation_passed");
             ReminderScheduleProbe.run(context);
