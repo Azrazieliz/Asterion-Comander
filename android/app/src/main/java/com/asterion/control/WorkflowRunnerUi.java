@@ -152,9 +152,13 @@ final class WorkflowRunnerUi {
         if(steps==null||steps.length()<1||steps.length()>80)throw new IOException("Workflow steps invalid");
         return row;
     }
-    private JSONObject runs(String id)throws Exception{
+    private JSONObject runs(String id)throws Exception{return runs(id,null);}
+    private JSONObject runs(String id,String requestId)throws Exception{
         if(!skillId(id))throw new IOException("Invalid workflow identity");
-        JSONObject row=request("/v2/skills/"+id+"/runs?limit=100",null);
+        if(requestId!=null&&!requestId.matches("phone-workflow-[a-f0-9]{32}"))
+            throw new IOException("Invalid retained request identity");
+        JSONObject row=request("/v2/skills/"+id+"/runs?limit=100"+
+            (requestId==null?"":"&request_id="+requestId),null);
         if(!row.optBoolean("ok")||!row.optString("id").equals(id)||row.optJSONArray("items")==null)
             throw new IOException("Workflow history unavailable");
         return row;
@@ -183,7 +187,7 @@ final class WorkflowRunnerUi {
             retained=readPending();
             if(retained!=null){
                 if(!binding.equals(retained.optString("pairing")))throw new IOException("Retained receipt belongs to earlier pairing");
-                JSONObject records=retained.optString("skill").equals(id)&&runs!=null?runs:runs(retained.optString("skill"));
+                JSONObject records=runs(retained.optString("skill"),retained.optString("request_id"));
                 observed=findReceipt(retained,records);matched=observed!=null;
             }
         }catch(Exception invalid){unreadable=true;}
@@ -236,7 +240,7 @@ final class WorkflowRunnerUi {
                     JSONObject previous=readPending();
                     if(previous!=null){
                         if(!binding.equals(previous.optString("pairing")))throw new IOException("Previous pairing receipt");
-                        JSONObject prior=findReceipt(previous,runs(previous.optString("skill")));
+                        JSONObject prior=findReceipt(previous,runs(previous.optString("skill"),previous.optString("request_id")));
                         if(!verifiedTerminal(prior)||"outcome_unknown".equals(prior.optString("state")))
                             throw new IOException("Previous execution still unresolved");
                     }
@@ -267,7 +271,7 @@ final class WorkflowRunnerUi {
         new AlertDialog.Builder(owner).setTitle("Cancel active workflow?")
             .setMessage("Request cancellation of this exact native session. Executed steps cannot be undone.")
             .setNegativeButton("Keep running",null).setPositiveButton("Cancel session",(d,w)->work(()->{
-                JSONObject observed=findReceipt(retained,runs(retained.optString("skill")));
+                JSONObject observed=findReceipt(retained,runs(retained.optString("skill"),retained.optString("request_id")));
                 if(observed==null||!id.equals(observed.optString("id")))throw new IOException("Session identity changed");
                 if(!terminal(observed.optString("state")))request("/sessions/"+id+"/cancel",new JSONObject());
                 readAll(selected);
