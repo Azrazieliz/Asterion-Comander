@@ -109,7 +109,10 @@ def validate_transfer_arguments(path: str, args: dict):
         return
     if path=="/transfer/start":
         name,size,digest=args.get("name"),args.get("size"),args.get("sha256")
-        if (set(args)!={"name","size","sha256"} or not isinstance(name,str) or
+        identity=args.get("request_id")
+        if (set(args) not in ({"name","size","sha256"},{"name","size","sha256","request_id"}) or
+            ("request_id" in args and (not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{32}",identity))) or
+            not isinstance(name,str) or
             not 1<=len(name)<=180 or name.startswith(".") or
             any(c in name for c in ("/","\\",":")) or any(ord(c)<32 or ord(c)==127 for c in name) or
             type(size) is not int or not 0<=size<=MAX_TRANSFER_BYTES or
