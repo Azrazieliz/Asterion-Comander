@@ -19,9 +19,10 @@ final class PartnerDispatchPolicy {
   static boolean validReceipt(boolean ok,String status){
     return status!=null&&(ok?SUCCESS:FAILURE).contains(status);
   }
+  static boolean terminal(String value){return TERMINAL.contains(value)||"partner_not_dispatched".equals(value);}
   static boolean canObserve(String previous,String next){
-    if(previous==null||next==null||!SUCCESS.contains(next)&&!FAILURE.contains(next))return false;
-    if(TERMINAL.contains(previous))return previous.equals(next);
+    if(previous==null||next==null||!SUCCESS.contains(next)&&!FAILURE.contains(next)&&!"partner_not_dispatched".equals(next))return false;
+    if(terminal(previous))return previous.equals(next);
     if("cancel_requested".equals(previous))return TERMINAL.contains(next)||"cancel_requested".equals(next);
     if("running".equals(previous)||"in_progress".equals(previous))
       return TERMINAL.contains(next)||java.util.Set.of("running","in_progress","paused","cancel_requested").contains(next);
