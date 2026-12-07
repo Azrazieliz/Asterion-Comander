@@ -194,8 +194,8 @@ def skill_versions(skill_id:str):
 
 
 @router.get("/skills/{skill_id}/runs")
-def skill_runs(skill_id:str,limit:int=40):
-    try:return skill_studio.runs(skill_id,limit)
+def skill_runs(skill_id:str,limit:int=40,request_id:str|None=None):
+    try:return skill_studio.runs(skill_id,limit,request_id)
     except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
