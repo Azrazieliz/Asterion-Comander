@@ -29,6 +29,7 @@ final class PairedLanRefresh {
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
     private ScheduledFuture<?> next;
     private long scheduleGeneration;
+    private long manualRetryGeneration;
     private volatile boolean closed;
     private long retryMs = 2000;
     private String previousPath = "";
@@ -46,7 +47,7 @@ final class PairedLanRefresh {
     }
 
     synchronized void retryNow() {
-        nextCheck = 0;
+        nextCheck = 0;manualRetryGeneration++;
         schedule(0);
     }
 
@@ -73,6 +74,8 @@ final class PairedLanRefresh {
 
     private void check() {
         long later = 30000;
+        final long retryGeneration;
+        synchronized(this){retryGeneration=manualRetryGeneration;}
         try {
             if (!enabled() || manager == null) return;
             SharedPreferences prefs = owner.getSharedPreferences("control", Context.MODE_PRIVATE);
@@ -102,7 +105,7 @@ final class PairedLanRefresh {
                 source = LanRenewalProof.hex(probe.getLocalAddress().getAddress());
             }
             String path = network.getNetworkHandle() + "/" + saved + "/" + source +
-                "/" + route.generation + "/" + route.identity;
+                "/" + route.generation + "/" + route.identity + "/" + route.requiresReauthentication;
             long now = SystemClock.elapsedRealtime();
             synchronized (this) {
                 if (!path.equals(previousPath)) { retryMs = 2000; previousPath = path; }
@@ -134,10 +137,8 @@ final class PairedLanRefresh {
         } finally {
             synchronized (this) {
                 // A network callback during the exchange already queued the next check.
-                if (next == null) {
-                    nextCheck = SystemClock.elapsedRealtime() + later;
-                    schedule(later);
-                }
+                if(retryGeneration==manualRetryGeneration)nextCheck=SystemClock.elapsedRealtime()+later;
+                if(next==null)schedule(retryGeneration==manualRetryGeneration?later:0);
             }
         }
     }
