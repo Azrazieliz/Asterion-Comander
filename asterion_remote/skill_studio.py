@@ -257,7 +257,7 @@ def execute(skill_id:str,expected_sha256:str,request_id:str)->dict:
             request=entry["definition"]
             if hashlib.sha256(_canonical(request).encode("utf8")).hexdigest()!=expected_sha256:
                 raise PermissionError("skill_definition_integrity_failed")
-            internal="skill-"+hashlib.sha256(request_id.encode("utf8")).hexdigest()
+            internal="skill-"+uuid.uuid4().hex
             # Do not silently repeat legacy runs that used unscoped request IDs.
             if session_journal.reserve_if_new(request_id) or session_journal.reserve_if_new(internal):
                 raise ValueError("prior_unbound_session_review_required")
