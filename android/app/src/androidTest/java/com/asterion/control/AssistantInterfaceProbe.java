@@ -59,6 +59,8 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             result.putString("reminder_lifecycle","durable_reminder_passed");
             ConditionalScheduleProbe.run(context);
             result.putString("conditional_schedule","durable_condition_dependency_passed");
+            VoiceSessionTraceProbe.run();
+            result.putString("voice_audio_trace","exchange_bound_trace_passed");
             verifyIncidentSnapshot(context);
             verifyCaptureFreshness();
             android.util.Log.i("ControlInterfaceProbe","native interface");
