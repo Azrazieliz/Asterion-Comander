@@ -71,9 +71,11 @@ final class ControlPrivateVpn {
   private static final Tunnel TUNNEL=new Tunnel(){
     @Override public String getName(){return "AsterionPrivate";}
     @Override public void onStateChange(State state){
-      TUNNEL_GENERATION.incrementAndGet();
-      connectionState=state==State.UP?"tunnel_up":"off";
-      if(state!=State.UP)activeLan=null;
+      synchronized(ControlPrivateVpn.class){
+        TUNNEL_GENERATION.incrementAndGet();
+        connectionState=state==State.UP?"tunnel_up":"off";
+        if(state!=State.UP)activeLan=null;
+      }
     }
   };
   private ControlPrivateVpn(){}
@@ -277,17 +279,72 @@ final class ControlPrivateVpn {
       return current&&activeLan==lan&&!lan.invalidated;
     }catch(Exception unavailable){lan.invalidated=true;return false;}
   }
-  // Existing signed renewal can keep Windows' callback address current on
-  // the single explicitly exempted private host while the VPN is the default.
-  // Never select a second LAN or the underlying network for a public request.
-  static Network pairedRenewalNetwork(Context c,String origin,InetAddress host){
-    ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
-    LanException lan=activeLan;
-    if(lan!=null){
-      return pairedLanStillValid(c)&&lan.origin.equals(origin)&&lan.host.equals(host)?lan.network:null;
+  /** The existing, two-secret renewal protocol may reauthenticate only
+   * the single already approved paired host, without adding routes or
+   * opening a bearer-authenticated request on an unverified network. */
+  static final class RenewalRoute {
+    final Network network;
+    final InetAddress host;
+    final String origin,identity;
+    final long generation;
+    private final LanException original;
+    RenewalRoute(Network network,InetAddress host,String origin,String identity,long generation,LanException original){
+      this.network=network;this.host=host;this.origin=origin;this.identity=identity;
+      this.generation=generation;this.original=original;
     }
-    Network network=cm==null?null:cm.getActiveNetwork();
-    return directlyAttached(cm,network,host)?network:null;
+  }
+  static synchronized RenewalRoute pairedRenewalRoute(Context c,String origin,InetAddress host)throws Exception{
+    if(TRANSITION.get()||!VpnRouteScope.pairedPrivateHost(host.getAddress()))return null;
+    ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+    if(cm==null)return null;
+    SharedPreferences saved=c.getSharedPreferences("control",Context.MODE_PRIVATE);
+    String current=saved.getString("url","").replaceAll("/+$","");
+    String identity=pairingIdentity(c,saved.getString("token",""));
+    if(identity.isEmpty()||!origin.equals(current))return null;
+    LanException lan=activeLan;
+    Network candidate;
+    if(lan==null){
+      candidate=cm.getActiveNetwork();
+      if(!directlyAttached(cm,candidate,host))return null;
+    }else{
+      if(!lan.host.equals(host)||!VpnEvidencePolicy.retainsPairedLan(lan.origin,origin,
+          lan.pairingIdentity,identity,true))return null;
+      candidate=lan.network;
+      if(!directlyAttached(cm,candidate,host)){
+        // The VPN route itself still exempts only this host. A Wi-Fi
+        // reassociation may replace the OS Network handle. Do not select
+        // another peer, infer its identity from its IP, or change the VPN.
+        lan.invalidated=true;candidate=null;
+        for(Network n:cm.getAllNetworks()){
+          if(!directlyAttached(cm,n,host))continue;
+          if(candidate!=null&&!candidate.equals(n))return null;
+          candidate=n;
+        }
+        if(candidate==null)return null;
+      }
+    }
+    return new RenewalRoute(candidate,host,origin,identity,TUNNEL_GENERATION.get(),lan);
+  }
+  static synchronized boolean renewalRouteCurrent(Context c,RenewalRoute route){
+    if(route==null||TRANSITION.get()||activeLan!=route.original||
+       TUNNEL_GENERATION.get()!=route.generation)return false;
+    try{
+      SharedPreferences saved=c.getSharedPreferences("control",Context.MODE_PRIVATE);
+      ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+      return VpnEvidencePolicy.retainsPairedLan(route.origin,saved.getString("url","").replaceAll("/+$",""),
+          route.identity,pairingIdentity(c,saved.getString("token","")),
+          directlyAttached(cm,route.network,route.host))&&
+          (route.original!=null||route.network.equals(cm.getActiveNetwork()));
+    }catch(Exception unavailable){return false;}
+  }
+  /** Called only after verification of the signed accepted receipt. A
+   * fresh proof is required even if a former Network handle reappears. */
+  static synchronized boolean acceptPairedRenewal(Context c,RenewalRoute route){
+    if(!renewalRouteCurrent(c,route))return false;
+    if(route.original!=null){
+      activeLan=new LanException(route.network,route.host,route.origin,route.identity);
+    }
+    return true;
   }
   /** Bind only app-owned requests to their verified paired private network.
    * A changed LAN never silently receives saved Windows credentials. Public
@@ -441,7 +498,7 @@ final class ControlPrivateVpn {
         Tunnel.State after=instance.setState(TUNNEL,Tunnel.State.UP,config);
         if(after!=Tunnel.State.UP)
           throw new IllegalStateException("VPN engine did not reach UP");
-        activeLan=lan;
+        synchronized(ControlPrivateVpn.class){activeLan=lan;}
         boolean lanCurrent=lan!=null&&pairedLanStillValid(context);
         connectionState="tunnel_up";lastErrorCode=lan!=null&&!lanCurrent?"paired_lan_changed_during_activation":"";
         final boolean preserved=lanCurrent;
@@ -472,7 +529,7 @@ final class ControlPrivateVpn {
           if(after!=Tunnel.State.DOWN||instance.getState(TUNNEL)!=Tunnel.State.DOWN)
             throw new IllegalStateException("Tunnel did not reach DOWN");
         }
-        activeLan=null;connectionState="off";
+        synchronized(ControlPrivateVpn.class){activeLan=null;connectionState="off";}
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "disconnected","owner_requested",0);
         MAIN.post(()->report.accept("Asterion VPN disconnected"));
