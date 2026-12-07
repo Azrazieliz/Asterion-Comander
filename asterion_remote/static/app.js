@@ -54,7 +54,7 @@ async function request(path,options={}){
  return type.includes('json')?r.json():r.text();
 }
 function qp(obj){return '?'+new URLSearchParams(obj).toString()}
-function showPage(name){ state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='transfers')refreshTransfers();else pauseTransferPolling(); startLive();}
+function showPage(name){ state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='transfers')refreshTransfers();else {pauseTransferPolling();pauseFolderPolling();} startLive();}
 async function connect(){
  state.token=$('#token').value.trim()||state.token;
  if(!state.token){toast('Enter the Windows access key');return;}
@@ -739,6 +739,7 @@ async function system(){
 // and exact-range export reads are repeatable.
 const transferUi={offer:null,offers:[],row:null,id:'',busy:false,poll:null,generation:0,
  pickerMode:'source',folder:'.',folderRevision:0,offerRevision:0,unresolved:false,batchExports:new Set(),batchId:''};
+const folderUi={id:'',row:null,busy:false,unresolved:false,poll:null,generation:0};
 function transferMessage(message){$('#transfer-status').textContent=message;}
 function transferError(err){
  const message=String(err?.message||err||'Connection unavailable');
@@ -985,7 +986,7 @@ async function refreshTransfers(){
  if(!transferUi.id){
   try{const id=sessionStorage.getItem('asterion_transfer_receipt');if(transferIdentity(id))transferRemember(id);}catch{}
  }
- await Promise.all([refreshTransferOffer(),transferUi.id?pollTransfer(transferUi.id):Promise.resolve()]);
+ await Promise.all([refreshTransferOffer(),transferUi.id?pollTransfer(transferUi.id):Promise.resolve(),refreshFolderOperation()]);
  transferControls();
 }
 async function submitTransfer(direction,resume=false){
@@ -1084,7 +1085,8 @@ async function browseTransferFolder(path){
   if(typeof response.path!=='string'||!Array.isArray(response.items))throw Error('Invalid directory response');
   transferUi.folder=response.path||'.';$('#transfer-folder').value=transferUi.folder;
   const entries=response.items.filter(item=>item&&typeof item.name==='string'&&typeof item.path==='string'&&
-    (item.directory===true||(['source','batch-source'].includes(transferUi.pickerMode)&&item.directory===false)));
+    (item.directory===true||(['source','batch-source','folder-op-bundle'].includes(transferUi.pickerMode)&&item.directory===false&&
+      (transferUi.pickerMode!=='folder-op-bundle'||item.name.endsWith('.control-folder.zip')))));
   $('#transfer-folder-state').textContent=entries.length?entries.length+' available entries':'No selectable files or folders here.';
   for(const entry of entries){
    const b=document.createElement('button');b.type='button';
@@ -1095,6 +1097,8 @@ async function browseTransferFolder(path){
     if(entry.directory)browseTransferFolder(entry.path);
     else if(transferUi.pickerMode==='source'){
      $('#transfer-source').value=entry.path;$('#transfer-picker').close();transferControls();
+    }else if(transferUi.pickerMode==='folder-op-bundle'){
+     $('#transfer-folder-operation-source').value=entry.path;$('#transfer-picker').close();folderControls();
     }else if(transferUi.pickerMode==='batch-source'){
      const paths=batchPaths();
      if(paths.includes(entry.path)){$('#transfer-folder-state').textContent='Already selected';return;}
@@ -1115,8 +1119,10 @@ function openTransferPicker(mode){
  if(!state.token){transferMessage('Connect to Windows first.');return;}
  transferUi.pickerMode=mode;
  $('#transfer-picker-title').textContent=mode==='source'?'Choose a Windows file':
-   mode==='batch-source'?'Add Windows files to selection':'Choose destination folder';
- $('#transfer-folder-select').hidden=['source','batch-source'].includes(mode);
+   mode==='batch-source'?'Add Windows files to selection':
+   mode==='folder-op-bundle'?'Choose a received Control folder bundle':
+   mode==='folder-op-source'?'Choose source folder':'Choose destination folder';
+ $('#transfer-folder-select').hidden=['source','batch-source','folder-op-bundle'].includes(mode);
  const dialog=$('#transfer-picker');
  if(!dialog.open)dialog.showModal();
  browseTransferFolder(transferUi.folder);
@@ -1125,6 +1131,10 @@ function selectTransferFolder(){
  if($('#transfer-folder-select').disabled)return;
  if(transferUi.pickerMode==='batch-destination'){
   $('#transfer-batch-folder').value=transferUi.folder;$('#transfer-picker').close();transferControls();return;
+ }
+ if(['folder-op-source','folder-op-destination'].includes(transferUi.pickerMode)){
+  const field=transferUi.pickerMode==='folder-op-source'?'#transfer-folder-operation-source':'#transfer-folder-operation-destination';
+  $(field).value=transferUi.folder;$('#transfer-picker').close();folderControls();return;
  }
  if(transferUi.pickerMode!=='destination'||!transferUi.offer)return;
  $('#transfer-destination').value=transferJoin(transferUi.folder,transferUi.offer.name);
@@ -1144,6 +1154,113 @@ function clearTransferMonitor(){
  transferMessage('Monitor cleared. Existing files and server receipts are unchanged.');
  transferControls();
 }
+function folderAction(){return $('#transfer-folder-operation-action').value==='restore'?'restore':'prepare';}
+function folderMessage(message){$('#transfer-folder-operation-status').textContent=message;}
+function folderVerified(row){
+ const r=row?.result;
+ return row?.state==='completed'&&row.worker_active===false&&r?.verified===true&&
+  typeof r.root==='string'&&r.root.length>0&&Number.isSafeInteger(r.files)&&r.files>=0&&
+  Number.isSafeInteger(r.directories)&&r.directories>=1&&r.files+r.directories<=4097&&
+  Number.isSafeInteger(r.bytes)&&r.bytes>=0&&
+  (row.action==='prepare'?typeof r.bundle_path==='string'&&r.bundle_path.endsWith('.control-folder.zip')&&
+    Number.isSafeInteger(r.bundle_bytes)&&r.bundle_bytes>0:row.action==='restore'&&typeof r.restored_path==='string'&&r.restored_path.length>0);
+}
+function folderControls(){
+ const active=folderUi.row?.worker_active===true;
+ const ready=!!state.token&&!folderUi.busy&&!active&&!folderUi.unresolved;
+ $('#transfer-folder-operation-source-label').textContent=folderAction()==='prepare'?'Source folder':'Received folder bundle';
+ $('#transfer-folder-operation-start').disabled=!ready||!$('#transfer-folder-operation-source').value.trim()||
+  !$('#transfer-folder-operation-destination').value.trim();
+ $('#transfer-folder-operation-check').disabled=!state.token||folderUi.busy;
+ $('#transfer-folder-operation-clear').disabled=folderUi.busy||active||!folderUi.id;
+ $('#transfer-folder-operation-cancel').disabled=folderUi.busy||!active;
+ $('#transfer-folder-operation-use').disabled=!ready||!folderVerified(folderUi.row)||folderUi.row.action!=='prepare';
+}
+function pauseFolderPolling(){
+ clearTimeout(folderUi.poll);folderUi.poll=null;folderUi.generation++;
+}
+function retainFolderOperation(id){
+ if(!transferIdentity(id))throw Error('Invalid folder operation ID');
+ sessionStorage.setItem('asterion_folder_operation_receipt',id);
+ folderUi.id=id;folderUi.unresolved=true;$('#transfer-folder-operation-id').value=id;
+}
+function renderFolderOperation(row){
+ if(row?.id!==folderUi.id||!['prepare','restore'].includes(row.action)||
+   typeof row.worker_active!=='boolean'||!Number.isSafeInteger(row.phase_bytes)||row.phase_bytes<0)
+  throw Error('Invalid folder operation receipt');
+ folderUi.row=row;folderUi.unresolved=false;
+ const verified=folderVerified(row),phase=$('#transfer-folder-operation-phase');
+ phase.textContent=verified?'Verified':row.state==='completed'?'Result unavailable':String(row.state);
+ phase.dataset.kind=verified?'success':row.worker_active?'neutral':'warning';
+ if(verified){
+  const r=row.result;
+  folderMessage(r.root+' · '+r.files+' files · '+r.directories+' folders · '+transferSize(r.bytes)+
+   (row.action==='prepare'?'. Bundle verified and saved: '+r.bundle_path+'. Use it as the transfer source.':
+    '. Restored and read back: '+r.restored_path));
+ }else if(row.worker_active)folderMessage(String(row.state)+' · '+transferSize(row.phase_bytes)+' in this phase');
+ else folderMessage(row.error||'No verified folder result. Inspect the selected destination; no operation was replayed.');
+ folderControls();
+}
+async function pollFolderOperation(id){
+ pauseFolderPolling();const generation=folderUi.generation;
+ try{
+  const row=await request('/phone/folder-operations/'+encodeURIComponent(id));
+  if(generation!==folderUi.generation||id!==folderUi.id)return;
+  renderFolderOperation(row);
+  if(row.worker_active&&state.page==='transfers')folderUi.poll=setTimeout(()=>pollFolderOperation(id),1000);
+ }catch(error){
+  if(generation!==folderUi.generation||id!==folderUi.id)return;
+  folderUi.unresolved=true;folderMessage('Retained folder receipt unavailable. '+transferError(error)+'. Nothing was repeated.');folderControls();
+ }
+}
+async function refreshFolderOperation(){
+ if(!state.token){folderControls();return;}
+ if(!folderUi.id){
+  try{
+   const id=sessionStorage.getItem('asterion_folder_operation_receipt');
+   if(transferIdentity(id))retainFolderOperation(id);
+  }catch{}
+ }
+ if(folderUi.id)await pollFolderOperation(folderUi.id);
+ folderControls();
+}
+async function startFolderOperation(){
+ if(!state.token||folderUi.busy||folderUi.unresolved||folderUi.row?.worker_active)return;
+ const action=folderAction(),source_path=$('#transfer-folder-operation-source').value.trim(),
+  destination_folder=$('#transfer-folder-operation-destination').value.trim();
+ if(!source_path||!destination_folder||source_path.length>2048||destination_folder.length>2048)return;
+ if(!confirm(action==='prepare'?'Prepare every file and subfolder in the selected authorized source?':
+  'Validate the entire bundle and restore a new root? Existing folders will not be overwritten.'))return;
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ try{retainFolderOperation(id);}catch{folderMessage('Cannot retain the receipt; nothing submitted.');return;}
+ folderUi.busy=true;folderUi.row=null;pauseFolderPolling();folderControls();folderMessage('Submitting authorized folder operation…');
+ try{
+  const row=await request('/phone/folder-operations',{method:'POST',body:{request_id:id,action,source_path,destination_folder}});
+  if(row?.id!==id||row.action!==action)throw Error('Unexpected folder operation identity');
+  await pollFolderOperation(id);
+ }catch(error){folderUi.unresolved=true;folderMessage('Submission unconfirmed. '+transferError(error)+'. Check the retained receipt; no automatic replay.');}
+ finally{folderUi.busy=false;folderControls();}
+}
+async function cancelFolderOperation(){
+ if(!folderUi.id||!folderUi.row?.worker_active||folderUi.busy)return;
+ folderUi.busy=true;pauseFolderPolling();folderControls();
+ try{await request('/phone/folder-operations/'+folderUi.id+'/cancel',{method:'POST'});}
+ catch(error){folderMessage('Cancellation unconfirmed. Checking original receipt.');}
+ finally{folderUi.busy=false;await pollFolderOperation(folderUi.id);folderControls();}
+}
+function clearFolderMonitor(){
+ if(folderUi.busy||folderUi.row?.worker_active)return;
+ if(folderUi.unresolved&&!confirm('Clear the local monitor only? This does not cancel or repeat the operation.'))return;
+ pauseFolderPolling();folderUi.id='';folderUi.row=null;folderUi.unresolved=false;
+ try{sessionStorage.removeItem('asterion_folder_operation_receipt');}catch{}
+ $('#transfer-folder-operation-id').value='';$('#transfer-folder-operation-phase').textContent='Idle';
+ folderMessage('Monitor cleared. Existing files and receipts are unchanged.');folderControls();
+}
+function usePreparedFolder(){
+ if(!folderVerified(folderUi.row)||folderUi.row.action!=='prepare'||folderUi.busy)return;
+ $('#transfer-source').value=folderUi.row.result.bundle_path;transferControls();
+ folderMessage('Verified bundle selected in Windows to phone. Submit the ordinary file transfer, then restore the received bundle on Android.');
+}
 function bindTransferUi(){
  $('#transfer-files-choice').addEventListener('change',e=>selectTransferOffer(e.target.value));
  $('#transfer-source').addEventListener('input',transferControls);
@@ -1154,6 +1271,23 @@ function bindTransferUi(){
  bind('#transfer-batch-folder-browse',()=>openTransferPicker('batch-destination'));
  bind('#transfer-batch-send',()=>submitBatch('pc_to_phone'));
  bind('#transfer-batch-receive',()=>submitBatch('phone_to_pc'));
+ for(const field of ['#transfer-folder-operation-source','#transfer-folder-operation-destination'])
+  $(field).addEventListener('input',folderControls);
+ $('#transfer-folder-operation-action').addEventListener('change',folderControls);
+ bind('#transfer-folder-operation-source-browse',()=>openTransferPicker(folderAction()==='prepare'?'folder-op-source':'folder-op-bundle'));
+ bind('#transfer-folder-operation-destination-browse',()=>openTransferPicker('folder-op-destination'));
+ bind('#transfer-folder-operation-start',startFolderOperation);
+ bind('#transfer-folder-operation-cancel',cancelFolderOperation);
+ bind('#transfer-folder-operation-use',usePreparedFolder);
+ bind('#transfer-folder-operation-clear',clearFolderMonitor);
+ bind('#transfer-folder-operation-check',async()=>{
+  if(folderUi.busy)return;
+  const id=$('#transfer-folder-operation-id').value.trim();
+  if(!transferIdentity(id)){folderMessage('Enter the retained 32-character folder receipt ID.');return;}
+  try{retainFolderOperation(id);}catch{folderMessage('Cannot retain receipt.');return;}
+  folderUi.row=null;await pollFolderOperation(id);
+ });
+ folderControls();
  bind('#transfer-refresh',refreshTransfers);
  bind('#transfer-send',()=>submitTransfer('pc_to_phone'));
  bind('#transfer-receive',()=>submitTransfer('phone_to_pc'));
