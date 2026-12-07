@@ -58,6 +58,7 @@ final class ControlPrivateVpn {
   private static volatile String connectionState="off";
   private static final java.util.concurrent.atomic.AtomicLong TUNNEL_GENERATION=new java.util.concurrent.atomic.AtomicLong();
   private static volatile String lastErrorCode="";
+  private static final Object LAN_LOCK=new Object();
   private static volatile LanException activeLan;
   private static final class LanException {
     final Network network;
@@ -71,7 +72,7 @@ final class ControlPrivateVpn {
   private static final Tunnel TUNNEL=new Tunnel(){
     @Override public String getName(){return "AsterionPrivate";}
     @Override public void onStateChange(State state){
-      synchronized(ControlPrivateVpn.class){
+      synchronized(LAN_LOCK){
         TUNNEL_GENERATION.incrementAndGet();
         connectionState=state==State.UP?"tunnel_up":"off";
         if(state!=State.UP)activeLan=null;
@@ -295,7 +296,8 @@ final class ControlPrivateVpn {
       this.requiresReauthentication=original!=null&&original.invalidated;
     }
   }
-  static synchronized RenewalRoute pairedRenewalRoute(Context c,String origin,InetAddress host)throws Exception{
+  static RenewalRoute pairedRenewalRoute(Context c,String origin,InetAddress host)throws Exception{
+    synchronized(LAN_LOCK){
     if(TRANSITION.get()||!VpnRouteScope.pairedPrivateHost(host.getAddress()))return null;
     ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
     if(cm==null)return null;
@@ -316,24 +318,26 @@ final class ControlPrivateVpn {
         // The VPN route itself still exempts only this host. A Wi-Fi
         // reassociation may replace the OS Network handle. Do not select
         // another peer, infer its identity from its IP, or change the VPN.
-        lan.invalidated=true;candidate=null;
-        for(Network n:cm.getAllNetworks()){
-          if(!directlyAttached(cm,n,host))continue;
-          if(candidate!=null&&!candidate.equals(n))return null;
-          candidate=n;
-        }
+        lan.invalidated=true;
+        java.util.ArrayList<Network> attached=new java.util.ArrayList<>();
+        for(Network n:cm.getAllNetworks())if(directlyAttached(cm,n,host))attached.add(n);
+        candidate=VpnEvidencePolicy.uniqueReplacementLan(attached);
         if(candidate==null)return null;
       }
     }
     return new RenewalRoute(candidate,host,origin,identity,TUNNEL_GENERATION.get(),lan);
+    }
   }
-  static synchronized void observedPhysicalLanLoss(Network network){
-    LanException lan=activeLan;
-    if(lan!=null&&lan.network.equals(network))lan.invalidated=true;
+  static void observedPhysicalLanLoss(Network network){
+    synchronized(LAN_LOCK){
+      LanException lan=activeLan;
+      if(lan!=null&&lan.network.equals(network))lan.invalidated=true;
+    }
   }
-  static synchronized boolean renewalRouteCurrent(Context c,RenewalRoute route){
-    if(route==null||TRANSITION.get()||activeLan!=route.original||
-       TUNNEL_GENERATION.get()!=route.generation)return false;
+  static boolean renewalRouteCurrent(Context c,RenewalRoute route){
+    synchronized(LAN_LOCK){
+    if(route==null||!VpnEvidencePolicy.sameRenewalEpoch(route.generation,TUNNEL_GENERATION.get(),
+       activeLan==route.original,TRANSITION.get()))return false;
     try{
       SharedPreferences saved=c.getSharedPreferences("control",Context.MODE_PRIVATE);
       ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
@@ -342,15 +346,18 @@ final class ControlPrivateVpn {
           directlyAttached(cm,route.network,route.host))&&
           (route.original!=null||route.network.equals(cm.getActiveNetwork()));
     }catch(Exception unavailable){return false;}
+    }
   }
   /** Called only after verification of the signed accepted receipt. A
    * fresh proof is required even if a former Network handle reappears. */
-  static synchronized boolean acceptPairedRenewal(Context c,RenewalRoute route){
-    if(!renewalRouteCurrent(c,route))return false;
-    if(route.original!=null&&(route.original.invalidated||!route.original.network.equals(route.network))){
-      activeLan=new LanException(route.network,route.host,route.origin,route.identity);
+  static boolean acceptPairedRenewal(Context c,RenewalRoute route){
+    synchronized(LAN_LOCK){
+      if(!renewalRouteCurrent(c,route))return false;
+      if(route.original!=null&&(route.original.invalidated||!route.original.network.equals(route.network))){
+        activeLan=new LanException(route.network,route.host,route.origin,route.identity);
+      }
+      return true;
     }
-    return true;
   }
   /** Bind only app-owned requests to their verified paired private network.
    * A changed LAN never silently receives saved Windows credentials. Public
@@ -504,7 +511,7 @@ final class ControlPrivateVpn {
         Tunnel.State after=instance.setState(TUNNEL,Tunnel.State.UP,config);
         if(after!=Tunnel.State.UP)
           throw new IllegalStateException("VPN engine did not reach UP");
-        synchronized(ControlPrivateVpn.class){activeLan=lan;}
+        synchronized(LAN_LOCK){activeLan=lan;}
         boolean lanCurrent=lan!=null&&pairedLanStillValid(context);
         connectionState="tunnel_up";lastErrorCode=lan!=null&&!lanCurrent?"paired_lan_changed_during_activation":"";
         final boolean preserved=lanCurrent;
@@ -535,7 +542,7 @@ final class ControlPrivateVpn {
           if(after!=Tunnel.State.DOWN||instance.getState(TUNNEL)!=Tunnel.State.DOWN)
             throw new IllegalStateException("Tunnel did not reach DOWN");
         }
-        synchronized(ControlPrivateVpn.class){activeLan=null;connectionState="off";}
+        synchronized(LAN_LOCK){activeLan=null;connectionState="off";}
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "disconnected","owner_requested",0);
         MAIN.post(()->report.accept("Asterion VPN disconnected"));
