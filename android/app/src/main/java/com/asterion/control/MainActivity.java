@@ -1526,6 +1526,9 @@ public final class MainActivity extends Activity {
     rowTitle(transfer,"Private file transfer","Windows ↔ Phone · Paired LAN or native WSS",icon("download",DesignSystem.TEAL,24));
     gap(transfer,12);button(transfer,"Receive a Windows file","share",true,this::promptWifiTransfer);
     gap(transfer,9);button(transfer,"Send a phone file to Windows","share",true,this::promptPhoneExport);
+    gap(transfer,9);button(transfer,"Receive multiple Windows files","share",false,this::promptWindowsBatch);
+    gap(transfer,9);button(transfer,"Send prepared phone files together","share",false,this::promptPhoneBatch);
+    gap(transfer,9);button(transfer,"Review multi-file receipt","refresh",false,this::reviewLastBatch);
     gap(transfer,9);button(transfer,"Check transfer status","refresh",false,this::checkLastTransfer);
      gap(transfer,9);button(transfer,"Resume retained transfer","refresh",false,this::promptResumeTransfer);
     transferCancelAction=v();button(transferCancelAction,"Cancel transfer","power",false,this::cancelWifiTransfer);
@@ -2122,6 +2125,181 @@ public final class MainActivity extends Activity {
       });}
     });
   }
+  private boolean transferReady(){
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
+    if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
+      toast("Pair your Windows computer first");return false;
+    }
+    return true;
+  }
+  private void promptWindowsBatch(){
+    if(!transferReady())return;
+    EditText field=input("",false,"One authorized Windows file path per line");
+    field.setSingleLine(false);
+    field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    field.setMinLines(4);field.setMaxLines(8);
+    new AlertDialog.Builder(this).setTitle("Receive selected Windows files")
+      .setMessage("Enter up to 64 existing file paths, one per line. Each file is verified separately in Downloads/Asterion Control. This selection does not include folders.")
+      .setView(field).setPositiveButton("Review and receive",(d,w)->{
+        java.util.LinkedHashSet<String> paths=new java.util.LinkedHashSet<>();
+        for(String line:field.getText().toString().split("\\r?\\n")){
+          String value=line.trim();if(value.isEmpty())continue;
+          if(value.length()>2048||!paths.add(value)||paths.size()>64){
+            toast("Use at most 64 distinct valid file paths");return;
+          }
+        }
+        if(paths.isEmpty()){toast("Select at least one file");return;}
+        try{
+          JSONArray list=new JSONArray();for(String value:paths)list.put(value);
+          confirmBatch(new JSONObject().put("direction","pc_to_phone").put("paths",list),paths.size());
+        }catch(Exception e){toast("Invalid file selection");}
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void promptPhoneBatch(){
+    if(!transferReady())return;
+    io.execute(()->{
+      try{
+        JSONArray offers=PhoneExportStore.list(this).getJSONArray("exports");
+        runOnUiThread(()->{
+          if(destroyed||!transferReady())return;
+          if(offers.length()==0){
+            new AlertDialog.Builder(this).setTitle("Prepare phone files")
+              .setMessage("Select the original documents and approve their private prepared copies first.")
+              .setPositiveButton("Choose files",(d,w)->pickPhoneFiles())
+              .setNegativeButton("Cancel",null).show();return;
+          }
+          String[] labels=new String[offers.length()];boolean[] checked=new boolean[offers.length()];
+          for(int i=0;i<labels.length;i++){
+            JSONObject row=offers.optJSONObject(i);
+            labels[i]=row.optString("name")+" · "+android.text.format.Formatter.formatFileSize(this,row.optLong("size"));
+          }
+          new AlertDialog.Builder(this).setTitle("Select prepared copies")
+            .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
+            .setPositiveButton("Choose destination",(d,w)->{
+              JSONArray ids=new JSONArray();
+              for(int i=0;i<checked.length;i++)if(checked[i])ids.put(offers.optJSONObject(i).optString("id"));
+              if(ids.length()==0){toast("Select at least one prepared file");return;}
+              EditText folder=input("Downloads",false,"Existing authorized Windows directory");
+              new AlertDialog.Builder(this).setTitle("Destination folder").setView(folder)
+                .setMessage("Existing files will not be overwritten. Files are saved under their prepared names.")
+                .setPositiveButton("Review and send",(d2,w2)->{
+                  String path=folder.getText().toString().trim();
+                  if(path.isEmpty()||path.length()>2048){toast("Choose a valid folder");return;}
+                  try{confirmBatch(new JSONObject().put("direction","phone_to_pc")
+                    .put("export_ids",ids).put("destination_folder",path),ids.length());}
+                  catch(Exception e){toast("Invalid file selection");}
+                }).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Cancel",null).show();
+        });
+      }catch(Exception unavailable){runOnUiThread(()->toast("Prepared phone files unavailable"));}
+    });
+  }
+  private void confirmBatch(JSONObject body,int count){
+    if(!transferReady())return;
+    new AlertDialog.Builder(this).setTitle("Transfer "+count+" selected file(s)?")
+      .setMessage("The paired Windows worker checks all selected files first, then processes one at a time. Interrupted files have separate retained receipts. A batch is never automatically replayed.")
+      .setPositiveButton("Transfer",(d,w)->submitBatch(body))
+      .setNegativeButton("Cancel",null).show();
+  }
+  private boolean retainBeforeDispatch(String id,String direction,boolean batch){
+    SharedPreferences.Editor edit=prefs.edit().putString("active_transfer_id",id).putString("last_transfer_id",id)
+      .putString("last_transfer_direction",direction).putBoolean("transfer_submission_uncertain",true);
+    if(batch)edit.putString("last_batch_id",id);
+    if(!edit.commit()){toast("Cannot retain transfer identity; nothing submitted");return false;}
+    activeTransferId=id;return true;
+  }
+  private void submitBatch(JSONObject body){
+    if(!transferReady())return;
+    String id=java.util.UUID.randomUUID().toString().replace("-","");
+    String direction=body.optString("direction");
+    try{body.put("request_id",id);}catch(Exception invalid){toast("Invalid batch");return;}
+    if(!retainBeforeDispatch(id,direction,true))return;
+    transferSubmitting=true;transferStatus("Checking selected files · Receipt "+id);
+    io.execute(()->{
+      try{
+        JSONObject ack=pcTransferRequest("/api/v1/phone/transfer-batches","POST",body);
+        if(!id.equals(ack.optString("id"))||!"batch".equals(ack.optString("kind"))||
+           !direction.equals(ack.optString("direction")))throw new IllegalStateException("Different batch receipt");
+        runOnUiThread(()->{
+          transferSubmitting=false;prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
+          if(!destroyed&&id.equals(activeTransferId)){transferStatus("Batch accepted · "+id);beginTransferPolling(id);}
+        });
+      }catch(Exception e){runOnUiThread(()->{
+        transferSubmitting=false;
+        if(!destroyed&&id.equals(activeTransferId)){
+          transferStatus("Batch acknowledgement unconfirmed. Checking retained receipt; no resend.");
+          beginTransferPolling(id);
+        }
+      });}
+    });
+  }
+  private String validateBatchReceipt(JSONObject job)throws Exception{
+    if(!"batch".equals(job.optString("kind")))throw new IllegalStateException("Expected batch receipt");
+    JSONArray files=job.getJSONArray("children");
+    String direction=job.getString("direction");
+    if(files.length()<1||files.length()>64||job.getInt("files_total")!=files.length()||
+      !java.util.Arrays.asList("pc_to_phone","phone_to_pc").contains(direction))
+      throw new IllegalStateException("Invalid batch manifest");
+    java.util.HashSet<String> ids=new java.util.HashSet<>();
+    long total=0,sent=0;int verified=0;
+    for(int i=0;i<files.length();i++){
+      JSONObject row=files.getJSONObject(i);
+      String id=row.getString("id"),phase=row.getString("state");
+      long size=row.getLong("size"),bytes=row.getLong("bytes_sent");
+      if(!id.matches("[a-f0-9]{32}")||!ids.add(id)||size<0||bytes<0||bytes>size)
+        throw new IllegalStateException("Invalid individual file progress");
+      total=Math.addExact(total,size);sent=Math.addExact(sent,bytes);
+      if(row.optBoolean("verified",false)){
+        JSONObject result=row.getJSONObject("result");
+        String digest=row.getString("sha256");
+        boolean valid="completed".equals(phase)&&bytes==size&&result.optBoolean("verified",false)&&
+          result.getLong("size")==size&&digest.matches("[a-f0-9]{64}")&&digest.equals(result.getString("sha256"));
+        if("phone_to_pc".equals(direction))valid&=direction.equals(result.optString("direction"))&&
+          row.getString("name").equals(result.optString("name"));
+        else valid&=result.optString("android_uri").startsWith("content://")&&
+          result.optString("location").equals("Downloads/Asterion Control/"+result.optString("name"));
+        if(!valid)throw new IllegalStateException("Individual completion unverified");
+        verified++;
+      }else if("completed".equals(phase))throw new IllegalStateException("Missing file verification");
+    }
+    if(total!=job.getLong("size")||sent!=job.getLong("bytes_sent")||verified!=job.getInt("files_verified")||
+      ("completed".equals(job.getString("state"))!=(verified==files.length())))
+      throw new IllegalStateException("Inconsistent batch totals");
+    return verified+" / "+files.length()+" files verified · "+sent+" / "+total+" bytes";
+  }
+  private void reviewLastBatch(){
+    String id=prefs.getString("last_batch_id","");
+    if(!id.matches("[a-f0-9]{32}")){toast("No retained batch receipt");return;}
+    io.execute(()->{
+      try{
+        JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
+        if(!id.equals(job.optString("id")))throw new IllegalStateException("Different receipt");
+        String summary=validateBatchReceipt(job);
+        JSONArray files=job.getJSONArray("children");
+        String[] labels=new String[files.length()];
+        for(int i=0;i<labels.length;i++){
+          JSONObject row=files.getJSONObject(i);
+          labels[i]=row.getString("name")+" · "+row.getString("state")+" · "+row.getLong("bytes_sent")+"/"+row.getLong("size")+" bytes";
+        }
+        runOnUiThread(()->{
+          if(destroyed)return;
+          new AlertDialog.Builder(this).setTitle(summary).setItems(labels,(d,i)->{
+            JSONObject child=files.optJSONObject(i);
+            String childId=child.optString("id"),phase=child.optString("state");
+            if(job.optBoolean("worker_active",false)||activeTransferId!=null||transferSubmitting){
+              toast("Wait for the current batch or transfer to stop");return;
+            }
+            if("not_submitted".equals(phase)||"pending".equals(phase)){
+              toast("This file was not submitted. Select it in a new operation if needed.");return;
+            }
+            rememberTransfer(childId);
+            prefs.edit().putString("last_transfer_direction",job.optString("direction")).commit();
+            transferStatus("Checking the original file receipt "+childId);beginTransferPolling(childId);
+          }).setNegativeButton("Close",null).show();
+        });
+      }catch(Exception e){runOnUiThread(()->toast("Batch receipt unavailable or inconsistent"));}
+    });
+  }
   private void promptWifiTransfer(){
     if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
       toast("Pair your Windows computer first");return;
@@ -2141,6 +2319,10 @@ public final class MainActivity extends Activity {
   private void promptResumeTransfer(){
     if(transferSubmitting||activeTransferId!=null){
       toast("Check or finish the current transfer first");return;
+    }
+    if(prefs.getString("last_transfer_id","").equals(prefs.getString("last_batch_id",""))&&
+        !prefs.getString("last_batch_id","").isEmpty()){
+      reviewLastBatch();return;
     }
     if("phone_to_pc".equals(prefs.getString("last_transfer_direction",""))){
       String original=prefs.getString("last_transfer_id","");
@@ -2214,8 +2396,11 @@ public final class MainActivity extends Activity {
       }
       int code=conn.getResponseCode();
       java.io.InputStream input=code<400?conn.getInputStream():conn.getErrorStream();
-      String json=input==null?"{}":new String(input.readNBytes(4000),StandardCharsets.UTF_8);
-      JSONObject parsed=new JSONObject(json);
+      byte[] raw;
+      if(input==null)raw="{}".getBytes(StandardCharsets.UTF_8);
+      else try(java.io.InputStream stream=input){raw=stream.readNBytes(256*1024+1);}
+      if(raw.length>256*1024)throw new java.io.IOException("Transfer receipt exceeds bounded response size");
+      JSONObject parsed=new JSONObject(new String(raw,StandardCharsets.UTF_8));
       if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
       return parsed;
     }finally{conn.disconnect();}
@@ -2245,14 +2430,15 @@ public final class MainActivity extends Activity {
   }
   private void submitWifiTransfer(String pcPath){
     if(transferSubmitting||activeTransferId!=null){toast("Check or finish the current transfer first");return;}
+    String id=java.util.UUID.randomUUID().toString().replace("-","");
+    if(!retainBeforeDispatch(id,"pc_to_phone",false))return;
     transferSubmitting=true;
-    prefs.edit().putBoolean("transfer_submission_uncertain",true).commit();
-    transferStatus("Preparing authenticated transfer…");
+    transferStatus("Preparing authenticated transfer · "+id);
     io.execute(()->{
       try{
-        JSONObject out=pcTransferRequest("/api/v1/phone/transfers","POST",new JSONObject().put("pc_path",pcPath));
-        String id=out.getString("id");
-        if(!id.matches("[a-f0-9]{32}"))throw new IllegalStateException("Invalid transfer identity");
+        JSONObject out=pcTransferRequest("/api/v1/phone/transfers","POST",
+          new JSONObject().put("pc_path",pcPath).put("request_id",id));
+        if(!id.equals(out.getString("id")))throw new IllegalStateException("Invalid transfer identity");
         runOnUiThread(()->{
           transferSubmitting=false;
           rememberTransfer(id);
@@ -2265,9 +2451,14 @@ public final class MainActivity extends Activity {
         transferSubmitting=false;
         boolean refused=e instanceof TransferRequestFailure&&
           java.util.Arrays.asList(400,401,403,404,409,413,422,429).contains(((TransferRequestFailure)e).status);
-        if(refused)prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
-        if(!destroyed)transferStatus(refused?"Transfer refused: "+e.getMessage():
-          "Submission outcome unknown. No automatic resend. Check Downloads; safe resume requires a retained identity.");
+        if(refused){
+          prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
+          releaseTransferMonitor();
+          if(!destroyed)transferStatus("Transfer refused: "+e.getMessage());
+        }else if(!destroyed&&id.equals(activeTransferId)){
+          transferStatus("Submission unconfirmed. Checking retained receipt; no resend.");
+          beginTransferPolling(id);
+        }
       });}
     });
   }
@@ -2280,6 +2471,7 @@ public final class MainActivity extends Activity {
     io.execute(()->{
       try{
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
+        String batchSummary="batch".equals(job.optString("kind"))?validateBatchReceipt(job):null;
         runOnUiThread(()->{
           if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
           if(!id.equals(job.optString("id",""))){
@@ -2287,6 +2479,17 @@ public final class MainActivity extends Activity {
             return;
           }
           String state=job.optString("state","unknown");
+          if(batchSummary!=null){
+            prefs.edit().putString("last_batch_id",id).putBoolean("transfer_submission_uncertain",false).apply();
+            if(!job.optBoolean("worker_active",false)){
+              releaseTransferMonitor();
+              transferStatus(batchSummary+" · "+state+". Review multi-file receipt for individual outcomes; no automatic replay.");
+            }else{
+              transferStatus(batchSummary+" · "+state);
+              handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),750);
+            }
+            return;
+          }
           boolean reverse="phone_to_pc".equals(job.optString("direction",""));
           prefs.edit().putString("last_transfer_direction",reverse?"phone_to_pc":"pc_to_phone").apply();
           long sent=job.optLong("bytes_sent",0),total=job.optLong("size",0);
