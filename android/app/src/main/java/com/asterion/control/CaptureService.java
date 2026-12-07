@@ -49,13 +49,16 @@ public final class CaptureService extends Service {
   /** One immutable publication: bytes, time and dimensions describe the same frame. */
   static final class Frame {
     final byte[] jpeg;
-    final long capturedAtMs, capturedElapsedMs;
+    final long capturedAtMs, capturedElapsedMs,generation;
     final int width, height,nativeWidth,nativeHeight;
     Frame(byte[] jpeg,long capturedAtMs,long capturedElapsedMs,int width,int height){
       this(jpeg,capturedAtMs,capturedElapsedMs,width,height,width,height);
     }
     Frame(byte[] jpeg,long capturedAtMs,long capturedElapsedMs,int width,int height,int nativeWidth,int nativeHeight){
-      this.jpeg=jpeg;this.capturedAtMs=capturedAtMs;this.capturedElapsedMs=capturedElapsedMs;
+      this(jpeg,capturedAtMs,capturedElapsedMs,width,height,nativeWidth,nativeHeight,-1);
+    }
+    Frame(byte[] jpeg,long capturedAtMs,long capturedElapsedMs,int width,int height,int nativeWidth,int nativeHeight,long generation){
+      this.jpeg=jpeg;this.capturedAtMs=capturedAtMs;this.capturedElapsedMs=capturedElapsedMs;this.generation=generation;
       this.width=width;this.height=height;this.nativeWidth=nativeWidth;this.nativeHeight=nativeHeight;
     }
     long ageMs(long elapsed){
@@ -127,6 +130,11 @@ public final class CaptureService extends Service {
     synchronized(FRAME_LOCK){
       Frame frame=published;
       return active&&frame!=null&&frame.fresh(android.os.SystemClock.elapsedRealtime(),maxAgeMs)?frame:null;
+    }
+  }
+  static boolean currentCaptureGeneration(Frame frame){
+    synchronized(FRAME_LOCK){
+      return active&&frame!=null&&frame.generation==captureGeneration;
     }
   }
   static Frame lastFrameMetadata(){
@@ -258,9 +266,10 @@ public final class CaptureService extends Service {
         ByteArrayOutputStream bytes=new ByteArrayOutputStream(previewW*previewH/4);
         if(!preview.compress(Bitmap.CompressFormat.JPEG,PerformanceManager.jpegQuality(),bytes))
           throw new IllegalStateException("Capture JPEG encode failed");
-        Frame frame=new Frame(bytes.toByteArray(),wall,elapsed,previewW,previewH,frameW,frameH);
+        byte[] jpeg=bytes.toByteArray();
         synchronized(FRAME_LOCK){
           if(!currentReader(session,r))return;
+          Frame frame=new Frame(jpeg,wall,elapsed,previewW,previewH,frameW,frameH,captureGeneration);
           // Swap the previous immutable publication into the scratch slot.
           // All detail copies finish under this same lock before reuse.
           Bitmap previous=nativePixels;
