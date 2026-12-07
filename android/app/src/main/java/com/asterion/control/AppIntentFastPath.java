@@ -23,7 +23,9 @@ import java.util.concurrent.TimeUnit;
  */
 final class AppIntentFastPath {
   private AppIntentFastPath(){}
-  private static final ExecutorService PROBES=Executors.newFixedThreadPool(4);
+  private static final java.util.concurrent.ThreadPoolExecutor PROBES=new java.util.concurrent.ThreadPoolExecutor(
+      4,4,0L,TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(24),
+      new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
   private static final java.util.regex.Pattern TYPE=
       java.util.regex.Pattern.compile("[a-z][a-z0-9_.-]{0,79}");
   private static final java.util.regex.Pattern REQUEST=
@@ -42,6 +44,8 @@ final class AppIntentFastPath {
     String requestId=input.optString("request_id","");
     String selected=input.optString("package","");
     String module=input.optString("module","");
+    if(input.has("payload")&&!(input.opt("payload") instanceof JSONObject))
+      throw new IllegalArgumentException("Invalid specialist payload");
     JSONObject payload=input.optJSONObject("payload");
     if(payload==null)payload=new JSONObject();
     if(!TYPE.matcher(intent).matches()||!REQUEST.matcher(requestId).matches())
@@ -57,13 +61,14 @@ final class AppIntentFastPath {
 
     JSONArray providers=AppBridge.list(owner).getJSONArray("apps");
     List<String> packages=new ArrayList<>();
+    int eligible=0;
     for(int i=0;i<providers.length();i++){
       JSONObject app=providers.optJSONObject(i);
       if(app==null||!app.optBoolean("approved",false))continue;
       String name=app.optString("package","");
       if(!selected.isEmpty()&&!selected.equals(name))continue;
-      packages.add(name);
-      if(packages.size()>=MAX_PROBES)break;
+      eligible++;
+      if(packages.size()<MAX_PROBES&&!packages.contains(name))packages.add(name);
     }
     if(!selected.isEmpty()&&packages.isEmpty())
       return new JSONObject().put("routed",false).put("intent",intent)
@@ -71,29 +76,31 @@ final class AppIntentFastPath {
         .put("requires_owner_local_approval",true);
 
     long begin=SystemClock.elapsedRealtime();
+    java.util.concurrent.ExecutorCompletionService<JSONObject> completed=
+      new java.util.concurrent.ExecutorCompletionService<>(PROBES);
     List<Future<JSONObject>> tasks=new ArrayList<>();
-    for(String pkg:packages){
-      tasks.add(PROBES.submit(new Callable<JSONObject>(){
-        @Override public JSONObject call() throws Exception{
-          return AppBridge.capabilities(owner,pkg);
-        }
-      }));
-    }
     List<Choice> matches=new ArrayList<>();
     int checked=0;
     long deadline=begin+PROBE_BUDGET_MS;
     try{
+      PROBES.purge();
+      for(String pkg:packages){
+        try{tasks.add(completed.submit(()->AppBridge.capabilities(owner,pkg)));}
+        catch(java.util.concurrent.RejectedExecutionException busy){break;}
+      }
       for(int i=0;i<tasks.size();i++){
         long remaining=deadline-SystemClock.elapsedRealtime();
         if(remaining<=0)break;
+        Future<JSONObject> task=completed.poll(remaining,TimeUnit.MILLISECONDS);
+        if(task==null)break;
         JSONObject pack;
-        try{pack=tasks.get(i).get(remaining,TimeUnit.MILLISECONDS);}
-        catch(Exception unavailable){continue;}
-        checked++;
-        if(!pack.optBoolean("ok",false)||!pack.optBoolean("owner_approved",false))
-          continue;
+        try{pack=task.get();}
+        catch(java.util.concurrent.ExecutionException|java.util.concurrent.CancellationException unavailable){continue;}
+        if(!pack.optBoolean("ok",false)||!pack.optBoolean("owner_approved",false)||
+           !pack.optBoolean("capabilities_available",false))continue;
         JSONArray actions=pack.optJSONArray("actions");
         if(actions==null)continue;
+        checked++;
         for(int j=0;j<actions.length();j++){
           JSONObject operation=actions.optJSONObject(j);
           if(operation==null||!intent.equals(operation.optString("intent","")))continue;
@@ -105,14 +112,22 @@ final class AppIntentFastPath {
       }
     }finally{
       for(Future<JSONObject> future:tasks)if(!future.isDone())future.cancel(true);
+      PROBES.purge();
     }
     int observedMs=(int)(SystemClock.elapsedRealtime()-begin);
+    boolean complete=checked==eligible&&packages.size()==eligible;
+    // One reply is NOT proof of a unique owner when another eligible provider
+    // timed out or the bounded discovery queue omitted it. Refuse dispatch
+    // rather than choosing an arbitrary specialist on incomplete evidence.
+    if(!complete&&matches.size()<2)
+      return new JSONObject().put("routed",false).put("intent",intent)
+        .put("status","signed_specialist_discovery_incomplete")
+        .put("providers_checked",checked).put("eligible_providers",eligible)
+        .put("discovery_complete",false).put("lookup_ms",observedMs);
     if(matches.isEmpty())
       return new JSONObject().put("routed",false).put("intent",intent)
         .put("status","no_approved_signed_specialist_capability")
-        .put("providers_checked",checked)
-        .put("discovery_complete",checked==packages.size()&&
-             providers.length()<=MAX_PROBES)
+        .put("providers_checked",checked).put("discovery_complete",true)
         .put("lookup_ms",observedMs);
     if(matches.size()>1){
       JSONArray alternatives=new JSONArray();
@@ -121,7 +136,7 @@ final class AppIntentFastPath {
           .put("action",c.action).put("module",c.module).put("pack_version",c.version));
       return new JSONObject().put("routed",false).put("intent",intent)
         .put("status","ambiguous_signed_capabilities")
-        .put("choices",alternatives).put("lookup_ms",observedMs);
+        .put("choices",alternatives).put("discovery_complete",complete).put("lookup_ms",observedMs);
     }
     Choice approved=matches.get(0);
     JSONObject invocation=new JSONObject().put("package",approved.pkg)
@@ -129,8 +144,10 @@ final class AppIntentFastPath {
         .put("payload",payload)
         .put("request_id",requestId);
     // Single, owner-approved typed action, already idempotent before Binder.
-    JSONObject receipt=AppBridge.invoke(owner,invocation);
-    return new JSONObject().put("routed",true).put("intent",intent)
+    JSONObject receipt=AppBridge.invoke(owner,invocation,intent,approved.module,approved.version);
+    boolean routed=!"not_dispatched".equals(receipt.optString("status"))&&
+      !receipt.optBoolean("duplicate",false);
+    return new JSONObject().put("routed",routed).put("intent",intent)
         .put("package",approved.pkg).put("action",approved.action)
         .put("module",approved.module)
         .put("pack_version",approved.version)
