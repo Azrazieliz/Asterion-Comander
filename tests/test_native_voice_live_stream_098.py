@@ -42,7 +42,10 @@ def test_consent_and_fresh_frame_rate_contract():
     assert 'if(!currentReader(session,r))return;' in capture[before_borrow:borrow]
     assert 'if(!currentReader(session,r))return;' in capture[before_publish:publish]
     assert before_borrow<borrow<before_publish<publish
-    assert 'tune(65,62,3000,mode,"normal")' in perf
-    assert 'tune(65,62,3000,mode,"full_observation")' in perf
+    policy=(SRC/'PerformancePolicy.java').read_text()
+    assert 'int interval=65,quality=62;long observation=3000;' in policy
+    assert 'PerformancePolicy.Budget budget=governor.update' in perf
+    assert 'tune(budget.interval,budget.quality,budget.observation,mode,budget.reason)' in perf
+    assert 'totalEncodeMillis+=lastEncodeDurationMs' in capture
     assert callable(native_routes.phone_voice_enable)
     assert callable(native_routes.phone_voice_stop)
