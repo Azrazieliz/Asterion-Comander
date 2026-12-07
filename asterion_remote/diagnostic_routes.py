@@ -255,9 +255,10 @@ def export_incident_bundle(incident_id: str,occurrence:Literal["first","latest"]
     digest=sha256(body).hexdigest()
     if digest!=expected:
         raise HTTPException(500,"Incident export checksum mismatch")
+    suffix="" if occurrence=="first" else "-latest"
     return Response(content=body,media_type="application/json",headers={
         "Cache-Control":"no-store",
-        "Content-Disposition":f'attachment; filename="asterion-incident-{incident_id}-{occurrence}.json"',
+        "Content-Disposition":f'attachment; filename="asterion-incident-{incident_id}{suffix}.json"',
         "X-Content-SHA256":digest,
         "X-Content-Type-Options":"nosniff",
     })
