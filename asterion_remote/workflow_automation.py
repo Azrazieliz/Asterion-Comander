@@ -1,9 +1,9 @@
 """Durable, owner-authorized conditional execution of existing Control workflows.
 
 No inference, new device authority, arbitrary code execution, or automatic
-replay after an uncertain dispatch. A schedule is a one-shot, expiring grant
-for one exact approved workflow version. A fresh owner grant is needed for
-another run.
+replay after an uncertain dispatch. Each expiring grant binds one exact
+approved workflow version and a finite, explicit occurrence budget. No
+overlap, missed-occurrence replay or continuation after failed execution.
 """
 from __future__ import annotations
 
@@ -45,6 +45,8 @@ class ScheduleRequest(BaseModel):
     delay_seconds: StrictInt = Field(ge=1,le=2592000)
     lifetime_seconds: StrictInt = Field(ge=2,le=2592000)
     check_seconds: StrictInt = Field(default=30,ge=15,le=3600)
+    max_runs: StrictInt = Field(default=1,ge=1,le=32)
+    repeat_seconds: StrictInt | None = Field(default=None,ge=60,le=2592000)
     condition: Literal["time","disk_free_at_or_below","path_present","path_absent"]
     path: str | None = Field(default=None,min_length=1,max_length=2048)
     free_bytes: StrictInt | None = Field(default=None,ge=0,le=(1<<53)-1)
@@ -54,6 +56,10 @@ class ScheduleRequest(BaseModel):
     def check(self):
         if self.delay_seconds>=self.lifetime_seconds:
             raise ValueError("first_check_must_precede_expiry")
+        if (self.max_runs>1)!=(self.repeat_seconds is not None):
+            raise ValueError("recurrence_requires_explicit_interval_and_run_budget")
+        if self.repeat_seconds is not None and self.delay_seconds+self.repeat_seconds>=self.lifetime_seconds:
+            raise ValueError("recurrence_cannot_fit_within_authorization")
         if self.condition=="time":
             if self.path is not None or self.free_bytes is not None:
                 raise ValueError("unexpected_condition_parameters")
@@ -130,6 +136,10 @@ def _bound_path(path,safe_path):
 
 def create(data,safe_path):
     definition=data.model_dump(mode="json")
+    # Keep old single-run request fingerprints identical, including receipts
+    # already admitted before recurrence became available.
+    if data.max_runs==1:
+        definition.pop("max_runs");definition.pop("repeat_seconds")
     fingerprint=hashlib.sha256(_json(definition).encode()).hexdigest()
     with _LOCK:
         db=_db()
@@ -153,7 +163,8 @@ def create(data,safe_path):
             now=_now()
             receipt={"created_ms":now,"updated_ms":now,"observation":"not_observed",
                      "observed_ms":0,"prerequisite":"not_required" if data.prerequisite_session is None else "waiting",
-                     "execution_request_id":"automation-"+data.id,"session":None,"replay_allowed":False}
+                     "execution_request_id":"automation-"+data.id,"session":None,"replay_allowed":False,
+                     "occurrence":1,"occurrences":[],"cancellation_requested":False}
             db.execute("BEGIN IMMEDIATE")
             try:
                 # A second host process may have admitted this ID while the
@@ -224,13 +235,58 @@ def _dependency(definition):
     ident=definition.get("prerequisite_session")
     if not ident:return "not_required"
     try:
-        from . import interaction_sessions
-        receipt=interaction_sessions.status(ident)
+        from . import session_journal
+        receipt=session_journal.get(ident)
+        if receipt is None:return "unknown"
         phase=receipt.get("state")
-        if phase=="completed":return "satisfied"
+        if phase=="completed":
+            return "satisfied" if _complete_session(receipt) else "unknown"
         if phase in TERMINAL:return "failed"
         return "waiting"
     except Exception:return "unknown"
+
+
+def _complete_session(result):
+    return (type(result.get("steps_total")) is int and result["steps_total"]>0 and
+            type(result.get("completed_steps")) is int and result["completed_steps"]==result["steps_total"] and
+            type(result.get("failed_steps")) is int and result["failed_steps"]==0)
+
+
+def _finish_occurrence(db,row,phase,result=None,error=None):
+    """Advance the occurrence and preserve its terminal receipt atomically.
+
+    Every new occurrence has a new deterministic identity. An interrupted,
+    failed, revoked or cancelled occurrence stops the entire series.
+    """
+    receipt=row["receipt"];definition=row["definition"]
+    index=receipt.get("occurrence",1);history=list(receipt.get("occurrences",[]))
+    maximum=definition.get("max_runs",1)
+    if type(index) is not int or index!=len(history)+1 or not 1<=index<=maximum<=32:
+        _change(db,row,"outcome_unknown",next_ms=0,error="occurrence_receipt_inconsistent")
+        return
+    now=_now()
+    history.append({"index":index,"request_id":receipt["execution_request_id"],"state":phase,
+        "observation":receipt.get("observation"),"observed_ms":receipt.get("observed_ms"),
+        "prerequisite":receipt.get("prerequisite"),"claimed_ms":receipt.get("claimed_ms",0),
+        "finished_ms":now,"session":result,"error":error})
+    fields={"occurrences":history,"session":result,"error":error}
+    if phase!="completed" or index==maximum:
+        _change(db,row,phase,next_ms=0,**fields)
+        return
+    if receipt.get("cancellation_requested"):
+        _change(db,row,"cancelled",next_ms=0,**dict(fields,error="future_occurrences_cancelled"))
+        return
+    # Schedule from verified completion, never from missed wall-clock slots.
+    # This guarantees no overlap and no catch-up burst after worker restart.
+    next_ms=now+definition["repeat_seconds"]*1000
+    if next_ms>=row["expires_ms"]:
+        _change(db,row,"expired",next_ms=0,**dict(fields,error="recurrence_deadline_elapsed"))
+        return
+    _change(db,row,"waiting",next_ms=next_ms,**dict(fields,
+        occurrence=index+1,execution_request_id="automation-"+row["id"]+"-"+str(index+1),
+        session=None,observation="not_observed",observed_ms=0,claimed_ms=0,
+        prerequisite="waiting" if definition.get("prerequisite_session") else "not_required",
+        cancellation_requested=False,cancel_dispatched=False))
 
 
 def _reconcile(db,row):
@@ -238,23 +294,26 @@ def _reconcile(db,row):
     request_id=row["receipt"]["execution_request_id"]
     result=skill_studio.execution_receipt(definition["skill_id"],definition["sha256"],request_id)
     if result is None:
-        # Another live host may be between the durable claim and admission.
-        # Allow a short read-only reconciliation window; never resubmit.
-        if _now()-row["receipt"]["updated_ms"]<30000:return
-        _change(db,row,"outcome_unknown",next_ms=0,error="durable_dispatch_not_confirmed")
+        # Another live host may be between durable claim and admission.
+        # Read only; cancellation must not extend the uncertainty window.
+        if _now()-row["receipt"].get("claimed_ms",row["receipt"]["updated_ms"])<30000:return
+        _finish_occurrence(db,row,"outcome_unknown",error="durable_dispatch_not_confirmed")
         return
     phase=result.get("state","outcome_unknown")
-    if phase=="completed" and (type(result.get("steps_total")) is not int or
-        result.get("steps_total",0)<1 or result.get("completed_steps")!=result["steps_total"] or
-        result.get("failed_steps")!=0):
-        _change(db,row,"outcome_unknown",next_ms=0,error="inconsistent_completion_receipt");return
+    if phase=="completed" and not _complete_session(result):
+        _finish_occurrence(db,row,"outcome_unknown",error="inconsistent_completion_receipt");return
     if phase in ACTIVE:
-        _change(db,row,"running",next_ms=0,session=result)
+        fields={"session":result}
+        if row["receipt"].get("cancellation_requested") and not row["receipt"].get("cancel_dispatched"):
+            if result.get("id"):
+                from . import interaction_sessions
+                cancelled=interaction_sessions.cancel(result["id"])
+                fields["cancel_dispatched"]=cancelled.get("ok") is True
+        _change(db,row,"running",next_ms=0,**fields)
     elif phase in TERMINAL:
-        _change(db,row,phase,next_ms=0,session=result)
+        _finish_occurrence(db,row,phase,result)
     else:
-        _change(db,row,"outcome_unknown",next_ms=0,error="unknown_session_state")
-
+        _finish_occurrence(db,row,"outcome_unknown",error="unknown_session_state")
 
 def tick(safe_path,*,now=None):
     """Observe bounded waiting schedules, reconcile claimed work read-only.
@@ -266,10 +325,13 @@ def tick(safe_path,*,now=None):
     with _LOCK:
         db=_db()
         try:
+            # Active receipt reconciliation cannot starve the separate due
+            # condition budget even if another worker has many uncertain claims.
             rows=[_row(r) for r in db.execute("""SELECT * FROM workflow_automations
-                WHERE state IN ('dispatching','running') OR
-                (state='waiting' AND (next_ms<=? OR expires_ms<=?))
-                ORDER BY CASE WHEN state='waiting' THEN 1 ELSE 0 END,next_ms LIMIT 16""",(now,now))]
+                WHERE state IN ('dispatching','running') ORDER BY rowid LIMIT ?""",(MAX_PENDING,))]
+            rows.extend(_row(r) for r in db.execute("""SELECT * FROM workflow_automations
+                WHERE state='waiting' AND (next_ms<=? OR expires_ms<=?)
+                ORDER BY next_ms LIMIT 16""",(now,now)))
             for row in rows:
                 if row["state"] in ("dispatching","running"):
                     try:_reconcile(db,row)
@@ -300,7 +362,7 @@ def tick(safe_path,*,now=None):
                     entry=skill_studio.details(definition["skill_id"])
                     if not _approved(entry,definition) or not _workflow_allowed(entry):
                         _change(db,row,"revoked",next_ms=0,error="workflow_approval_changed");continue
-                    claimed=_change(db,row,"dispatching",next_ms=0,**fields)
+                    claimed=_change(db,row,"dispatching",next_ms=0,claimed_ms=_now(),**fields)
                     if claimed is None:continue
                     try:
                         result=skill_studio.execute(definition["skill_id"],definition["sha256"],
@@ -327,15 +389,13 @@ def cancel(ident):
                 if updated is None:raise ValueError("automation_state_changed")
                 return _public(updated)
             if row["state"] in ("dispatching","running"):
+                # Persist the owner's stop before reading the session. A
+                # completion racing cancellation must not rearm another run.
+                if not row["receipt"].get("cancellation_requested"):
+                    row=_change(db,row,cancellation_requested=True)
+                    if row is None:raise ValueError("automation_state_changed")
                 _reconcile(db,row)
-                row=_get(db,ident)
-                if row["state"]=="running":
-                    session=row["receipt"].get("session") or {}
-                    if not session.get("id"):raise ValueError("session_admission_unconfirmed")
-                    from . import interaction_sessions
-                    result=interaction_sessions.cancel(session["id"])
-                    _change(db,row,cancellation_requested=result.get("ok") is True)
-                    return _public(_get(db,ident))
+                return _public(_get(db,ident))
             return _public(row)
         finally:db.close()
 
