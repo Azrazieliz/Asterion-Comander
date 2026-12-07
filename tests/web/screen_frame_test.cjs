@@ -1,0 +1,106 @@
+// Run the actual dashboard frame admission code with controlled decode timing.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../../asterion_remote/static/app.js'),'utf8');
+const frames=source.split('// BEGIN authenticated frame admission')[1].split('// END authenticated frame admission')[0];
+const live=source.slice(source.indexOf('function resetLiveScreen(){'),source.indexOf('function screenCoords('));
+function fixture(){
+ let now=1000,serial=0;const deferred=[],nodes=new Map(),urls=new Map(),revoked=[],sockets=[];
+ function image(detached=false){
+  const classes=new Set();
+  return {src:'',dataset:{},style:{},naturalWidth:0,naturalHeight:0,complete:false,
+   classList:{contains:x=>classes.has(x),add:x=>classes.add(x),remove:x=>classes.delete(x)},
+   querySelector:()=>null,removeAttribute(name){if(name==='src'){this.src='';this.complete=false;this.naturalWidth=0;this.naturalHeight=0;}},
+   decode(){
+    const blob=urls.get(this.src);
+    if(!blob)return Promise.reject(Error('invalid image'));
+    if(blob.reject)return Promise.reject(Error('corrupt frame'));
+    if(detached&&blob.hold)return new Promise(resolve=>deferred.push(()=>{this.naturalWidth=blob.width;this.naturalHeight=blob.height;this.complete=true;resolve();}));
+    this.naturalWidth=blob.width;this.naturalHeight=blob.height;this.complete=true;
+    return Promise.resolve();
+   }};
+ }
+ const $=key=>{if(!nodes.has(key))nodes.set(key,image());return nodes.get(key);};
+ $('#desktop-monitor').value='1';$('#desktop-fps').value='12';
+ const state={token:'owner-key',page:'desktop',device:'',imageUrl:null,phoneUrl:null};
+ class Socket{
+  constructor(url){this.url=url;this.readyState=0;this.closed=false;sockets.push(this);}
+  close(){this.closed=true;this.readyState=3;}
+  send(){}
+ }
+ const context=vm.createContext({$,state,Image:function(){return image(true);},
+  URL:{createObjectURL:blob=>{const url='blob:'+(++serial);urls.set(url,blob);return url;},revokeObjectURL:url=>{revoked.push(url);urls.delete(url);}},
+  performance:{now:()=>now},setTimeout:()=>1,clearTimeout:()=>{},setInterval:()=>1,clearInterval:()=>{},
+  WebSocket:Socket,location:{protocol:'http:',host:'localhost:8765'},clearPendingInputs:()=>{},phoneStatus:()=>{},
+  document:{querySelector:()=>null},toast:()=>{},screen:()=>{},friendlyError:e=>String(e)});
+ vm.runInContext('let live=null,liveTarget=null,liveStarted=0,liveRetry=null,screenEpoch=0,frameTimer;const FRAME_MAX_AGE=5000,STREAM_START_GRACE=10000,decodedQueues=new WeakMap();'+frames+live+
+  ';globalThis.ui={showDecodedFrame,invalidateFrame,freshFrame,screenContext,contextCurrent,startLive,checkScreenRefresh,resetLiveScreen};',context);
+ function blob(width=640,height=480,extra={}){return {size:200,type:'image/jpeg',width,height,...extra};}
+ const img=$('#desktop-image');
+ function submit(data,at=now,current=()=>true){return context.ui.showDecodedFrame(img,data,'#desktop-empty','imageUrl',current,at);}
+ return {ui:context.ui,$,state,img,submit,blob,deferred,urls,revoked,sockets,
+  advance:ms=>{now+=ms;},now:()=>now};
+}
+test('faster incoming frames do not starve one actual decode and only latest pending is retained',async()=>{
+ const f=fixture();
+ const first=f.submit(f.blob(640,480,{hold:true}));
+ f.advance(1);const middle=f.submit(f.blob(800,600));
+ f.advance(1);const latest=f.submit(f.blob(1024,768));
+ assert.equal(await middle,false);
+ assert.equal(f.deferred.length,1);
+ f.deferred.shift()();
+ assert.equal(await first,true);
+ assert.equal(await latest,true);
+ assert.equal(f.img.naturalWidth,1024);
+ assert.equal(f.img.dataset.frameAt,String(f.now()));
+ assert.equal(f.urls.size,1);
+ assert.equal(f.ui.freshFrame(f.img),true);
+});
+test('revoked or replaced display cannot publish a formerly authorized in-flight frame',async()=>{
+ const f=fixture();
+ const ctx=f.ui.screenContext('desktop');
+ const first=f.submit(f.blob(640,480,{hold:true}),f.now(),()=>f.ui.contextCurrent(ctx));
+ f.state.token='changed';
+ f.ui.invalidateFrame(f.img,'#desktop-empty','imageUrl');
+ f.deferred.shift()();
+ assert.equal(await first,false);
+ assert.equal(f.img.classList.contains('shown'),false);
+ assert.equal(f.urls.size,0);
+ assert.equal(f.ui.freshFrame(f.img),false);
+});
+test('slow decode and out-of-order snapshot never manufacture freshness',async()=>{
+ const f=fixture();
+ const stalled=f.submit(f.blob(640,480,{hold:true}));
+ f.advance(6000);f.deferred.shift()();
+ assert.equal(await stalled,false);
+ assert.equal(await f.submit(f.blob(1024,768)),true);
+ assert.equal(await f.submit(f.blob(320,200),f.now()-100),false);
+ assert.equal(f.img.naturalWidth,1024);
+ f.advance(5001);
+ assert.equal(f.ui.freshFrame(f.img),false);
+});
+test('malformed binary response cannot enable input or replace valid decoded pixels',async()=>{
+ const f=fixture();
+ assert.equal(await f.submit(f.blob()),true);
+ const original=f.img.src;
+ assert.equal(await f.submit(f.blob(640,480,{reject:true})),false);
+ assert.equal(f.img.src,original);
+ assert.equal(await f.submit({size:512,type:'text/html'}),false);
+ assert.equal(f.urls.size,1);
+});
+test('an OPEN but stalled stream loses displayed pixels and reconnects without replay',async()=>{
+ const f=fixture();
+ f.ui.startLive();
+ const first=f.sockets[0];first.readyState=1;
+ assert.equal(await f.submit(f.blob()),true);
+ f.advance(11000);
+ f.ui.checkScreenRefresh();
+ assert.equal(first.closed,true);
+ assert.equal(f.sockets.length,2);
+ assert.equal(f.img.classList.contains('shown'),false);
+ assert.equal(f.ui.freshFrame(f.img),false);
+ assert.equal(f.urls.size,0);
+});
