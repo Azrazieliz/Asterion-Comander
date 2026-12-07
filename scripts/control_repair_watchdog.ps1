@@ -160,24 +160,8 @@ if(-not(Test-Path -LiteralPath $key)){
 $token=(Get-Content -LiteralPath $key -Raw).Trim()
 if($token.Length -lt 32){exit 2}
 $url=if(Test-Path -LiteralPath $hostFile){(Get-Content -LiteralPath $hostFile -Raw).Trim()}else{''}
-if($url -notmatch '^http://[0-9.]+:8911
 . (Join-Path $PSScriptRoot 'control_worker_address.ps1')
-$probeLocal=Test-ControlWorkerUrl $url
-$workerOk=$false
-try{
-  if(-not $probeLocal){throw 'Saved worker address is no longer local'}
-  $health=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 2
-  $workerOk=[bool]($health.ok -and $health.app -eq 'Asterion Control')
-}catch{}
-){$url=''}
-. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
-$probeLocal=Test-ControlWorkerUrl $url
-$workerOk=$false
-try{
-  if(-not $probeLocal){throw 'Saved worker address is no longer local'}
-  $health=Invoke-RestMethod ($url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 2
-  $workerOk=[bool]($health.ok -and $health.app -eq 'Asterion Control')
-}catch{}
+$workerOk=Test-ControlWorkerHealth $url $token
 
 $missesFile=Join-Path $state 'control-watchdog-misses.txt'
 $misses=0
@@ -196,8 +180,7 @@ if($workerOk){
       $owner=Get-CimInstance Win32_Process -Filter ('ProcessId='+$listener.OwningProcess) -ErrorAction SilentlyContinue
       if(-not $owner -or $owner.CommandLine -notmatch 'uvicorn\s+asterion_remote\.app:app'){exit 3}
       try{
-        $live=Invoke-RestMethod ($actual+'/api/v1/health') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop
-        if($live.ok -and $live.app -eq 'Asterion Control'){
+        if(Test-ControlWorkerHealth $actual $token 3){
           [IO.File]::WriteAllText($hostFile+'.repair',$actual,(New-Object Text.UTF8Encoding($false)))
           Move-Item -LiteralPath ($hostFile+'.repair') -Destination $hostFile -Force
           exit 0
@@ -256,7 +239,8 @@ if($nativeRelayOk){
 $nativeFailuresFile=Join-Path $state 'native-wss-handshake-failures.txt'
 $nativeLastRestartFile=Join-Path $state 'native-wss-last-restart.txt'
 try{
-  $phone=Invoke-RestMethod ($url+'/api/v1/phone') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 3
+  if(-not (Test-ControlWorkerUrl $url)){throw 'Windows address no longer belongs to this computer'}
+  $phone=Invoke-RestMethod ($url+'/api/v1/phone') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop
   $direct=$phone.info.remote_transport.direct_mcp
   $rejected=[bool]($nativeRelayOk -and $phone.reachable -and $direct -and
     -not $direct.connected -and $direct.last_stage -eq 'wss_upgrade' -and

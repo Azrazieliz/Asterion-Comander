@@ -4,6 +4,11 @@
 $ErrorActionPreference='Stop'
 $launcher=(Resolve-Path (Join-Path $PSScriptRoot 'control_watchdog_hidden.vbs')).Path
 $task='Asterion Control Self-Healing Worker'
+# A broken script must never replace a functioning recovery task.
+$watchdog=Join-Path $PSScriptRoot 'control_repair_watchdog.ps1'
+$tokens=$null;$errors=$null
+[void][System.Management.Automation.Language.Parser]::ParseFile($watchdog,[ref]$tokens,[ref]$errors)
+if(@($errors).Count -gt 0){throw 'Watchdog PowerShell syntax invalid'}
 $cmd='wscript.exe //B //Nologo "'+$launcher+'"'
 & schtasks.exe /Create /F /SC MINUTE /MO 1 /TN $task /TR $cmd | Out-Null
 if($LASTEXITCODE -ne 0){throw 'Could not install hidden Windows watchdog'}
@@ -15,12 +20,14 @@ $observed=Get-ScheduledTask -TaskName $task -ErrorAction Stop
 $settings=$observed.Settings
 $settings.ExecutionTimeLimit='PT45S'
 $settings.StartWhenAvailable=$true
+$settings.MultipleInstances=2 # IgnoreNew: one recovery invocation at a time
 $settings.DisallowStartIfOnBatteries=$false
 $settings.StopIfGoingOnBatteries=$false
 Set-ScheduledTask -TaskName $task -Settings $settings -ErrorAction Stop | Out-Null
 $observed=Get-ScheduledTask -TaskName $task -ErrorAction Stop
 if($observed.Settings.ExecutionTimeLimit -ne 'PT45S' -or
    -not $observed.Settings.StartWhenAvailable -or
+   [int]$observed.Settings.MultipleInstances -ne 2 -or
    $observed.Settings.DisallowStartIfOnBatteries -or $observed.Settings.StopIfGoingOnBatteries){
    throw 'Task recovery settings were not retained'
 }

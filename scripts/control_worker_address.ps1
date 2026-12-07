@@ -10,12 +10,26 @@ function Test-ControlPrivateV4([string]$Address) {
 }
 
 function Test-ControlWorkerUrl([string]$Url) {
-  if($Url -notmatch '^http://([0-9.]+):8911$'){return $false}
+  if($Url -notmatch '\Ahttp://([0-9.]+):8911\z'){return $false}
   $address=$Matches[1]
+  $parsed=$null
+  if(-not [Net.IPAddress]::TryParse($address,[ref]$parsed) -or
+      $parsed.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
+      $parsed.ToString() -cne $address){return $false}
   if($address -eq '127.0.0.1'){return $true}
   if(-not (Test-ControlPrivateV4 $address)){return $false}
   return @((Get-NetIPAddress -AddressFamily IPv4 -IPAddress $address -ErrorAction SilentlyContinue) |
     Where-Object {$_.AddressState -eq 'Preferred'}).Count -gt 0
+}
+
+# Only the currently assigned canonical address may receive the existing bearer.
+# A 200 response from a different service is not recovery evidence.
+function Test-ControlWorkerHealth([string]$Url,[string]$Token,[int]$TimeoutSeconds=2) {
+  if($Token.Length -lt 32 -or -not (Test-ControlWorkerUrl $Url)){return $false}
+  try{
+    $health=Invoke-RestMethod ($Url+'/api/v1/health') -Headers @{Authorization=('Bearer '+$Token)} -MaximumRedirection 0 -TimeoutSec $TimeoutSeconds -ErrorAction Stop
+    return ($health.ok -eq $true -and $health.app -ceq 'Asterion Control')
+  }catch{return $false}
 }
 
 function Get-ControlWorkerAddress([string]$Previous) {
