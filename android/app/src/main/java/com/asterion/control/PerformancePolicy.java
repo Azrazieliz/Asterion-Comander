@@ -20,13 +20,17 @@ final class PerformancePolicy {
     private long generation=Long.MIN_VALUE;
     Budget update(String mode,int thermal,boolean memoryKnown,boolean memoryPressure,boolean lowBattery,
                   long captureGeneration,double encodeMs){
+      return update(mode,thermal,memoryKnown,memoryPressure,lowBattery,captureGeneration,encodeMs,true);
+    }
+    Budget update(String mode,int thermal,boolean memoryKnown,boolean memoryPressure,boolean lowBattery,
+                  long captureGeneration,double encodeMs,boolean distinctSample){
       // Three consecutive lower-pressure samples are required to release a
       // thermal/memory restriction. Escalations are always immediate.
       int requested=thermal>=3?2:(thermal>=2||memoryPressure?1:0);
       if(requested>protection){protection=requested;clearSamples=0;}
       else if(requested==protection)clearSamples=0;
       else if(thermal<0||!memoryKnown)clearSamples=0;
-      else if(++clearSamples>=3){protection=requested;clearSamples=0;}
+      else if(distinctSample&&++clearSamples>=3){protection=requested;clearSamples=0;}
       if(generation!=captureGeneration){generation=captureGeneration;meanCost=0;}
       if(Double.isFinite(encodeMs)&&encodeMs>=0)
         meanCost=meanCost==0?encodeMs:0.65*meanCost+0.35*encodeMs;
