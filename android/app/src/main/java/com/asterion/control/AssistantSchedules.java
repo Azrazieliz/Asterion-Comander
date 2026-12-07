@@ -116,7 +116,7 @@ final class AssistantSchedules {
     }
     static void cancel(Context c,String id)throws Exception{
         synchronized(LOCK){
-            JSONObject r=find(state(c),id);
+            JSONObject r=find(copy(c),id);
             if(active(r)&&r.getString("kind").equals("inference"))
                 OnDeviceAiJobs.cancel(c,r.getString("occurrence_id"));
         }
@@ -153,7 +153,7 @@ final class AssistantSchedules {
     /** The same reminder journal is used by the local OS alarm and the
      * existing service tick. Reservation and publication are serialized. */
     private static void rearmRemindersLocked(Context c)throws Exception{
-        JSONArray a=state(c);long earliest=0;
+        JSONArray a=copy(c);long earliest=0;
         for(int i=0;i<a.length();i++){
             JSONObject row=a.getJSONObject(i);
             if(!local(row))continue;
