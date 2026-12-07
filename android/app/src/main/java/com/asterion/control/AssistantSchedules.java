@@ -15,20 +15,15 @@ import java.util.UUID;
  */
 final class AssistantSchedules {
     private static final Object LOCK=new Object();
-    private static JSONArray rows;
     private static final int MAX=32;
     private static final String CHANNEL="asterion_local_schedules";
-    private static JSONArray state(Context c)throws Exception{
-        if(rows==null){
-            JSONArray loaded=ControlAssistantMemory.loadSchedules(c);
-            if(loaded.length()>MAX)throw new IllegalStateException("schedule_count_budget");
-            rows=loaded;
-        }
-        return rows;
+    private static JSONArray copy(Context c)throws Exception{
+        JSONArray loaded=ControlAssistantMemory.loadSchedules(c);
+        if(loaded.length()>MAX)throw new IllegalStateException("schedule_count_budget");
+        return loaded;
     }
-    private static JSONArray copy(Context c)throws Exception{return new JSONArray(state(c).toString());}
     private static void commit(Context c,JSONArray updated)throws Exception{
-        ControlAssistantMemory.saveSchedules(c,updated);rows=updated;
+        ControlAssistantMemory.saveSchedules(c,updated);
     }
     private static JSONObject find(JSONArray a,String id)throws Exception{
         for(int i=0;i<a.length();i++)if(a.getJSONObject(i).getString("id").equals(id))return a.getJSONObject(i);
