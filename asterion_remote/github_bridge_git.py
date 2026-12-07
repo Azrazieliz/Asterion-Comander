@@ -86,8 +86,9 @@ def ensure_agent(key):
 # Rotate checks without ever reexecuting a submitted side effect.
 _RECONCILE_CURSOR = 0
 RECONCILE_PER_CYCLE = 3
-TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume",
+TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume","phone_transfer_batch_start",
                               "phone_export_receive","phone_export_resume"))
+PRECOMMITTED_TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_batch_start"))
 REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
 TRANSFER_STATES=frozenset(("queued","hashing","starting","transferring","verifying","publishing","cancelling",
                            "completed","failed","cancelled","outcome_unknown"))
@@ -146,6 +147,59 @@ def outstanding_jobs():
     return sorted(pending,key=lambda item:item[0].name)
 
 
+def _batch_summary(job,expected):
+    """Return bounded, independently checked child metadata; never file bytes."""
+    if job.get("kind")!="batch" or job.get("direction")!=expected.get("direction"):
+        raise ValueError("Unexpected batch kind or direction")
+    files=job.get("children")
+    count=expected.get("files_total")
+    if (type(count) is not int or not 1<=count<=64 or not isinstance(files,list) or
+        len(files)!=count or job.get("files_total")!=count):
+        raise ValueError("Unexpected batch manifest size")
+    total=sent=verified=0;seen=set();children=[]
+    for row in files:
+        if not isinstance(row,dict):raise ValueError("Invalid child receipt")
+        ident,name,size,received,phase=(row.get(k) for k in ("id","name","size","bytes_sent","state"))
+        if (not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident) or ident in seen
+            or not isinstance(name,str) or not 1<=len(name)<=180 or any(c in name for c in ('/','\\',':'))
+            or name.startswith(".") or any(ord(c)<32 or ord(c)==127 for c in name)
+            or type(size) is not int or type(received) is not int or not 0<=received<=size<2**53
+            or phase not in ("completed","failed","cancelled","outcome_unknown","not_submitted")
+            or type(row.get("verified")) is not bool):
+            raise ValueError("Invalid child receipt")
+        seen.add(ident);total+=size;sent+=received
+        summary={"id":ident,"name":name,"size":size,"bytes_sent":received,"state":phase,"verified":False}
+        if row["verified"]:
+            result=row.get("result")
+            digest=row.get("sha256")
+            if (phase!="completed" or received!=size or not isinstance(result,dict)
+                or result.get("verified") is not True or type(result.get("size")) is not int or result["size"]!=size
+                or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest)
+                or result.get("sha256")!=digest):
+                raise ValueError("Unverified child completion")
+            actual=result.get("name")
+            if (not isinstance(actual,str) or not 1<=len(actual)<=180 or actual.startswith(".") or
+                any(c in actual for c in ('/','\\',':')) or any(ord(c)<32 or ord(c)==127 for c in actual)):
+                raise ValueError("Invalid published filename")
+            if expected["direction"]=="phone_to_pc":
+                if actual!=name or result.get("direction")!="phone_to_pc":raise ValueError("Wrong Windows destination")
+            else:
+                uri=result.get("android_uri")
+                if (result.get("location")!="Downloads/Asterion Control/"+actual or
+                    not isinstance(uri,str) or not uri.startswith("content://") or len(uri)>512):
+                    raise ValueError("Wrong Android destination")
+            summary.update(verified=True,sha256=digest,published_name=actual)
+            verified+=1
+        elif phase=="completed":raise ValueError("Missing completion verification")
+        children.append(summary)
+    if (total>=2**53 or type(job.get("size")) is not int or total!=job["size"] or
+        type(job.get("bytes_sent")) is not int or sent!=job["bytes_sent"] or
+        type(job.get("files_verified")) is not int or verified!=job["files_verified"] or
+        ((job.get("state")=="completed")!=(verified==count))):
+        raise ValueError("Inconsistent batch totals")
+    return {"files_total":count,"files_verified":verified,"size":total,"bytes_sent":sent,"children":children}
+
+
 def reconcile_jobs(key,pending,*,publish_now=True):
     """Preserve uncertain execution without replaying side-effecting commands."""
     changed=[]
@@ -155,12 +209,14 @@ def reconcile_jobs(key,pending,*,publish_now=True):
     for path,receipt in pending:
         identity=path.stem
         if receipt.get('status')=='running':
-            # Only the forward-transfer protocol has a native job identity
-            # committed before dispatch. Old running receipts and all other
-            # operations must remain uncertain, never be reexecuted.
-            expected=github_bridge.forward_transfer_request_id({"id":identity})
+            # Only precommitted transfer protocols have exact native IDs
+            # before dispatch. Other interrupted operations are never replayed.
+            operation=receipt.get('operation')
+            expected=(github_bridge.batch_transfer_request_id({"id":identity})
+                if operation=="phone_transfer_batch_start" else
+                github_bridge.forward_transfer_request_id({"id":identity}))
             remote=receipt.get('result',{})
-            if (receipt.get('operation')!='phone_transfer_start' or not isinstance(remote,dict)
+            if (operation not in PRECOMMITTED_TRANSFER_OPERATIONS or not isinstance(remote,dict)
                     or remote.get('id')!=expected):
                 record(identity,dict(receipt,ok=False,status='uncertain',
                     error='Previous Control worker stopped before a durable job receipt'))
@@ -170,6 +226,12 @@ def reconcile_jobs(key,pending,*,publish_now=True):
         if not isinstance(ident,str) or len(ident)!=32:
             record(identity,dict(receipt,ok=False,status='uncertain',
                 error='Native job identifier unavailable'))
+            continue
+        if receipt.get("operation")=="phone_transfer_batch_start" and (
+            ident!=github_bridge.batch_transfer_request_id({"id":identity}) or remote.get("kind")!="batch" or
+            remote.get("direction") not in ("pc_to_phone","phone_to_pc") or
+            type(remote.get("files_total")) is not int or not 1<=remote["files_total"]<=64):
+            record(identity,dict(receipt,ok=False,status="uncertain",error="Original batch binding unavailable"))
             continue
         try:
             if receipt.get('operation') in TRANSFER_OPERATIONS:
@@ -190,6 +252,19 @@ def reconcile_jobs(key,pending,*,publish_now=True):
         if receipt.get('operation') in TRANSFER_OPERATIONS:
             if not isinstance(job,dict) or job.get('id')!=ident:continue
             state=job.get('state')
+            if receipt.get("operation")=="phone_transfer_batch_start":
+                if job.get("worker_active") is not False or state not in ("completed","failed","cancelled","outcome_unknown"):continue
+                try:summary=_batch_summary(job,remote)
+                except (TypeError,ValueError,KeyError):
+                    record(identity,dict(receipt,ok=False,status="uncertain",
+                        error="Batch receipt inconsistent; no verified aggregate completion"))
+                    continue
+                verified=state=="completed"
+                terminal="complete" if verified else "error" if state in ("failed","cancelled") else "uncertain"
+                record(identity,dict(receipt,ok=verified,status=terminal,
+                    result={"id":ident,"kind":"batch","direction":remote["direction"],"state":state,**summary},
+                    error="" if verified else "Batch stopped before every file was verified; inspect child receipts"))
+                continue
             if state=='outcome_unknown' and job.get('worker_active') is not False:continue
             if state not in ('completed','failed','cancelled','outcome_unknown'):continue
             result=job.get('result')
@@ -556,6 +631,10 @@ def cycle(key):
             if task['op']=='phone_transfer_start':
                 native_id=github_bridge.forward_transfer_request_id(task)
                 marker.update(operation='phone_transfer_start',result={'id':native_id})
+            elif task['op']=="phone_transfer_batch_start":
+                body=github_bridge.batch_transfer_body(task)
+                marker.update(operation=task['op'],result={"id":body["request_id"],"kind":"batch",
+                    "direction":body["direction"],"files_total":len(body.get("paths") or body["export_ids"])})
         except Exception as exc:
             parse_error=exc
         # This receipt prevents replay after crashes but is not a success claim.
@@ -575,10 +654,13 @@ def cycle(key):
                 and isinstance(response.get('id'),str)
                 and re.fullmatch(r"[a-f0-9]{32}",response['id']) is not None
                 and (task['op'] not in REVERSE_OPERATIONS or response.get('direction')=='phone_to_pc'))
-            if accepted and marker.get('operation')=='phone_transfer_start' and response['id']!=marker['result']['id']:
+            if accepted and marker.get('operation') in PRECOMMITTED_TRANSFER_OPERATIONS and response['id']!=marker['result']['id']:
                 accepted=False
+            if accepted and marker.get('operation')=="phone_transfer_batch_start":
+                accepted=response.get("kind")=="batch" and response.get("direction")==marker["result"]["direction"]
+                if accepted:response={**response,**marker["result"]}
             if asynchronous and not accepted:
-                if marker.get('operation')=='phone_transfer_start':
+                if marker.get('operation') in PRECOMMITTED_TRANSFER_OPERATIONS:
                     reply=dict(marker,error='Start acknowledgement unverified; reconcile original receipt only')
                 else:
                     reply={'id':identity,'ok':False,'status':'uncertain',
@@ -595,7 +677,7 @@ def cycle(key):
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':'Native Control HTTP '+str(exc.code),'http_status':exc.code}
-            if marker.get('operation')=='phone_transfer_start' and (exc.code in (408,500,502,503,504)):
+            if marker.get('operation') in PRECOMMITTED_TRANSFER_OPERATIONS and (exc.code in (408,500,502,503,504)):
                 reply=dict(marker,error='Native start response uncertain; reconcile original receipt only',
                            elapsed_ms=reply['elapsed_ms'])
             if exc.code==429:
@@ -607,7 +689,7 @@ def cycle(key):
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':str(exc)[:500]}
-            if marker.get('operation')=='phone_transfer_start' and not isinstance(exc,ValueError):
+            if marker.get('operation') in PRECOMMITTED_TRANSFER_OPERATIONS and not isinstance(exc,ValueError):
                 reply=dict(marker,error='Native start acknowledgement uncertain; reconcile original receipt only',
                            elapsed_ms=reply['elapsed_ms'])
         # A retained running marker is already durable. Promote it to an
