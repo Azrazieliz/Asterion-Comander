@@ -230,7 +230,7 @@ def runs(skill_id:str,limit:int=40)->dict:
             records=[dict(row) for row in db.execute(
                 "SELECT * FROM skill_runs WHERE skill_id=? ORDER BY created_ms DESC LIMIT ?",(skill_id,limit))]
         finally:db.close()
-        return {"ok":True,"items":[{"request_id":row["request_id"],"version":row["version"],
+        return {"ok":True,"id":skill_id,"items":[{"request_id":row["request_id"],"version":row["version"],
             "sha256":row["sha256"],"approval_ms":row["approval_ms"],"created_ms":row["created_ms"],
             "session":_run_receipt(row)} for row in records]}
 
