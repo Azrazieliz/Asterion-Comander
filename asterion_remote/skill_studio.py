@@ -249,7 +249,7 @@ def execute(skill_id:str,expected_sha256:str,request_id:str)->dict:
                 if prior["skill_id"]!=skill_id or prior["sha256"]!=expected_sha256:
                     raise ValueError("request_identity_conflict")
                 return {"ok":True,"skill":skill_id,"sha256":expected_sha256,
-                        "version":prior["version"],"session":_run_receipt(prior),"reused":True,
+                        "version":prior["version"],"session":dict(_run_receipt(prior),reused=True),"reused":True,
                         "verification":"session_receipt_only"}
             entry=details(skill_id)
             if entry["state"]!="approved" or entry["sha256"]!=expected_sha256:
