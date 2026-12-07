@@ -48,7 +48,11 @@ def _db():
     db.execute("""CREATE TABLE IF NOT EXISTS skill_runs(
       request_id TEXT PRIMARY KEY,skill_id TEXT NOT NULL,sha256 TEXT NOT NULL,
       version INTEGER NOT NULL,session_request_id TEXT NOT NULL UNIQUE,
-      session_id TEXT,created_ms INTEGER NOT NULL)""")
+      session_id TEXT,created_ms INTEGER NOT NULL,approval_ms INTEGER NOT NULL DEFAULT 0)""")
+    if "approval_ms" not in {row[1] for row in db.execute("PRAGMA table_info(skill_runs)")}:
+        try:db.execute("ALTER TABLE skill_runs ADD COLUMN approval_ms INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            if "approval_ms" not in {row[1] for row in db.execute("PRAGMA table_info(skill_runs)")}:raise
     db.row_factory=sqlite3.Row
     return db
 
@@ -129,7 +133,7 @@ def details(skill_id:str)->dict:
             row=dict(x)
         finally:db.close()
     row["definition"]=json.loads(row["definition"])
-    return {"ok":True,**row}
+    return {"ok":True,**row,"manual_execution_contract":"exact_version_approval_v1"}
 
 
 def versions(skill_id:str)->dict:
@@ -227,7 +231,8 @@ def runs(skill_id:str,limit:int=40)->dict:
                 "SELECT * FROM skill_runs WHERE skill_id=? ORDER BY created_ms DESC LIMIT ?",(skill_id,limit))]
         finally:db.close()
         return {"ok":True,"items":[{"request_id":row["request_id"],"version":row["version"],
-            "sha256":row["sha256"],"created_ms":row["created_ms"],"session":_run_receipt(row)} for row in records]}
+            "sha256":row["sha256"],"approval_ms":row["approval_ms"],"created_ms":row["created_ms"],
+            "session":_run_receipt(row)} for row in records]}
 
 
 def execution_receipt(skill_id:str,expected_sha256:str,request_id:str)->dict|None:
@@ -264,9 +269,12 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
         try:
             prior=db.execute("SELECT * FROM skill_runs WHERE request_id=?",(request_id,)).fetchone()
             if prior:
-                if prior["skill_id"]!=skill_id or prior["sha256"]!=expected_sha256:
+                if (prior["skill_id"]!=skill_id or prior["sha256"]!=expected_sha256 or
+                    expected_version is not None and prior["version"]!=expected_version or
+                    expected_approval_ms is not None and prior["approval_ms"]!=expected_approval_ms):
                     raise ValueError("request_identity_conflict")
                 return {"ok":True,"skill":skill_id,"sha256":expected_sha256,
+                        "request_id":request_id,"approval_ms":prior["approval_ms"],
                         "version":prior["version"],"session":dict(_run_receipt(prior),reused=True),"reused":True,
                         "verification":"session_receipt_only"}
             entry=details(skill_id)
@@ -283,8 +291,9 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
                 raise ValueError("prior_unbound_session_review_required")
             session=SessionRequest(device=request["device"],steps=request["steps"],timeout_s=request["timeout_s"],
                 stop_on_error=request.get("stop_on_error",True),request_id=internal)
-            db.execute("INSERT INTO skill_runs VALUES(?,?,?,?,?,?,?)",
-                (request_id,skill_id,expected_sha256,entry["version"],internal,None,time.time_ns()//1000000))
+            db.execute("""INSERT INTO skill_runs(request_id,skill_id,sha256,version,session_request_id,session_id,created_ms,approval_ms)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                (request_id,skill_id,expected_sha256,entry["version"],internal,None,time.time_ns()//1000000,entry["approved_ms"]))
             # The durable admission precedes execution. Approval, edit, revoke
             # and dispatch are serialized under the existing skill lock.
             result=start(session)
@@ -292,5 +301,6 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
             if not result.get("reused",False):
                 db.execute("UPDATE skills SET executions=executions+1 WHERE id=?",(skill_id,))
             return {"ok":True,"skill":skill_id,"sha256":expected_sha256,"version":entry["version"],
+                "request_id":request_id,"approval_ms":entry["approved_ms"],
                 "session":result,"verification":"session_outcome_pending"}
         finally:db.close()
