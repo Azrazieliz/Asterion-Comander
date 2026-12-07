@@ -241,7 +241,8 @@ def get_incident_bundle(incident_id: str):
 
 
 @router.get("/incidents/{incident_id}/export")
-def export_incident_bundle(incident_id: str,occurrence:Literal["first","latest"]="first"):
+def export_incident_bundle(incident_id: str,occurrence:Literal["first","latest"]="first",
+                           expected_sha256:str|None=None):
     # Download only immutable, redacted evidence from the authenticated API.
     # Export digest is the content hash (not an unverified summary claim).
     result=get_incident_bundle(incident_id)
@@ -249,6 +250,12 @@ def export_incident_bundle(incident_id: str,occurrence:Literal["first","latest"]
     expected=result["evidence_sha256"] if occurrence=="first" else result["latest_evidence_sha256"]
     if evidence is None:
         raise HTTPException(404,"Latest occurrence evidence was not retained")
+    if expected_sha256 is not None:
+        import re
+        if not re.fullmatch(r"[a-f0-9]{64}",expected_sha256):
+            raise HTTPException(422,"Invalid incident evidence digest")
+        if expected_sha256!=expected:
+            raise HTTPException(409,"Incident occurrence changed; inspect current evidence before exporting")
     body=json.dumps(evidence,sort_keys=True,
                     separators=(",",":"),ensure_ascii=True).encode("utf8")
     from hashlib import sha256
