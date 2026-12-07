@@ -28,6 +28,8 @@ function wfControls(){
  const condition=$('#wf-auto-condition').value;
  $('#wf-auto-path').disabled=!ready||condition==='time';
  $('#wf-auto-free').disabled=!ready||condition!=='disk_free_at_or_below';
+ $('#wf-auto-runs').disabled=!ready;
+ $('#wf-auto-repeat').disabled=!ready||Number($('#wf-auto-runs').value)<=1;
  $('#wf-version').textContent=wf.record?'v'+wf.record.version+' · '+wf.record.state+(wf.dirty?' · unsaved changes':''):'New draft';
 }
 function wfLeave(){
@@ -248,7 +250,27 @@ function wfAutoRender(data){
   box.append(wfElement('strong',d.skill_id+' · v'+d.version+' · '+row.state),
    wfElement('small',d.condition+' · Last observation: '+r.observation+' · Prerequisite: '+r.prerequisite),
    wfElement('small','Deadline: '+new Date(row.expires_ms).toLocaleString()),
+   wfElement('small','Verified occurrences: '+(r.occurrences||[]).filter(x=>x.state==='completed').length+' / '+(d.max_runs||1)+
+     (d.repeat_seconds?' · At least '+d.repeat_seconds+' seconds after completion':'')),
+   wfElement('small',row.state==='waiting'?'Next check: '+new Date(row.next_ms).toLocaleString():'Current occurrence: '+(r.occurrence||1)),
    wfElement('small','Receipt: '+row.id));
+  if(r.cancellation_requested)box.append(wfElement('p','Cancellation requested; no future occurrence may be admitted.'));
+  if(Array.isArray(r.occurrences)&&r.occurrences.length){
+   const history=wfElement('details');history.append(wfElement('summary','Occurrence history · '+r.occurrences.length));
+   for(const occurrence of r.occurrences){
+    const detail=wfElement('div',undefined,'wf-step');
+    detail.append(wfElement('strong','Occurrence '+occurrence.index+' · '+occurrence.state),
+      wfElement('small',new Date(occurrence.finished_ms).toLocaleString()+' · '+occurrence.request_id));
+    if(occurrence.error)detail.append(wfElement('small',occurrence.error));
+    if(occurrence.session?.id){
+     const inspect=wfElement('button','Inspect this execution');inspect.type='button';
+     inspect.addEventListener('click',()=>wfOperation(async(g,t)=>{wf.receipt=occurrence.session;await wfReadReceipt(g,t);}));
+     detail.append(inspect);
+    }
+    history.append(detail);
+   }
+   box.append(history);
+  }
   if(r.error)box.append(wfElement('p',r.error));
   if(row.state==='waiting'||row.state==='running'||row.state==='dispatching'){
    const cancel=wfElement('button','Cancel automation');cancel.type='button';
@@ -269,6 +291,7 @@ function wfAutoRender(data){
  $('#wf-auto-state').textContent='Retained automation receipts. Refresh to observe updated conditions and execution results.';
 }
 $('#wf-auto-condition').addEventListener('change',wfControls);
+$('#wf-auto-runs').addEventListener('input',wfControls);
 $('#wf-auto-refresh').addEventListener('click',()=>wfOperation(async(g,t)=>{
  const data=await request('/v2/automations',{headers:wfSecret()});
  if(wfLive(g,t))wfAutoRender(data);
@@ -279,7 +302,12 @@ $('#wf-auto-create').addEventListener('click',()=>wfOperation(async(g,t)=>{
  const condition=$('#wf-auto-condition').value;
  const body={id:crypto.randomUUID().replaceAll('-',''),skill_id:r.id,sha256:r.sha256,version:r.version,
   approval_ms:r.approved_ms,condition,delay_seconds:wfAutoInteger('delay',1,2592000),
-  lifetime_seconds:wfAutoInteger('lifetime',2,2592000),check_seconds:wfAutoInteger('check',15,3600)};
+  lifetime_seconds:wfAutoInteger('lifetime',2,2592000),check_seconds:wfAutoInteger('check',15,3600),
+  max_runs:wfAutoInteger('runs',1,32)};
+ if(body.max_runs>1){
+  body.repeat_seconds=wfAutoInteger('repeat',60,2592000);
+  if(body.delay_seconds+body.repeat_seconds>=body.lifetime_seconds)throw Error('The recurrence interval must fit before the authorization deadline.');
+ }
  if(body.delay_seconds>=body.lifetime_seconds)throw Error('First check must occur before expiry.');
  if(condition!=='time'){
   body.path=$('#wf-auto-path').value.trim();if(!body.path||body.path.length>2048)throw Error('Enter an authorized path.');
@@ -287,11 +315,12 @@ $('#wf-auto-create').addEventListener('click',()=>wfOperation(async(g,t)=>{
  if(condition==='disk_free_at_or_below')body.free_bytes=wfAutoInteger('free',0,Number.MAX_SAFE_INTEGER);
  const prereq=$('#wf-auto-prerequisite').value.trim();
  if(prereq){if(!/^[a-f0-9]{32}$/.test(prereq))throw Error('Invalid prerequisite session ID.');body.prerequisite_session=prereq;}
- if(!wfReview('Authorize one future execution of '+r.id+' version '+r.version+'? Exact SHA-256: '+r.sha256+
+ if(!wfReview('Authorize up to '+body.max_runs+' future execution(s) of '+r.id+' version '+r.version+'? Exact SHA-256: '+r.sha256+
+  (body.repeat_seconds?'\nWait '+body.repeat_seconds+' seconds after verified completion; no overlap, no missed-run replay.':'')+
   '\nCondition: '+condition+(body.path?'\nPath: '+body.path:'')+
   (body.free_bytes!==undefined?'\nFree bytes: '+body.free_bytes:'')+
   '\nFirst check: '+body.delay_seconds+' seconds; check interval: '+body.check_seconds+' seconds; expiry: '+body.lifetime_seconds+' seconds.'+
-  '\nPrerequisite: '+(prereq||'None')+'\nNo automatic replay; only approved observation/wait/assertion steps.'))return;
+  '\nPrerequisite: '+(prereq||'None')+'\nEach run needs a fresh matching observation. Failure or uncertainty stops the series. Only approved observation/wait/assertion steps.'))return;
  $('#wf-auto-state').textContent='Submitting once with receipt '+body.id+'.';
  try{
   const result=await request('/v2/automations',{method:'POST',headers:wfSecret(),body});
