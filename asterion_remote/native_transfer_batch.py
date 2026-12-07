@@ -134,10 +134,11 @@ def _verified(row,plan,direction,pairing):
     digest=row.get("sha256")
     if not (row.get("state")=="completed" and row.get("worker_active") is False
         and row.get("id")==plan["id"] and row.get("direction")==direction and row.get("pairing_key")==pairing
-        and row.get("size")==row.get("bytes_sent")==plan["size"]
+        and type(row.get("size")) is int and type(row.get("bytes_sent")) is int
+        and row["size"]==row["bytes_sent"]==plan["size"]
         and isinstance(digest,str) and len(digest)==64 and all(c in "0123456789abcdef" for c in digest)
         and isinstance(result,dict) and result.get("verified") is True
-        and result.get("size")==plan["size"] and result.get("sha256")==digest):
+        and type(result.get("size")) is int and result["size"]==plan["size"] and result.get("sha256")==digest):
         return False
     if direction=="phone_to_pc":
         return (row.get("export_id")==plan["export_id"] and digest==plan["expected_sha256"]
@@ -272,11 +273,13 @@ def _run(record,revision,plans,safe_path,max_upload,event):
                 if direction=="pc_to_phone":
                     ack=transfer.start_transfer(transfer.TransferRequest(pc_path=plan["raw"],
                         name=plan["name"],request_id=plan["id"]),safe_path,
-                        expected_signature=plan["signature"],expected_pairing_key=pairing,require_new=True)
+                        expected_signature=plan["signature"],expected_pairing_key=pairing,
+                        expected_source_key=plan["source_key"],require_new=True)
                 else:
                     ack=transfer.start_export_receive(transfer.ExportReceiveRequest(
                         pc_path=str(plan["path"]),export_id=plan["export_id"]),safe_path,max_upload,
-                        expected_pairing_key=pairing,expected_export=plan["export"],require_new=True)
+                        expected_pairing_key=pairing,expected_export=plan["export"],
+                        expected_destination_key=plan["destination_key"],require_new=True)
             except HTTPException as exc:
                 # Read only; even a server error may follow durable admission.
                 if journal.get_transfer_receipt(plan["id"]) is None and exc.status_code in (400,403,404,409,422,429):
