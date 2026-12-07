@@ -217,6 +217,24 @@ def validate_partner_operation(op,args):
     elif type(args.get('cancel',False)) is not bool:
         raise ValueError('Cancellation requires explicit boolean consent')
 
+def forward_transfer_request_id(request):
+    """Stable identity only for the existing immutable private queue command."""
+    identity=request.get("id")
+    params=request.get("params",{})
+    if not isinstance(params,dict):
+        raise ValueError("Invalid transfer arguments")
+    supplied=params.get("request_id")
+    if "request_id" in params and (not isinstance(supplied,str) or not re.fullmatch(r"[a-f0-9]{32}",supplied)):
+        raise ValueError("Invalid transfer request identity")
+    if identity is None:
+        return supplied
+    if not isinstance(identity,str) or not NAME.fullmatch(identity):
+        raise ValueError("Invalid bridge command identity")
+    expected=hashlib.sha256(("control-transfer:"+identity).encode()).hexdigest()[:32]
+    if supplied is not None and supplied!=expected:
+        raise ValueError("Transfer request identity differs from immutable queue command")
+    return expected
+
 def run(request,key):
     op=request['op']
     args=request.get('params',{})
@@ -233,16 +251,9 @@ def run(request,key):
             name.startswith('.') or any(c in name for c in ('/','\\',':')) or
             any(ord(c)<32 or ord(c)==127 for c in name)):
             raise ValueError('Invalid transfer destination name')
-        identity=args.get("request_id")
-        if "request_id" in args and (not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{32}",identity)):
-            raise ValueError("Invalid transfer request identity")
-        # Private queue command identity already survives worker restarts.
-        # Derive a stable per-command transfer receipt when no caller ID
-        # is supplied; do not generate a fresh submission on bridge retries.
+        identity=forward_transfer_request_id(request)
         body=dict(args)
-        if "request_id" not in body and isinstance(request.get("id"),str):
-            import hashlib
-            body["request_id"]=hashlib.sha256(("control-transfer:"+request["id"]).encode()).hexdigest()[:32]
+        if identity is not None:body["request_id"]=identity
         return pc('/api/v1/phone/transfers',key,'POST',body)
     # Both directions reuse the same native transfer queue and durable
     # receipts. Reverse reads require an owner-prepared, expiring phone export;
