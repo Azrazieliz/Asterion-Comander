@@ -9,6 +9,7 @@ from .security import require_token
 from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
 from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportReceiveRequest,
     start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive)
+from . import native_transfer_batch as batches
 
 router = APIRouter(prefix='/api/v1', dependencies=[Depends(require_token)])
 
@@ -177,16 +178,25 @@ def submit_phone_transfer(data: TransferRequest):
     from .app import safe_path
     return start_transfer(data,safe_path)
 
+@router.post('/phone/transfer-batches')
+def submit_transfer_batch(data: batches.BatchRequest):
+    from .app import safe_path, MAX_UPLOAD
+    return batches.start(data,safe_path,MAX_UPLOAD)
+
 @router.get('/phone/transfers/{key}')
 def phone_transfer_status(key: str):
-    return transfer_status(key)
+    batch=batches.status(key)
+    return batch if batch is not None else transfer_status(key)
 
 @router.post('/phone/transfers/{key}/cancel')
 def phone_transfer_cancel(key: str):
-    return cancel_transfer(key)
+    batch=batches.cancel(key)
+    return batch if batch is not None else cancel_transfer(key)
 
 @router.post('/phone/transfers/{key}/resume')
 def phone_transfer_resume(key: str,data: ResumeTransferRequest):
+    if batches.status(key) is not None:
+        raise HTTPException(409,"Inspect individual receipts; resume an interrupted file by its child identity")
     from .app import safe_path
     return resume_transfer(key,data,safe_path)
 
