@@ -62,8 +62,17 @@ public final class BrowserCosmeticFiltersTest {
     BrowserCosmeticFilters.Builder limited=new BrowserCosmeticFilters.Builder();
     for(int i=0;i<6000;i++)limited.accept("##.generic-fixture-"+i+"-long-selector");
     limited.accept("publisher.test##.site-critical-ad");
-    String prioritized=limited.build().cssForHost("publisher.test");
-    has(prioritized,".site-critical-ad{display:none","site rule survives generic CSS cap");
+    limited.accept("publisher.test#@#.generic-fixture-5998-long-selector");
+    BrowserCosmeticFilters.Book complete=limited.build();
+    java.util.List<String> batches=complete.cssBatchesForHost("publisher.test");
+    String prioritized=String.join("",batches);
+    check(batches.size()>1,"large accepted rulebook needs multiple IPC chunks");
+    check(batches.get(0).startsWith(".site-critical-ad"),"site priority preserved");
+    for(String batch:batches)check(batch.length()<=96000&&batch.endsWith("}\n"),"bounded complete rule boundaries");
+    has(prioritized,".site-critical-ad{display:none","site rule survives generic CSS volume");
+    has(prioritized,".generic-fixture-5999-long-selector{display:none","last accepted generic rule is not discarded");
+    lacks(prioritized,".generic-fixture-5998-long-selector{display:none","exception applies even to late chunks");
+    check(prioritized.equals(complete.cssForHost("publisher.test")),"all chunks represent complete rulebook");
     lacks(other,":root{display:none", "never hide root");
     lacks(other,"div;body", "no CSS rule injection");
     lacks(other,"{color:red}", "no arbitrary CSS declaration");
@@ -74,7 +83,8 @@ public final class BrowserCosmeticFiltersTest {
     check(book.cssForHost("evil.example.com.attacker.test").contains(".generic-ad"),"global on lookalike");
     lacks(book.cssForHost("evil.example.com.attacker.test"),".targeted-ad", "strict host suffix");
     check(book.count()>=7,"parsed supported hide rules");
-    check(book.cssForHost("example.com").length()<170000,"bounded CSS output");
+    for(String batch:book.cssBatchesForHost("example.com"))check(batch.length()<=96000,"bounded CSS delivery");
+    check(book.cssForHost("example.com").indexOf(".targeted-ad{")==book.cssForHost("example.com").lastIndexOf(".targeted-ad{"),"duplicate accepted selector emitted once");
     System.out.println("BROWSER_COSMETIC_PASS "+checks+" assertions");
   }
 }
