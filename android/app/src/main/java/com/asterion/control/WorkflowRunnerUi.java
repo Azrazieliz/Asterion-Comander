@@ -1,0 +1,359 @@
+package com.asterion.control;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Native Android execution workbench for already owner-approved deterministic
+ * Windows-hosted workflows. No model, approval secret, new transport, or
+ * implicit run. The desktop authoring/approval contract remains authoritative. */
+final class WorkflowRunnerUi {
+    private static final String CONTRACT="exact_version_approval_v1";
+    private static final String STORE="control_workflow_runner_v1";
+    private static final Object RECEIPT_LOCK=new Object();
+    private final Activity owner;
+    private final Context app;
+    private final SharedPreferences pairing,receipts;
+    private final String origin,key,binding;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private LinearLayout panel;
+    private AlertDialog dialog;
+    private boolean closed,busy;
+    private String selected="",notice="";
+    private JSONObject library,definition,history,pending,session;
+    private boolean pendingMatched,receiptUnreadable;
+    private final Runnable poll=()->refresh();
+
+    static void show(Activity owner){
+        try{new WorkflowRunnerUi(owner).open();}
+        catch(Exception unavailable){new AlertDialog.Builder(owner).setTitle("Workflow execution")
+            .setMessage("Existing Windows pairing is unavailable. Restore the authorized connection first.")
+            .setPositiveButton("Close",null).show();}
+    }
+    private WorkflowRunnerUi(Activity owner)throws Exception{
+        this.owner=owner;app=owner.getApplicationContext();
+        pairing=app.getSharedPreferences("control",Context.MODE_PRIVATE);
+        receipts=app.getSharedPreferences(STORE,Context.MODE_PRIVATE);
+        origin=pairing.getString("url","").replaceAll("/+$","");
+        key=pairing.getString("token","");
+        if(origin.isEmpty()||key.length()<32)throw new IOException("Pairing unavailable");
+        byte[] digest=MessageDigest.getInstance("SHA-256").digest((origin+"\n"+key).getBytes(StandardCharsets.UTF_8));
+        StringBuilder text=new StringBuilder(64);
+        for(byte b:digest)text.append(Character.forDigit((b&255)>>>4,16)).append(Character.forDigit(b&15,16));
+        binding=text.toString();
+    }
+    private boolean currentPairing(){
+        return origin.equals(pairing.getString("url","").replaceAll("/+$",""))&&key.equals(pairing.getString("token",""));
+    }
+    private boolean visible(){return !closed&&!owner.isFinishing()&&!owner.isDestroyed();}
+    private static boolean skillId(String value){return value!=null&&value.matches("[a-z][a-z0-9_:-]{3,71}");}
+    private static boolean nativeId(String value){return value!=null&&value.matches("[a-f0-9]{32}");}
+    private static boolean terminal(String value){
+        return java.util.Set.of("completed","failed","cancelled","timed_out","outcome_unknown").contains(value);
+    }
+    private static boolean complete(JSONObject value){
+        int total=value.optInt("steps_total",-1);
+        return "completed".equals(value.optString("state"))&&total>0&&total<=80&&
+            value.optInt("completed_steps",-1)==total&&value.optInt("failed_steps",-1)==0;
+    }
+    static boolean matchesRun(JSONObject expected,JSONObject actual){
+        return expected!=null&&actual!=null&&
+            expected.optString("request_id").matches("phone-workflow-[a-f0-9]{32}")&&
+            expected.optString("request_id").equals(actual.optString("request_id"))&&
+            expected.optString("sha256").matches("[a-f0-9]{64}")&&
+            expected.optString("sha256").equals(actual.optString("sha256"))&&
+            expected.optInt("version",0)>0&&expected.optInt("version")==actual.optInt("version",-1)&&
+            expected.optLong("approval_ms",0)>0&&expected.optLong("approval_ms")==actual.optLong("approval_ms",-1);
+    }
+    static boolean verifiedTerminal(JSONObject value){
+        return value!=null&&terminal(value.optString("state"))&&
+            (!"completed".equals(value.optString("state"))||complete(value));
+    }
+    private JSONObject readPending()throws Exception{
+        synchronized(RECEIPT_LOCK){
+            String raw=receipts.getString("pending",null);
+            if(raw==null)return null;
+            if(raw.length()>4096)throw new IOException("Local receipt oversized");
+            JSONObject value=new JSONObject(raw);
+            if(!skillId(value.optString("skill"))||!matchesRun(value,value)||
+               !value.optString("pairing").matches("[a-f0-9]{64}"))throw new IOException("Local receipt invalid");
+            return value;
+        }
+    }
+    private JSONObject request(String path,JSONObject body)throws Exception{
+        if(!currentPairing())throw new IOException("Pairing changed");
+        // Every caller constructs one of the explicit existing workflow/session
+        // routes below. No user-supplied URL, command or filesystem path.
+        HttpURLConnection conn=ControlPrivateVpn.openPairedPc(app,new URL(origin+"/api/v1"+path));
+        try{
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(4000);conn.setReadTimeout(10000);
+            conn.setRequestProperty("Authorization","Bearer "+key);
+            if(body!=null){
+                if(!currentPairing())throw new IOException("Pairing changed");
+                byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);
+                conn.setRequestMethod("POST");conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type","application/json");
+                conn.setFixedLengthStreamingMode(bytes.length);
+                try(java.io.OutputStream output=conn.getOutputStream()){output.write(bytes);}
+            }
+            int code=conn.getResponseCode();
+            if(code!=200)throw new IOException("Windows HTTP "+code);
+            byte[] raw;
+            try(InputStream input=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] chunk=new byte[8192];int count;
+                while((count=input.read(chunk))!=-1){
+                    if(out.size()+count>262144)throw new IOException("Workflow receipt exceeds response budget");
+                    out.write(chunk,0,count);
+                }
+                raw=out.toByteArray();
+            }
+            if(!currentPairing())throw new IOException("Pairing changed");
+            String decoded=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(raw)).toString();
+            return new JSONObject(decoded);
+        }finally{conn.disconnect();}
+    }
+    private JSONObject details(String id)throws Exception{
+        if(!skillId(id))throw new IOException("Invalid workflow identity");
+        JSONObject row=request("/v2/skills/"+id,null);
+        if(!row.optBoolean("ok")||!id.equals(row.optString("id"))||
+            !row.optString("sha256").matches("[a-f0-9]{64}")||row.optInt("version",0)<1||
+            row.optJSONObject("definition")==null)throw new IOException("Workflow definition receipt invalid");
+        JSONArray steps=row.getJSONObject("definition").optJSONArray("steps");
+        if(steps==null||steps.length()<1||steps.length()>80)throw new IOException("Workflow steps invalid");
+        return row;
+    }
+    private JSONObject runs(String id)throws Exception{
+        if(!skillId(id))throw new IOException("Invalid workflow identity");
+        JSONObject row=request("/v2/skills/"+id+"/runs?limit=100",null);
+        if(!row.optBoolean("ok")||!row.optString("id").equals(id)||row.optJSONArray("items")==null)
+            throw new IOException("Workflow history unavailable");
+        return row;
+    }
+    private JSONObject findReceipt(JSONObject retained,JSONObject records)throws Exception{
+        JSONArray items=records.getJSONArray("items");
+        for(int i=0;i<items.length();i++){
+            JSONObject row=items.getJSONObject(i);
+            if(!retained.optString("request_id").equals(row.optString("request_id")))continue;
+            if(!matchesRun(retained,row))throw new IOException("Retained workflow identity mismatch");
+            JSONObject observed=row.optJSONObject("session");
+            if(observed==null)throw new IOException("Native session receipt unavailable");
+            return observed;
+        }
+        return null;
+    }
+    private void readAll(String id)throws Exception{
+        JSONObject index=request("/v2/skills?limit=100",null);
+        if(!index.optBoolean("ok")||index.optJSONArray("items")==null)throw new IOException("Workflow library unavailable");
+        JSONObject saved=null,runs=null;
+        if(!id.isEmpty()){saved=details(id);runs=runs(id);}
+        JSONObject retained=null,observed=null;
+        boolean matched=false,unreadable=false;
+        try{
+            retained=readPending();
+            if(retained!=null){
+                if(!binding.equals(retained.optString("pairing")))throw new IOException("Retained receipt belongs to earlier pairing");
+                JSONObject records=retained.optString("skill").equals(id)&&runs!=null?runs:runs(retained.optString("skill"));
+                observed=findReceipt(retained,records);matched=observed!=null;
+            }
+        }catch(Exception invalid){unreadable=true;}
+        library=index;definition=saved;history=runs;pending=retained;session=observed;
+        pendingMatched=matched;receiptUnreadable=unreadable;
+    }
+    private interface Work{void execute()throws Exception;}
+    private void work(Work action){
+        if(!visible()||busy)return;
+        busy=true;main.removeCallbacks(poll);render();
+        worker.execute(()->{
+            String error="";
+            try{action.execute();}
+            catch(Exception unavailable){error="Operation not confirmed: "+unavailable.getClass().getSimpleName()+
+                ". Review the retained receipt; no request is replayed.";}
+            final String result=error;
+            main.post(()->{
+                if(!visible())return;
+                busy=false;if(!result.isEmpty())notice=result;
+                render();
+                if(pendingMatched&&session!=null&&!terminal(session.optString("state")))main.postDelayed(poll,1800);
+            });
+        });
+    }
+    private void refresh(){
+        final String id=selected;work(()->readAll(id));
+    }
+    private boolean canAdmit(){
+        if(receiptUnreadable)return false;
+        if(pending==null)return true;
+        return pendingMatched&&verifiedTerminal(session)&&!"outcome_unknown".equals(session.optString("state"));
+    }
+    private void start(JSONObject review){
+        String id=review.optString("id");
+        new AlertDialog.Builder(owner).setTitle("Execute exact approved workflow?")
+            .setMessage(id+" · version "+review.optInt("version")+"\nTarget: "+review.optJSONObject("definition").optString("device")+
+                "\nSHA-256: "+review.optString("sha256")+
+                "\n\nExecute the reviewed steps once. A lost reply will be reconciled, never replayed.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Execute once",(d,w)->work(()->{
+                JSONObject current=details(id);
+                if(!CONTRACT.equals(current.optString("manual_execution_contract"))||
+                    !"approved".equals(current.optString("state"))||current.optInt("version")!=review.optInt("version")||
+                    !current.optString("sha256").equals(review.optString("sha256"))||
+                    current.optLong("approved_ms")!=review.optLong("approved_ms")||current.optLong("approved_ms")<=0)
+                    throw new IOException("Approved definition changed; review again");
+                JSONObject admitted;
+                synchronized(RECEIPT_LOCK){
+                    JSONObject previous=readPending();
+                    if(previous!=null){
+                        if(!binding.equals(previous.optString("pairing")))throw new IOException("Previous pairing receipt");
+                        JSONObject prior=findReceipt(previous,runs(previous.optString("skill")));
+                        if(!verifiedTerminal(prior)||"outcome_unknown".equals(prior.optString("state")))
+                            throw new IOException("Previous execution still unresolved");
+                    }
+                    admitted=new JSONObject().put("skill",id).put("version",current.getInt("version"))
+                        .put("sha256",current.getString("sha256")).put("approval_ms",current.getLong("approved_ms"))
+                        .put("request_id","phone-workflow-"+UUID.randomUUID().toString().replace("-","")).put("pairing",binding);
+                    if(!receipts.edit().putString("pending",admitted.toString()).commit())throw new IOException("Cannot retain admission");
+                }
+                pending=admitted;session=null;pendingMatched=false;receiptUnreadable=false;
+                JSONObject payload=new JSONObject().put("version",admitted.getInt("version")).put("sha256",admitted.getString("sha256"))
+                    .put("approval_ms",admitted.getLong("approval_ms")).put("request_id",admitted.getString("request_id"));
+                try{
+                    JSONObject result=request("/v2/skills/"+id+"/run",payload);
+                    if(!result.optBoolean("ok")||!id.equals(result.optString("skill"))||!matchesRun(admitted,result))
+                        throw new IOException("Admission identity mismatch");
+                    notice="Admission received. Inspect the durable execution result.";
+                }finally{
+                    // The initial POST is never repeated. This is read-only
+                    // reconciliation even if the response was lost.
+                    try{readAll(id);}catch(Exception unavailable){}
+                }
+            })).show();
+    }
+    private void cancelCurrent(){
+        if(pending==null||!pendingMatched||session==null||terminal(session.optString("state"))||
+            !nativeId(session.optString("id")))return;
+        final JSONObject retained=pending;final String id=session.optString("id");
+        new AlertDialog.Builder(owner).setTitle("Cancel active workflow?")
+            .setMessage("Request cancellation of this exact native session. Executed steps cannot be undone.")
+            .setNegativeButton("Keep running",null).setPositiveButton("Cancel session",(d,w)->work(()->{
+                JSONObject observed=findReceipt(retained,runs(retained.optString("skill")));
+                if(observed==null||!id.equals(observed.optString("id")))throw new IOException("Session identity changed");
+                if(!terminal(observed.optString("state")))request("/sessions/"+id+"/cancel",new JSONObject());
+                readAll(selected);
+            })).show();
+    }
+    private void clearUncertain(){
+        new AlertDialog.Builder(owner).setTitle("Dismiss unresolved local receipt?")
+            .setMessage("Inspect the Windows execution history first. This only removes the phone's local reference, not the native operation or its history. Work may already have executed. Nothing is replayed.")
+            .setNegativeButton("Keep receipt",null).setPositiveButton("Dismiss local reference",(d,w)->work(()->{
+                synchronized(RECEIPT_LOCK){
+                    if(!receipts.edit().remove("pending").commit())throw new IOException("Local receipt retained");
+                }
+                readAll(selected);
+            })).show();
+    }
+    private void open(){
+        panel=new LinearLayout(owner);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(DesignSystem.dp(owner,16),DesignSystem.dp(owner,10),DesignSystem.dp(owner,16),DesignSystem.dp(owner,18));
+        ScrollView scroll=new ScrollView(owner);scroll.addView(panel);
+        dialog=new AlertDialog.Builder(owner).setTitle("Approved workflow execution").setView(scroll)
+            .setNegativeButton("Close",null).create();
+        dialog.setOnDismissListener(d->{closed=true;main.removeCallbacks(poll);worker.shutdown();});
+        dialog.show();refresh();
+    }
+    private void text(String value,boolean title){
+        TextView view=DesignSystem.text(owner,value,title?15:13,title?DesignSystem.TEXT:DesignSystem.MUTED,title);
+        view.setPadding(0,DesignSystem.dp(owner,6),0,DesignSystem.dp(owner,5));panel.addView(view);
+    }
+    private void button(String value,boolean enabled,Runnable action){
+        TextView view=DesignSystem.text(owner,value,14,enabled?DesignSystem.TEXT:DesignSystem.MUTED,true);
+        view.setPadding(DesignSystem.dp(owner,12),DesignSystem.dp(owner,12),DesignSystem.dp(owner,12),DesignSystem.dp(owner,12));
+        DesignSystem.clickable(view,owner,DesignSystem.SURFACE2,DesignSystem.EDGE,12);
+        view.setEnabled(enabled);view.setOnClickListener(v->{if(enabled&&!busy)action.run();});panel.addView(view);
+    }
+    private void render(){
+        if(!visible())return;
+        panel.removeAllViews();
+        text("Review, execute and reconcile the existing signed-off workflow definition. Authoring and separate owner approval remain in the secure Windows workbench.",false);
+        if(!notice.isEmpty())text(notice,false);
+        if(busy)text("Reading exact host receipts…",false);
+        button("Refresh library and retained receipt",!busy,this::refresh);
+        if(receiptUnreadable||pending!=null){
+            text("Retained execution",true);
+            if(pending!=null)text(pending.optString("skill")+" · v"+pending.optInt("version")+" · "+pending.optString("request_id"),false);
+            if(receiptUnreadable||!pendingMatched)text("Admission or receipt unavailable. Do not repeat the operation.",false);
+            else if(session!=null){
+                String phase=session.optString("state","unknown");
+                text("completed".equals(phase)?complete(session)?"Completed · all steps verified":"Completion evidence inconsistent":phase,false);
+                text("Verified steps: "+session.optInt("completed_steps",0)+" / "+session.optInt("steps_total",0)+
+                    " · Failed: "+session.optInt("failed_steps",0),false);
+                if(!terminal(phase)&&nativeId(session.optString("id")))button("Cancel exact active session",!busy,this::cancelCurrent);
+            }
+            if(receiptUnreadable||!pendingMatched||session!=null&&"outcome_unknown".equals(session.optString("state")))
+                button("Review and dismiss unresolved local reference",!busy,this::clearUncertain);
+        }
+        text("Saved workflows",true);
+        JSONArray items=library==null?null:library.optJSONArray("items");
+        if(items==null||items.length()==0)text("No verified inventory available.",false);
+        else for(int i=0;i<items.length();i++){
+            JSONObject row=items.optJSONObject(i);if(row==null||!skillId(row.optString("id")))continue;
+            String id=row.optString("id");
+            button(id+" · v"+row.optInt("version")+" · "+row.optString("state"),!busy,()->{selected=id;refresh();});
+        }
+        JSONObject reviewed=definition;
+        if(reviewed==null)return;
+        JSONObject def=reviewed.optJSONObject("definition");
+        text(reviewed.optString("id")+" · version "+reviewed.optInt("version"),true);
+        text(def.optString("description")+" · Target: "+def.optString("device")+" · Timeout "+def.optInt("timeout_s")+" seconds",false);
+        text("SHA-256 "+reviewed.optString("sha256")+" · "+reviewed.optString("state"),false);
+        JSONArray steps=def.optJSONArray("steps");
+        if(steps!=null)for(int i=0;i<steps.length();i++){
+            JSONObject step=steps.optJSONObject(i);if(step==null)continue;
+            text((i+1)+". "+step.optString("kind")+" · "+step.optString("device",def.optString("device")),true);
+            if(step.has("text"))text("Expected: "+step.optString("text"),false);
+            if(step.optInt("wait_ms")>0)text("Wait: "+step.optInt("wait_ms")+" ms",false);
+            if(step.has("depends_on"))text("Preceding step dependencies (zero-based): "+step.optJSONArray("depends_on"),false);
+            JSONObject payload=step.optJSONObject("payload");
+            if(payload!=null&&payload.length()>0){
+                java.util.Iterator<String> names=payload.keys();
+                while(names.hasNext()){String name=names.next();text(name+": "+payload.optString(name),false);}
+            }
+        }
+        boolean contract=CONTRACT.equals(reviewed.optString("manual_execution_contract"));
+        if(!contract)text("The installed Windows host does not support exact approval-bound execution. Coordinated update required.",false);
+        button("Review and execute approved version",!busy&&contract&&"approved".equals(reviewed.optString("state"))&&
+            reviewed.optLong("approved_ms")>0&&canAdmit(),()->start(reviewed));
+        text("Retained execution history",true);
+        JSONArray runs=history==null?null:history.optJSONArray("items");
+        if(runs==null||runs.length()==0)text("No retained runs.",false);
+        else for(int i=0;i<runs.length();i++){
+            JSONObject row=runs.optJSONObject(i);if(row==null)continue;JSONObject observed=row.optJSONObject("session");
+            if(observed==null)continue;
+            String phase=observed.optString("state","unknown");
+            text("v"+row.optInt("version")+" · "+("completed".equals(phase)&&!complete(observed)?"completion unverified":phase)+
+                " · "+row.optString("request_id"),false);
+        }
+    }
+}
