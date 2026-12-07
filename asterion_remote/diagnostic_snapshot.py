@@ -189,7 +189,8 @@ def collect(*, app: str = "", phone: bool = True, limit: int = 600,
         "ok": True, "schema_version": 1, "snapshot_utc_ms": snapshot_ms,
         "side_effects_performed": False, "source": "authenticated_paired_control",
         "pc_instrumented_events": triage,
-        "pc_incidents":diagnostic_core.incidents(limit=100,app=app),
+        "pc_incidents":diagnostic_core.incidents(limit=100,app=app,
+                                               since_ms=max(0,snapshot_ms-lookback_minutes*60000)),
         "pc_resources": _pc_resources(),
         "android": _phone() if phone else {
             "requested": False, "reachability_verified": False
