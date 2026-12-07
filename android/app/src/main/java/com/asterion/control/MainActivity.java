@@ -1507,7 +1507,7 @@ public final class MainActivity extends Activity {
         VoiceDialogueService v=VoiceDialogueService.active;
         if(v==null){startVoiceQuestions();return;}
         v.beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));
-        toast("Asterion is speaking; answer after the question");
+        toast("Voice exchange requested; check the live session.");
       }catch(Exception e){toast("Voice: "+e.getMessage());}
     });
     wide(voice,voiceTalkAction);
@@ -1523,7 +1523,10 @@ public final class MainActivity extends Activity {
     button(voice,"Voice assistant route","settings",false,this::showOwnerVoiceRoute);
     gap(voice,9);
     button(voice,"Voice language","settings",false,()->VoiceLanguageSettings.show(this,()->toast("Voice language saved")));
+    gap(voice,9);button(voice,"Speech privacy and offline mode","shield",false,this::showVoicePrivacy);
+    gap(voice,9);button(voice,"Check installed speech packs","settings",false,()->VoicePackReadiness.show(this));
     gap(voice,9);button(voice,"Test speaker and microphone now","activity",false,this::testVoiceDialogue);
+    gap(voice,9);button(voice,"Live voice session","activity",false,this::showVoiceAnswerStatus);
     gap(voice,8);voiceTestStatus=t("No local voice test performed in this session.",12,DesignSystem.MUTED,false);
     wide(voice,voiceTestStatus);
     wide(toolsBody,voice);
@@ -3198,21 +3201,27 @@ public final class MainActivity extends Activity {
       return;
     }
     try {
-      Intent test=new Intent(this,VoiceDialogueService.class).setAction("TEST");
+      String id="selftest-"+java.util.UUID.randomUUID();
+      Intent test=new Intent(this,VoiceDialogueService.class).setAction("TEST").putExtra("test_id",id);
       startForegroundService(test);
       if(voiceTestStatus!=null)voiceTestStatus.setText("Starting audible test question…");
-      monitorVoiceTest(System.currentTimeMillis()+65000L);
+      monitorVoiceTest(id,android.os.SystemClock.elapsedRealtime()+145000L);
     }catch(Exception e){
       if(voiceTestStatus!=null)voiceTestStatus.setText("Test start failed: "+e.getClass().getSimpleName());
     }
   }
-  private void monitorVoiceTest(long until){
+  private void monitorVoiceTest(String id,long until){
     handler.postDelayed(()->{
       if(destroyed||voiceTestStatus==null)return;
       VoiceDialogueService service=VoiceDialogueService.active;
       try {
         if(service!=null){
-          JSONObject report=service.report();
+          JSONObject report=service.report().optJSONObject("local_test_receipt");
+          if(report==null||!id.equals(report.optString("id"))){
+            if(android.os.SystemClock.elapsedRealtime()<until)monitorVoiceTest(id,until);
+            else voiceTestStatus.setText("No matching voice test receipt received.");
+            return;
+          }
           String phase=report.optString("phase","initializing");
           String answer=report.optString("transcript","");
           String problem=report.optString("error","");
@@ -3224,11 +3233,11 @@ public final class MainActivity extends Activity {
             (answer.isEmpty()?"":" — heard: "+answer)+
             (problem.isEmpty()?"":" — "+problem));
           if("answered".equals(phase)||"failed".equals(phase)||
-             "unavailable".equals(phase))return;
+             "unavailable".equals(phase)||"rejected".equals(phase)||"interrupted".equals(phase))return;
         }
       }catch(Exception ignored){}
-      if(System.currentTimeMillis()<until)monitorVoiceTest(until);
-      else voiceTestStatus.setText("Voice test timed out; no successful transcript");
+      if(android.os.SystemClock.elapsedRealtime()<until)monitorVoiceTest(id,until);
+      else voiceTestStatus.setText("Voice test timed out; no matching terminal receipt.");
     },350);
   }
   private void showOwnerVoiceRoute(){
@@ -3243,22 +3252,79 @@ public final class MainActivity extends Activity {
         dialog.dismiss();toast("Voice route saved");
       }).setNegativeButton("Cancel",null).show();
   }
+  private void showVoicePrivacy(){
+    if(VoiceDialogueService.active!=null){toast("Stop the voice session before changing speech privacy.");return;}
+    boolean allowed=VoiceDialogueService.systemSpeechAllowed(this);
+    String[] choices={"On-device speech only","Allow Android system speech (may use network)"};
+    new AlertDialog.Builder(this).setTitle("Speech transport").setSingleChoiceItems(choices,allowed?1:0,(d,i)->{
+      d.dismiss();
+      if(i==0){saveSpeechPrivacy(false);return;}
+      new AlertDialog.Builder(this).setTitle("Allow network-capable speech?")
+        .setMessage("Android's selected speech engine may process audio or text using an external service. This does not change the selected assistant route. No automatic download is requested.")
+        .setPositiveButton("Allow Android system speech",(x,y)->saveSpeechPrivacy(true))
+        .setNegativeButton("Cancel",null).show();
+    }).setNegativeButton("Cancel",null).show();
+  }
+  private void saveSpeechPrivacy(boolean allowed){
+    if(VoiceDialogueService.active!=null){toast("Stop the voice session first.");return;}
+    boolean saved=getSharedPreferences("voice_style",MODE_PRIVATE).edit()
+      .putBoolean(VoiceDialogueService.SYSTEM_SPEECH_PREF,allowed).commit();
+    toast(saved?(allowed?"Android system speech allowed":"On-device speech only"):"Speech preference not saved");
+  }
+  private String observedAudioTime(JSONObject timing,String field){
+    return timing!=null&&timing.has(field)&&!timing.isNull(field)?timing.optLong(field)+" ms":"Not observed";
+  }
   private void showVoiceAnswerStatus(){
-    try{
-      VoiceDialogueService session=VoiceDialogueService.active;
-      if(session==null){toast("Speech session not enabled");return;}
-      JSONObject report=session.report();
-      String message="Phase: "+report.optString("phase")+
-        "\nSpeaker started: "+report.optBoolean("speaker_started")+
-        "\nSpeaker completed: "+report.optBoolean("speaker_finished")+
-        "\nOffline recognition available: "+report.optBoolean("on_device_recognition")+
-        "\nMicrophone listening: "+report.optBoolean("microphone_active")+
-        "\nAnswer pending acknowledgment: "+report.optBoolean("answer_pending_ack")+
-        "\nRecognized answer: "+report.optString("transcript","")+
-        "\nError: "+report.optString("error","none");
-      new AlertDialog.Builder(this).setTitle("Speaker and microphone status")
-        .setMessage(message).setPositiveButton("Close",null).show();
-    }catch(Exception e){toast("Voice status unavailable");}
+    VoiceDialogueService session=VoiceDialogueService.active;
+    if(session==null){toast("Speech session not enabled");return;}
+    LinearLayout content=v();
+    content.setPadding(DesignSystem.dp(this,20),DesignSystem.dp(this,12),DesignSystem.dp(this,20),DesignSystem.dp(this,12));
+    TextView phase=t("",18,DesignSystem.TEXT,true),route=t("",13,DesignSystem.MUTED,false),
+        audio=t("",14,DesignSystem.TEXT,false),timings=t("",13,DesignSystem.MUTED,false),
+        transcript=t("",15,DesignSystem.TEXT,false),error=t("",13,DesignSystem.WARNING,false);
+    wide(content,phase);gap(content,8);wide(content,route);gap(content,12);wide(content,audio);
+    gap(content,12);wide(content,timings);gap(content,12);wide(content,transcript);gap(content,8);wide(content,error);
+    android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(content);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Live voice session").setView(scroll)
+      .setPositiveButton("Close",null).setNeutralButton("Interrupt audio",null).create();
+    Runnable refresh=new Runnable(){public void run(){
+      if(destroyed||!dialog.isShowing())return;
+      VoiceDialogueService current=VoiceDialogueService.active;
+      if(current!=session){phase.setText("Session ended");dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);return;}
+      try{
+        JSONObject r=session.report(),timing=r.optJSONObject("audio_timing");
+        phase.setText(r.optString("phase").replace('_',' '));
+        route.setText("Language: "+r.optString("locale")+"\nAssistant route: "+r.optString("owner_voice_route")+
+          "\nDispatch: "+r.optString("last_voice_dispatch").replace('_',' '));
+        audio.setText("Microphone permission: "+(r.optBoolean("microphone_permission")?"Granted":"Missing")+
+          "\nListening: "+(r.optBoolean("microphone_active")?"Active":"Not confirmed")+
+          "\nRecognition engine: "+r.optString("recognizer_backend")+
+          "\nOffline locale recognized: "+(r.optBoolean("offline_locale_recognition_observed")?"Observed":"Not yet observed")+
+          "\nWake detections: "+r.optInt("recognized_wake_count")+
+          "\nSpeaker: "+(r.optBoolean("speaker_finished")?"Completion callback received":r.optBoolean("speaker_started")?"Playing":"Not confirmed")+
+          "\nVoice: "+(r.optBoolean("applied_voice_confirmed")?r.optString("voice"):"Not confirmed")+
+          "\nSystem speech: "+(r.optBoolean("system_speech_explicitly_allowed")?"Allowed":"Not authorized"));
+        timings.setText("Actual audio timing\nSpeaker start: "+observedAudioTime(timing,"speaker_start_ms")+
+          "\nPlayback duration: "+observedAudioTime(timing,"speaker_playback_ms")+
+          "\nMicrophone ready: "+observedAudioTime(timing,"microphone_ready_ms")+
+          "\nSpeech duration: "+observedAudioTime(timing,"speech_duration_ms")+
+          "\nFinal recognition: "+observedAudioTime(timing,"final_recognition_after_speech_ms"));
+        transcript.setText("Spoken prompt / response\n"+r.optString("question","")+
+          "\n\nRecognized transcript\n"+(r.optString("transcript").isEmpty()?"No transcript in this exchange":r.optString("transcript")));
+        error.setText(r.optString("error",""));
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(!r.optBoolean("native_submission_claimed")&&
+          !r.optBoolean("voice_request_awaiting_send")&&!r.optBoolean("assistant_dispatch_active"));
+      }catch(Exception unavailable){error.setText("Live voice status temporarily unavailable");}
+      handler.postDelayed(this,500);
+    }};
+    dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));
+    dialog.setOnShowListener(d->{
+      dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+        try{session.interruptAudioFromOwner();toast("Audio interrupted. Talk to begin another exchange.");}
+        catch(Exception unavailable){toast(unavailable.getMessage());}
+      });
+      refresh.run();
+    });dialog.show();
   }
   private void startVoiceQuestions(){
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
