@@ -182,13 +182,13 @@ def approve(skill_id:str,expected_sha256:str)->dict:
     with _LOCK:
         db=_db()
         try:
-            entry=db.execute("SELECT sha256 FROM skills WHERE id=?",
+            entry=db.execute("SELECT sha256,approved_ms FROM skills WHERE id=?",
                              (skill_id,)).fetchone()
             if not entry:raise KeyError(skill_id)
             if entry["sha256"]!=expected_sha256:
                 raise ValueError("definition_changed_before_approval")
             db.execute("""UPDATE skills SET state='approved',approved_ms=?
-              WHERE id=?""",(time.time_ns()//1000000,skill_id))
+              WHERE id=?""",(max(time.time_ns()//1000000,entry["approved_ms"]+1),skill_id))
         finally:db.close()
     return {"ok":True,"id":skill_id,"state":"approved",
             "sha256":expected_sha256}
@@ -229,7 +229,22 @@ def runs(skill_id:str,limit:int=40)->dict:
             "sha256":row["sha256"],"created_ms":row["created_ms"],"session":_run_receipt(row)} for row in records]}
 
 
-def execute(skill_id:str,expected_sha256:str,request_id:str)->dict:
+def execution_receipt(skill_id:str,expected_sha256:str,request_id:str)->dict|None:
+    """Read an existing admission only; never reserve or dispatch a new run."""
+    _valid_id(skill_id)
+    with _LOCK:
+        db=_db()
+        try:
+            row=db.execute("SELECT * FROM skill_runs WHERE request_id=?",(request_id,)).fetchone()
+            if row is None:return None
+            if row["skill_id"]!=skill_id or row["sha256"]!=expected_sha256:
+                raise ValueError("request_identity_conflict")
+            return dict(_run_receipt(row))
+        finally:db.close()
+
+
+def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:int|None=None,
+            expected_approval_ms:int|None=None)->dict:
     """Reserve one exact approved version before submitting its native session.
 
     An uncertain admission is retained, not replayed. A repeated request for a
@@ -252,7 +267,9 @@ def execute(skill_id:str,expected_sha256:str,request_id:str)->dict:
                         "version":prior["version"],"session":dict(_run_receipt(prior),reused=True),"reused":True,
                         "verification":"session_receipt_only"}
             entry=details(skill_id)
-            if entry["state"]!="approved" or entry["sha256"]!=expected_sha256:
+            if (entry["state"]!="approved" or entry["sha256"]!=expected_sha256 or
+                (expected_version is not None and entry["version"]!=expected_version) or
+                (expected_approval_ms is not None and entry["approved_ms"]!=expected_approval_ms)):
                 raise PermissionError("skill_not_approved_or_changed")
             request=entry["definition"]
             if hashlib.sha256(_canonical(request).encode("utf8")).hexdigest()!=expected_sha256:
