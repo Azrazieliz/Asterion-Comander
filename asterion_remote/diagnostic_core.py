@@ -96,6 +96,13 @@ def _db():
             sha256 TEXT NOT NULL,
             content_json TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS incident_latest_snapshots(
+            incident_id TEXT PRIMARY KEY,
+            captured_utc_ms INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            content_json TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_events_app_operation ON events(app,operation_id,seq);
     """)
     return connection
 
@@ -133,6 +140,60 @@ def _sanitize_attributes(value: Any) -> dict:
     return result
 
 
+def _incident_fingerprint(app, component, kind, state, attrs):
+    # The former fingerprint merged unrelated HTTP statuses, provider failures
+    # and handshake reasons. Do not retroactively repartition historical rows:
+    # older incident IDs/evidence are retained under their original fingerprint.
+    identity={"version":2,"app":app,"component":component,"kind":kind,
+              "state":state,"classification":{key:attrs[key] for key in
+              ("error_class","exception_class","error_code","stage","reason",
+               "status_code","provider","transport","endpoint_kind")
+              if key in attrs}}
+    return hashlib.sha256(json.dumps(identity,sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()[:32]
+
+
+def _snapshot_payload(con, *, incident_id, fingerprint, seq, timestamp, app,
+                      component, session_id, trace_id, operation_id):
+    # First capture the exact triggering row and its closest related context.
+    # Do not let unrelated high-volume events displace the failed operation.
+    filters=["app=?","recorded_utc_ms>=?","seq<=?"]
+    args=[app,timestamp-300000,seq]
+    if trace_id!="unspecified":
+        scope="same_app_trace"
+        filters.append("trace_id=?");args.append(trace_id)
+    elif operation_id!="unspecified":
+        scope="same_app_operation"
+        filters.append("operation_id=?");args.append(operation_id)
+    else:
+        scope="same_app_component"
+        filters.append("component=?");args.append(component)
+    if session_id!="unspecified":
+        filters.append("session_id=?");args.append(session_id)
+    con.row_factory=sqlite3.Row
+    rows=con.execute("""SELECT seq,event_id,recorded_utc_ms,session_id,trace_id,
+                        operation_id,app,component,kind,state,severity,attributes_json
+                        FROM events WHERE """+" AND ".join(filters)+
+                     " ORDER BY seq DESC LIMIT 31",tuple(args)).fetchall()
+    snapshot_events=[]
+    for entry in reversed(rows[:30]):
+        row=dict(entry)
+        row["attributes"]=json.loads(row.pop("attributes_json"))
+        snapshot_events.append(row)
+    if not snapshot_events or snapshot_events[-1]["seq"]!=seq:
+        raise RuntimeError("Incident trigger missing from its own evidence")
+    snapshot={
+        "schema_version":2,"incident_id":incident_id,"fingerprint":fingerprint,
+        "trigger_seq":seq,"captured_utc_ms":timestamp,
+        "classification":"unresolved","scope":"redacted_control_instrumented_events",
+        "correlation_scope":scope,"trigger_trace_id":trace_id,
+        "trigger_operation_id":operation_id,"trigger_session_id":session_id,
+        "grouping_version":2,"context_may_be_truncated":len(rows)>30,
+        "post_failure_capture":False,"events":snapshot_events,
+    }
+    body=json.dumps(snapshot,sort_keys=True,separators=(",",":"))
+    return (incident_id,timestamp,hashlib.sha256(body.encode("utf8")).hexdigest(),body)
+
+
 def record(
     kind: str, *,
     app: str = "asterion.control",
@@ -159,7 +220,7 @@ def record(
     event_id = uuid.uuid4().hex
     timestamp = time.time_ns() // 1_000_000
     should_incident = incident or kind in _INCIDENT_KINDS or (severity in {"error", "critical"} and state in _TERMINAL_FAILURES)
-    fingerprint = hashlib.sha256(f"{app}\n{component}\n{kind}\n{attrs.get('error_class','')}\n{attrs.get('error_code','')}\n{attrs.get('stage','')}".encode()).hexdigest()[:32]
+    fingerprint = _incident_fingerprint(app,component,kind,state,attrs)
     with _LOCK:
         con = _db()
         try:
@@ -181,44 +242,29 @@ def record(
                        ON CONFLICT(fingerprint) DO UPDATE SET
                        last_seq=excluded.last_seq,count=count+1,last_seen_ms=excluded.last_seen_ms""",
                     (uuid.uuid4().hex,fingerprint,seq,seq,1,app,kind,component,
-                     attrs.get("reason",attrs.get("error_class",""))[:160],timestamp,timestamp),
+                     str(attrs.get("reason",attrs.get("error_class","")))[:160],timestamp,timestamp),
                 )
                 event_incident_id=con.execute(
                     "SELECT incident_id FROM incidents WHERE fingerprint=?",
                     (fingerprint,)).fetchone()[0]
-                if not con.execute(
+                first_exists=con.execute(
                     "SELECT 1 FROM incident_snapshots WHERE incident_id=?",
-                    (event_incident_id,)).fetchone():
-                    # Immutable pre-failure window. Same-app, bounded to 30
-                    # sanitized records from the last five minutes.
-                    con.row_factory=sqlite3.Row
-                    rows=con.execute(
-                        """SELECT seq,event_id,recorded_utc_ms,session_id,trace_id,
-                            operation_id,app,component,kind,state,severity,attributes_json
-                            FROM events WHERE app=? AND recorded_utc_ms>=? AND seq<=?
-                            ORDER BY seq DESC LIMIT 30""",
-                        (app,timestamp-300000,seq)).fetchall()
-                    snapshot_events=[]
-                    for entry in reversed(rows):
-                        row=dict(entry)
-                        row["attributes"]=json.loads(row.pop("attributes_json"))
-                        snapshot_events.append(row)
-                    snapshot={
-                        "schema_version":1,"incident_id":event_incident_id,
-                        "fingerprint":fingerprint,"trigger_seq":seq,
-                        "captured_utc_ms":timestamp,
-                        "classification":"unresolved",
-                        "scope":"redacted_control_instrumented_events",
-                        "post_failure_capture":False,
-                        "events":snapshot_events,
-                    }
-                    body=json.dumps(snapshot,sort_keys=True,separators=(",",":"))
-                    signature=hashlib.sha256(body.encode("utf8")).hexdigest()
-                    con.execute(
-                        """INSERT INTO incident_snapshots(
-                            incident_id,captured_utc_ms,sha256,content_json)
-                            VALUES(?,?,?,?)""",
-                        (event_incident_id,timestamp,signature,body))
+                    (event_incident_id,)).fetchone() is not None
+                payload=_snapshot_payload(con,incident_id=event_incident_id,
+                    fingerprint=fingerprint,seq=seq,timestamp=timestamp,app=app,
+                    component=component,session_id=session_id,trace_id=trace_id,
+                    operation_id=operation_id)
+                if not first_exists:
+                    con.execute("""INSERT INTO incident_snapshots
+                        (incident_id,captured_utc_ms,sha256,content_json) VALUES(?,?,?,?)""",payload)
+                else:
+                    # Keep first occurrence immutable. Independently retain the
+                    # newest occurrence before its pre-failure events are pruned.
+                    con.execute("""INSERT INTO incident_latest_snapshots
+                        (incident_id,captured_utc_ms,sha256,content_json) VALUES(?,?,?,?)
+                        ON CONFLICT(incident_id) DO UPDATE SET
+                            captured_utc_ms=excluded.captured_utc_ms,sha256=excluded.sha256,
+                            content_json=excluded.content_json""",payload)
             # Bounded local journal, deterministic oldest-first pruning.
             if seq % 128 == 0:
                 con.execute("DELETE FROM events WHERE seq <= (SELECT COALESCE(MAX(seq),0)-? FROM events)",(_DEFAULT_LIMIT,))
@@ -227,6 +273,7 @@ def record(
                     (90*24*60*60*1000,_DEFAULT_INCIDENT_LIMIT),
                 )
                 con.execute("DELETE FROM incident_snapshots WHERE incident_id NOT IN (SELECT incident_id FROM incidents)")
+                con.execute("DELETE FROM incident_latest_snapshots WHERE incident_id NOT IN (SELECT incident_id FROM incidents)")
             con.execute("COMMIT")
         except BaseException:
             con.execute("ROLLBACK")
@@ -287,29 +334,53 @@ def incidents(*, limit: int = 100, app: str = "") -> dict:
 
 
 
+def _verified_snapshot(raw,digest,incident_id,expected_sequence):
+    actual=hashlib.sha256(raw.encode("utf8")).hexdigest()
+    if actual!=digest:
+        raise RuntimeError("Incident evidence integrity check failed")
+    evidence=json.loads(raw)
+    if (evidence.get("incident_id")!=incident_id or
+            evidence.get("trigger_seq")!=expected_sequence):
+        raise RuntimeError("Incident evidence identity mismatch")
+    return evidence
+
+
 def incident_bundle(incident_id: str) -> dict | None:
-    """Retrieve the exact immutable, sanitized evidence captured at first trigger."""
+    """Read both the immutable original and independently retained latest occurrence."""
     if not isinstance(incident_id,str) or not re.fullmatch(r"[0-9a-f]{32}",incident_id):
         raise ValueError("Invalid incident identifier")
     rows=_query(
-        """SELECT s.sha256,s.content_json,
-            i.count,i.first_seen_ms,i.last_seen_ms
+        """SELECT s.sha256,s.content_json,i.first_seq,i.last_seq,
+            i.count,i.first_seen_ms,i.last_seen_ms,
+            latest.sha256 AS latest_sha256,latest.content_json AS latest_content_json
             FROM incident_snapshots s JOIN incidents i
             ON s.incident_id=i.incident_id
+            LEFT JOIN incident_latest_snapshots latest ON latest.incident_id=i.incident_id
             WHERE s.incident_id=?""",(incident_id,))
     if not rows:
         return None
     saved=rows[0]
-    raw=saved["content_json"]
-    actual=hashlib.sha256(raw.encode("utf8")).hexdigest()
-    if actual!=saved["sha256"]:
-        raise RuntimeError("Incident evidence integrity check failed")
-    evidence=json.loads(raw)
-    # Preserve immutable contents and hash; aggregate count is separate metadata.
-    return {"ok":True,"evidence_sha256":actual,"evidence":evidence,
+    evidence=_verified_snapshot(saved["content_json"],saved["sha256"],
+                                incident_id,saved["first_seq"])
+    latest=None
+    latest_digest=None
+    if saved["latest_content_json"] is not None:
+        latest_digest=saved["latest_sha256"]
+        latest=_verified_snapshot(saved["latest_content_json"],latest_digest,
+                                  incident_id,saved["last_seq"])
+    elif saved["first_seq"]==saved["last_seq"]:
+        latest=evidence
+        latest_digest=saved["sha256"]
+    # A legacy aggregate can lack a retained latest snapshot. Never present
+    # the first old incident as if it were the newest observed failure.
+    return {"ok":True,"evidence_sha256":saved["sha256"],"evidence":evidence,
             "occurrences":saved["count"],
             "first_seen_ms":saved["first_seen_ms"],
             "last_seen_ms":saved["last_seen_ms"],
+            "first_sequence":saved["first_seq"],"last_sequence":saved["last_seq"],
+            "latest_evidence":latest,"latest_evidence_sha256":latest_digest,
+            "latest_evidence_available":latest is not None,
+            "grouping_version":evidence.get("grouping_version",1),
             "immutable_snapshot":True,"redacted":True}
 
 
