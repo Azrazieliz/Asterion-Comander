@@ -81,6 +81,71 @@ class DiagnosticJournalTests(unittest.TestCase):
         with self.assertRaises(ValueError):diag.events(limit=1000)
         with self.assertRaises(ValueError):diag.incidents(limit=-1)
 
+    def test_distinct_provider_status_and_transport_reason_do_not_merge(self):
+        def fail(**attrs):
+            return diag.record("http_failure",app="asterion.nexus",component="provider",
+                state="failed",severity="error",attributes={"stage":"response",**attrs})
+        a=fail(provider="one",status_code=403,reason="access_denied")
+        self.assertEqual(a["incident_id"],fail(provider="one",status_code=403,reason="access_denied")["incident_id"])
+        others=[fail(provider="two",status_code=403,reason="access_denied"),
+                fail(provider="one",status_code=429,reason="access_denied"),
+                fail(provider="one",status_code=403,reason="session_expired"),
+                fail(provider="one",status_code=403,reason="access_denied",transport="native_wss")]
+        self.assertEqual(len({a["incident_id"],*[x["incident_id"] for x in others]}),5)
+        self.assertEqual(len(diag.incidents()["incidents"]),5)
+        numeric=fail(provider="one",status_code=500,reason=13)
+        self.assertTrue(numeric["ok"])
+        self.assertEqual(diag.incident_bundle(numeric["incident_id"])["evidence"]["events"][-1]["attributes"]["reason"],13)
+
+    def test_first_and_latest_evidence_retained_with_operation_context(self):
+        app="asterion.nexus"
+        first_pre=diag.record("request_start",app=app,component="provider",trace_id="trace-first",operation_id="first")
+        for i in range(35):
+            diag.record("unrelated",app=app,component="other",trace_id="noise")
+        first=diag.record("http_failure",app=app,component="provider",trace_id="trace-first",
+                         operation_id="first",attributes={"stage":"response","status_code":403})
+        original=diag.incident_bundle(first["incident_id"])
+        self.assertEqual(original["evidence"]["correlation_scope"],"same_app_trace")
+        self.assertEqual([x["seq"] for x in original["evidence"]["events"]],[first_pre["sequence"],first["sequence"]])
+        latest_pre=diag.record("request_start",app=app,component="provider",trace_id="trace-latest",operation_id="second")
+        repeat=diag.record("http_failure",app=app,component="provider",trace_id="trace-latest",
+                          operation_id="second",attributes={"stage":"response","status_code":403})
+        self.assertEqual(first["incident_id"],repeat["incident_id"])
+        result=diag.incident_bundle(first["incident_id"])
+        self.assertEqual(result["evidence"],original["evidence"])
+        self.assertEqual(result["evidence_sha256"],original["evidence_sha256"])
+        self.assertEqual(result["occurrences"],2)
+        self.assertEqual(result["latest_evidence"]["trigger_seq"],repeat["sequence"])
+        self.assertEqual([x["seq"] for x in result["latest_evidence"]["events"]],[latest_pre["sequence"],repeat["sequence"]])
+        self.assertNotEqual(result["latest_evidence_sha256"],result["evidence_sha256"])
+        # Event retention is independent of evidence retention.
+        con=diag._db()
+        try:
+            con.execute("DELETE FROM events")
+        finally:con.close()
+        self.assertEqual(diag.incident_bundle(first["incident_id"]),result)
+
+    def test_repeated_legacy_incident_without_latest_snapshot_is_not_fabricated(self):
+        first=diag.record("crash",state="crashed",attributes={"reason":"fixture"})
+        con=diag._db()
+        try:
+            con.execute("UPDATE incidents SET count=2,last_seq=last_seq+1 WHERE incident_id=?",(first["incident_id"],))
+        finally:con.close()
+        result=diag.incident_bundle(first["incident_id"])
+        self.assertFalse(result["latest_evidence_available"])
+        self.assertIsNone(result["latest_evidence"])
+        self.assertEqual(result["evidence"]["trigger_seq"],first["sequence"])
+
+    def test_latest_incident_evidence_integrity_is_independent(self):
+        first=diag.record("crash",state="crashed",attributes={"reason":"fixture"})
+        diag.record("crash",state="crashed",attributes={"reason":"fixture"})
+        con=diag._db()
+        try:
+            con.execute("UPDATE incident_latest_snapshots SET content_json='{}' WHERE incident_id=?",(first["incident_id"],))
+        finally:con.close()
+        with self.assertRaisesRegex(RuntimeError,"integrity"):
+            diag.incident_bundle(first["incident_id"])
+
 
 if __name__=="__main__":
     unittest.main()
