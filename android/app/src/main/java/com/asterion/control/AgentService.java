@@ -199,10 +199,11 @@ public final class AgentService extends Service {
             continue; // Never expose the native Control listener over public IP directly.
           }
           client.setSoTimeout(8500);
+          long acceptedNanos=System.nanoTime();
           openClients.add(client);
           try{
             if(!alive||listenerOwner!=this)throw new java.util.concurrent.RejectedExecutionException();
-            clients.execute(()->{try{handle(client);}finally{openClients.remove(client);}});
+            clients.execute(()->{try{handle(client,acceptedNanos);}finally{openClients.remove(client);}});
           }catch(java.util.concurrent.RejectedExecutionException saturated){
             openClients.remove(client);
             try{client.close();}catch(Exception ignored){}
@@ -267,8 +268,9 @@ public final class AgentService extends Service {
     openClients.clear();
     clients.getQueue().clear();
   }
-  private void handle(Socket socket){try(Socket s=socket){
-    InputStream in=new BufferedInputStream(s.getInputStream());OutputStream out=new BufferedOutputStream(s.getOutputStream());
+  private void handle(Socket socket,long acceptedNanos){try(Socket s=socket){
+    NativeRequestInput bounded=new NativeRequestInput(s.getInputStream(),s::setSoTimeout,acceptedNanos,15000L);
+    InputStream in=new BufferedInputStream(bounded);OutputStream out=new BufferedOutputStream(s.getOutputStream());
     String first=line(in);String[] request=first.split(" ");if(request.length<2){json(out,400,error("Malformed request"));return;}
     String method=request[0],path=request[1].split("\\?")[0];
     String auth="";int len=0;long offset=-1;
@@ -295,6 +297,7 @@ public final class AgentService extends Service {
         // supply bytes. A truncated chunk is not admitted for publication.
         byte[] chunk=in.readNBytes(len);
         if(chunk.length!=len){json(out,400,error("Truncated transfer chunk"));return;}
+        bounded.checkDeadline();
         if(!requestAuthorized(auth,method,path)){json(out,403,error("Transfer authorization changed"));return;}
         json(out,200,transfers.append(id,offset,new java.io.ByteArrayInputStream(chunk),len));
       }catch(Exception e){json(out,400,error(e.getMessage()));}
@@ -304,6 +307,7 @@ public final class AgentService extends Service {
     byte[] data=in.readNBytes(len);
     if(data.length!=len){json(out,400,error("Truncated JSON request"));return;}
     JSONObject body=len>0?new JSONObject(new String(data,StandardCharsets.UTF_8)):new JSONObject();
+    bounded.checkDeadline();
     if(!requestAuthorized(auth,method,path)){
       json(out,403,error("Request authorization changed"));return;
     }
