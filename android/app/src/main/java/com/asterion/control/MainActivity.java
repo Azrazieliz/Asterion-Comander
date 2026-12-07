@@ -3299,9 +3299,10 @@ public final class MainActivity extends Activity {
         audio.setText("Microphone permission: "+(r.optBoolean("microphone_permission")?"Granted":"Missing")+
           "\nListening: "+(r.optBoolean("microphone_active")?"Active":"Not confirmed")+
           "\nRecognition engine: "+r.optString("recognizer_backend")+
+          "\nOffline recognition available: "+(r.optBoolean("on_device_recognition")?"Engine reported":"Engine unavailable")+
           "\nOffline locale recognized: "+(r.optBoolean("offline_locale_recognition_observed")?"Observed":"Not yet observed")+
           "\nWake detections: "+r.optInt("recognized_wake_count")+
-          "\nSpeaker: "+(r.optBoolean("speaker_finished")?"Completion callback received":r.optBoolean("speaker_started")?"Playing":"Not confirmed")+
+          "\nSpeaker completed: "+(r.optBoolean("speaker_finished")?"Completion callback received":r.optBoolean("speaker_started")?"Playing; completion pending":"Not confirmed")+
           "\nVoice: "+(r.optBoolean("applied_voice_confirmed")?r.optString("voice"):"Not confirmed")+
           "\nSystem speech: "+(r.optBoolean("system_speech_explicitly_allowed")?"Allowed":"Not authorized"));
         timings.setText("Actual audio timing\nSpeaker start: "+observedAudioTime(timing,"speaker_start_ms")+
