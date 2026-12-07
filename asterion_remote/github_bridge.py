@@ -270,10 +270,44 @@ def batch_transfer_body(request):
     return dict(args,request_id=ident)
 
 
+def folder_operation_request_id(request):
+    identity=request.get("id")
+    if not isinstance(identity,str) or not NAME.fullmatch(identity):
+        raise ValueError("Folder operation requires a stable bridge command identity")
+    expected=hashlib.sha256(("control-folder-operation:"+identity).encode()).hexdigest()[:32]
+    args=request.get("params",{})
+    if not isinstance(args,dict) or ("request_id" in args and args["request_id"]!=expected):
+        raise ValueError("Folder operation identity differs from immutable queue command")
+    return expected
+
+
+def folder_operation_body(request):
+    args=request.get("params",{})
+    ident=folder_operation_request_id(request)
+    if set(args)-{"request_id","action","source_path","destination_folder"} or args.get("action") not in ("prepare","restore"):
+        raise ValueError("Invalid local folder operation")
+    for field in ("source_path","destination_folder"):
+        path=args.get(field)
+        if not isinstance(path,str) or not 1<=len(path)<=2048 or any(ord(c)<32 or ord(c)==127 for c in path):
+            raise ValueError("Choose exact authorized Windows paths")
+    return dict(args,request_id=ident)
+
+
 def run(request,key):
     op=request['op']
     args=request.get('params',{})
     if not isinstance(args,dict): raise ValueError('Invalid arguments')
+    # Explicit Windows archive preparation/restoration. Reuse the local
+    # authorized folder job; no shell, arbitrary phone URI or new transfer
+    # protocol. The subsequent archive transfer is separately authorized.
+    if op=="pc_folder_operation_start":
+        return pc("/api/v1/phone/folder-operations",key,"POST",folder_operation_body(request))
+    if op in ("pc_folder_operation_status","pc_folder_operation_cancel"):
+        ident=args.get("operation_id")
+        if set(args)!={"operation_id"} or not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident):
+            raise ValueError("Invalid retained folder operation identity")
+        endpoint="/api/v1/phone/folder-operations/"+ident
+        return pc(endpoint+"/cancel",key,"POST",{}) if op.endswith("_cancel") else pc(endpoint,key)
     # File transfer has its own native queue and does not occupy a shell slot.
     if op=="phone_transfer_batch_start":
         return pc("/api/v1/phone/transfer-batches",key,"POST",batch_transfer_body(request))
