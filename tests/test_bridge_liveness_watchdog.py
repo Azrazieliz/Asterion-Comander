@@ -172,13 +172,14 @@ def test_transfer_submission_reconciles_verified_file_not_queue_ack(tmp_path,mon
     command=tmp_path/'commands'/'active'/'transfer-job.json'
     command.write_text(json.dumps({'id':'transfer-job','op':'phone_transfer_start',
         'params':{'pc_path':'file.apk'}}))
-    native_id='a'*32
+    native_id=worker.github_bridge.forward_transfer_request_id({"id":"transfer-job"})
     calls=[]
     def invoke(task,key):
         calls.append(task['op'])
         if task['op']=='phone_transfer_start':return {'id':native_id,'status':'queued'}
-        return {'id':native_id,'state':'completed','size':7,'bytes_sent':7,
-            'result':{'verified':True,'size':7,'sha256':'b'*64,
+        assert task['params']['transfer_id']==native_id
+        return {'id':native_id,'state':'completed','direction':'pc_to_phone','size':7,'bytes_sent':7,'sha256':'b'*64,
+            'result':{'verified':True,'name':'file.apk','size':7,'sha256':'b'*64,
                 'location':'Downloads/Asterion Control/file.apk','android_uri':'content://downloads/9'}}
     monkeypatch.setattr(worker,'run',invoke)
     assert worker.cycle('redacted')==1
