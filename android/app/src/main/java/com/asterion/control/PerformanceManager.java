@@ -28,7 +28,12 @@ final class PerformanceManager {
   private static volatile boolean lastLowMemory=false;
   private static volatile int lastBattery=-1;
   private static final long SAMPLE_INTERVAL_MS=5000;
-  private static final long BOOST_DURATION_MS=20*60*1000L;
+  private static final PerformancePolicy.Governor governor=new PerformancePolicy.Governor();
+  private static CaptureService.Metrics previousCapture;
+  private static PerformancePolicy.Measurement measured=PerformancePolicy.measure(false,false,0,0,0,0,0);
+  private static long measuredWindowMs=0,boostElapsedDeadline=0;
+  private static boolean memoryKnown=false;
+  private static final long BOOST_DURATION_MS=PerformancePolicy.BOOST_MS;
   private static final String[] MODES={"automatic","foreground","full","quiet"};
   private PerformanceManager(){}
 
@@ -46,15 +51,20 @@ final class PerformanceManager {
 
   static synchronized JSONObject setMode(Context c,String mode)throws Exception{
     if(!valid(mode))throw new IllegalArgumentException("Unsupported performance mode");
-    prefs(c).edit().putString("mode",mode).remove("temporary_until").apply();
+    if(!prefs(c).edit().putString("mode",mode).remove("temporary_until")
+       .remove("temporary_started").commit())throw new IllegalStateException("Performance preference unavailable");
+    boostElapsedDeadline=0;
     lastSampleElapsed=0;
     sample(c,true);
     return status(c);
   }
   static synchronized JSONObject prioritizeForegroundNow(Context c)throws Exception{
-    long until=System.currentTimeMillis()+BOOST_DURATION_MS;
-    prefs(c).edit().putString("mode","foreground")
-      .putLong("temporary_until",until).apply();
+    long started=System.currentTimeMillis(),until=started+BOOST_DURATION_MS;
+    // Keep the user's selected base mode. A temporary override never changes
+    // it, and elapsed time prevents wall-clock rollback extending a live boost.
+    if(!prefs(c).edit().putLong("temporary_started",started)
+      .putLong("temporary_until",until).commit())throw new IllegalStateException("Performance preference unavailable");
+    boostElapsedDeadline=SystemClock.elapsedRealtime()+BOOST_DURATION_MS;
     lastSampleElapsed=0;
     sample(c,true);
     return status(c);
@@ -74,24 +84,36 @@ final class PerformanceManager {
     }
   }
   private static void sample(Context c,boolean force){
-    long now=SystemClock.elapsedRealtime();
-    if(!force&&now-lastSampleElapsed<SAMPLE_INTERVAL_MS)return;
-    lastSampleElapsed=now;
-    String mode=prefs(c).getString("mode","automatic");
+    long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+    SharedPreferences p=prefs(c);
+    String mode=p.getString("mode","automatic");
     if(!valid(mode))mode="automatic";
-    long until=prefs(c).getLong("temporary_until",0);
-    if(until>0&&System.currentTimeMillis()>=until){
-      prefs(c).edit().putString("mode","automatic").remove("temporary_until").apply();
-      mode="automatic";
+    long until=p.getLong("temporary_until",0),started=p.getLong("temporary_started",0);
+    boolean boost=PerformancePolicy.boostActive(started,until,wall)&&
+      (boostElapsedDeadline==0||now<boostElapsedDeadline);
+    boolean expired=until>0&&!boost;
+    if(expired){
+      SharedPreferences.Editor cleanup=p.edit().remove("temporary_until").remove("temporary_started");
+      // Legacy builds replaced the permanent mode with foreground. Its
+      // previous setting was not retained; preserve the legacy expiry behavior.
+      if(started==0&&"foreground".equals(mode)){mode="automatic";cleanup.putString("mode",mode);}
+      cleanup.apply();boostElapsedDeadline=0;
     }
+    if(boost){
+      if(boostElapsedDeadline==0)boostElapsedDeadline=now+(until-wall);
+      mode="foreground";
+    }
+    if(!force&&!expired&&lastSampleElapsed>0&&now-lastSampleElapsed<SAMPLE_INTERVAL_MS)return;
+    lastSampleElapsed=now;
 
     PowerManager power=(PowerManager)c.getSystemService(Context.POWER_SERVICE);
     int thermal=power==null?-1:power.getCurrentThermalStatus();
     ActivityManager activity=(ActivityManager)c.getSystemService(Context.ACTIVITY_SERVICE);
     ActivityManager.MemoryInfo memory=new ActivityManager.MemoryInfo();
     if(activity!=null)activity.getMemoryInfo(memory);
-    boolean pressure=memory.lowMemory||
-      (memory.totalMem>0&&memory.availMem*100/memory.totalMem<12);
+    memoryKnown=activity!=null&&memory.totalMem>0&&memory.availMem>=0&&memory.availMem<=memory.totalMem;
+    boolean pressure=memoryKnown&&(memory.lowMemory||
+      (double)memory.availMem/memory.totalMem<0.12);
     Intent battery=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
     int level=battery==null?-1:battery.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
     int scale=battery==null?-1:battery.getIntExtra(BatteryManager.EXTRA_SCALE,-1);
@@ -101,29 +123,41 @@ final class PerformanceManager {
     lastThermal=thermal;lastAvailable=memory.availMem;lastTotal=memory.totalMem;
     lastLowMemory=pressure;lastBattery=percent;
 
-    // Thermal safety overrides all user modes; do not attempt OS throttling bypass.
-    if(thermal>=PowerManager.THERMAL_STATUS_SEVERE){
-      tune(950,43,18000,mode,"thermal_severe");
-    }else if(thermal>=PowerManager.THERMAL_STATUS_MODERATE||pressure){
-      tune(440,50,9000,mode,pressure?"memory_pressure":"thermal_moderate");
-    }else if("foreground".equals(mode)){
-      tune(430,48,11000,mode,"prioritize_foreground_app");
-    }else if("quiet".equals(mode)){
-      tune(800,45,16000,mode,"quiet_control");
-    }else if("full".equals(mode)){
-      tune(65,62,3000,mode,"full_observation");
-    }else if(percent>=0&&percent<15&&!plugged){
-      tune(400,52,9000,mode,"low_battery");
-    }else{
-      tune(65,62,3000,mode,"normal");
+    CaptureService.Metrics capture=CaptureService.metrics();
+    if(previousCapture==null||!capture.active||capture.generation!=previousCapture.generation){
+      measured=PerformancePolicy.measure(false,false,0,0,0,0,0);
+      measuredWindowMs=0;previousCapture=capture;
+    }else if(capture.elapsed-previousCapture.elapsed>=1000L){
+      measuredWindowMs=capture.elapsed-previousCapture.elapsed;
+      measured=PerformancePolicy.measure(capture.active,previousCapture.active,capture.generation,
+        previousCapture.generation,measuredWindowMs,capture.frames-previousCapture.frames,
+        capture.encodeMillis-previousCapture.encodeMillis);
+      previousCapture=capture;
     }
+    // A user mode, pressure ceiling and measured encoder load are combined;
+    // a safety limit can never increase a previously quieter workload.
+    PerformancePolicy.Budget budget=governor.update(mode,thermal,memoryKnown,pressure,
+      percent>=0&&percent<15&&!plugged,capture.generation,
+      measured.available?measured.meanEncodeMs:Double.NaN);
+    tune(budget.interval,budget.quality,budget.observation,mode,budget.reason);
   }
 
   static synchronized JSONObject status(Context c)throws Exception{
     sample(c,false);
     long until=prefs(c).getLong("temporary_until",0);
+    CaptureService.Metrics capture=CaptureService.metrics();
+    boolean sampleValid=measured.available&&previousCapture!=null&&capture.active&&
+      capture.generation==previousCapture.generation&&
+      capture.elapsed-previousCapture.elapsed<=2*SAMPLE_INTERVAL_MS;
     return new JSONObject()
-      .put("ok",true).put("requested_mode",activeMode)
+      .put("ok",true).put("requested_mode",prefs(c).getString("mode","automatic"))
+      .put("effective_mode",activeMode)
+      .put("measurement_available",sampleValid)
+      .put("measurement_window_ms",sampleValid?measuredWindowMs:0)
+      .put("measured_fps",sampleValid?measured.fps:JSONObject.NULL)
+      .put("mean_encode_ms",sampleValid&&Double.isFinite(measured.meanEncodeMs)?measured.meanEncodeMs:JSONObject.NULL)
+      .put("capture_encode_duty_percent",sampleValid?measured.encodeDutyPercent:JSONObject.NULL)
+      .put("memory_measurement_available",memoryKnown)
       .put("reason",reason)
       .put("capture_interval_ms",captureIntervalMs)
       .put("jpeg_quality",jpegQuality)
@@ -135,10 +169,10 @@ final class PerformanceManager {
       .put("available_memory_bytes",lastAvailable)
       .put("total_memory_bytes",lastTotal)
       .put("battery_percent",lastBattery)
-      .put("capture_active",CaptureService.active)
-      .put("frames_encoded",CaptureService.framesEncoded)
-      .put("frames_skipped",CaptureService.framesSkipped)
-      .put("last_encode_ms",CaptureService.lastEncodeDurationMs)
+      .put("capture_active",capture.active)
+      .put("frames_encoded",capture.frames)
+      .put("frames_skipped",capture.skipped)
+      .put("last_encode_ms",capture.active?capture.lastEncodeMs:JSONObject.NULL)
       .put("direct_control_preserved",true)
       .put("voice_and_cycles_preserved",true)
       .put("system_clock_control",false)
