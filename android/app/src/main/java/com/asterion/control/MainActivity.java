@@ -1560,6 +1560,12 @@ public final class MainActivity extends Activity {
     gap(transfer,9);transferFeedback=t("No transfer active. File contents use the paired private connection, never GitHub or ADB.",12,DesignSystem.MUTED,false);
     transferFeedback.setMaxLines(6);wide(transfer,transferFeedback);wide(advancedPanel,transfer);
 
+    gap(advancedPanel,12);LinearLayout workflows=card();
+    rowTitle(workflows,"Workflow execution","Review an approved workflow, run exact steps and inspect retained native results",
+      icon("activity",DesignSystem.TEAL,22));
+    gap(workflows,12);button(workflows,"Open workflow execution workspace","activity",true,()->WorkflowRunnerUi.show(this));
+    wide(advancedPanel,workflows);
+
     gap(advancedPanel,12);LinearLayout updater=card();
     rowTitle(updater,"Asterion Control updates","Official signed releases · install without losing data",icon("refresh",DesignSystem.TEAL,22));
     gap(updater,12);button(updater,"Check for updates","refresh",true,
