@@ -223,7 +223,7 @@ def run(request,key):
     if not isinstance(args,dict): raise ValueError('Invalid arguments')
     # File transfer has its own native queue and does not occupy a shell slot.
     if op=='phone_transfer_start':
-        if set(args)-{'pc_path','name'}:
+        if set(args)-{'pc_path','name','request_id'}:
             raise ValueError('Unsupported transfer arguments')
         path=args.get('pc_path')
         name=args.get('name')
@@ -233,7 +233,17 @@ def run(request,key):
             name.startswith('.') or any(c in name for c in ('/','\\',':')) or
             any(ord(c)<32 or ord(c)==127 for c in name)):
             raise ValueError('Invalid transfer destination name')
-        return pc('/api/v1/phone/transfers',key,'POST',args)
+        identity=args.get("request_id")
+        if "request_id" in args and (not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{32}",identity)):
+            raise ValueError("Invalid transfer request identity")
+        # Private queue command identity already survives worker restarts.
+        # Derive a stable per-command transfer receipt when no caller ID
+        # is supplied; do not generate a fresh submission on bridge retries.
+        body=dict(args)
+        if "request_id" not in body and isinstance(request.get("id"),str):
+            import hashlib
+            body["request_id"]=hashlib.sha256(("control-transfer:"+request["id"]).encode()).hexdigest()[:32]
+        return pc('/api/v1/phone/transfers',key,'POST',body)
     # Both directions reuse the same native transfer queue and durable
     # receipts. Reverse reads require an owner-prepared, expiring phone export;
     # Windows never supplies an arbitrary Android path or content URI.
