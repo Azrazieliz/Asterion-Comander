@@ -253,10 +253,12 @@ def _copy_verified(source, size, digest, cancel, destination=None, progress=None
         raise FolderError("File checksum or size does not match manifest")
 
 
-def _inspect(archive, cancel=None, progress=None):
+def _inspect(archive, data_extent, cancel=None, progress=None):
     info = archive.infolist()
     if not 2 <= len(info) <= MAX_ENTRIES+2:
         raise FolderError("Archive entry budget exceeded")
+    if sum(row.compress_size for row in info) > data_extent:
+        raise FolderError("Archive declares more payload than the physical container")
     by_name = {}
     for row in info:
         if row.filename in by_name or row.orig_filename != row.filename:
@@ -327,6 +329,7 @@ def _zip_extent(file):
     if not 2 <= count <= MAX_ENTRIES+2 or not 1 <= size <= MAX_CENTRAL or offset+size != end:
         raise FolderError("Archive central directory exceeds bounded format")
     file.seek(0)
+    return offset
 
 
 def inspect(bundle, cancel=None, progress=None):
@@ -334,9 +337,9 @@ def inspect(bundle, cancel=None, progress=None):
     with bundle.open("rb") as file:
         if _signature(os.fstat(file.fileno())) != signature:
             raise FolderError("Opened bundle changed")
-        _zip_extent(file)
+        data_extent = _zip_extent(file)
         with zipfile.ZipFile(file, "r") as archive:
-            summary = _inspect(archive, cancel, progress)[1]
+            summary = _inspect(archive, data_extent, cancel, progress)[1]
         if _signature(os.fstat(file.fileno())) != signature or _signature(_safe_info(bundle, False)) != signature:
             raise FolderError("Bundle changed during verification")
         return summary
@@ -451,9 +454,9 @@ def restore(bundle, parent, safe_path, cancel=None, progress=None):
     with bundle.open("rb") as file:
         if _signature(os.fstat(file.fileno())) != signature:
             raise FolderError("Opened bundle changed")
-        _zip_extent(file)
+        data_extent = _zip_extent(file)
         with zipfile.ZipFile(file, "r") as archive:
-            manifest, summary = _inspect(archive, cancel, verify_progress)
+            manifest, summary = _inspect(archive, data_extent, cancel, verify_progress)
             root = parent/manifest["root"]
             _resolved(root, safe_path)
             if _identity(_safe_info(parent, True)) != parent_id:
@@ -470,6 +473,7 @@ def restore(bundle, parent, safe_path, cancel=None, progress=None):
                 return path
             entries = sorted(manifest["entries"], key=lambda x: (x["path"].count("/"), x["path"]))
             expected = {"": set()}
+            restored_files = []
             for entry in entries:
                 _checkpoint(cancel)
                 rel = entry["path"]
@@ -493,11 +497,24 @@ def restore(bundle, parent, safe_path, cancel=None, progress=None):
                     os.fsync(output.fileno())
                 check_dir(parent_rel)
                 _resolved(dest, safe_path)
-                info = _safe_info(dest, False)
+                restored_files.append((entry, dest, _signature(_safe_info(dest, False))))
+            rechecked = 0
+            def checked_bytes(amount):
+                nonlocal rechecked
+                rechecked += amount
+                if progress is not None:
+                    progress("checking_restored_bytes", rechecked)
+            for entry, dest, sig in restored_files:
+                check_dir(entry["path"].rpartition("/")[0])
+                _resolved(dest, safe_path)
+                if _signature(_safe_info(dest, False)) != sig:
+                    raise FolderError("Restored file identity changed")
                 with dest.open("rb") as actual:
-                    if _signature(os.fstat(actual.fileno())) != _signature(info):
+                    if _signature(os.fstat(actual.fileno())) != sig:
                         raise FolderError("Restored file identity changed")
-                    _copy_verified(actual, entry["size"], entry["sha256"], cancel)
+                    _copy_verified(actual, entry["size"], entry["sha256"], cancel, progress=checked_bytes)
+                    if _signature(os.fstat(actual.fileno())) != sig:
+                        raise FolderError("Restored file changed during verification")
             for rel, names in expected.items():
                 _checkpoint(cancel)
                 with os.scandir(check_dir(rel)) as iterator:
