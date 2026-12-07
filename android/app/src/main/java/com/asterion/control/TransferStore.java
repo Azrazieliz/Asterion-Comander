@@ -209,7 +209,8 @@ final class TransferStore {
           j.phase="failed";j.failureCode="staging_expired";
           try{persist(j);}catch(Exception failure){journalHealthy=false;return false;}
           if(j.path!=null&&j.path.exists())j.path.delete();
-        }else if(("cancelled".equals(j.phase)||"completed".equals(j.phase))
+        }else if(("cancelled".equals(j.phase)||"completed".equals(j.phase)||
+                  ("failed".equals(j.phase)&&"staging_expired".equals(j.failureCode)))
                  &&j.path!=null&&j.path.exists()){
           j.path.delete();
         }
