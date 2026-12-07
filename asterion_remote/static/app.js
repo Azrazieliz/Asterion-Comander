@@ -72,10 +72,12 @@ async function connect(){
    if(state.page==='diagnostics')await loadDiagnostics();
    if(state.page==='transfers')await refreshTransfers();
    if(state.page==='nexus'&&typeof nexusControls==='function')nexusControls();
+   if(state.page==='workflows'&&typeof wfEnter==='function')wfEnter();
    await discoverMonitors();
    startLive();
  }catch(e){
    if(typeof nexusLeave==='function')nexusLeave();
+   if(typeof wfLeave==='function')wfLeave();
    document.body.classList.remove('paired');
    $('#connection').textContent='Disconnected';
    $('#connection').classList.add('off');
