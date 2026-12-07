@@ -50,7 +50,11 @@ class DiagnosticSnapshotTests(unittest.TestCase):
         self.assertFalse(result["side_effects_performed"])
 
     def test_private_native_evidence_is_bounded_and_no_token_leaks(self):
-        def fake_request(path, method="GET", payload=None, timeout=5):
+        def fake_request(path, method="GET", payload=None, timeout=5, *, expected_pairing=None):
+            self.assertEqual(expected_pairing["device"],"Samsung")
+            self.assertEqual(expected_pairing["token"],"SENSITIVE-SECRET")
+            if path=="/diagnostics/events" and payload["limit"]==40:
+                self.assertEqual(payload["since"],4)
             if path == "/health":
                 return PhoneReply({
                     "ok": True, "android": "17", "accessible": True, "capture": True,
@@ -90,6 +94,7 @@ class DiagnosticSnapshotTests(unittest.TestCase):
         self.assertEqual(result["android"]["own_process_exit_history"]["records"][0]["reason_code"], 4)
         self.assertNotIn("SENSITIVE-SECRET", str(result))
         self.assertFalse(result["cross_app_private_logs_accessible"])
+        self.assertTrue(result["pc_incidents"]["ok"])
 
     def test_phone_failure_retains_pc_evidence_without_false_root_cause(self):
         core.record("http_failure", app="asterion.downloader",
@@ -105,6 +110,52 @@ class DiagnosticSnapshotTests(unittest.TestCase):
                          "http_403")
         self.assertFalse(result["root_cause_verified"])
         self.assertNotIn("private secret", str(result))
+
+    def test_changed_pairing_discards_obsolete_phone_evidence(self):
+        old={"device":"First phone","base_url":"http://192.168.1.2:8973","token":"a"*40}
+        new={"device":"Second phone","base_url":"http://192.168.1.3:8973","token":"b"*40}
+        current=dict(old)
+        requests=[]
+        def read(path,method="GET",payload=None,timeout=4,*,expected_pairing=None):
+            requests.append((path,expected_pairing.copy()))
+            snapshot.phone_bridge.require_current_pairing(expected_pairing)
+            if path=="/health":
+                current.clear();current.update(new)
+                return PhoneReply({"ok":True,"android":"17","capture":True})
+            self.fail("A changed pairing must be refused before reading its evidence")
+        with patch.object(snapshot.phone_bridge,"load",side_effect=lambda:dict(current)), \
+             patch.object(snapshot.phone_bridge,"request",side_effect=read):
+            result=snapshot._phone()
+        self.assertEqual(result["reason"],"pairing_changed_during_snapshot")
+        self.assertFalse(result["reachability_verified"])
+        self.assertNotIn("device",result)
+        self.assertNotIn("resources",result)
+        self.assertTrue(all(pair==old for _,pair in requests))
+        self.assertNotIn(old["token"],str(result))
+        self.assertNotIn(new["token"],str(result))
+
+    def test_incident_inventory_and_first_latest_exports_match_exact_digests(self):
+        import hashlib
+        first=core.record("http_failure",app="asterion.nexus",operation_id="one",
+                          attributes={"status_code":403,"stage":"response"})
+        second=core.record("http_failure",app="asterion.nexus",operation_id="two",
+                           attributes={"status_code":403,"stage":"response"})
+        self.assertEqual(first["incident_id"],second["incident_id"])
+        core.record("crash",app="asterion.writer")
+        query=self.client.get("/api/v1/diagnostics/incidents?app=asterion.nexus",headers=self.headers).json()
+        self.assertEqual(len(query["incidents"]),1)
+        ident=first["incident_id"]
+        url="/api/v1/diagnostics/incidents/"+ident
+        bundle=self.client.get(url+"/bundle",headers=self.headers).json()
+        for occurrence,field,seq in (("first","evidence_sha256",first["sequence"]),
+                                     ("latest","latest_evidence_sha256",second["sequence"])):
+            response=self.client.get(url+"/export?occurrence="+occurrence,headers=self.headers)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json()["trigger_seq"],seq)
+            self.assertEqual(hashlib.sha256(response.content).hexdigest(),bundle[field])
+            self.assertEqual(response.headers["X-Content-SHA256"],bundle[field])
+        self.assertEqual(self.client.get(url+"/bundle").status_code,401)
+        self.assertEqual(self.client.get(url+"/export?occurrence=invalid",headers=self.headers).status_code,422)
 
     def test_strict_auth_and_limits(self):
         self.assertEqual(self.client.get("/api/v1/diagnostics/snapshot").status_code,
