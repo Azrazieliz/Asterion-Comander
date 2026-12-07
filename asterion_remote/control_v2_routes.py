@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from .security import require_token
 from . import security_scanner,model_lab,skill_studio,workflow_automation
@@ -237,11 +237,18 @@ class SkillExecution(BaseModel):
     sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
     request_id:str=Field(min_length=8,max_length=100,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}$")
+    version:StrictInt|None=Field(default=None,ge=1)
+    approval_ms:StrictInt|None=Field(default=None,gt=0)
 
 
 @router.post("/skills/{skill_id}/run")
 def execute_skill(skill_id:str,body:SkillExecution):
-    try:return skill_studio.execute(skill_id,body.sha256,body.request_id)
+    if body.request_id.startswith("automation-"):
+        raise HTTPException(403,"Reserved automation identity")
+    if (body.version is None)!=(body.approval_ms is None):
+        raise HTTPException(422,"Exact version and approval revision must be supplied together")
+    try:return skill_studio.execute(skill_id,body.sha256,body.request_id,
+        expected_version=body.version,expected_approval_ms=body.approval_ms)
     except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
     except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
