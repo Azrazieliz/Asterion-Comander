@@ -61,6 +61,10 @@ final class BrowserProtection {
         new BrowserCosmeticFilters.Builder().build()));
     private volatile boolean enabled;
     private volatile boolean updating;
+    // Accessed only on the main looper. Weak keys do not retain closed tabs.
+    private final Map<WebView,Long> visualGenerations=new WeakHashMap<>();
+    private long visualSequence;
+    private static final String VISUAL_KEY="__asterionCosmeticV2";
 
     private static final class Rules {
         final boolean loaded;
@@ -147,7 +151,9 @@ final class BrowserProtection {
         if(!enabled||isAllowedSite(page))return false;
         String target=host(resource),origin=host(page);
         if(target.isEmpty()||origin.isEmpty())return false;
-        int decision=active.get().network.decision(resource,page,type,navigation);
+        Rules rules=active.get();
+        if(rules.network.documentAllowed(page))return false;
+        int decision=rules.network.decision(resource,page,type,navigation);
         if(decision!=0)return decision>0;
         // The small bootstrap list remains third-party only.
         return !rootDomain(target).equals(rootDomain(origin))&&matchesRule(SEED,target);
@@ -168,38 +174,59 @@ final class BrowserProtection {
      * a bounded CSS subset, never remote JavaScript or second provider logic.
      * Computing the matched CSS is off the UI thread and navigation-checked.
      */
+    /** Cancel unfinished CSS deliveries on document replacement or closure. */
+    void invalidateCosmetic(WebView view){
+        visualGenerations.remove(view);
+    }
     void applyCosmetic(WebView view,String page){
-        if(view==null||!enabled||isAllowedSite(page))return;
-        String site=host(page);
-        if(site.isEmpty())return;
+        if(view==null||page==null)return;
+        long generation=++visualSequence;
+        visualGenerations.put(view,generation);
         Rules observed=active.get();
-        if(observed.cosmetic.count()==0)return;
+        String site=host(page);
+        boolean apply=enabled&&!isAllowedSite(page)&&!site.isEmpty()&&
+            !observed.network.documentAllowed(page);
         VISUAL.execute(()->{
-            String css=observed.cosmetic.cssForHost(site);
-            if(css.isEmpty())return;
-            final String js="(function(){"+
-                "var id='asterion-cosmetic-shield-v1';"+
-                "var root=document.head||document.documentElement;"+
-                "if(!root)return;"+
-                "var node=document.getElementById(id);"+
-                "if(node&&node.tagName!=='STYLE')return;"+
-                "if(!node){node=document.createElement('style');node.id=id;root.appendChild(node);}"+
-                "var css="+JSONObject.quote(css)+";"+
-                "if(node.textContent!==css)node.textContent=css;"+
-                // CSS already applies to new DOM elements. Restore only our
-                // style if a framework replaces the head's direct children.
-                "if(!node.__asterionObserver&&typeof MutationObserver==='function'){"+
-                "var observer=new MutationObserver(function(){"+
-                "if(node.isConnected)return;"+
-                "var current=document.head||document.documentElement;"+
-                "if(current&&!document.getElementById(id)){current.appendChild(node);observer.disconnect();observer.observe(current,{childList:true});}"+
-                "});node.__asterionObserver=observer;observer.observe(root,{childList:true});}"+
-                "})();";
+            List<String> batches=apply?observed.cosmetic.cssBatchesForHost(site):Collections.emptyList();
             view.post(()->{
-                if(!enabled||isAllowedSite(page)||active.get()!=observed||
-                   !page.equals(view.getUrl()))return;
-                view.evaluateJavascript(js,null);
+                if(!visualCurrent(view,page,generation,observed))return;
+                // Replace a complete previous generation, even when the new
+                // result is empty or shielding is disabled. Never leave an
+                // observer restoring obsolete styles after a site allow.
+                String reset="(function(){var old=window."+VISUAL_KEY+";"+
+                    "if(old){if(old.observer)old.observer.disconnect();"+
+                    "old.nodes.forEach(function(n){n.remove();});}"+
+                    "var legacy=document.getElementById('asterion-cosmetic-shield-v1');"+
+                    "if(legacy&&legacy.tagName==='STYLE'){if(legacy.__asterionObserver)legacy.__asterionObserver.disconnect();legacy.remove();}"+
+                    "window."+VISUAL_KEY+"={generation:"+generation+",nodes:[],observer:null};"+
+                    "})();";
+                view.evaluateJavascript(reset,ignored->deliverCss(view,page,generation,observed,batches,0));
             });
+        });
+    }
+    private boolean visualCurrent(WebView view,String page,long generation,Rules observed){
+        return Long.valueOf(generation).equals(visualGenerations.get(view))&&
+            active.get()==observed&&page.equals(view.getUrl());
+    }
+    private void deliverCss(WebView view,String page,long generation,Rules observed,List<String> batches,int index){
+        if(!visualCurrent(view,page,generation,observed))return;
+        if(!enabled||isAllowedSite(page)||observed.network.documentAllowed(page)||index>=batches.size())return;
+        // A single sequential IPC chain avoids filling the renderer queue.
+        // Every callback is tied to both document and rulebook generation.
+        String js="(function(){var s=window."+VISUAL_KEY+";"+
+            "if(!s||s.generation!=="+generation+")return false;"+
+            "var root=document.head||document.documentElement;if(!root)return false;"+
+            "var node=document.createElement('style');node.textContent="+JSONObject.quote(batches.get(index))+";"+
+            "root.appendChild(node);s.nodes.push(node);"+
+            "if(!s.observer&&typeof MutationObserver==='function'){"+
+            "s.observer=new MutationObserver(function(){"+
+            "if(window."+VISUAL_KEY+"!==s){s.observer.disconnect();return;}"+
+            "var parent=document.head||document.documentElement;if(!parent)return;"+
+            "s.nodes.forEach(function(n){if(!n.isConnected)parent.appendChild(n);});});"+
+            "s.observer.observe(document.documentElement,{childList:true,subtree:true});}"+
+            "return true;})();";
+        view.evaluateJavascript(js,result->{
+            if("true".equals(result))deliverCss(view,page,generation,observed,batches,index+1);
         });
     }
     private void loadCached(){
