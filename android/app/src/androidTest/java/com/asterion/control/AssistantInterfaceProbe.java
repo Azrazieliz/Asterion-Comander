@@ -47,6 +47,8 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             verifyPhoneExport(context);
             TransferIdentityProbe.run(context);
             result.putString("transfer_identity","durable_identity_passed");
+            ObservationIsolationProbe.run(context);
+            result.putString("observation_isolation","session_isolation_passed");
             verifyIncidentSnapshot(context);
             verifyCaptureFreshness();
             android.util.Log.i("ControlInterfaceProbe","native interface");
