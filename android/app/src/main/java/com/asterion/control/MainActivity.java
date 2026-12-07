@@ -82,7 +82,9 @@ public final class MainActivity extends Activity {
     MainActivity current=visibleActivity.get();
     return current==null||current.isFinishing()||current.isDestroyed()?null:current;
   }
-  private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124;
+  private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124,
+      PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127;
+  private Uri pendingFolderBundle;
   private boolean returnToPermissionHubAfterCapture=false;
   private boolean pendingVpnFullTunnel=false;
   private boolean pendingVpnKeepLan=false;
@@ -167,7 +169,11 @@ public final class MainActivity extends Activity {
     LinearLayout r=h();DesignSystem.Icon ic=icon("activity",color,19);r.addView(ic);LinearLayout values=v();values.setPadding(dp(12),0,0,0);values.addView(t(title,13,DesignSystem.MUTED,false));margin(values,current,4);r.addView(values,new LinearLayout.LayoutParams(0,-2,1));if(desc!=null){TextView tag=t(desc,11,DesignSystem.MUTED,false);r.addView(tag);}wide(parent,r);
   }
   @Override public void onCreate(Bundle b){super.onCreate(b);DesignSystem.configure(this);
-    if(b!=null)pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
+    if(b!=null){
+      pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
+      String pending=b.getString("pending_folder_bundle");
+      if(pending!=null)pendingFolderBundle=Uri.parse(pending);
+    }
     getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
     prefs=getSharedPreferences("control",MODE_PRIVATE);
     // Existing pre-v0.6 keys may have been exposed on the former connections page.
@@ -1528,6 +1534,7 @@ public final class MainActivity extends Activity {
     gap(transfer,9);button(transfer,"Send a phone file to Windows","share",true,this::promptPhoneExport);
     gap(transfer,9);button(transfer,"Receive multiple Windows files","share",false,this::promptWindowsBatch);
     gap(transfer,9);button(transfer,"Send prepared phone files together","share",false,this::promptPhoneBatch);
+    gap(transfer,9);button(transfer,"Folder transfers","share",false,this::showFolderTransferActions);
     gap(transfer,9);button(transfer,"Review multi-file receipt","refresh",false,this::reviewLastBatch);
     gap(transfer,9);button(transfer,"Check transfer status","refresh",false,this::checkLastTransfer);
      gap(transfer,9);button(transfer,"Resume retained transfer","refresh",false,this::promptResumeTransfer);
@@ -2031,6 +2038,92 @@ public final class MainActivity extends Activity {
           runOnUiThread(()->{if(!destroyed)transferStatus("All prepared copies revoked");});
         }catch(Exception e){runOnUiThread(()->toast("Some private copies could not be removed"));}
       })).setNegativeButton("Cancel",null).show();
+  }
+  private boolean localFolderReady(){
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
+    return true;
+  }
+  private void showFolderTransferActions(){
+    if(!localFolderReady())return;
+    new AlertDialog.Builder(this).setTitle("Transfer a folder")
+      .setItems(new String[]{"Prepare a phone folder for Windows","Restore a received folder bundle on this phone"},(d,index)->{
+        if(index==0){
+          if(!transferReady())return;
+          launchFolderTree(PHONE_FOLDER_EXPORT_REQUEST,false);
+        }else{
+          pendingFolderBundle=null;
+          Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+          picker.addCategory(Intent.CATEGORY_OPENABLE);
+          picker.setType("*/*");picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+          try{startActivityForResult(picker,PHONE_FOLDER_BUNDLE_REQUEST);}
+          catch(Exception unavailable){toast("Android document picker unavailable");}
+        }
+      }).setNegativeButton("Close",null).show();
+  }
+  private void launchFolderTree(int request,boolean write){
+    Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+    picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|
+      (write?Intent.FLAG_GRANT_WRITE_URI_PERMISSION:0));
+    try{startActivityForResult(picker,request);}
+    catch(Exception unavailable){pendingFolderBundle=null;toast("Android folder picker unavailable");}
+  }
+  private FolderBundle.Progress folderProgress(){
+    return new FolderBundle.Progress(){
+      long last=0;String previous="";
+      public void update(String phase,long bytes){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!phase.equals(previous)||now-last>=500){
+          previous=phase;last=now;
+          runOnUiThread(()->{
+            if(!destroyed&&transferSubmitting)transferStatus("Folder "+phase+" · "+bytes+" bytes");
+          });
+        }
+      }
+    };
+  }
+  private void prepareSelectedFolder(Uri uri){
+    if(!transferReady())return;
+    new AlertDialog.Builder(this).setTitle("Prepare selected folder?")
+      .setMessage("All documents and subfolders in the selected tree are read. The paired Windows computer can retrieve the verified private bundle for 24 hours. Original documents are unchanged. Unsupported names or incomplete provider inventories are refused.")
+      .setPositiveButton("Prepare",(d,w)->{
+        if(!transferReady())return;
+        transferSubmitting=true;transferStatus("Reading authorized folder hierarchy…");
+        io.execute(()->{
+          try{
+            JSONObject row=PhoneExportStore.prepareFolder(this,uri,folderProgress());
+            runOnUiThread(()->{
+              transferSubmitting=false;if(destroyed)return;
+              transferStatus("Folder bundle prepared and verified · "+row.optString("name"));
+              showPhoneExport(row,"");
+            });
+          }catch(Exception e){runOnUiThread(()->{
+            transferSubmitting=false;if(!destroyed)transferStatus("Folder preparation refused or interrupted. No new export authorized; originals retained.");
+          });}
+        });
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void restoreSelectedFolder(Uri source,Uri destination){
+    if(!localFolderReady())return;
+    new AlertDialog.Builder(this).setTitle("Restore received folder?")
+      .setMessage("Control verifies the complete folder manifest and all file checksums before creating a new root in the selected directory. Existing folders are never merged or replaced. If interrupted, inspect the new partial tree; no automatic deletion or replay.")
+      .setPositiveButton("Verify and restore",(d,w)->{
+        if(!localFolderReady())return;
+        transferSubmitting=true;transferStatus("Reading and validating folder bundle…");
+        io.execute(()->{
+          try{
+            FolderBundle.Summary summary=FolderDocuments.restoreSelected(this,source,destination,folderProgress());
+            runOnUiThread(()->{
+              transferSubmitting=false;if(destroyed)return;
+              transferStatus("Verified restored folder · "+summary.root+" · "+summary.description());
+              new AlertDialog.Builder(this).setTitle("Folder restored and verified")
+                .setMessage(summary.root+"\n"+summary.description()+"\nEvery restored file was read back and checked.")
+                .setPositiveButton("Done",null).show();
+            });
+          }catch(Exception e){runOnUiThread(()->{
+            transferSubmitting=false;if(!destroyed)transferStatus("Folder restore refused or incomplete. Inspect the selected destination. The source bundle and any partial tree are retained.");
+          });}
+        });
+      }).setNegativeButton("Cancel",null).show();
   }
   private void pickPhoneFiles(){
     Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -3763,6 +3856,22 @@ public final class MainActivity extends Activity {
       if(code==RESULT_OK&&data!=null)preparePhoneExports(data);
       return;
     }
+    if(request==PHONE_FOLDER_EXPORT_REQUEST){
+      if(code==RESULT_OK&&data!=null&&data.getData()!=null)prepareSelectedFolder(data.getData());
+      return;
+    }
+    if(request==PHONE_FOLDER_BUNDLE_REQUEST){
+      pendingFolderBundle=code==RESULT_OK&&data!=null?data.getData():null;
+      if(pendingFolderBundle!=null&&localFolderReady())launchFolderTree(PHONE_FOLDER_RESTORE_REQUEST,true);
+      else pendingFolderBundle=null;
+      return;
+    }
+    if(request==PHONE_FOLDER_RESTORE_REQUEST){
+      Uri source=pendingFolderBundle;pendingFolderBundle=null;
+      if(source!=null&&code==RESULT_OK&&data!=null&&data.getData()!=null)
+        restoreSelectedFolder(source,data.getData());
+      return;
+    }
     if(request==VPN_IMPORT_REQUEST){
       if(code==RESULT_OK&&data!=null&&data.getData()!=null){
         Uri uri=data.getData();
@@ -3857,7 +3966,9 @@ public final class MainActivity extends Activity {
   private static String ipAddress(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(java.net.InetAddress a:Collections.list(n.getInetAddresses())){if(a instanceof Inet4Address&&!a.isLoopbackAddress()&&a.isSiteLocalAddress())return a.getHostAddress();}}}catch(Exception ignored){}return "Unavailable";}
   @Override public void onBackPressed(){if(currentTab==1&&web!=null&&web.canGoBack())web.goBack();else if(currentTab!=0)show(0);else super.onBackPressed();}
   @Override protected void onSaveInstanceState(Bundle out){
-    out.putBoolean("pending_vpn_keep_lan",pendingVpnKeepLan);super.onSaveInstanceState(out);
+    out.putBoolean("pending_vpn_keep_lan",pendingVpnKeepLan);
+    if(pendingFolderBundle!=null)out.putString("pending_folder_bundle",pendingFolderBundle.toString());
+    super.onSaveInstanceState(out);
   }
   @Override protected void onPause(){
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
