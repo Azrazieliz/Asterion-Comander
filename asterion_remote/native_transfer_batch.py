@@ -1,0 +1,338 @@
+"""Durable multi-file transfer plans using the original paired byte transport.
+
+A parent receipt contains a bounded manifest and per-file outcomes. Absolute
+paths remain in the active worker only; a restart never replays submissions.
+Every started child has its own ordinary resumable transfer receipt.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import PureWindowsPath
+from typing import Annotated, Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from . import native_transfer as transfer, session_journal as journal
+
+MAX_FILES=64
+MAX_TOTAL=(1<<53)-1
+_TERMINAL={"completed","failed","cancelled","outcome_unknown","not_submitted"}
+_guard=threading.RLock()
+_active: dict[str,threading.Event]={}
+_worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix="asterion-transfer-batch")
+PathString=Annotated[str,Field(min_length=1,max_length=2048)]
+ExportId=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
+
+
+class BatchRequest(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    request_id: ExportId
+    direction: Literal["pc_to_phone","phone_to_pc"]
+    paths: list[PathString] | None=Field(default=None,min_length=1,max_length=MAX_FILES)
+    export_ids: list[ExportId] | None=Field(default=None,min_length=1,max_length=MAX_FILES)
+    destination_folder: PathString | None=None
+
+    @model_validator(mode="after")
+    def exact_direction(self):
+        if self.direction=="pc_to_phone":
+            if self.paths is None or self.export_ids is not None or self.destination_folder is not None:
+                raise ValueError("Select Windows files only for a send")
+        elif self.paths is not None or self.export_ids is None or self.destination_folder is None:
+            raise ValueError("Select prepared export IDs and one Windows destination folder")
+        return self
+
+
+def _fingerprint(data):
+    return hashlib.sha256(json.dumps(data.model_dump(exclude_none=True),sort_keys=True,
+        separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _pair_key():
+    paired=transfer.phone_pairing()
+    if not paired:
+        raise HTTPException(503,"Phone not paired")
+    return transfer._pairing_key(paired)
+
+
+def _path(safe_path,value):
+    try:return safe_path(value)
+    except PermissionError as exc:
+        raise HTTPException(403,"Batch path access denied") from exc
+
+
+def _child_id(parent,index):
+    return hashlib.sha256(("asterion-batch:"+parent+":"+str(index)).encode()).hexdigest()[:32]
+
+
+def _windows_filename(name):
+    transfer._name(name)
+    if name[-1] in ". " or any(c in name for c in '<>"|?*') or PureWindowsPath(name).is_reserved():
+        raise HTTPException(422,"Prepared name requires an individual Windows destination")
+    return name
+
+
+def _prepare(data,safe_path,pairing,max_upload):
+    plans=[];names=set();identities=set();total=0
+    if data.direction=="pc_to_phone":
+        for index,raw in enumerate(data.paths):
+            path=_path(safe_path,raw)
+            signature=transfer._admit_source(path)
+            name=transfer._name(path.name)
+            if name.casefold() in names:
+                raise HTTPException(409,"Duplicate destination filename in batch")
+            names.add(name.casefold())
+            plans.append({"raw":raw,"path":path,"signature":signature,
+                "id":_child_id(data.request_id,index),"name":name,"size":signature[2],
+                "source_key":transfer._source_key(path,name)})
+    else:
+        folder=_path(safe_path,data.destination_folder)
+        if not folder.is_dir():
+            raise HTTPException(422,"Choose an existing authorized Windows directory")
+        if len(set(data.export_ids))!=len(data.export_ids):
+            raise HTTPException(409,"Duplicate prepared export in batch")
+        offered=transfer.list_phone_exports()["exports"]
+        offers={item["id"]:item for item in offered}
+        for export_id in data.export_ids:
+            meta=offers.get(export_id)
+            if meta is None:
+                raise HTTPException(409,"A selected prepared export expired or was revoked")
+            name=_windows_filename(meta["name"])
+            path=folder/name
+            if _path(safe_path,str(path))!=path or path.exists() or path.is_symlink():
+                raise HTTPException(409,"Batch destination exists or is not authorized")
+            if name.casefold() in names:
+                raise HTTPException(409,"Duplicate Windows destination filename in batch")
+            if max_upload and meta["size"]>max_upload:
+                raise HTTPException(422,"A selected export exceeds the Windows upload limit")
+            names.add(name.casefold())
+            plans.append({"raw":str(path),"path":path,"export_id":export_id,
+                "export":(meta["name"],meta["size"],meta["sha256"]),
+                "expected_sha256":meta["sha256"],
+                "destination_key":hashlib.sha256(os.path.normcase(str(path)).encode()).hexdigest(),
+                "id":transfer.export_receive_id(export_id,path),"name":name,"size":meta["size"]})
+    for plan in plans:
+        ident=plan["id"]
+        total+=plan["size"]
+        if ident==data.request_id or ident in identities or journal.get_transfer_receipt(ident) is not None or journal.read_transfer_batch(ident) is not None:
+            raise HTTPException(409,"A planned child identity already exists")
+        identities.add(ident)
+    if total>MAX_TOTAL:
+        raise HTTPException(422,"Combined batch size exceeds exact progress range")
+    if _pair_key()!=pairing:
+        raise HTTPException(409,"Phone authorization changed during batch admission")
+    return plans,total
+
+
+def _verified(row,plan,direction,pairing):
+    result=row.get("result")
+    digest=row.get("sha256")
+    if not (row.get("state")=="completed" and row.get("worker_active") is False
+        and row.get("id")==plan["id"] and row.get("direction")==direction and row.get("pairing_key")==pairing
+        and row.get("size")==row.get("bytes_sent")==plan["size"]
+        and isinstance(digest,str) and len(digest)==64 and all(c in "0123456789abcdef" for c in digest)
+        and isinstance(result,dict) and result.get("verified") is True
+        and result.get("size")==plan["size"] and result.get("sha256")==digest):
+        return False
+    if direction=="phone_to_pc":
+        return (row.get("export_id")==plan["export_id"] and digest==plan["expected_sha256"]
+            and row.get("destination_key")==plan["destination_key"]
+            and result.get("direction")==direction and result.get("name")==plan["name"])
+    name=result.get("name")
+    return (row.get("source_key")==plan["source_key"] and row.get("android_name")==plan["name"]
+        and isinstance(name,str) and name not in ("",".","..")
+        and "/" not in name and "\\" not in name
+        and result.get("location")=="Downloads/Asterion Control/"+name
+        and isinstance(result.get("android_uri"),str) and result["android_uri"].startswith("content://"))
+
+
+def _accept(child,row):
+    child.update(state="completed",verified=True,bytes_sent=row["bytes_sent"],
+                 sha256=row["sha256"],result=row["result"],error=None)
+
+
+def _public(record,active):
+    children=[dict(child) for child in record["children"]]
+    state=record["state"]
+    if not active:
+        # A child may have finished between its durable commit and the
+        # parent's last journal update. Read the actual child receipt only.
+        # This also recognizes separately resumed children without replaying.
+        for child in children:
+            if child["state"]=="pending":
+                child.update(state="not_submitted",error="worker_stopped_before_dispatch")
+            elif child["state"] not in ("completed","failed","cancelled","not_submitted"):
+                row=journal.get_transfer_receipt(child["id"])
+                if row and _verified(row,child,record["direction"],record["pairing_key"]):
+                    _accept(child,row)
+                else:
+                    child.update(state="outcome_unknown",error="inspect_retained_child_receipt")
+        if state not in _TERMINAL:state="outcome_unknown"
+    completed=sum(child["state"]=="completed" and child.get("verified") is True for child in children)
+    if completed==len(children):state="completed"
+    for child in children:
+        for field in ("source_key","destination_key","expected_sha256"):
+            child.pop(field,None)
+    return {"id":record["id"],"kind":"batch","direction":record["direction"],
+        "state":state,"worker_active":active,"files_total":len(children),
+        "files_verified":completed,"children":children,"size":record["size"],
+        "bytes_sent":sum(child.get("bytes_sent",0) for child in children),
+        "error":None if state=="completed" else record.get("error"),"replay_allowed":False,
+        "created_at":record["created_at"],"updated_at":record["updated_at"]}
+
+
+def status(ident):
+    with _guard:
+        row=journal.read_transfer_batch(ident)
+        return _public(row[1],ident in _active) if row is not None else None
+
+
+def cancel(ident):
+    with _guard:
+        current=journal.read_transfer_batch(ident)
+        if current is None:return None
+        event=_active.get(ident)
+        if event is None:
+            return {"ok":False,"state":_public(current[1],False)["state"],"kind":"batch"}
+        event.set()
+        return {"ok":True,"state":"cancelling","kind":"batch"}
+
+
+def _prior(record,data,pairing,fingerprint):
+    if record["request_fingerprint"]!=fingerprint or record["pairing_key"]!=pairing:
+        raise HTTPException(409,"Batch identity belongs to another request or pairing")
+    return {"id":data.request_id,"kind":"batch","direction":data.direction,
+            "status":_public(record,data.request_id in _active)["state"]}
+
+
+def start(data:BatchRequest,safe_path,max_upload=0):
+    pairing=_pair_key();fingerprint=_fingerprint(data)
+    with _guard:
+        old=journal.read_transfer_batch(data.request_id)
+        if old is not None:return _prior(old[1],data,pairing,fingerprint)
+        if _active:
+            raise HTTPException(429,"Another multi-file transfer is active")
+    plans,total=_prepare(data,safe_path,pairing,max_upload)
+    with _guard:
+        old=journal.read_transfer_batch(data.request_id)
+        if old is not None:return _prior(old[1],data,pairing,fingerprint)
+        if _active:
+            raise HTTPException(429,"Another multi-file transfer is active")
+        if _pair_key()!=pairing:
+            raise HTTPException(409,"Phone authorization changed")
+        children=[]
+        for plan in plans:
+            child={k:plan[k] for k in ("id","name","size","source_key","destination_key",
+                    "export_id","expected_sha256") if k in plan}
+            child.update(bytes_sent=0,state="pending",verified=False)
+            children.append(child)
+        record={"id":data.request_id,"kind":"batch","state":"queued","direction":data.direction,
+            "pairing_key":pairing,"request_fingerprint":fingerprint,"size":total,
+            "created_at":time.time(),"updated_at":time.time(),"error":None,"children":children}
+        try:revision,retained,created=journal.reserve_transfer_batch(record)
+        except ValueError as exc:
+            raise HTTPException(409,"Transfer batch identity or receipt invalid") from exc
+        except Exception as exc:
+            raise HTTPException(503,"Batch receipt storage unavailable; nothing submitted") from exc
+        if not created:return _prior(retained,data,pairing,fingerprint)
+        event=threading.Event();_active[data.request_id]=event
+    try:_worker.submit(_run,record,revision,plans,safe_path,max_upload,event)
+    except Exception as exc:
+        with _guard:_active.pop(data.request_id,None)
+        raise HTTPException(503,"Batch worker unavailable; no replay") from exc
+    return {"id":data.request_id,"kind":"batch","direction":data.direction,"status":"queued"}
+
+
+def _run(record,revision,plans,safe_path,max_upload,event):
+    direction=record["direction"];pairing=record["pairing_key"]
+    def persist(**changes):
+        nonlocal revision
+        record.update(changes,updated_at=time.time())
+        revision=journal.update_transfer_batch(record,revision)
+    failure=None
+    current=None
+    try:
+        persist(state="transferring")
+        for child,plan in zip(record["children"],plans):
+            current=child
+            if event.is_set():
+                failure="cancelled";break
+            if _pair_key()!=pairing or _path(safe_path,plan["raw"])!=plan["path"]:
+                child.update(state="not_submitted",error="source_or_pairing_changed")
+                failure="failed";break
+            # This write is the crash boundary. No exception after it may
+            # cause a new automatic submission of this child or the rest.
+            child["state"]="dispatching";persist()
+            try:
+                if direction=="pc_to_phone":
+                    ack=transfer.start_transfer(transfer.TransferRequest(pc_path=plan["raw"],
+                        name=plan["name"],request_id=plan["id"]),safe_path,
+                        expected_signature=plan["signature"],expected_pairing_key=pairing,require_new=True)
+                else:
+                    ack=transfer.start_export_receive(transfer.ExportReceiveRequest(
+                        pc_path=str(plan["path"]),export_id=plan["export_id"]),safe_path,max_upload,
+                        expected_pairing_key=pairing,expected_export=plan["export"],require_new=True)
+            except HTTPException as exc:
+                # Read only; even a server error may follow durable admission.
+                if journal.get_transfer_receipt(plan["id"]) is None and exc.status_code in (400,403,404,409,422,429):
+                    child.update(state="not_submitted",error="admission_refused_"+str(exc.status_code))
+                    failure="failed"
+                else:
+                    child.update(state="outcome_unknown",error="submission_not_confirmed")
+                    failure="outcome_unknown"
+                break
+            if ack.get("id")!=plan["id"]:
+                child.update(state="outcome_unknown",error="child_identity_mismatch")
+                failure="outcome_unknown";break
+            child["state"]="queued";persist()
+            cancel_sent=False
+            while True:
+                if event.is_set() and not cancel_sent:
+                    transfer.cancel_transfer(plan["id"]);cancel_sent=True
+                row=transfer.transfer_status(plan["id"])
+                if row.get("id")!=plan["id"]:
+                    raise ValueError("Unexpected child receipt")
+                received=row.get("bytes_sent")
+                if type(received) is not int or not 0<=received<=plan["size"]:
+                    raise ValueError("Invalid child byte progress")
+                if row.get("worker_active") is True:
+                    phase=row.get("state")
+                    if phase not in {"queued","hashing","starting","transferring","verifying","publishing","cancelling","completed","cancelled","failed","outcome_unknown"}:
+                        raise ValueError("Invalid child phase")
+                    visible=phase if phase not in _TERMINAL else "verifying"
+                    if child["bytes_sent"]!=received or child["state"]!=visible:
+                        child.update(state=visible,bytes_sent=received);persist()
+                    time.sleep(0.5)
+                    continue
+                if _verified(row,plan,direction,pairing):
+                    _accept(child,row);persist()
+                    break
+                phase=row.get("state")
+                child.update(state=phase if phase in ("failed","cancelled") else "outcome_unknown",
+                             bytes_sent=received,error="child_not_verified")
+                failure="cancelled" if phase=="cancelled" and event.is_set() else (
+                    "failed" if phase=="failed" else "outcome_unknown")
+                break
+            if failure:break
+            current=None
+        if failure is None and all(c["verified"] for c in record["children"]):
+            persist(state="completed",error=None)
+        else:
+            for child in record["children"]:
+                if child["state"]=="pending":child.update(state="not_submitted",error="batch_stopped_before_dispatch")
+            persist(state=failure or "cancelled",error="batch_not_fully_verified")
+    except Exception:
+        if current is not None and current["state"] not in _TERMINAL:
+            current.update(state="outcome_unknown" if current["state"]!="pending" else "not_submitted",
+                           error="worker_interrupted")
+        for child in record["children"]:
+            if child["state"]=="pending":child.update(state="not_submitted",error="batch_stopped_before_dispatch")
+        try:persist(state="outcome_unknown",error="batch_worker_interrupted")
+        except Exception:pass # retained dispatch marker remains authoritative
+    finally:
+        with _guard:_active.pop(record["id"],None)
