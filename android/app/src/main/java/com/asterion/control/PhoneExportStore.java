@@ -124,11 +124,62 @@ final class PhoneExportStore {
                 .put("unavailable_count",unavailable);
         }
     }
+    private static final class Snapshot {
+        final long size;final String digest;
+        Snapshot(long size,String digest){this.size=size;this.digest=digest;}
+    }
+    interface Writer { Snapshot write(File file)throws Exception; }
     /** Called only by the owner-confirmed picker workflow, off the UI thread. */
     static JSONObject prepare(Context c,Uri uri)throws Exception{
         if(uri==null||!"content".equals(uri.getScheme()))
             throw new IllegalArgumentException("Select a file using Android's document picker");
         String id=UUID.randomUUID().toString().replace("-","");
+        String name=displayName(c,uri);
+        return prepareSnapshot(c,id,name,file->{
+            MessageDigest hash=MessageDigest.getInstance("SHA-256");
+            long size=0;
+            try(Cursor meta=c.getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){
+                if(meta!=null&&meta.moveToFirst()&&!meta.isNull(0)&&meta.getLong(0)>file.getParentFile().getUsableSpace())
+                    throw new java.io.IOException("Insufficient phone storage for the prepared copy");
+            }catch(IllegalArgumentException ignored){ /* Some document providers omit the optional size. */ }
+            try(InputStream in=c.getContentResolver().openInputStream(uri);
+                FileOutputStream out=new FileOutputStream(file)){
+                if(in==null)throw new IllegalStateException("Selected document is unavailable");
+                byte[] buffer=new byte[128*1024];
+                int n;
+                while((n=in.read(buffer))!=-1){
+                    if(Thread.currentThread().isInterrupted())throw new InterruptedException("Export preparation stopped");
+                    if(n==0)continue;
+                    size+=n;
+                    if(size>FILE_MAX)throw new IllegalArgumentException("File exceeds the exact wire-size range");
+                    hash.update(buffer,0,n);out.write(buffer,0,n);
+                }
+                out.flush();out.getFD().sync();
+            }
+            return new Snapshot(size,hex(hash.digest()));
+        });
+    }
+    /** Folder bytes enter the exact same immutable, expiring prepared export
+     * store; no separate server, broad storage grant or extra staged copy. */
+    static JSONObject prepareFolder(Context c,Uri selected,FolderBundle.Progress progress)throws Exception{
+        FolderDocuments tree=new FolderDocuments(c,selected);
+        String id=UUID.randomUUID().toString().replace("-","");
+        return prepareSnapshot(c,id,"Control-"+id+FolderBundle.SUFFIX,file->{
+            FolderBundle.pack(tree,tree.rootId,file,progress);
+            MessageDigest hash=MessageDigest.getInstance("SHA-256");long size=0;
+            try(InputStream input=new FileInputStream(file)){
+                byte[] block=new byte[256*1024];
+                for(int n;(n=input.read(block))!=-1;){
+                    FolderBundle.checkpoint();
+                    size=Math.addExact(size,n);
+                    if(size>FILE_MAX)throw new java.io.IOException("Folder bundle exceeds transfer range");
+                    hash.update(block,0,n);
+                }
+            }
+            return new Snapshot(size,hex(hash.digest()));
+        });
+    }
+    private static JSONObject prepareSnapshot(Context c,String id,String name,Writer writer)throws Exception{
         String bound=pairing(c);
         File folder=dir(c),data=bytes(c,id);
         synchronized(LOCK){
@@ -149,31 +200,15 @@ final class PhoneExportStore {
             }
             preparing=true;
         }
-        boolean ready=false;
+        boolean ready=false,owned=false;
         try{
-            String name=displayName(c,uri);
-            MessageDigest hash=MessageDigest.getInstance("SHA-256");
-            long size=0;
-            try(Cursor meta=c.getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){
-                if(meta!=null&&meta.moveToFirst()&&!meta.isNull(0)&&meta.getLong(0)>folder.getUsableSpace())
-                    throw new java.io.IOException("Insufficient phone storage for the prepared copy");
-            }catch(IllegalArgumentException ignored){ /* Some document providers omit the optional size. */ }
-            try(InputStream in=c.getContentResolver().openInputStream(uri);
-                FileOutputStream out=new FileOutputStream(data)){
-                if(in==null)throw new IllegalStateException("Selected document is unavailable");
-                byte[] buffer=new byte[128*1024];
-                int n;
-                while((n=in.read(buffer))!=-1){
-                    if(Thread.currentThread().isInterrupted())throw new InterruptedException("Export preparation stopped");
-                    if(n==0)continue;
-                    size+=n;
-                    if(size>FILE_MAX)throw new IllegalArgumentException("File exceeds the exact wire-size range");
-                    hash.update(buffer,0,n);out.write(buffer,0,n);
-                }
-                out.flush();out.getFD().sync();
-            }
+            if(!data.createNewFile())throw new IllegalStateException("Prepared snapshot identity already exists");
+            owned=true;
+            Snapshot snapshot=writer.write(data);
+            if(snapshot.size<0||snapshot.size>FILE_MAX||!data.isFile()||data.length()!=snapshot.size||
+                !snapshot.digest.matches("[a-f0-9]{64}"))throw new IllegalStateException("Prepared bytes failed extent verification");
             JSONObject r=new JSONObject().put("schema",1).put("id",id).put("name",name)
-                .put("size",size).put("sha256",hex(hash.digest())).put("pairing",bound)
+                .put("size",snapshot.size).put("sha256",snapshot.digest).put("pairing",bound)
                 .put("created_at_ms",System.currentTimeMillis());
             synchronized(LOCK){
                 if(Thread.currentThread().isInterrupted()||!bound.equals(pairing(c)))
@@ -186,7 +221,7 @@ final class PhoneExportStore {
             return publicRecord(r);
         }finally{
             synchronized(LOCK){
-                if(!ready)data.delete();
+                if(!ready&&owned)data.delete();
                 preparing=false;
             }
         }
