@@ -5,7 +5,6 @@ import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import java.lang.reflect.Field;
 import java.util.UUID;
 
 /** Real encrypted reminder lifecycle in disposable emulator preferences.
@@ -27,11 +26,7 @@ final class ReminderScheduleProbe {
         return super.getSystemService(name);
       }
     };
-    Field cache=AssistantSchedules.class.getDeclaredField("rows");
-    cache.setAccessible(true);
-    Object original=cache.get(null);
     try{
-      cache.set(null,null);
       String id=AssistantSchedules.create(isolated,new AssistantSchedulePlan("reminder","Fixture",1,15,"Private fixture reminder"),null);
       JSONArray rows=AssistantSchedules.list(isolated);
       JSONObject row=rows.getJSONObject(0);
@@ -39,7 +34,6 @@ final class ReminderScheduleProbe {
       long due=System.currentTimeMillis()-1800000;
       row.put("next_ms",due);
       ControlAssistantMemory.saveSchedules(isolated,rows);
-      cache.set(null,null);
       require(!AgentService.running,"fixture does not start remote Control");
       AssistantSchedules.runDueReminders(isolated);
       row=AssistantSchedules.list(isolated).getJSONObject(0);
@@ -50,7 +44,6 @@ final class ReminderScheduleProbe {
       require(row.getJSONArray("reminder_history").length()==1,"one executed occurrence");
       String occurrence=row.getString("occurrence_id");
       long next=row.getLong("next_ms");
-      cache.set(null,null);
       AssistantSchedules.runDueReminders(isolated);
       row=AssistantSchedules.list(isolated).getJSONObject(0);
       require(row.getJSONArray("reminder_history").length()==1,"restart no replay");
@@ -63,7 +56,7 @@ final class ReminderScheduleProbe {
       AssistantSchedules.pause(isolated,id,false);
       rows=AssistantSchedules.list(isolated);row=rows.getJSONObject(0);
       row.put("next_ms",System.currentTimeMillis()-1000);
-      ControlAssistantMemory.saveSchedules(isolated,rows);cache.set(null,null);
+      ControlAssistantMemory.saveSchedules(isolated,rows);
       AssistantSchedules.runDueReminders(isolated);
       row=AssistantSchedules.list(isolated).getJSONObject(0);
       require(row.getJSONArray("reminder_history").length()==2,"paused reminder not executed");
@@ -73,7 +66,7 @@ final class ReminderScheduleProbe {
       row.put("last_state","reserved").put("occurrence_id","fixture-interrupted")
         .put("notification","pending_dispatch").put("last_due_ms",System.currentTimeMillis()-1000)
         .put("last_claimed_ms",System.currentTimeMillis()-500);
-      ControlAssistantMemory.saveSchedules(isolated,rows);cache.set(null,null);
+      ControlAssistantMemory.saveSchedules(isolated,rows);
       AssistantSchedules.runDueReminders(isolated);
       row=AssistantSchedules.list(isolated).getJSONObject(0);
       require("outcome_unknown".equals(row.getString("last_state")),"interrupted dispatch not replayed");
@@ -84,7 +77,6 @@ final class ReminderScheduleProbe {
       require(AssistantSchedules.list(isolated).length()==0,"owner deletion");
     }finally{
       isolated.getSharedPreferences("control_assistant_schedules_v1",Context.MODE_PRIVATE).edit().clear().commit();
-      cache.set(null,original);
       ReminderAlarmReceiver.restore(context);
     }
   }
