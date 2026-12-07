@@ -189,7 +189,9 @@ async function nexusOpen(item,name){
   $('#nexus-title').textContent=name;
   $('#nexus-evidence').textContent=record.width+' × '+record.height+' original · '+transferSize(record.bytes)+
    ' · Provider checksum '+(record.provider_checksum_verified?'verified':'not available')+
-   ' · Registry checksum '+(record.registry_checksum_verified?'verified':'not available');
+   ' · Registry checksum '+(record.registry_checksum_verified?'verified':'not available')+
+   (Number.isSafeInteger(record.resumed_from_bytes)&&record.resumed_from_bytes>0?
+     ' · Resumed verified source prefix: '+transferSize(record.resumed_from_bytes):'');
   $('#nexus-left').value='0';$('#nexus-top').value='0';
   $('#nexus-width').value=String(Math.min(512,record.width));$('#nexus-height').value=String(Math.min(512,record.height));
   $('#nexus-frame').value='0';
