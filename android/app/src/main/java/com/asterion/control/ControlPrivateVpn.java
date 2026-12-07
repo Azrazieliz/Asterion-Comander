@@ -287,10 +287,12 @@ final class ControlPrivateVpn {
     final InetAddress host;
     final String origin,identity;
     final long generation;
+    final boolean requiresReauthentication;
     private final LanException original;
     RenewalRoute(Network network,InetAddress host,String origin,String identity,long generation,LanException original){
       this.network=network;this.host=host;this.origin=origin;this.identity=identity;
       this.generation=generation;this.original=original;
+      this.requiresReauthentication=original!=null&&original.invalidated;
     }
   }
   static synchronized RenewalRoute pairedRenewalRoute(Context c,String origin,InetAddress host)throws Exception{
@@ -325,6 +327,10 @@ final class ControlPrivateVpn {
     }
     return new RenewalRoute(candidate,host,origin,identity,TUNNEL_GENERATION.get(),lan);
   }
+  static synchronized void observedPhysicalLanLoss(Network network){
+    LanException lan=activeLan;
+    if(lan!=null&&lan.network.equals(network))lan.invalidated=true;
+  }
   static synchronized boolean renewalRouteCurrent(Context c,RenewalRoute route){
     if(route==null||TRANSITION.get()||activeLan!=route.original||
        TUNNEL_GENERATION.get()!=route.generation)return false;
@@ -341,7 +347,7 @@ final class ControlPrivateVpn {
    * fresh proof is required even if a former Network handle reappears. */
   static synchronized boolean acceptPairedRenewal(Context c,RenewalRoute route){
     if(!renewalRouteCurrent(c,route))return false;
-    if(route.original!=null){
+    if(route.original!=null&&(route.original.invalidated||!route.original.network.equals(route.network))){
       activeLan=new LanException(route.network,route.host,route.origin,route.identity);
     }
     return true;
