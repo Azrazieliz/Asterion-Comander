@@ -1,0 +1,235 @@
+'use strict';
+// A workbench over the existing deterministic skill and session engines.
+const wf={generation:0,busy:false,record:null,dirty:false,receipt:null,timer:null};
+const wfKinds=['health','wait','capture','input','assert_text','window','assert_window','assert_package','await_package'];
+const wfTerminal=new Set(['completed','cancelled','failed','timed_out','outcome_unknown']);
+function wfSecure(){return location.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname);}
+function wfText(value){return String(value??'');}
+function wfMessage(value){$('#wf-state').textContent=value;}
+function wfLive(gen,token){return state.page==='workflows'&&gen===wf.generation&&token===state.token;}
+function wfElement(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
+function wfSelect(values,current){const select=wfElement('select');for(const value of values){const option=wfElement('option',value);option.value=value;select.append(option);}select.value=current;return select;}
+function wfField(label,control){const node=wfElement('label',label);node.append(control);return node;}
+function wfInput(value,type='text'){const el=wfElement('input');el.type=type;el.value=wfText(value);el.autocomplete='off';return el;}
+function wfControls(){
+ const ready=!!state.token&&wfSecure()&&!wf.busy;
+ const saved=wf.record&&!wf.dirty;
+ for(const id of ['refresh','new','add','save'])$('#wf-'+id).disabled=!ready;
+ $('#wf-reset').disabled=!ready||!wf.record;
+ $('#wf-approve').disabled=!ready||!saved||wf.record.state==='approved';
+ $('#wf-revoke').disabled=!ready||!saved||wf.record.state!=='approved';
+ $('#wf-run').disabled=!ready||!saved||wf.record.state!=='approved';
+ $('#wf-rollback').disabled=!ready||!saved||!$('#wf-versions').value;
+ $('#wf-cancel').disabled=!ready||!wf.receipt?.id||wfTerminal.has(wf.receipt.state);
+ $('#wf-approval').disabled=!ready;
+ $('#wf-version').textContent=wf.record?'v'+wf.record.version+' · '+wf.record.state+(wf.dirty?' · unsaved changes':''):'New draft';
+}
+function wfLeave(){
+ wf.generation++;wf.busy=false;clearTimeout(wf.timer);wf.timer=null;
+ wf.record=null;wf.receipt=null;wf.dirty=false;
+ for(const id of ['approval','id','description'])$('#wf-'+id).value='';
+ for(const id of ['library','history','steps','results','versions'])$('#wf-'+id).replaceChildren();
+ $('#wf-exact').textContent='';$('#wf-approved').textContent='';
+ $('#wf-receipt').textContent='Select an execution from history.';
+ wfMessage('Connect to the authorized Control host.');wfControls();
+}
+function wfDirty(){wf.dirty=true;$('#wf-approved').textContent='Save and review this draft before approval or execution.';wfControls();}
+function wfStep(value={}){
+ const row=wfElement('div',undefined,'wf-step'),head=wfElement('div',undefined,'wf-step-head');
+ const number=wfElement('strong','Step'),remove=wfElement('button','Remove');remove.type='button';head.append(number,remove);
+ const kind=wfSelect(wfKinds,value.kind||'health'),device=wfSelect(['default','pc','phone'],value.device||'default');
+ const wait=wfInput(value.wait_ms??0,'number');wait.min='0';wait.max='10000';
+ const expected=wfInput(value.text??'');expected.maxLength=300;
+ const depends=wfInput((value.depends_on||[]).map(x=>x+1).join(', '));
+ const payload=wfElement('textarea');payload.rows=3;payload.value=JSON.stringify(value.payload||{},null,2);payload.spellcheck=false;
+ const fields=wfElement('div',undefined,'wf-fields');fields.append(wfField('Operation',kind),wfField('Device',device),
+  wfField('Wait (ms)',wait),wfField('Expected package / window / text',expected),wfField('Requires earlier step numbers',depends));
+ const payloadLabel=wfField('Explicit input / capture payload (JSON object)',payload);
+ row.append(head,fields,payloadLabel);
+ const update=()=>{wait.disabled=!['wait','await_package','assert_window'].includes(kind.value);expected.disabled=!kind.value.startsWith('assert_')&&kind.value!=='await_package';payloadLabel.hidden=!['input','capture'].includes(kind.value);};
+ row.readStep=()=>{
+  const dep=depends.value.trim()?depends.value.split(',').map(x=>Number(x.trim())-1):[];
+  if(dep.some(x=>!Number.isInteger(x)||x<0))throw Error('Use earlier step numbers for dependencies.');
+  const result={kind:kind.value};
+  if(device.value!=='default')result.device=device.value;
+  if(!wait.disabled)result.wait_ms=Number(wait.value);
+  if(!expected.disabled)result.text=expected.value;
+  if(dep.length)result.depends_on=dep;
+  if(!payloadLabel.hidden){
+   const value=JSON.parse(payload.value);
+   if(value===null||typeof value!=='object'||Array.isArray(value))throw Error('Step payload must be a JSON object.');
+   result.payload=value;
+  }
+  return result;
+ };
+ row.depends=depends;row.number=number;
+ kind.addEventListener('change',update);row.addEventListener('input',wfDirty);row.addEventListener('change',wfDirty);
+ remove.addEventListener('click',()=>{
+  if(wf.busy)return;
+  const rows=[...$('#wf-steps').children],index=rows.indexOf(row);
+  if(rows.length===1){wfMessage('A workflow needs at least one step.');return;}
+  const values=rows.filter(x=>x!==row);
+  for(const other of values){
+   const list=other.depends.value.trim()?other.depends.value.split(',').map(x=>Number(x.trim())-1):[];
+   if(list.includes(index)){wfMessage('Remove the dependent step reference first.');return;}
+  }
+  row.remove();
+  for(const other of values){
+   const list=other.depends.value.trim()?other.depends.value.split(',').map(x=>Number(x.trim())-1):[];
+   other.depends.value=list.map(x=>x>index?x:x+1).join(', ');
+  }
+  wfNumber();wfDirty();
+ });
+ update();return row;
+}
+function wfNumber(){[...$('#wf-steps').children].forEach((row,i)=>row.number.textContent='Step '+(i+1));}
+function wfAdd(value){if($('#wf-steps').children.length>=80)throw Error('Maximum 80 steps.');$('#wf-steps').append(wfStep(value));wfNumber();}
+function wfDraft(record=null){
+ wf.record=record;wf.dirty=false;const doc=record?.definition;
+ $('#wf-id').value=record?.id||'';$('#wf-id').readOnly=!!record;
+ $('#wf-description').value=doc?.description||'';$('#wf-device').value=doc?.device||'pc';
+ $('#wf-timeout').value=doc?.timeout_s||120;$('#wf-stop').checked=doc?.stop_on_error!==false;
+ $('#wf-steps').replaceChildren();for(const step of doc?.steps||[{kind:'health'}])wfAdd(step);
+ $('#wf-exact').textContent=record?record.sha256+'\n'+JSON.stringify(doc,null,2):'No saved definition.';
+ $('#wf-approved').textContent=record?'Saved version '+record.version+' · '+record.state:'Save the draft, then review and approve its exact definition.';
+ $('#wf-approval').value='';$('#wf-versions').replaceChildren();$('#wf-history').replaceChildren();
+ wfControls();
+}
+function wfBuild(){
+ const id=$('#wf-id').value.trim(),description=$('#wf-description').value.trim(),timeout=Number($('#wf-timeout').value);
+ if(!/^[a-z][a-z0-9_:-]{3,71}$/.test(id))throw Error('Identifier: 4–72 lowercase letters, digits, colon, underscore or hyphen.');
+ if(description.length<4||description.length>180)throw Error('Describe the workflow (4–180 characters).');
+ if(!Number.isInteger(timeout)||timeout<2||timeout>300)throw Error('Time budget must be 2–300 seconds.');
+ return {id,description,device:$('#wf-device').value,timeout_s:timeout,stop_on_error:$('#wf-stop').checked,
+  expected_version:wf.record?.version||0,steps:[...$('#wf-steps').children].map(x=>x.readStep())};
+}
+async function wfOperation(action){
+ if(state.page!=='workflows'||!state.token||!wfSecure()||wf.busy)return;
+ const generation=wf.generation,token=state.token;wf.busy=true;clearTimeout(wf.timer);wfControls();
+ try{await action(generation,token);}
+ catch(error){if(wfLive(generation,token))wfMessage('Workflow operation: '+wfText(error?.message||'Unavailable').slice(0,240));}
+ finally{if(wfLive(generation,token)){wf.busy=false;wfControls();wfPoll();}}
+}
+function wfPath(id,suffix=''){return '/v2/skills/'+encodeURIComponent(id)+suffix;}
+async function wfLoadLibrary(gen,token){
+ const data=await request('/v2/skills?limit=100');if(!wfLive(gen,token))return;
+ const box=$('#wf-library');box.replaceChildren();
+ for(const item of data.items||[]){
+  const button=wfElement('button',undefined,'wf-list-item');button.type='button';
+  button.append(wfElement('strong',item.id),wfElement('small','v'+item.version+' · '+item.state));
+  button.addEventListener('click',()=>{if(wf.dirty&&!confirm('Discard unsaved changes?'))return;wfOperation((g,t)=>wfLoad(item.id,g,t));});box.append(button);
+ }
+ if(!box.children.length)box.append(wfElement('p','No saved workflows. Create a draft.'));
+}
+async function wfLoadHistory(id,gen,token){
+ const data=await request(wfPath(id,'/runs'));if(!wfLive(gen,token))return;
+ const box=$('#wf-history');box.replaceChildren();
+ for(const item of data.items||[]){
+  const session=item.session||{},button=wfElement('button',undefined,'wf-list-item');button.type='button';
+  button.append(wfElement('strong','v'+item.version+' · '+session.state),
+   wfElement('small',new Date(item.created_ms).toLocaleString()));
+  button.addEventListener('click',()=>wfOperation(async(g,t)=>{wf.receipt=session;await wfReadReceipt(g,t);}));
+  box.append(button);
+ }
+ if(!box.children.length)box.append(wfElement('p','No retained executions for this workflow.'));
+}
+async function wfLoad(id,gen,token){
+ const data=await request(wfPath(id));
+ if(!wfLive(gen,token))return;
+ if(data.id!==id||!data.definition||!Number.isInteger(data.version)||!/^[a-f0-9]{64}$/.test(data.sha256||''))throw Error('Invalid saved definition receipt.');
+ wfDraft(data);
+ const versions=await request(wfPath(id,'/versions'));if(!wfLive(gen,token))return;
+ for(const version of versions.versions||[]){
+  const option=wfElement('option','Version '+version.version+' · '+version.sha256.slice(0,12));
+  option.value=String(version.version);$('#wf-versions').append(option);
+ }
+ await wfLoadHistory(id,gen,token);
+ wfMessage('Review the exact saved definition. Editing requires a new approval.');
+}
+function wfShowReceipt(receipt){
+ wf.receipt=receipt;
+ $('#wf-receipt').textContent='State: '+wfText(receipt.state)+' · '+(receipt.id||'No session admission established')+
+  (receipt.steps_total?' · '+(receipt.current_step??0)+' / '+receipt.steps_total+' steps':'')+
+  (receipt.source?' · '+receipt.source:'')+(receipt.error?' · '+receipt.error:'');
+ const box=$('#wf-results');box.replaceChildren();
+ for(const item of receipt.results||[]){
+  const node=wfElement('details');node.append(wfElement('summary','Step '+(item.index+1)+' · '+item.kind+' · '+(item.ok?'verified':item.skipped?'skipped':'failed')),
+    wfElement('pre',JSON.stringify(item,null,2),'detail-pre'));box.append(node);
+ }
+ if(!box.children.length&&receipt.source==='durable_worker_receipt')box.append(wfElement('p','After restart, only retained counts and terminal state are available; private step observations are not persisted.'));
+ wfControls();
+}
+async function wfReadReceipt(gen,token){
+ if(!wf.receipt)return;
+ const id=wf.receipt.id;
+ if(!id){wfShowReceipt(wf.receipt);return;}
+ const result=await request('/sessions/'+encodeURIComponent(id));
+ if(!wfLive(gen,token)||wf.receipt?.id!==id)return;
+ if(result.id!==id)throw Error('Session receipt identity mismatch.');
+ wfShowReceipt(result);
+}
+function wfPoll(){
+ clearTimeout(wf.timer);
+ if(state.page==='workflows'&&state.token&&wf.receipt?.id&&!wfTerminal.has(wf.receipt.state)&&!wf.busy)
+  wf.timer=setTimeout(()=>wfOperation(wfReadReceipt),1300);
+}
+function wfSecret(){
+ const input=$('#wf-approval'),secret=input.value;input.value='';
+ if(secret.length<32)throw Error('Enter the separately configured owner approval secret.');
+ return {'X-Owner-Approval':secret};
+}
+function wfReview(message){return confirm(message);}
+$('#wf-refresh').addEventListener('click',()=>wfOperation(wfLoadLibrary));
+$('#wf-new').addEventListener('click',()=>{if(wf.busy||wf.dirty&&!confirm('Discard unsaved changes?'))return;wfDraft();wfDirty();});
+$('#wf-add').addEventListener('click',()=>{try{wfAdd();wfDirty();}catch(e){wfMessage(e.message);}});
+$('#wf-reset').addEventListener('click',()=>{if(wf.record&&(!wf.dirty||confirm('Discard unsaved changes?')))wfOperation((g,t)=>wfLoad(wf.record.id,g,t));});
+for(const id of ['id','description','device','timeout','stop'])$('#wf-'+id).addEventListener('input',wfDirty);
+$('#wf-versions').addEventListener('change',wfControls);
+$('#wf-save').addEventListener('click',()=>wfOperation(async(g,t)=>{
+ const draft=wfBuild();const result=await request('/v2/skills',{method:'POST',body:draft});
+ if(!wfLive(g,t))return;
+ if(result.id!==draft.id||result.state!=='draft')throw Error('Draft receipt not established.');
+ await wfLoadLibrary(g,t);await wfLoad(draft.id,g,t);
+}));
+$('#wf-approve').addEventListener('click',()=>wfOperation(async(g,t)=>{
+ const r=wf.record;if(!r||wf.dirty||!wfReview('Approve '+r.id+' version '+r.version+'? Exact SHA-256: '+r.sha256))return;
+ await request(wfPath(r.id,'/approve'),{method:'POST',headers:wfSecret(),body:{sha256:r.sha256}});
+ if(wfLive(g,t)){await wfLoadLibrary(g,t);await wfLoad(r.id,g,t);}
+}));
+$('#wf-revoke').addEventListener('click',()=>wfOperation(async(g,t)=>{
+ const r=wf.record;if(!r||wf.dirty||!wfReview('Revoke approval for '+r.id+'? Already admitted sessions require separate cancellation.'))return;
+ await request(wfPath(r.id,'/revoke'),{method:'POST',headers:wfSecret()});
+ if(wfLive(g,t)){await wfLoadLibrary(g,t);await wfLoad(r.id,g,t);}
+}));
+$('#wf-rollback').addEventListener('click',()=>wfOperation(async(g,t)=>{
+ const r=wf.record,version=Number($('#wf-versions').value);if(!r||wf.dirty||!version||!wfReview('Restore historical version '+version+' as an unapproved new draft?'))return;
+ await request(wfPath(r.id,'/rollback'),{method:'POST',headers:wfSecret(),body:{version,current_sha256:r.sha256}});
+ if(wfLive(g,t)){await wfLoadLibrary(g,t);await wfLoad(r.id,g,t);}
+}));
+$('#wf-run').addEventListener('click',()=>wfOperation(async(g,t)=>{
+ const r=wf.record;if(!r||wf.dirty||r.state!=='approved'||!wfReview('Execute approved '+r.id+' v'+r.version+' on '+r.definition.device+'? Review the exact ordered steps first.'))return;
+ const requestId='workflow-'+crypto.randomUUID();
+ wfMessage('Submitting '+requestId+' once. If interrupted, inspect execution history before starting another run.');
+ try{
+  const result=await request(wfPath(r.id,'/run'),{method:'POST',body:{sha256:r.sha256,request_id:requestId}});
+  if(!wfLive(g,t))return;
+  if(result.skill!==r.id||result.sha256!==r.sha256||!result.session)throw Error('Execution admission receipt mismatch.');
+  wfShowReceipt(result.session);
+ }catch(error){
+  if(wfLive(g,t))await wfLoadHistory(r.id,g,t);
+  throw Error('Run '+requestId+' not confirmed. Inspect retained history; no automatic replay. '+wfText(error.message));
+ }
+ await wfLoadHistory(r.id,g,t);await wfReadReceipt(g,t);
+}));
+$('#wf-cancel').addEventListener('click',()=>wfOperation(async(g,t)=>{
+ if(!wf.receipt?.id||wfTerminal.has(wf.receipt.state))return;
+ await request('/sessions/'+encodeURIComponent(wf.receipt.id)+'/cancel',{method:'POST'});
+ if(wfLive(g,t))await wfReadReceipt(g,t);
+}));
+function wfEnter(){
+ if(!wfSecure()){wfMessage('Use the local Windows dashboard or existing private HTTPS. The owner credential is never accepted on cleartext LAN.');wfControls();return;}
+ if(!$('#wf-steps').children.length)wfDraft();wfControls();
+ if(state.token)wfOperation(wfLoadLibrary);
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)$('#wf-approval').value='';});
+wfControls();
