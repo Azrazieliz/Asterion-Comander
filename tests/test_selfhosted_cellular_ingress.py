@@ -69,23 +69,33 @@ class Validation(unittest.TestCase):
 class EndpointRecovery(unittest.IsolatedAsyncioTestCase):
     async def test_owner_dns_change_rebinds_original_listener(self):
         state = {}
-        first = Mock(wait_closed=AsyncMock())
-        second = Mock(wait_closed=AsyncMock())
+        first = Mock(wait_closed=AsyncMock(), is_serving=Mock(return_value=True))
+        second = Mock(wait_closed=AsyncMock(), is_serving=Mock(return_value=True))
         resolve = AsyncMock(side_effect=[("2001:4860:abcd::1",), ("2001:4860:abcd::2",),
                                         asyncio.CancelledError()])
         bind = AsyncMock(side_effect=[first, second])
-        config = {"version": 2, "hostname": "control.owner.example", "port": 8996}
         with tempfile.TemporaryDirectory() as work:
-            identity = pathlib.Path(work)
-            (identity / "endpoint.json").write_text(json.dumps(config), encoding="utf-8")
-            with (patch.object(ingress, "IDENTITY", identity),
-                  patch.object(ingress, "tls_context"),
-                  patch.object(ingress, "resolve_addresses", resolve),
-                  patch.object(ingress.asyncio, "start_server", bind),
-                  patch.object(ingress.asyncio, "sleep", AsyncMock())):
-                with self.assertRaises(asyncio.CancelledError):
-                    await ingress.maintain_listener(state)
-        self.assertEqual(state["state"], "listening")
+            identity = pathlib.Path(work) / "identity"
+            asset = pathlib.Path(work) / "control-cellular-endpoint.json"
+            # Exercise the actual persisted identity and pin loader. The old
+            # test supplied only endpoint.json; the newer fail-closed loader
+            # correctly waited forever for the absent certificate/key.
+            with patch.object(ingress, "IDENTITY", identity), patch.object(ingress, "pairing_token", lambda: TOKEN):
+                ingress.provision("control.owner.example", asset, hostname=True)
+                observed=[]
+                async def tick(seconds):
+                    self.assertEqual(seconds,10)
+                    observed.append(dict(state))
+                    if len(observed)>2:
+                        self.fail("Supervisor did not reach the bounded DNS fixture")
+                with (patch.object(ingress, "resolve_addresses", resolve),
+                      patch.object(ingress, "_address_assigned", return_value=True),
+                      patch.object(ingress.asyncio, "start_server", bind),
+                      patch.object(ingress.asyncio, "sleep", tick)):
+                    with self.assertRaises(asyncio.CancelledError):
+                        await asyncio.wait_for(ingress.maintain_listener(state),timeout=10)
+        self.assertEqual(observed,[{"state":"listening","listener_active":True}]*2)
+        self.assertEqual(state,{"state":"stopped","listener_active":False})
         self.assertEqual([x.kwargs["host"] for x in bind.await_args_list],
                          ["2001:4860:abcd::1", "2001:4860:abcd::2"])
         first.close.assert_called_once()
