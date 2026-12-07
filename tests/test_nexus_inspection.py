@@ -174,3 +174,72 @@ def test_expiry_never_serves_cached_pixels(env):
     with inspector.lock:inspector.selected["expires"]=inspector.clock()-1
     assert pixels(client,r["inspection_id"]).status_code==404
     assert inspector.selected is None
+
+
+def test_throttled_original_resumes_exact_prefix_and_honors_provider_deadline(env,monkeypatch):
+    backend,inspector,client=env
+    chunk=max(1,len(backend.raw)//3)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",chunk)
+    clock=[100.]
+    inspector.clock=lambda:clock[0]
+    actual=backend.run;offsets=[];interrupted=False
+    def run(token,route,body):
+        nonlocal interrupted
+        if route=="/v1/original":
+            offsets.append(body["offset"])
+            if body["offset"]==chunk and not interrupted:
+                interrupted=True
+                raise HTTPException(429,"provider rate limit",headers={"Retry-After":"5"})
+        return actual(token,route,body)
+    monkeypatch.setattr(backend,"run",run)
+    first=open_original(client)
+    assert first.status_code==429 and first.headers["retry-after"]=="5"
+    assert inspector.selected is None and len(inspector.partial["raw"])==chunk
+    assert offsets==[0,chunk]
+    before=len(backend.calls)
+    assert open_original(client).status_code==429
+    assert len(backend.calls)==before and offsets==[0,chunk]
+    clock[0]+=6
+    result=open_original(client)
+    assert result.status_code==200,result.text
+    r=result.json()
+    assert r["resumed_from_bytes"]==chunk and r["provider_checksum_verified"]
+    assert offsets.count(0)==1 and offsets.count(chunk)==2
+    assert r["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    with Image.open(io.BytesIO(pixels(client,r["inspection_id"]).content)) as image:
+        assert image.tobytes()==backend.original.tobytes()
+    assert inspector.partial is None
+
+
+@pytest.mark.parametrize("change",["grant","digest","scope","no_checksum"])
+def test_original_resume_cannot_mix_source_or_authorization(env,monkeypatch,change):
+    backend,inspector,client=env
+    chunk=max(1,len(backend.raw)//3)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",chunk)
+    if change=="no_checksum":backend.no_checksum=True
+    clock=[100.]
+    inspector.clock=lambda:clock[0]
+    actual=backend.run;offsets=[];interrupted=False
+    def run(token,route,body):
+        nonlocal interrupted
+        if route=="/v1/original":
+            offsets.append(body["offset"])
+            if body["offset"]==chunk and not interrupted:
+                interrupted=True
+                raise HTTPException(503,"provider read interrupted")
+        return actual(token,route,body)
+    monkeypatch.setattr(backend,"run",run)
+    assert open_original(client).status_code==503
+    assert inspector.partial is not None
+    if change=="grant":backend.grant="new-grant"
+    if change=="digest":backend.bad_digest=True
+    if change=="scope":backend.deny=True
+    clock[0]+=2
+    result=open_original(client)
+    if change in ("grant","no_checksum"):
+        assert result.status_code==200 and result.json()["resumed_from_bytes"]==0
+        assert offsets.count(0)==2
+    else:
+        assert result.status_code in (403,409)
+        assert inspector.partial is None and inspector.selected is None
+        assert offsets==[0,chunk]
