@@ -25,6 +25,7 @@ function fixture(handler){
   qp:obj=>'?'+new URLSearchParams(obj).toString(),request:async(url,options={})=>{
    calls.push({url,method:options.method||'GET',body:options.body});return handler(url,options);
   },sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  crypto:{getRandomValues:array=>array.fill(0x22)},
   setTimeout:()=>1,clearTimeout:()=>{},confirm:()=>true,bind:(key,fn)=>$(key).addEventListener('click',fn)});
  vm.runInContext(region+'\n globalThis.ui={transferUi,refreshTransfers,submitTransfer,pollTransfer,renderTransfer,transferRemember,transferVerified,transferControls,clearTransferMonitor,selectTransferFolder,browseTransferFolder,transferParent,transferJoin,cancelMonitoredTransfer,bindTransferUi};',context);
  context.ui.bindTransferUi();
@@ -90,6 +91,7 @@ test('forward submission has correct path and inconsistent receipt is not a succ
  await f.ui.submitTransfer('pc_to_phone');
  assert.equal(f.calls[0].url,'/phone/transfers');
  assert.equal(f.calls[0].body.pc_path,'D:/chosen/sample.bin');
+ assert.equal(f.calls[0].body.request_id,JOB);
  assert.equal(f.$('#transfer-phase').textContent,'Unverified receipt');
  assert.equal(f.$('#transfer-checksum').hidden,true);
 });
@@ -100,6 +102,8 @@ test('uncertain submission blocks automatic replay until explicit review',async(
  await f.ui.submitTransfer('pc_to_phone');
  assert.equal(f.calls.length,1);
  assert.equal(f.$('#transfer-send').disabled,true);
+ assert.equal(f.storage.get('asterion_transfer_receipt'),JOB);
+ assert.equal(f.$('#transfer-receipt').value,JOB);
  assert.match(f.$('#transfer-status').textContent,/No automatic resend/);
  f.ui.clearTransferMonitor();
  assert.equal(f.$('#transfer-send').disabled,false);
@@ -145,4 +149,28 @@ test('choose the second prepared file without submitting the first',async()=>{
  assert.equal(f.ui.transferUi.offer.id,second.id);
  assert.equal(f.$('#transfer-destination').value,'Downloads/second.bin');
  assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
+});
+
+
+test('lost forward submission retains exact receipt before dispatch and recovers by GET',async()=>{
+ let f;
+ f=fixture((url,options)=>{
+   if(url==='/phone/transfers'&&options.method==='POST'){
+    assert.equal(f.storage.get('asterion_transfer_receipt'),JOB);
+    assert.equal(options.body.request_id,JOB);
+    throw Error('ack lost after admission');
+   }
+   if(url==='/phone/transfers/'+JOB)return receipt({direction:'pc_to_phone',state:'outcome_unknown',
+      bytes_sent:0,phone_transfer_id:JOB,result:null});
+   if(url==='/phone/exports')return {ok:true,exports:[]};
+   throw Error('unexpected '+url);
+ });
+ f.$('#transfer-source').value='D:/original/sample.bin';
+ await f.ui.submitTransfer('pc_to_phone');
+ assert.equal(f.$('#transfer-send').disabled,true);
+ await f.ui.refreshTransfers();
+ assert.equal(f.ui.transferUi.id,JOB);
+ assert.equal(f.$('#transfer-phase').textContent,'Needs review');
+ assert.equal(f.$('#transfer-resume').disabled,false);
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
 });
