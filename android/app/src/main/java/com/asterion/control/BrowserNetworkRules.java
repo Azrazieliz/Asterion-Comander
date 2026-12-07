@@ -217,6 +217,14 @@ final class BrowserNetworkRules {
     static final class Book {
         private final Map<String,List<Rule>> hosts,grams;
         private final int count;
+        // Document exceptions are evaluated for every resource of the same
+        // page. Reuse the result in memory; no page URL is persisted here.
+        private final Map<String,Boolean> documentCache=Collections.synchronizedMap(
+            new LinkedHashMap<String,Boolean>(64,0.75f,true){
+                @Override protected boolean removeEldestEntry(Map.Entry<String,Boolean> eldest){
+                    return size()>64;
+                }
+            });
         Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n){
             hosts=copy(h);grams=copy(g);count=n;
         }
@@ -231,13 +239,17 @@ final class BrowserNetworkRules {
          * exceptions or a cross-origin redirect. */
         boolean documentAllowed(String page){
             if(page==null||page.length()>MAX_URL)return false;
+            Boolean known=documentCache.get(page);
+            if(known!=null)return known;
             final Address a;
             try{a=new Address(page);}catch(IllegalArgumentException ex){return false;}
+            boolean allowed=false;
             for(Rule rule:candidates(a)){
                 if(rule.exception&&rule.types.contains("document")&&
-                   rule.applies(a,a,"document",false))return true;
+                   rule.applies(a,a,"document",false)){allowed=true;break;}
             }
-            return false;
+            documentCache.put(page,allowed);
+            return allowed;
         }
         private Set<Rule> candidates(Address a){
             Set<Rule> candidates=new LinkedHashSet<>();
