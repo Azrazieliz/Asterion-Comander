@@ -10,7 +10,7 @@ import java.util.*;
  */
 final class BrowserNetworkRules {
     private static final int MAX_RULES=120000, MAX_PATTERN=256, MAX_URL=8192, GRAM=5;
-    private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument");
+    private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument","xmlhttprequest","document");
     private static final String[] MULTIPART={"co","com","org","net","ac","gov","edu"};
     private BrowserNetworkRules(){}
 
@@ -44,10 +44,12 @@ final class BrowserNetworkRules {
     /** Only explicit request metadata is used; extensions do not prove types. */
     static String requestType(Map<String,String> headers){
         if(headers==null)return "";
-        String dest="";
-        for(Map.Entry<String,String> e:headers.entrySet())
-            if("sec-fetch-dest".equalsIgnoreCase(e.getKey())&&e.getValue()!=null)
-                dest=lower(e.getValue().trim());
+        String dest="",mode="";
+        for(Map.Entry<String,String> e:headers.entrySet()){
+            if(e.getKey()==null||e.getValue()==null)continue;
+            if("sec-fetch-dest".equalsIgnoreCase(e.getKey()))dest=lower(e.getValue().trim());
+            if("sec-fetch-mode".equalsIgnoreCase(e.getKey()))mode=lower(e.getValue().trim());
+        }
         switch(dest){
             case "script":case "worker":case "sharedworker":case "serviceworker":return "script";
             case "image":return "image";
@@ -55,6 +57,11 @@ final class BrowserNetworkRules {
             case "font":return "font";
             case "audio":case "video":case "track":return "media";
             case "iframe":case "frame":return "subdocument";
+            case "document":return "document";
+            // Fetch/XHR request metadata. An absent destination is not the
+            // literal "empty" destination. No-cors empty also covers beacons
+            // and ping requests; do not guess a type there.
+            case "empty":return "cors".equals(mode)||"same-origin".equals(mode)?"xmlhttprequest":"";
             default:return "";
         }
     }
@@ -69,8 +76,14 @@ final class BrowserNetworkRules {
                 // Automatic main-frame redirect protection is deliberately
                 // narrower than resource interception. Do not treat arbitrary
                 // path/asset filters as document-navigation policy.
-                if(domain.isEmpty()||!"^".equals(pattern)||!types.isEmpty()||
-                   !excludedTypes.isEmpty()||party==-1||site(a.host).equals(site(page.host)))return false;
+                if(!exception){
+                    if(site(a.host).equals(site(page.host)))return false;
+                    boolean explicitDocument=types.size()==1&&types.contains("document")&&
+                        !excludedTypes.contains("document");
+                    boolean hostOnly=!domain.isEmpty()&&"^".equals(pattern)&&
+                        types.isEmpty()&&excludedTypes.isEmpty()&&party!=-1;
+                    if(!explicitDocument&&!hostOnly)return false;
+                }
             }
             if(!domain.isEmpty()&&!under(a.host,domain))return false;
             for(String d:exclude)if(under(page.host,d))return false;
@@ -213,25 +226,41 @@ final class BrowserNetworkRules {
             return Collections.unmodifiableMap(out);
         }
         int count(){return count;}
-        // -1 exception, 0 no match, 1 block
-        int decision(String resource,String page,String type,boolean navigation){
-            if(resource==null||page==null||resource.length()>MAX_URL||page.length()>MAX_URL)return 0;
-            final Address a,o;
-            try{a=new Address(resource);o=new Address(page);}catch(IllegalArgumentException ex){return 0;}
+        /** Explicit document allow rules disable shielding for the admitted
+         * document itself. They are not inferred from arbitrary resource
+         * exceptions or a cross-origin redirect. */
+        boolean documentAllowed(String page){
+            if(page==null||page.length()>MAX_URL)return false;
+            final Address a;
+            try{a=new Address(page);}catch(IllegalArgumentException ex){return false;}
+            for(Rule rule:candidates(a)){
+                if(rule.exception&&rule.types.contains("document")&&
+                   rule.applies(a,a,"document",false))return true;
+            }
+            return false;
+        }
+        private Set<Rule> candidates(Address a){
             Set<Rule> candidates=new LinkedHashSet<>();
             for(String h=a.host;;){
                 List<Rule> rules=hosts.get(h);if(rules!=null)candidates.addAll(rules);
                 int dot=h.indexOf('.');if(dot<0)break;h=h.substring(dot+1);
             }
-            if(!navigation){
-                for(int i=0;i+GRAM<=a.folded.length();i++){
-                    List<Rule> rules=grams.get(a.folded.substring(i,i+GRAM));
-                    if(rules!=null)candidates.addAll(rules);
-                }
+            for(int i=0;i+GRAM<=a.folded.length();i++){
+                List<Rule> rules=grams.get(a.folded.substring(i,i+GRAM));
+                if(rules!=null)candidates.addAll(rules);
             }
+            return candidates;
+        }
+        // -1 exception, 0 no match, 1 block
+        int decision(String resource,String page,String type,boolean navigation){
+            if(resource==null||page==null||resource.length()>MAX_URL||page.length()>MAX_URL)return 0;
+            final Address a,o;
+            try{a=new Address(resource);o=new Address(page);}catch(IllegalArgumentException ex){return 0;}
+            Set<Rule> candidates=candidates(a);
+            String effectiveType=navigation?"document":type==null?"":type;
             boolean blocked=false;
             for(Rule r:candidates){
-                if(!r.applies(a,o,type==null?"":type,navigation))continue;
+                if(!r.applies(a,o,effectiveType,navigation))continue;
                 if(r.exception)return -1;
                 blocked=true;
             }
