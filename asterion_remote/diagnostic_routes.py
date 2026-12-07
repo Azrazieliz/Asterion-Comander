@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel, Field, ConfigDict
@@ -150,9 +151,9 @@ def triage(app: str = "", lookback_minutes: int = 1440, limit: int = 1200,
 
 
 @router.get("/incidents")
-def incidents(limit: int = 100, app: str = ""):
+def incidents(limit: int = 100, app: str = "", since_ms: int=0):
     try:
-        return core.incidents(limit=limit,app=app)
+        return core.incidents(limit=limit,app=app,since_ms=since_ms)
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
 
@@ -240,19 +241,23 @@ def get_incident_bundle(incident_id: str):
 
 
 @router.get("/incidents/{incident_id}/export")
-def export_incident_bundle(incident_id: str):
+def export_incident_bundle(incident_id: str,occurrence:Literal["first","latest"]="first"):
     # Download only immutable, redacted evidence from the authenticated API.
     # Export digest is the content hash (not an unverified summary claim).
     result=get_incident_bundle(incident_id)
-    body=json.dumps(result["evidence"],sort_keys=True,
+    evidence=result["evidence"] if occurrence=="first" else result["latest_evidence"]
+    expected=result["evidence_sha256"] if occurrence=="first" else result["latest_evidence_sha256"]
+    if evidence is None:
+        raise HTTPException(404,"Latest occurrence evidence was not retained")
+    body=json.dumps(evidence,sort_keys=True,
                     separators=(",",":"),ensure_ascii=True).encode("utf8")
     from hashlib import sha256
     digest=sha256(body).hexdigest()
-    if digest!=result["evidence_sha256"]:
+    if digest!=expected:
         raise HTTPException(500,"Incident export checksum mismatch")
     return Response(content=body,media_type="application/json",headers={
         "Cache-Control":"no-store",
-        "Content-Disposition":f'attachment; filename="asterion-incident-{incident_id}.json"',
+        "Content-Disposition":f'attachment; filename="asterion-incident-{incident_id}-{occurrence}.json"',
         "X-Content-SHA256":digest,
         "X-Content-Type-Options":"nosniff",
     })
