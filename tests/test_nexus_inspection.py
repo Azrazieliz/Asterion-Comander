@@ -1,0 +1,176 @@
+"""Actual image bytes through the owner-only Nexus inspection API.
+The Nexus provider is an isolated contract fixture; no owner's media or grant.
+"""
+import hashlib
+import io
+import threading
+
+import pytest
+from PIL import Image
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from asterion_remote import nexus_inspection as n
+
+TOKEN="owner-fixture-"+("x"*40)
+ACCOUNT="fixture-account"
+ASSET="terabox:"+ACCOUNT+":42"
+REV="a"*64
+PATH="/approved/original.png"
+
+
+class Backend:
+    def __init__(self):
+        self.original=Image.new("RGB",(93,87))
+        self.original.putdata([(x*17%256,y*13%256,(x+y)*3%256)
+                                for y in range(87) for x in range(93)])
+        buffer=io.BytesIO();self.original.save(buffer,format="PNG")
+        self.raw=buffer.getvalue()
+        self.grant="grant-v1";self.revoked=False;self.deny=False;self.bad_range=False
+        self.bad_digest=False;self.no_checksum=False;self.registry=False;self.calls=[]
+        self.asset={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV,
+            "object_id":42,"size_bytes":len(self.raw),"folder":False,"mime":"image/png",
+            "provider_md5":hashlib.md5(self.raw,usedforsecurity=False).hexdigest(),
+            "sha256":None,"knowledge":{"knowledge_status":"not_authorized"}}
+    def token(self):return "fixture-machine-token"
+    def authorize(self,token,asset=None):
+        assert token==self.token()
+        if self.revoked:raise HTTPException(401,"revoked fixture grant")
+        if asset is not None and (self.deny or asset["account"]!=ACCOUNT or asset["path"]!=PATH):
+            raise HTTPException(403,"outside authorized fixture")
+        return self.grant
+    def identity(self,asset):
+        assert asset["asset_id"]==ASSET and asset["account"]==ACCOUNT and asset["revision"]==REV
+        return {k:asset[k] for k in ("account","asset_id","revision","size_bytes","provider_md5","sha256")}
+    def run(self,token,route,body):
+        self.authorize(token);self.calls.append((route,dict(body)))
+        if route=="/v1/scopes":
+            return {"roots":[{"account":ACCOUNT,"path":"/approved","permissions":["read"]}],
+                    "knowledge_revision":None,"grant_expires_at":123456789}
+        if route=="/v1/list":
+            if body["root"]!="/approved":raise HTTPException(403,"outside approved fixture")
+            return {"items":[self.asset,{"account":ACCOUNT,"path":"/approved/sub","folder":True},
+                             {"account":ACCOUNT,"path":"/approved/movie.mp4","folder":False,"mime":"video/mp4"}],
+                    "next_cursor":"signed-cursor","state":"page","knowledge_revision":None}
+        self.authorize(token,body)
+        if any(body.get(k)!=self.asset[k] for k in ("account","asset_id","path","revision")):
+            raise HTTPException(409,"identity changed")
+        row=dict(self.asset)
+        if self.bad_digest:row["provider_md5"]="f"*32
+        if self.no_checksum:row["provider_md5"]=None
+        if self.registry:
+            row["sha256"]=hashlib.sha256(self.raw).hexdigest()
+            row["knowledge"]={"knowledge_status":"indexed_binding","knowledge_revision":"actual-fixture-revision",
+                "ratings":{"owner":{"score":0,"source":"fixture.owner"},"status":"rated"},
+                "canonical_tags":[{"tag_id":"fixture-tag","tag_name":"fixture","source":"fixture.owner"}]}
+        if route=="/v1/asset":return row
+        assert route=="/v1/original"
+        offset,length=body["offset"],body["length"]
+        return self.raw[offset:offset+length],row,offset+1 if self.bad_range else offset
+
+
+@pytest.fixture
+def env(monkeypatch):
+    backend=Backend()
+    inspector=n.Inspector(lambda:backend)
+    monkeypatch.setattr(n,"inspector",inspector)
+    monkeypatch.setenv("ASTERION_API_TOKEN",TOKEN)
+    app=FastAPI();app.include_router(n.router)
+    with TestClient(app,client=("127.0.0.1",12345),headers={"Authorization":"Bearer "+TOKEN}) as client:
+        yield backend,inspector,client
+    with inspector.lock:inspector._clear()
+
+
+def open_original(client):
+    return client.post("/api/v1/nexus-inspection/open",json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+
+
+def pixels(client,ident,**kw):
+    return client.post("/api/v1/nexus-inspection/pixels",json={"inspection_id":ident,**kw})
+
+
+def test_actual_original_and_exact_native_crop_over_authenticated_routes(env):
+    backend,inspector,client=env
+    scopes=client.post("/api/v1/nexus-inspection/scopes").json()
+    assert scopes["read_only"] is True and scopes["knowledge_revision"] is None
+    page=client.post("/api/v1/nexus-inspection/list",json={"account":ACCOUNT,"root":"/approved"}).json()
+    assert page["next_cursor"]=="signed-cursor" and len(page["items"])==2
+    opened=open_original(client)
+    assert opened.status_code==200,opened.text
+    r=opened.json()
+    assert r["provider_checksum_verified"] and not r["registry_checksum_verified"]
+    assert r["bytes"]==len(backend.raw) and r["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    assert (r["width"],r["height"])==backend.original.size
+    assert opened.headers["cache-control"]=="no-store" and r["phone_relay_used"] is False
+    assert r["knowledge"]=={"knowledge_status":"not_authorized"}
+    result=pixels(client,r["inspection_id"],mode="detail",left=7,top=9,width=51,height=33)
+    assert result.status_code==200,result.text
+    assert result.headers["content-type"]=="image/png"
+    assert result.headers["x-nexus-inspection"]==r["inspection_id"]
+    assert result.headers["x-nexus-pixel-width"]=="51" and result.headers["cache-control"]=="no-store"
+    with Image.open(io.BytesIO(result.content)) as actual:
+        assert actual.size==(51,33)
+        assert actual.tobytes()==backend.original.crop((7,9,58,42)).tobytes()
+    overview=pixels(client,r["inspection_id"],mode="overview")
+    with Image.open(io.BytesIO(overview.content)) as actual:
+        assert actual.tobytes()==backend.original.tobytes()
+    # Crop navigation performs no new provider reads.
+    assert sum(route=="/v1/original" for route,_ in backend.calls)==1
+    assert pixels(client,r["inspection_id"],mode="detail",left=92,top=1,width=2,height=2).status_code==422
+    assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":r["inspection_id"]}).json()["closed"]
+    assert pixels(client,r["inspection_id"]).status_code==404
+
+
+@pytest.mark.parametrize("defect",["bad_range","bad_digest"])
+def test_failed_original_integrity_never_admits_pixel_session(env,defect):
+    backend,inspector,client=env
+    setattr(backend,defect,True)
+    result=open_original(client)
+    assert result.status_code==502,result.text
+    assert inspector.selected is None
+
+
+def test_unknown_checksum_and_knowledge_are_not_fabricated(env):
+    backend,inspector,client=env
+    backend.no_checksum=True
+    result=open_original(client).json()
+    assert not result["provider_checksum_verified"] and not result["registry_checksum_verified"]
+    assert not result["independent_checksum_verified"]
+    assert result["knowledge"]["knowledge_status"]=="not_authorized"
+
+
+def test_real_registry_verification_and_explicit_zero_preserved(env):
+    backend,inspector,client=env
+    backend.registry=True
+    r=open_original(client).json()
+    assert r["registry_checksum_verified"] and r["knowledge"]["ratings"]["owner"]["score"]==0
+    assert r["knowledge"]["canonical_tags"][0]["tag_id"]=="fixture-tag"
+
+
+@pytest.mark.parametrize("change",["revoked","grant","deny"])
+def test_every_pixel_delivery_rechecks_grant_and_scope(env,change):
+    backend,inspector,client=env
+    result=open_original(client).json()
+    if change=="grant":backend.grant="grant-v2"
+    else:setattr(backend,change,True)
+    response=pixels(client,result["inspection_id"])
+    assert response.status_code in (401,403,404)
+    assert inspector.selected is None
+    assert response.headers["content-type"].startswith("application/json")
+
+
+def test_owner_only_rejects_pairing_keys_and_unencrypted_lan(env):
+    backend,inspector,client=env
+    assert client.post("/api/v1/nexus-inspection/scopes",headers={"Authorization":"Bearer pair-fixture"}).status_code==401
+    with TestClient(client.app,client=("192.168.10.2",10000),headers={"Authorization":"Bearer "+TOKEN}) as lan:
+        assert lan.post("/api/v1/nexus-inspection/scopes").status_code==403
+    assert not backend.calls
+    assert client.post("/api/v1/nexus-inspection/list",json={"account":ACCOUNT,"root":"/other"}).status_code==403
+
+
+def test_expiry_never_serves_cached_pixels(env):
+    backend,inspector,client=env
+    r=open_original(client).json()
+    with inspector.lock:inspector.selected["expires"]=inspector.clock()-1
+    assert pixels(client,r["inspection_id"]).status_code==404
+    assert inspector.selected is None
