@@ -274,10 +274,11 @@ final class FolderBundle {
             int local=u16(file),count16=u16(file);
             long count=count16,size=u32(file),offset=u32(file);
             if(local!=count16||u16(file)!=0)throw invalid("Unsupported ZIP end record");
-            if(count==0xffffL||size==0xffffffffL||offset==0xffffffffL){
-                if(end<76)throw invalid("Invalid ZIP64 metadata");
-                file.seek(end-20);
-                if(u32(file)!=0x07064b50L||u32(file)!=0)throw invalid("Invalid ZIP64 locator");
+            boolean locator=false;
+            if(end>=20){file.seek(end-20);locator=u32(file)==0x07064b50L;}
+            if(locator){
+                if(end<76||u32(file)!=0)throw invalid("Invalid ZIP64 locator");
+                long count32=count,size32=size,offset32=offset;
                 long pos=u64(file);
                 if(pos!=end-76||u32(file)!=1)throw invalid("Invalid ZIP64 locator");
                 file.seek(pos);
@@ -285,9 +286,12 @@ final class FolderBundle {
                 u16(file);u16(file);
                 if(u32(file)!=0||u32(file)!=0)throw invalid("Unsupported ZIP64 disk");
                 long local64=u64(file);count=u64(file);size=u64(file);offset=u64(file);
-                if(local64!=count)throw invalid("Unsupported ZIP64 count");
+                if(local64!=count||(count32!=0xffffL&&count32!=count)||
+                   (size32!=0xffffffffL&&size32!=size)||(offset32!=0xffffffffL&&offset32!=offset))
+                    throw invalid("Inconsistent ZIP64 end record");
                 end=pos;
-            }
+            }else if(count==0xffffL||size==0xffffffffL||offset==0xffffffffL)
+                throw invalid("Required ZIP64 metadata missing");
             if(count<2||count>MAX_ENTRIES+2||size<1||size>MAX_CENTRAL||offset<0||offset+size!=end)
                 throw invalid("Archive central directory exceeds bounded format");
             return offset;
