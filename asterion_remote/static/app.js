@@ -54,9 +54,11 @@ async function request(path,options={}){
  return type.includes('json')?r.json():r.text();
 }
 function qp(obj){return '?'+new URLSearchParams(obj).toString()}
-function showPage(name){ state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='transfers')refreshTransfers();else {pauseTransferPolling();pauseFolderPolling();} startLive();}
+function showPage(name){ if(state.page==='nexus'&&name!=='nexus'&&typeof nexusLeave==='function')nexusLeave(); state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='nexus'&&typeof nexusControls==='function')nexusControls();if(name==='transfers')refreshTransfers();else {pauseTransferPolling();pauseFolderPolling();} startLive();}
 async function connect(){
- state.token=$('#token').value.trim()||state.token;
+ const nextToken=$('#token').value.trim()||state.token;
+ if(nextToken!==state.token&&typeof nexusLeave==='function')nexusLeave();
+ state.token=nextToken;
  if(!state.token){toast('Enter the Windows access key');return;}
  try{
    const h=await request('/health');
@@ -68,9 +70,11 @@ async function connect(){
    if(state.page==='android')await discover();
    if(state.page==='diagnostics')await loadDiagnostics();
    if(state.page==='transfers')await refreshTransfers();
+   if(state.page==='nexus'&&typeof nexusControls==='function')nexusControls();
    await discoverMonitors();
    startLive();
  }catch(e){
+   if(typeof nexusLeave==='function')nexusLeave();
    document.body.classList.remove('paired');
    $('#connection').textContent='Disconnected';
    $('#connection').classList.add('off');
