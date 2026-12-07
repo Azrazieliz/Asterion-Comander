@@ -338,6 +338,90 @@ function renderDiagnosticResources(resources){
   'These are fresh capacity measurements, not proof of a fault’s cause or of suitability for a particular workload.');
 }
 let diagnosticGeneration=0;
+function renderIncidentSnapshot(parent,identity,snapshot,digest,title){
+ if(!snapshot||snapshot.incident_id!==identity||!Array.isArray(snapshot.events)||
+    typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest))
+  throw new Error('Invalid retained incident evidence');
+ const panel=document.createElement('section');
+ diagnosticRecord(panel,title,'Recorded trigger #'+snapshot.trigger_seq+
+  ' · '+String(snapshot.correlation_scope||'Original app-level context')+
+  ' · '+snapshot.events.length+' retained events. SHA-256: '+digest);
+ for(const event of snapshot.events.slice(-30)){
+  const a=event.attributes||{};
+  const metadata=[['Stage',a.stage],['Reason',a.reason],['Error',a.error_class||a.error_code],
+   ['HTTP',a.status_code],['Provider',a.provider],['Transport',a.transport],
+   ['Operation',event.operation_id],['Trace',event.trace_id]];
+  const detail=metadata.filter(([,v])=>v!==undefined&&v!==null&&v!=='unspecified'&&v!=='')
+   .map(([k,v])=>k+': '+String(v)).join(' · ');
+  diagnosticRecord(panel,'#'+event.seq+' · '+String(event.component)+' · '+String(event.kind),
+    String(event.state)+' · '+new Date(event.recorded_utc_ms).toLocaleString()+
+    (detail?' · '+detail:''));
+ }
+ parent.append(panel);
+}
+async function inspectDiagnosticIncident(identity,body,button,generation){
+ if(!/^[a-f0-9]{32}$/.test(identity))return;
+ button.disabled=true;body.replaceChildren();
+ const token=state.token;
+ const current=()=>generation===diagnosticGeneration&&token===state.token&&body.isConnected;
+ try{
+  const bundle=await request('/diagnostics/incidents/'+identity+'/bundle');
+  if(!current())return;
+  if(bundle?.ok!==true||bundle.immutable_snapshot!==true)throw new Error('Incident evidence unavailable');
+  renderIncidentSnapshot(body,identity,bundle.evidence,bundle.evidence_sha256,'First occurrence');
+  if(bundle.occurrences>1){
+   if(bundle.latest_evidence_available===true)
+    renderIncidentSnapshot(body,identity,bundle.latest_evidence,bundle.latest_evidence_sha256,'Latest occurrence');
+   else diagnosticRecord(body,'Latest occurrence unavailable','This historical incident has only its original evidence retained.');
+  }
+  for(const occurrence of ['first',...(bundle.occurrences>1&&bundle.latest_evidence_available===true?['latest']:[])]){
+   const download=document.createElement('button');download.type='button';
+   download.textContent='Export '+occurrence+' evidence';
+   download.addEventListener('click',async()=>{
+    download.disabled=true;
+    try{
+     if(!current())return;
+     const blob=await request('/diagnostics/incidents/'+identity+'/export'+qp({occurrence}),{blob:true});
+     if(!current())return;
+     // Server verifies the exact retained content; the download is not
+     // generated from the dashboard's shortened display.
+     const url=URL.createObjectURL(blob),link=document.createElement('a');
+     link.href=url;link.download='asterion-incident-'+identity+(occurrence==='latest'?'-latest':'')+'.json';
+     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){if(current())toast(error);}
+    finally{download.disabled=false;}
+   });
+   body.append(download);
+  }
+  button.textContent='Refresh retained evidence';
+ }catch(error){if(current())diagnosticRecord(body,'Evidence read failed',friendlyError(error),'warning');}
+ finally{if(current())button.disabled=false;}
+}
+function renderDiagnosticIncidents(data,generation,cutoff){
+ const panel=$('#diagnostic-incidents');
+ if(!panel)return;
+ panel.replaceChildren();
+ const rows=data?.ok===true&&Array.isArray(data.incidents)?
+   data.incidents.filter(row=>row&&Number.isFinite(row.last_seen_ms)&&row.last_seen_ms>=cutoff&&
+    /^[a-f0-9]{32}$/.test(row.incident_id||'')):[];
+ if(data?.ok!==true){
+  diagnosticRecord(panel,'Incident inventory unavailable','The connected worker did not provide a retained incident inventory.','warning');return;
+ }
+ if(!rows.length){
+  diagnosticRecord(panel,'No retained incidents in this window','Other uninstrumented failures may still exist.');return;
+ }
+ for(const row of rows.slice(0,100)){
+  const item=document.createElement('div');
+  diagnosticRecord(item,String(row.app)+' · '+String(row.component)+' · '+String(row.kind),
+    String(row.count)+' occurrence(s) · Latest '+new Date(row.last_seen_ms).toLocaleString()+
+    (row.reason?' · '+String(row.reason):''),'warning');
+  const button=document.createElement('button');button.type='button';button.textContent='Inspect retained evidence';
+  const evidence=document.createElement('div');
+  button.addEventListener('click',()=>inspectDiagnosticIncident(row.incident_id,evidence,button,generation));
+  item.append(button,evidence);panel.append(item);
+ }
+ if(data.truncated===true)diagnosticRecord(panel,'Incident limit reached','Use a narrower app or time filter to inspect more.');
+}
 async function loadDiagnostics(){
  const generation=++diagnosticGeneration;
  if(!state.token){
@@ -356,7 +440,8 @@ async function loadDiagnostics(){
  try{
   const query={lookback_minutes:minutes,limit:1200,stale_after_seconds:300};
   if(filter)query.app=filter;
-  let data,resources;
+  let data,resources,incidents;
+  const cutoff=Math.max(0,Date.now()-minutes*60000);
   try{
    const snapshotQuery={lookback_minutes:minutes,limit:1200,phone:false};
    if(filter)snapshotQuery.app=filter;
@@ -365,12 +450,19 @@ async function loadDiagnostics(){
     throw new Error('Unverified diagnostic snapshot');
    data=snapshot.pc_instrumented_events;
    resources=snapshot.pc_resources;
+   incidents=snapshot.pc_incidents;
   }catch(snapshotError){
    // Older paired workers still provide event triage; never fake resources.
    data=await request('/diagnostics/triage'+qp(query));
   }
+  if(!incidents){
+   try{
+    incidents=await request('/diagnostics/incidents'+qp({limit:100,since_ms:cutoff,...(filter?{app:filter}:{})}));
+   }catch(error){incidents=null;}
+  }
   if(generation!==diagnosticGeneration)return;
   renderDiagnosticResources(resources);
+  renderDiagnosticIncidents(incidents,generation,cutoff);
   const count=data.events_examined||0;
   const operations=data.operations||[];
   const needs=data.needs_fresh_state||[];
@@ -415,14 +507,15 @@ async function loadDiagnostics(){
   const review=operations.filter(o=>o.review_reason);
   ops.closest('.diagnostic-panel').hidden=review.length===0;
   for(const op of review.slice(0,35)){
-   const age=Math.max(0,Math.round(op.seconds_since_last_observation||0));
+   const observedAge=op.seconds_since_last_state_observation??op.seconds_since_last_observation;
+   const age=Number.isFinite(observedAge)?Math.max(0,Math.round(observedAge)):null;
    const last=String(op.last_state||'not reported').replaceAll('_',' ');
    const cause=op.review_reason==='stale_nonterminal_observation'?
      'No recent update in this journal. Check the app’s current queue; the job may have finished since.':
      'A failure was reported. Check this job’s engine logs for the actual cause.';
    const item=document.createElement('div');
    diagnosticRecord(item,(op.app||'App')+' · Job '+(op.operation_id||'not identified'),
-    'Last recorded: '+last+', '+age+' seconds before this snapshot. '+cause,'warning');
+    'Last recorded state: '+last+(age===null?'':', '+age+' seconds before this snapshot')+'. '+cause,'warning');
    diagnosticAppAction(item,op.app);
    ops.append(item);
   }
@@ -450,7 +543,7 @@ async function loadDiagnostics(){
   status.className='device-status warn';
   guidance.textContent='The connection or diagnostic API needs checking. This is not proof of an app failure or successful operation.';
   for(const sel of ['#diagnostic-metrics','#diagnostic-findings',
-                    '#diagnostic-operations','#diagnostic-timeline'])
+                    '#diagnostic-operations','#diagnostic-timeline','#diagnostic-incidents'])
    $(sel).replaceChildren();
  }
 }
