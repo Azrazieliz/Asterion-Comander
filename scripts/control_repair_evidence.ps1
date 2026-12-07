@@ -82,7 +82,7 @@ function Measure-ControlRepairLink([string]$State,[string]$Token,[int]$BudgetSec
     }
     # Network/worker replacement during qualification invalidates the combined
     # result, even if an earlier response was healthy.
-    if((Read-ControlWorkerEndpoint $State) -cne $url -or -not (Test-ControlWorkerUrl $url)){
+    if((Read-ControlWorkerEndpoint $State) -cne $url -or -not (Test-ControlWorkerHealth $url $Token)){
       $worker=$false;$phone=$null;$native=$null;$screen=$null
     }
   }

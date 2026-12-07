@@ -362,7 +362,26 @@ def tick(safe_path,*,now=None):
                     entry=skill_studio.details(definition["skill_id"])
                     if not _approved(entry,definition) or not _workflow_allowed(entry):
                         _change(db,row,"revoked",next_ms=0,error="workflow_approval_changed");continue
-                    claimed=_change(db,row,"dispatching",next_ms=0,claimed_ms=_now(),**fields)
+                    # The approval lock may have been contended while the
+                    # condition or prerequisite changed. Never launch from a
+                    # pre-lock observation or after cancellation/expiry.
+                    current_now=max(now,_now())
+                    if _STOP.is_set():break
+                    if current_now>=row["expires_ms"]:
+                        _change(db,row,"expired",next_ms=0,error="condition_deadline_elapsed");continue
+                    prerequisite=_dependency(definition)
+                    observation=_observation(definition,safe_path)
+                    current_now=max(current_now,_now())
+                    fields={"observation":observation,"observed_ms":current_now,"prerequisite":prerequisite}
+                    if _STOP.is_set():break
+                    if current_now>=row["expires_ms"]:
+                        _change(db,row,"expired",next_ms=0,error="condition_deadline_elapsed",**fields);continue
+                    if prerequisite=="failed":
+                        _change(db,row,"failed",next_ms=0,error="prerequisite_failed",**fields);continue
+                    if observation!="true" or prerequisite not in ("not_required","satisfied"):
+                        _change(db,row,next_ms=min(row["expires_ms"],current_now+definition["check_seconds"]*1000),**fields)
+                        continue
+                    claimed=_change(db,row,"dispatching",next_ms=0,claimed_ms=current_now,**fields)
                     if claimed is None:continue
                     try:
                         result=skill_studio.execute(definition["skill_id"],definition["sha256"],

@@ -117,9 +117,9 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
                     detail.get('dispatched') is True and
                     detail.get('state') in ('outcome_unknown','relay_error')):
                 return None
-    if resp.status_code >= 400:
+    if not 200 <= resp.status_code < 300:
         try: detail = resp.json().get('detail', {})
-        except ValueError: detail = {}
+        except (ValueError, AttributeError): detail = {}
         reason = detail.get('state', 'native_rpc_failure') if isinstance(detail, dict) else 'native_rpc_failure'
         # Never silently replay a POST after the phone may have received it.
         raise HTTPException(503, 'Native phone RPC ' + str(reason))
@@ -252,7 +252,7 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
         try_record("security_failure",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"pairing_rejected"})
         raise HTTPException(502, 'Phone rejected pairing token')
-    if r.status_code>=300:
+    if not 200<=r.status_code<300:
         try_record("transport_error",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"phone_http_error"})
         raise HTTPException(503, f'Phone returned {r.status_code}: '+r.text[:300])

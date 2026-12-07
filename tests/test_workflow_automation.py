@@ -293,3 +293,42 @@ def test_legacy_single_run_fingerprint_and_recurring_bounds(env):
                   {"max_runs":33,"repeat_seconds":60},{"max_runs":2,"repeat_seconds":59},
                   {"max_runs":2,"repeat_seconds":600}):
         with pytest.raises(ValidationError):request(entry,**extra)
+
+
+def test_condition_is_reobserved_at_actual_dispatch_boundary(env,monkeypatch):
+    root,safe,skill,request=env
+    entry=skill()
+    target=root/"ready";target.write_text("first",encoding="utf-8")
+    plan=request(entry,condition="path_present",path=str(target))
+    admitted=auto.create(plan,safe)
+    real=auto._observation;observations=[]
+    def disappearing(definition,safe_path):
+        value=real(definition,safe_path)
+        observations.append(value)
+        if len(observations)==1:target.unlink()
+        return value
+    monkeypatch.setattr(auto,"_observation",disappearing)
+    auto.tick(safe,now=admitted["next_ms"])
+    row=auto.status(plan.id)
+    assert observations==["true","false"]
+    assert row["state"]=="waiting" and row["receipt"]["observation"]=="false"
+    assert studio.details(entry["id"])["executions"]==0
+    target.write_text("second",encoding="utf-8")
+    auto.tick(safe,now=row["next_ms"])
+    assert finish(plan.id,safe)["state"]=="completed"
+
+
+def test_automation_expires_during_final_observation_without_dispatch(env,monkeypatch):
+    root,safe,skill,request=env
+    entry=skill();plan=request(entry)
+    admitted=auto.create(plan,safe)
+    real=auto._observation;count=[]
+    def delayed(definition,safe_path):
+        value=real(definition,safe_path);count.append(value)
+        if len(count)==2:monkeypatch.setattr(auto,"_now",lambda:admitted["expires_ms"])
+        return value
+    monkeypatch.setattr(auto,"_observation",delayed)
+    auto.tick(safe,now=admitted["next_ms"])
+    row=auto.status(plan.id)
+    assert count==["true","true"]
+    assert row["state"]=="expired" and studio.details(entry["id"])["executions"]==0

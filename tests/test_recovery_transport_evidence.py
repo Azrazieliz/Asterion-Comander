@@ -99,3 +99,23 @@ def test_recovery_frame_is_decoded_not_inferred_from_capture_flag(monkeypatch, t
         assert seen == ["/stream/status"]
     else:
         assert seen == ["/stream/status", "/screen"]
+
+
+@pytest.mark.parametrize("route", ["native_wss", "private_lan"])
+def test_redirect_never_certifies_transport_or_replays_input(monkeypatch, tmp_path, route):
+    seen = []
+    def handler(req):
+        seen.append((req.method, str(req.url)))
+        if route == "private_lan" and req.url.host == "127.0.0.1":
+            return httpx.Response(503, json={"detail": {"state": "no_session", "dispatched": False}})
+        return httpx.Response(302, headers={"Location": "http://192.168.5.9:8973/health"},
+                              json={"kind": "json", "value": {"ok": True, "device": "Samsung"},
+                                    "ok": True, "device": "Samsung"})
+    with setup_phone(monkeypatch, tmp_path, handler):
+        assert native_routes.phone_status()["reachable"] is False
+        seen.clear()
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException):
+            phone_bridge.request("/input", "POST", {"action": "home"})
+    assert len(seen) == (1 if route == "native_wss" else 2)
+    assert all("192.168.5.9" not in url for _, url in seen)

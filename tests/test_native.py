@@ -32,6 +32,7 @@ def test_phone_agent_mock_registration_and_proxy(tmp_path,monkeypatch):
     class FakeResponse:
         status_code=200
         content=b'\xff\xd8\xff'
+        def __init__(self):self.extensions={}
         def json(self):return {'ok':True,'device':'TestPhone','screen_width':1080}
     class FakeHttp:
         def __init__(self,**kwargs):pass
@@ -53,7 +54,9 @@ def test_phone_agent_mock_registration_and_proxy(tmp_path,monkeypatch):
     with TestClient(app) as c:
         reg=c.post('/api/v1/phone/register',headers=AUTH,json={'base_url':'http://192.168.1.7:8973','token':'K'*40})
         assert reg.status_code==200,reg.text
-        assert c.get('/api/v1/phone',headers=AUTH).json()['reachable'] is True
+        observed=c.get('/api/v1/phone',headers=AUTH).json()
+        assert observed['reachable'] is True
+        assert observed['transport']=='private_lan'
         assert c.get('/api/v1/phone/screen',headers=AUTH).content==b'\xff\xd8\xff'
         assert c.get('/api/v1/phone/ui',headers=AUTH).status_code==200
         assert c.post('/api/v1/phone/input',headers=AUTH,json={'action':'tap','x':8,'y':10}).status_code==200
