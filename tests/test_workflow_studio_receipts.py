@@ -97,3 +97,55 @@ def test_revoke_serializes_with_admission(monkeypatch):
     terminal(result[0]["session"]["id"])
     with pytest.raises(PermissionError):
         studio.execute(saved["id"],saved["sha256"],"after-revocation")
+
+
+def test_exact_manual_approval_revision_and_reserved_identity(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from asterion_remote.control_v2_routes import router
+    monkeypatch.setenv("ASTERION_API_TOKEN","fixture-owner-"+"a"*40)
+    app=FastAPI();app.include_router(router)
+    saved=draft()
+    studio.approve(saved["id"],saved["sha256"])
+    old=studio.details(saved["id"])
+    studio.revoke(saved["id"])
+    studio.approve(saved["id"],saved["sha256"])
+    current=studio.details(saved["id"])
+    assert current["manual_execution_contract"]=="exact_version_approval_v1"
+    assert old["approved_ms"]!=current["approved_ms"]
+    with TestClient(app,headers={"Authorization":"Bearer fixture-owner-"+"a"*40}) as client:
+        url="/api/v1/v2/skills/"+saved["id"]+"/run"
+        body={"sha256":saved["sha256"],"version":saved["version"],"approval_ms":old["approved_ms"],
+              "request_id":"phone-workflow-"+"a"*32}
+        assert client.post(url,json=body).status_code==403
+        assert studio.details(saved["id"])["executions"]==0
+        body["approval_ms"]=current["approved_ms"]
+        assert client.post(url,json={**body,"request_id":"automation-"+"a"*32}).status_code==403
+        assert client.post(url,json={**body,"approval_ms":None}).status_code==422
+        result=client.post(url,json=body)
+        assert result.status_code==200,result.text
+        admitted=result.json()
+        assert admitted["approval_ms"]==current["approved_ms"] and admitted["request_id"]==body["request_id"]
+        assert terminal(admitted["session"]["id"])["state"]=="completed"
+        history=client.get("/api/v1/v2/skills/"+saved["id"]+"/runs").json()["items"][0]
+        assert history["approval_ms"]==body["approval_ms"] and history["request_id"]==body["request_id"]
+        assert history["session"]["state"]=="completed"
+        assert client.post(url,json={**body,"approval_ms":old["approved_ms"]}).status_code==422
+        assert studio.details(saved["id"])["executions"]==1
+
+
+def test_preexisting_skill_run_table_migrates_without_replaying(tmp_path,monkeypatch):
+    import sqlite3
+    root=tmp_path/"legacy";root.mkdir()
+    monkeypatch.setenv("ASTERION_SKILL_STUDIO_ROOT",str(root))
+    with sqlite3.connect(root/"skills.sqlite3") as db:
+        db.execute("""CREATE TABLE skill_runs(request_id TEXT PRIMARY KEY,skill_id TEXT NOT NULL,
+          sha256 TEXT NOT NULL,version INTEGER NOT NULL,session_request_id TEXT NOT NULL UNIQUE,
+          session_id TEXT,created_ms INTEGER NOT NULL)""")
+        db.execute("INSERT INTO skill_runs VALUES(?,?,?,?,?,?,?)",("old-request","legacy-skill",
+            "a"*64,1,"legacy-native-request",None,0))
+    db=studio._db()
+    try:
+        row=db.execute("SELECT * FROM skill_runs WHERE request_id='old-request'").fetchone()
+        assert row["approval_ms"]==0 and row["session_request_id"]=="legacy-native-request"
+    finally:db.close()
