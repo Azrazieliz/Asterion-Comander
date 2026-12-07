@@ -121,3 +121,21 @@ body.embedded .transfer-intro{display:block!important}
 #nexus-evidence,#nexus-metadata,#nexus-knowledge{overflow-wrap:anywhere}
 #nexus-metadata{white-space:pre-wrap;max-height:280px}
 @media(max-width:850px){.nexus-layout{grid-template-columns:1fr}.nexus-items{max-height:33vh}.nexus-region{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Deterministic owner workflow workspace */
+.workbench-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px;align-items:start}
+#workflows .transfer-panel{border:1px solid var(--edge,#374151);padding:16px;border-radius:12px;min-width:0;margin:12px 0}
+#workflows label{display:grid;gap:6px;min-width:0;margin:8px 0;font-size:13px}
+#workflows input:not([type=checkbox]),#workflows select,#workflows textarea{width:100%;min-width:0;box-sizing:border-box}
+#workflows .wf-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:center}
+#workflows label.wf-check{display:flex;align-items:center;gap:8px}
+.wf-step{border:1px solid var(--edge,#374151);border-radius:8px;padding:12px;margin:9px 0}
+.wf-step-head,.wf-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.wf-actions{justify-content:flex-start;margin:12px 0}
+.wf-library{display:grid;gap:7px;max-height:420px;overflow:auto}
+.wf-list-item{display:flex;flex-direction:column;align-items:flex-start;text-align:left;overflow-wrap:anywhere;white-space:normal;width:100%;min-height:44px}
+.wf-list-item small{opacity:.8;margin-top:4px}
+#workflows .detail-pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+#workflows [hidden]{display:none!important}
+#workflows button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:680px){.workbench-grid{grid-template-columns:1fr}#workflows .wf-fields{grid-template-columns:1fr}.wf-library{max-height:240px}}
