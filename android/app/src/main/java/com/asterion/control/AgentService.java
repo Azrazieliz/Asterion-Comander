@@ -71,7 +71,7 @@ public final class AgentService extends Service {
     AgentService owner=listenerOwner;
     if(owner!=null&&owner.lanRefresh!=null)owner.lanRefresh.retryNow();
   }
-  private android.net.ConnectivityManager.NetworkCallback networkCallback;
+  private android.net.ConnectivityManager.NetworkCallback networkCallback,physicalLanCallback;
   private void wakePrivateBridge(){
     // The bound socket itself filters duplicate notifications. Throttling all
     // callbacks can suppress the actual second handover inside a five-second window.
@@ -120,6 +120,28 @@ public final class AgentService extends Service {
         }
       };
       networkManager.registerDefaultNetworkCallback(networkCallback);
+      // A VPN can remain the default Network while its underlying Wi-Fi
+      // disappears or returns. Observe existing physical LANs separately;
+      // registerNetworkCallback never requests or establishes a new network.
+      physicalLanCallback=new android.net.ConnectivityManager.NetworkCallback(){
+        @Override public void onAvailable(android.net.Network network){
+          if(lanRefresh!=null)lanRefresh.networkChanged();
+        }
+        @Override public void onLost(android.net.Network network){
+          ControlPrivateVpn.observedPhysicalLanLoss(network);
+          if(lanRefresh!=null)lanRefresh.networkChanged();
+        }
+        @Override public void onLinkPropertiesChanged(android.net.Network network,android.net.LinkProperties properties){
+          if(lanRefresh!=null)lanRefresh.networkChanged();
+        }
+        @Override public void onCapabilitiesChanged(android.net.Network network,android.net.NetworkCapabilities caps){
+          if(lanRefresh!=null)lanRefresh.networkChanged();
+        }
+      };
+      networkManager.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+        .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET).build(),physicalLanCallback);
     }catch(Exception e){
       android.util.Log.w("AsterionAgent","Network callback unavailable; scheduled polling remains",e);
     }
@@ -728,6 +750,9 @@ public final class AgentService extends Service {
     if(lanRefresh!=null)lanRefresh.close();
     if(networkManager!=null&&networkCallback!=null){
       try{networkManager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}
+    }
+    if(networkManager!=null&&physicalLanCallback!=null){
+      try{networkManager.unregisterNetworkCallback(physicalLanCallback);}catch(Exception ignored){}
     }
     PhoneDirectMcp.stop(this);clients.shutdownNow();observer.shutdownNow();
     cycleSupervisor.shutdownNow();phoneBridgePoller.shutdownNow();super.onDestroy();}
