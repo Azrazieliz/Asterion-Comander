@@ -1,0 +1,88 @@
+package com.asterion.control;
+
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.util.AtomicFile;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.UUID;
+import org.json.JSONObject;
+
+/** Isolated actual TransferStore disk journal exercise. No user files or MediaStore publication. */
+final class TransferIdentityProbe {
+    private static void require(boolean value,String message){
+        if(!value)throw new AssertionError(message);
+    }
+    private static String identity(){
+        return UUID.randomUUID().toString().replace("-","");
+    }
+    private static String digest(byte[] bytes)throws Exception{
+        StringBuilder out=new StringBuilder();
+        for(byte b:MessageDigest.getInstance("SHA-256").digest(bytes))
+            out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        return out.toString();
+    }
+    private static JSONObject request(String id,byte[] content)throws Exception{
+        return new JSONObject().put("request_id",id).put("name","fixture.bin")
+            .put("size",content.length).put("sha256",digest(content));
+    }
+    private static void removeFixture(File root){
+        File[] children=root.listFiles();
+        if(children!=null)for(File child:children)removeFixture(child);
+        root.delete();
+    }
+    static void run(Context context)throws Exception{
+        File root=new File(context.getCacheDir(),"transfer-id-probe-"+identity());
+        require(root.mkdir(),"isolated transfer fixture");
+        File journalRoot=new File(root,"journal"),cacheRoot=new File(root,"cache");
+        require(journalRoot.mkdir()&&cacheRoot.mkdir(),"isolated fixture directories");
+        Context isolated=new ContextWrapper(context){
+            @Override public Context getApplicationContext(){return this;}
+            @Override public File getNoBackupFilesDir(){return journalRoot;}
+            @Override public File getCacheDir(){return cacheRoot;}
+        };
+        try{
+            byte[] original={1,2,3,4};
+            String id=identity(),second=identity(),expired=identity();
+            JSONObject body=request(id,original);
+            TransferStore first=new TransferStore(isolated);
+            JSONObject ack=first.start(body);
+            require(id.equals(ack.getString("id"))&&ack.getLong("received")==0,"exact caller identity");
+            first.append(id,0,new ByteArrayInputStream(original,0,2),2);
+            TransferStore restored=new TransferStore(isolated);
+            require(restored.status(id).getLong("received")==2,"durable byte offset after store restart");
+            require(restored.start(body).getLong("received")==2,"repeat start reads original receipt");
+            try{
+                restored.start(request(id,new byte[]{9,9,9,9}));
+                throw new AssertionError("different source rebound to existing identity");
+            }catch(IllegalArgumentException expected){}
+            require(restored.cancel(id).getBoolean("cancelled"),"cancel acknowledged");
+            TransferStore afterCancel=new TransferStore(isolated);
+            require("cancelled".equals(afterCancel.status(id).getString("phase")),"durable cancellation");
+            require("cancelled".equals(afterCancel.start(body).getString("phase")),"cancelled identity not reopened");
+            require(!new File(cacheRoot,"incoming-asterion/"+id+".part").exists(),"cancelled staging removed");
+            require(second.equals(afterCancel.start(request(second,original)).getString("id")),
+                "distinct intentional request not aliased by filename/checksum");
+            afterCancel.start(request(expired,original));
+            // Alter only this disposable fixture's age. A fresh store uses
+            // the actual persisted receipt and expiry policy.
+            AtomicFile record=new AtomicFile(new File(journalRoot,"transfer-receipts-v1/"+expired+".json"));
+            JSONObject old=new JSONObject(new String(record.readFully(),StandardCharsets.UTF_8));
+            old.put("created",System.currentTimeMillis()-7200000L);
+            FileOutputStream stream=record.startWrite();
+            try{stream.write(old.toString().getBytes(StandardCharsets.UTF_8));record.finishWrite(stream);}
+            catch(Exception failure){record.failWrite(stream);throw failure;}
+            TransferStore afterExpiry=new TransferStore(isolated);
+            JSONObject expiredAck=afterExpiry.start(request(expired,original));
+            require("failed".equals(expiredAck.getString("phase")),"expired staging not reopened");
+            require("staging_expired".equals(expiredAck.getString("error_code")),"explicit expiry reason");
+            require(!new File(cacheRoot,"incoming-asterion/"+expired+".part").exists(),"expired staging removed");
+            TransferStore afterExpiryRestart=new TransferStore(isolated);
+            require("failed".equals(afterExpiryRestart.start(request(expired,original)).getString("phase")),
+                "expiry replay barrier survives restart");
+        }finally{removeFixture(root);}
+    }
+}
