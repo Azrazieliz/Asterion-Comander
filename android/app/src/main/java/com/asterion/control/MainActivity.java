@@ -82,7 +82,8 @@ public final class MainActivity extends Activity {
     MainActivity current=visibleActivity.get();
     return current==null||current.isFinishing()||current.isDestroyed()?null:current;
   }
-  private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122,PHONE_EXPORT_REQUEST=123;
+  private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124;
+  private boolean returnToPermissionHubAfterCapture=false;
   private boolean pendingVpnFullTunnel=false;
   private boolean pendingVpnKeepLan=false;
   private final Handler handler=new Handler(Looper.getMainLooper());
@@ -647,38 +648,58 @@ public final class MainActivity extends Activity {
       Uri.parse("package:"+getPackageName())));}
     catch(Exception e){toast("Android app settings unavailable");}
   }
+  private static String permissionState(JSONObject state,String key,String yes,String no){
+    Object measured=state.opt(key);
+    return measured instanceof Boolean?((Boolean)measured?yes:no):"Status unavailable";
+  }
+  private void openHubSettings(Intent intent){
+    startActivityForResult(intent,HUB_SETTINGS_REQUEST);
+  }
+  private void openHubAppSettings(){
+    openHubSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
+  }
   private void showPermissionsHub(){
+    if(isFinishing()||isDestroyed())return;
     try{
       JSONObject state=ControlPermissionMatrix.status(this);
-      boolean accessibility=state.optBoolean("accessibility_enabled");
+      boolean accessibility=state.optBoolean("accessibility_running");
       boolean capture=state.optBoolean("media_projection_active");
-      boolean notifications=state.optBoolean("notifications_granted");
+      boolean notifications=state.optBoolean("notifications_enabled")&&state.optBoolean("notifications_granted");
       boolean usage=state.optBoolean("usage_stats_granted");
-      boolean mic=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==
-        PackageManager.PERMISSION_GRANTED;
-      boolean installs=Build.VERSION.SDK_INT>=26&&
-        getPackageManager().canRequestPackageInstalls();
-      boolean battery=false;
-      try{
-        PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
-        battery=power!=null&&power.isIgnoringBatteryOptimizations(getPackageName());
-      }catch(Exception ignored){}
+      boolean mic=state.optBoolean("microphone_granted");
+      boolean installs=state.optBoolean("package_install_allowed");
+      boolean battery=state.optBoolean("battery_optimization_exempt");
+      String touchStatus=accessibility?"Service running":permissionState(state,"accessibility_service_granted",
+        "Granted; service not connected","Not granted");
+      String notificationStatus=permissionState(state,"notifications_granted","Permission granted","Permission denied");
+      if(state.opt("notifications_enabled") instanceof Boolean)
+        notificationStatus+=" · "+(state.optBoolean("notifications_enabled")?"App notifications enabled":"Blocked in Android");
       LinearLayout page=v();pad(page,16,10);
-      wide(page,t("Required permissions support specific functions. Android and your explicit consent remain the authority for granting them.",13,DesignSystem.MUTED,false));gap(page,12);
+      wide(page,t("Android grants and actual service activity are separate. Changing a setting does not start voice, remote access or VPN. Checked "+
+        java.text.DateFormat.getTimeInstance().format(new java.util.Date(state.optLong("observed_at_ms"))),
+        13,DesignSystem.MUTED,false));gap(page,12);
       final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Permissions & access")
         .setNegativeButton("Close",null).setPositiveButton("Refresh",(d,w)->showPermissionsHub()).create();
-      permissionRow(page,dialog,0,"Remote touch","Required for phone input",accessibility?"Enabled":"Not granted",accessibility);
-      permissionRow(page,dialog,1,"Screen sharing","Android consent for every capture session",capture?"Active":"Not active",capture);
-      permissionRow(page,dialog,2,"Notifications","Recommended for the background service",notifications?"Allowed":"Not granted",notifications);
-      permissionRow(page,dialog,3,"Microphone","Optional voice input",mic?"Allowed":"Not granted",mic);
-      permissionRow(page,dialog,4,"Usage access","Optional application observation",usage?"Allowed":"Not granted",usage);
-      permissionRow(page,dialog,5,"Battery restrictions","Background reliability depends on system settings",battery?"Optimization exemption":"Check device settings",battery);
-      permissionRow(page,dialog,6,"Install APK updates","Optional; Android confirms installation",installs?"Allowed":"Not granted",installs);
+      wide(page,eyebrow("REMOTE CONTROL"));gap(page,8);
+      permissionRow(page,dialog,0,"Remote touch","Required for phone input",touchStatus,accessibility);
+      permissionRow(page,dialog,1,"Screen sharing","Android consent for every capture session",
+        capture?(state.optBoolean("media_projection_frame_ready")?"Live frame available":"Active; waiting for fresh pixels"):"No active capture session",capture);
+      wide(page,eyebrow("OPTIONAL CAPABILITIES"));gap(page,8);
+      permissionRow(page,dialog,2,"Notifications","Background service and reminder delivery",notificationStatus,notifications);
+      permissionRow(page,dialog,3,"Microphone","Optional voice input",
+        permissionState(state,"microphone_granted","Granted","Denied")+" · "+
+        (state.optBoolean("voice_service_running")?"Voice service running":"Voice service stopped"),mic);
+      permissionRow(page,dialog,4,"Usage access","Optional application observation",permissionState(state,"usage_stats_granted","Allowed","Not granted"),usage);
+      permissionRow(page,dialog,5,"Battery restrictions","Background reliability depends on system settings",permissionState(state,"battery_optimization_exempt","Optimization exemption","Standard Android restrictions"),battery);
+      permissionRow(page,dialog,6,"Install APK updates","Optional; Android confirms installation",permissionState(state,"package_install_allowed","Allowed","Not granted"),installs);
       boolean vpn=state.optBoolean("asterion_vpn_active");
-      permissionRow(page,dialog,7,"WireGuard VPN","Optional, never enabled automatically",vpn?"Active":"Inactive",vpn);
-      permissionRow(page,dialog,8,"Android app settings","View all Control permissions","Open settings",false);
+      permissionRow(page,dialog,7,"WireGuard VPN","Optional, never enabled automatically",permissionState(state,"asterion_vpn_active","Active","Inactive"),vpn);
+      wide(page,eyebrow("SYSTEM PERMISSIONS"));gap(page,8);
+      permissionRow(page,dialog,8,"Android app settings","Browser site consent remains separate",
+        "Camera: "+permissionState(state,"camera_granted","Granted","Denied")+" · Location: "+
+        permissionState(state,"location_approximate_granted","Granted","Denied"),false);
       boolean dev=state.optBoolean("developer_options_enabled");
-      permissionRow(page,dialog,9,"Developer options","Optional diagnostics only",dev?"Enabled":"Disabled",dev);
+      permissionRow(page,dialog,9,"Developer options","Optional diagnostics only",permissionState(state,"developer_options_enabled","Enabled","Disabled"),dev);
       ScrollView scroll=new ScrollView(this);scroll.addView(page);dialog.setView(scroll);dialog.show();
     }catch(Exception e){
       toast("Permission status unavailable: "+e.getClass().getSimpleName());
@@ -688,48 +709,57 @@ public final class MainActivity extends Activity {
     LinearLayout row=clickableCard(()->{dialog.dismiss();openPermissionStep(index);});
     rowTitle(row,title,detail,icon("arrow",DesignSystem.MUTED,20));
     margin(row,t(status,13,granted?DesignSystem.TEAL:DesignSystem.MUTED,true),8);
-    row.setContentDescription(title+", "+detail+", "+status+", open settings");
+    String action=index==1?(CaptureService.active?"Stop screen sharing":"Request screen sharing"):
+      index==7?"Manage VPN":index==3&&!granted?"Request microphone":index==2&&!granted?"Review notifications":"Open Android settings";
+    margin(row,t(action,12,DesignSystem.TEAL,true),5);
+    row.setContentDescription(title+", "+detail+", "+status+", "+action);
     wide(page,row);gap(page,8);
   }
   private void openPermissionStep(int selected){
     try{
       switch(selected){
         case 0:
-          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+          openHubSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
           break;
         case 1:
-          beginCapture();break;
+          if(CaptureService.active){
+            startService(new Intent(this,CaptureService.class).setAction("STOP"));
+            handler.postDelayed(this::showPermissionsHub,450);
+          }else{
+            returnToPermissionHubAfterCapture=true;beginCapture();
+          }
+          break;
         case 2:
           if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(
              Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
               HUB_NOTIFICATION_REQUEST);
-          else openOwnAppSettings();
+          else openHubSettings(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
           break;
         case 3:
           if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=
              PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
               HUB_MICROPHONE_REQUEST);
-          else openOwnAppSettings();
+          else openHubAppSettings();
           break;
         case 4:
-          startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+          openHubSettings(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
           break;
         case 5:
-          showBatterySetup();break;
+          openHubAppSettings();break;
         case 6:
           if(Build.VERSION.SDK_INT>=26)
-            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            openHubSettings(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
               Uri.parse("package:"+getPackageName())));
-          else openOwnAppSettings();
+          else openHubAppSettings();
           break;
         case 7:
           showVpnDetails();break;
         case 8:
-          openOwnAppSettings();break;
+          openHubAppSettings();break;
         case 9:
-          startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+          openHubSettings(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
           break;
         default:break;
       }
@@ -740,7 +770,7 @@ public final class MainActivity extends Activity {
         .setMessage("The requested Android settings panel could not open on "+
           "this device. You can open Asterion Control's own app settings "+
           "and navigate to the permission manually.")
-        .setPositiveButton("App settings",(d,w)->openOwnAppSettings())
+        .setPositiveButton("App settings",(d,w)->openHubAppSettings())
         .setNegativeButton("Close",null).show();
     }
   }
@@ -3503,6 +3533,7 @@ public final class MainActivity extends Activity {
         (granted?" permission granted":" permission not granted"));
       // A permission granted in this hub must NEVER start voice listening
       // or auto-enable a background service.
+      handler.post(this::showPermissionsHub);
       return;
     }
     if(request==MICROPHONE_REQUEST){
@@ -3534,9 +3565,16 @@ public final class MainActivity extends Activity {
         p.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()):
         p.createScreenCaptureIntent();
       startActivityForResult(consent,CAPTURE_REQUEST);
-    }catch(Exception e){toast("Screen capture not available");}
+    }catch(Exception e){
+      toast("Screen capture not available");
+      if(returnToPermissionHubAfterCapture){returnToPermissionHubAfterCapture=false;handler.post(this::showPermissionsHub);}
+    }
   }
   @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);
+    if(request==HUB_SETTINGS_REQUEST){
+      handler.post(this::showPermissionsHub);
+      return;
+    }
     if(request==CAPTURE_REQUEST){
       if(code==RESULT_OK&&data!=null){
         try{Intent i=new Intent(this,CaptureService.class);i.putExtra("result",code);
@@ -3552,6 +3590,9 @@ public final class MainActivity extends Activity {
           "Screen sharing authorization was not granted by Android");
       }
       handler.postDelayed(this::updateConnectionIssue,500);
+      if(returnToPermissionHubAfterCapture){
+        returnToPermissionHubAfterCapture=false;handler.postDelayed(this::showPermissionsHub,700);
+      }
     }
     if(request==PHONE_EXPORT_REQUEST){
       if(code==RESULT_OK&&data!=null)preparePhoneExports(data);
