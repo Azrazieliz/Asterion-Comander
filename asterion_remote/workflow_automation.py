@@ -233,6 +233,9 @@ def _reconcile(db,row):
     request_id=row["receipt"]["execution_request_id"]
     result=skill_studio.execution_receipt(definition["skill_id"],definition["sha256"],request_id)
     if result is None:
+        # Another live host may be between the durable claim and admission.
+        # Allow a short read-only reconciliation window; never resubmit.
+        if _now()-row["receipt"]["updated_ms"]<30000:return
         _change(db,row,"outcome_unknown",next_ms=0,error="durable_dispatch_not_confirmed")
         return
     phase=result.get("state","outcome_unknown")
@@ -280,6 +283,8 @@ def tick(safe_path,*,now=None):
                     _change(db,row,next_ms=min(row["expires_ms"],now+definition["check_seconds"]*1000),**fields)
                     continue
                 if _STOP.is_set():break
+                if _now()>=row["expires_ms"]:
+                    _change(db,row,"expired",next_ms=0,error="condition_deadline_elapsed");continue
                 # Revalidate under the same skill lock used by approve/revoke
                 # before calling the existing execution engine.
                 with skill_studio._LOCK:
