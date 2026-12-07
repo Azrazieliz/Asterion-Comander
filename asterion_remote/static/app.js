@@ -381,7 +381,8 @@ async function inspectDiagnosticIncident(identity,body,button,generation){
     download.disabled=true;
     try{
      if(!current())return;
-     const blob=await request('/diagnostics/incidents/'+identity+'/export'+qp({occurrence}),{blob:true});
+     const expected_sha256=occurrence==='first'?bundle.evidence_sha256:bundle.latest_evidence_sha256;
+     const blob=await request('/diagnostics/incidents/'+identity+'/export'+qp({occurrence,expected_sha256}),{blob:true});
      if(!current())return;
      // Server verifies the exact retained content; the download is not
      // generated from the dashboard's shortened display.
@@ -462,7 +463,8 @@ async function loadDiagnostics(){
   }
   if(generation!==diagnosticGeneration)return;
   renderDiagnosticResources(resources);
-  renderDiagnosticIncidents(incidents,generation,cutoff);
+  renderDiagnosticIncidents(incidents,generation,
+   Number.isFinite(incidents?.since_ms)?incidents.since_ms:cutoff);
   const count=data.events_examined||0;
   const operations=data.operations||[];
   const needs=data.needs_fresh_state||[];
