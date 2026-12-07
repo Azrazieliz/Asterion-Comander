@@ -161,12 +161,14 @@ class SkillCreate(BaseModel):
     device:str
     steps:list[dict]=Field(min_length=1,max_length=80)
     timeout_s:int=Field(default=120,ge=2,le=300)
+    expected_version:int|None=Field(default=None,ge=0)
+    stop_on_error:bool=True
 
 
 @router.post("/skills")
 def create_skill(body:SkillCreate):
     try:return skill_studio.create(body.id,body.description,body.device,
-                                   body.steps,body.timeout_s)
+                                   body.steps,body.timeout_s,body.expected_version,body.stop_on_error)
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 
@@ -186,6 +188,13 @@ def get_skill(skill_id:str):
 @router.get("/skills/{skill_id}/versions")
 def skill_versions(skill_id:str):
     try:return skill_studio.versions(skill_id)
+    except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.get("/skills/{skill_id}/runs")
+def skill_runs(skill_id:str,limit:int=40):
+    try:return skill_studio.runs(skill_id,limit)
     except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
