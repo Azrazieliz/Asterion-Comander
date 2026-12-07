@@ -2925,10 +2925,13 @@ public final class MainActivity extends Activity {
     if(voiceTalkAction!=null)voiceTalkAction.setVisibility(
       VoiceDialogueService.active==null?View.GONE:View.VISIBLE);
     if(agentConnection!=null){agentConnection.setText(AgentService.running?(AgentService.listenerReady?"Listener active":"Starting / unavailable"):"Stopped");agentConnection.setTextColor(AgentService.running?DesignSystem.TEAL:DesignSystem.MUTED);}
-    if(captureConnection!=null){boolean fresh=CaptureService.active&&CaptureService.latestAtMs>0L&&
-         System.currentTimeMillis()-CaptureService.latestAtMs<5000L;
-       captureConnection.setText(!CaptureService.active?"Off":fresh?"Fresh frames on phone":"Capture active · frames stale");
-       captureConnection.setTextColor(fresh?DesignSystem.TEAL:DesignSystem.MUTED);}
+    // All status surfaces observe the same authorized monotonic frame,
+    // not a wall-clock timestamp that can move during clock corrections.
+    CaptureService.Frame observedFrame=CaptureService.currentFrame(5000L);
+    boolean captureFresh=observedFrame!=null;
+    if(captureConnection!=null){
+       captureConnection.setText(!CaptureService.active?"Off":captureFresh?"Fresh frames on phone":"Capture active · frames stale");
+       captureConnection.setTextColor(captureFresh?DesignSystem.TEAL:DesignSystem.MUTED);}
     if(accessConnection!=null){accessConnection.setText(ControlAccessibilityService.active!=null?"Authorized":"Not enabled");accessConnection.setTextColor(ControlAccessibilityService.active!=null?DesignSystem.TEAL:DesignSystem.MUTED);}
     if(phoneAddress!=null){
       boolean requested=getSharedPreferences("agent",MODE_PRIVATE)
@@ -2941,13 +2944,11 @@ public final class MainActivity extends Activity {
     if(privacyStatus!=null)privacyStatus.setText(
       AgentService.running?"Phone agent running · "+(ControlAccessibilityService.active!=null?
           "input authorized":"touch permission needed")+" · "+(CaptureService.active?
-          "screen capture active (remote delivery unverified)":"screen capture off"):
+          (captureFresh?"fresh local capture (remote delivery unverified)":"capture active · no fresh frame"):"screen capture off"):
        "Phone agent stopped · "+(CaptureService.active?"local capture still running":"capture off")+
        " · input permission "+(ControlAccessibilityService.active!=null?"granted":"not granted"));
     if(headerStatus!=null)headerStatus.setText(
-       CaptureService.active&&CaptureService.latestAtMs>0L&&
-       System.currentTimeMillis()-CaptureService.latestAtMs<5000L?
-         "LOCAL CAPTURE LIVE":AgentService.running?"PHONE SERVICE ON":"ON DEVICE");
+       captureFresh?"LOCAL CAPTURE LIVE":AgentService.running?"PHONE SERVICE ON":"ON DEVICE");
     updateConnectionIssue();
     if(!hostRefreshing&&(currentTab==0||currentTab==2||currentTab==3)&&System.currentTimeMillis()-lastHostRefresh>12000){lastHostRefresh=System.currentTimeMillis();checkHost();}
   }catch(Exception ignored){} }
