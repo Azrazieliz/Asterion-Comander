@@ -419,7 +419,7 @@ def prepare(source, target, safe_path, cancel=None, progress=None):
             os.link(temp, target)  # Atomic no-clobber publication.
             published = True
             temp.unlink()
-        return dict(summary, bundle_bytes=target.stat().st_size, bundle_path=str(target))
+        return dict(summary, bundle_bytes=target.stat().st_size, bundle_path=str(target), verified=True)
     finally:
         if owned and not published:
             # Only delete this operation's exclusively created staging file.
