@@ -498,7 +498,7 @@ def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
             _active_sources.pop(key,None)
 
 
-def start_transfer(data: TransferRequest,safe_path):
+def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,require_new=False):
     try:
         source=safe_path(data.pc_path)
     except PermissionError as exc:
@@ -510,9 +510,15 @@ def start_transfer(data: TransferRequest,safe_path):
     key=data.request_id or uuid.uuid4().hex
     source_key=_source_key(source,name)
     pairing_key=_pairing_key(paired)
+    if expected_signature is not None and signature!=expected_signature:
+        raise HTTPException(409,"Batch source changed before dispatch")
+    if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
+        raise HTTPException(409,"Batch phone authorization changed")
     with _guard:
         prior=_jobs.get(key) or session_journal.get_transfer_receipt(key)
         if prior is not None:
+            if require_new:
+                raise HTTPException(409,"Child receipt already exists; no batch dispatch")
             if (prior.get("direction")!="pc_to_phone" or prior.get("source_key")!=source_key
                     or prior.get("pairing_key")!=pairing_key):
                 raise HTTPException(409,"Transfer request identity is bound to another source or pairing")
@@ -774,7 +780,7 @@ def _publish_export(part,dest):
         os.link(part,dest)
         part.unlink()
 
-def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
+def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=None):
     part=dest.parent/(".asterion-export-"+key+".part")
     try:
         with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),trust_env=False,follow_redirects=False) as http:
@@ -809,6 +815,8 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
             meta=next((x for x in offered if x["id"]==row["export_id"]),None)
             if meta is None:raise ValueError("Selected phone export expired or was revoked")
             size,digest=meta["size"],meta["sha256"]
+            if expected_export is not None and (meta["name"],size,digest)!=expected_export:
+                raise ValueError("Prepared export changed since batch admission")
             if max_upload and size>max_upload:
                 raise ValueError("Configured Windows upload limit exceeded")
             if row.get("sha256") and (row["sha256"]!=digest or row["size"]!=size):
@@ -892,7 +900,13 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload):
             _cancels.pop(key,None)
             _active_sources.pop(key,None)
 
-def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None):
+def export_receive_id(export_id,dest):
+    destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
+    return hashlib.sha256(("phone-export:"+export_id+":"+destination_key).encode()).hexdigest()[:32]
+
+
+def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None,*,
+                         expected_pairing_key=None,expected_export=None,require_new=False):
     try:
         dest=safe_path(data.pc_path)
     except PermissionError as exc:
@@ -903,7 +917,9 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
     if not paired:raise HTTPException(503,"Phone not paired")
     destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
     pairing_key=hashlib.sha256(paired["token"].encode()).hexdigest()
-    key=hashlib.sha256(("phone-export:"+data.export_id+":"+destination_key).encode()).hexdigest()[:32]
+    if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
+        raise HTTPException(409,"Batch phone authorization changed")
+    key=export_receive_id(data.export_id,dest)
     # Explicit resume must prove the original export and exact destination
     # before any queue entry, path creation or network transfer is possible.
     if expected_id is not None and expected_id!=key:
@@ -913,6 +929,8 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
         if expected_id is not None and prior is None:
             raise HTTPException(404,"Original export receipt unavailable; no new transfer submitted")
         if prior is not None:
+            if require_new:
+                raise HTTPException(409,"Child receipt already exists; no batch dispatch")
             if (prior.get("direction")!="phone_to_pc" or prior.get("export_id")!=data.export_id
                 or prior.get("destination_key")!=destination_key or prior.get("pairing_key")!=pairing_key):
                 raise HTTPException(409,"Retained export authorization changed")
@@ -943,7 +961,9 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
         _cancels[key]=cancel
         _active_sources[key]=("receive:"+destination_key,"receive:"+key)
     try:
-        _workers.submit(_receive_export,key,dest,paired,cancel,safe_path,max_upload)
+        args=(key,dest,paired,cancel,safe_path,max_upload)
+        if expected_export is not None:args+=(expected_export,)
+        _workers.submit(_receive_export,*args)
     except Exception:
         with _guard:
             _cancels.pop(key,None);_active_sources.pop(key,None)
