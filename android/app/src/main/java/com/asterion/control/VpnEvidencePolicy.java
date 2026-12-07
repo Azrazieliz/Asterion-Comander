@@ -29,6 +29,14 @@ final class VpnEvidencePolicy {
         return directlyAttached&&original!=null&&original.equals(current)&&
             originalPairing!=null&&!originalPairing.isEmpty()&&originalPairing.equals(currentPairing);
     }
+    static <T> T uniqueReplacementLan(java.util.List<T> attached){
+        // A replacement may be challenged only when its directly attached
+        // physical route is unambiguous. A challenge is not a bearer grant.
+        return attached!=null&&attached.size()==1?attached.get(0):null;
+    }
+    static boolean sameRenewalEpoch(long admitted,long current,boolean sameException,boolean transition){
+        return admitted>=0&&admitted==current&&sameException&&!transition;
+    }
     static boolean fullRoute(boolean vpn,boolean validated,boolean ipv4,boolean ipv6,int dnsCount){
         return vpn&&validated&&ipv4&&ipv6&&dnsCount>0;
     }
