@@ -145,7 +145,10 @@ final class FolderBundle {
     private static Manifest parse(byte[] raw)throws Exception{
         String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(raw)).toString();
-        JSONObject obj=new JSONObject(text);
+        org.json.JSONTokener parser=new org.json.JSONTokener(text);
+        Object parsed=parser.nextValue();
+        if(!(parsed instanceof JSONObject)||parser.nextClean()!=0)throw invalid("Invalid manifest JSON");
+        JSONObject obj=(JSONObject)parsed;
         if(obj.length()!=3||!FORMAT.equals(string(obj,"format")))throw invalid("Unsupported folder bundle");
         JSONArray array=obj.getJSONArray("entries");
         if(array.length()>MAX_ENTRIES)throw invalid("Folder entry budget exceeded");
@@ -262,7 +265,7 @@ final class FolderBundle {
         if(high>0x1fffffL)throw invalid("ZIP64 extent exceeded");
         return low|(high<<32);
     }
-    private static void extent(File path)throws Exception{
+    private static long extent(File path)throws Exception{
         try(RandomAccessFile file=new RandomAccessFile(path,"r")){
             long length=file.length(),end=length-22;
             if(length<22||length>MAX_BYTES)throw invalid("Invalid archive extent");
@@ -287,6 +290,7 @@ final class FolderBundle {
             }
             if(count<2||count>MAX_ENTRIES+2||size<1||size>MAX_CENTRAL||offset<0||offset+size!=end)
                 throw invalid("Archive central directory exceeds bounded format");
+            return offset;
         }
     }
     private static void checkEntry(ZipEntry entry,boolean directory,long size)throws Exception{
@@ -308,12 +312,16 @@ final class FolderBundle {
         if(total!=size||!hex(hash.digest()).equals(sha))throw invalid("Entry checksum or size mismatch");
         return total;
     }
-    private static Manifest inspect(ZipFile zip,Progress progress)throws Exception{
+    private static Manifest inspect(ZipFile zip,long dataExtent,Progress progress)throws Exception{
         if(zip.size()<2||zip.size()>MAX_ENTRIES+2)throw invalid("Archive entry budget exceeded");
         Map<String,ZipEntry> actual=new HashMap<>();
         Enumeration<? extends ZipEntry> iterator=zip.entries();
+        long compressed=0;
         while(iterator.hasMoreElements()){
             ZipEntry entry=iterator.nextElement();
+            if(entry.getCompressedSize()<0)throw invalid("Unknown archive entry extent");
+            compressed=Math.addExact(compressed,entry.getCompressedSize());
+            if(compressed>dataExtent)throw invalid("Archive payload exceeds physical container");
             if(actual.put(entry.getName(),entry)!=null)throw invalid("Duplicate ZIP entry");
         }
         ZipEntry header=actual.get(MANIFEST);
@@ -341,8 +349,8 @@ final class FolderBundle {
         return manifest;
     }
     static Summary inspect(File file,Progress progress)throws Exception{
-        extent(file);
-        try(ZipFile zip=new ZipFile(file,StandardCharsets.UTF_8)){return inspect(zip,progress).summary;}
+        long dataExtent=extent(file);
+        try(ZipFile zip=new ZipFile(file,StandardCharsets.UTF_8)){return inspect(zip,dataExtent,progress).summary;}
     }
     private static Node checkedCreate(Destination dest,Node parent,String name,boolean directory,Set<String> created)throws Exception{
         checkpoint();
@@ -362,9 +370,9 @@ final class FolderBundle {
     }
     /** The selected destination is a parent. Create one new exact root only. */
     static Summary restore(File file,Destination dest,String parentId,Progress progress)throws Exception{
-        extent(file);
+        long dataExtent=extent(file);
         try(ZipFile zip=new ZipFile(file,StandardCharsets.UTF_8)){
-            Manifest manifest=inspect(zip,progress); // no destination writes before full validation
+            Manifest manifest=inspect(zip,dataExtent,progress); // no destination writes before full validation
             Node parent=dest.stat(parentId);
             if(parent==null||!parent.directory)throw invalid("Select a writable destination folder");
             Set<String> created=new HashSet<>();created.add(parent.id);
