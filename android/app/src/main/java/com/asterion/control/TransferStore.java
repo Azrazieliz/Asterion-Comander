@@ -192,14 +192,30 @@ final class TransferStore {
     for(byte b:buf)s.append(String.format(Locale.ROOT,"%02x",b&255));
     return s.toString();
   }
+  private static boolean clientSelectedId(String id){
+    return id!=null&&id.matches("[a-f0-9]{32}");
+  }
   private void cleanup(){
     long now=System.currentTimeMillis();
     jobs.entrySet().removeIf(e->{
       Job j=e.getValue();
       if("publishing".equals(j.phase)||"verifying".equals(j.phase)||"outcome_unknown".equals(j.phase))
         return false;
-      // Keep final SHA receipts 24h to reconcile a lost HTTP response and
-      // avoid duplicate MediaStore downloads. Pending files retain 1h TTL.
+      // V2 caller IDs are replay barriers. Expire unused staging, not its
+      // durable identity: the same request must not publish again after the
+      // normal cache TTL. Legacy random IDs retain their old lifecycle.
+      if(clientSelectedId(j.id)){
+        if("receiving".equals(j.phase)&&now-j.created>3600000L){
+          j.phase="failed";j.failureCode="staging_expired";
+          try{persist(j);}catch(Exception failure){journalHealthy=false;return false;}
+          if(j.path!=null&&j.path.exists())j.path.delete();
+        }else if(("cancelled".equals(j.phase)||"completed".equals(j.phase))
+                 &&j.path!=null&&j.path.exists()){
+          j.path.delete();
+        }
+        return false;
+      }
+      // Legacy final SHA receipts remain available for 24h; pending files 1h.
       long expiry="completed".equals(j.phase)?86400000L:3600000L;
       if(now-j.created>expiry){
         if(j.path!=null&&j.path.exists()&&!j.path.delete())return false;
@@ -224,6 +240,7 @@ final class TransferStore {
   synchronized JSONObject start(JSONObject request)throws Exception {
     if(!journalHealthy)throw new IllegalStateException("Transfer journal requires local review");
     cleanup();
+    if(!journalHealthy)throw new IllegalStateException("Transfer journal requires local review");
     String name=filename(request.optString("name",""));
     String requested="";
     if(request.has("request_id")){
