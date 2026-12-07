@@ -56,6 +56,7 @@ final class ControlPrivateVpn {
   private static volatile GoBackend backend;
   private static final java.util.concurrent.atomic.AtomicBoolean TRANSITION=new java.util.concurrent.atomic.AtomicBoolean(false);
   private static volatile String connectionState="off";
+  private static final java.util.concurrent.atomic.AtomicLong TUNNEL_GENERATION=new java.util.concurrent.atomic.AtomicLong();
   private static volatile String lastErrorCode="";
   private static volatile LanException activeLan;
   private static final class LanException {
@@ -70,6 +71,7 @@ final class ControlPrivateVpn {
   private static final Tunnel TUNNEL=new Tunnel(){
     @Override public String getName(){return "AsterionPrivate";}
     @Override public void onStateChange(State state){
+      TUNNEL_GENERATION.incrementAndGet();
       connectionState=state==State.UP?"tunnel_up":"off";
       if(state!=State.UP)activeLan=null;
     }
@@ -517,6 +519,7 @@ final class ControlPrivateVpn {
       systemVpnRoute=caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }catch(Exception ignored){}
     return new JSONObject().put("ok",true)
+      .put("tunnel_generation",TUNNEL_GENERATION.get())
       .put("android_validated_vpn_route",systemVpnRoute)
       .put("paired_private_host_exception",up&&activeLan!=null)
       .put("paired_lan_exception_current",up&&activeLan!=null&&pairedLanStillValid(c))
