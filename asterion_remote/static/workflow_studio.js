@@ -18,7 +18,8 @@ function wfControls(){
  $('#wf-reset').disabled=!ready||!wf.record;
  $('#wf-approve').disabled=!ready||!saved||wf.record.state==='approved';
  $('#wf-revoke').disabled=!ready||!saved||wf.record.state!=='approved';
- $('#wf-run').disabled=!ready||!saved||wf.record.state!=='approved';
+ $('#wf-run').disabled=!ready||!saved||wf.record.state!=='approved'||
+  wf.record.manual_execution_contract!=='exact_version_approval_v1';
  $('#wf-rollback').disabled=!ready||!saved||!$('#wf-versions').value;
  $('#wf-cancel').disabled=!ready||!wf.receipt?.id||wfTerminal.has(wf.receipt.state);
  $('#wf-approval').disabled=!ready;
@@ -216,13 +217,17 @@ $('#wf-rollback').addEventListener('click',()=>wfOperation(async(g,t)=>{
  if(wfLive(g,t)){await wfLoadLibrary(g,t);await wfLoad(r.id,g,t);}
 }));
 $('#wf-run').addEventListener('click',()=>wfOperation(async(g,t)=>{
- const r=wf.record;if(!r||wf.dirty||r.state!=='approved'||!wfReview('Execute approved '+r.id+' v'+r.version+' on '+r.definition.device+'? Review the exact ordered steps first.'))return;
+ const r=wf.record;if(!r||wf.dirty||r.state!=='approved'||r.manual_execution_contract!=='exact_version_approval_v1'||
+  !wfReview('Execute approved '+r.id+' v'+r.version+' on '+r.definition.device+'? Review the exact ordered steps first.'))return;
  const requestId='workflow-'+crypto.randomUUID();
  wfMessage('Submitting '+requestId+' once. If interrupted, inspect execution history before starting another run.');
  try{
-  const result=await request(wfPath(r.id,'/run'),{method:'POST',body:{sha256:r.sha256,request_id:requestId}});
+  const result=await request(wfPath(r.id,'/run'),{method:'POST',body:{sha256:r.sha256,request_id:requestId,
+    version:r.version,approval_ms:r.approved_ms}});
   if(!wfLive(g,t))return;
-  if(result.skill!==r.id||result.sha256!==r.sha256||!result.session)throw Error('Execution admission receipt mismatch.');
+  if(result.skill!==r.id||result.sha256!==r.sha256||result.request_id!==requestId||
+    result.version!==r.version||result.approval_ms!==r.approved_ms||!result.session)
+    throw Error('Execution admission receipt mismatch.');
   wfShowReceipt(result.session);
  }catch(error){
   if(wfLive(g,t))await wfLoadHistory(r.id,g,t);
@@ -250,7 +255,8 @@ function wfAutoRender(data){
   box.append(wfElement('strong',d.skill_id+' · v'+d.version+' · '+row.state),
    wfElement('small',d.condition+' · Last observation: '+r.observation+' · Prerequisite: '+r.prerequisite),
    wfElement('small','Deadline: '+new Date(row.expires_ms).toLocaleString()),
-   wfElement('small','Verified occurrences: '+(r.occurrences||[]).filter(x=>x.state==='completed').length+' / '+(d.max_runs||1)+
+   wfElement('small','Verified occurrences: '+(Array.isArray(r.occurrences)?r.occurrences.filter(x=>x.state==='completed').length:
+     row.state==='completed'&&r.session?.state==='completed'&&r.session.completed_steps===r.session.steps_total&&r.session.failed_steps===0?1:0)+' / '+(d.max_runs||1)+
      (d.repeat_seconds?' · At least '+d.repeat_seconds+' seconds after completion':'')),
    wfElement('small',row.state==='waiting'?'Next check: '+new Date(row.next_ms).toLocaleString():'Current occurrence: '+(r.occurrence||1)),
    wfElement('small','Receipt: '+row.id));
