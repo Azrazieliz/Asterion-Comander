@@ -48,7 +48,7 @@ final class VoiceLanguageSettings {
         try{
             save(owner,tag);changed.run();
             new AlertDialog.Builder(owner).setTitle("Voice language saved")
-                .setMessage("Recognition and playback require Android language support. Install the relevant offline speech packs when needed. The existing Android system recognizer may use network speech when an offline pack is unavailable.")
+                .setMessage("Recognition and playback require Android language support. Install the relevant offline speech packs when needed. Network-capable Android speech is used only if you explicitly allow it in Speech privacy. Check installed speech packs before testing.")
                 .setPositiveButton("Close",null).show();
         }catch(Exception invalid){
             new AlertDialog.Builder(owner).setTitle("Language not changed").setMessage(invalid.getMessage()).setPositiveButton("Close",null).show();
