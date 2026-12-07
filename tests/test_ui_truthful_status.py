@@ -9,7 +9,11 @@ ROOT=Path(__file__).resolve().parents[1]
 MAIN=(ROOT/"android/app/src/main/java/com/asterion/control/MainActivity.java").read_text(encoding="utf-8")
 
 def test_screen_not_labeled_streaming_without_fresh_frames():
-    assert 'captureConnection.setText(!CaptureService.active?"Off":fresh?' in MAIN
+    assert 'CaptureService.Frame observedFrame=CaptureService.currentFrame(5000L);' in MAIN
+    assert 'boolean captureFresh=observedFrame!=null;' in MAIN
+    assert 'captureConnection.setText(!CaptureService.active?"Off":captureFresh?' in MAIN
+    assert 'captureFresh?"LOCAL CAPTURE LIVE"' in MAIN
+    assert "CaptureService.latestAtMs" not in MAIN
     assert '"Fresh frames on phone"' in MAIN
     assert '"Capture active · frames stale"' in MAIN
     assert 'captureConnection.setText(CaptureService.active?"Streaming":"Off")' not in MAIN
