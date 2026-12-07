@@ -98,17 +98,28 @@ final class AppBridge {
   }
   private static Future<Bundle> submitApproved(Context ctx,String pkg,Approval expected,
       String method,String argument,Bundle extras){
+    // Local owner UI retains its own authority. A service-originated
+    // request must still be authorized when the bounded Binder worker runs.
+    AgentService remote=ctx instanceof AgentService?(AgentService)ctx:null;
+    String paired=remote==null?null:ctx.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token","");
     CALLS.purge();
     return CALLS.submit(()->{
       requireCurrentApproval(ctx,pkg,expected);
+      if(remote!=null&&(!remote.authenticatedSessionActive(paired)||
+         !ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")))
+        throw new SecurityException("Remote partner permission changed");
       Bundle reply=ctx.getContentResolver().call(Uri.parse("content://"+authority(pkg)),method,argument,extras);
       // A late reply from an obsolete approval or installed build is not evidence.
       requireCurrentApproval(ctx,pkg,expected);
+      if(remote!=null&&(!remote.authenticatedSessionActive(paired)||
+         !ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")))
+        throw new SecurityException("Remote partner permission changed");
       return reply;
     });
   }
   static JSONObject list(Context ctx)throws Exception{
     JSONArray found=new JSONArray();
+    boolean truncated=false;
     for(Map.Entry<String,String> app:AppCatalog.launchable(ctx).entrySet()){
       String pkg=app.getKey();
       ProviderInfo info=ctx.getPackageManager().resolveContentProvider(authority(pkg),0);
@@ -116,12 +127,12 @@ final class AppBridge {
       String fingerprint;
       try{fingerprint=signer(ctx,pkg);}catch(Exception e){continue;}
       boolean allowed=fingerprint.equals(prefs(ctx).getString("approved:"+pkg,""));
+      if(found.length()>=100){truncated=true;break;}
       found.put(new JSONObject().put("package",pkg).put("name",app.getValue())
         .put("authority",authority(pkg)).put("protocol","asterion.v1")
         .put("approved",allowed).put("requires_local_approval",!allowed));
-      if(found.length()>=100)break;
     }
-    return new JSONObject().put("protocol","asterion.v1").put("apps",found)
+    return new JSONObject().put("protocol","asterion.v1").put("apps",found).put("truncated",truncated)
       .put("approval","on_device_only")
       .put("notes","An empty list means partner repositories have not yet installed the v1 bridge");
   }
@@ -175,18 +186,19 @@ final class AppBridge {
       return new JSONObject().put("ok",false).put("package",pkg)
           .put("capabilities_available",false).put("reason","invalid_partner_capabilities");
     }
+    Object rawVersion=pack.opt("pack_version");
     int version=pack.optInt("pack_version",0);
     JSONArray offered=pack.optJSONArray("actions");
-    if(version<1||version>1000||offered==null||offered.length()>80)
+    if(!(rawVersion instanceof Integer)||version<1||version>1000||offered==null||offered.length()>80)
       return new JSONObject().put("ok",false).put("package",pkg)
           .put("capabilities_available",false).put("reason","unsupported_partner_pack");
     JSONArray vetted=new JSONArray();
     java.util.HashSet<String> exactActions=new java.util.HashSet<>();
     for(int i=0;i<offered.length();i++){
       JSONObject entry=offered.optJSONObject(i);
-      if(entry==null)continue;
-      String action=entry.optString("name","");
-      String intent=entry.optString("intent","");
+      if(entry==null||!(entry.opt("name") instanceof String)||!(entry.opt("intent") instanceof String))continue;
+      String action=entry.getString("name");
+      String intent=entry.getString("intent");
       if(!ACTION.matcher(action).matches()||!ACTION.matcher(intent).matches())continue;
       Object module=entry.opt("module");
       JSONObject supported=new JSONObject().put("name",action).put("intent",intent);
@@ -248,7 +260,8 @@ final class AppBridge {
 
   static JSONObject approveLocally(Context ctx,String pkg,boolean approve)throws Exception{
     // This function is intentionally NOT accessible through network or MCP commands.
-    if(MainActivity.foregroundActivity()==null)throw new SecurityException("Local owner screen required");
+    if(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper()||
+       MainActivity.foregroundActivity()==null)throw new SecurityException("Local owner screen required");
     provider(ctx,pkg);
     String fingerprint=signer(ctx,pkg);
     boolean saved=prefs(ctx).edit().putString("approved:"+pkg,approve?fingerprint:"")
@@ -261,6 +274,8 @@ final class AppBridge {
     return invoke(ctx,input,null,null,0);
   }
   static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent,String selectedModule,int selectedPack)throws Exception{
+    if(!(input.opt("package") instanceof String)||!(input.opt("action") instanceof String)||
+       !(input.opt("request_id") instanceof String))throw new IllegalArgumentException("Invalid partner invocation identity");
     String pkg=input.getString("package"),action=input.getString("action"),
       requestId=input.getString("request_id");
     if(!ACTION.matcher(action).matches()||!REQUEST_ID.matcher(requestId).matches())
