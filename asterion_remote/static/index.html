@@ -54,6 +54,21 @@
 <div class="transfer-field"><input id="transfer-destination" type="text" maxlength="2048" placeholder="Choose destination folder and filename" autocomplete="off"/><button id="transfer-choose-destination" type="button">Browse</button></div>
 <button id="transfer-receive" type="button" class="primary" disabled>Receive on Windows</button>
 </div>
+<div class="transfer-card">
+<h4>Send multiple Windows files</h4>
+<p>Select up to 64 existing files. Each is verified separately. Files with duplicate destination names must be sent individually.</p>
+<label for="transfer-batch-source">Selected file paths (one per line)</label>
+<textarea id="transfer-batch-source" rows="4" maxlength="131136" placeholder="Choose files or enter their authorized paths"></textarea>
+<div class="transfer-actions"><button id="transfer-batch-browse" type="button">Add files from a folder</button><button id="transfer-batch-send" type="button" class="primary" disabled>Send selected files</button></div>
+</div>
+<div class="transfer-card">
+<h4>Receive multiple prepared phone files</h4>
+<p>Select prepared copies and one existing Windows destination folder. Existing destination files will not be overwritten.</p>
+<div id="transfer-batch-export-list" class="transfer-files" role="group" aria-label="Prepared files for batch">Refresh to check for prepared files.</div>
+<label for="transfer-batch-folder">Windows destination folder</label>
+<div class="transfer-field"><input id="transfer-batch-folder" type="text" maxlength="2048" placeholder="Choose an authorized folder"/><button id="transfer-batch-folder-browse" type="button">Browse</button></div>
+<button id="transfer-batch-receive" type="button" class="primary" disabled>Receive selected files</button>
+</div>
 </div>
 <dialog id="transfer-picker" class="transfer-picker" aria-labelledby="transfer-picker-title">
 <div class="transfer-picker-header"><h4 id="transfer-picker-title">Choose a Windows file</h4><button id="transfer-picker-close" type="button" aria-label="Close file chooser">Close</button></div>
@@ -68,6 +83,7 @@
 <div class="transfer-monitor-detail" id="transfer-count">0 bytes transferred</div>
 <div id="transfer-status" class="transfer-status" role="status" aria-live="polite">Send or receive a file, or enter an existing transfer receipt below.</div>
 <div id="transfer-checksum" class="transfer-checksum" hidden></div>
+<div id="transfer-batch-children" class="transfer-files" aria-label="Individual file receipts" hidden></div>
 <div class="transfer-field"><input id="transfer-receipt" aria-label="Retained transfer receipt ID" placeholder="Existing transfer receipt ID" maxlength="32" autocomplete="off"/><button id="transfer-check" type="button">Check receipt</button></div>
 <div class="transfer-actions"><button id="transfer-resume" type="button" disabled>Resume retained transfer</button><button id="transfer-cancel" type="button" disabled>Cancel active transfer</button><button id="transfer-clear" type="button" disabled>Clear monitor</button></div>
 </div>
