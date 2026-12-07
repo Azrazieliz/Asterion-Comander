@@ -149,6 +149,16 @@
    <div class="wf-fields"><label>Historical version<select id="wf-versions"></select></label><button id="wf-rollback" type="button">Restore as new draft</button></div>
   </article>
  </div>
+ <article class="transfer-panel" aria-label="Conditional workflow automation">
+ <div class="sectiontitle"><h4>Conditional workflow execution</h4><button id="wf-auto-refresh" type="button">Refresh retained automations</button></div>
+ <p class="notice">Authorize one execution of the selected approved workflow. The Windows host checks the condition until its deadline; it retains the exact admission and result even if the dashboard closes. Unattended input gestures are not supported.</p>
+ <div class="wf-fields"><label>Condition<select id="wf-auto-condition"><option value="time">After delay</option><option value="path_present">Authorized path exists</option><option value="path_absent">Authorized path absent</option><option value="disk_free_at_or_below">Disk free space at or below threshold</option></select></label><label>Authorized path<input id="wf-auto-path" maxlength="2048" placeholder="Existing authorized path or intended file path"/></label></div>
+ <div class="wf-fields"><label>Free-space threshold (bytes)<input id="wf-auto-free" type="number" min="0" step="1" value="1073741824"/></label><label>First check (seconds from approval)<input id="wf-auto-delay" type="number" min="1" max="2592000" value="60"/></label><label>Expire after (seconds)<input id="wf-auto-lifetime" type="number" min="2" max="2592000" value="86400"/></label><label>Check interval (seconds)<input id="wf-auto-check" type="number" min="15" max="3600" value="30"/></label></div>
+ <label>Optional prerequisite session ID<input id="wf-auto-prerequisite" maxlength="32" autocomplete="off" placeholder="A completed or pending native session"/></label>
+ <div class="wf-actions"><button id="wf-auto-create" type="button" disabled>Review and authorize one run</button></div>
+ <div id="wf-auto-state" role="status" aria-live="polite" class="notice">Select an approved workflow, then authorize the condition.</div>
+ <div id="wf-auto-list" class="wf-library"></div>
+ </article>
  <article class="transfer-panel"><div class="sectiontitle"><h4>Execution receipt</h4><button id="wf-cancel" type="button">Cancel active run</button></div><div id="wf-receipt" class="notice">Select an execution from history.</div><div id="wf-results"></div></article>
 </section>
 <section id="terminal" class="page internal" hidden><button id="terminal-list">Jobs</button><input id="cwd" value="."><button id="terminal-run">Run</button><textarea id="command"></textarea><pre id="terminal-output"></pre><button id="terminal-stop">Stop</button><button id="terminal-refresh">Refresh</button><span id="job-meta"></span><input id="android-command"><button id="android-run-command">Android</button><pre id="android-shell-output"></pre></section>
