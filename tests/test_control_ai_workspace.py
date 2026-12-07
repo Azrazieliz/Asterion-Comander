@@ -79,7 +79,13 @@ def test_native_schedule_plan_and_no_catchup(tmp_path):
 
 def test_local_schedule_reserves_before_dispatch_and_reuses_native_queue():
     code=(JAVA/'AssistantSchedules.java').read_text(encoding='utf-8')
-    assert code.index('commit(c,a);\n            if(r.getString("kind").equals("reminder"))')<code.index('OnDeviceAiJobs.submit(c,')
+    reminder=code.split("private static void claimReminder(",1)[1].split("static void runDueReminders",1)[0]
+    assert reminder.index('.put("last_state","reserved")')<reminder.index("commit(c,a);")<reminder.index("notifyReminder(c,r)")
+    inference=code.split("static void tick(Context c)",1)[1]
+    assert inference.index('.put("last_state","reserved")')<inference.index("commit(c,a);")<inference.index("OnDeviceAiJobs.submit(c,")
+    receiver=(JAVA/'ReminderAlarmReceiver.java').read_text(encoding='utf-8')
+    assert "AssistantSchedules.runDueReminders(app)" in receiver
+    assert "startForegroundService(" not in receiver
     assert 'OnDeviceAiJobs.status(c,' in code and 'OnDeviceAiJobs.cancel(c,' in code
     assert 'if(!AgentService.running)return;' in code
     assert 'No automatic replay' in code
