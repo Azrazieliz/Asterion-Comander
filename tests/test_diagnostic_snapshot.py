@@ -149,11 +149,20 @@ class DiagnosticSnapshotTests(unittest.TestCase):
         bundle=self.client.get(url+"/bundle",headers=self.headers).json()
         for occurrence,field,seq in (("first","evidence_sha256",first["sequence"]),
                                      ("latest","latest_evidence_sha256",second["sequence"])):
-            response=self.client.get(url+"/export?occurrence="+occurrence,headers=self.headers)
+            response=self.client.get(url+"/export?occurrence="+occurrence+"&expected_sha256="+bundle[field],headers=self.headers)
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.json()["trigger_seq"],seq)
             self.assertEqual(hashlib.sha256(response.content).hexdigest(),bundle[field])
             self.assertEqual(response.headers["X-Content-SHA256"],bundle[field])
+        third=core.record("http_failure",app="asterion.nexus",operation_id="three",
+                          attributes={"status_code":403,"stage":"response"})
+        self.assertEqual(third["incident_id"],ident)
+        stale=self.client.get(url+"/export?occurrence=latest&expected_sha256="+bundle["latest_evidence_sha256"],headers=self.headers)
+        self.assertEqual(stale.status_code,409)
+        self.assertEqual(self.client.get(url+"/export?occurrence=first&expected_sha256="+bundle["evidence_sha256"],headers=self.headers).status_code,200)
+        current=self.client.get(url+"/bundle",headers=self.headers).json()
+        self.assertEqual(current["latest_evidence"]["trigger_seq"],third["sequence"])
+        self.assertEqual(self.client.get(url+"/export?occurrence=latest&expected_sha256="+current["latest_evidence_sha256"],headers=self.headers).status_code,200)
         self.assertEqual(self.client.get(url+"/bundle").status_code,401)
         self.assertEqual(self.client.get(url+"/export?occurrence=invalid",headers=self.headers).status_code,422)
 
