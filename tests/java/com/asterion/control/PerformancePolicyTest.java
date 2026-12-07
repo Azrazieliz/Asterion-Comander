@@ -19,6 +19,9 @@ public final class PerformancePolicyTest {
     require(g.update("full",-1,false,false,false,1,Double.NaN).interval==950,"missing sample not recovery");
     require(step(g,"full",0,false,false,1,Double.NaN).interval==950,"recovery sample after missing 1");
     require(step(g,"full",0,false,false,1,Double.NaN).interval==950,"recovery sample 2");
+    for(int repeat=0;repeat<20;repeat++)
+      require(g.update("full",0,true,false,false,1,Double.NaN,false).interval==950,
+        "repeated forced mode change cannot count as new recovery evidence");
     require(step(g,"full",0,false,false,1,Double.NaN).interval==65,"recovery sample 3");
     require(step(g,"full",0,true,false,1,Double.NaN).interval==440,"memory pressure immediate");
     g=new PerformancePolicy.Governor();
