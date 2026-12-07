@@ -280,3 +280,22 @@ def test_batch_request_rejects_mixed_directions_and_unbounded_lists():
         b.BatchRequest(request_id=BATCH,direction="pc_to_phone",paths=["a"]*65)
     with pytest.raises(ValidationError):
         b.BatchRequest(request_id=BATCH,direction="phone_to_pc",export_ids=["not-an-id"],destination_folder=".")
+
+
+def test_reverse_destination_redirection_at_child_admission_is_refused(env):
+    peer,safe,source,dest,_,reverse=env
+    wanted=dest/"one.bin"
+    alternative=source/"unintended.bin"
+    calls=0
+    def changing(value):
+        nonlocal calls
+        resolved=safe(value)
+        if resolved==wanted:
+            calls+=1
+            if calls>=3:return alternative
+        return resolved
+    b.start(reverse("1"*32),changing)
+    row=b.status(BATCH)
+    assert calls==3
+    assert row["state"]=="failed" and row["children"][0]["state"]=="not_submitted"
+    assert peer.reads==[] and not wanted.exists() and not alternative.exists()
