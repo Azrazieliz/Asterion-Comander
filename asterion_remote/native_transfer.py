@@ -498,7 +498,8 @@ def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
             _active_sources.pop(key,None)
 
 
-def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,require_new=False):
+def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,
+                   expected_source_key=None,require_new=False):
     try:
         source=safe_path(data.pc_path)
     except PermissionError as exc:
@@ -510,7 +511,8 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
     key=data.request_id or uuid.uuid4().hex
     source_key=_source_key(source,name)
     pairing_key=_pairing_key(paired)
-    if expected_signature is not None and signature!=expected_signature:
+    if ((expected_signature is not None and signature!=expected_signature) or
+        (expected_source_key is not None and source_key!=expected_source_key)):
         raise HTTPException(409,"Batch source changed before dispatch")
     if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
         raise HTTPException(409,"Batch phone authorization changed")
@@ -912,7 +914,7 @@ def export_receive_id(export_id,dest):
 
 
 def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None,*,
-                         expected_pairing_key=None,expected_export=None,require_new=False):
+                         expected_pairing_key=None,expected_export=None,expected_destination_key=None,require_new=False):
     try:
         dest=safe_path(data.pc_path)
     except PermissionError as exc:
@@ -925,6 +927,8 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
     pairing_key=hashlib.sha256(paired["token"].encode()).hexdigest()
     if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
         raise HTTPException(409,"Batch phone authorization changed")
+    if expected_destination_key is not None and destination_key!=expected_destination_key:
+        raise HTTPException(409,"Batch destination changed before dispatch")
     key=export_receive_id(data.export_id,dest)
     # Explicit resume must prove the original export and exact destination
     # before any queue entry, path creation or network transfer is possible.
