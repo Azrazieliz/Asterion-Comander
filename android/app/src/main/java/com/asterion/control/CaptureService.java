@@ -31,6 +31,21 @@ public final class CaptureService extends Service {
   public static volatile int width = 0, height = 0;
   public static volatile boolean active = false;
   public static volatile long framesEncoded=0L, framesSkipped=0L, lastEncodeDurationMs=0L;
+  private static long totalEncodeMillis=0L;
+  static final class Metrics {
+    final boolean active;
+    final long generation,frames,skipped,encodeMillis,lastEncodeMs,elapsed;
+    Metrics(boolean active,long generation,long frames,long skipped,long encodeMillis,long lastEncodeMs,long elapsed){
+      this.active=active;this.generation=generation;this.frames=frames;this.skipped=skipped;
+      this.encodeMillis=encodeMillis;this.lastEncodeMs=lastEncodeMs;this.elapsed=elapsed;
+    }
+  }
+  static Metrics metrics(){
+    synchronized(FRAME_LOCK){
+      return new Metrics(active,captureGeneration,framesEncoded,framesSkipped,totalEncodeMillis,
+        lastEncodeDurationMs,android.os.SystemClock.elapsedRealtime());
+    }
+  }
   /** One immutable publication: bytes, time and dimensions describe the same frame. */
   static final class Frame {
     final byte[] jpeg;
@@ -253,6 +268,7 @@ public final class CaptureService extends Service {
           published=frame;latest=frame.jpeg;latestAtMs=frame.capturedAtMs;
           width=previewW;height=previewH;framesEncoded++;
           lastEncodeDurationMs=android.os.SystemClock.elapsedRealtime()-elapsed;
+          totalEncodeMillis+=lastEncodeDurationMs;
         }
       }catch(Exception failure){
         android.util.Log.w("AsterionCapture","Frame encoding failed: "+failure.getClass().getSimpleName());
