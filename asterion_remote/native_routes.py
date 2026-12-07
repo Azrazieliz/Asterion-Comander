@@ -10,6 +10,7 @@ from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_
 from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportReceiveRequest,
     start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive)
 from . import native_transfer_batch as batches
+from . import folder_operations as folders
 
 router = APIRouter(prefix='/api/v1', dependencies=[Depends(require_token)])
 
@@ -171,6 +172,23 @@ def phone_screen_detail(left:int,top:int,width:int,height:int):
     except (OSError,ValueError,Image.DecompressionBombError) as exc:
         raise HTTPException(502,'Native screen detail pixels could not be decoded') from exc
     return Response(raw,media_type='image/png',headers={'Cache-Control':'no-store'})
+
+# Local folder bundles share the existing authenticated PC root authority.
+# The resulting archive uses the ordinary verified transfer protocol.
+@router.post('/phone/folder-operations')
+def submit_folder_operation(data: folders.FolderRequest):
+    from .app import safe_path
+    return folders.start(data,safe_path)
+
+@router.get('/phone/folder-operations/{key}')
+def folder_operation_status(key: str):
+    from .app import safe_path
+    return folders.status(key,safe_path)
+
+@router.post('/phone/folder-operations/{key}/cancel')
+def cancel_folder_operation(key: str):
+    from .app import safe_path
+    return folders.cancel(key,safe_path)
 
 # Direct private-Wi-Fi file transfer. Source paths are confined to the authorized PC root.
 @router.post('/phone/transfers')
