@@ -19,6 +19,8 @@ public final class ReminderAlarmReceiver extends BroadcastReceiver {
   static long due(){return lastDue;}
   static void arm(Context context,long due){
     synchronized(ALARM_LOCK){
+      if(due==lastDue&&("no_enabled_reminders".equals(lastState)||
+          ("inexact_alarm_requested".equals(lastState)&&due>System.currentTimeMillis())))return;
       try{
         AlarmManager alarms=context.getSystemService(AlarmManager.class);
         if(alarms==null)throw new IllegalStateException("AlarmManager unavailable");
@@ -47,6 +49,7 @@ public final class ReminderAlarmReceiver extends BroadcastReceiver {
        !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)&&!Intent.ACTION_TIME_CHANGED.equals(action)&&
        !Intent.ACTION_TIMEZONE_CHANGED.equals(action))return;
     if(!running.compareAndSet(false,true))return;
+    synchronized(ALARM_LOCK){lastState="alarm_callback";}
     PendingResult result=goAsync();
     Context app=context.getApplicationContext();
     new Thread(()->{
