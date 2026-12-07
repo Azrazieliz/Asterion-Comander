@@ -10,6 +10,25 @@ final class PartnerDispatchPolicy {
   static boolean approved(String expected,String current,String signer){
     return expected!=null&&!expected.isEmpty()&&expected.equals(current)&&expected.equals(signer);
   }
+  private static final java.util.Set<String> SUCCESS=java.util.Set.of(
+      "accepted","queued","running","in_progress","completed","cancel_requested","cancelled","paused","ready","observed");
+  private static final java.util.Set<String> FAILURE=java.util.Set.of(
+      "failed","rejected","unavailable","not_found","not_dispatched","outcome_unknown","status_unknown",
+      "request_id_collision","permission_denied","unsupported","cancelled","busy");
+  private static final java.util.Set<String> TERMINAL=java.util.Set.of("completed","failed","rejected","cancelled");
+  static boolean validReceipt(boolean ok,String status){
+    return status!=null&&(ok?SUCCESS:FAILURE).contains(status);
+  }
+  static boolean canObserve(String previous,String next){
+    if(previous==null||next==null||!SUCCESS.contains(next)&&!FAILURE.contains(next))return false;
+    if(TERMINAL.contains(previous))return previous.equals(next);
+    if("cancel_requested".equals(previous))return TERMINAL.contains(next)||"cancel_requested".equals(next);
+    if("running".equals(previous)||"in_progress".equals(previous))
+      return TERMINAL.contains(next)||java.util.Set.of("running","in_progress","paused","cancel_requested").contains(next);
+    if("accepted".equals(previous)||"queued".equals(previous))
+      return !"not_dispatched".equals(next)&&!"not_found".equals(next)&&!"status_unknown".equals(next);
+    return !"status_unknown".equals(next)&&!"not_found".equals(next);
+  }
   static ThreadPoolExecutor executor(){
     return new ThreadPoolExecutor(2,2,0L,TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(8),new ThreadPoolExecutor.AbortPolicy());
