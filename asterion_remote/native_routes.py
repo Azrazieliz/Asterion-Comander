@@ -1,5 +1,6 @@
 """Read-only phone telemetry and explicit input proxy over private network/VPN."""
 import re
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,15 +22,28 @@ def register_phone(data:PairPhone): return register(data)
 def phone_status():
     pairing=load()
     if not pairing: return {'paired':False}
+    device=pairing.get('device','Android')
+    started=time.perf_counter()
     try:
-        h=request('/health').json()
-        return {'paired':True,'reachable':True,'device':pairing['device'],'info':h}
+        response=request('/health',expected_pairing=pairing)
+        h=response.json()
+        if not isinstance(h,dict) or h.get('ok') is not True:
+            raise HTTPException(502,'Invalid authenticated phone health receipt')
+        if device!='Android' and h.get('device')!=device:
+            raise HTTPException(409,'Authenticated phone health identity changed')
+        transport=response.extensions.get('asterion_transport')
+        if transport not in ('native_wss','private_lan'):
+            transport='unknown'
+        return {'paired':True,'reachable':True,'device':device,'info':h,
+                'transport':transport,
+                'observed_unix_ms':round(time.time()*1000),
+                'roundtrip_ms':round((time.perf_counter()-started)*1000,1)}
     except HTTPException as exc:
         # Report the actual authenticated probe failure, never the private token.
-        return {'paired':True,'reachable':False,'device':pairing['device'],
+        return {'paired':True,'reachable':False,'device':device,
                 'reason':str(exc.detail)[:180], 'status_code':exc.status_code}
     except Exception as exc:
-        return {'paired':True,'reachable':False,'device':pairing['device'],
+        return {'paired':True,'reachable':False,'device':device,
                 'reason':'Phone probe failed: '+type(exc).__name__}
 
 class AppBridgeAction(BaseModel):
@@ -149,8 +163,51 @@ def phone_screen():return Response(request('/screen').content,media_type='image/
 
 
 @router.get('/phone/screen/status')
-def phone_screen_status():
-    return request('/stream/status').json()
+def phone_screen_status(verify_frame: bool=False):
+    if not verify_frame:
+        return request('/stream/status').json()
+    # Optional recovery evidence: read an actual currently authorized frame
+    # and decode it locally. Return only geometry and transport, never pixels.
+    # A MediaProjection flag or a historical frame counter is insufficient.
+    pairing=load()
+    if not pairing:
+        raise HTTPException(503,'Phone agent not registered')
+    status=request('/stream/status',expected_pairing=pairing).json()
+    if not isinstance(status,dict):
+        raise HTTPException(502,'Invalid native screen status')
+    out=dict(status)
+    def unavailable(reason):
+        out['frame_verification']={'verified':False,'reason':reason}
+        return out
+    if status.get('capture_authorized') is not True:
+        return unavailable('capture_not_authorized')
+    age=status.get('last_frame_age_ms')
+    width,height=status.get('frame_width'),status.get('frame_height')
+    if (status.get('ok') is not True or status.get('stream_ready') is not True
+            or type(age) is not int or not 0<=age<=5000
+            or type(width) is not int or type(height) is not int
+            or not 1<=width<=8192 or not 1<=height<=8192
+            or width*height>32_000_000):
+        return unavailable('fresh_frame_not_available')
+    from PIL import Image
+    import io
+    try:
+        frame=request('/screen',timeout=5,expected_pairing=pairing)
+        transport=frame.extensions.get('asterion_transport')
+        if transport not in ('native_wss','private_lan'):
+            return unavailable('frame_transport_unverified')
+        if (frame.headers.get('content-type','').split(';',1)[0]!='image/jpeg'
+                or not 0<len(frame.content)<=4_000_000):
+            return unavailable('invalid_frame_payload')
+        with Image.open(io.BytesIO(frame.content)) as im:
+            if im.format!='JPEG' or im.size!=(width,height):
+                return unavailable('frame_geometry_changed_or_invalid')
+            im.load()
+    except (HTTPException,OSError,ValueError,TypeError,Image.DecompressionBombError) as exc:
+        return unavailable('frame_read_or_decode_failed')
+    out['frame_verification']={'verified':True,'transport':transport,
+        'width':width,'height':height,'observed_unix_ms':round(time.time()*1000)}
+    return out
 
 
 @router.get('/phone/screen/detail')

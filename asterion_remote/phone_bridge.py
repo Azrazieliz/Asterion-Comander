@@ -180,6 +180,7 @@ def probe_native_wss_roundtrip(timeout: float = 5.0) -> dict:
             '/network/status', 'GET', None, timeout, paired['token'])
         if reply is None:
             return {"verified": False, "reason": "native_wss_unavailable"}
+        require_current_pairing(paired)
         result = reply.json()
         if not isinstance(result, dict) or not isinstance(result.get('network'), str):
             return {"verified": False, "reason": "invalid_native_network_receipt"}
@@ -219,6 +220,7 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
     native = _request_via_outbound_wss(path, method, payload, timeout, p['token'])
     if native is not None:
         require_current_pairing(p)
+        native.extensions["asterion_transport"] = "native_wss"
         return native
     # Never carry a former pairing's bearer to a callback that was replaced
     # while the outbound relay was being tried.
@@ -250,11 +252,12 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
         try_record("security_failure",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"pairing_rejected"})
         raise HTTPException(502, 'Phone rejected pairing token')
-    if r.status_code>=400:
+    if r.status_code>=300:
         try_record("transport_error",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"phone_http_error"})
         raise HTTPException(503, f'Phone returned {r.status_code}: '+r.text[:300])
     require_current_pairing(p)
+    r.extensions["asterion_transport"] = "private_lan"
     elapsed=round((time.perf_counter()-started)*1000,1)
     if elapsed>1000:
         try_record("slow_request",component="native_phone_http",severity="warning",

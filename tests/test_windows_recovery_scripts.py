@@ -15,6 +15,7 @@ SCRIPTS = ROOT / "scripts"
 PS = shutil.which("powershell.exe") or shutil.which("pwsh")
 RECOVERY = (
     "control_worker_address.ps1",
+    "control_repair_evidence.ps1",
     "control_repair_watchdog.ps1",
     "install_control_repair_watchdog.ps1",
     "control_full_repair.ps1",
@@ -100,3 +101,27 @@ def test_watchdog_installer_requires_battery_independent_nonoverlapping_task():
     assert "$settings.StopIfGoingOnBatteries=$false" in text
     assert "$settings.MultipleInstances=2" in text
     assert "[int]$observed.Settings.MultipleInstances -ne 2" in text
+
+
+def test_recovery_distinguishes_operational_link_from_missing_cellular_or_video(tmp_path):
+    helper = str(SCRIPTS / "control_repair_evidence.ps1").replace("'", "''")
+    output = run_ps(tmp_path, f". '{helper}'\n" + r"""
+$p=[pscustomobject]@{paired=$true;reachable=$true;transport='private_lan';info=[pscustomobject]@{ok=$true;accessible=$true;capture=$false}}
+$r=Resolve-ControlRepairOutcome $true $p $null $null
+if($r.phase -ne 'permission_required' -or $r.ok -or $r.steps.control_link -ne 'roundtrip_verified'){throw 'Verified Wi-Fi incorrectly reported unavailable'}
+$p.info.capture=$true
+$r=Resolve-ControlRepairOutcome $true $p $null $null
+if($r.phase -ne 'link_verified' -or $r.ok -or $r.steps.live_video -ne 'capture_active_frame_unverified'){throw 'Capture flag falsely verified'}
+$w=[pscustomobject]@{verified=$true;transport='native_wss'}
+$s=[pscustomobject]@{capture_authorized=$true;frame_verification=[pscustomobject]@{verified=$true;transport='private_lan';width=320;height=240}}
+$r=Resolve-ControlRepairOutcome $true $p $w $s
+if($r.phase -ne 'verified' -or -not $r.ok){throw 'Verified components rejected'}
+$p.transport='unknown'
+$r=Resolve-ControlRepairOutcome $true $p $null $s
+if($r.phase -ne 'partial' -or $r.ok){throw 'Unobserved transport accepted'}
+$p.transport='private_lan';$p.reachable=$false
+$r=Resolve-ControlRepairOutcome $true $p $w $s
+if($r.phase -ne 'partial' -or $r.ok -or $r.steps.control_link -ne 'unreachable'){throw 'Unreachable phone accepted'}
+Write-Output 'OUTCOME_POLICY_VERIFIED'
+""")
+    assert "OUTCOME_POLICY_VERIFIED" in output

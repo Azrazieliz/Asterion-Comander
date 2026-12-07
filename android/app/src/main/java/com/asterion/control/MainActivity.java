@@ -1331,6 +1331,8 @@ public final class MainActivity extends Activity {
         JSONObject steps=result.optJSONObject("steps");
         detail="Windows: "+(steps==null?"unchecked":steps.optString("windows_worker","checking"))+
           "\nPhone: "+(steps==null?"unchecked":steps.optString("phone_listener","checking"))+
+          "\nControl link: "+(steps==null?"unchecked":steps.optString("control_link","checking"))+
+          "\nTransport: "+(steps==null?"unchecked":steps.optString("control_transport","unknown"))+
           "\nDirect WebSocket: "+(steps==null?"unchecked":steps.optString("native_websocket","checking"))+
           "\nInput: "+(steps==null?"unchecked":steps.optString("accessibility","checking"))+
           "\nVideo: "+(steps==null?"unchecked":steps.optString("live_video","checking"));
@@ -1346,12 +1348,16 @@ public final class MainActivity extends Activity {
         if(!"running".equals(state)&&!"restarting".equals(state))prefs.edit().remove("pending_repair_receipt").apply();
         if("verified".equals(state)){
           fullRepairInProgress=false;
-          setPairingFeedback("FULL PATH VERIFIED\n"+summary);
+          setPairingFeedback("RECOVERY CHECKS VERIFIED\n"+summary);
           ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
         }else if("permission_required".equals(state)){
           fullRepairInProgress=false;
-          setPairingFeedback("Direct Windows/phone link recovered. Android consent required.\n"+summary);
-          updateConnectionIssue();
+          setPairingFeedback("Windows/phone link verified. Android consent required.\n"+summary);
+          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
+        }else if("link_verified".equals(state)){
+          fullRepairInProgress=false;
+          setPairingFeedback("Control link verified. Remaining components not verified.\n"+summary);
+          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
         }else if("partial".equals(state)||"failed".equals(state)||"unrecorded".equals(state)||"stale".equals(state)||attempt>=45){
           fullRepairInProgress=false;
           setPairingFeedback("Full repair NOT verified. Pairing preserved.\n"+summary);
