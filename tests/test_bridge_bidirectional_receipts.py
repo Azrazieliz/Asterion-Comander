@@ -70,3 +70,69 @@ def test_reverse_running_not_completed_or_replayed(monkeypatch):
     receipt={"id":"receive-request","status":"accepted","operation":"phone_export_receive","result":{"id":ID}}
     assert worker.reconcile_jobs("local",[(Path("receive-request.json"),receipt)])==[]
     assert calls==[{"op":"phone_transfer_status","params":{"transfer_id":ID}}]
+
+
+def test_forward_private_queue_identity_is_stable_and_not_caller_rebound(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(bridge,"pc",lambda *a,**kw:calls.append(a) or {"status":"queued"})
+    task={"id":"stable-owner-transfer","op":"phone_transfer_start","params":{"pc_path":DEST}}
+    expected=bridge.forward_transfer_request_id(task)
+    bridge.run(task,"local")
+    bridge.run(task,"local")
+    assert calls[0][3]["request_id"]==calls[1][3]["request_id"]==expected
+    with pytest.raises(ValueError):
+        bridge.run(dict(task,params={"pc_path":DEST,"request_id":"f"*32}),"local")
+    assert len(calls)==2
+
+
+def test_reconcile_forward_running_marker_reads_only_original_job(monkeypatch):
+    command="lost-start-marker"
+    ident=bridge.forward_transfer_request_id({"id":command})
+    result={"verified":True,"name":"fixture.bin","size":4,"sha256":DIGEST,
+            "location":"Downloads/Asterion Control/fixture.bin","android_uri":"content://media/1"}
+    job={"id":ident,"state":"completed","size":4,"bytes_sent":4,"sha256":DIGEST,
+         "direction":"pc_to_phone","worker_active":False,"result":result}
+    calls=[];written=[]
+    monkeypatch.setattr(worker,"run",lambda task,key:calls.append(task) or job)
+    monkeypatch.setattr(worker,"write_result",lambda identity,response,**kw:written.append(response) or True)
+    marker={"id":command,"status":"running","operation":"phone_transfer_start","result":{"id":ident},"ok":False}
+    worker.reconcile_jobs("local",[(Path(command+".json"),marker)],publish_now=False)
+    assert written[-1]["status"]=="complete" and written[-1]["ok"]
+    assert calls==[{"op":"phone_transfer_status","params":{"transfer_id":ident}}]
+    job["result"]=dict(result,sha256="e"*64)
+    worker.reconcile_jobs("local",[(Path(command+".json"),marker)],publish_now=False)
+    assert written[-1]["status"]=="uncertain" and written[-1]["ok"] is False
+    # A running receipt with arbitrary substituted identity is not a probe.
+    worker.reconcile_jobs("local",[(Path(command+".json"),dict(marker,result={"id":"f"*32}))],publish_now=False)
+    assert len(calls)==2
+    assert written[-1]["status"]=="uncertain"
+
+
+def test_bridge_cycle_lost_forward_ack_keeps_receipt_for_read_only_reconciliation(tmp_path,monkeypatch):
+    import json
+    from urllib.error import URLError
+    monkeypatch.setattr(worker,"ROOT",tmp_path)
+    for name in ("sync_remote","ensure_agent","recover_unpublished","health","publish"):
+        monkeypatch.setattr(worker,name,lambda *a,**kw:None)
+    folder=tmp_path/"commands"/"active";folder.mkdir(parents=True)
+    (tmp_path/"results").mkdir()
+    command="lost-forward-submission"
+    task={"id":command,"op":"phone_transfer_start","params":{"pc_path":DEST}}
+    (folder/(command+".json")).write_text(json.dumps(task),encoding="utf-8")
+    ident=bridge.forward_transfer_request_id(task)
+    calls=[]
+    def run(request,key):
+        calls.append(request["op"])
+        if request["op"]=="phone_transfer_start":
+            marker=json.loads((tmp_path/"results"/(command+".json")).read_text())
+            assert marker["status"]=="running" and marker["result"]["id"]==ident
+            raise URLError("response lost")
+        assert request=={"op":"phone_transfer_status","params":{"transfer_id":ident}}
+        return {"id":ident,"state":"transferring","worker_active":True}
+    monkeypatch.setattr(worker,"run",run)
+    assert worker.cycle("local")==1
+    receipt=json.loads((tmp_path/"results"/(command+".json")).read_text())
+    assert receipt["status"]=="accepted" and receipt["ok"] is False
+    assert receipt["result"]["id"]==ident
+    assert worker.cycle("local")==0
+    assert calls==["phone_transfer_start","phone_transfer_status"]
