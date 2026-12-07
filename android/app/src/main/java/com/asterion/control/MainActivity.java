@@ -2456,7 +2456,7 @@ public final class MainActivity extends Activity {
           releaseTransferMonitor();
           if(!destroyed)transferStatus("Transfer refused: "+e.getMessage());
         }else if(!destroyed&&id.equals(activeTransferId)){
-          transferStatus("Submission unconfirmed. Checking retained receipt; no resend.");
+          transferStatus("Submission outcome unknown. No automatic resend. Checking the retained receipt.");
           beginTransferPolling(id);
         }
       });}
