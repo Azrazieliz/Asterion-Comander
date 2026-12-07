@@ -37,7 +37,13 @@ def test_native_intent_invoke_is_explicit_and_nonarbitrary():
     assert tool=="control_phone_intent_dispatch"
     assert args==payload
     assert "AppIntentFastPath.route(owner,args)" in MCP
-    assert "AppBridge.invoke(owner,invocation)" in FAST
+    assert "AppBridge.invoke(owner,invocation,intent,approved.module,approved.version)" in FAST
+    assert FAST.index("signed_specialist_discovery_incomplete")<FAST.index("AppBridge.invoke(owner,invocation,")
+    invoke=BRIDGE.split("static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent",1)[1]
+    assert invoke.index("JSONObject pack=capabilities(ctx,pkg,expected)")<invoke.index("if(!advertised)")<invoke.index('submitApproved(ctx,pkg,expected,"asterion.v1.invoke"')
+    assert "selectedIntent.equals(offered.optString" in invoke
+    assert "selectedModule.equals(offered.optString" in invoke
+    assert "selectedPack" in invoke
     assert "AppBridge.capabilities(owner,pkg)" in FAST
     assert "ambiguous_signed_capabilities" in FAST
     assert "no_approved_signed_specialist_capability" in FAST
