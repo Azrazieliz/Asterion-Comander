@@ -182,3 +182,114 @@ def test_disk_condition_reads_real_volume(env):
     admitted=auto.create(plan,safe)
     auto.tick(safe,now=admitted["next_ms"])
     assert finish(plan.id,safe)["state"]=="completed"
+
+
+def wait_for_series_phase(ident,safe,phase):
+    for _ in range(400):
+        auto.tick(safe)
+        row=auto.status(ident)
+        if row["state"]==phase:return row
+        if row["state"] in auto.TERMINAL:pytest.fail("Unexpected terminal series state: "+row["state"])
+        time.sleep(.01)
+    pytest.fail("series did not reach "+phase)
+
+
+def test_real_recurring_occurrences_have_exact_distinct_receipts(env):
+    root,safe,skill,request=env
+    entry=skill()
+    plan=request(entry,max_runs=3,repeat_seconds=60)
+    admitted=auto.create(plan,safe)
+    auto.tick(safe,now=admitted["next_ms"])
+    first=wait_for_series_phase(plan.id,safe,"waiting")
+    assert len(first["receipt"]["occurrences"])==1
+    assert first["receipt"]["occurrences"][0]["session"]["completed_steps"]==1
+    assert first["receipt"]["occurrence"]==2
+    assert first["next_ms"]>=first["receipt"]["occurrences"][0]["finished_ms"]+60000
+    auto.tick(safe,now=first["next_ms"]-1)
+    assert studio.details(entry["id"])["executions"]==1
+    # A late poll does not create all missed intervals. Only the next
+    # explicitly admitted occurrence may execute.
+    auto.tick(safe,now=first["next_ms"]+120000)
+    second=wait_for_series_phase(plan.id,safe,"waiting")
+    assert len(second["receipt"]["occurrences"])==2 and studio.details(entry["id"])["executions"]==2
+    auto.tick(safe,now=second["next_ms"])
+    done=finish(plan.id,safe)
+    history=done["receipt"]["occurrences"]
+    assert done["state"]=="completed" and len(history)==3
+    assert [r["index"] for r in history]==[1,2,3]
+    assert len({r["request_id"] for r in history})==3
+    assert len({r["session"]["id"] for r in history})==3
+    assert all(r["state"]=="completed" and r["session"]["failed_steps"]==0 for r in history)
+    assert studio.details(entry["id"])["executions"]==3
+    assert auto.create(plan,safe)["receipt"]["occurrences"]==history
+
+
+def test_recurrence_requires_fresh_matching_observation_and_revocation_stops(env):
+    root,safe,skill,request=env
+    entry=skill()
+    target=root/"ready";target.write_text("first",encoding="utf-8")
+    plan=request(entry,max_runs=3,repeat_seconds=60,condition="path_present",path=str(target))
+    admitted=auto.create(plan,safe)
+    auto.tick(safe,now=admitted["next_ms"])
+    first=wait_for_series_phase(plan.id,safe,"waiting")
+    target.unlink()
+    auto.tick(safe,now=first["next_ms"])
+    waiting=auto.status(plan.id)
+    assert waiting["receipt"]["observation"]=="false"
+    assert studio.details(entry["id"])["executions"]==1
+    studio.revoke(entry["id"])
+    studio.approve(entry["id"],entry["sha256"])
+    target.write_text("second",encoding="utf-8")
+    auto.tick(safe,now=waiting["next_ms"])
+    stopped=auto.status(plan.id)
+    assert stopped["state"]=="revoked"
+    assert len(stopped["receipt"]["occurrences"])==1
+
+
+def test_cancel_after_real_completion_before_reconciliation_stops_series(env):
+    root,safe,skill,request=env
+    entry=skill()
+    plan=request(entry,max_runs=3,repeat_seconds=60)
+    admitted=auto.create(plan,safe)
+    auto.tick(safe,now=admitted["next_ms"])
+    # Do not let the automation reconcile the finished native session yet.
+    for _ in range(400):
+        result=studio.execution_receipt(entry["id"],entry["sha256"],"automation-"+plan.id)
+        if result and result["state"]=="completed":break
+        time.sleep(.01)
+    else:pytest.fail("native occurrence did not finish")
+    row=auto.cancel(plan.id)
+    assert row["state"]=="cancelled"
+    assert row["receipt"]["occurrences"][0]["state"]=="completed"
+    assert row["receipt"]["cancellation_requested"]
+    auto.tick(safe,now=admitted["expires_ms"]-1000)
+    assert studio.details(entry["id"])["executions"]==1
+
+
+def test_series_stops_after_failed_native_assertion(env,monkeypatch):
+    root,safe,skill,request=env
+    entry=skill("failed-assertion",steps=[{"kind":"assert_window","text":"fixture expected"}])
+    monkeypatch.setattr(sessions,"perform",lambda *a,**kw:{"verified":False})
+    plan=request(entry,max_runs=3,repeat_seconds=60)
+    admitted=auto.create(plan,safe)
+    auto.tick(safe,now=admitted["next_ms"])
+    done=finish(plan.id,safe)
+    assert done["state"]=="failed"
+    assert len(done["receipt"]["occurrences"])==1
+    assert done["receipt"]["occurrences"][0]["session"]["failed_steps"]==1
+    auto.tick(safe,now=admitted["expires_ms"]-1000)
+    assert studio.details(entry["id"])["executions"]==1
+
+
+def test_legacy_single_run_fingerprint_and_recurring_bounds(env):
+    root,safe,skill,request=env
+    entry=skill()
+    plan=request(entry)
+    admitted=auto.create(plan,safe)
+    assert "max_runs" not in admitted["definition"]
+    assert auto.create(request(entry,max_runs=1),safe)["id"]==plan.id
+    from pydantic import ValidationError
+    for extra in ({"max_runs":2},{"max_runs":1,"repeat_seconds":60},
+                  {"max_runs":33,"repeat_seconds":60},{"max_runs":2,"repeat_seconds":59},
+                  {"max_runs":2,"repeat_seconds":600}):
+        with pytest.raises(ValidationError):request(entry,**extra)
