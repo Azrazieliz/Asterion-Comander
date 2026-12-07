@@ -91,8 +91,8 @@ final class TransferStore {
     HashSet<String> ids=new HashSet<>();
     for(File entry:entries){
       String name=entry.getName();
-      if(name.matches("[A-Za-z0-9_-]{24}\\.json(\\.bak)?"))
-        ids.add(name.substring(0,24));
+      if(name.matches("(?:[A-Za-z0-9_-]{24}|[a-f0-9]{32})\\.json(?:\\.bak|\\.new)?"))
+        ids.add(name.substring(0,name.indexOf('.')));
     }
     for(String id:ids){
       try{
@@ -225,6 +225,15 @@ final class TransferStore {
     if(!journalHealthy)throw new IllegalStateException("Transfer journal requires local review");
     cleanup();
     String name=filename(request.optString("name",""));
+    String requested="";
+    if(request.has("request_id")){
+      Object value=request.get("request_id");
+      if(!(value instanceof String)||!((String)value).matches("[a-f0-9]{32}"))
+        throw new IllegalArgumentException("Invalid client transfer identity");
+      requested=(String)value;
+    }
+    if(request.length()!=(requested.isEmpty()?3:4))
+      throw new IllegalArgumentException("Unexpected transfer start arguments");
     // Retry of the SAME original must resume the existing staging file,
     // not create another download after an uncertain reply.
     // Do not guess equivalence from filenames alone.
@@ -232,16 +241,22 @@ final class TransferStore {
     String digest=request.getString("sha256").toLowerCase(Locale.ROOT);
     if(size<0||size>FILE_MAX||!digest.matches("^[a-f0-9]{64}$"))
       throw new IllegalArgumentException("Invalid transfer size/checksum");
-    for(Job existing:jobs.values()){
-      if(existing.name.equals(name)&&existing.size==size &&
-         existing.expected.equals(digest)){
-        existing.created=System.currentTimeMillis();persist(existing);
-        return new JSONObject().put("id",existing.id)
-          .put("received",existing.written).put("size",size)
-          .put("sha256",digest).put("resumed",true)
-          .put("phase",existing.phase)
-          .put("chunk_max",CHUNK_MAX)
-          .put("stored_location","Downloads/Asterion Control");
+    if(!requested.isEmpty()){
+      Job existing=jobs.get(requested);
+      if(existing!=null){
+        if(!existing.name.equals(name)||existing.size!=size||!existing.expected.equals(digest))
+          throw new IllegalArgumentException("Client transfer identity is already bound to another file");
+        return status(existing.id).put("resumed",true).put("stored_location","Downloads/Asterion Control");
+      }
+    }else{
+      // Legacy clients retain content-based resume. A v2 request never
+      // aliases an unrelated transfer with the same filename or checksum.
+      for(Job existing:jobs.values()){
+        if(existing.name.equals(name)&&existing.size==size&&existing.expected.equals(digest)
+           &&!"cancelled".equals(existing.phase)){
+          existing.created=System.currentTimeMillis();persist(existing);
+          return status(existing.id).put("resumed",true).put("stored_location","Downloads/Asterion Control");
+        }
       }
     }
     // Completed/failed receipts are retained for reconciliation, but never
@@ -249,7 +264,7 @@ final class TransferStore {
     long active=jobs.values().stream().filter(j->TransferCapacityPolicy.isActive(j.phase)).count();
     if(active>=4)throw new IllegalStateException("Too many active transfers");
     byte[] bytes=new byte[18];random.nextBytes(bytes);
-    String id=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    String id=requested.isEmpty()?Base64.getUrlEncoder().withoutPadding().encodeToString(bytes):requested;
     File dir=stagingDir;
     if(!dir.isDirectory()&&!dir.mkdirs())throw new IllegalStateException("Cannot create transfer cache");
     Job job=new Job();
@@ -263,6 +278,7 @@ final class TransferStore {
     jobs.put(id,job);
     return new JSONObject().put("id",id).put("chunk_max",CHUNK_MAX)
       .put("received",0).put("size",size).put("sha256",digest)
+      .put("phase","receiving").put("name",name)
       .put("resumed",false).put("stored_location","Downloads/Asterion Control");
   }
 
@@ -457,9 +473,12 @@ final class TransferStore {
        "publishing".equals(job.phase)||"completed".equals(job.phase)||"outcome_unknown".equals(job.phase))
       return new JSONObject().put("cancelled",false)
         .put("reason","finalization_in_progress_or_completed");
-    if(job.path!=null&&job.path.exists()&&!job.path.delete())
-      throw new IllegalStateException("Transfer cancellation could not remove private staging");
-    record(job).delete();jobs.remove(id);
-    return new JSONObject().put("cancelled",true);
+    if("cancelled".equals(job.phase))return new JSONObject().put("cancelled",true).put("id",id);
+    // Persist cancellation before deleting staging. A lost cancel reply or
+    // restart must not turn a client-selected identity into a new receive.
+    job.phase="cancelled";job.created=System.currentTimeMillis();
+    try{persist(job);}catch(Exception failure){journalHealthy=false;throw failure;}
+    boolean removed=job.path==null||!job.path.exists()||job.path.delete();
+    return new JSONObject().put("cancelled",true).put("id",id).put("staging_removed",removed);
   }
 }
