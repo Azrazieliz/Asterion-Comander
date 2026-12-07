@@ -27,6 +27,7 @@ from .command_contract import PC_COMMAND_MAX_CHARS
 from .security import configured_token, require_token
 from .lan_renewal import Renewal, renew
 from .native_routes import router as phone_router
+from .nexus_inspection import router as nexus_inspection_router
 from .diagnostic_routes import router as diagnostic_router
 from .control_v2_routes import router as control_v2_router
 from .control_ai_routes import router as control_ai_router
@@ -52,6 +53,7 @@ STATIC = Path(__file__).parent / 'static'
 app = FastAPI(title='Asterion Control', version='0.8.0', docs_url='/docs', redoc_url=None)
 app.mount('/static', StaticFiles(directory=STATIC), name='static')
 app.include_router(phone_router)
+app.include_router(nexus_inspection_router)
 app.include_router(diagnostic_router)
 app.include_router(control_v2_router)
 app.include_router(control_ai_router)
