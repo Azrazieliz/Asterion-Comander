@@ -11,8 +11,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import android.os.SystemClock;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Phone-native evidence recorder for user-selected Asterion applications.
@@ -20,13 +23,23 @@ import java.util.concurrent.Executors;
  * no third-party upload and no access to non-target app content.
  */
 final class AppObservation {
-  private static final ExecutorService IO=Executors.newSingleThreadExecutor();
+  private static final ThreadPoolExecutor IO=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,
+    new ArrayBlockingQueue<>(8),r->new Thread(r,"asterion-observation"),new ThreadPoolExecutor.AbortPolicy());
   private static final long MIN_FRAME_MS=5000L, MAX_FRAMES_BYTES=256L*1024*1024;
+  private static final long FOREGROUND_SETTLE_MS=350L;
   private static final long MAX_LOG_BYTES=8L*1024*1024;
   private static volatile String foreground="";
   private static volatile long lastEventMs=0L, lastFrameMs=0L;
   private static volatile String latestFrame="";
   private static volatile long eventCount=0, frameCount=0;
+  // All admission, session changes and publication use the same monitor.
+  private static long generation=0,startedElapsed=0,foregroundSince=0,dropped=0;
+  private static boolean current(Context c,long epoch,String pkg){
+    return generation==epoch&&enabled(c)&&pkg.equals(target(c));
+  }
+  private static void enqueue(Runnable action){
+    try{IO.execute(action);}catch(RejectedExecutionException full){dropped++;}
+  }
   private AppObservation(){}
   private static SharedPreferences prefs(Context c){
     return c.getSharedPreferences("asterion_observation",Context.MODE_PRIVATE);
@@ -46,35 +59,48 @@ final class AppObservation {
         packageName.startsWith("com.sec.android.")))
       throw new IllegalArgumentException("Choose an explicitly authorized game package");
     if(!enabled)packageName=target(c);
-    prefs(c).edit().putBoolean("enabled",enabled).putString("target",packageName)
-      .putLong("started_ms",System.currentTimeMillis()).apply();
-    latestFrame="";lastFrameMs=0;lastEventMs=0;eventCount=0;frameCount=0;
+    if(!prefs(c).edit().putBoolean("enabled",enabled).putString("target",packageName)
+      .putLong("started_ms",System.currentTimeMillis()).commit())
+      throw new IllegalStateException("Observation consent could not be persisted");
+    generation++;
+    IO.getQueue().clear(); // discarded tasks belong to the previous consent
+    startedElapsed=SystemClock.elapsedRealtime();
+    latestFrame="";lastFrameMs=0;lastEventMs=0;eventCount=0;frameCount=0;dropped=0;
     return status(c);
   }
-  private static File folder(Context c){
+  private static File folder(Context c,String pkg,boolean create){
+    if(pkg==null||!pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*){1,12}"))
+      return null;
     File location=c.getExternalFilesDir(null);
     if(location==null)location=c.getFilesDir();
     File base=new File(location,"observations");
-    File dir=new File(base,target(c).replace('.','_'));
-    if(!dir.exists())dir.mkdirs();
+    File dir=new File(base,pkg.replace('.','_'));
+    if(create&&!dir.isDirectory()&&!dir.mkdirs())
+      throw new IllegalStateException("Observation storage unavailable");
     return dir;
   }
-  static JSONObject status(Context c)throws Exception {
+  static synchronized JSONObject status(Context c)throws Exception {
     return new JSONObject().put("enabled",enabled(c)).put("target",target(c))
       .put("capture",CaptureService.active)
       .put("foreground",foreground)
       .put("frames_sampled_this_session",frameCount)
       .put("events_sampled_this_session",eventCount)
+      .put("dropped_records_this_session",dropped)
+      .put("queued_records",IO.getQueue().size())
       .put("latest_frame",latestFrame)
       .put("started_ms",prefs(c).getLong("started_ms",0));
   }
-  private static void append(File file,JSONObject item) {
+  private static void append(File file,JSONObject item)throws Exception {
+    // Refuse further growth if rotation cannot make room.
+    byte[] line=(item.toString()+"\n").getBytes(StandardCharsets.UTF_8);
+    if(file.length()+line.length>MAX_LOG_BYTES){
+      rotateLog(file);
+      if(file.length()+line.length>MAX_LOG_BYTES)throw new IllegalStateException("Observation log quota");
+    }
     try (FileOutputStream stream=new FileOutputStream(file,true)) {
-      stream.write((item.toString()+"\n").getBytes(StandardCharsets.UTF_8));
-    }catch(Exception ignored){}
-    // Long-running observation must not grow unbounded when the owner leaves
-    // game recording enabled for days. IO is serialized by a single executor.
-    if(file.length()>MAX_LOG_BYTES)rotateLog(file);
+      stream.write(line);
+      stream.flush();
+    }
   }
   private static void rotateLog(File file){
     File staged=new File(file.getParentFile(),file.getName()+".rotating");
@@ -95,61 +121,78 @@ final class AppObservation {
       staged.delete();
     }
   }
-  static void event(Context c,AccessibilityEvent e) {
+  static synchronized void event(Context c,AccessibilityEvent e) {
     if(e==null)return;
     String pkg=e.getPackageName()==null?"":e.getPackageName().toString();
-    foreground=pkg;
+    long now=SystemClock.elapsedRealtime();
+    if(!pkg.equals(foreground)){foreground=pkg;foregroundSince=now;}
     if(!enabled(c)||!pkg.equals(target(c)))return;
-    long now=System.currentTimeMillis();
-    if(now-lastEventMs<800)return; // cap noisy accessibility event writes
+    if(lastEventMs>0&&now-lastEventMs<800)return;
     lastEventMs=now;
     int type=e.getEventType();
-    long epoch=now;
-    IO.execute(()->{
-      try{
-        append(new File(folder(c),"events.jsonl"),new JSONObject()
-          .put("time_ms",epoch).put("package",pkg)
-          .put("event_type",type));
-        eventCount++;
-      }catch(Exception ignored){}
+    long epoch=generation,wall=System.currentTimeMillis();
+    Context app=c.getApplicationContext();
+    enqueue(()->{
+      synchronized(AppObservation.class){
+        if(!current(app,epoch,pkg))return;
+        try{
+          append(new File(folder(app,pkg,true),"events.jsonl"),new JSONObject()
+            .put("time_ms",wall).put("package",pkg).put("event_type",type));
+          eventCount++;
+        }catch(Exception unavailable){dropped++;}
+      }
     });
   }
-  static void sample(Context c) {
+  static synchronized void sample(Context c) {
     if(!enabled(c)||!CaptureService.active)return;
-    long now=System.currentTimeMillis();
-    if(now-lastFrameMs<Math.max(MIN_FRAME_MS,PerformanceManager.observationIntervalMs()))return;
+    long now=SystemClock.elapsedRealtime();
+    if(lastFrameMs>0&&now-lastFrameMs<Math.max(MIN_FRAME_MS,PerformanceManager.observationIntervalMs()))return;
+    String pkg=target(c);
     ControlAccessibilityService access=ControlAccessibilityService.active;
-    if(access==null || !target(c).equals(access.currentPackage()))return;
-    if(!target(c).equals(foreground))return;
+    if(access==null || !pkg.equals(access.currentPackage())||!pkg.equals(foreground))return;
     CaptureService.Frame snapshot=CaptureService.currentFrame(1200L);
-    if(snapshot==null)return;
-    byte[] frame=snapshot.jpeg;
-    if(frame==null||frame.length<2048)return;
-    byte[] bytes=frame.clone();
-    // Recheck before storing to reduce cross-app frame mix-ups at app switches.
-    if(!target(c).equals(access.currentPackage()))return;
+    if(snapshot==null||snapshot.capturedElapsedMs<Math.max(startedElapsed,foregroundSince)+FOREGROUND_SETTLE_MS)return;
+    byte[] bytes=snapshot.jpeg;
+    if(bytes==null||bytes.length<2048||bytes.length>1500000)return;
+    // The published Frame is immutable. Recheck the actual foreground and
+    // current consent before queuing. Never retain a different app's raster.
+    if(!pkg.equals(access.currentPackage())||!pkg.equals(foreground))return;
+    long epoch=generation,wall=snapshot.capturedAtMs;
+    Context app=c.getApplicationContext();
     lastFrameMs=now;
-    IO.execute(()->{
-      try {
-        File dir=folder(c);
-        File file=new File(dir,"frame-"+now+".jpg");
-        try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);}
-        byte[] digest=MessageDigest.getInstance("SHA-256").digest(bytes);
-        StringBuilder sha=new StringBuilder();
-        for(byte b:digest)sha.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-        append(new File(dir,"frames.jsonl"),new JSONObject()
-          .put("time_ms",now).put("package",target(c))
-          .put("frame",file.getName()).put("bytes",bytes.length).put("sha256",sha.toString()));
-        latestFrame=file.getName();frameCount++;
-        trim(dir);
-      }catch(Exception ignored){}
+    enqueue(()->{
+      synchronized(AppObservation.class){
+        if(!current(app,epoch,pkg))return;
+        File file=null;boolean created=false;
+        try {
+          File dir=folder(app,pkg,true);
+          file=new File(dir,"frame-"+wall+".jpg");
+          if(!file.createNewFile()){dropped++;return;}
+          created=true;
+          try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);out.getFD().sync();}
+          byte[] digest=MessageDigest.getInstance("SHA-256").digest(bytes);
+          StringBuilder sha=new StringBuilder();
+          for(byte value:digest)sha.append(String.format(java.util.Locale.ROOT,"%02x",value&255));
+          append(new File(dir,"frames.jsonl"),new JSONObject()
+            .put("time_ms",wall).put("package",pkg)
+            .put("frame",file.getName()).put("bytes",bytes.length).put("sha256",sha.toString()));
+          latestFrame=file.getName();frameCount++;
+          trim(dir);
+        }catch(Exception unavailable){
+          if(created&&file!=null)file.delete();
+          dropped++;
+        }
+      }
     });
   }
-  static JSONObject recentEvents(Context c,int limit)throws Exception {
+  static synchronized JSONObject recentEvents(Context c,int limit)throws Exception {
     limit=Math.max(1,Math.min(limit,80));
-    File log=new File(folder(c),"events.jsonl");
+    String pkg=target(c);
+    File dir=folder(c,pkg,false);
     org.json.JSONArray items=new org.json.JSONArray();
-    if(!log.isFile())return new JSONObject().put("events",items);
+    if(dir==null)return new JSONObject().put("target",pkg).put("events",items);
+    File log=new File(dir,"events.jsonl");
+    if(!log.isFile())return new JSONObject().put("target",pkg).put("events",items);
     java.util.ArrayDeque<String> ring=new java.util.ArrayDeque<>();
     try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(
         new java.io.FileInputStream(log),StandardCharsets.UTF_8))){
@@ -159,17 +202,23 @@ final class AppObservation {
         ring.addLast(line);
       }
     }
-    for(String line:ring)try{items.put(new JSONObject(line));}catch(Exception ignored){}
-    return new JSONObject().put("events",items).put("target",target(c));
+    for(String line:ring)try{
+      JSONObject entry=new JSONObject(line);
+      if(pkg.equals(entry.optString("package")))items.put(entry);
+    }catch(Exception ignored){}
+    return new JSONObject().put("events",items).put("target",pkg);
   }
   /** Recently recorded frames that have not been pruned by the storage quota.
    * No guessing based on application time; metadata is persisted by the device.
    */
-  static JSONObject timeline(Context c,int limit)throws Exception {
+  static synchronized JSONObject timeline(Context c,int limit)throws Exception {
     limit=Math.max(1,Math.min(limit,100));
-    File dir=folder(c);
-    File log=new File(dir,"frames.jsonl");
+    String pkg=target(c);
+    File dir=folder(c,pkg,false);
     org.json.JSONArray entries=new org.json.JSONArray();
+    if(dir==null)return new JSONObject().put("target",pkg)
+      .put("frames",entries).put("retention_bytes",MAX_FRAMES_BYTES);
+    File log=new File(dir,"frames.jsonl");
     if(!log.isFile())return new JSONObject().put("target",target(c))
       .put("frames",entries).put("retention_bytes",MAX_FRAMES_BYTES);
     java.util.ArrayDeque<JSONObject> ring=new java.util.ArrayDeque<>();
@@ -179,6 +228,7 @@ final class AppObservation {
       while((line=reader.readLine())!=null){
         try{
           JSONObject item=new JSONObject(line);
+          if(!pkg.equals(item.optString("package")))continue;
           String name=item.optString("frame","");
           if(!name.matches("frame-[0-9]{10,15}\\.jpg"))continue;
           File image=new File(dir,name);
@@ -192,15 +242,17 @@ final class AppObservation {
     return new JSONObject().put("target",target(c)).put("frames",entries)
       .put("retention_bytes",MAX_FRAMES_BYTES);
   }
-  static byte[] recordedFrame(Context c,String name)throws Exception {
+  static synchronized byte[] recordedFrame(Context c,String name)throws Exception {
     if(name==null||!name.matches("frame-[0-9]{10,15}\\.jpg"))return null;
-    File file=new File(folder(c),name);
+    File dir=folder(c,target(c),false);
+    if(dir==null)return null;
+    File file=new File(dir,name);
     if(!file.isFile()||file.length()<2048||file.length()>1500000)return null;
     try(java.io.FileInputStream stream=new java.io.FileInputStream(file)){
       return stream.readAllBytes();
     }
   }
-  static byte[] latestRecordedFrame(Context c)throws Exception {
+  static synchronized byte[] latestRecordedFrame(Context c)throws Exception {
     return recordedFrame(c,latestFrame);
   }
   private static void trim(File dir) {
