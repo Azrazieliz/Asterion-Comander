@@ -62,7 +62,16 @@ final class BrowserProtection {
     private volatile boolean enabled;
     private volatile boolean updating;
     // Accessed only on the main looper. Weak keys do not retain closed tabs.
-    private final Map<WebView,Long> visualGenerations=new WeakHashMap<>();
+    private static final class VisualJob {
+        final long id;
+        final String page;
+        final Rules rules;
+        final boolean enabled;
+        VisualJob(long id,String page,Rules rules,boolean enabled){
+            this.id=id;this.page=page;this.rules=rules;this.enabled=enabled;
+        }
+    }
+    private final Map<WebView,VisualJob> visualGenerations=new WeakHashMap<>();
     private long visualSequence;
     private static final String VISUAL_KEY="__asterionCosmeticV2";
 
@@ -180,12 +189,14 @@ final class BrowserProtection {
     }
     void applyCosmetic(WebView view,String page){
         if(view==null||page==null)return;
-        long generation=++visualSequence;
-        visualGenerations.put(view,generation);
         Rules observed=active.get();
         String site=host(page);
         boolean apply=enabled&&!isAllowedSite(page)&&!site.isEmpty()&&
             !observed.network.documentAllowed(page);
+        VisualJob prior=visualGenerations.get(view);
+        if(prior!=null&&prior.rules==observed&&prior.page.equals(page)&&prior.enabled==apply)return;
+        long generation=++visualSequence;
+        visualGenerations.put(view,new VisualJob(generation,page,observed,apply));
         VISUAL.execute(()->{
             List<String> batches=apply?observed.cosmetic.cssBatchesForHost(site):Collections.emptyList();
             view.post(()->{
@@ -205,8 +216,8 @@ final class BrowserProtection {
         });
     }
     private boolean visualCurrent(WebView view,String page,long generation,Rules observed){
-        return Long.valueOf(generation).equals(visualGenerations.get(view))&&
-            active.get()==observed&&page.equals(view.getUrl());
+        VisualJob current=visualGenerations.get(view);
+        return current!=null&&current.id==generation&&active.get()==observed&&page.equals(view.getUrl());
     }
     private void deliverCss(WebView view,String page,long generation,Rules observed,List<String> batches,int index){
         if(!visualCurrent(view,page,generation,observed))return;
@@ -219,14 +230,17 @@ final class BrowserProtection {
             "var node=document.createElement('style');node.textContent="+JSONObject.quote(batches.get(index))+";"+
             "root.appendChild(node);s.nodes.push(node);"+
             "if(!s.observer&&typeof MutationObserver==='function'){"+
+            "var observe=function(){s.observer.disconnect();"+
+            "if(document.documentElement)s.observer.observe(document.documentElement,{childList:true});"+
+            "if(document.head)s.observer.observe(document.head,{childList:true});};"+
             "s.observer=new MutationObserver(function(){"+
             "if(window."+VISUAL_KEY+"!==s){s.observer.disconnect();return;}"+
             "var parent=document.head||document.documentElement;if(!parent)return;"+
-            "s.nodes.forEach(function(n){if(!n.isConnected)parent.appendChild(n);});});"+
-            "s.observer.observe(document.documentElement,{childList:true,subtree:true});}"+
+            "s.nodes.forEach(function(n){if(!n.isConnected)parent.appendChild(n);});observe();});observe();}"+
             "return true;})();";
         view.evaluateJavascript(js,result->{
             if("true".equals(result))deliverCss(view,page,generation,observed,batches,index+1);
+            else if(visualCurrent(view,page,generation,observed))invalidateCosmetic(view);
         });
     }
     private void loadCached(){
