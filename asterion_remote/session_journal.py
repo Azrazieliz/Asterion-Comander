@@ -201,8 +201,11 @@ def save_transfer_receipt(row: dict) -> dict:
         db=_connection()
         try:
             _transfer_table(db)
+            _transfer_batch_table(db)
             db.execute("BEGIN IMMEDIATE")
             try:
+                if db.execute("SELECT 1 FROM transfer_batches WHERE id=?",(ident,)).fetchone():
+                    raise ValueError("Identity belongs to a transfer batch")
                 prior=db.execute("SELECT receipt FROM transfer_receipts WHERE id=?",(ident,)).fetchone()
                 if prior:
                     previous=json.loads(prior[0])
@@ -242,3 +245,70 @@ def get_transfer_receipt(ident: str) -> dict | None:
     if receipt["state"] not in _TERMINAL:
         receipt.update(state="outcome_unknown",error="Worker outcome not retained; recheck Android receipt")
     return dict(receipt,worker_active=False,source="durable_transfer_receipt")
+
+
+def _transfer_batch_table(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS transfer_batches(
+        id TEXT PRIMARY KEY, worker_epoch TEXT NOT NULL, revision INTEGER NOT NULL,
+        receipt TEXT NOT NULL)""")
+
+
+def _batch_payload(record):
+    if not isinstance(record,dict) or not re.fullmatch(r"[a-f0-9]{32}",str(record.get("id",""))):
+        raise ValueError("Invalid transfer batch identity")
+    encoded=json.dumps(record,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+    if len(encoded.encode("utf-8"))>128*1024:
+        raise ValueError("Batch receipt exceeds metadata budget")
+    return encoded
+
+
+def read_transfer_batch(ident):
+    if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident):
+        return None
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_batch_table(db)
+            row=db.execute("SELECT revision,receipt FROM transfer_batches WHERE id=?",(ident,)).fetchone()
+            return (row[0],json.loads(row[1])) if row else None
+        finally:db.close()
+
+
+def reserve_transfer_batch(record):
+    """Atomic namespace reservation; no existing receipt is rewritten."""
+    encoded=_batch_payload(record)
+    ident=record["id"]
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_table(db);_transfer_batch_table(db)
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if db.execute("SELECT 1 FROM transfer_receipts WHERE id=?",(ident,)).fetchone():
+                    raise ValueError("Identity belongs to a single-file transfer")
+                old=db.execute("SELECT revision,receipt FROM transfer_batches WHERE id=?",(ident,)).fetchone()
+                if old:
+                    db.execute("COMMIT")
+                    return old[0],json.loads(old[1]),False
+                db.execute("INSERT INTO transfer_batches VALUES(?,?,?,?)",(ident,_EPOCH,0,encoded))
+                db.execute("COMMIT")
+                return 0,record,True
+            except BaseException:
+                db.execute("ROLLBACK");raise
+        finally:db.close()
+
+
+def update_transfer_batch(record,revision):
+    """Only the reserving worker and exact prior revision may advance a batch."""
+    encoded=_batch_payload(record)
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_batch_table(db)
+            cursor=db.execute("UPDATE transfer_batches SET receipt=?,revision=revision+1 "
+                              "WHERE id=? AND worker_epoch=? AND revision=?",
+                              (encoded,record["id"],_EPOCH,revision))
+            if cursor.rowcount!=1:
+                raise RuntimeError("Batch receipt ownership or revision changed")
+            return revision+1
+        finally:db.close()
