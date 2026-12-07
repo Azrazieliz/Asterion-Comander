@@ -1085,8 +1085,7 @@ async function browseTransferFolder(path){
   if(typeof response.path!=='string'||!Array.isArray(response.items))throw Error('Invalid directory response');
   transferUi.folder=response.path||'.';$('#transfer-folder').value=transferUi.folder;
   const entries=response.items.filter(item=>item&&typeof item.name==='string'&&typeof item.path==='string'&&
-    (item.directory===true||(['source','batch-source','folder-op-bundle'].includes(transferUi.pickerMode)&&item.directory===false&&
-      (transferUi.pickerMode!=='folder-op-bundle'||item.name.endsWith('.control-folder.zip')))));
+    (item.directory===true||(['source','batch-source','folder-op-bundle'].includes(transferUi.pickerMode)&&item.directory===false)));
   $('#transfer-folder-state').textContent=entries.length?entries.length+' available entries':'No selectable files or folders here.';
   for(const entry of entries){
    const b=document.createElement('button');b.type='button';
@@ -1284,6 +1283,7 @@ function bindTransferUi(){
   if(folderUi.busy)return;
   const id=$('#transfer-folder-operation-id').value.trim();
   if(!transferIdentity(id)){folderMessage('Enter the retained 32-character folder receipt ID.');return;}
+  if(folderUi.row?.worker_active&&id!==folderUi.id){folderMessage('Finish or cancel the active folder operation before switching receipts.');return;}
   try{retainFolderOperation(id);}catch{folderMessage('Cannot retain receipt.');return;}
   folderUi.row=null;await pollFolderOperation(id);
  });
