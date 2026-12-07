@@ -221,7 +221,24 @@ final class AssistantSchedules {
         r.put("last_state",completed?"completed":"outcome_unknown")
           .put("last_result",completed?r.getString("prompt"):"Reminder dispatch was interrupted; no automatic replay.")
           .put("last_finished_ms",System.currentTimeMillis()).put("notification",notice);
-        appendReminderHistory(r);commit(c,a);
+        appendReminderHistory(r);
+        if(completed&&!r.optBoolean("manual_retry")){
+            // Persist the exact completed prerequisite receipt at completion.
+            // A slow conditional check must not lose it when the parent's
+            // bounded history later rotates or its schedule is deleted.
+            for(int i=0;i<a.length();i++){
+                JSONObject dependent=a.getJSONObject(i);
+                if("conditional".equals(dependent.optString("kind"))&&
+                   r.getString("id").equals(dependent.optString("condition_dependency"))&&
+                   dependent.optString("dependency_occurrence").isEmpty()&&
+                   !r.getString("occurrence_id").equals(dependent.optString("dependency_baseline"))&&
+                   r.optLong("last_claimed_ms")>=dependent.optLong("dependency_admitted_ms")){
+                    dependent.put("dependency_occurrence",r.getString("occurrence_id"))
+                        .put("dependency_state","satisfied");
+                }
+            }
+        }
+        commit(c,a);
     }
     private static void claimReminder(Context c,JSONArray a,JSONObject r,long due,long now,boolean retry)throws Exception{
         int interval=r.getInt("interval_minutes");
