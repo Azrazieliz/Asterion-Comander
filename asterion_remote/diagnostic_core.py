@@ -320,16 +320,22 @@ def events(*, since: int = 0, limit: int = 100, app: str = "", trace_id: str = "
     return {"ok":True,"events":rows,"next_sequence":rows[-1]["seq"] if rows else since}
 
 
-def incidents(*, limit: int = 100, app: str = "") -> dict:
-    if not 1 <= limit <= 500:
+def incidents(*, limit: int = 100, app: str = "", since_ms: int=0) -> dict:
+    if type(limit) is not int or not 1 <= limit <= 500:
         raise ValueError("Invalid incident pagination")
-    q = "SELECT * FROM incidents"
-    args: list[Any] = []
+    if type(since_ms) is not int or not 0<=since_ms<2**62:
+        raise ValueError("Invalid incident observation time")
+    if app and _safe_id(app)!=app:
+        raise ValueError("Invalid incident app filter")
+    filters=["last_seen_ms>=?"]
+    args: list[Any] = [since_ms]
     if app:
-        q += " WHERE app = ?"
-        args.append(_safe_id(app))
-    rows = _query(q+" ORDER BY last_seen_ms DESC LIMIT ?",tuple(args+[limit]))
-    return {"ok":True,"incidents":rows}
+        filters.append("app=?")
+        args.append(app)
+    rows=_query("SELECT * FROM incidents WHERE "+" AND ".join(filters)+
+                " ORDER BY last_seen_ms DESC,last_seq DESC LIMIT ?",tuple(args+[limit+1]))
+    return {"ok":True,"incidents":rows[:limit],"truncated":len(rows)>limit,
+            "since_ms":since_ms}
 
 
 
@@ -338,8 +344,11 @@ def _verified_snapshot(raw,digest,incident_id,expected_sequence):
     actual=hashlib.sha256(raw.encode("utf8")).hexdigest()
     if actual!=digest:
         raise RuntimeError("Incident evidence integrity check failed")
-    evidence=json.loads(raw)
-    if (evidence.get("incident_id")!=incident_id or
+    try:
+        evidence=json.loads(raw)
+    except (ValueError,TypeError) as exc:
+        raise RuntimeError("Incident evidence invalid") from exc
+    if (not isinstance(evidence,dict) or evidence.get("incident_id")!=incident_id or
             evidence.get("trigger_seq")!=expected_sequence):
         raise RuntimeError("Incident evidence identity mismatch")
     return evidence
