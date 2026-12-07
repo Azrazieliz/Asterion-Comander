@@ -94,7 +94,8 @@ def test_actual_original_and_exact_native_crop_over_authenticated_routes(env):
     scopes=client.post("/api/v1/nexus-inspection/scopes").json()
     assert scopes["read_only"] is True and scopes["knowledge_revision"] is None
     page=client.post("/api/v1/nexus-inspection/list",json={"account":ACCOUNT,"root":"/approved"}).json()
-    assert page["next_cursor"]=="signed-cursor" and len(page["items"])==2
+    assert page["next_cursor"]=="signed-cursor" and len(page["items"])==3
+    assert page["items"][2]["mime"]=="video/mp4"
     opened=open_original(client)
     assert opened.status_code==200,opened.text
     r=opened.json()
@@ -243,3 +244,55 @@ def test_original_resume_cannot_mix_source_or_authorization(env,monkeypatch,chan
         assert result.status_code in (403,409)
         assert inspector.partial is None and inspector.selected is None
         assert offsets==[0,chunk]
+
+
+@pytest.mark.parametrize("mime,kind", [("audio/wav","audio"),("video/mp4","video"),
+                                      ("application/pdf","attachment"),("text/html","attachment"),
+                                      ("image/svg+xml","attachment")])
+def test_nonraster_original_bytes_delivered_inertly_and_exactly(env,mime,kind):
+    backend,inspector,client=env
+    # The fixture tests original bytes, not a claim that arbitrary bytes are
+    # playable. A browser media decoder must independently open the container.
+    backend.raw=b"fixture-original-content"
+    backend.asset.update(mime=mime,size_bytes=len(backend.raw),
+                         provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    r=open_original(client)
+    assert r.status_code==200,r.text
+    result=r.json()
+    assert result["preview_kind"]==kind and result["original_ready"]
+    assert result["width"] is None and result["height"] is None
+    assert result["provider_checksum_verified"] and result["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    got=client.post("/api/v1/nexus-inspection/original",json={"inspection_id":result["inspection_id"]})
+    assert got.status_code==200 and got.content==backend.raw
+    assert got.headers["content-type"]=="application/octet-stream"
+    assert got.headers["content-disposition"]=="attachment"
+    assert got.headers["x-nexus-sha256"]==result["sha256"]
+    assert got.headers["cache-control"]=="no-store"
+    assert pixels(client,result["inspection_id"]).status_code==422
+    backend.revoked=True
+    assert client.post("/api/v1/nexus-inspection/original",json={"inspection_id":result["inspection_id"]}).status_code==401
+    assert inspector.selected is None
+
+
+def test_large_original_metadata_does_not_read_or_certify_unretrieved_bytes(env):
+    backend,inspector,client=env
+    backend.asset.update(mime="video/mp4",size_bytes=n.MAX_ORIGINAL+1)
+    backend.registry=True
+    response=open_original(client)
+    assert response.status_code==200,response.text
+    row=response.json()
+    assert row["preview_kind"]=="metadata" and not row["original_ready"]
+    assert row["sha256"] is None and not row["provider_checksum_verified"]
+    assert not row["registry_checksum_verified"] and not row["independent_checksum_verified"]
+    assert row["knowledge"]["ratings"]["owner"]["score"]==0
+    assert all(route!="/v1/original" for route,_ in backend.calls)
+    assert client.post("/api/v1/nexus-inspection/original",json={"inspection_id":row["inspection_id"]}).status_code==413
+    assert pixels(client,row["inspection_id"]).status_code==422
+
+
+def test_original_download_cannot_reuse_closed_inspection(env):
+    backend,inspector,client=env
+    row=open_original(client).json()
+    ident={"inspection_id":row["inspection_id"]}
+    client.post("/api/v1/nexus-inspection/close",json=ident)
+    assert client.post("/api/v1/nexus-inspection/original",json=ident).status_code==404

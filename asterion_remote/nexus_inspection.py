@@ -35,6 +35,10 @@ MAX_FRAME=63
 MAX_FRAME_WORK=96_000_000
 TTL=180
 FORMAT={"image/jpeg":"JPEG","image/png":"PNG","image/webp":"WEBP","image/gif":"GIF","image/bmp":"BMP"}
+# Active documents are never embedded. Only explicitly supported local
+# browser media decoders receive an original as audio/video.
+AUDIO_MIME=frozenset(("audio/mpeg","audio/mp4","audio/aac","audio/ogg","audio/wav","audio/x-wav","audio/flac","audio/webm"))
+VIDEO_MIME=frozenset(("video/mp4","video/webm","video/ogg","video/quicktime"))
 PINNED_RUNTIME="runtime-006c6134a09e"
 NO_STORE={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}
 
@@ -160,6 +164,15 @@ def _error(error):
     return HTTPException(status,detail=code,headers=headers)
 
 
+def preview_kind(mime,size):
+    if type(size) is not int or not 1<=size<=MAX_ORIGINAL:return "metadata"
+    if not isinstance(mime,str):return "attachment"
+    if mime in FORMAT:return "raster"
+    if mime in AUDIO_MIME:return "audio"
+    if mime in VIDEO_MIME:return "video"
+    return "attachment"
+
+
 class Inspector:
     def __init__(self,backend_factory=LocalBackend,clock=time.monotonic):
         self.factory=backend_factory
@@ -218,8 +231,9 @@ class Inspector:
             result=backend.run(token,"/v1/list",body)
             items=[]
             for row in result.get("items",[]):
-                if not row.get("folder") and row.get("mime") not in FORMAT:continue
-                items.append({k:row.get(k) for k in ("account","asset_id","path","revision","size_bytes","mime","folder")})
+                item={k:row.get(k) for k in ("account","asset_id","path","revision","size_bytes","mime","folder")}
+                item["preview_kind"]="folder" if row.get("folder") else preview_kind(row.get("mime"),row.get("size_bytes"))
+                items.append(item)
             return {"items":items,"next_cursor":result.get("next_cursor"),"state":result.get("state"),
                     "retry_after_seconds":result.get("retry_after_seconds"),"knowledge_revision":result.get("knowledge_revision")}
         except Exception as error:raise _error(error) from None
@@ -256,8 +270,19 @@ class Inspector:
             if any(asset.get(k)!=v for k,v in body.items()):
                 raise HTTPException(409,"Selected original identity or path changed")
             size=identity["size_bytes"]
-            if asset.get("mime") not in FORMAT or not 1<=size<=MAX_ORIGINAL:
-                raise HTTPException(413,"Select a supported raster original no larger than 32 MiB")
+            if type(size) is not int or size<0:
+                raise HTTPException(502,"Original size is not a valid exact extent")
+            mime=asset.get("mime")
+            if not isinstance(mime,str) or not re.fullmatch(r"[A-Za-z0-9.+-]{1,80}/[A-Za-z0-9.+-]{1,100}",mime):
+                mime="application/octet-stream"
+            kind=preview_kind(mime,size)
+            # Metadata and existing registry knowledge remain accessible for
+            # every listed asset, including originals outside the memory cap.
+            # No bytes, checksum, or playback are claimed for that branch.
+            if kind=="metadata":
+                if backend.authorize(token,asset)!=grant_revision:
+                    raise HTTPException(401,"Nexus grant changed during metadata retrieval")
+                return self._admit(body,identity,asset,grant_revision,mime,kind,None,None,None,None,False,0)
             if retained is not None and (retained["identity"]!=identity or retained["mime"]!=asset["mime"]):
                 raise HTTPException(409,"Original identity changed before resumed range")
             original=retained["raw"] if retained is not None else bytearray()
@@ -297,36 +322,61 @@ class Inspector:
                 identity.get("sha256") and sha.hexdigest()!=identity["sha256"]):
                 raise HTTPException(502,"Original checksum mismatch")
             raw=bytes(original)
-            with Image.open(io.BytesIO(raw)) as image:
-                if image.format!=FORMAT[asset["mime"]]:
-                    raise HTTPException(422,"Original format disagrees with Nexus metadata")
-                w,h=image.size
-                if w<1 or h<1 or w*h>MAX_PIXELS:
-                    raise HTTPException(413,"Selected raster exceeds inspection pixel budget")
-                image.load()  # full decode of the first frame; not header-only proof
-                animated=bool(getattr(image,"is_animated",False))
+            w=h=None;animated=False
+            if kind=="raster":
+                with Image.open(io.BytesIO(raw)) as image:
+                    if image.format!=FORMAT[mime]:
+                        raise HTTPException(422,"Original format disagrees with Nexus metadata")
+                    w,h=image.size
+                    if w<1 or h<1 or w*h>MAX_PIXELS:
+                        raise HTTPException(413,"Selected raster exceeds inspection pixel budget")
+                    image.load()  # full decode of the first frame; not header-only proof
+                    animated=bool(getattr(image,"is_animated",False))
             if backend.authorize(token,asset)!=grant_revision:
                 raise HTTPException(401,"Nexus grant changed during original retrieval")
-            ident=uuid.uuid4().hex
-            knowledge=asset.get("knowledge")
-            if not isinstance(knowledge,dict):knowledge={"knowledge_status":"not_available"}
-            # Existing knowledge is passed through exactly, never recreated.
-            # Only the existing owner-authenticated dashboard receives it.
-            result={"inspection_id":ident,"asset_id":identity["asset_id"],"revision":identity["revision"],
-                    "bytes":size,"sha256":sha.hexdigest(),"width":w,"height":h,"animated":animated,
-                    "resumed_from_bytes":resumed,
-                    "provider_checksum_verified":identity.get("provider_md5") is not None,
-                    "registry_checksum_verified":identity.get("sha256") is not None,
-                    "independent_checksum_verified":bool(identity.get("provider_md5") or identity.get("sha256")),
-                    "knowledge":knowledge,"expires_in_seconds":TTL,"phone_relay_used":False}
-            self._clear()
-            self.selected={"id":ident,"asset":dict(body),"raw":raw,"grant_revision":grant_revision,
-                           "expires":self.clock()+TTL,"width":w,"height":h}
-            self.expiry_timer=threading.Timer(TTL,self._expire,args=(ident,))
-            self.expiry_timer.daemon=True;self.expiry_timer.start()
-            return result
+            return self._admit(body,identity,asset,grant_revision,mime,kind,raw,sha.hexdigest(),w,h,animated,resumed)
         except Exception as error:
             if not keep_partial:self._clear()
+            raise _error(error) from None
+        finally:self.lock.release()
+
+    def _admit(self,body,identity,asset,grant_revision,mime,kind,raw,digest,w,h,animated,resumed):
+        ident=uuid.uuid4().hex
+        knowledge=asset.get("knowledge")
+        if not isinstance(knowledge,dict):knowledge={"knowledge_status":"not_available"}
+        ready=raw is not None
+        result={"inspection_id":ident,"asset_id":identity["asset_id"],"revision":identity["revision"],
+                "bytes":identity["size_bytes"],"sha256":digest,"width":w,"height":h,"animated":animated,
+                "mime":mime,"preview_kind":kind,"original_ready":ready,
+                "original_limit_bytes":MAX_ORIGINAL,"resumed_from_bytes":resumed,
+                "provider_checksum_verified":ready and identity.get("provider_md5") is not None,
+                "registry_checksum_verified":ready and identity.get("sha256") is not None,
+                "independent_checksum_verified":ready and bool(identity.get("provider_md5") or identity.get("sha256")),
+                "knowledge":knowledge,"expires_in_seconds":TTL,"phone_relay_used":False}
+        self._clear()
+        self.selected={"id":ident,"asset":dict(body),"raw":raw,"grant_revision":grant_revision,
+                       "expires":self.clock()+TTL,"width":w,"height":h,"kind":kind,"digest":digest}
+        self.expiry_timer=threading.Timer(TTL,self._expire,args=(ident,))
+        self.expiry_timer.daemon=True;self.expiry_timer.start()
+        return result
+
+    def original(self,request):
+        backend,token,revision=self._enter()
+        try:
+            record=self.selected
+            if record is None or record["id"]!=request.inspection_id:
+                raise HTTPException(404,"Selected original expired or was closed")
+            if backend.authorize(token,record["asset"])!=record["grant_revision"]:
+                self._clear();raise HTTPException(401,"Nexus grant changed")
+            if record["raw"] is None:
+                raise HTTPException(413,"Original exceeds local inspection limits; only metadata is available")
+            # Always deliver inert attachment bytes, never active HTML, SVG,
+            # PDF or arbitrary provider MIME to the dashboard origin.
+            return Response(record["raw"],media_type="application/octet-stream",
+                headers={**NO_STORE,"Content-Disposition":"attachment",
+                         "X-Nexus-Inspection":record["id"],"X-Nexus-SHA256":record["digest"]})
+        except Exception as error:
+            if getattr(error,"status_code",getattr(error,"status",0)) in (401,403):self._clear()
             raise _error(error) from None
         finally:self.lock.release()
 
@@ -339,6 +389,8 @@ class Inspector:
                 raise HTTPException(404,"Selected original expired or was closed")
             if backend.authorize(token,record["asset"])!=record["grant_revision"]:
                 self._clear();raise HTTPException(401,"Nexus grant changed")
+            if record["kind"]!="raster":
+                raise HTTPException(422,"Selected original does not have a supported raster pixel decoder")
             bounds=(request.left,request.top,request.width,request.height)
             if request.mode=="detail":
                 if any(v is None for v in bounds) or request.width*request.height>MAX_DETAIL:
@@ -394,6 +446,11 @@ def page(data:PageRequest):
 @router.post("/open")
 def open_asset(data:AssetRequest):
     return JSONResponse(inspector.open(data),headers=NO_STORE)
+
+
+@router.post("/original")
+def original(data:CloseRequest):
+    return inspector.original(data)
 
 
 @router.post("/pixels")

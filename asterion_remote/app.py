@@ -107,7 +107,7 @@ def run_external(args: list[str], timeout: int = 20, raw: bool = False):
 def home():
     return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy':
-        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"})
+        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"})
 
 
 @app.get('/manifest.webmanifest')

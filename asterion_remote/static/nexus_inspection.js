@@ -22,15 +22,19 @@ async function nexusRequest(path,body,token){
 function nexusClearRaster(){
  const img=$('#nexus-image');
  img.hidden=true;img.removeAttribute('src');delete img.dataset.mode;
+ for(const id of ['video','audio']){
+  const media=$('#nexus-'+id);media.hidden=true;media.pause();media.removeAttribute('src');media.load();
+ }
  if(nexusUi.url)URL.revokeObjectURL(nexusUi.url);
  nexusUi.url=null;nexusUi.mode='';
  $('#nexus-empty').hidden=false;
+ $('#nexus-empty').textContent='Select an authorized original to inspect available content.';
  $('#nexus-pixel-info').textContent='Overview is scaled; native regions preserve decoded original pixel dimensions.';
 }
 function nexusClearRecord(){
  clearTimeout(nexusUi.expiry);nexusUi.expiry=null;
  nexusClearRaster();nexusUi.record=null;
- $('#nexus-title').textContent='Choose an image';
+ $('#nexus-title').textContent='Choose an original';
  $('#nexus-evidence').textContent='No original selected.';
  $('#nexus-knowledge').textContent='Knowledge access is independent of original retrieval.';
  $('#nexus-metadata').textContent='';
@@ -58,9 +62,14 @@ function nexusControls(){
  $('#nexus-up').disabled=!ready||!nexusUi.root||waiting||nexusUi.folder===nexusUi.root.path;
  $('#nexus-next').disabled=!ready||!nexusUi.cursor||waiting;
  $('#nexus-close').disabled=!ready||!nexusUi.record;
- $('#nexus-overview').disabled=!ready||!nexusUi.record;
- $('#nexus-detail').disabled=!ready||!nexusUi.record;
- for(const id of ['left','top','width','height','frame'])$('#nexus-'+id).disabled=!ready||!nexusUi.record;
+ const raster=nexusUi.record?.preview_kind==='raster';
+ const playable=['audio','video'].includes(nexusUi.record?.preview_kind);
+ $('#nexus-overview').disabled=!ready||!raster;
+ $('#nexus-detail').disabled=!ready||!raster;
+ $('#nexus-pixel-actions').hidden=!raster;$('#nexus-region').hidden=!raster;
+ $('#nexus-play').hidden=!playable;$('#nexus-play').disabled=!ready||!playable;
+ $('#nexus-save').disabled=!ready||nexusUi.record?.original_ready!==true;
+ for(const id of ['left','top','width','height','frame'])$('#nexus-'+id).disabled=!ready||!raster;
  if(nexusUi.record&&!nexusUi.record.animated)$('#nexus-frame').disabled=true;
 }
 function nexusDelay(seconds){
@@ -134,15 +143,16 @@ async function nexusList(next=false,folder=null){
    const button=document.createElement('button');button.type='button';button.className='nexus-item';
    const label=document.createElement('span');label.textContent=name;
    const meta=document.createElement('small');meta.textContent=item.folder?'Folder':
-    Number.isSafeInteger(item.size_bytes)?transferSize(item.size_bytes)+' · '+item.mime:'Original image';
+    Number.isSafeInteger(item.size_bytes)?transferSize(item.size_bytes)+' · '+(item.mime||'Unknown type')+
+     (item.preview_kind==='metadata'?' · Metadata only':''):'Original';
    button.append(label,meta);list.append(button);
    button.addEventListener('click',()=>item.folder?nexusList(false,item.path):nexusOpen(item,name));
   }
-  if(!list.children.length)list.textContent=page.next_cursor?'No supported images in this page; more entries are available.':'No supported images or subfolders returned.';
+  if(!list.children.length)list.textContent=page.next_cursor?'No entries in this page; more entries are available.':'No originals or subfolders returned.';
   if(page.state==='rate_limited'){
    nexusDelay(page.retry_after_seconds||30);
    nexusMessage('Provider rate limited. Returned entries retained; continue with the same cursor after '+(page.retry_after_seconds||30)+' seconds.');
-  }else nexusMessage('Live page received · '+page.items.length+' supported entries'+(page.next_cursor?' · More available':' · End of listing'));
+  }else nexusMessage('Live page received · '+page.items.length+' authorized entries'+(page.next_cursor?' · More available':' · End of listing'));
  });
 }
 function nexusKnowledge(record){
@@ -178,22 +188,26 @@ async function nexusOpen(item,name){
   const response=await nexusRequest('open',{account:item.account,path:item.path,asset_id:item.asset_id,revision:item.revision},token);
   const record=await response.json();
   if(!nexusCurrent(generation,token)){await nexusRelease(record.inspection_id,token);return;}
+  const raster=record.preview_kind==='raster',metadata=record.preview_kind==='metadata';
   if(!/^[a-f0-9]{32}$/.test(record.inspection_id||'')||record.asset_id!==item.asset_id||record.revision!==item.revision||
-    !Number.isSafeInteger(record.width)||!Number.isSafeInteger(record.height)||record.width<1||record.height<1||
-    !Number.isSafeInteger(record.bytes)||record.bytes!==item.size_bytes||
-    !/^[a-f0-9]{64}$/.test(record.sha256||'')||record.phone_relay_used!==false||
-    typeof record.provider_checksum_verified!=='boolean'||typeof record.registry_checksum_verified!=='boolean'){
+    !['raster','audio','video','attachment','metadata'].includes(record.preview_kind)||
+    typeof record.mime!=='string'||record.original_ready!==!metadata||
+    (raster&&(!Number.isSafeInteger(record.width)||!Number.isSafeInteger(record.height)||record.width<1||record.height<1))||
+    !Number.isSafeInteger(record.bytes)||record.bytes<0||record.bytes!==item.size_bytes||
+    (metadata?record.sha256!==null:!/^[a-f0-9]{64}$/.test(record.sha256||''))||record.phone_relay_used!==false||
+    typeof record.provider_checksum_verified!=='boolean'||typeof record.registry_checksum_verified!=='boolean'||
+    (metadata&&(record.provider_checksum_verified||record.registry_checksum_verified))){
    await nexusRelease(record.inspection_id,token);throw Error('Original verification receipt inconsistent');
   }
   nexusUi.record=record;
   $('#nexus-title').textContent=name;
-  $('#nexus-evidence').textContent=record.width+' × '+record.height+' original · '+transferSize(record.bytes)+
+  $('#nexus-evidence').textContent=(raster?record.width+' × '+record.height+' original':record.mime)+' · '+transferSize(record.bytes)+
    ' · Provider checksum '+(record.provider_checksum_verified?'verified':'not available')+
    ' · Registry checksum '+(record.registry_checksum_verified?'verified':'not available')+
    (Number.isSafeInteger(record.resumed_from_bytes)&&record.resumed_from_bytes>0?
      ' · Resumed verified source prefix: '+transferSize(record.resumed_from_bytes):'');
   $('#nexus-left').value='0';$('#nexus-top').value='0';
-  $('#nexus-width').value=String(Math.min(512,record.width));$('#nexus-height').value=String(Math.min(512,record.height));
+  $('#nexus-width').value=String(raster?Math.min(512,record.width):512);$('#nexus-height').value=String(raster?Math.min(512,record.height):512);
   $('#nexus-frame').value='0';
   nexusKnowledge(record);
   const ttl=Math.min(180,Number(record.expires_in_seconds)||180);
@@ -203,11 +217,18 @@ async function nexusOpen(item,name){
    nexusMessage('Private original expired; choose it again to retrieve its current pinned revision.');nexusControls();
    nexusRelease(record.inspection_id,token);
   },ttl*1000);
-  await nexusRender(generation,token,'overview');
+  if(raster)await nexusRender(generation,token,'overview');
+  else{
+   $('#nexus-empty').textContent=metadata?'Metadata and authorized knowledge only; original exceeds the local inspection budget.':
+     (['audio','video'].includes(record.preview_kind)?'Original retrieved. Choose Load media player for private local playback.':'Original retrieved. This type has no embedded decoder; use Save verified original.');
+   $('#nexus-pixel-info').textContent=metadata?'No original bytes or independent checksum verified.':
+     'Original bytes hashed locally. No claim of media decoding until a browser decoder succeeds.';
+   nexusMessage(metadata?'Metadata read from the pinned asset. Original not retrieved.':'Pinned original retrieved privately; no file published.');
+  }
  });
 }
 async function nexusRender(generation,token,mode){
- const record=nexusUi.record;if(!record)return;
+ const record=nexusUi.record;if(!record||record.preview_kind!=='raster')return;
  const frame=Number($('#nexus-frame').value);
  if(!Number.isSafeInteger(frame)||frame<0||frame>63||(!record.animated&&frame!==0))throw Error('Invalid original frame index');
  const body={inspection_id:record.inspection_id,mode,frame};
@@ -242,6 +263,55 @@ async function nexusRender(generation,token,mode){
   ' · '+width+' × '+height+' pixels · frame '+frame;
  nexusMessage('Actual original-derived pixels decoded in the private viewer.');
 }
+async function nexusOriginal(generation,token,save){
+ const record=nexusUi.record;
+ if(!record||record.original_ready!==true)return;
+ const live=()=>nexusCurrent(generation,token)&&nexusUi.record?.inspection_id===record.inspection_id;
+ const kind=record.preview_kind;
+ const media=!save&&['audio','video'].includes(kind)?$('#nexus-'+kind):null;
+ if(!save&&(!media||!media.canPlayType(record.mime)))throw Error('Local browser does not support this media type; the original can still be saved.');
+ if(!globalThis.crypto?.subtle)throw Error('Secure local browser required for original checksum validation.');
+ const response=await nexusRequest('original',{inspection_id:record.inspection_id},token);
+ if(!live())return;
+ if(response.headers.get('X-Nexus-Inspection')!==record.inspection_id||
+    response.headers.get('X-Nexus-SHA256')!==record.sha256||
+    (response.headers.get('Content-Type')||'').split(';')[0]!=='application/octet-stream')
+  throw Error('Original delivery identity differs from inspection receipt.');
+ const bytes=await response.arrayBuffer();
+ if(!live())return;
+ if(bytes.byteLength!==record.bytes)throw Error('Original delivery extent differs from inspection receipt.');
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
+  b=>b.toString(16).padStart(2,'0')).join('');
+ if(!live())return;
+ if(digest!==record.sha256)throw Error('Original delivery checksum mismatch.');
+ if(save){
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+  const link=document.createElement('a');link.href=url;
+  link.download=($('#nexus-title').textContent||'original').replace(/[\\/\x00-\x1f]/g,'_').slice(0,180);
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  nexusMessage('Verified original handed to the browser download manager; saving is controlled by the owner.');
+  return;
+ }
+ nexusClearRaster();
+ const url=URL.createObjectURL(new Blob([bytes],{type:record.mime}));
+ nexusUi.url=url;nexusUi.mode=kind;
+ media.onloadedmetadata=()=>{
+  if(!live()||nexusUi.url!==url)return;
+  $('#nexus-pixel-info').textContent='Actual browser decoder opened the original container'+
+   (Number.isFinite(media.duration)?' · '+Math.round(media.duration)+' s':'')+
+   (kind==='video'&&media.videoWidth>0?' · '+media.videoWidth+' × '+media.videoHeight:'');
+  nexusMessage('Private media player ready. Playback remains local and owner-controlled.');
+ };
+ media.onerror=()=>{
+  if(!live()||nexusUi.url!==url)return;
+  nexusClearRaster();
+  nexusMessage('Browser could not decode this original. You can still save the checksum-verified bytes.');
+ };
+ media.src=url;media.hidden=false;$('#nexus-empty').hidden=true;
+ nexusMessage('Original bytes verified by the local browser; opening its media decoder…');
+}
+$('#nexus-play').addEventListener('click',()=>nexusOperation((g,t)=>nexusOriginal(g,t,false)));
+$('#nexus-save').addEventListener('click',()=>nexusOperation((g,t)=>nexusOriginal(g,t,true)));
 $('#nexus-refresh').addEventListener('click',nexusRefresh);
 $('#nexus-root').addEventListener('change',nexusRootSelection);
 $('#nexus-list').addEventListener('click',()=>nexusList());

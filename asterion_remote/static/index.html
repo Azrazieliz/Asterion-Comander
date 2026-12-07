@@ -111,14 +111,14 @@
 <label for="nexus-root">Read scope</label><select id="nexus-root" disabled><option value="">Check access first</option></select>
 <label for="nexus-folder">Folder</label><div class="transfer-field"><input id="nexus-folder" maxlength="2048" placeholder="Authorized folder" autocomplete="off"/><button id="nexus-list" disabled type="button">Open</button></div>
 <div class="transfer-actions"><button id="nexus-up" disabled type="button">Parent</button><button id="nexus-next" disabled type="button">Next page</button></div>
-<div id="nexus-items" class="transfer-files nexus-items" aria-label="Authorized folders and images"></div>
+<div id="nexus-items" class="transfer-files nexus-items" aria-label="Authorized folders and originals"></div>
 </div>
 <div class="transfer-card">
-<div class="transfer-monitor-head"><div><div class="overline">ORIGINAL PIXELS</div><h4 id="nexus-title">Choose an image</h4></div><button id="nexus-close" disabled type="button">Close original</button></div>
+<div class="transfer-monitor-head"><div><div class="overline">PRIVATE ORIGINAL</div><h4 id="nexus-title">Choose an original</h4></div><button id="nexus-close" disabled type="button">Close original</button></div>
 <div id="nexus-evidence" class="notice" role="status">No original selected.</div>
-<div class="nexus-raster"><img id="nexus-image" alt="Decoded pixels of the selected Nexus original" hidden/><div id="nexus-empty" class="notice">Select an authorized original to inspect its actual pixels.</div></div>
-<div class="transfer-actions"><button id="nexus-overview" disabled type="button">Overview</button><button id="nexus-detail" disabled type="button">Native region</button></div>
-<div class="nexus-region">
+<div class="nexus-raster"><img id="nexus-image" alt="Decoded pixels of the selected Nexus original" hidden/><video id="nexus-video" controls preload="metadata" playsinline hidden></video><audio id="nexus-audio" controls preload="metadata" hidden></audio><div id="nexus-empty" class="notice">Select an authorized original to inspect available content.</div></div>
+<div class="transfer-actions"><button id="nexus-play" disabled type="button" hidden>Load media player</button><button id="nexus-save" disabled type="button">Save verified original</button></div><div class="transfer-actions" id="nexus-pixel-actions"><button id="nexus-overview" disabled type="button">Overview</button><button id="nexus-detail" disabled type="button">Native region</button></div>
+<div class="nexus-region" id="nexus-region">
 <label>Left (px)<input id="nexus-left" type="number" min="0" value="0" step="1"/></label>
 <label>Top (px)<input id="nexus-top" type="number" min="0" value="0" step="1"/></label>
 <label>Width (px)<input id="nexus-width" type="number" min="1" value="512" step="1"/></label>
