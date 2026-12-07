@@ -28,6 +28,7 @@ final class PairedLanRefresh {
     private final ConnectivityManager manager;
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
     private ScheduledFuture<?> next;
+    private long scheduleGeneration;
     private volatile boolean closed;
     private long retryMs = 2000;
     private String previousPath = "";
@@ -51,8 +52,18 @@ final class PairedLanRefresh {
 
     private synchronized void schedule(long delay) {
         if (closed) return;
+        // Repeated network callbacks may advance a pending check, never
+        // postpone it indefinitely. A running check may queue a successor.
+        if (next != null && !next.isDone() && next.getDelay(TimeUnit.MILLISECONDS)<=delay) return;
         if (next != null) next.cancel(false);
-        next = executor.schedule(this::check, delay, TimeUnit.MILLISECONDS);
+        long generation=++scheduleGeneration;
+        next = executor.schedule(()->{
+            synchronized(this){
+                if(closed||generation!=scheduleGeneration)return;
+                next=null;
+            }
+            check();
+        }, delay, TimeUnit.MILLISECONDS);
     }
 
     private boolean enabled() {
@@ -77,11 +88,12 @@ final class PairedLanRefresh {
                 hostname = hostname.substring(1, hostname.length() - 1);
             if (!InetAddresses.isNumericAddress(hostname) || hostname.contains("%")) return;
             InetAddress host = InetAddresses.parseNumericAddress(hostname);
-            Network network = ControlPrivateVpn.pairedRenewalNetwork(owner,saved,host);
-            if (!VpnRouteScope.pairedPrivateHost(host.getAddress()) || network==null) {
+            ControlPrivateVpn.RenewalRoute route=ControlPrivateVpn.pairedRenewalRoute(owner,saved,host);
+            if (route==null) {
                 previousPath = "";
                 return;
             }
+            Network network=route.network;
             String source;
             try (DatagramSocket probe = new DatagramSocket()) {
                 network.bindSocket(probe);
@@ -89,7 +101,8 @@ final class PairedLanRefresh {
                 if (!VpnRouteScope.pairedPrivateHost(probe.getLocalAddress().getAddress())) return;
                 source = LanRenewalProof.hex(probe.getLocalAddress().getAddress());
             }
-            String path = network.getNetworkHandle() + "/" + saved + "/" + source;
+            String path = network.getNetworkHandle() + "/" + saved + "/" + source +
+                "/" + route.generation + "/" + route.identity;
             long now = SystemClock.elapsedRealtime();
             synchronized (this) {
                 if (!path.equals(previousPath)) { retryMs = 2000; previousPath = path; }
@@ -100,7 +113,7 @@ final class PairedLanRefresh {
             URL target = new URL(saved + "/api/v1/pair/renew-address");
             JSONObject message = new JSONObject().put("grant", proof.grant).put("nonce", nonce)
                 .put("proof", proof.sign("hello", source, nonce, ""));
-            JSONObject offer = post(network, host, target, message);
+            JSONObject offer = post(route, target, message);
             String challenge = offer.getString("challenge");
             if (!challenge.matches("[a-f0-9]{32}") ||
                 !proof.matches(offer.getString("proof"), "challenge", source, nonce, challenge))
@@ -108,9 +121,11 @@ final class PairedLanRefresh {
             if (!saved.equals(prefs.getString("url", "").replaceAll("/+$", "")) ||
                 !token.equals(prefs.getString("token", ""))) return;
             message.put("challenge", challenge).put("proof", proof.sign("confirm", source, nonce, challenge));
-            JSONObject receipt = post(network, host, target, message);
+            JSONObject receipt = post(route, target, message);
             if (!proof.matches(receipt.getString("proof"), "accepted", source, nonce, challenge))
                 throw new IOException("Unverified address receipt");
+            if(!enabled()||!ControlPrivateVpn.acceptPairedRenewal(owner,route))
+                throw new IOException("Paired network changed during confirmation");
             later = 180000;
             retryMs = 2000;
         } catch (Exception failure) {
@@ -119,7 +134,7 @@ final class PairedLanRefresh {
         } finally {
             synchronized (this) {
                 // A network callback during the exchange already queued the next check.
-                if (executor.getQueue().isEmpty()) {
+                if (next == null) {
                     nextCheck = SystemClock.elapsedRealtime() + later;
                     schedule(later);
                 }
@@ -127,14 +142,15 @@ final class PairedLanRefresh {
         }
     }
 
-    private JSONObject post(Network network, InetAddress host, URL target, JSONObject message) throws Exception {
-        String origin=target.getProtocol()+"://"+target.getAuthority();
-        if (!enabled() || !network.equals(ControlPrivateVpn.pairedRenewalNetwork(owner,origin,host)))
+    private JSONObject post(ControlPrivateVpn.RenewalRoute route, URL target, JSONObject message) throws Exception {
+        if (!enabled() || !ControlPrivateVpn.renewalRouteCurrent(owner,route) ||
+            !target.toString().equals(route.origin+"/api/v1/pair/renew-address"))
             throw new IOException("Paired network changed");
-        HttpURLConnection conn = (HttpURLConnection) network.openConnection(target, Proxy.NO_PROXY);
+        HttpURLConnection conn = (HttpURLConnection) route.network.openConnection(target, Proxy.NO_PROXY);
         active = conn;
         try {
-            if (closed) throw new IOException("Phone access stopped");
+            if (!enabled()||!ControlPrivateVpn.renewalRouteCurrent(owner,route))
+                throw new IOException("Phone access or paired network changed");
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(2500);
             conn.setReadTimeout(3000);
