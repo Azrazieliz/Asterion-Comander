@@ -11,6 +11,7 @@ on:
       - 'asterion_remote/static/**'
       - 'tests/web/transfer_ui_test.cjs'
       - 'tests/web/screen_frame_test.cjs'
+      - 'tests/web/nexus_original_test.cjs'
       - 'tests/test_workflow_automation.py'
       - 'asterion_remote/workflow_automation.py'
       - 'asterion_remote/native_transfer.py'
@@ -51,6 +52,7 @@ on:
       - 'asterion_remote/static/**'
       - 'tests/web/transfer_ui_test.cjs'
       - 'tests/web/screen_frame_test.cjs'
+      - 'tests/web/nexus_original_test.cjs'
       - 'tests/test_workflow_automation.py'
       - 'asterion_remote/workflow_automation.py'
       - 'asterion_remote/native_transfer.py'
@@ -107,7 +109,7 @@ jobs:
       - run: node --check asterion_remote/static/app.js
       - run: node --check asterion_remote/static/nexus_inspection.js
       - run: node --check asterion_remote/static/workflow_studio.js
-      - run: node --test tests/web/transfer_ui_test.cjs tests/web/screen_frame_test.cjs
+      - run: node --test tests/web/transfer_ui_test.cjs tests/web/screen_frame_test.cjs tests/web/nexus_original_test.cjs
   android-partner:
     runs-on: ubuntu-latest
     steps:

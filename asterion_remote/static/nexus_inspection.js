@@ -22,11 +22,12 @@ async function nexusRequest(path,body,token){
 function nexusClearRaster(){
  const img=$('#nexus-image');
  img.hidden=true;img.removeAttribute('src');delete img.dataset.mode;
- for(const id of ['video','audio']){
-  const media=$('#nexus-'+id);media.hidden=true;media.pause();media.removeAttribute('src');media.load();
- }
  if(nexusUi.url)URL.revokeObjectURL(nexusUi.url);
  nexusUi.url=null;nexusUi.mode='';
+ for(const id of ['video','audio']){
+  const media=$('#nexus-'+id);media.onloadedmetadata=null;media.onerror=null;
+  media.hidden=true;media.pause();media.removeAttribute('src');media.load();
+ }
  $('#nexus-empty').hidden=false;
  $('#nexus-empty').textContent='Select an authorized original to inspect available content.';
  $('#nexus-pixel-info').textContent='Overview is scaled; native regions preserve decoded original pixel dimensions.';
@@ -98,6 +99,8 @@ function nexusRootSelection(){
  const index=Number($('#nexus-root').value);
  const root=nexusUi.roots[index];
  if(!root)return;
+ const old=nexusUi.record;
+ if(old){nexusClearRecord();nexusRelease(old.inspection_id,state.token);}
  nexusUi.root=root;nexusUi.folder=root.path;nexusUi.cursor=null;
  $('#nexus-folder').value=root.path;$('#nexus-items').replaceChildren();nexusControls();
 }
@@ -128,6 +131,11 @@ async function nexusList(next=false,folder=null){
   if(!path||path.length>2048)return;
   const cursor=next?nexusUi.cursor:null;
   if(next&&!cursor)return;
+  if(!next&&path!==nexusUi.folder&&nexusUi.record){
+   const old=nexusUi.record;nexusClearRecord();
+   await nexusRelease(old.inspection_id,token);
+   if(!nexusCurrent(generation,token))return;
+  }
   nexusMessage('Reading the authorized live folder…');
   const response=await nexusRequest('list',{account:nexusUi.root.account,root:path,recursive:false,
    limit:30,...(cursor?{cursor}:{})},token),page=await response.json();
@@ -194,6 +202,7 @@ async function nexusOpen(item,name){
     typeof record.mime!=='string'||record.original_ready!==!metadata||
     (raster&&(!Number.isSafeInteger(record.width)||!Number.isSafeInteger(record.height)||record.width<1||record.height<1))||
     !Number.isSafeInteger(record.bytes)||record.bytes<0||record.bytes!==item.size_bytes||
+    (!metadata&&(record.bytes<1||record.bytes>33554432))||
     (metadata?record.sha256!==null:!/^[a-f0-9]{64}$/.test(record.sha256||''))||record.phone_relay_used!==false||
     typeof record.provider_checksum_verified!=='boolean'||typeof record.registry_checksum_verified!=='boolean'||
     (metadata&&(record.provider_checksum_verified||record.registry_checksum_verified))){
@@ -266,6 +275,8 @@ async function nexusRender(generation,token,mode){
 async function nexusOriginal(generation,token,save){
  const record=nexusUi.record;
  if(!record||record.original_ready!==true)return;
+ if(!Number.isSafeInteger(record.bytes)||record.bytes<1||record.bytes>33554432)
+  throw Error('Original exceeds the bounded private browser delivery budget.');
  const live=()=>nexusCurrent(generation,token)&&nexusUi.record?.inspection_id===record.inspection_id;
  const kind=record.preview_kind;
  const media=!save&&['audio','video'].includes(kind)?$('#nexus-'+kind):null;
@@ -275,6 +286,7 @@ async function nexusOriginal(generation,token,save){
  if(!live())return;
  if(response.headers.get('X-Nexus-Inspection')!==record.inspection_id||
     response.headers.get('X-Nexus-SHA256')!==record.sha256||
+    response.headers.get('Content-Length')!==String(record.bytes)||
     (response.headers.get('Content-Type')||'').split(';')[0]!=='application/octet-stream')
   throw Error('Original delivery identity differs from inspection receipt.');
  const bytes=await response.arrayBuffer();
@@ -289,7 +301,7 @@ async function nexusOriginal(generation,token,save){
   const link=document.createElement('a');link.href=url;
   link.download=($('#nexus-title').textContent||'original').replace(/[\\/\x00-\x1f]/g,'_').slice(0,180);
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  nexusMessage('Verified original handed to the browser download manager; saving is controlled by the owner.');
+  nexusMessage('Locally checksum-verified retrieved bytes handed to the browser download manager; saving is controlled by the owner.');
   return;
  }
  nexusClearRaster();
