@@ -34,6 +34,7 @@ def _db():
     db=sqlite3.connect(str(root/"skills.sqlite3"),timeout=5,isolation_level=None)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA busy_timeout=5000")
+    db.execute("PRAGMA synchronous=FULL")
     db.execute("""CREATE TABLE IF NOT EXISTS skills(
       id TEXT PRIMARY KEY,version INTEGER NOT NULL,
       sha256 TEXT NOT NULL, definition TEXT NOT NULL,
@@ -254,6 +255,8 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
     if not _SHA.fullmatch(expected_sha256):raise ValueError("invalid_sha256")
     if not isinstance(request_id,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}",request_id):
         raise ValueError("invalid_request_id")
+    if request_id.startswith("automation-") and (expected_version is None or expected_approval_ms is None):
+        raise PermissionError("reserved_automation_identity")
     from .interaction_sessions import start
     from . import session_journal
     with _LOCK:
