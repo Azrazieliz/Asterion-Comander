@@ -22,12 +22,19 @@ function wfControls(){
  $('#wf-rollback').disabled=!ready||!saved||!$('#wf-versions').value;
  $('#wf-cancel').disabled=!ready||!wf.receipt?.id||wfTerminal.has(wf.receipt.state);
  $('#wf-approval').disabled=!ready;
+ $('#wf-auto-create').disabled=!ready||!saved||wf.record.state!=='approved'||!Number.isSafeInteger(wf.record.approved_ms)||
+  wf.record.definition.steps.some(step=>step.kind==='input');
+ $('#wf-auto-refresh').disabled=!ready;
+ const condition=$('#wf-auto-condition').value;
+ $('#wf-auto-path').disabled=!ready||condition==='time';
+ $('#wf-auto-free').disabled=!ready||condition!=='disk_free_at_or_below';
  $('#wf-version').textContent=wf.record?'v'+wf.record.version+' · '+wf.record.state+(wf.dirty?' · unsaved changes':''):'New draft';
 }
 function wfLeave(){
  wf.generation++;wf.busy=false;clearTimeout(wf.timer);wf.timer=null;
  wf.record=null;wf.receipt=null;wf.dirty=false;
- for(const id of ['approval','id','description'])$('#wf-'+id).value='';
+ for(const id of ['approval','id','description','auto-path','auto-prerequisite'])$('#wf-'+id).value='';
+ $('#wf-auto-list').replaceChildren();$('#wf-auto-state').textContent='Select an approved workflow, then authorize the condition.';
  for(const id of ['library','history','steps','results','versions'])$('#wf-'+id).replaceChildren();
  $('#wf-exact').textContent='';$('#wf-approved').textContent='';
  $('#wf-receipt').textContent='Select an execution from history.';
@@ -225,6 +232,76 @@ $('#wf-cancel').addEventListener('click',()=>wfOperation(async(g,t)=>{
  if(!wf.receipt?.id||wfTerminal.has(wf.receipt.state))return;
  await request('/sessions/'+encodeURIComponent(wf.receipt.id)+'/cancel',{method:'POST'});
  if(wfLive(g,t))await wfReadReceipt(g,t);
+}));
+function wfAutoInteger(id,lo,hi){
+ const value=Number($('#wf-auto-'+id).value);
+ if(!$('#wf-auto-'+id).value.trim()||!Number.isSafeInteger(value)||value<lo||value>hi)
+  throw Error('Invalid '+id+' value.');
+ return value;
+}
+function wfAutoRender(data){
+ const list=$('#wf-auto-list');list.replaceChildren();
+ const rows=data.items||[];
+ for(const row of rows){
+  if(!/^[a-f0-9]{32}$/.test(row.id||'')||!row.definition||!row.receipt)continue;
+  const r=row.receipt,d=row.definition,box=wfElement('div',undefined,'wf-step');
+  box.append(wfElement('strong',d.skill_id+' · v'+d.version+' · '+row.state),
+   wfElement('small',d.condition+' · Last observation: '+r.observation+' · Prerequisite: '+r.prerequisite),
+   wfElement('small','Deadline: '+new Date(row.expires_ms).toLocaleString()),
+   wfElement('small','Receipt: '+row.id));
+  if(r.error)box.append(wfElement('p',r.error));
+  if(row.state==='waiting'||row.state==='running'||row.state==='dispatching'){
+   const cancel=wfElement('button','Cancel automation');cancel.type='button';
+   cancel.addEventListener('click',()=>wfOperation(async(g,t)=>{
+    if(!wfReview('Cancel future work for this automation? Already executed steps cannot be undone.'))return;
+    const updated=await request('/v2/automations/'+row.id+'/cancel',{method:'POST',headers:wfSecret()});
+    if(wfLive(g,t))wfAutoRender({items:rows.map(x=>x.id===row.id?updated:x)});
+   }));box.append(cancel);
+  }
+  if(r.session?.id){
+   const review=wfElement('button','Inspect native session receipt');review.type='button';
+   review.addEventListener('click',()=>wfOperation(async(g,t)=>{wf.receipt=r.session;await wfReadReceipt(g,t);}));
+   box.append(review);
+  }
+  list.append(box);
+ }
+ if(!list.children.length)list.append(wfElement('p','No retained conditional workflows.'));
+ $('#wf-auto-state').textContent='Retained automation receipts. Refresh to observe updated conditions and execution results.';
+}
+$('#wf-auto-condition').addEventListener('change',wfControls);
+$('#wf-auto-refresh').addEventListener('click',()=>wfOperation(async(g,t)=>{
+ const data=await request('/v2/automations',{headers:wfSecret()});
+ if(wfLive(g,t))wfAutoRender(data);
+}));
+$('#wf-auto-create').addEventListener('click',()=>wfOperation(async(g,t)=>{
+ const r=wf.record;
+ if(!r||wf.dirty||r.state!=='approved'||r.definition.steps.some(step=>step.kind==='input'))return;
+ const condition=$('#wf-auto-condition').value;
+ const body={id:crypto.randomUUID().replaceAll('-',''),skill_id:r.id,sha256:r.sha256,version:r.version,
+  approval_ms:r.approved_ms,condition,delay_seconds:wfAutoInteger('delay',1,2592000),
+  lifetime_seconds:wfAutoInteger('lifetime',2,2592000),check_seconds:wfAutoInteger('check',15,3600)};
+ if(body.delay_seconds>=body.lifetime_seconds)throw Error('First check must occur before expiry.');
+ if(condition!=='time'){
+  body.path=$('#wf-auto-path').value.trim();if(!body.path||body.path.length>2048)throw Error('Enter an authorized path.');
+ }
+ if(condition==='disk_free_at_or_below')body.free_bytes=wfAutoInteger('free',0,Number.MAX_SAFE_INTEGER);
+ const prereq=$('#wf-auto-prerequisite').value.trim();
+ if(prereq){if(!/^[a-f0-9]{32}$/.test(prereq))throw Error('Invalid prerequisite session ID.');body.prerequisite_session=prereq;}
+ if(!wfReview('Authorize one future execution of '+r.id+' version '+r.version+'? Exact SHA-256: '+r.sha256+
+  '\nCondition: '+condition+(body.path?'\nPath: '+body.path:'')+
+  (body.free_bytes!==undefined?'\nFree bytes: '+body.free_bytes:'')+
+  '\nFirst check: '+body.delay_seconds+' seconds; check interval: '+body.check_seconds+' seconds; expiry: '+body.lifetime_seconds+' seconds.'+
+  '\nPrerequisite: '+(prereq||'None')+'\nNo automatic replay; only approved observation/wait/assertion steps.'))return;
+ $('#wf-auto-state').textContent='Submitting once with receipt '+body.id+'.';
+ try{
+  const result=await request('/v2/automations',{method:'POST',headers:wfSecret(),body});
+  if(!wfLive(g,t))return;
+  if(result.id!==body.id)throw Error('Different automation identity.');
+  wfAutoRender({items:[result]});
+ }catch(error){
+  if(wfLive(g,t))$('#wf-auto-state').textContent='Admission not confirmed: '+body.id+'. Refresh retained automations; no automatic replay.';
+  throw error;
+ }
 }));
 function wfEnter(){
  if(!wfSecure()){wfMessage('Use the local Windows dashboard or existing private HTTPS. The owner credential is never accepted on cleartext LAN.');wfControls();return;}
