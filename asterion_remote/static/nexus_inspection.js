@@ -94,6 +94,8 @@ function nexusRootSelection(){
 }
 async function nexusRefresh(){
  return nexusOperation(async(generation,token)=>{
+  const old=nexusUi.record;nexusClearRecord();
+  if(old)await nexusRelease(old.inspection_id,token);
   const response=await nexusRequest('scopes',{},token),row=await response.json();
   if(!nexusCurrent(generation,token))return;
   if(!Array.isArray(row.roots)||row.read_only!==true)throw Error('Invalid read-scope response');
