@@ -235,11 +235,48 @@ def forward_transfer_request_id(request):
         raise ValueError("Transfer request identity differs from immutable queue command")
     return expected
 
+def batch_transfer_request_id(request):
+    identity=request.get("id")
+    if not isinstance(identity,str) or not NAME.fullmatch(identity):
+        raise ValueError("Batch bridge command requires a stable command identity")
+    expected=hashlib.sha256(("control-transfer-batch:"+identity).encode()).hexdigest()[:32]
+    args=request.get("params",{})
+    if not isinstance(args,dict) or ("request_id" in args and args["request_id"]!=expected):
+        raise ValueError("Batch identity differs from immutable queue command")
+    return expected
+
+
+def batch_transfer_body(request):
+    args=request.get("params",{})
+    ident=batch_transfer_request_id(request)
+    direction=args.get("direction")
+    fields={"direction","request_id"}
+    def path_ok(value):
+        return isinstance(value,str) and 1<=len(value)<=2048 and not any(ord(c)<32 or ord(c)==127 for c in value)
+    if direction=="pc_to_phone":
+        fields.add("paths")
+        values=args.get("paths")
+        if not isinstance(values,list) or not 1<=len(values)<=64 or not all(path_ok(v) for v in values):
+            raise ValueError("Select 1–64 authorized Windows file paths")
+    elif direction=="phone_to_pc":
+        fields.update(("export_ids","destination_folder"))
+        values=args.get("export_ids")
+        if (not path_ok(args.get("destination_folder")) or not isinstance(values,list) or
+            not 1<=len(values)<=64 or not all(isinstance(v,str) and re.fullmatch(r"[a-f0-9]{32}",v) for v in values)):
+            raise ValueError("Select prepared export identities and an authorized Windows folder")
+    else:raise ValueError("Invalid transfer batch direction")
+    if set(args)-fields or len(set(values))!=len(values):
+        raise ValueError("Unsupported or duplicate batch selection")
+    return dict(args,request_id=ident)
+
+
 def run(request,key):
     op=request['op']
     args=request.get('params',{})
     if not isinstance(args,dict): raise ValueError('Invalid arguments')
     # File transfer has its own native queue and does not occupy a shell slot.
+    if op=="phone_transfer_batch_start":
+        return pc("/api/v1/phone/transfer-batches",key,"POST",batch_transfer_body(request))
     if op=='phone_transfer_start':
         if set(args)-{'pc_path','name','request_id'}:
             raise ValueError('Unsupported transfer arguments')
