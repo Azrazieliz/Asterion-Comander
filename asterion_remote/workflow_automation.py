@@ -1,0 +1,359 @@
+"""Durable, owner-authorized conditional execution of existing Control workflows.
+
+No inference, new device authority, arbitrary code execution, or automatic
+replay after an uncertain dispatch. A schedule is a one-shot, expiring grant
+for one exact approved workflow version. A fresh owner grant is needed for
+another run.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+
+from . import skill_studio
+
+LOG = logging.getLogger(__name__)
+_LOCK = threading.RLock()
+_STOP = threading.Event()
+_THREAD = None
+MAX_SCHEDULES = 100
+TERMINAL = frozenset(("completed","failed","cancelled","timed_out","outcome_unknown","expired","revoked"))
+ACTIVE = frozenset(("queued","running","cancelling"))
+_HEX = re.compile(r"^[a-f0-9]{32}$")
+
+
+class ScheduleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    skill_id: str = Field(pattern=r"^[a-z][a-z0-9_:-]{3,71}$")
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    version: StrictInt = Field(ge=1)
+    approval_ms: StrictInt = Field(gt=0)
+    delay_seconds: StrictInt = Field(ge=1,le=2592000)
+    lifetime_seconds: StrictInt = Field(ge=2,le=2592000)
+    check_seconds: StrictInt = Field(default=30,ge=15,le=3600)
+    condition: Literal["time","disk_free_at_or_below","path_present","path_absent"]
+    path: str | None = Field(default=None,min_length=1,max_length=2048)
+    free_bytes: StrictInt | None = Field(default=None,ge=0,le=(1<<53)-1)
+    prerequisite_session: str | None = Field(default=None,pattern=r"^[a-f0-9]{32}$")
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.delay_seconds>=self.lifetime_seconds:
+            raise ValueError("first_check_must_precede_expiry")
+        if self.condition=="time":
+            if self.path is not None or self.free_bytes is not None:
+                raise ValueError("unexpected_condition_parameters")
+        elif self.path is None or any(ord(c)<32 or ord(c)==127 for c in self.path):
+            raise ValueError("authorized_path_required")
+        if (self.condition=="disk_free_at_or_below")!=(self.free_bytes is not None):
+            raise ValueError("exact_disk_threshold_required")
+        return self
+
+
+def _db():
+    db=skill_studio._db()
+    db.execute("""CREATE TABLE IF NOT EXISTS workflow_automations(
+        id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, revision INTEGER NOT NULL,
+        state TEXT NOT NULL, next_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL,
+        definition TEXT NOT NULL, receipt TEXT NOT NULL)""")
+    return db
+
+
+def _now():
+    return time.time_ns()//1000000
+
+
+def _json(value):
+    return json.dumps(value,ensure_ascii=True,sort_keys=True,separators=(",",":"),allow_nan=False)
+
+
+def _row(raw):
+    record=dict(raw)
+    record["definition"]=json.loads(record["definition"])
+    record["receipt"]=json.loads(record["receipt"])
+    return record
+
+
+def _public(row):
+    return {k:v for k,v in row.items() if k not in ("fingerprint","revision")}
+
+
+def _get(db,ident):
+    row=db.execute("SELECT * FROM workflow_automations WHERE id=?",(ident,)).fetchone()
+    if row is None:raise KeyError(ident)
+    return _row(row)
+
+
+def _change(db,row,state=None,next_ms=None,**receipt):
+    updated={**row["receipt"],**receipt,"updated_ms":_now()}
+    state=row["state"] if state is None else state
+    next_ms=row["next_ms"] if next_ms is None else next_ms
+    result=db.execute("""UPDATE workflow_automations SET state=?,next_ms=?,receipt=?,revision=revision+1
+        WHERE id=? AND revision=?""",(state,next_ms,_json(updated),row["id"],row["revision"]))
+    if result.rowcount!=1:return None
+    return {**row,"state":state,"next_ms":next_ms,"receipt":updated,"revision":row["revision"]+1}
+
+
+def _approved(entry,definition):
+    return (entry["state"]=="approved" and entry["sha256"]==definition["sha256"] and
+            entry["version"]==definition["version"] and entry["approved_ms"]==definition["approval_ms"])
+
+
+def _workflow_allowed(entry):
+    # Existing foreground input workflows are intentionally not silently
+    # turned into unattended gestures: a verified target at actual dispatch
+    # is not yet a part of that engine's input contract. All other supported
+    # steps are real read-only observation, capture, assertion, or waiting.
+    return all(step.get("kind") in ("health","wait","capture","assert_text","window",
+                   "assert_window","assert_package","await_package")
+               for step in entry["definition"]["steps"])
+
+
+def _bound_path(path,safe_path):
+    p=safe_path(path)
+    return str(p)
+
+
+def create(data,safe_path):
+    definition=data.model_dump(mode="json")
+    fingerprint=hashlib.sha256(_json(definition).encode()).hexdigest()
+    with _LOCK:
+        db=_db()
+        try:
+            old=db.execute("SELECT * FROM workflow_automations WHERE id=?",(data.id,)).fetchone()
+            if old:
+                old=_row(old)
+                if old["fingerprint"]!=fingerprint:raise ValueError("automation_identity_conflict")
+                return _public(old)
+            entry=skill_studio.details(data.skill_id)
+            if not _approved(entry,definition):raise PermissionError("workflow_approval_changed")
+            if not _workflow_allowed(entry):
+                raise PermissionError("unattended_input_requires_dispatch_target_binding")
+            if data.path is not None:
+                definition["resolved_path"]=_bound_path(data.path,safe_path)
+            if data.prerequisite_session is not None:
+                from . import interaction_sessions
+                prerequisite=interaction_sessions.status(data.prerequisite_session)
+                if prerequisite.get("state") in TERMINAL and prerequisite["state"]!="completed":
+                    raise ValueError("prerequisite_already_failed")
+            now=_now()
+            receipt={"created_ms":now,"updated_ms":now,"observation":"not_observed",
+                     "observed_ms":0,"prerequisite":"not_required" if data.prerequisite_session is None else "waiting",
+                     "execution_request_id":"automation-"+data.id,"session":None,"replay_allowed":False}
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                # A second host process may have admitted this ID while the
+                # definition was inspected. Always check inside the transaction.
+                old=db.execute("SELECT * FROM workflow_automations WHERE id=?",(data.id,)).fetchone()
+                if old:
+                    old=_row(old)
+                    if old["fingerprint"]!=fingerprint:raise ValueError("automation_identity_conflict")
+                    db.commit();return _public(old)
+                if db.execute("SELECT count(*) FROM workflow_automations").fetchone()[0]>=MAX_SCHEDULES:
+                    raise ValueError("automation_inventory_full")
+                db.execute("INSERT INTO workflow_automations VALUES(?,?,?,?,?,?,?,?)",
+                    (data.id,fingerprint,0,"waiting",now+data.delay_seconds*1000,
+                     now+data.lifetime_seconds*1000,_json(definition),_json(receipt)))
+                db.commit()
+            except BaseException:
+                db.rollback();raise
+            return _public(_get(db,data.id))
+        finally:db.close()
+
+
+def list_schedules():
+    with _LOCK:
+        db=_db()
+        try:return {"items":[_public(_row(r)) for r in db.execute(
+            "SELECT * FROM workflow_automations ORDER BY rowid DESC LIMIT ?",(MAX_SCHEDULES,))]}
+        finally:db.close()
+
+
+def status(ident):
+    if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
+    with _LOCK:
+        db=_db()
+        try:return _public(_get(db,ident))
+        finally:db.close()
+
+
+def _observation(definition,safe_path):
+    kind=definition["condition"]
+    if kind=="time":return "true"
+    try:
+        # Never let a changed authorized root or redirected symlink silently
+        # substitute another path. A missing parent/device is unknown.
+        path=Path(_bound_path(definition["path"],safe_path))
+        if str(path)!=definition["resolved_path"]:return "unknown"
+        if kind=="disk_free_at_or_below":
+            if not path.is_dir():return "unknown"
+            return "true" if shutil.disk_usage(path).free<=definition["free_bytes"] else "false"
+        try:
+            path.stat()
+            present=True
+        except FileNotFoundError:
+            if not path.parent.is_dir():return "unknown"
+            present=False
+        except OSError:
+            return "unknown"
+        return "true" if present==(kind=="path_present") else "false"
+    except (OSError,ValueError,RuntimeError,PermissionError):
+        return "unknown"
+    except Exception:
+        return "unknown"
+
+
+def _dependency(definition):
+    ident=definition.get("prerequisite_session")
+    if not ident:return "not_required"
+    try:
+        from . import interaction_sessions
+        receipt=interaction_sessions.status(ident)
+        phase=receipt.get("state")
+        if phase=="completed":return "satisfied"
+        if phase in TERMINAL:return "failed"
+        return "waiting"
+    except Exception:return "unknown"
+
+
+def _reconcile(db,row):
+    definition=row["definition"]
+    request_id=row["receipt"]["execution_request_id"]
+    result=skill_studio.execution_receipt(definition["skill_id"],definition["sha256"],request_id)
+    if result is None:
+        _change(db,row,"outcome_unknown",next_ms=0,error="durable_dispatch_not_confirmed")
+        return
+    phase=result.get("state","outcome_unknown")
+    if phase in ACTIVE:
+        _change(db,row,"running",next_ms=0,session=result)
+    elif phase in TERMINAL:
+        _change(db,row,phase,next_ms=0,session=result)
+    else:
+        _change(db,row,"outcome_unknown",next_ms=0,error="unknown_session_state")
+
+
+def tick(safe_path,*,now=None):
+    """Observe bounded waiting schedules, reconcile claimed work read-only.
+
+    Claims are persisted before submission. A process crash in that gap is
+    explicitly uncertain. No call to execute is made for retained claims.
+    """
+    now=_now() if now is None else now
+    with _LOCK:
+        db=_db()
+        try:
+            rows=[_row(r) for r in db.execute("""SELECT * FROM workflow_automations
+                WHERE state IN ('dispatching','running') OR
+                (state='waiting' AND (next_ms<=? OR expires_ms<=?))
+                ORDER BY CASE WHEN state='waiting' THEN 1 ELSE 0 END,next_ms LIMIT 16""",(now,now))]
+            for row in rows:
+                if row["state"] in ("dispatching","running"):
+                    try:_reconcile(db,row)
+                    except Exception:LOG.warning("Workflow automation receipt temporarily unavailable")
+                    continue
+                definition=row["definition"]
+                if now>=row["expires_ms"]:
+                    _change(db,row,"expired",next_ms=0,error="condition_deadline_elapsed");continue
+                try:entry=skill_studio.details(definition["skill_id"])
+                except KeyError:
+                    _change(db,row,"revoked",next_ms=0,error="workflow_missing");continue
+                if not _approved(entry,definition) or not _workflow_allowed(entry):
+                    _change(db,row,"revoked",next_ms=0,error="workflow_approval_changed");continue
+                prerequisite=_dependency(definition)
+                observation=_observation(definition,safe_path)
+                fields={"observation":observation,"observed_ms":now,"prerequisite":prerequisite}
+                if prerequisite=="failed":
+                    _change(db,row,"failed",next_ms=0,error="prerequisite_failed",**fields);continue
+                if observation!="true" or prerequisite not in ("not_required","satisfied"):
+                    _change(db,row,next_ms=min(row["expires_ms"],now+definition["check_seconds"]*1000),**fields)
+                    continue
+                if _STOP.is_set():break
+                # Revalidate under the same skill lock used by approve/revoke
+                # before calling the existing execution engine.
+                with skill_studio._LOCK:
+                    entry=skill_studio.details(definition["skill_id"])
+                    if not _approved(entry,definition) or not _workflow_allowed(entry):
+                        _change(db,row,"revoked",next_ms=0,error="workflow_approval_changed");continue
+                    claimed=_change(db,row,"dispatching",next_ms=0,**fields)
+                    if claimed is None:continue
+                    try:
+                        result=skill_studio.execute(definition["skill_id"],definition["sha256"],
+                            claimed["receipt"]["execution_request_id"],expected_version=definition["version"],
+                            expected_approval_ms=definition["approval_ms"])
+                        phase=result["session"]["state"]
+                        _change(db,claimed,"running" if phase in ACTIVE else phase if phase in TERMINAL else "outcome_unknown",
+                                next_ms=0,session=result["session"])
+                    except Exception:
+                        # Even an exception can follow actual admission.
+                        # Read the original receipt on the next tick.
+                        LOG.warning("Conditional workflow submission unconfirmed")
+        finally:db.close()
+
+
+def cancel(ident):
+    if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
+    with _LOCK:
+        db=_db()
+        try:
+            row=_get(db,ident)
+            if row["state"]=="waiting":
+                updated=_change(db,row,"cancelled",next_ms=0)
+                if updated is None:raise ValueError("automation_state_changed")
+                return _public(updated)
+            if row["state"] in ("dispatching","running"):
+                _reconcile(db,row)
+                row=_get(db,ident)
+                if row["state"]=="running":
+                    session=row["receipt"].get("session") or {}
+                    if not session.get("id"):raise ValueError("session_admission_unconfirmed")
+                    from . import interaction_sessions
+                    result=interaction_sessions.cancel(session["id"])
+                    _change(db,row,cancellation_requested=result.get("ok") is True)
+                    return _public(_get(db,ident))
+            return _public(row)
+        finally:db.close()
+
+
+def delete(ident):
+    """Explicitly remove a terminal receipt, never cancel or replay work."""
+    if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
+    with _LOCK:
+        db=_db()
+        try:
+            row=_get(db,ident)
+            if row["state"] not in TERMINAL:raise ValueError("automation_not_terminal")
+            if row["state"]=="outcome_unknown":raise ValueError("retain_uncertain_dispatch_receipt")
+            # Retain identity tombstones, not a deletion that could replay
+            # the same caller ID. The bounded inventory includes tombstones.
+            raise ValueError("automation_receipts_are_retained")
+        finally:db.close()
+
+
+def start_worker(safe_path):
+    global _THREAD
+    with _LOCK:
+        if _THREAD is not None and _THREAD.is_alive():return
+        _STOP.clear()
+        def loop():
+            while not _STOP.is_set():
+                try:tick(safe_path)
+                except Exception:LOG.warning("Conditional workflow checks deferred")
+                _STOP.wait(5)
+        _THREAD=threading.Thread(target=loop,name="asterion-workflow-automation",daemon=True)
+        _THREAD.start()
+
+
+def stop_worker():
+    _STOP.set()
