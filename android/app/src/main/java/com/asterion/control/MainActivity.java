@@ -2233,40 +2233,6 @@ public final class MainActivity extends Activity {
       });}
     });
   }
-  private String validateBatchReceipt(JSONObject job)throws Exception{
-    if(!"batch".equals(job.optString("kind")))throw new IllegalStateException("Expected batch receipt");
-    JSONArray files=job.getJSONArray("children");
-    String direction=job.getString("direction");
-    if(files.length()<1||files.length()>64||job.getInt("files_total")!=files.length()||
-      !java.util.Arrays.asList("pc_to_phone","phone_to_pc").contains(direction))
-      throw new IllegalStateException("Invalid batch manifest");
-    java.util.HashSet<String> ids=new java.util.HashSet<>();
-    long total=0,sent=0;int verified=0;
-    for(int i=0;i<files.length();i++){
-      JSONObject row=files.getJSONObject(i);
-      String id=row.getString("id"),phase=row.getString("state");
-      long size=row.getLong("size"),bytes=row.getLong("bytes_sent");
-      if(!id.matches("[a-f0-9]{32}")||!ids.add(id)||size<0||bytes<0||bytes>size)
-        throw new IllegalStateException("Invalid individual file progress");
-      total=Math.addExact(total,size);sent=Math.addExact(sent,bytes);
-      if(row.optBoolean("verified",false)){
-        JSONObject result=row.getJSONObject("result");
-        String digest=row.getString("sha256");
-        boolean valid="completed".equals(phase)&&bytes==size&&result.optBoolean("verified",false)&&
-          result.getLong("size")==size&&digest.matches("[a-f0-9]{64}")&&digest.equals(result.getString("sha256"));
-        if("phone_to_pc".equals(direction))valid&=direction.equals(result.optString("direction"))&&
-          row.getString("name").equals(result.optString("name"));
-        else valid&=result.optString("android_uri").startsWith("content://")&&
-          result.optString("location").equals("Downloads/Asterion Control/"+result.optString("name"));
-        if(!valid)throw new IllegalStateException("Individual completion unverified");
-        verified++;
-      }else if("completed".equals(phase))throw new IllegalStateException("Missing file verification");
-    }
-    if(total!=job.getLong("size")||sent!=job.getLong("bytes_sent")||verified!=job.getInt("files_verified")||
-      ("completed".equals(job.getString("state"))!=(verified==files.length())))
-      throw new IllegalStateException("Inconsistent batch totals");
-    return verified+" / "+files.length()+" files verified · "+sent+" / "+total+" bytes";
-  }
   private void reviewLastBatch(){
     String id=prefs.getString("last_batch_id","");
     if(!id.matches("[a-f0-9]{32}")){toast("No retained batch receipt");return;}
@@ -2274,7 +2240,7 @@ public final class MainActivity extends Activity {
       try{
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
         if(!id.equals(job.optString("id")))throw new IllegalStateException("Different receipt");
-        String summary=validateBatchReceipt(job);
+        String summary=TransferReceiptCodec.summarizeBatch(job);
         JSONArray files=job.getJSONArray("children");
         String[] labels=new String[files.length()];
         for(int i=0;i<labels.length;i++){
@@ -2396,11 +2362,7 @@ public final class MainActivity extends Activity {
       }
       int code=conn.getResponseCode();
       java.io.InputStream input=code<400?conn.getInputStream():conn.getErrorStream();
-      byte[] raw;
-      if(input==null)raw="{}".getBytes(StandardCharsets.UTF_8);
-      else try(java.io.InputStream stream=input){raw=stream.readNBytes(256*1024+1);}
-      if(raw.length>256*1024)throw new java.io.IOException("Transfer receipt exceeds bounded response size");
-      JSONObject parsed=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+      JSONObject parsed=TransferReceiptCodec.read(input);
       if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
       return parsed;
     }finally{conn.disconnect();}
@@ -2471,7 +2433,7 @@ public final class MainActivity extends Activity {
     io.execute(()->{
       try{
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
-        String batchSummary="batch".equals(job.optString("kind"))?validateBatchReceipt(job):null;
+        String batchSummary="batch".equals(job.optString("kind"))?TransferReceiptCodec.summarizeBatch(job):null;
         runOnUiThread(()->{
           if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
           if(!id.equals(job.optString("id",""))){
