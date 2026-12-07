@@ -3471,6 +3471,10 @@ public final class MainActivity extends Activity {
   @Override protected void onResume(){
     super.onResume();
     visibleActivity = new java.lang.ref.WeakReference<>(this);
+    // Restore approved local reminder deadlines even when the owner has
+    // deliberately stopped remote Control access.
+    try{io.execute(()->ReminderAlarmReceiver.restore(getApplicationContext()));}
+    catch(java.util.concurrent.RejectedExecutionException ignored){}
     // Never enable the microphone just because Android permission was granted.
     // A one-time migration clears legacy automatic listening; only an explicit
     // owner opt-in may start persistent wake-phrase monitoring.
