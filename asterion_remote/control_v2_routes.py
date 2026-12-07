@@ -10,11 +10,12 @@ import hmac
 import os
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .security import require_token
-from . import security_scanner,model_lab,skill_studio
+from . import security_scanner,model_lab,skill_studio,workflow_automation
+from .security import configured_token
 
 router=APIRouter(prefix="/api/v1/v2",dependencies=[Depends(require_token)])
 
@@ -244,3 +245,45 @@ def execute_skill(skill_id:str,body:SkillExecution):
     except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
     except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+def _automation_owner(request:Request,authorization:str|None=Header(default=None),
+                      x_owner_approval:str|None=Header(default=None)):
+    # A paired device key is not a standing grant to execute future work.
+    import ipaddress
+    from .pairing import private_peer
+    supplied=authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
+    if not hmac.compare_digest(supplied.encode(),configured_token().encode()):
+        raise HTTPException(403,"Owner host key required")
+    if not request.client or not private_peer(request.client.host):
+        raise HTTPException(403,"Private owner transport required")
+    if request.url.scheme!="https" and not ipaddress.ip_address(request.client.host).is_loopback:
+        raise HTTPException(403,"Use the local Windows dashboard or private HTTPS")
+    _owner_approval(x_owner_approval)
+
+
+@router.post("/automations",dependencies=[Depends(_automation_owner)])
+def create_automation(body:workflow_automation.ScheduleRequest):
+    try:return workflow_automation.create(body,_authorized_path)
+    except KeyError as exc:raise HTTPException(404,"Workflow or prerequisite unavailable") from exc
+    except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
+@router.get("/automations",dependencies=[Depends(_automation_owner)])
+def list_automations():
+    return workflow_automation.list_schedules()
+
+
+@router.get("/automations/{ident}",dependencies=[Depends(_automation_owner)])
+def automation_status(ident:str):
+    try:return workflow_automation.status(ident)
+    except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.post("/automations/{ident}/cancel",dependencies=[Depends(_automation_owner)])
+def cancel_automation(ident:str):
+    try:return workflow_automation.cancel(ident)
+    except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
