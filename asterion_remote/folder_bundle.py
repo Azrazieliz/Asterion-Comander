@@ -11,6 +11,7 @@ import json
 import os
 import re
 import stat
+import struct
 import threading
 import unicodedata
 import uuid
@@ -22,6 +23,7 @@ MANIFEST = "CONTROL-FOLDER-MANIFEST.json"
 SUFFIX = ".control-folder.zip"
 MAX_ENTRIES = 4096
 MAX_MANIFEST = 4 * 1024 * 1024
+MAX_CENTRAL = 16 * 1024 * 1024
 MAX_BYTES = (1 << 53) - 1
 BLOCK = 256 * 1024
 _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -296,10 +298,48 @@ def _inspect(archive, cancel=None, progress=None):
     return manifest, summary
 
 
+def _zip_extent(file):
+    """Bound ZIP metadata before ZipFile allocates its central-directory data.
+
+    Control producers create single-disk archives without comments. ZIP64 is
+    permitted for large files/offsets, not for unbounded metadata.
+    """
+    length = file.seek(0, os.SEEK_END)
+    if not 22 <= length <= MAX_BYTES:
+        raise FolderError("Invalid archive extent")
+    file.seek(length-22)
+    magic, disk, cd_disk, local, count, size, offset, comment = struct.unpack("<4s4H2LH", file.read(22))
+    if magic != b"PK\\x05\\x06" or disk or cd_disk or local != count or comment:
+        raise FolderError("Unsupported archive end record")
+    end = length-22
+    if count == 0xffff or size == 0xffffffff or offset == 0xffffffff:
+        if end < 76:
+            raise FolderError("Invalid ZIP64 metadata")
+        file.seek(end-20)
+        signature, disk, position, disks = struct.unpack("<4sLQL", file.read(20))
+        if signature != b"PK\\x06\\x07" or disk or disks != 1 or position != end-76:
+            raise FolderError("Invalid ZIP64 locator")
+        file.seek(position)
+        magic, record_size, _, _, disk, cd_disk, local, count, size, offset = struct.unpack("<4sQ2H2L4Q", file.read(56))
+        if magic != b"PK\\x06\\x06" or record_size != 44 or disk or cd_disk or local != count:
+            raise FolderError("Unsupported ZIP64 end record")
+        end = position
+    if not 2 <= count <= MAX_ENTRIES+2 or not 1 <= size <= MAX_CENTRAL or offset+size != end:
+        raise FolderError("Archive central directory exceeds bounded format")
+    file.seek(0)
+
+
 def inspect(bundle, cancel=None, progress=None):
-    _safe_info(bundle, False)
-    with zipfile.ZipFile(bundle, "r") as archive:
-        return _inspect(archive, cancel, progress)[1]
+    signature = _signature(_safe_info(bundle, False))
+    with bundle.open("rb") as file:
+        if _signature(os.fstat(file.fileno())) != signature:
+            raise FolderError("Opened bundle changed")
+        _zip_extent(file)
+        with zipfile.ZipFile(file, "r") as archive:
+            summary = _inspect(archive, cancel, progress)[1]
+        if _signature(os.fstat(file.fileno())) != signature or _signature(_safe_info(bundle, False)) != signature:
+            raise FolderError("Bundle changed during verification")
+        return summary
 
 
 def prepare(source, target, safe_path, cancel=None, progress=None):
@@ -363,13 +403,15 @@ def prepare(source, target, safe_path, cancel=None, progress=None):
             checked += amount
             if progress is not None:
                 progress("verifying", checked)
+        verified_signature = _signature(_safe_info(temp, False))
         if inspect(temp, cancel, verified_bytes) != summary:
             raise FolderError("Prepared archive does not match manifest")
         _checkpoint(cancel)
         _resolved(parent, safe_path)
         _resolved(target, safe_path)
-        if _identity(_safe_info(parent, True)) != parent_identity:
-            raise FolderError("Bundle destination changed before publication")
+        if (_identity(_safe_info(parent, True)) != parent_identity or
+            _signature(_safe_info(temp, False)) != verified_signature):
+            raise FolderError("Bundle or destination changed before publication")
         if os.name == "nt":
             os.rename(temp, target)  # Windows refuses existing destination.
             published = True
@@ -409,6 +451,7 @@ def restore(bundle, parent, safe_path, cancel=None, progress=None):
     with bundle.open("rb") as file:
         if _signature(os.fstat(file.fileno())) != signature:
             raise FolderError("Opened bundle changed")
+        _zip_extent(file)
         with zipfile.ZipFile(file, "r") as archive:
             manifest, summary = _inspect(archive, cancel, verify_progress)
             root = parent/manifest["root"]
