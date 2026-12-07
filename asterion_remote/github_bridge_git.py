@@ -89,7 +89,7 @@ RECONCILE_PER_CYCLE = 3
 TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume",
                               "phone_export_receive","phone_export_resume"))
 REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
-TRANSFER_STATES=frozenset(("queued","transferring","verifying","cancelling",
+TRANSFER_STATES=frozenset(("queued","hashing","starting","transferring","verifying","publishing","cancelling",
                            "completed","failed","cancelled","outcome_unknown"))
 
 def reconcile_slice(pending):
@@ -155,9 +155,16 @@ def reconcile_jobs(key,pending,*,publish_now=True):
     for path,receipt in pending:
         identity=path.stem
         if receipt.get('status')=='running':
-            record(identity,dict(receipt,ok=False,status='uncertain',
-                error='Previous Control worker stopped before a durable job receipt'))
-            continue
+            # Only the forward-transfer protocol has a native job identity
+            # committed before dispatch. Old running receipts and all other
+            # operations must remain uncertain, never be reexecuted.
+            expected=github_bridge.forward_transfer_request_id({"id":identity})
+            remote=receipt.get('result',{})
+            if (receipt.get('operation')!='phone_transfer_start' or not isinstance(remote,dict)
+                    or remote.get('id')!=expected):
+                record(identity,dict(receipt,ok=False,status='uncertain',
+                    error='Previous Control worker stopped before a durable job receipt'))
+                continue
         remote=receipt.get('result',{})
         ident=remote.get('id','') if isinstance(remote,dict) else ''
         if not isinstance(ident,str) or len(ident)!=32:
@@ -172,7 +179,9 @@ def reconcile_jobs(key,pending,*,publish_now=True):
         except Exception as exc:
             if '404' in str(exc) or 'Unknown job' in str(exc):
                 record(identity,dict(receipt,ok=False,status='uncertain',
-                    error='Agent restarted and lost job state; inspect saved build artifacts'))
+                    error=('Original native transfer receipt unavailable; no new transfer dispatched'
+                           if receipt.get('operation') in TRANSFER_OPERATIONS else
+                           'Agent restarted and lost job state; inspect saved build artifacts')))
                 continue
             # A transient query failure for an old job must not starve fresh
             # commands. Keep its accepted receipt and revisit on rotation.
@@ -198,8 +207,11 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                     result['name'] not in ('','.','..') and not re.search(r'[/\\\\:\x00-\x1f]',result['name']))
             else:
                 verified=bool(common and job.get('direction')!='phone_to_pc' and
-                    isinstance(result.get('location'),str) and
-                    result['location'].startswith('Downloads/Asterion Control/') and
+                    result.get('sha256')==job.get('sha256') and
+                    isinstance(result.get('name'),str) and result['name'] not in ('','.','..') and
+                    not any(c in result['name'] for c in ('/','\\',':')) and
+                    not any(ord(c)<32 or ord(c)==127 for c in result['name']) and
+                    result.get('location')=='Downloads/Asterion Control/'+result['name'] and
                     isinstance(result.get('android_uri'),str) and result['android_uri'].startswith('content://'))
             terminal='complete' if verified else ('error' if state in ('failed','cancelled') else 'uncertain')
             record(identity,dict(receipt,ok=verified,status=terminal,
@@ -532,16 +544,28 @@ def cycle(key):
     for request in tasks[:12]:
         identity=request.stem
         health('processing',inflight_id=identity)
+        # Parse one immutable command snapshot before persisting its in-flight
+        # marker. No native side effects take place until the marker succeeds.
+        marker={'id':identity,'ok':False,'status':'running'}
+        task=None
+        parse_error=None
+        try:
+            task=json.loads(request.read_text('utf8'))
+            if not isinstance(task,dict) or task.get('id')!=identity or not isinstance(task.get('op'),str):
+                raise ValueError('Invalid request identity')
+            if task['op']=='phone_transfer_start':
+                native_id=github_bridge.forward_transfer_request_id(task)
+                marker.update(operation='phone_transfer_start',result={'id':native_id})
+        except Exception as exc:
+            parse_error=exc
         # This receipt prevents replay after crashes but is not a success claim.
-        if not write_result(identity,{'id':identity,'ok':False,'status':'running'},publish_now=False):
+        if not write_result(identity,marker,publish_now=False):
             # Even an unexpectedly discovered receipt must suppress dispatch.
             health('idle',inflight_id=None)
             continue
         started=time.monotonic()
         try:
-            task=json.loads(request.read_text('utf8'))
-            if task.get('id')!=identity or not isinstance(task.get('op'),str):
-                raise ValueError('Invalid request identity')
+            if parse_error is not None:raise parse_error
             response=run(task,key)
             transfer=task['op'] in TRANSFER_OPERATIONS
             asynchronous=task['op']=='pc_command' or transfer
@@ -551,10 +575,15 @@ def cycle(key):
                 and isinstance(response.get('id'),str)
                 and re.fullmatch(r"[a-f0-9]{32}",response['id']) is not None
                 and (task['op'] not in REVERSE_OPERATIONS or response.get('direction')=='phone_to_pc'))
+            if accepted and marker.get('operation')=='phone_transfer_start' and response['id']!=marker['result']['id']:
+                accepted=False
             if asynchronous and not accepted:
-                reply={'id':identity,'ok':False,'status':'uncertain',
-                       'error':'No durable asynchronous job id from native Control',
-                       'result':response}
+                if marker.get('operation')=='phone_transfer_start':
+                    reply=dict(marker,error='Start acknowledgement unverified; reconcile original receipt only')
+                else:
+                    reply={'id':identity,'ok':False,'status':'uncertain',
+                           'error':'No durable asynchronous job id from native Control',
+                           'result':response}
             else:
                 reply={'id':identity,'ok':True,
                        'status':'accepted' if accepted else 'complete',
@@ -566,6 +595,9 @@ def cycle(key):
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':'Native Control HTTP '+str(exc.code),'http_status':exc.code}
+            if marker.get('operation')=='phone_transfer_start' and (exc.code in (408,500,502,503,504)):
+                reply=dict(marker,error='Native start response uncertain; reconcile original receipt only',
+                           elapsed_ms=reply['elapsed_ms'])
             if exc.code==429:
                 # The native capacity check happens before starting the job.
                 # Explicit rejection is not an ambiguous transfer or outage.
@@ -575,6 +607,14 @@ def cycle(key):
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':str(exc)[:500]}
+            if marker.get('operation')=='phone_transfer_start' and not isinstance(exc,ValueError):
+                reply=dict(marker,error='Native start acknowledgement uncertain; reconcile original receipt only',
+                           elapsed_ms=reply['elapsed_ms'])
+        # A retained running marker is already durable. Promote it to an
+        # accepted-for-observation record (not accepted execution) to allow
+        # the same writer's no-overwrite-running contract.
+        if reply.get('status')=='running':
+            reply=dict(reply,status='accepted',ok=False)
         write_result(identity,reply,publish_now=False)
         health('idle',inflight_id=None)
         batch.append(Path('results')/(identity+'.json'))
