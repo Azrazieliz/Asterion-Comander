@@ -127,7 +127,9 @@ def test_exact_manual_approval_revision_and_reserved_identity(monkeypatch):
         admitted=result.json()
         assert admitted["approval_ms"]==current["approved_ms"] and admitted["request_id"]==body["request_id"]
         assert terminal(admitted["session"]["id"])["state"]=="completed"
-        history=client.get("/api/v1/v2/skills/"+saved["id"]+"/runs").json()["items"][0]
+        history_response=client.get("/api/v1/v2/skills/"+saved["id"]+"/runs").json()
+        assert history_response["ok"] and history_response["id"]==saved["id"]
+        history=history_response["items"][0]
         assert history["approval_ms"]==body["approval_ms"] and history["request_id"]==body["request_id"]
         assert history["session"]["state"]=="completed"
         assert client.post(url,json={**body,"approval_ms":old["approved_ms"]}).status_code==422
