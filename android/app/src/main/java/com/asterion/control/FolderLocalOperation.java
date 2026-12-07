@@ -79,6 +79,7 @@ final class FolderLocalOperation {
         }
     }
     private static void execute(Context app,JSONObject row,Work work){
+        boolean verifiedOutput=false;
         try{
             synchronized(LOCK){
                 runner=Thread.currentThread();
@@ -99,6 +100,7 @@ final class FolderLocalOperation {
             // Once the actual operation has returned verified output, a late
             // cancellation must not mislabel that output as unperformed.
             if(result==null||!result.optBoolean("verified",false))throw new IOException("Verified result missing");
+            verifiedOutput=true;
             synchronized(LOCK){
                 row.put("state","completed").put("result",result);write(app,row);
             }
@@ -106,7 +108,8 @@ final class FolderLocalOperation {
             synchronized(LOCK){
                 try{
                     row.remove("result");
-                    row.put("state",(failure instanceof InterruptedException||cancellation)?"cancelled":"failed")
+                    row.put("state",verifiedOutput?"outcome_unknown":
+                        (failure instanceof InterruptedException||cancellation)?"cancelled":"failed")
                        .put("error","Folder operation refused or incomplete. Inspect any new partial tree; originals retained.");
                     write(app,row);
                 }catch(Exception ignored){/* durable nonterminal state becomes unknown */}
