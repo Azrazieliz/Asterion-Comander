@@ -27,7 +27,9 @@ LOG = logging.getLogger(__name__)
 _LOCK = threading.RLock()
 _STOP = threading.Event()
 _THREAD = None
-MAX_SCHEDULES = 100
+MAX_SCHEDULES = 10000
+MAX_PENDING = 32
+MAX_LIST = 100
 TERMINAL = frozenset(("completed","failed","cancelled","timed_out","outcome_unknown","expired","revoked"))
 ACTIVE = frozenset(("queued","running","cancelling"))
 _HEX = re.compile(r"^[a-f0-9]{32}$")
@@ -162,7 +164,9 @@ def create(data,safe_path):
                     if old["fingerprint"]!=fingerprint:raise ValueError("automation_identity_conflict")
                     db.commit();return _public(old)
                 if db.execute("SELECT count(*) FROM workflow_automations").fetchone()[0]>=MAX_SCHEDULES:
-                    raise ValueError("automation_inventory_full")
+                    raise ValueError("automation_receipt_budget_exhausted")
+                if db.execute("SELECT count(*) FROM workflow_automations WHERE state IN ('waiting','dispatching','running')").fetchone()[0]>=MAX_PENDING:
+                    raise ValueError("too_many_pending_automations")
                 db.execute("INSERT INTO workflow_automations VALUES(?,?,?,?,?,?,?,?)",
                     (data.id,fingerprint,0,"waiting",now+data.delay_seconds*1000,
                      now+data.lifetime_seconds*1000,_json(definition),_json(receipt)))
@@ -177,7 +181,8 @@ def list_schedules():
     with _LOCK:
         db=_db()
         try:return {"items":[_public(_row(r)) for r in db.execute(
-            "SELECT * FROM workflow_automations ORDER BY rowid DESC LIMIT ?",(MAX_SCHEDULES,))]}
+            """SELECT * FROM workflow_automations ORDER BY
+                CASE WHEN state IN ('waiting','dispatching','running') THEN 0 ELSE 1 END,rowid DESC LIMIT ?""",(MAX_LIST,))]}
         finally:db.close()
 
 
@@ -239,6 +244,10 @@ def _reconcile(db,row):
         _change(db,row,"outcome_unknown",next_ms=0,error="durable_dispatch_not_confirmed")
         return
     phase=result.get("state","outcome_unknown")
+    if phase=="completed" and (type(result.get("steps_total")) is not int or
+        result.get("steps_total",0)<1 or result.get("completed_steps")!=result["steps_total"] or
+        result.get("failed_steps")!=0):
+        _change(db,row,"outcome_unknown",next_ms=0,error="inconsistent_completion_receipt");return
     if phase in ACTIVE:
         _change(db,row,"running",next_ms=0,session=result)
     elif phase in TERMINAL:
@@ -297,9 +306,9 @@ def tick(safe_path,*,now=None):
                         result=skill_studio.execute(definition["skill_id"],definition["sha256"],
                             claimed["receipt"]["execution_request_id"],expected_version=definition["version"],
                             expected_approval_ms=definition["approval_ms"])
-                        phase=result["session"]["state"]
-                        _change(db,claimed,"running" if phase in ACTIVE else phase if phase in TERMINAL else "outcome_unknown",
-                                next_ms=0,session=result["session"])
+                        # Admission is not final execution proof. Reconcile
+                        # only the actual durable session receipt on next tick.
+                        _change(db,claimed,"running",next_ms=0,session=result["session"])
                     except Exception:
                         # Even an exception can follow actual admission.
                         # Read the original receipt on the next tick.
@@ -331,21 +340,6 @@ def cancel(ident):
         finally:db.close()
 
 
-def delete(ident):
-    """Explicitly remove a terminal receipt, never cancel or replay work."""
-    if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
-    with _LOCK:
-        db=_db()
-        try:
-            row=_get(db,ident)
-            if row["state"] not in TERMINAL:raise ValueError("automation_not_terminal")
-            if row["state"]=="outcome_unknown":raise ValueError("retain_uncertain_dispatch_receipt")
-            # Retain identity tombstones, not a deletion that could replay
-            # the same caller ID. The bounded inventory includes tombstones.
-            raise ValueError("automation_receipts_are_retained")
-        finally:db.close()
-
-
 def start_worker(safe_path):
     global _THREAD
     with _LOCK:
@@ -362,3 +356,6 @@ def start_worker(safe_path):
 
 def stop_worker():
     _STOP.set()
+    worker=_THREAD
+    if worker is not None and worker is not threading.current_thread():
+        worker.join(timeout=5)
