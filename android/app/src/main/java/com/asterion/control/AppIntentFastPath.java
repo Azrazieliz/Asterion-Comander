@@ -59,7 +59,8 @@ final class AppIntentFastPath {
         "[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){1,12}"))
       throw new IllegalArgumentException("Invalid installed specialist package");
 
-    JSONArray providers=AppBridge.list(owner).getJSONArray("apps");
+    JSONObject inventory=AppBridge.list(owner);
+    JSONArray providers=inventory.getJSONArray("apps");
     List<String> packages=new ArrayList<>();
     int eligible=0;
     for(int i=0;i<providers.length();i++){
@@ -115,7 +116,8 @@ final class AppIntentFastPath {
       PROBES.purge();
     }
     int observedMs=(int)(SystemClock.elapsedRealtime()-begin);
-    boolean complete=checked==eligible&&packages.size()==eligible;
+    boolean complete=checked==eligible&&packages.size()==eligible&&
+      (!selected.isEmpty()||!inventory.optBoolean("truncated",false));
     // One reply is NOT proof of a unique owner when another eligible provider
     // timed out or the bounded discovery queue omitted it. Refuse dispatch
     // rather than choosing an arbitrary specialist on incomplete evidence.
