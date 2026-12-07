@@ -45,6 +45,8 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             verifySymbolicComputation(context);
             android.util.Log.i("ControlInterfaceProbe","phone export");
             verifyPhoneExport(context);
+            TransferIdentityProbe.run(context);
+            result.putString("transfer_identity","durable_identity_passed");
             verifyIncidentSnapshot(context);
             verifyCaptureFreshness();
             android.util.Log.i("ControlInterfaceProbe","native interface");
