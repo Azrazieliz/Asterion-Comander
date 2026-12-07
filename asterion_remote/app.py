@@ -30,6 +30,7 @@ from .native_routes import router as phone_router
 from .nexus_inspection import router as nexus_inspection_router
 from .diagnostic_routes import router as diagnostic_router
 from .control_v2_routes import router as control_v2_router
+from . import workflow_automation
 from .control_ai_routes import router as control_ai_router
 from .recovery import router as recovery_router
 from .browser_crawler import router as browser_crawler_router
@@ -71,6 +72,7 @@ def check_config():
         start_discovery()
     if not ROOT.is_dir():
         raise RuntimeError(f'ASTERION_REMOTE_ROOT not a directory: {ROOT}')
+    workflow_automation.start_worker(safe_path)
 
 
 def safe_path(value: str) -> Path:
@@ -858,4 +860,5 @@ install_stream(app, _desktop_jpeg, _desktop_ws_input)
 
 @app.on_event('shutdown')
 def stop_lan_discovery():
+    workflow_automation.stop_worker()
     stop_discovery()
