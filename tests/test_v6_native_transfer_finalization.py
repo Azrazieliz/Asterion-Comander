@@ -307,7 +307,8 @@ def test_restarted_transfer_can_read_verified_android_completion(tmp_path,monkey
     ident="b"*32
     j.save_transfer_receipt({"id":ident,"state":"verifying","size":SIZE,
         "bytes_sent":SIZE,"android_name":LEGACY["name"],"sha256":EXPECTED,
-        "phone_transfer_id":"phone-identifier","error":None})
+        "phone_transfer_id":"phone-identifier","error":None,
+        "pairing_key":t._pairing_key(t.phone_pairing())})
     calls=[]
     def handler(req):
         calls.append(req.method)
@@ -413,7 +414,8 @@ def _resume_fixture(tmp_path,monkeypatch,source_bytes=b"abcd"):
     digest=hashlib.sha256(b"abcd").hexdigest()
     j.save_transfer_receipt({"id":ident,"state":"transferring","size":4,
         "bytes_sent":2,"android_name":"test.txt","pc_name":"old.txt",
-        "sha256":digest,"phone_transfer_id":"phone-identifier","error":None})
+        "sha256":digest,"phone_transfer_id":"phone-identifier","error":None,
+        "pairing_key":t._pairing_key(t.phone_pairing())})
     return t,j,src,ident,digest
 
 def test_explicit_resume_continues_existing_remote_identity(tmp_path,monkeypatch):
@@ -457,8 +459,10 @@ def test_resume_without_retained_remote_id_refuses_new_start(tmp_path,monkeypatc
     import pytest
     from fastapi import HTTPException
     t,j,src,ident,digest=_resume_fixture(tmp_path,monkeypatch)
+    ident="f"*32
     j.save_transfer_receipt({"id":ident,"state":"outcome_unknown","size":4,
-        "bytes_sent":2,"android_name":"test.txt","sha256":digest})
+        "bytes_sent":2,"android_name":"test.txt","sha256":digest,
+        "pairing_key":t._pairing_key(t.phone_pairing())})
     monkeypatch.setattr(t.httpx,"Client",lambda **kw:pytest.fail("must not connect"))
     with pytest.raises(HTTPException) as exc:
         t.resume_transfer(ident,t.ResumeTransferRequest(pc_path=str(src)),lambda _:src)
@@ -494,3 +498,134 @@ def test_resume_completed_remote_never_writes(tmp_path,monkeypatch):
     t.resume_transfer(ident,t.ResumeTransferRequest(pc_path=str(src)),lambda _:src)
     assert calls==["GET","GET","GET"]
     assert j.get_transfer_receipt(ident)["state"]=="completed"
+
+
+def _forward_fixture(tmp_path,monkeypatch,handler):
+    import hashlib
+    from asterion_remote import native_transfer as t, session_journal as j
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path/"journal"))
+    for name in ("_jobs","_cancels","_active_sources"):
+        monkeypatch.setattr(t,name,{})
+    pair={"base_url":"http://192.168.3.8:8973","token":"a"*64}
+    monkeypatch.setattr(t,"phone_pairing",lambda:dict(pair))
+    class InlineWorker:
+        def submit(self,fn,*args):fn(*args)
+    monkeypatch.setattr(t,"_workers",InlineWorker())
+    src=tmp_path/"file.bin";src.write_bytes(b"abcd")
+    factory=httpx.Client
+    monkeypatch.setattr(t.httpx,"Client",lambda **kw:factory(transport=httpx.MockTransport(handler),**kw))
+    return t,j,src,pair,hashlib.sha256(b"abcd").hexdigest()
+
+
+def test_lost_start_ack_recovers_exact_precommitted_id_after_restart(tmp_path,monkeypatch):
+    import json,hashlib
+    calls=[]
+    ident="7"*32
+    digest=hashlib.sha256(b"abcd").hexdigest()
+    def handler(req):
+        calls.append((req.method,req.url.path))
+        if req.url.path=="/health":
+            return httpx.Response(200,json={"ok":True,"transfer_client_identity_v2":True})
+        if req.url.path=="/transfer/start":
+            assert json.loads(req.content)=={"name":"file.bin","size":4,"sha256":digest,"request_id":ident}
+            # Check actual durable intent before remote dispatch.
+            assert j.get_transfer_receipt(ident)["phone_transfer_id"]==ident
+            raise httpx.ReadTimeout("Lost start acknowledgement",request=req)
+        if req.url.path=="/transfer/status/"+ident:
+            return httpx.Response(200,json={"id":ident,"name":"file.bin","sha256":digest,
+                "received":0,"size":4,"phase":"receiving","chunk_max":4096})
+        if req.url.path=="/transfer/chunk/"+ident:
+            assert req.content==b"abcd"
+            return httpx.Response(200,json={"id":ident,"received":4})
+        if req.url.path=="/transfer/finish/"+ident:
+            return httpx.Response(200,json={"ok":True,"sha256":digest,"size":4,
+                "name":"file.bin","location":"Downloads/Asterion Control/file.bin","uri":"content://media/1"})
+        raise AssertionError(req.url.path)
+    t,j,src,pair,_=_forward_fixture(tmp_path,monkeypatch,handler)
+    data=t.TransferRequest(pc_path=str(src),request_id=ident)
+    assert t.start_transfer(data,lambda _:src)["id"]==ident
+    saved=j.get_transfer_receipt(ident)
+    assert saved["state"]=="outcome_unknown" and saved["transfer_protocol"]==2
+    assert saved["pairing_key"]==t._pairing_key(pair)
+    # Restart drops only RAM; repeated start is status-only, not a second POST.
+    t._jobs.clear()
+    before=list(calls)
+    assert t.start_transfer(data,lambda _:src)["status"]=="outcome_unknown"
+    assert calls==before
+    assert t.transfer_status(ident)["state"]=="outcome_unknown"
+    t.resume_transfer(ident,t.ResumeTransferRequest(pc_path=str(src)),lambda _:src)
+    assert t.transfer_status(ident)["result"]["verified"] is True
+    assert calls.count(("POST","/transfer/start"))==1
+    assert calls.count(("POST","/transfer/finish/"+ident))==1
+
+
+def test_replaced_pairing_or_unbound_legacy_never_probes_forward_receipt(tmp_path,monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    def forbidden(req):pytest.fail("Old phone identity must not be sent")
+    t,j,src,pair,digest=_forward_fixture(tmp_path,monkeypatch,forbidden)
+    ident="8"*32
+    for identity,binding in ((ident,{"pairing_key":t._pairing_key(pair)}),("9"*32,{})):
+        j.save_transfer_receipt({"id":identity,"state":"outcome_unknown","size":4,
+            "bytes_sent":2,"android_name":"file.bin","sha256":digest,"phone_transfer_id":identity,**binding})
+    pair["token"]="b"*64
+    for identity in (ident,"9"*32):
+        assert t.transfer_status(identity)["state"]=="outcome_unknown"
+        assert "pairing cannot be verified" in t.transfer_status(identity)["error"]
+        with pytest.raises(HTTPException) as exc:
+            t.resume_transfer(identity,t.ResumeTransferRequest(pc_path=str(src)),lambda _:src)
+        assert exc.value.status_code==409
+
+
+def test_queued_cancel_never_contacts_phone_even_for_empty_file(tmp_path,monkeypatch):
+    import pytest
+    def forbidden(req):pytest.fail("Cancelled queued job dispatched")
+    t,j,src,pair,digest=_forward_fixture(tmp_path,monkeypatch,forbidden)
+    src.write_bytes(b"")
+    pending=[]
+    class Deferred:
+        def submit(self,fn,*args):pending.append((fn,args))
+    monkeypatch.setattr(t,"_workers",Deferred())
+    ident="6"*32
+    t.start_transfer(t.TransferRequest(pc_path=str(src),request_id=ident),lambda _:src)
+    assert t.cancel_transfer(ident)["ok"] is True
+    fn,args=pending.pop();fn(*args)
+    assert t.transfer_status(ident)["state"]=="cancelled"
+    assert j.get_transfer_receipt(ident)["state"]=="cancelled"
+
+
+def test_repeated_forward_request_is_not_replayed_or_rebound(tmp_path,monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    def forbidden(req):pytest.fail("No network dispatch")
+    t,j,src,pair,digest=_forward_fixture(tmp_path,monkeypatch,forbidden)
+    pending=[]
+    class Deferred:
+        def submit(self,fn,*args):pending.append((fn,args))
+    monkeypatch.setattr(t,"_workers",Deferred())
+    ident="5"*32
+    data=t.TransferRequest(pc_path=str(src),request_id=ident)
+    assert t.start_transfer(data,lambda _:src)["id"]==ident
+    assert t.start_transfer(data,lambda _:src)["id"]==ident
+    assert len(pending)==1
+    with pytest.raises(HTTPException) as exc:
+        t.start_transfer(t.TransferRequest(pc_path=str(src),name="other.bin",request_id=ident),lambda _:src)
+    assert exc.value.status_code==409
+    pair["token"]="b"*64
+    with pytest.raises(HTTPException) as exc:
+        t.start_transfer(data,lambda _:src)
+    assert exc.value.status_code==409
+    assert len(pending)==1
+
+
+def test_transfer_rpc_refuses_response_after_pairing_changes():
+    import pytest
+    from asterion_remote.native_transfer import _TransferTransport
+    pair={"token":"old","base_url":"http://192.168.1.3:8973"}
+    def handler(req):
+        pair["token"]="replacement"
+        return httpx.Response(200,json={"received":4})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        route=_TransferTransport(client,pair["base_url"],"old",lambda:dict(pair))
+        with pytest.raises(RuntimeError,match="authorization changed during request"):
+            route.put(pair["base_url"]+"/transfer/chunk/valid-id-123",content=b"abcd")
