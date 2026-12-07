@@ -1,0 +1,282 @@
+"""Exercise the actual batch coordinator, receipt journal and child byte engines.
+
+The peer is an isolated authenticated protocol fixture; no owner's phone,
+Windows files, release artifact or external upload is used.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from asterion_remote import native_transfer as t, native_transfer_batch as b, session_journal as j
+
+BATCH="a"*32
+DATA={"one.bin":b"one"*5000,"two.bin":bytes(range(256))*3000,"empty.bin":b""}
+PAIR={"base_url":"http://192.168.3.8:8973","token":"x"*64}
+
+
+class Immediate:
+    def submit(self,fn,*args):fn(*args)
+
+
+class Deferred:
+    def __init__(self):self.pending=[]
+    def submit(self,fn,*args):self.pending.append((fn,args))
+    def run(self):
+        fn,args=self.pending.pop(0);fn(*args)
+
+
+class Peer:
+    def __init__(self):
+        self.pair=dict(PAIR)
+        self.started=[];self.finished=[];self.received={};self.plans={}
+        self.reads=[];self.list_calls=0;self.lose_start=False;self.change_export=False
+        self.exports={}
+        for i,(name,data) in enumerate(DATA.items()):
+            ident=str(i+1)*32
+            self.exports[ident]={"id":ident,"name":name,"size":len(data),
+                "sha256":hashlib.sha256(data).hexdigest(),"state":"ready",
+                "expires_at_ms":9_000_000_000_000,"chunk_max":512*1024}
+    def __call__(self,req):
+        assert req.headers["authorization"]=="Bearer "+self.pair["token"]
+        if req.url.host=="127.0.0.1" or req.url.path.startswith("/transfer/export/"):
+            native=req.url.host=="127.0.0.1"
+            body=json.loads(req.content)
+            path=body["path"] if native else req.url.path
+            args=body.get("payload") if native else body
+            if path=="/transfer/export/list":
+                self.list_calls+=1
+                exports=[dict(row) for row in self.exports.values()]
+                if self.change_export and self.list_calls>1:exports[0]["sha256"]="f"*64
+                value={"ok":True,"exports":exports}
+            else:
+                assert path=="/transfer/export/chunk"
+                ident=args["export_id"];meta=self.exports[ident]
+                offset,length=args["offset"],args["length"]
+                self.reads.append((ident,offset))
+                data=DATA[meta["name"]][offset:offset+length]
+                assert len(data)==length
+                value={**meta,"offset":offset,"length":length,
+                    "chunk_sha256":hashlib.sha256(data).hexdigest(),
+                    "data":base64.b64encode(data).decode()}
+            return httpx.Response(200,json={"kind":"json","value":value} if native else value)
+        path=req.url.path
+        if path=="/health":
+            return httpx.Response(200,json={"ok":True,"transfer_client_identity_v2":True})
+        if path=="/transfer/start":
+            plan=json.loads(req.content);ident=plan["request_id"]
+            assert ident not in self.plans
+            # The batch intent and child identity both exist before dispatch.
+            parent=j.read_transfer_batch(BATCH)[1]
+            assert any(row["id"]==ident and row["state"]=="dispatching" for row in parent["children"])
+            assert j.get_transfer_receipt(ident)["phone_transfer_id"]==ident
+            self.started.append(ident);self.plans[ident]=plan;self.received[ident]=bytearray()
+            if self.lose_start:raise httpx.ReadTimeout("Lost start acknowledgement",request=req)
+            return httpx.Response(200,json={**plan,"id":ident,"received":0,"phase":"receiving","chunk_max":512*1024})
+        ident=path.rsplit("/",1)[1]
+        plan=self.plans[ident];data=self.received[ident]
+        if path.startswith("/transfer/chunk/"):
+            assert int(req.headers["x-transfer-offset"])==len(data)
+            data.extend(req.content)
+            return httpx.Response(200,json={"id":ident,"received":len(data)})
+        if path.startswith("/transfer/status/"):
+            return httpx.Response(200,json={**plan,"id":ident,"received":len(data),
+                "phase":"receiving","chunk_max":512*1024})
+        assert path.startswith("/transfer/finish/")
+        assert len(data)==plan["size"] and hashlib.sha256(data).hexdigest()==plan["sha256"]
+        self.finished.append(ident)
+        return httpx.Response(200,json={"ok":True,"size":len(data),"sha256":plan["sha256"],
+            "name":plan["name"],"location":"Downloads/Asterion Control/"+plan["name"],
+            "uri":"content://media/"+str(len(self.finished))})
+
+
+@pytest.fixture
+def env(tmp_path,monkeypatch):
+    peer=Peer()
+    root=tmp_path/"authorized";root.mkdir()
+    source=root/"source";source.mkdir()
+    destination=root/"received";destination.mkdir()
+    for name,data in DATA.items():(source/name).write_bytes(data)
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path/"journal"))
+    for name in ("_jobs","_cancels","_active_sources"):monkeypatch.setattr(t,name,{})
+    monkeypatch.setattr(b,"_active",{})
+    monkeypatch.setattr(b,"_worker",Immediate())
+    monkeypatch.setattr(t,"_workers",Immediate())
+    monkeypatch.setattr(t,"phone_pairing",lambda:dict(peer.pair))
+    factory=httpx.Client
+    monkeypatch.setattr(t.httpx,"Client",lambda **kw:factory(transport=httpx.MockTransport(peer),**kw))
+    def safe(value):
+        path=Path(value).resolve()
+        if not path.is_relative_to(root):raise HTTPException(403,"outside authorized root")
+        return path
+    def forward(*names):
+        return b.BatchRequest(request_id=BATCH,direction="pc_to_phone",
+            paths=[str(source/name) for name in (names or tuple(DATA))])
+    def reverse(*ids):
+        return b.BatchRequest(request_id=BATCH,direction="phone_to_pc",
+            export_ids=list(ids or tuple(peer.exports)),destination_folder=str(destination))
+    return peer,safe,source,destination,forward,reverse
+
+
+def test_forward_batch_actual_bytes_and_durable_replay(env):
+    peer,safe,source,dest,forward,_=env
+    data=forward()
+    assert b.start(data,safe)["id"]==BATCH
+    row=b.status(BATCH)
+    assert row["state"]=="completed" and row["files_verified"]==3
+    assert row["bytes_sent"]==sum(map(len,DATA.values()))
+    assert not row["worker_active"]
+    assert len(peer.started)==len(peer.finished)==3
+    for child in row["children"]:
+        assert bytes(peer.received[child["id"]])==DATA[child["name"]]
+        assert child["sha256"]==hashlib.sha256(DATA[child["name"]]).hexdigest()
+        assert j.get_transfer_receipt(child["id"])["state"]=="completed"
+        assert "source_key" not in child
+    raw=json.dumps(j.read_transfer_batch(BATCH)[1])
+    assert str(source) not in raw and peer.pair["token"] not in raw
+    # A retry cannot re-open sources or replay completed children.
+    for file in source.iterdir():file.unlink()
+    assert b.start(data,safe)["status"]=="completed"
+    assert len(peer.started)==3
+
+
+def test_reverse_batch_actual_multichunk_and_zero_byte_publication(env):
+    peer,safe,source,dest,_,reverse=env
+    data=reverse()
+    b.start(data,safe)
+    row=b.status(BATCH)
+    assert row["state"]=="completed" and row["files_verified"]==3,row
+    assert {file.name:file.read_bytes() for file in dest.iterdir()}==DATA
+    assert len([r for r in peer.reads if r[0]=="2"*32])==2
+    assert not list(dest.glob(".asterion-export-*.part"))
+    previous=list(peer.reads)
+    b.start(data,safe)
+    assert peer.reads==previous
+
+
+def test_batch_preflight_refuses_invalid_file_before_any_dispatch(env):
+    peer,safe,source,_,forward,_=env
+    with pytest.raises(HTTPException) as exc:b.start(forward("one.bin","missing.bin"),safe)
+    assert exc.value.status_code==404
+    assert peer.started==[] and j.read_transfer_batch(BATCH) is None
+
+
+def test_batch_reverse_refuses_existing_destination_before_any_read(env):
+    peer,safe,_,dest,_,reverse=env
+    (dest/"two.bin").write_bytes(b"owner")
+    with pytest.raises(HTTPException) as exc:b.start(reverse(),safe)
+    assert exc.value.status_code==409
+    assert (dest/"two.bin").read_bytes()==b"owner"
+    assert not (dest/"one.bin").exists() and peer.reads==[]
+
+
+def test_cancel_before_dispatch_leaves_all_children_not_submitted(env,monkeypatch):
+    peer,safe,_,_,forward,_=env
+    queued=Deferred();monkeypatch.setattr(b,"_worker",queued)
+    b.start(forward(),safe)
+    assert b.cancel(BATCH)["ok"]
+    queued.run()
+    row=b.status(BATCH)
+    assert row["state"]=="cancelled" and row["files_verified"]==0
+    assert {c["state"] for c in row["children"]}=={"not_submitted"}
+    assert peer.started==[]
+
+
+def test_source_changed_after_preflight_refused_without_dispatch(env,monkeypatch):
+    peer,safe,source,_,forward,_=env
+    queued=Deferred();monkeypatch.setattr(b,"_worker",queued)
+    b.start(forward(),safe)
+    (source/"one.bin").write_bytes(b"changed length")
+    queued.run()
+    row=b.status(BATCH)
+    assert row["state"]=="failed" and row["files_verified"]==0
+    assert {c["state"] for c in row["children"]}=={"not_submitted"}
+    assert peer.started==[]
+
+
+def test_pairing_change_stops_after_first_verified_child(env,monkeypatch):
+    peer,safe,_,_,forward,_=env
+    accept=b._accept
+    def rotate(child,row):
+        accept(child,row);peer.pair["token"]="replacement"
+    monkeypatch.setattr(b,"_accept",rotate)
+    b.start(forward(),safe)
+    row=b.status(BATCH)
+    assert row["state"]=="failed" and row["files_verified"]==1
+    assert [c["state"] for c in row["children"]]==["completed","not_submitted","not_submitted"]
+    assert len(peer.started)==1
+    with pytest.raises(HTTPException) as exc:b.start(forward(),safe)
+    assert exc.value.status_code==409
+
+
+def test_lost_start_stops_batch_and_retains_exact_child_id(env):
+    peer,safe,_,_,forward,_=env
+    peer.lose_start=True
+    b.start(forward(),safe)
+    row=b.status(BATCH)
+    assert row["state"]=="outcome_unknown" and row["files_verified"]==0
+    first=row["children"][0]
+    assert first["state"]=="outcome_unknown"
+    assert j.get_transfer_receipt(first["id"])["phone_transfer_id"]==first["id"]
+    assert [c["state"] for c in row["children"][1:]]==["not_submitted","not_submitted"]
+    b.start(forward(),safe)
+    assert len(peer.started)==1 and peer.finished==[]
+
+
+def test_worker_loss_after_child_publication_reconciles_locally_without_replay(env,monkeypatch):
+    peer,safe,_,_,forward,_=env
+    original=b._accept
+    def stop_after_child(*args):raise SystemExit("test worker stopped after child commit")
+    monkeypatch.setattr(b,"_accept",stop_after_child)
+    with pytest.raises(SystemExit):b.start(forward(),safe)
+    monkeypatch.setattr(b,"_accept",original)
+    t._jobs.clear()
+    row=b.status(BATCH)
+    assert row["state"]=="outcome_unknown" and row["files_verified"]==1
+    assert [c["state"] for c in row["children"]]==["completed","not_submitted","not_submitted"]
+    b.start(forward(),safe)
+    assert len(peer.started)==len(peer.finished)==1
+
+
+def test_changed_prepared_snapshot_stays_pinned_through_child_resume(env):
+    peer,safe,_,dest,_,reverse=env
+    peer.change_export=True
+    b.start(reverse(),safe)
+    row=b.status(BATCH)
+    first=row["children"][0]
+    assert row["state"]=="outcome_unknown" and first["state"]=="outcome_unknown"
+    assert peer.reads==[] and not list(dest.iterdir())
+    retained=j.get_transfer_receipt(first["id"])
+    assert retained["expected_export_sha256"]==peer.exports["1"*32]["sha256"]
+    t.start_export_receive(t.ExportReceiveRequest(export_id="1"*32,
+        pc_path=str(dest/"one.bin")),safe,expected_id=first["id"])
+    assert t.transfer_status(first["id"])["state"]=="outcome_unknown"
+    assert peer.reads==[] and not list(dest.iterdir())
+
+
+def test_identity_cannot_bind_different_manifest_or_single_file(env,monkeypatch):
+    peer,safe,source,_,forward,_=env
+    queued=Deferred();monkeypatch.setattr(b,"_worker",queued)
+    b.start(forward(),safe)
+    with pytest.raises(HTTPException) as exc:b.start(forward("one.bin"),safe)
+    assert exc.value.status_code==409
+    with pytest.raises(ValueError):
+        j.save_transfer_receipt({"id":BATCH,"state":"queued"})
+    assert len(queued.pending)==1
+    assert peer.started==[]
+
+
+def test_batch_request_rejects_mixed_directions_and_unbounded_lists():
+    with pytest.raises(ValidationError):
+        b.BatchRequest(request_id=BATCH,direction="pc_to_phone",paths=["a"],export_ids=["1"*32])
+    with pytest.raises(ValidationError):
+        b.BatchRequest(request_id=BATCH,direction="pc_to_phone",paths=["a"]*65)
+    with pytest.raises(ValidationError):
+        b.BatchRequest(request_id=BATCH,direction="phone_to_pc",export_ids=["not-an-id"],destination_folder=".")
