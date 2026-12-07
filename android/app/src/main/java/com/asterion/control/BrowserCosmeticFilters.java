@@ -20,7 +20,8 @@ import java.util.Set;
 final class BrowserCosmeticFilters {
     private static final int MAX_SELECTOR_CHARS=320;
     private static final int MAX_RULES=90000;
-    private static final int MAX_CSS_CHARS=170000;
+    // Bound each WebView IPC, not the total number of applicable rules.
+    private static final int MAX_CSS_CHARS=96000;
     private static final int MAX_DOMAIN_CHARS=180;
     private static final String HIDE="{display:none!important;visibility:hidden!important}\n";
     private BrowserCosmeticFilters(){}
@@ -83,10 +84,11 @@ final class BrowserCosmeticFilters {
 
     static final class Builder {
         private final List<Rule> rules=new ArrayList<>();
+        private final Set<String> seen=new LinkedHashSet<>();
         private int parsed=0;
         int parsed(){return parsed;}
         void accept(String line){
-            if(rules.size()>=MAX_RULES||line==null||line.length()>1500)return;
+            if(rules.size()>=MAX_RULES||line==null||line.length()>1500||seen.contains(line))return;
             int exceptionAt=line.indexOf("#@#");
             boolean exception=exceptionAt>=0;
             int at=exception?exceptionAt:line.indexOf("##");
@@ -108,6 +110,7 @@ final class BrowserCosmeticFilters {
                 }
             }
             rules.add(new Rule(selector,exception,includes,excludes));
+            seen.add(line);
             parsed++;
         }
         Book build(){
@@ -119,10 +122,10 @@ final class BrowserCosmeticFilters {
         private final List<Rule> rules;
         private Book(List<Rule> rules){this.rules=rules;}
         int count(){return rules.size();}
-        String cssForHost(String rawHost){
-            if(rawHost==null)return "";
+        List<String> cssBatchesForHost(String rawHost){
+            if(rawHost==null)return Collections.emptyList();
             String host=rawHost.toLowerCase(Locale.ROOT);
-            if(!domainValid(host))return "";
+            if(!domainValid(host))return Collections.emptyList();
             Set<String> targeted=new LinkedHashSet<>(),generic=new LinkedHashSet<>(),exceptions=new LinkedHashSet<>();
             for(Rule rule:rules){
                 if(!rule.applies(host))continue;
@@ -130,16 +133,26 @@ final class BrowserCosmeticFilters {
                 else if(rule.domains.length>0)targeted.add(rule.selector);
                 else generic.add(rule.selector);
             }
-            // Site-scoped rules should not be starved by the generic CSS
-            // budget. Still apply every matching exception before output.
+            // Apply all matching exceptions before producing any chunk.
+            // Domain-specific rules are delivered first. The prior single
+            // 170k character ceiling silently discarded late generic rules.
             Set<String> hides=new LinkedHashSet<>(targeted);hides.addAll(generic);
-            StringBuilder out=new StringBuilder();
+            List<String> batches=new ArrayList<>();
+            StringBuilder out=new StringBuilder(MAX_CSS_CHARS);
             for(String selector:hides){
                 if(exceptions.contains(selector))continue;
-                if(out.length()+selector.length()+HIDE.length()>MAX_CSS_CHARS)break;
+                if(out.length()+selector.length()+HIDE.length()>MAX_CSS_CHARS){
+                    batches.add(out.toString());out.setLength(0);
+                }
                 out.append(selector).append(HIDE);
             }
-            return out.toString();
+            if(out.length()>0)batches.add(out.toString());
+            return Collections.unmodifiableList(batches);
+        }
+        // JVM diagnostics and compatibility callers can inspect all emitted
+        // CSS. Production WebView delivery uses the bounded chunks directly.
+        String cssForHost(String rawHost){
+            return String.join("",cssBatchesForHost(rawHost));
         }
     }
 }
