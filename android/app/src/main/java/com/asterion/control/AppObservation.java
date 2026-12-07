@@ -143,24 +143,35 @@ final class AppObservation {
       }
     });
   }
-  static synchronized void sample(Context c) {
-    if(!enabled(c)||!CaptureService.active)return;
+  static void sample(Context c) {
+    final String pkg;
+    final long epoch;
     long now=SystemClock.elapsedRealtime();
-    if(lastFrameMs>0&&now-lastFrameMs<Math.max(MIN_FRAME_MS,PerformanceManager.observationIntervalMs()))return;
-    String pkg=target(c);
+    synchronized(AppObservation.class){
+      if(!enabled(c)||!CaptureService.active)return;
+      if(lastFrameMs>0&&now-lastFrameMs<Math.max(MIN_FRAME_MS,PerformanceManager.observationIntervalMs()))return;
+      pkg=target(c);epoch=generation;
+      if(!pkg.equals(foreground))return;
+    }
+    // currentPackage posts to Accessibility's main thread. Never await
+    // that callback while holding the observation lock (Accessibility
+    // events and the owner's Stop action also acquire it).
     ControlAccessibilityService access=ControlAccessibilityService.active;
-    if(access==null || !pkg.equals(access.currentPackage())||!pkg.equals(foreground))return;
+    if(access==null||!pkg.equals(access.currentPackage()))return;
     CaptureService.Frame snapshot=CaptureService.currentFrame(1200L);
-    if(snapshot==null||snapshot.capturedElapsedMs<Math.max(startedElapsed,foregroundSince)+FOREGROUND_SETTLE_MS)return;
+    if(snapshot==null)return;
     byte[] bytes=snapshot.jpeg;
     if(bytes==null||bytes.length<2048||bytes.length>1500000)return;
-    // The published Frame is immutable. Recheck the actual foreground and
-    // current consent before queuing. Never retain a different app's raster.
-    if(!pkg.equals(access.currentPackage())||!pkg.equals(foreground))return;
-    long epoch=generation,wall=snapshot.capturedAtMs;
+    if(!pkg.equals(access.currentPackage()))return;
+    long wall=snapshot.capturedAtMs;
     Context app=c.getApplicationContext();
-    lastFrameMs=now;
-    enqueue(()->{
+    synchronized(AppObservation.class){
+      if(!current(app,epoch,pkg)||access!=ControlAccessibilityService.active||
+         !CaptureService.active||!pkg.equals(foreground)||
+         !snapshot.fresh(SystemClock.elapsedRealtime(),1200L)||
+         snapshot.capturedElapsedMs<Math.max(startedElapsed,foregroundSince)+FOREGROUND_SETTLE_MS)return;
+      lastFrameMs=now;
+      enqueue(()->{
       synchronized(AppObservation.class){
         if(!current(app,epoch,pkg))return;
         File file=null;boolean created=false;
@@ -183,7 +194,8 @@ final class AppObservation {
           dropped++;
         }
       }
-    });
+      });
+    }
   }
   static synchronized JSONObject recentEvents(Context c,int limit)throws Exception {
     limit=Math.max(1,Math.min(limit,80));
@@ -248,9 +260,33 @@ final class AppObservation {
     if(dir==null)return null;
     File file=new File(dir,name);
     if(!file.isFile()||file.length()<2048||file.length()>1500000)return null;
+    byte[] pixels;
     try(java.io.FileInputStream stream=new java.io.FileInputStream(file)){
-      return stream.readAllBytes();
+      pixels=stream.readNBytes(1500001);
     }
+    if(pixels.length<2048||pixels.length>1500000)return null;
+    // A filename alone is not evidence that these bytes belong to the
+    // selected application. Verify the retained manifest and exact digest.
+    String pkg=target(c);
+    StringBuilder digest=new StringBuilder();
+    for(byte b:MessageDigest.getInstance("SHA-256").digest(pixels))
+      digest.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+    File manifest=new File(dir,"frames.jsonl");
+    if(!manifest.isFile()||manifest.length()>MAX_LOG_BYTES)return null;
+    boolean matched=false;
+    try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(
+      new java.io.FileInputStream(manifest),StandardCharsets.UTF_8))){
+      String line;
+      while((line=reader.readLine())!=null){
+        JSONObject entry;
+        try{entry=new JSONObject(line);}catch(Exception invalid){continue;}
+        if(!name.equals(entry.optString("frame")))continue;
+        if(!pkg.equals(entry.optString("package"))||entry.optLong("bytes",-1)!=pixels.length||
+           !digest.toString().equals(entry.optString("sha256")))return null;
+        matched=true;
+      }
+    }
+    return matched?pixels:null;
   }
   static synchronized byte[] latestRecordedFrame(Context c)throws Exception {
     return recordedFrame(c,latestFrame);
