@@ -18,6 +18,15 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.retainsPairedLan(origin,"http://192.168.1.43:8911",identity,identity,true));
         expect(false,VpnEvidencePolicy.retainsPairedLan(origin,origin,identity,VpnEvidencePolicy.pairingIdentity(windows,"q".repeat(43)),true));
         expect(false,VpnEvidencePolicy.retainsPairedLan(origin,origin,"","",true));
+        expect("wifi-2",VpnEvidencePolicy.uniqueReplacementLan(java.util.List.of("wifi-2")));
+        expect(true,VpnEvidencePolicy.uniqueReplacementLan(java.util.List.of())==null);
+        expect(true,VpnEvidencePolicy.uniqueReplacementLan(java.util.List.of("wifi-2","ethernet"))==null);
+        expect(true,VpnEvidencePolicy.uniqueReplacementLan(null)==null);
+        expect(true,VpnEvidencePolicy.sameRenewalEpoch(4,4,true,false));
+        expect(false,VpnEvidencePolicy.sameRenewalEpoch(4,5,true,false));
+        expect(false,VpnEvidencePolicy.sameRenewalEpoch(4,4,false,false));
+        expect(false,VpnEvidencePolicy.sameRenewalEpoch(4,4,true,true));
+        expect(false,VpnEvidencePolicy.sameRenewalEpoch(-1,-1,true,false));
         expect(true,VpnEvidencePolicy.mayCommitEnrollment("attempt","attempt",false,false,false));
         expect(false,VpnEvidencePolicy.mayCommitEnrollment("old","new",false,false,false));
         expect(false,VpnEvidencePolicy.mayCommitEnrollment(null,"attempt",false,false,false));
