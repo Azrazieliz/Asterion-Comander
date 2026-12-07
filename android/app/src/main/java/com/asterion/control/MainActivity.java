@@ -825,20 +825,21 @@ public final class MainActivity extends Activity {
                   .append("\nMeasured median short download: ")
                   .append(evidence.optDouble("median_sample_mbps",0))
                   .append(" Mbps\n")
+                  .append("HTTPS response headers (median): ").append(evidence.optDouble("median_https_response_headers_ms")).append(" ms\n")
                   .append("Physical transport: ").append(evidence.optString("physical_transport","unknown"))
                   .append("\nObserved public IPv6: ").append(evidence.optString("public_ipv6","").isEmpty()?"Unavailable":evidence.optString("public_ipv6"))
                   .append("\nAndroid VPN route: ").append(evidence.optBoolean("android_vpn_route_observed")?"Observed":"No")
                   .append("\nPublic IPv4/IPv6 route coverage: ").append(evidence.optBoolean("public_ipv4_route_coverage")?"yes":"no").append(" / ").append(evidence.optBoolean("public_ipv6_route_coverage")?"yes":"no")
                   .append("\nSelected-network DNS resolution: ").append(evidence.optBoolean("dns_resolution_through_selected_network")?"Observed":"Unavailable").append("\n");
-                if(baseline)builder.append(
-                  "\nBaseline recorded for the next 24 hours. "+
-                  "Activate the configured VPN, then run step 2.");
+                if(baseline)builder.append(evidence.optBoolean("baseline_saved")?
+                  "\nBaseline recorded on this physical network and boot for the next 24 hours. Activate VPN, then run step 2.":
+                  "\nPhysical network or boot identity unavailable; baseline not accepted. Repeat on a single known connection.");
                 else{
                   boolean known=evidence.optBoolean("baseline_available",false);
                   builder.append("\nPrevious baseline: ")
                     .append(known?
                       evidence.optString("previous_public_ipv4","unknown"):
-                      "Unavailable, stale or not the same known transport")
+                      "Unavailable, stale, different network or boot")
                     .append("\nPublic-IP replacement verified: ")
                     .append(evidence.optBoolean("ip_replacement_verified",false)?
                       "YES for this measurement":"NO")
@@ -850,6 +851,7 @@ public final class MainActivity extends Activity {
                       "short_sample_within_25_percent_loss",false)?
                       "met":"not met");
                   else builder.append("cannot compare");
+                  builder.append("\nMeasured tunnel traffic and peer evidence: ").append(evidence.optBoolean("tunnel_traffic_observed_during_measurement")?"Observed":"Not established");
                   builder.append("\nIPv6 assessment: ").append(evidence.optString("ipv6_assessment","inconclusive").replace('_',' '));
                 }
                 builder.append("\n\nExternal DNS leakage, leak-free IPv6 routing, provider trust, exit country, IP rotation and sustained throughput are NOT certified.");
