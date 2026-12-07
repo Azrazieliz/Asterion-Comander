@@ -68,6 +68,14 @@
           android:configChanges="orientation|screenSize|keyboardHidden"/>
       <service android:name="org.torproject.jni.TorService" android:exported="false"
           android:process=":asterion_tor" tools:replace="android:exported,android:process"/>
+      <receiver android:name=".ReminderAlarmReceiver" android:enabled="true" android:exported="false">
+        <intent-filter>
+          <action android:name="android.intent.action.BOOT_COMPLETED"/>
+          <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+          <action android:name="android.intent.action.TIME_SET"/>
+          <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+        </intent-filter>
+      </receiver>
       <receiver android:name=".RestoreReceiver" android:enabled="true" android:exported="false">
         <intent-filter>
           <action android:name="android.intent.action.BOOT_COMPLETED"/>
