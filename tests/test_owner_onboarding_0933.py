@@ -58,8 +58,13 @@ class OwnerOnboardingTests(unittest.TestCase):
                       "Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES",
                       "Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS"):
             self.assertIn(route,permissions)
-        self.assertIn("openOwnAppSettings();break;",permissions)
+        self.assertIn("openHubAppSettings();break;",permissions)
         self.assertIn("Settings.ACTION_APPLICATION_DETAILS_SETTINGS",s)
+        self.assertIn("Settings.ACTION_APP_NOTIFICATION_SETTINGS",permissions)
+        self.assertIn("HUB_SETTINGS_REQUEST",s)
+        self.assertIn("ControlPermissionMatrix.status(this)",permissions)
+        self.assertIn('setAction("STOP")',permissions)
+        self.assertIn("returnToPermissionHubAfterCapture=true;beginCapture();",permissions)
         self.assertIn("HUB_MICROPHONE_REQUEST",permissions)
         self.assertIn("HUB_NOTIFICATION_REQUEST",permissions)
         self.assertIn("if(request==HUB_MICROPHONE_REQUEST||request==HUB_NOTIFICATION_REQUEST)",s)
