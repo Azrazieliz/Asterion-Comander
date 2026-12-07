@@ -89,6 +89,9 @@ RECONCILE_PER_CYCLE = 3
 TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume","phone_transfer_batch_start",
                               "phone_export_receive","phone_export_resume"))
 PRECOMMITTED_TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_batch_start"))
+FOLDER_OPERATION="pc_folder_operation_start"
+PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION}
+FOLDER_STATES=frozenset(("queued","packing","verifying","restoring","completed","failed","cancelled","outcome_unknown"))
 REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
 TRANSFER_STATES=frozenset(("queued","hashing","starting","transferring","verifying","publishing","cancelling",
                            "completed","failed","cancelled","outcome_unknown"))
@@ -208,6 +211,60 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             changed.append(Path('results')/(identity+'.json'))
     for path,receipt in pending:
         identity=path.stem
+        if receipt.get("operation")==FOLDER_OPERATION:
+            expected=github_bridge.folder_operation_request_id({"id":identity})
+            binding=receipt.get("result")
+            if (not isinstance(binding,dict) or binding.get("id")!=expected or
+                binding.get("action") not in ("prepare","restore")):
+                record(identity,dict(receipt,ok=False,status="uncertain",error="Original folder operation binding unavailable"))
+                continue
+            try:
+                job=run({"op":"pc_folder_operation_status","params":{"operation_id":expected}},key)
+            except Exception as exc:
+                if "404" in str(exc):
+                    record(identity,dict(receipt,ok=False,status="uncertain",
+                        error="Original folder receipt unavailable; no replay"))
+                continue
+            if (not isinstance(job,dict) or job.get("id")!=expected or job.get("action")!=binding["action"]):
+                record(identity,dict(receipt,ok=False,status="uncertain",error="Folder receipt identity mismatch"));continue
+            state=job.get("state")
+            if state not in ("completed","failed","cancelled","outcome_unknown") or job.get("worker_active") is not False:
+                continue
+            evidence=job.get("result")
+            verified=False
+            if state=="completed" and isinstance(evidence,dict) and evidence.get("verified") is True:
+                from pathlib import PureWindowsPath, PurePosixPath
+                from .folder_bundle import segment
+                try:
+                    root=segment(evidence["root"])
+                    files,dirs,size=(evidence[k] for k in ("files","directories","bytes"))
+                    if (any(type(x) is not int for x in (files,dirs,size)) or files<0 or dirs<1 or
+                        files+dirs>4097 or not 0<=size<=(1<<53)-1 or job.get("phase_bytes")!=size):
+                        raise ValueError("Invalid folder counts")
+                    field="bundle_path" if binding["action"]=="prepare" else "restored_path"
+                    output=evidence[field]
+                    if not isinstance(output,str) or not 1<=len(output)<=4096 or any(ord(c)<32 or ord(c)==127 for c in output):
+                        raise ValueError("Invalid folder output")
+                    path_type=PureWindowsPath if PureWindowsPath(output).drive else PurePosixPath
+                    target=path_type(output)
+                    if not target.is_absolute() or ".." in target.parts:
+                        raise ValueError("Output must be an absolute authorized path")
+                    if binding["action"]=="prepare":
+                        if (target.name!="Control-"+expected+".control-folder.zip" or
+                            type(evidence.get("bundle_bytes")) is not int or
+                            not max(1,size)<=evidence["bundle_bytes"]<=(1<<53)-1):
+                            raise ValueError("Prepared archive identity differs")
+                    elif target.name!=root:
+                        raise ValueError("Restored root differs")
+                    verified=True
+                except (KeyError,TypeError,ValueError):
+                    verified=False
+            terminal="complete" if verified else "error" if state in ("failed","cancelled") else "uncertain"
+            record(identity,dict(receipt,ok=verified,status=terminal,
+                result={"id":expected,"action":binding["action"],"state":state,
+                        "receipt":evidence if verified else None},
+                error="" if verified else "Folder publication not verified; inspect original destination"))
+            continue
         if receipt.get('status')=='running':
             # Only precommitted transfer protocols have exact native IDs
             # before dispatch. Other interrupted operations are never replayed.
@@ -635,6 +692,9 @@ def cycle(key):
                 body=github_bridge.batch_transfer_body(task)
                 marker.update(operation=task['op'],result={"id":body["request_id"],"kind":"batch",
                     "direction":body["direction"],"files_total":len(body.get("paths") or body["export_ids"])})
+            elif task['op']==FOLDER_OPERATION:
+                body=github_bridge.folder_operation_body(task)
+                marker.update(operation=FOLDER_OPERATION,result={"id":body["request_id"],"action":body["action"]})
         except Exception as exc:
             parse_error=exc
         # This receipt prevents replay after crashes but is not a success claim.
@@ -647,20 +707,24 @@ def cycle(key):
             if parse_error is not None:raise parse_error
             response=run(task,key)
             transfer=task['op'] in TRANSFER_OPERATIONS
-            asynchronous=task['op']=='pc_command' or transfer
-            expected=TRANSFER_STATES if transfer else frozenset(("running",))
+            folder=task['op']==FOLDER_OPERATION
+            asynchronous=task['op']=='pc_command' or transfer or folder
+            expected=FOLDER_STATES if folder else TRANSFER_STATES if transfer else frozenset(("running",))
             accepted=(asynchronous and isinstance(response,dict)
-                and response.get('status') in expected
+                and response.get('state' if folder else 'status') in expected
                 and isinstance(response.get('id'),str)
                 and re.fullmatch(r"[a-f0-9]{32}",response['id']) is not None
                 and (task['op'] not in REVERSE_OPERATIONS or response.get('direction')=='phone_to_pc'))
-            if accepted and marker.get('operation') in PRECOMMITTED_TRANSFER_OPERATIONS and response['id']!=marker['result']['id']:
+            if accepted and marker.get('operation') in PRECOMMITTED_OPERATIONS and response['id']!=marker['result']['id']:
                 accepted=False
+            if accepted and folder:
+                accepted=response.get("action")==marker["result"]["action"]
+                if accepted:response={**marker["result"],"state":response["state"]}
             if accepted and marker.get('operation')=="phone_transfer_batch_start":
                 accepted=response.get("kind")=="batch" and response.get("direction")==marker["result"]["direction"]
                 if accepted:response={**response,**marker["result"]}
             if asynchronous and not accepted:
-                if marker.get('operation') in PRECOMMITTED_TRANSFER_OPERATIONS:
+                if marker.get('operation') in PRECOMMITTED_OPERATIONS:
                     reply=dict(marker,error='Start acknowledgement unverified; reconcile original receipt only')
                 else:
                     reply={'id':identity,'ok':False,'status':'uncertain',
@@ -670,14 +734,14 @@ def cycle(key):
                 reply={'id':identity,'ok':True,
                        'status':'accepted' if accepted else 'complete',
                        'result':response}
-            if accepted and transfer:
+            if accepted and (transfer or folder):
                 reply['operation']=task['op']
             reply['elapsed_ms']=round((time.monotonic()-started)*1000)
         except urllib.error.HTTPError as exc:
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':'Native Control HTTP '+str(exc.code),'http_status':exc.code}
-            if marker.get('operation') in PRECOMMITTED_TRANSFER_OPERATIONS and (exc.code in (408,500,502,503,504)):
+            if marker.get('operation') in PRECOMMITTED_OPERATIONS and (exc.code in (408,500,502,503,504)):
                 reply=dict(marker,error='Native start response uncertain; reconcile original receipt only',
                            elapsed_ms=reply['elapsed_ms'])
             if exc.code==429:
@@ -689,7 +753,7 @@ def cycle(key):
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':str(exc)[:500]}
-            if marker.get('operation') in PRECOMMITTED_TRANSFER_OPERATIONS and not isinstance(exc,ValueError):
+            if marker.get('operation') in PRECOMMITTED_OPERATIONS and not isinstance(exc,ValueError):
                 reply=dict(marker,error='Native start acknowledgement uncertain; reconcile original receipt only',
                            elapsed_ms=reply['elapsed_ms'])
         # A retained running marker is already durable. Promote it to an
