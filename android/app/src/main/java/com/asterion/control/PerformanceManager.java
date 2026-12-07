@@ -31,7 +31,7 @@ final class PerformanceManager {
   private static final PerformancePolicy.Governor governor=new PerformancePolicy.Governor();
   private static CaptureService.Metrics previousCapture;
   private static PerformancePolicy.Measurement measured=PerformancePolicy.measure(false,false,0,0,0,0,0);
-  private static long measuredWindowMs=0,boostElapsedDeadline=0;
+  private static long measuredWindowMs=0,boostElapsedDeadline=0,lastPressureSampleElapsed=-1;
   private static boolean memoryKnown=false;
   private static final long BOOST_DURATION_MS=PerformancePolicy.BOOST_MS;
   private static final String[] MODES={"automatic","foreground","full","quiet"};
@@ -136,9 +136,12 @@ final class PerformanceManager {
     }
     // A user mode, pressure ceiling and measured encoder load are combined;
     // a safety limit can never increase a previously quieter workload.
+    boolean distinctPressureSample=lastPressureSampleElapsed<0||
+      now-lastPressureSampleElapsed>=SAMPLE_INTERVAL_MS;
+    if(distinctPressureSample)lastPressureSampleElapsed=now;
     PerformancePolicy.Budget budget=governor.update(mode,thermal,memoryKnown,pressure,
       percent>=0&&percent<15&&!plugged,capture.generation,
-      measured.available?measured.meanEncodeMs:Double.NaN);
+      distinctPressureSample&&measured.available?measured.meanEncodeMs:Double.NaN,distinctPressureSample);
     tune(budget.interval,budget.quality,budget.observation,mode,budget.reason);
   }
 
