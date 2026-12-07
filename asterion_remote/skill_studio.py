@@ -220,15 +220,22 @@ def _run_receipt(row):
             "replay_allowed":False,"reason":"Session admission not established; review before starting a new run"}
 
 
-def runs(skill_id:str,limit:int=40)->dict:
+def runs(skill_id:str,limit:int=40,request_id:str|None=None)->dict:
     _valid_id(skill_id)
     if not 1<=limit<=100:raise ValueError("invalid_limit")
+    if request_id is not None and (not isinstance(request_id,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}",request_id)):
+        raise ValueError("invalid_request_id")
     with _LOCK:
         db=_db()
         try:
             if db.execute("SELECT 1 FROM skills WHERE id=?",(skill_id,)).fetchone() is None:raise KeyError(skill_id)
-            records=[dict(row) for row in db.execute(
-                "SELECT * FROM skill_runs WHERE skill_id=? ORDER BY created_ms DESC LIMIT ?",(skill_id,limit))]
+            if request_id is None:
+                rows=db.execute("SELECT * FROM skill_runs WHERE skill_id=? ORDER BY created_ms DESC LIMIT ?",(skill_id,limit))
+            else:
+                # A retained admission must remain recoverable after later
+                # occurrences have displaced it from the bounded history view.
+                rows=db.execute("SELECT * FROM skill_runs WHERE skill_id=? AND request_id=?",(skill_id,request_id))
+            records=[dict(row) for row in rows]
         finally:db.close()
         return {"ok":True,"id":skill_id,"items":[{"request_id":row["request_id"],"version":row["version"],
             "sha256":row["sha256"],"approval_ms":row["approval_ms"],"created_ms":row["created_ms"],
