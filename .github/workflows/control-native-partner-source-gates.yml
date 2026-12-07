@@ -120,6 +120,8 @@ jobs:
           java -cp /tmp/partner-policy com.asterion.control.VpnEvidencePolicyTest
           javac -encoding UTF-8 -d /tmp/partner-policy android/app/src/main/java/com/asterion/control/PerformancePolicy.java tests/java/com/asterion/control/PerformancePolicyTest.java
           java -cp /tmp/partner-policy com.asterion.control.PerformancePolicyTest
+          javac -encoding UTF-8 -d /tmp/partner-policy android/app/src/main/java/com/asterion/control/NativeRequestInput.java tests/java/com/asterion/control/NativeRequestInputTest.java
+          java -cp /tmp/partner-policy com.asterion.control.NativeRequestInputTest
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
