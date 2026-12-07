@@ -738,7 +738,7 @@ async function system(){
 // Never replay a mutating submission automatically. Only read-only status polls
 // and exact-range export reads are repeatable.
 const transferUi={offer:null,offers:[],row:null,id:'',busy:false,poll:null,generation:0,
- pickerMode:'source',folder:'.',folderRevision:0,offerRevision:0,unresolved:false};
+ pickerMode:'source',folder:'.',folderRevision:0,offerRevision:0,unresolved:false,batchExports:new Set(),batchId:''};
 function transferMessage(message){$('#transfer-status').textContent=message;}
 function transferError(err){
  const message=String(err?.message||err||'Connection unavailable');
@@ -752,7 +752,8 @@ function transferSize(value){
 function transferPhase(row){
  const names={queued:'Queued',hashing:'Reading source',starting:'Opening transfer',transferring:'Transferring',
    verifying:'Verifying',publishing:'Saving verified file',completed:'Completed',
-   failed:'Failed',cancelled:'Cancelled',cancelling:'Cancelling',outcome_unknown:'Needs review'};
+   failed:'Failed',cancelled:'Cancelled',cancelling:'Cancelling',outcome_unknown:'Needs review',
+   pending:'Waiting',dispatching:'Submitting file',not_submitted:'Not submitted'};
  return names[row?.state]||'Status unverified';
 }
 function transferVerified(row){
@@ -778,6 +779,10 @@ function transferControls(){
     !transferUi.offer||transferUi.offer.id!==row.export_id||!$('#transfer-destination').value.trim():
     !row.phone_transfer_id||!$('#transfer-source').value.trim());
  $('#transfer-refresh').disabled=!state.token||transferUi.busy;
+ const paths=batchPaths();
+ $('#transfer-batch-send').disabled=!ready||paths.length<1||paths.length>64||paths.some(p=>p.length>2048);
+ $('#transfer-batch-receive').disabled=!ready||!transferUi.batchExports.size||
+   !$('#transfer-batch-folder').value.trim();
 }
 function transferRemember(id){
  if(!transferIdentity(id))throw Error('Invalid transfer receipt identity');
@@ -787,8 +792,86 @@ function transferRemember(id){
 function pauseTransferPolling(){
  clearTimeout(transferUi.poll);transferUi.poll=null;transferUi.generation++;
 }
+function batchPaths(){
+ return $('#transfer-batch-source').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+}
+function renderBatchOffers(){
+ const list=$('#transfer-batch-export-list');list.replaceChildren();
+ const current=new Set(transferUi.offers.map(x=>x.id));
+ transferUi.batchExports=new Set([...transferUi.batchExports].filter(id=>current.has(id)));
+ if(!current.size){list.textContent='No prepared phone files available.';return;}
+ for(const offer of transferUi.offers){
+  const label=document.createElement('label');
+  const box=document.createElement('input');box.type='checkbox';box.checked=transferUi.batchExports.has(offer.id);
+  box.addEventListener('change',()=>{
+   if(box.checked)transferUi.batchExports.add(offer.id);else transferUi.batchExports.delete(offer.id);
+   transferControls();
+  });
+  const title=document.createElement('span');title.textContent=offer.name+' · '+transferSize(offer.size);
+  label.append(box,title);list.append(label);
+ }
+}
+function renderBatch(row){
+ if(!Array.isArray(row.children)||row.children.length<1||row.children.length>64||
+    row.files_total!==row.children.length||!['pc_to_phone','phone_to_pc'].includes(row.direction)||
+    typeof row.worker_active!=='boolean')throw Error('Invalid multi-file receipt');
+ const ids=new Set();let total=0,sent=0,verified=0;
+ for(const child of row.children){
+  if(!child||!transferIdentity(child.id)||ids.has(child.id)||typeof child.name!=='string'||
+    !Number.isSafeInteger(child.size)||child.size<0||!Number.isSafeInteger(child.bytes_sent)||
+    child.bytes_sent<0||child.bytes_sent>child.size)throw Error('Invalid individual file receipt');
+  ids.add(child.id);total+=child.size;sent+=child.bytes_sent;
+  if(child.verified===true){
+   if(!transferVerified({...child,direction:row.direction}))throw Error('Unverified completed child');
+   verified++;
+  }else if(child.state==='completed')throw Error('Missing verification for completed child');
+ }
+ if(!Number.isSafeInteger(total)||!Number.isSafeInteger(sent)||total!==row.size||sent!==row.bytes_sent||
+    verified!==row.files_verified||(row.state==='completed')!==(verified===row.children.length))
+   throw Error('Inconsistent multi-file totals');
+ transferUi.row=row;transferUi.unresolved=false;transferUi.batchId=row.id;
+ $('#transfer-title').textContent=(row.direction==='phone_to_pc'?'Phone to Windows':'Windows to phone')+' · '+row.files_total+' files';
+ $('#transfer-phase').textContent=row.state==='completed'?'Verified':transferPhase(row);
+ $('#transfer-phase').dataset.kind=row.state==='completed'?'success':row.worker_active?'neutral':'warning';
+ $('#transfer-progress').value=total>0?100*sent/total:(row.state==='completed'?100:0);
+ $('#transfer-count').textContent=verified+' / '+row.files_total+' files verified · '+transferSize(sent)+' / '+transferSize(total);
+ $('#transfer-checksum').hidden=true;$('#transfer-checksum').textContent='';
+ const list=$('#transfer-batch-children');list.replaceChildren();list.hidden=false;
+ for(const child of row.children){
+  const panel=document.createElement('div');
+  const name=document.createElement('strong');name.textContent=child.name;
+  const detail=document.createElement('div');detail.textContent=transferPhase(child)+' · '+transferSize(child.bytes_sent)+' / '+transferSize(child.size);
+  panel.append(name,detail);
+  if(child.verified===true){
+   const evidence=document.createElement('div');evidence.textContent='SHA-256 · '+child.sha256;panel.append(evidence);
+  }
+  if(!row.worker_active&&!['pending','not_submitted'].includes(child.state)){
+   const button=document.createElement('button');button.type='button';button.textContent='Inspect file receipt';
+   button.addEventListener('click',async()=>{
+    if(transferActive()||transferUi.busy)return;
+    transferRemember(child.id);transferUi.row=null;transferControls();await pollTransfer(child.id);
+   });
+   panel.append(button);
+  }
+  list.append(panel);
+ }
+ transferMessage(row.state==='completed'?'Every file has an independently verified destination receipt.':
+  row.worker_active?'Files are dispatched individually. Cancellation stops further submissions.':
+  'Batch stopped before full verification. Inspect individual receipts. Files marked Not submitted were not started; no automatic replay.');
+ transferControls();
+}
 function renderTransfer(row){
  if(row.id!==transferUi.id)throw Error('A different transfer receipt was returned');
+ if(row.kind==='batch'){renderBatch(row);return;}
+ const batchList=$('#transfer-batch-children');batchList.replaceChildren();batchList.hidden=true;
+ if(transferIdentity(transferUi.batchId)&&transferUi.batchId!==row.id){
+  const back=document.createElement('button');back.type='button';back.textContent='Return to multi-file receipt';
+  back.addEventListener('click',async()=>{
+   if(transferActive()||transferUi.busy)return;
+   transferRemember(transferUi.batchId);transferUi.row=null;await pollTransfer(transferUi.id);
+  });
+  batchList.append(back);batchList.hidden=false;
+ }
  transferUi.row=row;transferUi.unresolved=false;
  const reverse=row.direction==='phone_to_pc';
  const verified=transferVerified(row);
@@ -866,6 +949,7 @@ async function refreshTransferOffer(){
  const generation=++transferUi.offerRevision;
  const previous=transferUi.offer?.id;
  transferUi.offers=[];transferUi.offer=null;transferControls();
+ $('#transfer-batch-export-list').textContent='Checking prepared files…';
  const selector=$('#transfer-files-choice');
  selector.replaceChildren();selector.hidden=true;$('#transfer-choice-label').hidden=true;
  $('#transfer-offer').textContent='Checking prepared phone files…';
@@ -891,7 +975,7 @@ async function refreshTransferOffer(){
  }catch(err){
   if(generation!==transferUi.offerRevision)return;
   $('#transfer-offer').textContent='Prepared phone files unavailable. '+transferError(err);
- }finally{if(generation===transferUi.offerRevision)transferControls();}
+ }finally{if(generation===transferUi.offerRevision){renderBatchOffers();transferControls();}}
 }
 async function refreshTransfers(){
  if(!state.token){
@@ -944,6 +1028,31 @@ async function submitTransfer(direction,resume=false){
     (reverse?'Keep the same prepared file and exact destination for a retry. Clear the monitor only after reviewing the outcome.':'Check the retained receipt or the phone before clearing the monitor or starting another transfer.'));
  }finally{transferUi.busy=false;transferControls();}
 }
+async function submitBatch(direction){
+ if(!state.token||transferUi.busy||transferActive()||transferUi.unresolved)return;
+ const reverse=direction==='phone_to_pc';
+ const paths=batchPaths();
+ const export_ids=transferUi.offers.filter(o=>transferUi.batchExports.has(o.id)).map(o=>o.id);
+ const folder=$('#transfer-batch-folder').value.trim();
+ const count=reverse?export_ids.length:paths.length;
+ if(count<1||count>64||(reverse&&!folder)||(!reverse&&paths.some(p=>p.length>2048)))return;
+ if(!confirm((reverse?'Receive ':'Send ')+count+' selected file(s)? Every file is checked separately. No automatic replay.'))return;
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ // A new multi-file operation is not dispatched until its caller receipt
+ // can survive reload of this private dashboard.
+ try{sessionStorage.setItem('asterion_transfer_receipt',id);}
+ catch(error){transferMessage('Cannot retain the batch receipt in this browser. Nothing submitted.');return;}
+ transferUi.busy=true;pauseTransferPolling();transferRemember(id);transferUi.row=null;transferControls();
+ transferMessage('Checking all selected files before submitting the batch…');
+ try{
+  const result=await request('/phone/transfer-batches',{method:'POST',body:reverse?
+   {request_id:id,direction,export_ids,destination_folder:folder}:{request_id:id,direction,paths}});
+  if(result?.id!==id||result.kind!=='batch'||result.direction!==direction)throw Error('Different batch receipt returned');
+  await pollTransfer(id);
+ }catch(error){
+  transferUi.unresolved=true;transferMessage('Batch submission not confirmed. '+transferError(error)+'. Check the retained receipt; nothing will be repeated automatically.');
+ }finally{transferUi.busy=false;transferControls();}
+}
 async function cancelMonitoredTransfer(){
  if(!transferUi.id||!transferActive()||transferUi.busy)return;
  transferUi.busy=true;transferControls();pauseTransferPolling();
@@ -975,7 +1084,7 @@ async function browseTransferFolder(path){
   if(typeof response.path!=='string'||!Array.isArray(response.items))throw Error('Invalid directory response');
   transferUi.folder=response.path||'.';$('#transfer-folder').value=transferUi.folder;
   const entries=response.items.filter(item=>item&&typeof item.name==='string'&&typeof item.path==='string'&&
-    (item.directory===true||(transferUi.pickerMode==='source'&&item.directory===false)));
+    (item.directory===true||(['source','batch-source'].includes(transferUi.pickerMode)&&item.directory===false)));
   $('#transfer-folder-state').textContent=entries.length?entries.length+' available entries':'No selectable files or folders here.';
   for(const entry of entries){
    const b=document.createElement('button');b.type='button';
@@ -986,6 +1095,13 @@ async function browseTransferFolder(path){
     if(entry.directory)browseTransferFolder(entry.path);
     else if(transferUi.pickerMode==='source'){
      $('#transfer-source').value=entry.path;$('#transfer-picker').close();transferControls();
+    }else if(transferUi.pickerMode==='batch-source'){
+     const paths=batchPaths();
+     if(paths.includes(entry.path)){$('#transfer-folder-state').textContent='Already selected';return;}
+     if(paths.length>=64){$('#transfer-folder-state').textContent='Selection limit: 64 files';return;}
+     $('#transfer-batch-source').value=[...paths,entry.path].join('\n');
+     $('#transfer-folder-state').textContent=(paths.length+1)+' files selected. Add more or close the chooser.';
+     transferControls();
     }
    });
    list.append(b);
@@ -998,14 +1114,19 @@ async function browseTransferFolder(path){
 function openTransferPicker(mode){
  if(!state.token){transferMessage('Connect to Windows first.');return;}
  transferUi.pickerMode=mode;
- $('#transfer-picker-title').textContent=mode==='source'?'Choose a Windows file':'Choose destination folder';
- $('#transfer-folder-select').hidden=mode==='source';
+ $('#transfer-picker-title').textContent=mode==='source'?'Choose a Windows file':
+   mode==='batch-source'?'Add Windows files to selection':'Choose destination folder';
+ $('#transfer-folder-select').hidden=['source','batch-source'].includes(mode);
  const dialog=$('#transfer-picker');
  if(!dialog.open)dialog.showModal();
  browseTransferFolder(transferUi.folder);
 }
 function selectTransferFolder(){
- if(transferUi.pickerMode!=='destination'||$('#transfer-folder-select').disabled||!transferUi.offer)return;
+ if($('#transfer-folder-select').disabled)return;
+ if(transferUi.pickerMode==='batch-destination'){
+  $('#transfer-batch-folder').value=transferUi.folder;$('#transfer-picker').close();transferControls();return;
+ }
+ if(transferUi.pickerMode!=='destination'||!transferUi.offer)return;
  $('#transfer-destination').value=transferJoin(transferUi.folder,transferUi.offer.name);
  $('#transfer-picker').close();transferControls();
 }
@@ -1018,6 +1139,8 @@ function clearTransferMonitor(){
  $('#transfer-phase').textContent='Idle';$('#transfer-phase').dataset.kind='neutral';
  $('#transfer-progress').value=0;$('#transfer-count').textContent='No verified transfer selected';
  $('#transfer-checksum').hidden=true;$('#transfer-checksum').textContent='';
+ $('#transfer-batch-children').replaceChildren();$('#transfer-batch-children').hidden=true;
+ transferUi.batchId='';
  transferMessage('Monitor cleared. Existing files and server receipts are unchanged.');
  transferControls();
 }
@@ -1025,6 +1148,12 @@ function bindTransferUi(){
  $('#transfer-files-choice').addEventListener('change',e=>selectTransferOffer(e.target.value));
  $('#transfer-source').addEventListener('input',transferControls);
  $('#transfer-destination').addEventListener('input',transferControls);
+ $('#transfer-batch-source').addEventListener('input',transferControls);
+ $('#transfer-batch-folder').addEventListener('input',transferControls);
+ bind('#transfer-batch-browse',()=>openTransferPicker('batch-source'));
+ bind('#transfer-batch-folder-browse',()=>openTransferPicker('batch-destination'));
+ bind('#transfer-batch-send',()=>submitBatch('pc_to_phone'));
+ bind('#transfer-batch-receive',()=>submitBatch('phone_to_pc'));
  bind('#transfer-refresh',refreshTransfers);
  bind('#transfer-send',()=>submitTransfer('pc_to_phone'));
  bind('#transfer-receive',()=>submitTransfer('phone_to_pc'));
