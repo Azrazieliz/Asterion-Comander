@@ -4,8 +4,10 @@ const state = {token:'', page:'desktop', device:'', job:'', selectedFile:'', ima
 const embedded = new URLSearchParams(location.search).get('embedded')==='1';
 if(embedded)document.body.classList.add('embedded');
 const api = '/api/v1';
-let frameTimer;let lastFrame=0;let live=null;let liveRetry=null;
-let liveTarget=null,liveRequestId=0;
+let frameTimer;let live=null;let liveRetry=null;
+let liveTarget=null,liveRequestId=0,liveStarted=0,screenEpoch=0;
+const FRAME_MAX_AGE=5000,STREAM_START_GRACE=10000;
+const decodedQueues=new WeakMap();
 const livePending=new Map();
 function clearPendingInputs(error){
   for(const [id,entry] of livePending){clearTimeout(entry.timeout);entry.reject(error);}
@@ -59,6 +61,7 @@ async function connect(){
  const nextToken=$('#token').value.trim()||state.token;
  if(nextToken!==state.token&&typeof nexusLeave==='function')nexusLeave();
  if(nextToken!==state.token&&typeof wfLeave==='function')wfLeave();
+ if(nextToken!==state.token)resetLiveScreen();
  state.token=nextToken;
  if(!state.token){toast('Enter the Windows access key');return;}
  try{
@@ -84,27 +87,88 @@ async function connect(){
    toast(e);
  }
 }
-async function showDecodedFrame(img,blob,placeholder,key){
- const object=URL.createObjectURL(blob);
- const old=img.dataset.objectUrl;
- const previous=state[key];
- img.dataset.frameAt='';img.dataset.objectUrl=object;state[key]=object;
- img.src=object;
- if(old&&old!==object)URL.revokeObjectURL(old);
- if(previous&&previous!==old&&previous!==object)URL.revokeObjectURL(previous);
- try{await img.decode();}catch(e){return false;}
- if(img.dataset.objectUrl!==object||img.src!==object||!img.naturalWidth||!img.naturalHeight)return false;
- img.dataset.frameAt=String(performance.now());
- img.classList.add('shown');$(placeholder).style.display='none';
- return true;
+// BEGIN authenticated frame admission
+function frameQueue(img){
+ let q=decodedQueues.get(img);
+ if(!q){q={generation:0,active:false,pending:null,displayed:null,lastAt:-1};decodedQueues.set(img,q);}
+ return q;
+}
+function freshFrame(img,now=performance.now()){
+ const stamp=img.dataset.frameAt;
+ if(typeof stamp!=='string'||stamp==='')return false;
+ const age=now-Number(stamp);
+ return Number.isFinite(age)&&age>=0&&age<=FRAME_MAX_AGE&&img.classList.contains('shown');
+}
+function invalidateFrame(img,placeholder,key,message){
+ const q=frameQueue(img);q.generation++;q.lastAt=-1;
+ if(q.pending){q.pending.resolve(false);q.pending=null;}
+ if(q.displayed){URL.revokeObjectURL(q.displayed);q.displayed=null;}
+ img.dataset.frameAt='';delete img.dataset.objectUrl;
+ img.classList.remove('shown');img.removeAttribute('src');state[key]=null;
+ const empty=$(placeholder);empty.style.display='flex';
+ if(message){const label=empty.querySelector('span');if(label)label.textContent=message;}
+}
+function screenContext(target){
+ return {epoch:screenEpoch,token:state.token,page:state.page,device:state.device,
+  target,monitor:target==='desktop'?String($('#desktop-monitor').value):null};
+}
+function contextCurrent(ctx){
+ return ctx.epoch===screenEpoch&&ctx.token===state.token&&!!ctx.token&&ctx.page===state.page&&
+  ctx.device===state.device&&(ctx.target!=='desktop'||ctx.monitor===String($('#desktop-monitor').value));
+}
+async function drainFrameQueue(img,q){
+ if(q.active)return;
+ q.active=true;
+ try{
+  while(q.pending){
+   const task=q.pending;q.pending=null;
+   let object=null;
+   try{
+    if(q.generation!==task.generation||!task.current()||task.at<q.lastAt||performance.now()-task.at>FRAME_MAX_AGE){
+     task.resolve(false);continue;
+    }
+    // Decode away from the visible element. A newer incoming frame can
+    // replace only the single pending frame, not interrupt this decode.
+    object=URL.createObjectURL(task.blob);
+    const decoder=new Image();decoder.src=object;await decoder.decode();
+    if(q.generation!==task.generation||!task.current()||task.at<q.lastAt||
+       performance.now()-task.at>FRAME_MAX_AGE||!decoder.naturalWidth||!decoder.naturalHeight){
+     task.resolve(false);continue;
+    }
+    img.src=object;await img.decode();
+    if(q.generation!==task.generation||!task.current()||performance.now()-task.at>FRAME_MAX_AGE||
+       !img.naturalWidth||!img.naturalHeight||img.src!==object){
+     if(img.src===object){img.removeAttribute('src');img.dataset.frameAt='';img.classList.remove('shown');}
+     task.resolve(false);continue;
+    }
+    const previous=q.displayed;q.displayed=object;object=null;q.lastAt=task.at;
+    if(previous&&previous!==q.displayed)URL.revokeObjectURL(previous);
+    state[task.key]=q.displayed;img.dataset.objectUrl=q.displayed;img.dataset.frameAt=String(task.at);
+    img.classList.add('shown');$(task.placeholder).style.display='none';task.resolve(true);
+   }catch(error){task.resolve(false);}
+   finally{if(object)URL.revokeObjectURL(object);}
+  }
+ }finally{q.active=false;}
+}
+function showDecodedFrame(img,blob,placeholder,key,current,at=performance.now()){
+ if(!current()||!blob||typeof blob.size!=='number'||blob.size<4||blob.size>4_000_000||
+    (blob.type&&blob.type!=='image/jpeg'&&blob.type!=='image/png'))return Promise.resolve(false);
+ const q=frameQueue(img);
+ if(at<q.lastAt||q.pending&&at<q.pending.at)return Promise.resolve(false);
+ return new Promise(resolve=>{
+  if(q.pending)q.pending.resolve(false);
+  q.pending={blob,placeholder,key,current,at,generation:q.generation,resolve};
+  drainFrameQueue(img,q);
+ });
 }
 async function shot(url,img,placeholder,key){
- if(!state.token)return;
- const page=state.page,device=state.device;
+ if(!state.token)return false;
+ const ctx=screenContext(key==='imageUrl'?'desktop':'phone'),at=performance.now();
  const blob=await request(url,{blob:true});
- if(state.page!==page||state.device!==device)return;
- await showDecodedFrame(img,blob,placeholder,key);
+ if(!contextCurrent(ctx))return false;
+ return showDecodedFrame(img,blob,placeholder,key,()=>contextCurrent(ctx),at);
 }
+// END authenticated frame admission
 async function screen(){
  if(!state.token||state.busy)return;
  state.busy=true;
@@ -557,22 +621,48 @@ async function loadDiagnostics(){
  }
 }
 async function discoverMonitors(){try{const data=await request('/monitors');const select=$('#desktop-monitor');select.replaceChildren();for(const m of data.items){const o=document.createElement('option');o.value=m.index;o.textContent=m.index===0?'All monitors':'Monitor '+m.index;select.append(o);}select.value=String(data.items.length>1?1:0);}catch(e){toast(e.message)}}
-function startScreenRefresh(){clearInterval(frameTimer);frameTimer=setInterval(()=>{if(live&&live.readyState===WebSocket.OPEN)return;if(!state.token)return;if(state.page==='desktop'||state.page==='android'&&state.device)screen();},1600);}
+function resetLiveScreen(){
+ screenEpoch++;
+ clearTimeout(liveRetry);clearPendingInputs(new Error('Live stream replaced; inspect the device before retrying'));
+ if(live){live.onclose=null;live.close();live=null;}liveTarget=null;
+ invalidateFrame($('#desktop-image'),'#desktop-empty','imageUrl','Waiting for fresh authorized Windows pixels.');
+ invalidateFrame($('#android-image'),'#android-empty','phoneUrl','Waiting for fresh authorized phone pixels.');
+}
+function checkScreenRefresh(){
+ if(!state.token)return;
+ const target=state.page==='desktop'?'desktop':state.page==='android'&&state.device?'phone':null;
+ if(!target)return;
+ const img=target==='desktop'?$('#desktop-image'):$('#android-image');
+ const placeholder=target==='desktop'?'#desktop-empty':'#android-empty',key=target==='desktop'?'imageUrl':'phoneUrl';
+ const now=performance.now();
+ if(img.classList.contains('shown')&&!freshFrame(img,now)){
+  invalidateFrame(img,placeholder,key,'Screen updates stopped. Reconnecting; coordinate input is disabled.');
+  if(target==='phone')phoneStatus('Phone display updates stopped · waiting for fresh pixels');
+ }
+ if(live&&liveTarget===target){
+  if(freshFrame(img,now))return;
+  if(now-liveStarted<=STREAM_START_GRACE)return;
+  // A socket can remain OPEN indefinitely while producing no decodable
+  // frames. Tear down only that transport, never resend pending actions.
+  resetLiveScreen();startLive();
+ }
+ if(!live)screen();
+}
+function startScreenRefresh(){clearInterval(frameTimer);frameTimer=setInterval(checkScreenRefresh,1600);}
 function startLive(){
- clearTimeout(liveRetry);clearPendingInputs(new Error('Live stream replaced'));
- if(liveTarget==='phone')$('#android-image').dataset.frameAt='';
- if(live){live.onclose=null;live.close();live=null;} liveTarget=null;
+ resetLiveScreen();
  if(!state.token)return;
  if(state.page==='android'&&state.device==='native'&&state.phoneInfo?.capture===false)return;
  const target=state.page==='desktop'?'desktop':state.page==='android'&&state.device==='native'?'phone':null;
  if(!target)return;
  const protocol=location.protocol==='https:'?'wss:':'ws:';
  const ws=new WebSocket(protocol+'//'+location.host+'/api/v1/stream/'+target);
- live=ws;liveTarget=target;ws.binaryType='blob';
- ws.onopen=()=>ws.send(JSON.stringify({token:state.token,monitor:Number($('#desktop-monitor').value),fps:Number($('#desktop-fps').value)}));
+ live=ws;liveTarget=target;liveStarted=performance.now();ws.binaryType='blob';
+ const ctx=screenContext(target),current=()=>live===ws&&contextCurrent(ctx);
+ ws.onopen=()=>{if(current())ws.send(JSON.stringify({token:ctx.token,monitor:Number($('#desktop-monitor').value),fps:Number($('#desktop-fps').value)}));};
  let continuous=true;
  ws.onmessage=e=>{
-   if(live!==ws)return;
+   if(!current())return;
    if(typeof e.data==='string'){
      try{
        const data=JSON.parse(e.data);
@@ -583,14 +673,17 @@ function startLive(){
            if(data.ok){
              const rtt=Math.round(performance.now()-entry.started);
              const signal=document.querySelector('.signal');
-             if(signal)signal.textContent=(continuous?'● LIVE':'● AUTHENTICATED SCREEN READS')+' · input '+rtt+' ms';
+             if(signal)signal.textContent=(freshFrame(target==='desktop'?$('#desktop-image'):$('#android-image'))?
+               (continuous?'● LIVE':'● AUTHENTICATED SCREEN READS'):'INPUT ACK · DISPLAY UNVERIFIED')+' · input '+rtt+' ms';
              entry.resolve({ok:true,rtt_ms:rtt,device_ms:data.device_ms});
            }else entry.reject(new Error(data.error||'Input refused'));
          }
        }else if(data.type==='stream_transport'){
          continuous=data.continuous===true;
        }else if(data.type==='error'){
-         if(target==='phone'){$('#android-image').dataset.frameAt='';phoneStatus(friendlyError(data.error||'Live phone stream unavailable'));}
+         invalidateFrame(target==='desktop'?$('#desktop-image'):$('#android-image'),
+           target==='desktop'?'#desktop-empty':'#android-empty',target==='desktop'?'imageUrl':'phoneUrl','Display unavailable. Waiting for verified fresh pixels.');
+         if(target==='phone')phoneStatus(friendlyError(data.error||'Live phone stream unavailable'));
          else toast(data.error||'Live stream error');
        }else if(data.error){if(target==='phone')phoneStatus(friendlyError(data.error));else toast(data.error);}
      }catch(ex){toast('Invalid stream response');}
@@ -599,14 +692,15 @@ function startLive(){
    if(state.page!==(target==='desktop'?'desktop':'android'))return;
    const img=target==='desktop'?$('#desktop-image'):$('#android-image');
    showDecodedFrame(img,e.data,target==='desktop'?'#desktop-empty':'#android-empty',
-     target==='desktop'?'imageUrl':'phoneUrl').then(shown=>{
-       if(shown&&live===ws&&target==='phone')
-         phoneStatus(continuous?'Phone connected · Continuous screen sharing':'Phone connected · Authenticated screen updates','good');
+     target==='desktop'?'imageUrl':'phoneUrl',current,performance.now()).then(shown=>{
+       if(shown&&current()){
+         liveStarted=performance.now();
+         if(target==='phone')phoneStatus(continuous?'Phone connected · Continuous screen sharing':'Phone connected · Authenticated screen updates','good');
+       }
      });
  };
  ws.onclose=()=>{if(live===ws){
-   if(target==='phone')$('#android-image').dataset.frameAt='';
-   live=null;liveTarget=null;clearPendingInputs(new Error('Live connection lost'));liveRetry=setTimeout(startLive,2500);
+   resetLiveScreen();liveRetry=setTimeout(startLive,2500);
  }};
  ws.onerror=()=>{};
 }
@@ -636,12 +730,11 @@ function previewGesture(action,begin,end,elapsed,width,height,info){
 }
 function bindPointer(img,mode){
  let pressed=null;
- const fresh=()=>img.dataset.frameAt!==''&&Number.isFinite(Number(img.dataset.frameAt))&&
-   performance.now()-Number(img.dataset.frameAt)<=5000;
+ const fresh=()=>freshFrame(img);
  img.addEventListener('pointerdown',ev=>{
    const point=screenCoords(img,ev);
    if(!point||!fresh()||!ev.isPrimary){pressed=null;return;}
-   pressed={...point,time:Date.now(),pointer:ev.pointerId,w:img.naturalWidth,h:img.naturalHeight,
+   pressed={...point,time:performance.now(),epoch:screenEpoch,pointer:ev.pointerId,w:img.naturalWidth,h:img.naturalHeight,
      monitor:Number($('#desktop-monitor').value),device:state.device,page:state.page};
    img.setPointerCapture(ev.pointerId);
  });
@@ -652,8 +745,8 @@ function bindPointer(img,mode){
    const begin=pressed;pressed=null;
    const end=screenCoords(img,ev);
    if(!end||!fresh()||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||
-      begin.page!==state.page||begin.device!==state.device)return;
-   const elapsed=Date.now()-begin.time,distance=Math.hypot(end.x-begin.x,end.y-begin.y);
+      begin.epoch!==screenEpoch||begin.page!==state.page||begin.device!==state.device)return;
+   const elapsed=performance.now()-begin.time,distance=Math.hypot(end.x-begin.x,end.y-begin.y);
    try{
      if(mode==='desktop'){
        if(begin.monitor!==Number($('#desktop-monitor').value))return;
@@ -664,7 +757,7 @@ function bindPointer(img,mode){
        let info=state.phoneInfo;
        if(info?.screen_preview_input_v1!==true){
          info=await request('/phone/health');
-         if(state.page!==begin.page||state.device!==begin.device||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||!fresh())return;
+         if(begin.epoch!==screenEpoch||state.page!==begin.page||state.device!==begin.device||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||!fresh())return;
          state.phoneInfo=info;
        }
        await androidAction(previewGesture(action,begin,end,elapsed,begin.w,begin.h,info));
@@ -691,7 +784,7 @@ async function discover(){
    }else if(!access){
      phoneStatus('Live screen available · Accessibility input not authorized.');
    }else{
-     phoneStatus('Phone connected · Screen and touch ready','good');
+     phoneStatus('Phone connected · Waiting for fresh screen pixels; touch permission available.');
    }
  }else{
    state.device='';state.phoneInfo=null;
