@@ -42,7 +42,11 @@ public final class AgentService extends Service {
   private volatile ServerSocket server;
   private static volatile AgentService listenerOwner;
   private Thread acceptThread;
-  private final ExecutorService clients=Executors.newFixedThreadPool(6);
+  private final java.util.concurrent.ThreadPoolExecutor clients=new java.util.concurrent.ThreadPoolExecutor(
+      6,6,0L,java.util.concurrent.TimeUnit.MILLISECONDS,
+      new java.util.concurrent.ArrayBlockingQueue<>(8),
+      new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+  private final java.util.Set<Socket> openClients=java.util.concurrent.ConcurrentHashMap.newKeySet();
   // Continuous native screen-sharing sessions cannot exhaust command workers.
   private final java.util.concurrent.atomic.AtomicInteger liveStreamClients=
       new java.util.concurrent.atomic.AtomicInteger(0);
@@ -151,6 +155,8 @@ public final class AgentService extends Service {
     SharedPreferences remotePrefs=getSharedPreferences("agent",MODE_PRIVATE);
     if(i!=null&&"STOP".equals(i.getAction())){
       remotePrefs.edit().putBoolean(PREF_REMOTE_ENABLED,false).apply();
+      closeRemoteSockets();
+      PhoneDirectMcp.stop(this);
       stopSelf();return START_NOT_STICKY;
     }
     // START_STICKY is only honored for a service deliberately enabled by the owner.
@@ -193,7 +199,14 @@ public final class AgentService extends Service {
             continue; // Never expose the native Control listener over public IP directly.
           }
           client.setSoTimeout(8500);
-          clients.execute(()->handle(client));
+          openClients.add(client);
+          try{
+            if(!alive||listenerOwner!=this)throw new java.util.concurrent.RejectedExecutionException();
+            clients.execute(()->{try{handle(client);}finally{openClients.remove(client);}});
+          }catch(java.util.concurrent.RejectedExecutionException saturated){
+            openClients.remove(client);
+            try{client.close();}catch(Exception ignored){}
+          }
         }
       }catch(Exception e){
         if(listenerOwner==this)listenerReady=false;
@@ -236,6 +249,24 @@ public final class AgentService extends Service {
   }
   private void json(OutputStream o,int status,JSONObject body)throws Exception {write(o,status,"application/json; charset=utf-8",body.toString().getBytes(StandardCharsets.UTF_8));}
   private JSONObject error(String detail)throws Exception{return new JSONObject().put("error",detail);}
+  boolean authenticatedSessionActive(String pairedToken){
+    SharedPreferences p=getSharedPreferences("agent",MODE_PRIVATE);
+    String saved=p.getString("token","");
+    return alive&&listenerOwner==this&&p.getBoolean(PREF_REMOTE_ENABLED,false)&&
+      pairedToken!=null&&saved.length()>32&&java.security.MessageDigest.isEqual(
+        saved.getBytes(StandardCharsets.UTF_8),pairedToken.getBytes(StandardCharsets.UTF_8));
+  }
+  private boolean requestAuthorized(String auth,String method,String path){
+    return auth.startsWith("Bearer ")&&authenticatedSessionActive(auth.substring(7))&&
+      ControlSecurityPolicy.canRemote(this,method,path);
+  }
+  private void closeRemoteSockets(){
+    alive=false;
+    try{if(server!=null)server.close();}catch(Exception ignored){}
+    for(Socket client:openClients)try{client.close();}catch(Exception ignored){}
+    openClients.clear();
+    clients.getQueue().clear();
+  }
   private void handle(Socket socket){try(Socket s=socket){
     InputStream in=new BufferedInputStream(s.getInputStream());OutputStream out=new BufferedOutputStream(s.getOutputStream());
     String first=line(in);String[] request=first.split(" ");if(request.length<2){json(out,400,error("Malformed request"));return;}
@@ -247,7 +278,9 @@ public final class AgentService extends Service {
       if(key.equals("content-length"))len=Integer.parseInt(val);
       if(key.equals("x-transfer-offset"))offset=Long.parseLong(val);
     }
-    if(!auth.equals("Bearer "+token(this))){json(out,401,error("Unauthorized"));return;}
+    if(!auth.startsWith("Bearer ")||!authenticatedSessionActive(auth.substring(7))){
+      json(out,401,error("Unauthorized"));return;
+    }
     if(!ControlSecurityPolicy.canRemote(this,method,path)){
       ControlEventJournal.write(this,"security_failure","remote_api","rejected",
         "owner_policy_denied",0);
@@ -258,7 +291,12 @@ public final class AgentService extends Service {
       try{
         if(len<=0||len>TransferStore.CHUNK_MAX||offset<0)
           throw new IllegalArgumentException("Invalid binary chunk headers");
-        json(out,200,transfers.append(id,offset,in,len));
+        // Never hold the TransferStore monitor while waiting for a peer to
+        // supply bytes. A truncated chunk is not admitted for publication.
+        byte[] chunk=in.readNBytes(len);
+        if(chunk.length!=len){json(out,400,error("Truncated transfer chunk"));return;}
+        if(!requestAuthorized(auth,method,path)){json(out,403,error("Transfer authorization changed"));return;}
+        json(out,200,transfers.append(id,offset,new java.io.ByteArrayInputStream(chunk),len));
       }catch(Exception e){json(out,400,error(e.getMessage()));}
       return;
     }
@@ -266,6 +304,9 @@ public final class AgentService extends Service {
     byte[] data=in.readNBytes(len);
     if(data.length!=len){json(out,400,error("Truncated JSON request"));return;}
     JSONObject body=len>0?new JSONObject(new String(data,StandardCharsets.UTF_8)):new JSONObject();
+    if(!requestAuthorized(auth,method,path)){
+      json(out,403,error("Request authorization changed"));return;
+    }
     // No MCP HTTP endpoint. Native authenticated Control APIs and the separate
     // phone-outbound WebSocket remain available through their original routes.
     // Phone-resident checkpoint state. Owner must first opt in using Control's
@@ -573,6 +614,7 @@ public final class AgentService extends Service {
       try{
         byte[] png=CaptureService.detailPng(Integer.parseInt(bounds[0]),Integer.parseInt(bounds[1]),
           Integer.parseInt(bounds[2]),Integer.parseInt(bounds[3]));
+        if(!requestAuthorized(auth,method,path)){json(out,403,error("Screen authorization changed"));return;}
         write(out,200,"image/png",png);
       }catch(IllegalArgumentException invalid){json(out,400,error("Invalid native-pixel region"));}
       catch(Exception unavailable){json(out,503,error("Fresh authorized native screen detail unavailable"));}
@@ -582,6 +624,7 @@ public final class AgentService extends Service {
       CaptureService.Frame frame=CaptureService.currentFrame(5000L);
       if(frame==null){json(out,503,error(CaptureService.active?
         "No fresh screen frame; wait for live capture":"Start screen sharing on the phone"));return;}
+      if(!requestAuthorized(auth,method,path)){json(out,403,error("Screen authorization changed"));return;}
       write(out,200,"image/jpeg",frame.jpeg);return;
     }
     if(method.equals("GET")&&path.equals("/stream/status")){
@@ -602,7 +645,7 @@ public final class AgentService extends Service {
           +"Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
         CaptureService.Frame lastSent=null;
-        while(alive&&CaptureService.active&&!s.isClosed()){
+        while(CaptureService.active&&!s.isClosed()&&requestAuthorized(auth,method,path)){
           CaptureService.Frame frame=CaptureService.currentFrame(5000L);
           if(frame==null)break;
           if(frame!=lastSent){
@@ -676,10 +719,9 @@ public final class AgentService extends Service {
   @Override public void onDestroy(){
     if(getSharedPreferences("agent",MODE_PRIVATE).getBoolean(PREF_REMOTE_ENABLED,false))
       ConnectionDiagnostics.failure(this,"agent_stopped","Android stopped the phone control service");
-    alive=false;
+    closeRemoteSockets();
     if(listenerOwner==this){listenerOwner=null;running=false;listenerReady=false;}
     if(lanRefresh!=null)lanRefresh.close();
-    try{if(server!=null)server.close();}catch(Exception ignored){}
     if(networkManager!=null&&networkCallback!=null){
       try{networkManager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}
     }
