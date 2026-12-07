@@ -85,6 +85,7 @@ public final class MainActivity extends Activity {
   private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124,
       PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127;
   private Uri pendingFolderBundle;
+  private String folderMonitorId="";
   private boolean returnToPermissionHubAfterCapture=false;
   private boolean pendingVpnFullTunnel=false;
   private boolean pendingVpnKeepLan=false;
@@ -209,6 +210,17 @@ public final class MainActivity extends Activity {
       beginTransferPolling(savedTransfer);
     }else if(prefs.getBoolean("transfer_submission_uncertain",false)){
       transferStatus("Previous submission was interrupted. Check Downloads; without a retained identity no safe resume is available.");
+    }
+    // Folder work is process-owned; a recreated Activity only observes its
+    // retained receipt and never replays the original SAF selection.
+    if(FolderLocalOperation.active()){
+      try{
+        JSONObject folder=FolderLocalOperation.status(this);
+        if(folder.optBoolean("worker_active",false)){
+          transferSubmitting=true;folderMonitorId=folder.getString("id");
+          monitorLocalFolder(folderMonitorId,false);
+        }
+      }catch(Exception ignored){toast("Active folder receipt unavailable; review folder operations");}
     }
     // Owner-authorized continuation is persistent and controlled by the internal
     // ledger. No diagnostic/transport toggles belong on the everyday UI.
@@ -2040,13 +2052,16 @@ public final class MainActivity extends Activity {
       })).setNegativeButton("Cancel",null).show();
   }
   private boolean localFolderReady(){
+    if(FolderLocalOperation.active()){toast("Review the active folder operation first");return false;}
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
     return true;
   }
   private void showFolderTransferActions(){
-    if(!localFolderReady())return;
+    if(FolderLocalOperation.active()){reviewFolderOperation();return;}
     new AlertDialog.Builder(this).setTitle("Transfer a folder")
-      .setItems(new String[]{"Prepare a phone folder for Windows","Restore a received folder bundle on this phone"},(d,index)->{
+      .setItems(new String[]{"Prepare a phone folder for Windows","Restore a received folder bundle on this phone","Review last folder operation"},(d,index)->{
+        if(index==2){reviewFolderOperation();return;}
+        if(!localFolderReady())return;
         if(index==0){
           if(!transferReady())return;
           launchFolderTree(PHONE_FOLDER_EXPORT_REQUEST,false);
@@ -2067,39 +2082,78 @@ public final class MainActivity extends Activity {
     try{startActivityForResult(picker,request);}
     catch(Exception unavailable){pendingFolderBundle=null;toast("Android folder picker unavailable");}
   }
-  private FolderBundle.Progress folderProgress(){
-    return new FolderBundle.Progress(){
-      long last=0;String previous="";
-      public void update(String phase,long bytes){
-        long now=android.os.SystemClock.elapsedRealtime();
-        if(!phase.equals(previous)||now-last>=500){
-          previous=phase;last=now;
-          runOnUiThread(()->{
-            if(!destroyed&&transferSubmitting)transferStatus("Folder "+phase+" · "+bytes+" bytes");
-          });
-        }
+  private String folderReceiptSummary(JSONObject row){
+    JSONObject result=row.optJSONObject("result");
+    if("completed".equals(row.optString("state"))&&result!=null&&result.optBoolean("verified",false)){
+      if("prepare".equals(row.optString("action")))
+        return "Folder bundle prepared and verified · "+result.optString("name");
+      return "Verified restored folder · "+result.optString("root")+" · "+result.optInt("files")+" files · "+
+        result.optInt("directories")+" folders · "+result.optLong("bytes")+" bytes";
+    }
+    if(row.optBoolean("worker_active",false))return "Folder "+row.optString("state")+" · "+row.optLong("phase_bytes",0)+" bytes";
+    return row.optString("error","No verified folder result. Inspect the selected destination.");
+  }
+  private void monitorLocalFolder(String id,boolean offerResult){
+    if(destroyed||!id.equals(folderMonitorId))return;
+    try{
+      JSONObject row=FolderLocalOperation.status(this);
+      if(!id.equals(row.optString("id"))){
+        folderMonitorId="";transferSubmitting=false;transferStatus("Folder receipt changed; review retained operation.");return;
       }
-    };
+      transferStatus(folderReceiptSummary(row));
+      if(row.optBoolean("worker_active",false)){
+        handler.postDelayed(()->monitorLocalFolder(id,offerResult),750);return;
+      }
+      folderMonitorId="";transferSubmitting=false;
+      if(offerResult&&"completed".equals(row.optString("state"))){
+        if("prepare".equals(row.optString("action")))promptPhoneExport();
+        else new AlertDialog.Builder(this).setTitle("Folder restored and verified")
+          .setMessage(folderReceiptSummary(row)+"\nEvery restored file was read back and checked.")
+          .setPositiveButton("Done",null).show();
+      }
+    }catch(Exception unavailable){
+      transferStatus("Folder receipt temporarily unavailable. Review retained operation; no replay.");
+      if(FolderLocalOperation.active())handler.postDelayed(()->monitorLocalFolder(id,offerResult),1500);
+      else{folderMonitorId="";transferSubmitting=false;}
+    }
+  }
+  private void reviewFolderOperation(){
+    try{
+      JSONObject row=FolderLocalOperation.status(this);
+      if("idle".equals(row.optString("state"))){toast("No retained folder operation");return;}
+      String id=row.getString("id");
+      AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Folder operation receipt")
+        .setMessage(folderReceiptSummary(row)+"\n\nReceipt: "+id)
+        .setNegativeButton("Close",null);
+      if(row.optBoolean("worker_active",false)){
+        dialog.setNeutralButton("Cancel operation",(d,w)->{
+          new AlertDialog.Builder(this).setTitle("Cancel folder operation?")
+            .setMessage("Stop future work. Any new partial destination remains for inspection. No original file is deleted.")
+            .setPositiveButton("Cancel operation",(d2,w2)->{
+              if(FolderLocalOperation.cancel(id))transferStatus("Cancellation requested. Waiting for the actual worker.");
+              else toast("Operation already ended; review its receipt.");
+            }).setNegativeButton("Keep working",null).show();
+        });
+        dialog.setPositiveButton("Refresh",(d,w)->reviewFolderOperation());
+      }else if("completed".equals(row.optString("state"))&&"prepare".equals(row.optString("action")))
+        dialog.setPositiveButton("Prepared files",(d,w)->promptPhoneExport());
+      dialog.show();
+    }catch(Exception unavailable){toast("Retained folder receipt unavailable");}
+  }
+  private void startLocalFolder(String action,FolderLocalOperation.Work work){
+    try{
+      String id=FolderLocalOperation.start(this,action,work);
+      transferSubmitting=true;folderMonitorId=id;
+      transferStatus("Folder operation accepted · "+id);monitorLocalFolder(id,true);
+    }catch(Exception unavailable){transferStatus("Folder operation could not be admitted. Check its retained receipt.");}
   }
   private void prepareSelectedFolder(Uri uri){
-    if(!transferReady())return;
+    if(!localFolderReady()||!transferReady())return;
     new AlertDialog.Builder(this).setTitle("Prepare selected folder?")
       .setMessage("All documents and subfolders in the selected tree are read. The paired Windows computer can retrieve the verified private bundle for 24 hours. Original documents are unchanged. Unsupported names or incomplete provider inventories are refused.")
       .setPositiveButton("Prepare",(d,w)->{
-        if(!transferReady())return;
-        transferSubmitting=true;transferStatus("Reading authorized folder hierarchy…");
-        io.execute(()->{
-          try{
-            JSONObject row=PhoneExportStore.prepareFolder(this,uri,folderProgress());
-            runOnUiThread(()->{
-              transferSubmitting=false;if(destroyed)return;
-              transferStatus("Folder bundle prepared and verified · "+row.optString("name"));
-              showPhoneExport(row,"");
-            });
-          }catch(Exception e){runOnUiThread(()->{
-            transferSubmitting=false;if(!destroyed)transferStatus("Folder preparation refused or interrupted. No new export authorized; originals retained.");
-          });}
-        });
+        if(!localFolderReady()||!transferReady())return;
+        startLocalFolder("prepare",(app,progress)->PhoneExportStore.prepareFolder(app,uri,progress).put("verified",true));
       }).setNegativeButton("Cancel",null).show();
   }
   private void restoreSelectedFolder(Uri source,Uri destination){
@@ -2108,20 +2162,10 @@ public final class MainActivity extends Activity {
       .setMessage("Control verifies the complete folder manifest and all file checksums before creating a new root in the selected directory. Existing folders are never merged or replaced. If interrupted, inspect the new partial tree; no automatic deletion or replay.")
       .setPositiveButton("Verify and restore",(d,w)->{
         if(!localFolderReady())return;
-        transferSubmitting=true;transferStatus("Reading and validating folder bundle…");
-        io.execute(()->{
-          try{
-            FolderBundle.Summary summary=FolderDocuments.restoreSelected(this,source,destination,folderProgress());
-            runOnUiThread(()->{
-              transferSubmitting=false;if(destroyed)return;
-              transferStatus("Verified restored folder · "+summary.root+" · "+summary.description());
-              new AlertDialog.Builder(this).setTitle("Folder restored and verified")
-                .setMessage(summary.root+"\n"+summary.description()+"\nEvery restored file was read back and checked.")
-                .setPositiveButton("Done",null).show();
-            });
-          }catch(Exception e){runOnUiThread(()->{
-            transferSubmitting=false;if(!destroyed)transferStatus("Folder restore refused or incomplete. Inspect the selected destination. The source bundle and any partial tree are retained.");
-          });}
+        startLocalFolder("restore",(app,progress)->{
+          FolderBundle.Summary summary=FolderDocuments.restoreSelected(app,source,destination,progress);
+          return new JSONObject().put("verified",true).put("root",summary.root).put("files",summary.files)
+            .put("directories",summary.directories).put("bytes",summary.bytes);
         });
       }).setNegativeButton("Cancel",null).show();
   }
