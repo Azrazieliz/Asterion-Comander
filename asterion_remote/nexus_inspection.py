@@ -241,7 +241,17 @@ class Inspector:
                     raise HTTPException(429,"Original provider retry deadline has not elapsed",
                                         headers={"Retry-After":str(max(1,math.ceil(delay)))})
             else:self._clear()
-            asset=backend.run(token,"/v1/asset",body)
+            try:asset=backend.run(token,"/v1/asset",body)
+            except Exception as failure:
+                error=_error(failure)
+                if retained is not None and error.status_code in (429,502,503,504) and retained["expires"]>self.clock() and backend.authorize(token,body)==grant_revision:
+                    delay=1
+                    if error.headers:
+                        try:delay=max(1,min(86400,int(error.headers.get("Retry-After","1"))))
+                        except (ValueError,TypeError):pass
+                    retained["retry_at"]=self.clock()+delay
+                    keep_partial=True
+                raise error from None
             identity=backend.identity(asset)
             if any(asset.get(k)!=v for k,v in body.items()):
                 raise HTTPException(409,"Selected original identity or path changed")
@@ -280,7 +290,7 @@ class Inspector:
                         keep_partial=True
                     raise error from None
                 if (type(actual) is not int or actual!=offset or not isinstance(data,bytes) or len(data)!=length or
-                    any(confirmed.get(k)!=asset.get(k) for k in ("account","asset_id","path","revision","size_bytes","provider_md5"))):
+                    any(confirmed.get(k)!=asset.get(k) for k in ("account","asset_id","path","revision","size_bytes","provider_md5","sha256","mime"))):
                     raise HTTPException(502,"Original range identity or extent mismatch")
                 original.extend(data);sha.update(data);md5.update(data)
             if (identity.get("provider_md5") and md5.hexdigest()!=identity["provider_md5"] or
