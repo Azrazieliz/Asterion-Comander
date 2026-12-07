@@ -22,13 +22,28 @@ final class AssistantScheduleUi {
         return DateFormat.getDateTimeInstance().format(new Date(at))+" ("+
             java.util.TimeZone.getDefault().getID()+")";
     }
-    private static String kind(String value){return "inference".equals(value)?"Offline AI answer":"Reminder";}
+    private static String kind(String value){return "conditional".equals(value)?"Conditional notification":"inference".equals(value)?"Offline AI answer":"Reminder";}
+    private static String cadence(JSONObject row){
+        int minutes=row.optInt("interval_minutes");
+        return "conditional".equals(row.optString("kind"))?
+            "Check every "+minutes+" minutes · "+(row.optBoolean("condition_once")?"Once when matched":"On observed false-to-true transitions"):
+            cadence(minutes);
+    }
+    private static String conditionDetail(JSONObject row){
+        if(!"conditional".equals(row.optString("kind")))return "";
+        ConditionalScheduleRule rule=new ConditionalScheduleRule(row.optString("condition"),row.optInt("condition_threshold"));
+        return "\nCondition: "+rule.description()+"\nLast observation: "+row.optString("condition_observation","not_observed")+
+            " · "+date(row.optLong("condition_observed_ms"))+
+            "\nPrerequisite: "+row.optString("dependency_state","not_required")+
+            (row.optString("dependency_occurrence").isEmpty()?"":"\nPrerequisite receipt: "+row.optString("dependency_occurrence"))+
+            (row.optBoolean("condition_latched")?"\nWaiting for an observed false state before rearming.":"");
+    }
     private static String cadence(int mins){return mins==0?"Once":"Every "+mins+" minutes";}
     private static String state(JSONObject row){
         long next=row.optLong("next_ms");boolean enabled=row.optBoolean("enabled");
         if(AssistantSchedules.active(row))return "Occurrence in progress";
         if(next>0&&!enabled)return "Paused";
-        if(next>0&&enabled&&"reminder".equals(row.optString("kind"))){
+        if(next>0&&enabled&&AssistantSchedules.local(row)){
             if("alarm_unavailable".equals(ReminderAlarmReceiver.state())||
                "encrypted_schedule_unavailable".equals(ReminderAlarmReceiver.state()))
                 return "Saved; Android alarm unavailable";
@@ -57,18 +72,18 @@ final class AssistantScheduleUi {
             form.addView(DesignSystem.text(a,AgentService.running?"Control service active":"Control service stopped",15,
                 AgentService.running?DesignSystem.TEAL:DesignSystem.WARNING,true));
             heading(a,form,list.length()+" saved tasks",
-                "Reminders use Android's inexact local alarms, independently of remote access. "+
+                "Reminders and conditional checks use Android's inexact local alarms, independently of remote access. "+
                 "Offline AI tasks retain their existing service requirement. No external actions execute automatically.");
             AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Scheduled tasks").setView(scroll(a,form))
-                .setPositiveButton("Create task",(d,w)->create(a)).setNeutralButton("Refresh",(d,w)->show(a))
+                .setPositiveButton("Create task",(d,w)->chooseTask(a)).setNeutralButton("Refresh",(d,w)->show(a))
                 .setNegativeButton("Close",null).create();
-            if(list.length()==0)form.addView(DesignSystem.text(a,"No scheduled tasks. Create a reminder or a local AI task.",13,DesignSystem.MUTED,false));
+            if(list.length()==0)form.addView(DesignSystem.text(a,"No scheduled tasks. Create a reminder or a conditional notification.",13,DesignSystem.MUTED,false));
             for(int i=0;i<list.length();i++){
                 JSONObject row=list.getJSONObject(i);
                 LinearLayout item=DesignSystem.card(a);
                 item.addView(DesignSystem.text(a,row.getString("title"),16,DesignSystem.TEXT,true));
-                heading(a,item,kind(row.getString("kind"))+" · "+cadence(row.getInt("interval_minutes")),
-                    state(row)+"\nNext: "+date(row.optLong("next_ms")));
+                heading(a,item,kind(row.getString("kind"))+" · "+cadence(row),
+                    state(row)+"\nNext: "+date(row.optLong("next_ms"))+conditionDetail(row));
                 DesignSystem.clickable(item,a,DesignSystem.SURFACE,DesignSystem.EDGE,22);
                 item.setOnClickListener(v->{dialog.dismiss();try{detail(a,row);}catch(Exception failure){notice(a,"Task unavailable.");}});
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=DesignSystem.dp(a,9);
@@ -84,12 +99,81 @@ final class AssistantScheduleUi {
         e.setContentDescription(hint);e.setTextColor(DesignSystem.TEXT);e.setHintTextColor(DesignSystem.MUTED);
         form.addView(e);return e;
     }
-    private static void create(Activity a){
+    private static void chooseTask(Activity a){
+        new AlertDialog.Builder(a).setTitle("Create local task")
+            .setItems(new String[]{"Scheduled reminder","Conditional notification","Existing offline inference task"},(d,i)->{
+                if(i==1)createConditional(a);
+                else create(a,i==2);
+            }).setNegativeButton("Cancel",(d,w)->show(a)).show();
+    }
+    private static void createConditional(Activity a){
+        LinearLayout form=new LinearLayout(a);form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(DesignSystem.dp(a,20),0,DesignSystem.dp(a,20),0);
+        heading(a,form,"Title and notification","A private local notification, not an AI prompt or remote command.");
+        EditText title=field(a,form,"Task title","",false);
+        EditText prompt=field(a,form,"Notification text","",false);
+        String[] types={ConditionalScheduleRule.BATTERY_LOW,ConditionalScheduleRule.CHARGING,
+            ConditionalScheduleRule.UNPLUGGED,ConditionalScheduleRule.VALIDATED,
+            ConditionalScheduleRule.NOT_VALIDATED,ConditionalScheduleRule.WIFI};
+        String[] labels={"Battery at or below threshold","External power connected","External power disconnected",
+            "Validated internet available","No validated internet on default network","Validated Wi-Fi"};
+        heading(a,form,"Observed condition","A missing or changing observation never counts as a match.");
+        Spinner condition=new Spinner(a);condition.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,labels));
+        form.addView(condition);
+        heading(a,form,"Battery threshold (%)","Used only for the battery condition.");
+        EditText threshold=field(a,form,"Battery percentage","20",true);
+        heading(a,form,"Check schedule","Android may defer inexact checks; brief state changes between checks may not be observed.");
+        EditText delay=field(a,form,"First check delay (minutes)","1",true);
+        EditText interval=field(a,form,"Check every (minutes, minimum 15)","15",true);
+        Spinner repeat=new Spinner(a);repeat.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"Once when condition matches","Repeat on observed false-to-true transitions"}));form.addView(repeat);
+        heading(a,form,"Prerequisite","Optional: wait for a new completed occurrence of an existing local task. Previous results and manual retries do not qualify.");
+        java.util.ArrayList<String> ids=new java.util.ArrayList<>(),names=new java.util.ArrayList<>();
+        ids.add("");names.add("No prerequisite");
+        try{
+            JSONArray rows=AssistantSchedules.list(a);
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                if(AssistantSchedules.local(row)&&row.optLong("next_ms")>0){
+                    ids.add(row.getString("id"));names.add(row.getString("title")+" · "+state(row));
+                }
+            }
+        }catch(Exception unavailable){notice(a,"Local task prerequisites unavailable.");return;}
+        Spinner parent=new Spinner(a);parent.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,names));form.addView(parent);
+        TextView error=DesignSystem.text(a,"",12,DesignSystem.WARNING,true);form.addView(error);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Conditional notification").setView(scroll(a,form))
+            .setPositiveButton("Review",null).setNegativeButton("Cancel",(d,w)->show(a)).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                int selected=condition.getSelectedItemPosition();
+                ConditionalScheduleRule rule=new ConditionalScheduleRule(types[selected],selected==0?
+                    Integer.parseInt(threshold.getText().toString().strip()):0);
+                String name=title.getText().toString().strip(),message=prompt.getText().toString();
+                int first=Integer.parseInt(delay.getText().toString().strip()),minutes=Integer.parseInt(interval.getText().toString().strip());
+                if(minutes<15)throw new IllegalArgumentException("Minimum check interval");
+                new AssistantSchedulePlan("reminder",name,first,minutes,message);
+                boolean once=repeat.getSelectedItemPosition()==0;
+                String prerequisite=ids.get(parent.getSelectedItemPosition()),prerequisiteName=names.get(parent.getSelectedItemPosition());
+                dialog.dismiss();
+                new AlertDialog.Builder(a).setTitle("Authorize conditional notification")
+                    .setMessage(name+"\n"+rule.description()+"\nFirst check: "+date(AssistantSchedulePlan.first(System.currentTimeMillis(),first))+
+                        "\nCheck interval: "+minutes+" minutes\n"+(once?"Stop after first match":"Repeat only after observed false then true")+
+                        "\nPrerequisite: "+prerequisiteName+"\n\n"+message+
+                        "\n\nOnly local notification delivery is authorized. No model, remote access or external action. Android may defer checks.")
+                    .setPositiveButton("Save condition",(d,w)->{
+                        try{AssistantSchedules.createConditional(a,name,message,rule,first,minutes,once,prerequisite);show(a);}
+                        catch(Exception failure){notice(a,"Conditional task not saved: "+failure.getClass().getSimpleName());}
+                    }).setNegativeButton("Cancel",(d,w)->show(a)).show();
+            }catch(Exception invalid){error.setText("Enter valid title, text, delay, threshold and check interval (15–525600 minutes).");}
+        }));dialog.show();
+    }
+    private static void create(Activity a,boolean inference){
         LinearLayout form=new LinearLayout(a);form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(DesignSystem.dp(a,20),0,DesignSystem.dp(a,20),0);
         heading(a,form,"Task type","Choose a notification or an offline inference result.");
         Spinner mode=new Spinner(a);
         mode.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Reminder","Offline AI answer"}));
+        mode.setSelection(inference?1:0);
         form.addView(mode);
         heading(a,form,"Title","");
         EditText title=field(a,form,"Task title","",false);
@@ -131,7 +215,7 @@ final class AssistantScheduleUi {
         boolean active=AssistantSchedules.active(r),enabled=r.optBoolean("enabled");
         String result=r.optString("last_result","");
         String summary="Type: "+kind(r.getString("kind"))+"\nState: "+state(r)+"\nNext: "+date(r.getLong("next_ms"))+
-            "\nRecurrence: "+cadence(r.getInt("interval_minutes"))+
+            "\nRecurrence: "+cadence(r)+conditionDetail(r)+
             "\nLast state: "+r.optString("last_state")+"\nLast finished: "+date(r.optLong("last_finished_ms"))+
             "\nNotification: "+r.optString("notification","not attempted")+"\n\nInstructions:\n"+r.getString("prompt")+
             (result.isEmpty()?"":"\n\nLatest result:\n"+result);
@@ -142,6 +226,8 @@ final class AssistantScheduleUi {
                 JSONObject entry=history.getJSONObject(i);
                 summary+="\n"+date(entry.optLong("due_ms"))+" · "+entry.optString("state")+
                     " · "+entry.optString("notification")+
+                    (entry.has("condition")?" · Condition "+entry.optString("condition_observation")+
+                        " at "+date(entry.optLong("condition_observed_ms")):"")+
                     (entry.optBoolean("manual_retry")?" · Owner retry":"")+
                     (entry.optLong("skipped_intervals")>0?" · "+entry.optLong("skipped_intervals")+" missed intervals skipped":"");
             }
@@ -158,7 +244,7 @@ final class AssistantScheduleUi {
                 try{AssistantSchedules.cancel(a,id);show(a);}
                 catch(Exception failure){notice(a,"Cancellation could not be confirmed.");}
             });
-        }else if(!active&&"reminder".equals(r.getString("kind"))&&
+        }else if(!active&&AssistantSchedules.local(r)&&
                   ("outcome_unknown".equals(r.optString("last_state"))||
                    "notification_unavailable".equals(r.optString("notification"))||
                    "notification_post_requested".equals(r.optString("notification")))){
