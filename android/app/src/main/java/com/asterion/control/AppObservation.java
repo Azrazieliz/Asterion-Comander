@@ -167,13 +167,13 @@ final class AppObservation {
     Context app=c.getApplicationContext();
     synchronized(AppObservation.class){
       if(!current(app,epoch,pkg)||access!=ControlAccessibilityService.active||
-         !CaptureService.active||!pkg.equals(foreground)||
+         !CaptureService.currentCaptureGeneration(snapshot)||!pkg.equals(foreground)||
          !snapshot.fresh(SystemClock.elapsedRealtime(),1200L)||
          snapshot.capturedElapsedMs<Math.max(startedElapsed,foregroundSince)+FOREGROUND_SETTLE_MS)return;
       lastFrameMs=now;
       enqueue(()->{
       synchronized(AppObservation.class){
-        if(!current(app,epoch,pkg))return;
+        if(!current(app,epoch,pkg)||!CaptureService.currentCaptureGeneration(snapshot))return;
         File file=null;boolean created=false;
         try {
           File dir=folder(app,pkg,true);
