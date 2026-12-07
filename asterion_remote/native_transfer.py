@@ -787,6 +787,12 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
             route=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing)
             route.route="native-wss"
             row=dict(_jobs[key])
+            if "expected_export_sha256" in row:
+                retained=(row.get("expected_export_name"),row.get("expected_export_size"),
+                          row["expected_export_sha256"])
+                if expected_export is not None and retained!=expected_export:
+                    raise ValueError("Batch export snapshot binding changed")
+                expected_export=retained
             # A durable publication-intent receipt proves that all selected
             # bytes were staged and verified before the no-clobber rename.
             # If the process died after publication, reconcile that exact
@@ -951,6 +957,9 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
             "destination_key":destination_key,"pairing_key":pairing_key,"pc_name":dest.name,
             "bytes_sent":0,"size":0,"created_at":time.time(),"result":None},
             state="queued",error=None,updated_at=time.time())
+        if expected_export is not None:
+            record.update(expected_export_name=expected_export[0],expected_export_size=expected_export[1],
+                          expected_export_sha256=expected_export[2])
         try:
             saved=session_journal.save_transfer_receipt(record)
             if saved.get("state")!="queued":raise RuntimeError("Retained receipt advanced")
