@@ -168,7 +168,10 @@ public final class BrowserActivity extends Activity {
         protection=new BrowserProtection(this);
         browserPrefs=getSharedPreferences("asterion_browser_session_v1",Context.MODE_PRIVATE);
         protection.refresh(false,(updated,reason)->{
-            if(!isFinishing()&&status!=null)refreshToolbar();
+            if(!isFinishing()&&!isDestroyed()&&status!=null){
+                if(updated)refreshOpenTabShields();
+                refreshToolbar();
+            }
         });
         // The WebView suffix is process-global; recreating this Activity must not reset it.
         if(!webDirectoryConfigured){WebView.setDataDirectorySuffix("asterion_browser");webDirectoryConfigured=true;BrowserPrivateProfiles.cleanPreviousProcess();}
@@ -354,6 +357,7 @@ public final class BrowserActivity extends Activity {
             @Override public void onPageStarted(WebView web,String url,
                     android.graphics.Bitmap icon) {
                 if(!tabs.contains(tab))return;
+                protection.invalidateCosmetic(web);
                 if(pendingSiteRequest!=null&&pendingSiteRequest.tab==tab)finishSiteRequest(false);
                 tab.siteGrants.clear();
                 tab.committedUrl=null;
@@ -498,6 +502,8 @@ public final class BrowserActivity extends Activity {
             if(selected.restorePending){
                 selected.restorePending=false;
                 selected.web.loadUrl(selected.savedUrl);
+            }else if(selected.committedUrl!=null){
+                protection.applyCosmetic(selected.web,selected.committedUrl);
             }
         }
         refreshToolbar();
@@ -510,6 +516,7 @@ public final class BrowserActivity extends Activity {
         if(pendingSiteRequest!=null&&pendingSiteRequest.tab==old)finishSiteRequest(false);
         viewport.removeView(old.web);
         tabs.remove(index);
+        protection.invalidateCosmetic(old.web);
         old.web.stopLoading();
         old.web.destroy();releasePrivate(old);
         if(tabs.isEmpty()) { active=-1; newTab(); return; }
@@ -1358,6 +1365,14 @@ public final class BrowserActivity extends Activity {
         }));
         dialog.show();
     }
+    /** Policy changes must reach existing documents, not just future reloads.
+     * Do not reload other tabs (or repeat an outstanding form submission). */
+    private void refreshOpenTabShields(){
+        for(BrowserTab tab:tabs){
+            if(tab.committedUrl!=null)
+                protection.applyCosmetic(tab.web,tab.committedUrl);
+        }
+    }
     private void showProtectionDetails(){
         BrowserTab tab=current();
         String url=tab==null?START:tab.web.getUrl();
@@ -1386,23 +1401,20 @@ public final class BrowserActivity extends Activity {
                         if(index==0){
                             protection.refresh(true,(ok,msg)->{
                                 notice(msg);
-                                if(ok&&current()!=null)current().web.reload();
+                                if(ok)refreshOpenTabShields();
                                 refreshToolbar();
                             });
                             notice("Refreshing original filter lists");
                         }else if(index==1){
                             protection.setEnabled(!protection.isEnabled());
-                            // Remove previously injected CSS on disable and
-                            // apply the freshly selected shield on enable.
-                            BrowserTab selected=current();
-                            if(selected!=null)selected.web.reload();
+                            refreshOpenTabShields();
                             refreshToolbar();
                         }else{
                             if(privateSite){notice("Private tabs do not save site exceptions");return;}
                             try{
                                 protection.allowSite(currentUrl,!siteAllowed);
-                                BrowserTab selected=current();
-                                if(selected!=null)selected.web.reload();
+                                refreshOpenTabShields();
+                                refreshToolbar();
                             }catch(Exception error){notice("Site exception unavailable");}
                         }
                     }).show())
@@ -1695,6 +1707,7 @@ public final class BrowserActivity extends Activity {
         for(BrowserTab tab:tabs) {
             if(tab.web.getParent()!=null)
                 ((android.view.ViewGroup)tab.web.getParent()).removeView(tab.web);
+            protection.invalidateCosmetic(tab.web);
             tab.web.stopLoading();
             tab.web.destroy();releasePrivate(tab);
         }
