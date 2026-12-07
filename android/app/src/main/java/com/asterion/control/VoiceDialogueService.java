@@ -54,7 +54,8 @@ public final class VoiceDialogueService extends Service {
   private volatile String phase="stopped", question="", transcript="", error="";
   private volatile long updatedAt=0L;
   private volatile String questionId="";
-  private volatile boolean speakerReady=false;
+  private volatile boolean speakerReady=false,speakerInitializationFinished=false;
+  private volatile boolean audioPausedByOwner=false;
   private volatile String listeningLocale="en-US";
   private final VoiceSessionTrace audioTrace=new VoiceSessionTrace();
   private volatile boolean appliedVoiceNeedsNetwork=false;
@@ -205,7 +206,7 @@ public final class VoiceDialogueService extends Service {
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
     ambientRetry=()->{
       ambientRetry=null;
-      if(active!=this||!ambientEnabled||!pendingOwnerSpeech.isEmpty()||nativeVoiceBusy||PendingVoiceStore.hasNativeClaim(this)||
+      if(active!=this||!ambientEnabled||audioPausedByOwner||!pendingOwnerSpeech.isEmpty()||nativeVoiceBusy||PendingVoiceStore.hasNativeClaim(this)||
         ownerCommandMode||"speaking".equals(phase)||"processing".equals(phase)||
         ambientCapture||("answered".equals(phase)&&!consumed))return;
       if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
@@ -381,7 +382,7 @@ public final class VoiceDialogueService extends Service {
     if(Build.VERSION.SDK_INT>=33)registerReceiver(unlockedReceiver,resume,Context.RECEIVER_NOT_EXPORTED);
     else registerReceiver(unlockedReceiver,resume);
     speaker=new TextToSpeech(this,status->{
-      speakerReady=status==TextToSpeech.SUCCESS;
+      speakerReady=status==TextToSpeech.SUCCESS;speakerInitializationFinished=true;
       state(speakerReady?"ready":"unavailable",
         speakerReady?"":"Android text-to-speech engine unavailable");
       if(pendingLocalTest&&active==this){
@@ -466,6 +467,9 @@ public final class VoiceDialogueService extends Service {
         testRequestId=requested;pendingTestId=requested;testReceipt(requested,"initializing","");
         pendingLocalTest=true;
         if(speakerReady){pendingLocalTest=false;ui.post(this::localVoiceTest);}
+        else if(speakerInitializationFinished){pendingLocalTest=false;
+          testReceipt(requested,"failed","Android text-to-speech engine unavailable");
+        }
       }
     }else if(!speakerReady)state("initializing","");
     return START_STICKY;
@@ -493,6 +497,7 @@ public final class VoiceDialogueService extends Service {
   }
   private void enableAmbientFromOwner(){
     if(active!=this)return;
+    audioPausedByOwner=false;
     ambientEnabled=true;
     if(ambientWakeRefresh==null)updateAmbientWake();
     state("ambient_starting","Listening for Asterion");
@@ -847,6 +852,7 @@ public final class VoiceDialogueService extends Service {
         ui.post(()->startListening(language,id));
         started=new JSONObject().put("ok",true).put("question_id",id).put("phase","listening_requested");
       }else started=ask(invitation,language,"owner-command-"+System.currentTimeMillis());
+      audioPausedByOwner=false;
       lastVoiceDispatch="listening_for_owner";
       return started.put("voice_control",true);
     }catch(Exception e){ownerCommandMode=false;throw e;}
@@ -1096,9 +1102,10 @@ public final class VoiceDialogueService extends Service {
     questionId="interrupted-"+UUID.randomUUID();
     if(speaker!=null)speaker.stop();
     question="";transcript="";consumed=true;ownerCommandMode=false;speakOnly=false;
-    pendingLocalTest=false;pendingOwnerTalk=false;microphoneActive=false;
+    pendingLocalTest=false;pendingTestId="";pendingOwnerTalk=false;microphoneActive=false;
     speakerPlaybackStarted=false;speakerPlaybackCompleted=false;
-    localeRecognitionObserved=false;recognizerBackend="none";
+    appliedVoiceConfirmed=false;localeRecognitionObserved=false;recognizerBackend="none";
+    audioPausedByOwner=true;
     lastVoiceDispatch="audio_interrupted_by_owner";
     releaseAudioFocus();releaseCpuForExchange();
     state("interrupted","Audio stopped; no assistant execution was cancelled");
@@ -1118,7 +1125,10 @@ public final class VoiceDialogueService extends Service {
       .put("voice_control_active",ownerCommandMode||nativeVoiceBusy)
       .put("owner_voice_route",nativeOwnerRoute(this)?"native":"chatgpt")
       .put("native_submission_claimed",PendingVoiceStore.hasNativeClaim(this))
-      .put("always_listening_enabled",ambientEnabled)
+      .put("always_listening_enabled",ambientEnabled&&!audioPausedByOwner)
+      .put("wake_requested",ambientEnabled)
+      .put("wake_paused_by_owner",audioPausedByOwner)
+      .put("assistant_dispatch_active",voiceRequestDispatching.get()||nativeVoiceBusy)
       .put("ambient_recognizer_active",ambientCapture)
       .put("wake_word","asterion")
       .put("recognized_wake_count",recognizedWakeCount)
