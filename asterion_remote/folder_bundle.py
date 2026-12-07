@@ -301,31 +301,34 @@ def _inspect(archive, data_extent, cancel=None, progress=None):
 
 
 def _zip_extent(file):
-    """Bound ZIP metadata before ZipFile allocates its central-directory data.
-
-    Control producers create single-disk archives without comments. ZIP64 is
-    permitted for large files/offsets, not for unbounded metadata.
-    """
+    """Bound ZIP metadata before ZipFile allocates central-directory data."""
     length = file.seek(0, os.SEEK_END)
     if not 22 <= length <= MAX_BYTES:
         raise FolderError("Invalid archive extent")
     file.seek(length-22)
     magic, disk, cd_disk, local, count, size, offset, comment = struct.unpack("<4s4H2LH", file.read(22))
-    if magic != b"PK\\x05\\x06" or disk or cd_disk or local != count or comment:
+    if magic != b"PK\x05\x06" or disk or cd_disk or local != count or comment:
         raise FolderError("Unsupported archive end record")
     end = length-22
-    if count == 0xffff or size == 0xffffffff or offset == 0xffffffff:
-        if end < 76:
-            raise FolderError("Invalid ZIP64 metadata")
+    locator = None
+    if end >= 20:
         file.seek(end-20)
-        signature, disk, position, disks = struct.unpack("<4sLQL", file.read(20))
-        if signature != b"PK\\x06\\x07" or disk or disks != 1 or position != end-76:
+        candidate = struct.unpack("<4sLQL", file.read(20))
+        if candidate[0] == b"PK\x06\x07":
+            locator = candidate
+    if locator is not None:
+        _, disk, position, disks = locator
+        if end < 76 or disk or disks != 1 or position != end-76:
             raise FolderError("Invalid ZIP64 locator")
+        count32, size32, offset32 = count, size, offset
         file.seek(position)
         magic, record_size, _, _, disk, cd_disk, local, count, size, offset = struct.unpack("<4sQ2H2L4Q", file.read(56))
-        if magic != b"PK\\x06\\x06" or record_size != 44 or disk or cd_disk or local != count:
-            raise FolderError("Unsupported ZIP64 end record")
+        if (magic != b"PK\x06\x06" or record_size != 44 or disk or cd_disk or local != count or
+            count32 not in (0xffff, count) or size32 not in (0xffffffff, size) or offset32 not in (0xffffffff, offset)):
+            raise FolderError("Unsupported or inconsistent ZIP64 end record")
         end = position
+    elif count == 0xffff or size == 0xffffffff or offset == 0xffffffff:
+        raise FolderError("Required ZIP64 metadata missing")
     if not 2 <= count <= MAX_ENTRIES+2 or not 1 <= size <= MAX_CENTRAL or offset+size != end:
         raise FolderError("Archive central directory exceeds bounded format")
     file.seek(0)
