@@ -258,6 +258,9 @@ final class AppBridge {
       .put("protocol","asterion.v1");
   }
   static JSONObject invoke(Context ctx,JSONObject input)throws Exception{
+    return invoke(ctx,input,null,null,0);
+  }
+  static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent,String selectedModule,int selectedPack)throws Exception{
     String pkg=input.getString("package"),action=input.getString("action"),
       requestId=input.getString("request_id");
     if(!ACTION.matcher(action).matches()||!REQUEST_ID.matcher(requestId).matches())
@@ -292,10 +295,13 @@ final class AppBridge {
     JSONObject pack=capabilities(ctx,pkg,expected);
     boolean advertised=false;
     JSONArray actions=pack.optJSONArray("actions");
-    if(pack.optBoolean("ok",false)&&pack.optBoolean("capabilities_available",false)&&actions!=null)
+    if(pack.optBoolean("ok",false)&&pack.optBoolean("capabilities_available",false)&&actions!=null&&
+       (selectedIntent==null||pack.optInt("pack_version",0)==selectedPack))
       for(int i=0;i<actions.length();i++){
         JSONObject offered=actions.optJSONObject(i);
-        if(offered!=null&&action.equals(offered.optString("name","")))advertised=true;
+        if(offered!=null&&action.equals(offered.optString("name",""))&&
+           (selectedIntent==null||(selectedIntent.equals(offered.optString("intent",""))&&
+             selectedModule.equals(offered.optString("module","")))))advertised=true;
       }
     if(!advertised)return new JSONObject().put("ok",false).put("package",pkg)
       .put("request_id",requestId).put("status","not_dispatched")
@@ -352,13 +358,21 @@ final class AppBridge {
       if(raw.length()>8192)throw new IllegalStateException("Partner result exceeds size limit");
       JSONObject receipt=validatedReceipt(raw,requestId);
       status=receipt.getString("status");
+      requireCurrentApproval(ctx,pkg,expected);
       synchronized(LOCK){
-        if(!prefs(ctx).edit().putString(receiptKey,binding+"|"+status).commit())
+        String current=prefs(ctx).getString(receiptKey,"");
+        String currentStatus=current.substring(current.lastIndexOf('|')+1);
+        // Only our local executor rejection can grant safe resubmission.
+        String retained="not_dispatched".equals(status)?"partner_not_dispatched":status;
+        if(!PartnerDispatchPolicy.canObserve(currentStatus,retained))
+          return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+            .put("status",currentStatus).put("reason","newer_partner_receipt_already_retained");
+        if(!prefs(ctx).edit().putString(receiptKey,binding+"|"+retained).commit())
           throw new IllegalStateException("Partner receipt could not be persisted");
       }
       return new JSONObject().put("ok",receipt.optBoolean("ok"))
         .put("package",pkg).put("request_id",requestId)
-        .put("status",status).put("result",receipt);
+        .put("status",status).put("result",receipt).put("dispatch_attempted",true).put("retry_safe",false);
     }catch(Exception e){
       // Do NOT retry, including after a remote Binder failure.
       return new JSONObject().put("ok",false)
@@ -387,6 +401,13 @@ final class AppBridge {
     String saved=prefs(ctx).getString("request:"+requestId,"");
     if(!saved.startsWith(pkg+"/")||saved.indexOf('|')<0)
       throw new IllegalArgumentException("No matching previously submitted request");
+    String prior=saved.substring(saved.indexOf('|')+1);
+    if("not_dispatched".equals(prior)||"partner_not_dispatched".equals(prior))
+      return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+        .put("status",prior).put("reason","No admitted partner operation to query or cancel");
+    if(cancel&&PartnerDispatchPolicy.terminal(prior))
+      return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+        .put("status",prior).put("reason","Terminal operation cannot be cancelled");
     Bundle extras=new Bundle();
     extras.putInt("protocol_version",1);
     extras.putString("request_id",requestId);
@@ -410,7 +431,10 @@ final class AppBridge {
       if(raw.length()>8192)throw new IllegalStateException("Partner response too long");
       JSONObject result=validatedReceipt(raw,requestId);
       String outcome=result.getString("status");
-      if(!cancel){
+      requireCurrentApproval(ctx,pkg,cert);
+      // A cancellation acknowledgement is not proof of cancellation.
+      // Store its explicit state, subject to the same monotonic rule.
+      if(result.getBoolean("ok")||PartnerDispatchPolicy.terminal(outcome)){
         String action=saved.substring(pkg.length()+1,saved.indexOf('|'));
         synchronized(LOCK){
           String key="request:"+requestId;
