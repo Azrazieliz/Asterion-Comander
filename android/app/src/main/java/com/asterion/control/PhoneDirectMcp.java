@@ -342,7 +342,7 @@ final class PhoneDirectMcp {
         Frame frame;
         try{frame=readFrame(in);}
         catch(SocketTimeoutException timeout){
-          if(stop||!pairedToken.equals(AgentService.token(owner)))break;
+          if(stop||!owner.authenticatedSessionActive(pairedToken))break;
           long now=android.os.SystemClock.elapsedRealtime();
           if(outstandingPingAtMs>0 &&
              now-unansweredSinceElapsed>HEARTBEAT_GRACE_MS)
@@ -354,7 +354,7 @@ final class PhoneDirectMcp {
           }
           continue;
         }
-        if(stop||!pairedToken.equals(AgentService.token(owner)))break;
+        if(stop||!owner.authenticatedSessionActive(pairedToken))break;
         if(frame.opcode==8)break;
         if(frame.opcode==9){
           lastWireResponseMs=System.currentTimeMillis();
@@ -376,7 +376,10 @@ final class PhoneDirectMcp {
         String id=event.optString("id","");
         JSONObject rpc=event.optJSONObject("rpc");
         if(!id.matches("[a-f0-9]{32}")||rpc==null)continue;
+        if(stop||!owner.authenticatedSessionActive(pairedToken))break;
         JSONObject answer=AndroidMcp.handle(owner,rpc);
+        // Never release a result through a stopped or rotated pairing.
+        if(stop||!owner.authenticatedSessionActive(pairedToken))break;
         if(answer==null)answer=new JSONObject().put("jsonrpc","2.0")
           .put("id",rpc.opt("id")).put("result",new JSONObject());
         JSONObject response=new JSONObject().put("id",id).put("rpc",answer);
