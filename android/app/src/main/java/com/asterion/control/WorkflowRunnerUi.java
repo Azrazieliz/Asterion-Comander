@@ -41,7 +41,9 @@ final class WorkflowRunnerUi {
     private LinearLayout panel;
     private AlertDialog dialog;
     private boolean closed,busy;
-    private String selected="",notice="";
+    private String selected="",notice="",receiptSnapshot;
+    private JSONObject inspected;
+    private long retryDelay=1800;
     private JSONObject library,definition,history,pending,session;
     private boolean pendingMatched,receiptUnreadable;
     private final Runnable poll=()->refresh();
@@ -73,10 +75,14 @@ final class WorkflowRunnerUi {
     private static boolean terminal(String value){
         return java.util.Set.of("completed","failed","cancelled","timed_out","outcome_unknown").contains(value);
     }
+    private static long integer(JSONObject value,String name){
+        Object raw=value.opt(name);
+        return raw instanceof Integer||raw instanceof Long?((Number)raw).longValue():-1;
+    }
     private static boolean complete(JSONObject value){
-        int total=value.optInt("steps_total",-1);
+        long total=integer(value,"steps_total");
         return "completed".equals(value.optString("state"))&&total>0&&total<=80&&
-            value.optInt("completed_steps",-1)==total&&value.optInt("failed_steps",-1)==0;
+            integer(value,"completed_steps")==total&&integer(value,"failed_steps")==0;
     }
     static boolean matchesRun(JSONObject expected,JSONObject actual){
         return expected!=null&&actual!=null&&
@@ -84,8 +90,8 @@ final class WorkflowRunnerUi {
             expected.optString("request_id").equals(actual.optString("request_id"))&&
             expected.optString("sha256").matches("[a-f0-9]{64}")&&
             expected.optString("sha256").equals(actual.optString("sha256"))&&
-            expected.optInt("version",0)>0&&expected.optInt("version")==actual.optInt("version",-1)&&
-            expected.optLong("approval_ms",0)>0&&expected.optLong("approval_ms")==actual.optLong("approval_ms",-1);
+            integer(expected,"version")>0&&integer(expected,"version")==integer(actual,"version")&&
+            integer(expected,"approval_ms")>0&&integer(expected,"approval_ms")==integer(actual,"approval_ms");
     }
     static boolean verifiedTerminal(JSONObject value){
         return value!=null&&terminal(value.optString("state"))&&
@@ -173,6 +179,7 @@ final class WorkflowRunnerUi {
         JSONObject retained=null,observed=null;
         boolean matched=false,unreadable=false;
         try{
+            receiptSnapshot=receipts.getString("pending",null);
             retained=readPending();
             if(retained!=null){
                 if(!binding.equals(retained.optString("pairing")))throw new IOException("Retained receipt belongs to earlier pairing");
@@ -196,13 +203,15 @@ final class WorkflowRunnerUi {
             main.post(()->{
                 if(!visible())return;
                 busy=false;if(!result.isEmpty())notice=result;
+                retryDelay=result.isEmpty()?1800:Math.min(30000,retryDelay*2);
                 render();
-                if(pendingMatched&&session!=null&&!terminal(session.optString("state")))main.postDelayed(poll,1800);
+                if(pending!=null&&!receiptUnreadable&&(!pendingMatched||session!=null&&!terminal(session.optString("state"))))
+                    main.postDelayed(poll,retryDelay);
             });
         });
     }
     private void refresh(){
-        final String id=selected;work(()->readAll(id));
+        final String id=selected;work(()->{readAll(id);notice="";});
     }
     private boolean canAdmit(){
         if(receiptUnreadable)return false;
@@ -236,7 +245,7 @@ final class WorkflowRunnerUi {
                         .put("request_id","phone-workflow-"+UUID.randomUUID().toString().replace("-","")).put("pairing",binding);
                     if(!receipts.edit().putString("pending",admitted.toString()).commit())throw new IOException("Cannot retain admission");
                 }
-                pending=admitted;session=null;pendingMatched=false;receiptUnreadable=false;
+                pending=admitted;receiptSnapshot=admitted.toString();session=null;pendingMatched=false;receiptUnreadable=false;
                 JSONObject payload=new JSONObject().put("version",admitted.getInt("version")).put("sha256",admitted.getString("sha256"))
                     .put("approval_ms",admitted.getLong("approval_ms")).put("request_id",admitted.getString("request_id"));
                 try{
@@ -265,14 +274,25 @@ final class WorkflowRunnerUi {
             })).show();
     }
     private void clearUncertain(){
+        final String expected=receiptSnapshot;
         new AlertDialog.Builder(owner).setTitle("Dismiss unresolved local receipt?")
             .setMessage("Inspect the Windows execution history first. This only removes the phone's local reference, not the native operation or its history. Work may already have executed. Nothing is replayed.")
             .setNegativeButton("Keep receipt",null).setPositiveButton("Dismiss local reference",(d,w)->work(()->{
                 synchronized(RECEIPT_LOCK){
+                    if(!java.util.Objects.equals(expected,receipts.getString("pending",null)))
+                        throw new IOException("Local receipt changed; refresh");
                     if(!receipts.edit().remove("pending").commit())throw new IOException("Local receipt retained");
                 }
                 readAll(selected);
             })).show();
+    }
+    private void inspect(String ident){
+        if(!nativeId(ident))return;
+        work(()->{
+            JSONObject observed=request("/sessions/"+ident,null);
+            if(!ident.equals(observed.optString("id")))throw new IOException("Session identity mismatch");
+            inspected=observed;notice="";
+        });
     }
     private void open(){
         panel=new LinearLayout(owner);panel.setOrientation(LinearLayout.VERTICAL);
@@ -281,6 +301,10 @@ final class WorkflowRunnerUi {
         dialog=new AlertDialog.Builder(owner).setTitle("Approved workflow execution").setView(scroll)
             .setNegativeButton("Close",null).create();
         dialog.setOnDismissListener(d->{closed=true;main.removeCallbacks(poll);worker.shutdown();});
+        try{
+            receiptSnapshot=receipts.getString("pending",null);pending=readPending();
+            if(pending!=null&&!binding.equals(pending.optString("pairing")))receiptUnreadable=true;
+        }catch(Exception invalid){receiptUnreadable=true;}
         dialog.show();refresh();
     }
     private void text(String value,boolean title){
@@ -309,21 +333,45 @@ final class WorkflowRunnerUi {
                 text("completed".equals(phase)?complete(session)?"Completed · all steps verified":"Completion evidence inconsistent":phase,false);
                 text("Verified steps: "+session.optInt("completed_steps",0)+" / "+session.optInt("steps_total",0)+
                     " · Failed: "+session.optInt("failed_steps",0),false);
+                if(nativeId(session.optString("id")))button("Inspect exact session steps",!busy,()->inspect(session.optString("id")));
                 if(!terminal(phase)&&nativeId(session.optString("id")))button("Cancel exact active session",!busy,this::cancelCurrent);
             }
-            if(receiptUnreadable||!pendingMatched||session!=null&&"outcome_unknown".equals(session.optString("state")))
+            if(receiptUnreadable||!pendingMatched||session!=null&&terminal(session.optString("state"))&&
+                (!verifiedTerminal(session)||"outcome_unknown".equals(session.optString("state"))))
                 button("Review and dismiss unresolved local reference",!busy,this::clearUncertain);
         }
-        text("Saved workflows",true);
-        JSONArray items=library==null?null:library.optJSONArray("items");
-        if(items==null||items.length()==0)text("No verified inventory available.",false);
-        else for(int i=0;i<items.length();i++){
-            JSONObject row=items.optJSONObject(i);if(row==null||!skillId(row.optString("id")))continue;
-            String id=row.optString("id");
-            button(id+" · v"+row.optInt("version")+" · "+row.optString("state"),!busy,()->{selected=id;refresh();});
+        if(inspected!=null){
+            text("Session evidence · "+inspected.optString("id"),true);
+            text("State: "+inspected.optString("state")+" · Step "+inspected.optInt("current_step",0)+
+                " / "+inspected.optInt("steps_total",0),false);
+            JSONArray results=inspected.optJSONArray("results");
+            if(results==null)text("Only the durable receipt survives host restart. Private live observations are not retained.",false);
+            else for(int i=0;i<results.length();i++){
+                JSONObject result=results.optJSONObject(i);if(result==null)continue;
+                text("Step "+(result.optInt("index",i)+1)+" · "+result.optString("kind")+" · "+
+                    (result.optBoolean("ok")?"verified":result.optBoolean("skipped")?"skipped":"failed"),true);
+                JSONObject observation=result.optJSONObject("observation");
+                if(observation!=null){
+                    java.util.Iterator<String> names=observation.keys();
+                    while(names.hasNext()){String name=names.next();text(name+": "+observation.optString(name),false);}
+                }
+                if(result.has("error"))text(result.optString("error"),false);
+            }
+            button("Close session evidence",!busy,()->{inspected=null;render();});
         }
         JSONObject reviewed=definition;
-        if(reviewed==null)return;
+        if(selected.isEmpty()||reviewed==null||!selected.equals(reviewed.optString("id"))){
+            text("Saved workflows",true);
+            JSONArray items=library==null?null:library.optJSONArray("items");
+            if(items==null||items.length()==0)text("No verified inventory available.",false);
+            else for(int i=0;i<items.length();i++){
+                JSONObject row=items.optJSONObject(i);if(row==null||!skillId(row.optString("id")))continue;
+                String id=row.optString("id");
+                button(id+" · v"+row.optInt("version")+" · "+row.optString("state"),!busy,()->{selected=id;inspected=null;refresh();});
+            }
+            return;
+        }
+        button("Choose another workflow",!busy,()->{selected="";inspected=null;refresh();});
         JSONObject def=reviewed.optJSONObject("definition");
         text(reviewed.optString("id")+" · version "+reviewed.optInt("version"),true);
         text(def.optString("description")+" · Target: "+def.optString("device")+" · Timeout "+def.optInt("timeout_s")+" seconds",false);
@@ -354,6 +402,8 @@ final class WorkflowRunnerUi {
             String phase=observed.optString("state","unknown");
             text("v"+row.optInt("version")+" · "+("completed".equals(phase)&&!complete(observed)?"completion unverified":phase)+
                 " · "+row.optString("request_id"),false);
+            String ident=observed.optString("id");
+            if(nativeId(ident))button("Inspect this execution",!busy,()->inspect(ident));
         }
     }
 }
