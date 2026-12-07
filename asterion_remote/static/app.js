@@ -97,7 +97,7 @@ function freshFrame(img,now=performance.now()){
  const stamp=img.dataset.frameAt;
  if(typeof stamp!=='string'||stamp==='')return false;
  const age=now-Number(stamp);
- return Number.isFinite(age)&&age>=0&&age<=FRAME_MAX_AGE&&img.classList.contains('shown');
+ return Number.isFinite(age)&&age>=0&&age<=FRAME_MAX_AGE&&img.complete&&img.naturalWidth>0&&img.naturalHeight>0&&img.classList.contains('shown');
 }
 function invalidateFrame(img,placeholder,key,message){
  const q=frameQueue(img);q.generation++;q.lastAt=-1;
@@ -116,6 +116,11 @@ function contextCurrent(ctx){
  return ctx.epoch===screenEpoch&&ctx.token===state.token&&!!ctx.token&&ctx.page===state.page&&
   ctx.device===state.device&&(ctx.target!=='desktop'||ctx.monitor===String($('#desktop-monitor').value));
 }
+async function decodeWithinBudget(img){
+ let timeout;
+ try{await Promise.race([img.decode(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Frame decoding timed out')),3000);})]);}
+ finally{clearTimeout(timeout);}
+}
 async function drainFrameQueue(img,q){
  if(q.active)return;
  q.active=true;
@@ -130,12 +135,13 @@ async function drainFrameQueue(img,q){
     // Decode away from the visible element. A newer incoming frame can
     // replace only the single pending frame, not interrupt this decode.
     object=URL.createObjectURL(task.blob);
-    const decoder=new Image();decoder.src=object;await decoder.decode();
+    const decoder=new Image();decoder.src=object;await decodeWithinBudget(decoder);
     if(q.generation!==task.generation||!task.current()||task.at<q.lastAt||
        performance.now()-task.at>FRAME_MAX_AGE||!decoder.naturalWidth||!decoder.naturalHeight){
      task.resolve(false);continue;
     }
-    img.src=object;await img.decode();
+    img.dataset.frameAt=''; // never use the previous frame's timestamp for new geometry
+    img.src=object;await decodeWithinBudget(img);
     if(q.generation!==task.generation||!task.current()||performance.now()-task.at>FRAME_MAX_AGE||
        !img.naturalWidth||!img.naturalHeight||img.src!==object){
      if(img.src===object){img.removeAttribute('src');img.dataset.frameAt='';img.classList.remove('shown');}
@@ -145,13 +151,18 @@ async function drainFrameQueue(img,q){
     if(previous&&previous!==q.displayed)URL.revokeObjectURL(previous);
     state[task.key]=q.displayed;img.dataset.objectUrl=q.displayed;img.dataset.frameAt=String(task.at);
     img.classList.add('shown');$(task.placeholder).style.display='none';task.resolve(true);
-   }catch(error){task.resolve(false);}
-   finally{if(object)URL.revokeObjectURL(object);}
+   }catch(error){
+    if(object&&img.src===object){
+     img.dataset.frameAt='';img.classList.remove('shown');img.removeAttribute('src');
+     $(task.placeholder).style.display='flex';
+    }
+    task.resolve(false);
+   }finally{if(object)URL.revokeObjectURL(object);}
   }
  }finally{q.active=false;}
 }
 function showDecodedFrame(img,blob,placeholder,key,current,at=performance.now()){
- if(!current()||!blob||typeof blob.size!=='number'||blob.size<4||blob.size>4_000_000||
+ if(!current()||!Number.isFinite(at)||at<0||at>performance.now()||!blob||typeof blob.size!=='number'||blob.size<4||blob.size>4_000_000||
     (blob.type&&blob.type!=='image/jpeg'&&blob.type!=='image/png'))return Promise.resolve(false);
  const q=frameQueue(img);
  if(at<q.lastAt||q.pending&&at<q.pending.at)return Promise.resolve(false);
@@ -644,7 +655,7 @@ function checkScreenRefresh(){
   if(now-liveStarted<=STREAM_START_GRACE)return;
   // A socket can remain OPEN indefinitely while producing no decodable
   // frames. Tear down only that transport, never resend pending actions.
-  resetLiveScreen();startLive();
+  startLive();
  }
  if(!live)screen();
 }
