@@ -122,6 +122,8 @@ jobs:
           java -cp /tmp/partner-policy com.asterion.control.PerformancePolicyTest
           javac -encoding UTF-8 -d /tmp/partner-policy android/app/src/main/java/com/asterion/control/NativeRequestInput.java tests/java/com/asterion/control/NativeRequestInputTest.java
           java -cp /tmp/partner-policy com.asterion.control.NativeRequestInputTest
+          javac -encoding UTF-8 -d /tmp/partner-policy android/app/src/main/java/com/asterion/control/RemoteCapabilityPolicy.java tests/java/com/asterion/control/RemoteCapabilityPolicyTest.java
+          java -cp /tmp/partner-policy com.asterion.control.RemoteCapabilityPolicyTest
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
