@@ -28,6 +28,7 @@ from .security import configured_token
 from .pairing import private_peer
 
 MAX_ORIGINAL=32*1024*1024
+ORIGINAL_RANGE=8*1024*1024
 MAX_PIXELS=32_000_000
 MAX_DETAIL=1_048_576
 MAX_FRAME=63
@@ -166,6 +167,7 @@ class Inspector:
         self.backend=None
         self.lock=threading.Lock()
         self.selected=None
+        self.partial=None
         self.expiry_timer=None
 
     def _clear(self):
@@ -173,10 +175,12 @@ class Inspector:
             self.expiry_timer.cancel()
             self.expiry_timer=None
         self.selected=None
+        self.partial=None
 
     def _expire(self,ident):
         with self.lock:
-            if self.selected is not None and self.selected["id"]==ident:
+            retained=self.selected or self.partial
+            if retained is not None and retained["id"]==ident:
                 self._clear()
 
     def _enter(self):
@@ -186,8 +190,9 @@ class Inspector:
             if self.backend is None:self.backend=self.factory()
             token=self.backend.token()
             revision=self.backend.authorize(token)
-            if self.selected is not None and (self.selected["expires"]<=self.clock() or
-                self.selected["grant_revision"]!=revision):
+            retained=self.selected or self.partial
+            if retained is not None and (retained["expires"]<=self.clock() or
+                retained["grant_revision"]!=revision):
                 self._clear()
             return self.backend,token,revision
         except Exception as error:
@@ -223,9 +228,19 @@ class Inspector:
     def open(self,request):
         from PIL import Image
         backend,token,grant_revision=self._enter()
+        retained=None
+        keep_partial=False
         try:
-            self._clear()
             body=request.model_dump()
+            if self.partial is not None and self.partial["asset"]==body:
+                retained=self.partial
+                delay=retained["retry_at"]-self.clock()
+                if delay>0:
+                    import math
+                    keep_partial=True
+                    raise HTTPException(429,"Original provider retry deadline has not elapsed",
+                                        headers={"Retry-After":str(max(1,math.ceil(delay)))})
+            else:self._clear()
             asset=backend.run(token,"/v1/asset",body)
             identity=backend.identity(asset)
             if any(asset.get(k)!=v for k,v in body.items()):
@@ -233,11 +248,37 @@ class Inspector:
             size=identity["size_bytes"]
             if asset.get("mime") not in FORMAT or not 1<=size<=MAX_ORIGINAL:
                 raise HTTPException(413,"Select a supported raster original no larger than 32 MiB")
-            original=bytearray()
-            sha=hashlib.sha256();md5=hashlib.md5(usedforsecurity=False)
+            if retained is not None and (retained["identity"]!=identity or retained["mime"]!=asset["mime"]):
+                raise HTTPException(409,"Original identity changed before resumed range")
+            original=retained["raw"] if retained is not None else bytearray()
+            resumed=len(original)
+            if resumed>size:raise HTTPException(409,"Retained original prefix extent changed")
+            sha=hashlib.sha256(original);md5=hashlib.md5(original,usedforsecurity=False)
+            expires=retained["expires"] if retained is not None else self.clock()+TTL
             while len(original)<size:
-                offset=len(original);length=min(8*1024*1024,size-offset)
-                data,confirmed,actual=backend.run(token,"/v1/original",dict(body,offset=offset,length=length))
+                offset=len(original);length=min(ORIGINAL_RANGE,size-offset)
+                try:
+                    data,confirmed,actual=backend.run(token,"/v1/original",dict(body,offset=offset,length=length))
+                except Exception as failure:
+                    error=_error(failure)
+                    # Preserve only an independently checkable source prefix
+                    # after a provider read interruption, never after local
+                    # validation failure or authorization refusal.
+                    if error.status_code in (429,502,503,504) and expires>self.clock() and backend.authorize(token,asset)==grant_revision:
+                        delay=1
+                        if error.headers:
+                            try:delay=max(1,min(86400,int(error.headers.get("Retry-After","1"))))
+                            except (ValueError,TypeError):pass
+                        if not (identity.get("provider_md5") or identity.get("sha256")):
+                            original=bytearray()
+                        self._clear()
+                        ident=uuid.uuid4().hex
+                        self.partial={"id":ident,"asset":dict(body),"identity":dict(identity),"mime":asset["mime"],
+                            "raw":original,"grant_revision":grant_revision,"expires":expires,"retry_at":self.clock()+delay}
+                        self.expiry_timer=threading.Timer(max(0.01,expires-self.clock()),self._expire,args=(ident,))
+                        self.expiry_timer.daemon=True;self.expiry_timer.start()
+                        keep_partial=True
+                    raise error from None
                 if (type(actual) is not int or actual!=offset or not isinstance(data,bytes) or len(data)!=length or
                     any(confirmed.get(k)!=asset.get(k) for k in ("account","asset_id","path","revision","size_bytes","provider_md5"))):
                     raise HTTPException(502,"Original range identity or extent mismatch")
@@ -263,17 +304,19 @@ class Inspector:
             # Only the existing owner-authenticated dashboard receives it.
             result={"inspection_id":ident,"asset_id":identity["asset_id"],"revision":identity["revision"],
                     "bytes":size,"sha256":sha.hexdigest(),"width":w,"height":h,"animated":animated,
+                    "resumed_from_bytes":resumed,
                     "provider_checksum_verified":identity.get("provider_md5") is not None,
                     "registry_checksum_verified":identity.get("sha256") is not None,
                     "independent_checksum_verified":bool(identity.get("provider_md5") or identity.get("sha256")),
                     "knowledge":knowledge,"expires_in_seconds":TTL,"phone_relay_used":False}
+            self._clear()
             self.selected={"id":ident,"asset":dict(body),"raw":raw,"grant_revision":grant_revision,
                            "expires":self.clock()+TTL,"width":w,"height":h}
             self.expiry_timer=threading.Timer(TTL,self._expire,args=(ident,))
             self.expiry_timer.daemon=True;self.expiry_timer.start()
             return result
         except Exception as error:
-            self._clear()
+            if not keep_partial:self._clear()
             raise _error(error) from None
         finally:self.lock.release()
 
