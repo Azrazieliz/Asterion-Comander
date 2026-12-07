@@ -27,7 +27,7 @@ function fixture(handler){
   },sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   crypto:{getRandomValues:array=>array.fill(0x22)},
   setTimeout:()=>1,clearTimeout:()=>{},confirm:()=>true,bind:(key,fn)=>$(key).addEventListener('click',fn)});
- vm.runInContext(region+'\n globalThis.ui={transferUi,refreshTransfers,submitTransfer,submitBatch,pollTransfer,renderTransfer,transferRemember,transferVerified,transferControls,clearTransferMonitor,selectTransferFolder,browseTransferFolder,transferParent,transferJoin,cancelMonitoredTransfer,bindTransferUi};',context);
+ vm.runInContext(region+'\n globalThis.ui={transferUi,folderUi,startFolderOperation,pollFolderOperation,usePreparedFolder,refreshFolderOperation,folderVerified,refreshTransfers,submitTransfer,submitBatch,pollTransfer,renderTransfer,transferRemember,transferVerified,transferControls,clearTransferMonitor,selectTransferFolder,browseTransferFolder,transferParent,transferJoin,cancelMonitoredTransfer,bindTransferUi};',context);
  context.ui.bindTransferUi();
  return {ui:context.ui,$,calls,storage};
 }
@@ -258,4 +258,80 @@ test('inconsistent aggregate or child checksum cannot report batch completion',a
  assert.equal(f.ui.transferUi.unresolved,true);
  assert.notEqual(f.$('#transfer-phase').textContent,'Verified');
  assert.match(f.$('#transfer-status').textContent,/Unverified completed child/);
+});
+
+
+function folderReceipt(action='prepare',extra={}){
+ return {id:JOB,action,state:'completed',worker_active:false,phase_bytes:128,
+  result:{root:'Source',files:2,directories:3,bytes:128,verified:true,...(action==='prepare'?
+    {bundle_path:'D:/staging/Control-'+JOB+'.control-folder.zip',bundle_bytes:2048}:{restored_path:'D:/restored/Source'})},...extra};
+}
+test('folder preparation retains original operation ID and feeds verified bundle into existing transfer source',async()=>{
+ let f;
+ f=fixture((url,options)=>{
+  if(url==='/phone/folder-operations'){
+   assert.equal(options.method,'POST');
+   assert.equal(f.storage.get('asterion_folder_operation_receipt'),JOB);
+   assert.equal(options.body.source_path,'D:/original/Source');
+   assert.equal(options.body.destination_folder,'D:/staging');
+   assert.equal(options.body.action,'prepare');
+   return folderReceipt();
+  }
+  if(url==='/phone/folder-operations/'+JOB)return folderReceipt();
+  throw Error(url);
+ });
+ f.$('#transfer-folder-operation-source').value='D:/original/Source';
+ f.$('#transfer-folder-operation-destination').value='D:/staging';
+ await f.ui.startFolderOperation();
+ assert.equal(f.$('#transfer-folder-operation-phase').textContent,'Verified');
+ assert.equal(f.$('#transfer-folder-operation-use').disabled,false);
+ f.ui.usePreparedFolder();
+ assert.equal(f.$('#transfer-source').value,folderReceipt().result.bundle_path);
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1); // no automatic send
+});
+test('folder restore uses explicit destination and verified result, never implies transfer from prep',async()=>{
+ const f=fixture((url,options)=>{
+  if(url==='/phone/folder-operations'){
+   assert.equal(options.body.action,'restore');
+   assert.equal(options.body.source_path,'D:/received/source.control-folder.zip');
+   assert.equal(options.body.destination_folder,'D:/restored');
+   return folderReceipt('restore');
+  }
+  if(url==='/phone/folder-operations/'+JOB)return folderReceipt('restore');
+  throw Error(url);
+ });
+ f.$('#transfer-folder-operation-action').value='restore';
+ f.$('#transfer-folder-operation-source').value='D:/received/source.control-folder.zip';
+ f.$('#transfer-folder-operation-destination').value='D:/restored';
+ await f.ui.startFolderOperation();
+ assert.equal(f.$('#transfer-folder-operation-phase').textContent,'Verified');
+ assert.match(f.$('#transfer-folder-operation-status').textContent,/Restored and read back/);
+ assert.equal(f.$('#transfer-folder-operation-use').disabled,true);
+});
+test('lost folder submission acknowledgement uses only read-only recovery',async()=>{
+ const f=fixture((url,options)=>{
+  if(url==='/phone/folder-operations')throw Error('response lost');
+  if(url==='/phone/folder-operations/'+JOB)return folderReceipt('prepare',{state:'outcome_unknown',result:null});
+  throw Error(url);
+ });
+ f.$('#transfer-folder-operation-source').value='D:/original';
+ f.$('#transfer-folder-operation-destination').value='D:/staging';
+ await f.ui.startFolderOperation();
+ assert.equal(f.ui.folderUi.unresolved,true);
+ assert.equal(f.$('#transfer-folder-operation-start').disabled,true);
+ await f.ui.refreshFolderOperation();
+ assert.equal(f.$('#transfer-folder-operation-phase').textContent,'outcome_unknown');
+ assert.equal(f.$('#transfer-folder-operation-use').disabled,true);
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
+test('unverified or unavailable folder result cannot be offered as a transfer source',async()=>{
+ const row=folderReceipt();
+ row.result.verified=false;
+ const f=fixture(url=>url==='/phone/folder-operations/'+JOB?row:Promise.reject(Error(url)));
+ f.storage.set('asterion_folder_operation_receipt',JOB);
+ await f.ui.refreshFolderOperation();
+ assert.equal(f.$('#transfer-folder-operation-phase').textContent,'Result unavailable');
+ assert.equal(f.$('#transfer-folder-operation-use').disabled,true);
+ f.ui.usePreparedFolder();
+ assert.equal(f.$('#transfer-source').value,'');
 });
