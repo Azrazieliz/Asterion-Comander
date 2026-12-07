@@ -603,9 +603,15 @@ public final class ControlAccessibilityService extends AccessibilityService {
     if(Looper.myLooper()==Looper.getMainLooper())
       throw new IllegalStateException("Remote input must run off the accessibility main thread");
     final RemoteInputTicket ticket=new RemoteInputTicket();
+    final android.content.SharedPreferences pairing=getSharedPreferences("agent",MODE_PRIVATE);
+    final String authorizedToken=pairing.getString("token","");
     Runnable dispatch=()->{
       if(!ticket.begin())return;
-      if(active!=this){ticket.complete(false);return;}
+      if(active!=this||!AgentService.running||!pairing.getBoolean(AgentService.PREF_REMOTE_ENABLED,false)||
+         authorizedToken.length()<=32||!authorizedToken.equals(pairing.getString("token",""))||
+         !ControlSecurityPolicy.canRemote(this,"POST","/input")){
+        ticket.complete(false);return;
+      }
       try {
       switch(cmd) {
         case "back": ticket.complete(performGlobalAction(GLOBAL_ACTION_BACK)); return;
