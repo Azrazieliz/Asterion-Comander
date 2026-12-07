@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections import Counter
+from collections import Counter, deque
 from typing import Any
 
 from . import diagnostic_core as core
@@ -86,7 +86,9 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
     symptoms: Counter[str] = Counter()
     components: Counter[str] = Counter()
     providers: Counter[str] = Counter()
-    notable: list[dict] = []
+    # Keep the latest failures in the requested window, not the first 25.
+    notable=deque(maxlen=25)
+    notable_count=0
     observed_apps: set[str] = set()
     for row in rows:
         attrs = json.loads(row["attributes_json"])
@@ -99,17 +101,21 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
         symptom = _observed_category(event)
         if symptom:
             symptoms[symptom] += 1
-            if len(notable) < 25:
-                notable.append({
-                    "sequence": row["seq"], "recorded_utc_ms": row["recorded_utc_ms"],
-                    "app": row["app"], "component": row["component"],
-                    "operation_id": row["operation_id"], "trace_id": row["trace_id"],
-                    "kind": row["kind"], "state": row["state"],
-                    "symptom": symptom,
-                    "status_code": attrs.get("status_code"),
-                    "error_code": attrs.get("error_code"),
-                    "stage": attrs.get("stage"),
-                })
+            notable_count+=1
+            notable.append({
+                "sequence": row["seq"], "recorded_utc_ms": row["recorded_utc_ms"],
+                "app": row["app"], "component": row["component"],
+                "operation_id": row["operation_id"], "trace_id": row["trace_id"],
+                "kind": row["kind"], "state": row["state"],
+                "symptom": symptom,
+                "status_code": attrs.get("status_code"),
+                "error_code": attrs.get("error_code"),
+                "error_class": attrs.get("error_class"),
+                "reason": attrs.get("reason"),
+                "provider": attrs.get("provider"),
+                "transport": attrs.get("transport"),
+                "stage": attrs.get("stage"),
+            })
         operation_id = row["operation_id"]
         if operation_id in {"", "unspecified"}:
             continue
@@ -122,6 +128,8 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
                 "last_observed_ms": row["recorded_utc_ms"],
                 "first_sequence": row["seq"], "last_sequence": row["seq"],
                 "event_count": 0, "last_state": "unknown",
+                "last_state_sequence": None, "last_state_observed_ms": None,
+                "last_state_component": None,
                 "last_kind": row["kind"], "last_component": row["component"],
                 "trace_id": row["trace_id"], "stage": None,
                 "last_reported_queue_depth": None,
@@ -139,6 +147,9 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
             item["trace_id"] = row["trace_id"]
         if row["state"] in _STATES:
             item["last_state"] = row["state"]
+            item["last_state_sequence"] = row["seq"]
+            item["last_state_observed_ms"] = row["recorded_utc_ms"]
+            item["last_state_component"] = row["component"]
         for name, field in (
             ("stage", "stage"),
             ("queue_depth", "last_reported_queue_depth"),
@@ -155,11 +166,14 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
     for item in operations.values():
         age_seconds = max(0, (now_ms - item["last_observed_ms"]) // 1000)
         state = item["last_state"]
+        state_ms=item["last_state_observed_ms"]
+        state_age=None if state_ms is None else max(0,(now_ms-state_ms)//1000)
         item["seconds_since_last_observation"] = age_seconds
+        item["seconds_since_last_state_observation"] = state_age
         item["current_status_verified"] = False
         item["evidence"] = "bounded_historical_instrumented_events"
         item["review_reason"] = None
-        if state in _PENDING | _RUNNING and age_seconds >= stale_after_seconds:
+        if state in _PENDING | _RUNNING and state_age is not None and state_age >= stale_after_seconds:
             item["review_reason"] = "stale_nonterminal_observation"
             # Counter snapshots are not real-time measurements and are not
             # enough to conclusively diagnose the queue's current state.
@@ -167,6 +181,8 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
                 "app": item["app"], "operation_id": item["operation_id"],
                 "last_state": state,
                 "seconds_since_last_observation": age_seconds,
+                "seconds_since_last_state_observation": state_age,
+                "last_state_sequence": item["last_state_sequence"],
                 "last_reported_queue_depth": item["last_reported_queue_depth"],
                 "last_reported_active_workers": item["last_reported_active_workers"],
                 "assessment": "fresh_engine_or_worker_snapshot_required",
@@ -175,7 +191,7 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
             item["review_reason"] = "reported_failure_requires_causal_evidence"
         items.append(item)
     items.sort(key=lambda x: x["last_sequence"], reverse=True)
-    suspected_idle.sort(key=lambda x: x["seconds_since_last_observation"], reverse=True)
+    suspected_idle.sort(key=lambda x: x["seconds_since_last_state_observation"], reverse=True)
 
     findings = []
     if symptoms.get("http_403_observed_not_root_cause"):
@@ -213,7 +229,8 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
         "operations": items[:200],
         "operations_truncated": len(items) > 200,
         "needs_fresh_state": suspected_idle[:100],
-        "notable_events": notable,
+        "notable_events": list(notable),
+        "notable_events_truncated": notable_count>len(notable),
         "findings": findings,
         "limitations": [
             "Only opted-in sanitized events; uninstrumented failures are invisible",
