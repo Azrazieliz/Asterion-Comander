@@ -161,8 +161,6 @@ def start(data, safe_path):
         if data.action == "prepare":
             if safe_path(str(target)) != target or target.is_relative_to(source) or target.exists() or target.is_symlink():
                 raise bundle.FolderError("Choose an existing destination outside the selected source")
-        elif not source.name.endswith(bundle.SUFFIX):
-            raise bundle.FolderError("Select a Control folder bundle")
     except PermissionError as exc:
         raise HTTPException(403, "Local folder access denied") from exc
     except (OSError, ValueError) as exc:
