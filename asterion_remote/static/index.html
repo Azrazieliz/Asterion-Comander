@@ -70,6 +70,19 @@
 <button id="transfer-batch-receive" type="button" class="primary" disabled>Receive selected files</button>
 </div>
 </div>
+<div class="transfer-card" aria-label="Recursive folder operations">
+<div class="transfer-monitor-head"><div><div class="overline">DIRECTORY STRUCTURE</div><h4>Folder transfers</h4></div><span id="transfer-folder-operation-phase" class="transfer-phase">Idle</span></div>
+<p>Prepare a verified bundle outside the source folder, send it using the ordinary resumable transfer, and restore it on the receiving device. Every file and empty folder is preserved. Restore creates a new root, never merges or replaces an existing folder.</p>
+<label for="transfer-folder-operation-action">Operation on Windows</label>
+<select id="transfer-folder-operation-action"><option value="prepare">Prepare a Windows folder for phone</option><option value="restore">Restore a received folder bundle</option></select>
+<label for="transfer-folder-operation-source" id="transfer-folder-operation-source-label">Source folder</label>
+<div class="transfer-field"><input id="transfer-folder-operation-source" type="text" maxlength="2048" placeholder="Authorized local path"/><button id="transfer-folder-operation-source-browse" type="button">Browse</button></div>
+<label for="transfer-folder-operation-destination">Existing destination folder</label>
+<div class="transfer-field"><input id="transfer-folder-operation-destination" type="text" maxlength="2048" placeholder="Select an authorized folder"/><button id="transfer-folder-operation-destination-browse" type="button">Browse</button></div>
+<div class="transfer-actions"><button id="transfer-folder-operation-start" type="button" class="primary" disabled>Start folder operation</button><button id="transfer-folder-operation-cancel" type="button" disabled>Cancel</button><button id="transfer-folder-operation-use" type="button" disabled>Use verified bundle as transfer source</button></div>
+<div id="transfer-folder-operation-status" class="transfer-status" role="status" aria-live="polite">No folder operation selected.</div>
+<div class="transfer-field"><input id="transfer-folder-operation-id" maxlength="32" aria-label="Retained folder operation receipt" placeholder="Existing folder operation ID"/><button id="transfer-folder-operation-check" type="button">Check receipt</button><button id="transfer-folder-operation-clear" type="button">Clear monitor</button></div>
+</div>
 <dialog id="transfer-picker" class="transfer-picker" aria-labelledby="transfer-picker-title">
 <div class="transfer-picker-header"><h4 id="transfer-picker-title">Choose a Windows file</h4><button id="transfer-picker-close" type="button" aria-label="Close file chooser">Close</button></div>
 <label for="transfer-folder">Authorized Windows folder</label>
