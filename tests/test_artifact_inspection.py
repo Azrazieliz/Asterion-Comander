@@ -33,3 +33,37 @@ def test_zip_no_extraction(tmp_path):
     report=inspect(path,hashlib.sha256(path.read_bytes()).hexdigest())
     assert report["header"]["declared_entries"]==1
     assert not (tmp_path/"nested").exists()
+
+
+def test_internal_route_and_relay_preserve_authority(tmp_path,monkeypatch):
+    from fastapi import FastAPI,HTTPException
+    from fastapi.testclient import TestClient
+    from asterion_remote.control_v2_routes import router
+    from asterion_remote import control_v2_routes,github_bridge
+    monkeypatch.setenv("ASTERION_API_TOKEN","A"*40)
+    path=tmp_path/"fixture.bin";path.write_bytes(b"fixture")
+    digest=hashlib.sha256(path.read_bytes()).hexdigest()
+    def authorized(value):
+        if value!=str(path):raise HTTPException(403,"Outside approved fixture scope")
+        return path
+    monkeypatch.setattr(control_v2_routes,"_authorized_path",authorized)
+    app=FastAPI();app.include_router(router)
+    endpoint="/api/v1/v2/laboratory/artifacts/inspect"
+    auth={"Authorization":"Bearer "+"A"*40}
+    body={"path":str(path),"expected_sha256":digest}
+    with TestClient(app) as client:
+        assert client.post(endpoint,json=body).status_code==401
+        assert client.post(endpoint,headers=auth,json={**body,"path":"outside"}).status_code==403
+        assert client.post(endpoint,headers=auth,json={**body,"expected_sha256":"0"*64}).status_code==422
+        result=client.post(endpoint,headers=auth,json=body)
+        assert result.status_code==200 and result.json()["sha256"]==digest
+        calls=[]
+        def local(route,key,method="GET",body=None,binary=False):
+            calls.append((route,method,body))
+            return client.request(method,route,headers=auth,json=body).json()
+        monkeypatch.setattr(github_bridge,"pc",local)
+        output=github_bridge.run({"op":"pc_artifact_inspect","params":body},"A"*40)
+        assert output["sha256"]==digest and calls==[(endpoint,"POST",body)]
+        with pytest.raises(ValueError):
+            github_bridge.run({"op":"pc_artifact_inspect","params":{"path":str(path)}},"A"*40)
+        assert len(calls)==1

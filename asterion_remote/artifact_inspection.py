@@ -14,9 +14,12 @@ from pathlib import Path
 MAX_BYTES=64*1024*1024
 MAX_SECTIONS=96
 
-def _span(data,offset,length):
+def _check_span(data,offset,length):
     if offset<0 or length<0 or offset>len(data) or length>len(data)-offset:
         raise ValueError("structure_outside_artifact")
+
+def _span(data,offset,length):
+    _check_span(data,offset,length)
     return data[offset:offset+length]
 
 def _pe(data):
@@ -33,7 +36,7 @@ def _pe(data):
     sections=[]
     for i in range(count):
         vsize,va,rawsize,rawptr=struct.unpack_from("<IIII",table,i*40+8)
-        if rawsize:_span(data,rawptr,rawsize)
+        if rawsize:_check_span(data,rawptr,rawsize)
         sections.append({"index":i,"virtual_address":va,"virtual_bytes":vsize,"file_offset":rawptr,"file_bytes":rawsize})
     return "PE",{"machine":machine,"bits":64 if magic==0x20b else 32,"flags":flags},sections
 
@@ -58,7 +61,7 @@ def _elf(data):
         fmt=order+("IIQQQQIIQQ" if is64 else "IIIIIIIIII")
         row=struct.unpack(fmt,_span(data,shoff+i*shsize,struct.calcsize(fmt)))
         _,section_type,section_flags,address,offset,size,*_=row
-        if section_type not in (0,8) and size:_span(data,offset,size)
+        if section_type not in (0,8) and size:_check_span(data,offset,size)
         sections.append({"index":i,"type":section_type,"flags":section_flags,"virtual_address":address,"file_offset":offset,"logical_bytes":size,"file_bytes":0 if section_type in (0,8) else size})
     return "ELF",{"machine":machine,"bits":64 if is64 else 32,"type":kind,"entry":entry,"flags":flags,"segments":phnum},sections
 

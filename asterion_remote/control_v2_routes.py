@@ -108,8 +108,10 @@ class ArtifactInspectionRequest(BaseModel):
 def inspect_external_artifact(body:ArtifactInspectionRequest):
     try:
         return artifact_inspection.inspect(_authorized_path(body.path),body.expected_sha256)
-    except (ValueError,OSError) as exc:
-        raise HTTPException(422,type(exc).__name__+":"+str(exc)[:120]) from exc
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)[:120]) from exc
+    except OSError as exc:
+        raise HTTPException(422,type(exc).__name__) from exc
 
 class ModelWatch(BaseModel):
     app:str=Field(min_length=3,max_length=80)
