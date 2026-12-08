@@ -313,12 +313,12 @@ public final class MainActivity extends Activity {
   }
   private View remotePage(){LinearLayout layout=v();layout.setPadding(dp(17),dp(11),dp(17),dp(14));
     LinearLayout title=h();LinearLayout labels=v();labels.addView(eyebrow("REMOTE VIEW"));margin(labels,t("Remote control",21,DesignSystem.TEXT,true),7);title.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->{if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE){web.evaluateJavascript("(function(){if(typeof state!==\'undefined\'&&state.page===\'android\'&&typeof discover===\'function\'){discover();}else if(typeof startLive===\'function\'){startLive();}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
+    LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->{if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE){web.evaluateJavascript("(function(){if(typeof state!=='undefined'&&typeof showPage==='function'){showPage(state.page);}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
     screenConnection=t("Checking Windows connection…",12,DesignSystem.MUTED,false);margin(layout,screenConnection,10);gap(layout,10);
     LinearLayout remoteTabs=h();
     action(remoteTabs,"PC","monitor",false,()->showRemoteSection("desktop"));
     action(remoteTabs,"Phone","phone",false,()->showRemoteSection("android"));
-    action(remoteTabs,"Incidents","activity",false,()->showRemoteSection("diagnostics"));
+    action(remoteTabs,"More","settings",false,this::showRemoteWorkspaces);
     wide(layout,remoteTabs);gap(layout,10);
     FrameLayout frame=new FrameLayout(this);frame.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,21));
     web=new WebView(this);web.setBackgroundColor(DesignSystem.SURFACE);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);
@@ -373,7 +373,7 @@ public final class MainActivity extends Activity {
     LinearLayout safety=card();rowTitle(safety,"Automatic protection",
       "Thermal and memory safeguards manage Control overhead",icon("activity",DesignSystem.TEAL,23));
     gap(safety,9);healthActionStatus=t("Reading performance configuration…",12,DesignSystem.MUTED,false);
-    wide(safety,healthActionStatus);wide(healthBody,safety);
+    wide(safety,healthActionStatus);gap(safety,6);settingRow(safety,"settings","Performance controls","Adjust Control's resource use",this::showPerformanceWorkspace);wide(healthBody,safety);
     gap(healthBody,12);LinearLayout store=card();healthStorage=t("—",18,DesignSystem.TEXT,true);metricRow(store,"Internal storage",null,healthStorage,DesignSystem.PURPLE);margin(healthBody,store,0);
     gap(healthBody,12);LinearLayout network=card();healthWifi=t("Checking…",17,DesignSystem.TEXT,true);metricRow(network,"Network",null,healthWifi,DesignSystem.TEAL);wide(healthBody,network);
     gap(healthBody,24);wide(healthBody,eyebrow("REMOTE SERVICES"));gap(healthBody,10);
@@ -389,7 +389,7 @@ public final class MainActivity extends Activity {
     securitySummary=t("Current: "+ControlSecurityPolicy.level(this),13,DesignSystem.TEXT,true);
     margin(security,securitySummary,12);gap(security,12);
     button(security,"Choose security level","shield",true,()->showSecurityChoices());
-    gap(security,9);button(security,"Permissions and developer access","activity",false,
+    gap(security,9);button(security,"Permissions","activity",false,
       ()->showPermissionDetails());wide(healthBody,security);
     gap(healthBody,12);LinearLayout connectivity=card();rowTitle(connectivity,"Private connectivity",
       "Current VPN route and connection controls",icon("shield",DesignSystem.TEAL,23));
@@ -1570,7 +1570,9 @@ public final class MainActivity extends Activity {
     settingRow(quick,"activity","Open assistant","Conversation and local knowledge",this::showPhoneAiChat);
     settingRow(quick,"globe","Asterion Browser","Web, bookmarks and downloads",()->startActivity(new Intent(this,BrowserActivity.class)));
     settingRow(quick,"activity","Scheduled tasks","Manage reminders and approved workflows",()->AssistantScheduleUi.show(this));
-    settingRow(quick,"activity","Workflows","Review and run approved workflows",()->WorkflowRunnerUi.show(this));
+    settingRow(quick,"activity","Workflows","Review, author, schedule and run workflows",this::showWorkflowWorkspace);
+    settingRow(quick,"storage","Nexus library","Inspect originals and available knowledge",()->showRemoteSection("nexus"));
+    settingRow(quick,"activity","Development cycles","Manage existing continuation and cycle state",this::showCycleStatus);
     wide(toolsBody,quick);gap(toolsBody,10);
     LinearLayout privacyTools=card();rowTitle(privacyTools,"Network & privacy","",icon("shield",DesignSystem.TEAL,23));gap(privacyTools,8);
     settingRow(privacyTools,"shield","VPN","Connect or manage your private tunnel",this::showVpnDetails);
@@ -1603,6 +1605,7 @@ public final class MainActivity extends Activity {
     settingRow(more,"refresh","Resume retained transfer","Resume a verified interrupted transfer",this::promptResumeTransfer);
     settingRow(more,"storage","Review multi-file receipt","Inspect the last batch result",this::reviewLastBatch);wide(transfer,more);
     settingRow(transfer,"activity","Transfer status","Current or most recent transfer",this::checkLastTransfer);
+    settingRow(transfer,"monitor","Windows file browser & transfers","Browse the paired computer and select transfer files",()->showRemoteSection("transfers"));
     transferCancelAction=v();button(transferCancelAction,"Cancel transfer","power",false,this::cancelWifiTransfer);wide(transfer,transferCancelAction);transferCancelAction.setVisibility(View.GONE);
     transferFeedback=t("No transfer active.",12,DesignSystem.MUTED,false);transferFeedback.setMaxLines(6);margin(transfer,transferFeedback,8);wide(toolsBody,transfer);gap(toolsBody,10);
     LinearLayout settings=card();rowTitle(settings,"Settings","",icon("settings",DesignSystem.PURPLE,22));gap(settings,8);
@@ -1610,6 +1613,57 @@ public final class MainActivity extends Activity {
     settingRow(settings,"refresh","Check for updates","Official signed Control releases",()->UpdateManager.check(this,this::showUpdateFeedback));
     updateFeedback=t("",12,DesignSystem.MUTED,false);updateFeedback.setMaxLines(5);wide(settings,updateFeedback);wide(toolsBody,settings);
     return scroll(toolsBody);
+  }
+  private void showWorkflowWorkspace(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Workflows");
+    page.row("activity","Run approved workflows","Review exact steps and execution receipts",()->{page.dialog.dismiss();WorkflowRunnerUi.show(this);});
+    page.row("monitor","Workflow studio","Author, version, approve and schedule on the secure Windows workbench",()->{page.dialog.dismiss();showRemoteSection("workflows");});
+    page.row("activity","Scheduled tasks","Local reminders and approved workflow schedules",()->{page.dialog.dismiss();AssistantScheduleUi.show(this);});
+    page.show();
+  }
+  private void showRemoteWorkspaces(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Windows workspaces");
+    page.row("monitor","Desktop","Live Windows display and input",()->{page.dialog.dismiss();showRemoteSection("desktop");});
+    page.row("phone","Phone","Authorized Android display",()->{page.dialog.dismiss();showRemoteSection("android");});
+    page.row("storage","Nexus library","Authorized originals and knowledge",()->{page.dialog.dismiss();showRemoteSection("nexus");});
+    page.row("share","File transfers","Browse and exchange files or folders",()->{page.dialog.dismiss();showRemoteSection("transfers");});
+    page.row("activity","Workflow studio","Saved definitions, authoring and execution",()->{page.dialog.dismiss();showRemoteSection("workflows");});
+    page.heading("Support");
+    page.row("activity","Incidents","Recorded Windows and Android problems",()->{page.dialog.dismiss();showRemoteSection("diagnostics");});
+    page.show();
+  }
+  private void showPerformanceWorkspace(){
+    try{
+      JSONObject state=PerformanceManager.status(this);
+      OwnerWorkspace page=new OwnerWorkspace(this,"Performance");
+      String requested=state.optString("requested_mode","automatic"),effective=state.optString("effective_mode",requested);
+      page.add(page.body,page.text("Phone · "+effective,23,DesignSystem.TEXT,true));
+      page.gap(8);page.add(page.body,page.text("Selected: "+requested+" · "+state.optString("reason","").replace('_',' '),13,DesignSystem.MUTED,false));
+      if(state.optBoolean("measurement_available")&&!state.isNull("measured_fps"))page.add(page.body,page.text(String.format(Locale.US,"%.1f measured frames/s",state.optDouble("measured_fps")),15,DesignSystem.TEAL,true));
+      page.heading("Resource mode");
+      android.widget.RadioGroup choices=new android.widget.RadioGroup(this);
+      String[] modes={"automatic","foreground","full","quiet"},names={"Automatic","Foreground priority","Full performance","Quiet"};
+      String[] notes={"Adapt to actual resource pressure","Prioritize foreground activity","Higher Control capture budget within safety limits","Reduce background capture overhead"};
+      int[] ids=new int[modes.length];
+      for(int i=0;i<modes.length;i++){
+        ids[i]=View.generateViewId();choices.addView(scopeOption(ids[i],names[i],notes[i]),new android.widget.RadioGroup.LayoutParams(-1,-2));
+        if(modes[i].equals(requested))choices.check(ids[i]);
+      }
+      page.add(page.body,choices);
+      page.add(page.body,page.action("Apply mode",()->{
+        for(int i=0;i<ids.length;i++)if(ids[i]==choices.getCheckedRadioButtonId()){
+          applyPerformanceAction(modes[i]);page.dialog.dismiss();showPerformanceWorkspace();return;
+        }
+      }));
+      page.gap(8);
+      page.row("activity","Temporary foreground boost","Preserve your selected base mode",()->{applyPerformanceAction("boost");page.dialog.dismiss();showPerformanceWorkspace();});
+      page.heading("Windows");
+      page.add(page.body,page.text("Priority changes affect only jobs started by Control.",13,DesignSystem.MUTED,false));
+      pcPerformanceActionStatus=page.text("",13,DesignSystem.TEXT,false);
+      page.row("activity","Favor foreground work","Reduce priority of Control's background jobs",()->managePcPerformance("favor_foreground"));
+      page.row("settings","Restore job priority","Restore Control-started jobs' previous priority",()->managePcPerformance("restore"));
+      page.add(page.body,pcPerformanceActionStatus);page.show();
+    }catch(Exception e){toast("Performance state unavailable");}
   }
   private void showAssistantSettingsWorkspace(){
     OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
@@ -2007,11 +2061,11 @@ public final class MainActivity extends Activity {
     });
   }
   private void showRemoteSection(String section){
-    if(!"desktop".equals(section)&&!"android".equals(section)
-       &&!"diagnostics".equals(section))return;
+    if(!java.util.Arrays.asList("desktop","android","diagnostics","nexus","transfers","workflows").contains(section))return;
     pendingRemoteSection=section;
     lastRemoteStatusObservation=0;
-    if(screenConnection!=null)screenConnection.setText("Opening "+("desktop".equals(section)?"Windows":"android".equals(section)?"phone":"incidents")+" workspace…");
+    String name=switch(section){case "desktop"->"Windows";case "android"->"phone";case "nexus"->"Nexus";case "transfers"->"file transfers";case "workflows"->"workflow studio";default->"incidents";};
+    if(screenConnection!=null)screenConnection.setText("Opening "+name+" workspace…");
     if(currentTab!=1)show(1);
     if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE)
       web.evaluateJavascript(
@@ -2993,6 +3047,7 @@ public final class MainActivity extends Activity {
     final String origin=remoteLoadedOrigin,token=remoteLoadedToken,section=pendingRemoteSection;
     web.evaluateJavascript("(function(){try{if(typeof state==='undefined'||!state.token)return 'Connecting to worker';"+
       "if(state.page==='diagnostics')return 'Incident workspace';"+
+      "if(state.page==='nexus'||state.page==='transfers'||state.page==='workflows')return document.body.classList.contains('paired')?'Paired Windows workspace':'Connecting to paired Windows workspace';"+
       "if(typeof freshFrame!=='function')return 'Dashboard loaded · display evidence unavailable';"+
       "const phone=state.page==='android',image=document.getElementById(phone?'android-image':'desktop-image');"+
       "if(image&&freshFrame(image))return (phone?'Phone':'Windows')+' · fresh screen '+image.naturalWidth+' × '+image.naturalHeight;"+
