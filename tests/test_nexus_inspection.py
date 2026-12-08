@@ -361,3 +361,82 @@ def test_staged_prefix_resumes_and_closes_on_replacement(env,monkeypatch):
     assert inspector.selected["raw"] is retained
     assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":r["inspection_id"]}).status_code==200
     assert retained.file.closed
+
+
+def test_acquisition_above_old_256_mib_ceiling_uses_real_bounded_disk_ranges(env,monkeypatch):
+    backend,inspector,client=env
+    # Exercise the former production boundary without allocating a complete
+    # original in fixture memory. Every real provider chunk is at most 8 MiB.
+    size=257*1024*1024
+    block=b"R"*n.ORIGINAL_RANGE
+    digest=hashlib.sha256();md5=hashlib.md5(usedforsecurity=False)
+    for offset in range(0,size,n.ORIGINAL_RANGE):
+        data=block[:min(len(block),size-offset)]
+        digest.update(data);md5.update(data)
+    backend.asset.update(mime="video/mp4",size_bytes=size,provider_md5=md5.hexdigest(),sha256=digest.hexdigest())
+    actual=backend.run;offsets=[]
+    def run(token,route,body):
+        if route!="/v1/original":return actual(token,route,body)
+        backend.authorize(token,body)
+        offsets.append(body["offset"])
+        assert body["length"]<=n.ORIGINAL_RANGE
+        return block[:body["length"]],dict(backend.asset),body["offset"]
+    monkeypatch.setattr(backend,"run",run)
+    monkeypatch.setattr(n,"staging_space",lambda:size+1)
+    body={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}
+    meta=open_original(client).json()
+    assert meta["staged_original_available"] and not meta["original_ready"]
+    pending_ids=[];received=0
+    for _ in range(16):
+        response=client.post("/api/v1/nexus-inspection/open-large",json=body)
+        assert response.status_code in (200,202),response.text
+        row=response.json()
+        if response.status_code==200:break
+        assert row["delivery_mode"]=="acquiring" and not row["original_ready"]
+        assert row["sha256"] is None and not row["independent_checksum_verified"]
+        assert received<row["acquired_bytes"]<size
+        received=row["acquired_bytes"];pending_ids.append(row["inspection_id"])
+        assert inspector.partial["raw"].memory is None
+        assert client.post("/api/v1/nexus-inspection/original-range",json={
+            "inspection_id":row["inspection_id"],"offset":0,"length":1}).status_code==404
+    else:pytest.fail("Large original did not reach verified admission")
+    assert len(pending_ids)>=1 and len(set(pending_ids))==1
+    assert row["original_ready"] and row["independent_checksum_verified"]
+    assert row["sha256"]==digest.hexdigest()
+    assert offsets==list(range(0,size,n.ORIGINAL_RANGE))
+    offset=256*1024*1024+100
+    got=client.post("/api/v1/nexus-inspection/original-range",json={
+        "inspection_id":row["inspection_id"],"offset":offset,"length":47})
+    assert got.status_code==200 and got.content==b"R"*47
+    assert got.headers["x-nexus-range-offset"]==str(offset)
+    assert got.headers["x-nexus-sha256"]==digest.hexdigest()
+    handle=inspector.selected["raw"].file
+    assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":row["inspection_id"]}).status_code==200
+    assert handle.closed
+
+
+def test_partial_large_acquisition_cancels_and_checks_space_before_provider_reads(env,monkeypatch):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",7)
+    monkeypatch.setattr(n,"STAGED_STEP_BYTES",7)
+    backend.raw=b"private range fixture"
+    backend.asset.update(mime="audio/wav",size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    body={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}
+    monkeypatch.setattr(n,"staging_space",lambda:0)
+    assert not open_original(client).json()["staged_original_available"]
+    assert client.post("/api/v1/nexus-inspection/open-large",json=body).status_code==507
+    assert not any(route=="/v1/original" for route,_ in backend.calls)
+    monkeypatch.setattr(n,"staging_space",lambda:1024)
+    pending=client.post("/api/v1/nexus-inspection/open-large",json=body)
+    assert pending.status_code==202 and pending.json()["acquired_bytes"]==7
+    handle=inspector.partial["raw"].file
+    assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":pending.json()["inspection_id"]}).status_code==200
+    assert handle.closed and inspector.partial is None
+    pending=client.post("/api/v1/nexus-inspection/open-large",json=body)
+    assert pending.status_code==202 and pending.json()["acquired_bytes"]==7
+    handle=inspector.partial["raw"].file
+    backend.revoked=True
+    assert client.post("/api/v1/nexus-inspection/open-large",json=body).status_code==401
+    assert handle.closed and inspector.partial is None

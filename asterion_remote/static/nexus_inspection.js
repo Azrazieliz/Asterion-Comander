@@ -1,6 +1,9 @@
 'use strict';
 // The same authenticated dashboard and origin; no provider bearer, local
 // runtime paths or private pixels are placed in GitHub or browser storage.
+// Browser Blob delivery still has a separate RAM budget; machine consumers
+// use the verified range service directly for arbitrarily large host-spooled originals.
+const NEXUS_BROWSER_BLOB_BUDGET=268435456;
 const nexusUi={generation:0,busy:false,roots:[],cursor:null,root:null,folder:'',retryUntil:0,
  record:null,stageItem:null,url:null,mode:'',expiry:null,retryTimer:null};
 function nexusMessage(text){$('#nexus-state').textContent=text;}
@@ -64,12 +67,13 @@ function nexusControls(){
  $('#nexus-next').disabled=!ready||!nexusUi.cursor||waiting;
  $('#nexus-close').disabled=!ready||!nexusUi.record;
  const raster=nexusUi.record?.preview_kind==='raster';
- const playable=['audio','video'].includes(nexusUi.record?.preview_kind);
+ const browserMaterializable=Number.isSafeInteger(nexusUi.record?.bytes)&&nexusUi.record.bytes<=NEXUS_BROWSER_BLOB_BUDGET;
+ const playable=browserMaterializable&&['audio','video'].includes(nexusUi.record?.preview_kind);
  $('#nexus-overview').disabled=!ready||!raster;
  $('#nexus-detail').disabled=!ready||!raster;
  $('#nexus-pixel-actions').hidden=!raster;$('#nexus-region').hidden=!raster;
  $('#nexus-play').hidden=!playable;$('#nexus-play').disabled=!ready||!playable;
- $('#nexus-save').disabled=!ready||nexusUi.record?.original_ready!==true;
+ $('#nexus-save').disabled=!ready||!browserMaterializable||nexusUi.record?.original_ready!==true;
  $('#nexus-stage').hidden=!nexusUi.stageItem;$('#nexus-stage').disabled=!ready||waiting||!nexusUi.stageItem;
  for(const id of ['left','top','width','height','frame'])$('#nexus-'+id).disabled=!ready||!raster;
  if(nexusUi.record&&!nexusUi.record.animated)$('#nexus-frame').disabled=true;
@@ -196,9 +200,24 @@ async function nexusOpen(item,name,large=false){
   nexusClearRecord();
   if(large)nexusUi.stageItem={item,name};
   nexusMessage(large?'Preparing a private temporary original and verifying all source ranges…':'Retrieving and verifying the selected original…');
-  const response=await nexusRequest(large?'open-large':'open',{account:item.account,path:item.path,asset_id:item.asset_id,revision:item.revision},token);
-  const record=await response.json();
-  if(!nexusCurrent(generation,token)){await nexusRelease(record.inspection_id,token);return;}
+  const body={account:item.account,path:item.path,asset_id:item.asset_id,revision:item.revision};
+  let record,acquired=-1,pendingId=null;
+  while(true){
+   const response=await nexusRequest(large?'open-large':'open',body,token);
+   record=await response.json();
+   if(!nexusCurrent(generation,token)){await nexusRelease(record.inspection_id,token);return;}
+   if(response.status!==202)break;
+   if(!large||record.delivery_mode!=='acquiring'||record.original_ready!==false||
+      record.asset_id!==item.asset_id||record.revision!==item.revision||record.bytes!==item.size_bytes||
+      !/^[a-f0-9]{32}$/.test(record.inspection_id||'')||(pendingId!==null&&record.inspection_id!==pendingId)||
+      !Number.isSafeInteger(record.acquired_bytes)||record.acquired_bytes<=acquired||record.acquired_bytes>=record.bytes||
+      record.sha256!==null||record.phone_relay_used!==false||
+      record.provider_checksum_verified!==false||record.registry_checksum_verified!==false){
+    await nexusRelease(record.inspection_id,token);throw Error('Invalid private acquisition progress receipt');
+   }
+   acquired=record.acquired_bytes;pendingId=record.inspection_id;
+   nexusMessage('Acquired privately: '+transferSize(acquired)+' of '+transferSize(record.bytes)+' · Whole original not yet verified.');
+  }
   const raster=record.preview_kind==='raster',metadata=record.preview_kind==='metadata';
   const staged=record.delivery_mode==='bounded_ranges';
   if(!/^[a-f0-9]{32}$/.test(record.inspection_id||'')||record.asset_id!==item.asset_id||record.revision!==item.revision||
@@ -206,7 +225,7 @@ async function nexusOpen(item,name,large=false){
     typeof record.mime!=='string'||record.original_ready!==!metadata||
     (raster&&(!Number.isSafeInteger(record.width)||!Number.isSafeInteger(record.height)||record.width<1||record.height<1))||
     !Number.isSafeInteger(record.bytes)||record.bytes<0||record.bytes!==item.size_bytes||
-    (!metadata&&(record.bytes<1||record.bytes>(staged?268435456:33554432)))||
+    (!metadata&&(record.bytes<1||(!staged&&record.bytes>33554432)))||
     (staged&&(!large||record.bytes<=33554432))||
     (metadata&&record.delivery_mode&&record.delivery_mode!=='metadata')||
     (!metadata&&!staged&&record.delivery_mode&&record.delivery_mode!=='inline')||
@@ -216,7 +235,7 @@ async function nexusOpen(item,name,large=false){
    await nexusRelease(record.inspection_id,token);throw Error('Original verification receipt inconsistent');
   }
   nexusUi.record=record;
-  nexusUi.stageItem=metadata&&record.staged_original_available===true&&record.bytes>33554432&&record.bytes<=268435456?{item,name}:null;
+  nexusUi.stageItem=metadata&&record.staged_original_available===true&&record.bytes>33554432?{item,name}:null;
   $('#nexus-title').textContent=name;
   $('#nexus-evidence').textContent=(raster?record.width+' × '+record.height+' original':record.mime)+' · '+transferSize(record.bytes)+
    ' · Provider checksum '+(record.provider_checksum_verified?'verified':'not available')+
@@ -237,7 +256,8 @@ async function nexusOpen(item,name,large=false){
   if(raster)await nexusRender(generation,token,'overview');
   else{
    $('#nexus-empty').textContent=metadata?(nexusUi.stageItem?'Choose Prepare large original to explicitly stage and verify this file in a private temporary handle.':'Metadata and authorized knowledge only; original exceeds the local inspection budget.'):
-     (['audio','video'].includes(record.preview_kind)?'Original retrieved. Choose Load media player for private local playback.':'Original retrieved. This type has no embedded decoder; use Save verified original.');
+     (record.bytes>NEXUS_BROWSER_BLOB_BUDGET?'Verified original is available through the internal bounded-range service; this browser cannot safely materialize the entire file in memory.':
+       ['audio','video'].includes(record.preview_kind)?'Original retrieved. Choose Load media player for private local playback.':'Original retrieved. This type has no embedded decoder; use Save verified original.');
    $('#nexus-pixel-info').textContent=metadata?'No original bytes or independent checksum verified.':
      'Original bytes hashed locally. No claim of media decoding until a browser decoder succeeds.';
    nexusMessage(metadata?'Metadata read from the pinned asset. Original not retrieved.':'Pinned original retrieved privately; no file published.');
@@ -284,7 +304,7 @@ async function nexusOriginal(generation,token,save){
  const record=nexusUi.record;
  if(!record||record.original_ready!==true)return;
  const staged=record.delivery_mode==='bounded_ranges';
- if(!Number.isSafeInteger(record.bytes)||record.bytes<1||record.bytes>(staged?268435456:33554432))
+ if(!Number.isSafeInteger(record.bytes)||record.bytes<1||record.bytes>(staged?NEXUS_BROWSER_BLOB_BUDGET:33554432))
   throw Error('Original exceeds the bounded private browser delivery budget.');
  const live=()=>nexusCurrent(generation,token)&&nexusUi.record?.inspection_id===record.inspection_id;
  const kind=record.preview_kind;

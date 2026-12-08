@@ -14,6 +14,7 @@ import importlib.util
 import io
 import os
 import re
+import shutil
 import sys
 import threading
 import tempfile
@@ -30,9 +31,12 @@ from .security import configured_token
 from .pairing import private_peer
 
 MAX_ORIGINAL=32*1024*1024
-MAX_STAGED_ORIGINAL=256*1024*1024
-STAGED_TTL=600
-STAGED_ACQUISITION_TTL=900
+MAX_EXACT_EXTENT=(1<<53)-1  # exact JSON/JavaScript integer extent, not a staging quota
+STAGING_DISK_RESERVE=128*1024*1024
+STAGED_TTL=600  # idle lease, renewed only by an authorized range read
+STAGED_ACQUISITION_TTL=900  # idle lease, renewed only after actual progress
+STAGED_STEP_BYTES=64*1024*1024
+STAGED_STEP_SECONDS=12
 ORIGINAL_RANGE=8*1024*1024
 MAX_PIXELS=32_000_000
 MAX_DETAIL=1_048_576
@@ -97,7 +101,7 @@ class CloseRequest(RequestModel):
 
 
 class OriginalRangeRequest(CloseRequest):
-    offset:StrictInt=Field(ge=0,le=MAX_STAGED_ORIGINAL)
+    offset:StrictInt=Field(ge=0,le=MAX_EXACT_EXTENT)
     length:StrictInt=Field(ge=1,le=8*1024*1024)
 
 
@@ -174,8 +178,14 @@ def _error(error):
     return HTTPException(status,detail=code,headers=headers)
 
 
+def staging_space():
+    """Available space on the actual private temporary-file volume."""
+    try:return max(0,shutil.disk_usage(tempfile.gettempdir()).free-STAGING_DISK_RESERVE)
+    except OSError:return 0
+
+
 def preview_kind(mime,size,allow_large=False):
-    if type(size) is not int or not 1<=size<=(MAX_STAGED_ORIGINAL if allow_large else MAX_ORIGINAL):return "metadata"
+    if type(size) is not int or not 1<=size<=(MAX_EXACT_EXTENT if allow_large else MAX_ORIGINAL):return "metadata"
     if not isinstance(mime,str):return "attachment"
     if mime in FORMAT:return "raster"
     if mime in AUDIO_MIME:return "audio"
@@ -195,6 +205,7 @@ class OriginalBuffer:
         self.file=tempfile.TemporaryFile(mode="w+b",prefix="asterion-nexus-") if staged else None
         self.memory=None if staged else bytearray()
         self.extent=0
+        self.sha=hashlib.sha256();self.md5=hashlib.md5(usedforsecurity=False)
 
     def __len__(self):return self.extent
 
@@ -204,6 +215,7 @@ class OriginalBuffer:
             if self.file.write(data)!=len(data):raise IOError("Original staging write incomplete")
         else:self.memory.extend(data)
         self.extent+=len(data)
+        self.sha.update(data);self.md5.update(data)
 
     def read(self,offset,length):
         if offset<0 or length<0 or offset+length>self.extent:raise ValueError("Invalid retained original range")
@@ -252,8 +264,23 @@ class Inspector:
     def _expire(self,ident):
         with self.lock:
             retained=self.selected or self.partial
-            if retained is not None and retained["id"]==ident:
+            if retained is not None and retained["id"]==ident and retained["expires"]<=self.clock():
                 self._clear()
+
+    def _arm_expiry(self,record):
+        if self.expiry_timer is not None:self.expiry_timer.cancel()
+        self.expiry_timer=threading.Timer(max(0.01,record["expires"]-self.clock()),self._expire,args=(record["id"],))
+        self.expiry_timer.daemon=True;self.expiry_timer.start()
+
+    def _retain_partial(self,body,identity,asset,original,grant_revision,expires,retry_at,allow_large):
+        old=self.partial
+        ident=old["id"] if old is not None and old["asset"]==body and old["grant_revision"]==grant_revision else uuid.uuid4().hex
+        self._clear(keep=original)
+        self.partial={"id":ident,"asset":dict(body),"identity":dict(identity),"mime":asset["mime"],
+            "raw":original,"grant_revision":grant_revision,"expires":expires,"retry_at":retry_at,
+            "allow_large":allow_large}
+        self._arm_expiry(self.partial)
+        return ident
 
     def _enter(self):
         if not self.lock.acquire(blocking=False):
@@ -349,13 +376,18 @@ class Inspector:
             original=retained["raw"] if retained is not None else OriginalBuffer(staged)
             resumed=len(original)
             if resumed>size or original.staged!=staged:raise HTTPException(409,"Retained original prefix extent changed")
-            sha=hashlib.sha256();md5=hashlib.md5(usedforsecurity=False)
-            original.digest_prefix(sha,md5)
+            if staged and size-resumed>staging_space():
+                raise HTTPException(507,"Insufficient private staging space on the Windows host")
             expires=retained["expires"] if retained is not None else self.clock()+(STAGED_ACQUISITION_TTL if staged else TTL)
+            step_started=self.clock()
             while len(original)<size:
                 if staged and self.clock()>=expires:
-                    raise HTTPException(408,"Private staged acquisition deadline elapsed")
+                    raise HTTPException(408,"Private staged acquisition idle deadline elapsed")
                 offset=len(original);length=min(ORIGINAL_RANGE,size-offset)
+                if staged and length>staging_space():
+                    raise HTTPException(507,"Private staging space exhausted during acquisition")
+                if backend.authorize(token,asset)!=grant_revision:
+                    raise HTTPException(401,"Nexus grant changed during original acquisition")
                 try:
                     data,confirmed,actual=backend.run(token,"/v1/original",dict(body,offset=offset,length=length))
                 except Exception as failure:
@@ -370,20 +402,32 @@ class Inspector:
                             except (ValueError,TypeError):pass
                         if not (identity.get("provider_md5") or identity.get("sha256")):
                             original.close();original=OriginalBuffer(staged)
-                        self._clear(keep=original)
-                        ident=uuid.uuid4().hex
-                        self.partial={"id":ident,"asset":dict(body),"identity":dict(identity),"mime":asset["mime"],
-                            "raw":original,"grant_revision":grant_revision,"expires":expires,"retry_at":self.clock()+delay,
-                            "allow_large":allow_large}
-                        self.expiry_timer=threading.Timer(max(0.01,expires-self.clock()),self._expire,args=(ident,))
-                        self.expiry_timer.daemon=True;self.expiry_timer.start()
+                        self._retain_partial(body,identity,asset,original,grant_revision,expires,self.clock()+delay,allow_large)
                         keep_partial=True
                     raise error from None
                 if (type(actual) is not int or actual!=offset or not isinstance(data,bytes) or len(data)!=length or
                     any(confirmed.get(k)!=asset.get(k) for k in ("account","asset_id","path","revision","size_bytes","provider_md5","sha256","mime"))):
                     raise HTTPException(502,"Original range identity or extent mismatch")
-                original.extend(data);sha.update(data);md5.update(data)
-            if (identity.get("provider_md5") and md5.hexdigest()!=identity["provider_md5"] or
+                if backend.authorize(token,asset)!=grant_revision or (staged and self.clock()>=expires):
+                    raise HTTPException(401,"Nexus grant or acquisition lifetime changed during range retrieval")
+                original.extend(data)
+                if staged:
+                    expires=self.clock()+STAGED_ACQUISITION_TTL
+                    if len(original)<size and (len(original)-resumed>=STAGED_STEP_BYTES or
+                                               self.clock()-step_started>=STAGED_STEP_SECONDS):
+                        ident=self._retain_partial(body,identity,asset,original,grant_revision,expires,self.clock(),allow_large)
+                        keep_partial=True
+                        return {"inspection_id":ident,"asset_id":identity["asset_id"],"revision":identity["revision"],
+                            "bytes":size,"acquired_bytes":len(original),"original_ready":False,
+                            "delivery_mode":"acquiring","sha256":None,"provider_checksum_verified":False,
+                            "registry_checksum_verified":False,"independent_checksum_verified":False,
+                            "phone_relay_used":False,"expires_in_seconds":STAGED_ACQUISITION_TTL}
+            # Verify the retained file itself, not just hashes of incoming chunks.
+            # Only one full readback is needed, regardless of continuation count.
+            sha=hashlib.sha256();md5=hashlib.md5(usedforsecurity=False)
+            original.digest_prefix(sha,md5)
+            if (sha.digest()!=original.sha.digest() or md5.digest()!=original.md5.digest() or
+                identity.get("provider_md5") and md5.hexdigest()!=identity["provider_md5"] or
                 identity.get("sha256") and sha.hexdigest()!=identity["sha256"]):
                 raise HTTPException(502,"Original checksum mismatch")
             raw=original if staged else original.read(0,len(original))
@@ -421,8 +465,9 @@ class Inspector:
         result={"inspection_id":ident,"asset_id":identity["asset_id"],"revision":identity["revision"],
                 "bytes":identity["size_bytes"],"sha256":digest,"width":w,"height":h,"animated":animated,
                 "mime":mime,"preview_kind":kind,"original_ready":ready,
-                "original_limit_bytes":MAX_ORIGINAL,"staged_limit_bytes":MAX_STAGED_ORIGINAL,
-                "staged_original_available":not ready and MAX_ORIGINAL<identity["size_bytes"]<=MAX_STAGED_ORIGINAL,
+                "original_limit_bytes":MAX_ORIGINAL,"staged_limit_bytes":None,
+                "staging_space_available_bytes":staging_space() if not ready else None,
+                "staged_original_available":not ready and MAX_ORIGINAL<identity["size_bytes"]<=MAX_EXACT_EXTENT and identity["size_bytes"]<=staging_space(),
                 "delivery_mode":"bounded_ranges" if staged else "inline" if ready else "metadata",
                 "resumed_from_bytes":resumed,
                 "provider_checksum_verified":ready and identity.get("provider_md5") is not None,
@@ -433,8 +478,7 @@ class Inspector:
         self.selected={"id":ident,"asset":dict(body),"raw":raw,"grant_revision":grant_revision,
                        "expires":self.clock()+ttl,"width":w,"height":h,"kind":kind,"digest":digest,
                        "size":identity["size_bytes"]}
-        self.expiry_timer=threading.Timer(ttl,self._expire,args=(ident,))
-        self.expiry_timer.daemon=True;self.expiry_timer.start()
+        self._arm_expiry(self.selected)
         return result
 
     def original(self,request):
@@ -475,6 +519,8 @@ class Inspector:
             data=raw.read(request.offset,request.length)
             if backend.authorize(token,record["asset"])!=revision or self.clock()>=record["expires"]:
                 self._clear();raise HTTPException(401,"Staged original grant or lifetime changed")
+            record["expires"]=self.clock()+STAGED_TTL
+            self._arm_expiry(record)
             return Response(data,media_type="application/octet-stream",headers={**NO_STORE,
                 "Content-Disposition":"attachment","X-Nexus-Inspection":record["id"],
                 "X-Nexus-SHA256":record["digest"],"X-Nexus-Range-Offset":str(request.offset),
@@ -530,7 +576,8 @@ class Inspector:
 
     def close(self,ident):
         with self.lock:
-            if self.selected is not None and self.selected["id"]==ident:self._clear()
+            retained=self.selected or self.partial
+            if retained is not None and retained["id"]==ident:self._clear()
             return {"closed":True}
 
 
@@ -555,7 +602,8 @@ def open_asset(data:AssetRequest):
 
 @router.post("/open-large")
 def open_large_asset(data:AssetRequest):
-    return JSONResponse(inspector.open(data,allow_large=True),headers=NO_STORE)
+    result=inspector.open(data,allow_large=True)
+    return JSONResponse(result,status_code=202 if result.get("delivery_mode")=="acquiring" else 200,headers=NO_STORE)
 
 
 @router.post("/original")
