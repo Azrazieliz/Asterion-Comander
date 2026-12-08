@@ -2633,6 +2633,12 @@ public final class MainActivity extends Activity {
     String url=prefs.getString("url","").replaceAll("/+$","");
     String token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
+    if(useReverseWindowsRoute()&&PhoneDirectMcp.supportsWindowsOperation(method,path)){
+      JSONObject receipt=PhoneDirectMcp.requestWindows(this,method,path,token,body);
+      int code=receipt.getInt("status");JSONObject parsed=receipt.getJSONObject("body");
+      if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
+      return parsed;
+    }
     HttpURLConnection conn=ControlPrivateVpn.openPairedPc(this,new URL(url+path));
     try{
       conn.setConnectTimeout(4000);conn.setReadTimeout(9000);
@@ -3210,15 +3216,34 @@ public final class MainActivity extends Activity {
     updateConnectionIssue();
     return true;
   }
+  private boolean useReverseWindowsRoute(){
+    try{
+      String mode=TransportConnectivity.report(this).optString("network","");
+      return "cellular".equals(mode)||!ControlPrivateVpn.pairedLanStillValid(this);
+    }catch(Exception unavailable){return false;}
+  }
+  private JSONObject windowsHealthRequest(String url,String token,String path,boolean reverse,int connectMs,int readMs,int limit)throws Exception{
+    if(reverse)return PhoneDirectMcp.requestWindows(this,"GET",path,token,null);
+    HttpURLConnection c=ControlPrivateVpn.openPairedPc(this,new URL(url+path));
+    try{
+      c.setInstanceFollowRedirects(false);c.setConnectTimeout(connectMs);c.setReadTimeout(readMs);
+      c.setRequestProperty("Authorization","Bearer "+token);
+      int code=c.getResponseCode();JSONObject body=new JSONObject();
+      if(code==200){
+        byte[] bytes=c.getInputStream().readNBytes(limit+1);
+        if(bytes.length>limit)throw new java.io.IOException("Health response too large");
+        body=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+      }
+      return new JSONObject().put("status",code).put("body",body);
+    }finally{c.disconnect();}
+  }
   private void checkHost(){
     if(destroyed||hostRefreshing)return;
     lastHostRefresh=android.os.SystemClock.elapsedRealtime();
     // Avoid a doomed private HTTP request on cellular or after the one
     // approved VPN LAN exception has become invalid. Do not suppress
     // working LAN telemetry merely because WSS is also connected.
-    String nativeRoute=authenticatedNativeRoute();
-    if(("cellular".equals(nativeRoute)||!ControlPrivateVpn.pairedLanStillValid(this))
-        &&reportNativeOnlyConnection(nativeRoute))return;
+    final boolean reverse=useReverseWindowsRoute();
     String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty()){
       workerPhoneState="Windows not paired";
@@ -3234,18 +3259,13 @@ public final class MainActivity extends Activity {
       String status="Offline · Check connection",metric="Windows telemetry unavailable";
       String peer="Worker not reachable",hostLabel="Paired Windows computer";
       try{
-        HttpURLConnection c=ControlPrivateVpn.openPairedPc(this,new URL(url+"/api/v1/device-health"));
-        try{
-          c.setInstanceFollowRedirects(false);
-          c.setConnectTimeout(2400);c.setReadTimeout(2600);
-          c.setRequestProperty("Authorization","Bearer "+token);
-          int code=c.getResponseCode();
+        {
+          JSONObject receipt=windowsHealthRequest(url,token,"/api/v1/device-health",reverse,2400,2600,500000);
+          int code=receipt.getInt("status");
           if(code==200){
-            byte[] bytes=c.getInputStream().readNBytes(500001);
-            if(bytes.length>500000)throw new java.io.IOException("Health response too large");
-            JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            JSONObject data=receipt.getJSONObject("body");
             if(data.optString("host","").isBlank()||data.optJSONObject("memory")==null)throw new java.io.IOException("Invalid Windows telemetry");
-            status="Online · Secure key accepted";
+            status=reverse?"Online · Authenticated Windows relay":"Online · Secure key accepted";
             String observedHost=data.optString("host","").strip();
             if(!observedHost.isEmpty()&&observedHost.length()<=128&&observedHost.chars().noneMatch(c1->c1<32||c1==127))hostLabel=observedHost;
             double cpu=data.optDouble("cpu_percent",-1);
@@ -3261,17 +3281,14 @@ public final class MainActivity extends Activity {
               :"Windows worker health returned HTTP "+code;
             ConnectionDiagnostics.failure(this,"windows_http_"+code,peer);
           }
-        }finally{c.disconnect();}
+        }
         if(status.startsWith("Online")){
-          HttpURLConnection phoneConn=ControlPrivateVpn.openPairedPc(this,new URL(url+"/api/v1/phone"));
-          try{
-            phoneConn.setInstanceFollowRedirects(false);
-            phoneConn.setConnectTimeout(2800);phoneConn.setReadTimeout(4500);
-            phoneConn.setRequestProperty("Authorization","Bearer "+token);
-            int code=phoneConn.getResponseCode();
+          {
+            JSONObject receipt=windowsHealthRequest(url,token,"/api/v1/phone",reverse,2800,4500,16384);
+            int code=receipt.getInt("status");
             if(code==200){
-              JSONObject p=new JSONObject(new String(phoneConn.getInputStream().readNBytes(16384),StandardCharsets.UTF_8));
-              if(p.optBoolean("reachable")){
+              JSONObject p=receipt.getJSONObject("body");
+              if(p.optBoolean("reachable")&&(!reverse||"native_wss".equals(p.optString("transport")))){
                 phoneVerified=true;
                 peer="Windows verified native phone agent reachable";
                 ConnectionDiagnostics.success(this);
@@ -3284,7 +3301,7 @@ public final class MainActivity extends Activity {
               peer="Windows-to-phone status returned HTTP "+code;
               ConnectionDiagnostics.failure(this,"worker_probe_http_"+code,peer);
             }
-          }finally{phoneConn.disconnect();}
+          }
         }
       }catch(Exception ex){
         peer="Windows link probe failed: "+ex.getClass().getSimpleName();
@@ -3307,7 +3324,7 @@ public final class MainActivity extends Activity {
         if(pcConnection!=null)pcConnection.setText(state);
         if(hostHealth!=null)hostHealth.setText(details);
         if(remoteConnection!=null)remoteConnection.setText(
-          state.startsWith("Online")?"Windows worker online":state);
+          state.startsWith("Online")?(reverse?"Windows worker online via relay · desktop dashboard separate":"Windows worker online"):state);
         updateConnectionIssue();
       });
     });}catch(java.util.concurrent.RejectedExecutionException stopped){hostRefreshing=false;}

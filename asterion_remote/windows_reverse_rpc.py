@@ -1,0 +1,114 @@
+"""Narrow, authenticated reverse RPC for the existing phone-originated TLS session.
+
+Only Windows worker operations already accessible to a paired Android client.
+The session bearer authenticates the registered phone; the existing Windows
+pairing bearer is still independently enforced by the actual worker. No
+arbitrary destinations, public listener, HTTP proxy or credential substitution.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from typing import Any
+
+import httpx
+
+WORKER = "http://127.0.0.1:8911"
+MAX_REQUEST = 128 * 1024
+MAX_REPLY = 500_000
+MAX_IN_FLIGHT = 4
+MAX_SESSION_IDS = 65536
+REQUEST_ID = re.compile(r"[a-f0-9]{32}\Z")
+
+_EXACT = {
+    ("GET", "/api/v1/device-health"),
+    ("GET", "/api/v1/phone"),
+    ("GET", "/api/v1/phone/exports"),
+    ("POST", "/api/v1/phone/transfers"),
+    ("POST", "/api/v1/phone/transfer-batches"),
+    ("POST", "/api/v1/phone/exports/receive"),
+    ("POST", "/api/v1/phone/folder-operations"),
+}
+_SCOPED = {
+    "GET": (
+        r"/api/v1/phone/transfers/[a-f0-9]{32}",
+        r"/api/v1/phone/folder-operations/[a-f0-9]{32}",
+    ),
+    "POST": (
+        r"/api/v1/phone/transfers/[a-f0-9]{32}/(?:resume|cancel)",
+        r"/api/v1/phone/exports/[a-f0-9]{32}/resume",
+        r"/api/v1/phone/folder-operations/[a-f0-9]{32}/cancel",
+    ),
+}
+
+
+def allowed(method: Any, path: Any) -> bool:
+    return (
+        isinstance(method, str) and isinstance(path, str)
+        and len(path) <= 128 and
+        ((method, path) in _EXACT or
+         any(re.fullmatch(pattern, path) for pattern in _SCOPED.get(method, ())))
+    )
+
+
+def receipt(status: int, detail: str) -> dict:
+    return {"status": status, "body": {"detail": detail}}
+
+
+async def dispatch(command: Any, *, authorized) -> dict:
+    if not isinstance(command, dict) or set(command) != {"method", "path", "bearer", "body"}:
+        return receipt(400, "Invalid Windows operation envelope")
+    method, path, bearer, body = (command[key] for key in ("method", "path", "bearer", "body"))
+    if not allowed(method, path):
+        return receipt(404, "Unsupported paired Windows operation")
+    if (not isinstance(bearer, str) or not 32 <= len(bearer) <= 512
+            or not bearer.isascii() or any(ord(ch) <= 32 or ord(ch) >= 127 for ch in bearer)):
+        return receipt(401, "Existing Windows pairing credential required")
+    if (method == "GET" and body is not None) or (method == "POST" and body is not None and not isinstance(body, dict)):
+        return receipt(400, "Invalid Windows operation body")
+    try:
+        if len(json.dumps(command, ensure_ascii=False, allow_nan=False).encode("utf-8")) > MAX_REQUEST:
+            return receipt(413, "Windows operation exceeds request budget")
+    except (ValueError, TypeError, UnicodeError):
+        return receipt(400, "Invalid Windows operation JSON")
+    if not authorized():
+        return receipt(401, "Registered phone session no longer authorized")
+
+    async def perform():
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False,
+                                    timeout=httpx.Timeout(12.0, connect=3.0)) as client:
+            kwargs = {"headers": {"Authorization": "Bearer " + bearer,
+                                  "Accept": "application/json"}}
+            if method == "POST" and body is not None:
+                kwargs["json"] = body
+            # Recheck the exact registered session immediately before dispatch.
+            if not authorized():
+                return receipt(401, "Registered phone session no longer authorized")
+            async with client.stream(method, WORKER + path, **kwargs) as response:
+                if 300 <= response.status_code < 400:
+                    return receipt(502, "Unexpected Windows redirect; outcome unknown")
+                if not 200 <= response.status_code <= 599:
+                    return receipt(502, "Invalid Windows response; outcome unknown")
+                if response.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                    return receipt(502, "Unexpected Windows response type; outcome unknown")
+                raw = bytearray()
+                limit = MAX_REPLY if path == "/api/v1/device-health" else 256 * 1024
+                async for chunk in response.aiter_bytes(chunk_size=16384):
+                    if len(raw) + len(chunk) > limit:
+                        return receipt(502, "Windows response exceeds budget; outcome unknown")
+                    raw.extend(chunk)
+                value = json.loads(raw)
+                if not isinstance(value, dict):
+                    return receipt(502, "Invalid Windows receipt; outcome unknown")
+                # Reject NaN/Infinity and non-serializable values before relay send.
+                json.dumps(value, allow_nan=False)
+                return {"status": response.status_code, "body": value}
+
+    try:
+        result = await asyncio.wait_for(perform(), 14.0)
+    except (httpx.HTTPError, asyncio.TimeoutError, ValueError, UnicodeError, RecursionError):
+        return receipt(504, "Windows operation outcome unknown; do not replay")
+    if not authorized():
+        return receipt(503, "Registered phone session changed; outcome unknown")
+    return result

@@ -18,6 +18,7 @@ from typing import Any
 from .diagnostic_core import try_record
 from .pairing import is_authorized as paired_device_is_authorized
 from .phone_bridge import load as load_registered_phone
+from . import windows_reverse_rpc as reverse
 from fastapi import APIRouter, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
@@ -28,6 +29,7 @@ router = APIRouter()
 _active: WebSocket | None = None
 _active_registration: str | None = None
 _pending: dict[str, asyncio.Future] = {}
+_reverse_active: dict[int, set[asyncio.Task]] = {}
 # Increment only after a response matched a currently outstanding request.
 # A different operation answering during a reconnect challenge is proof
 # that the old socket is not dead, even if the challenge itself times out.
@@ -66,6 +68,13 @@ def _session_authorized(ws: WebSocket) -> bool:
             _active_registration==_registration_identity() and _authorized(header[7:]))
 
 
+def _registered_session(ws: WebSocket) -> bool:
+    record=load_registered_phone()
+    token=record.get('token') if isinstance(record,dict) else None
+    return (_active is ws and _session_authorized(ws) and isinstance(token,str)
+            and hmac.compare_digest(ws.headers.get('authorization',''),'Bearer '+token))
+
+
 def connected() -> bool:
     return _active is not None and _session_authorized(_active)
 
@@ -89,7 +98,7 @@ async def _idle_session_unresponsive(previous: WebSocket, candidate: str) -> boo
     if (not isinstance(token,str) or not hmac.compare_digest(token,candidate)
             or not hmac.compare_digest(previous.headers.get("authorization",""),"Bearer "+token)):
         return False
-    if _active is not previous or _pending or not _session_authorized(previous):
+    if _active is not previous or _pending or _reverse_active.get(id(previous)) or not _session_authorized(previous):
         return False
     nonce=secrets.token_hex(16)
     epoch=_response_epoch
@@ -127,7 +136,7 @@ async def phone_live(ws: WebSocket):
         if _active is not None:
             if _session_authorized(_active) and not (
                     stale and _active is previous and not _pending
-                    and _response_epoch==before_probe):
+                    and not _reverse_active.get(id(previous)) and _response_epoch==before_probe):
                 try_record("transport_error",component="phone_wss_relay",severity="warning",
                            state="failed",attributes={"stage":"upgrade","reason":"session_already_active"})
                 await ws.close(code=1008)
@@ -150,6 +159,22 @@ async def phone_live(ws: WebSocket):
         _active_registration=registration
     try_record("phone_connected",component="phone_wss_relay",state="connected",
                attributes={"stage":"websocket_accepted"})
+    reverse_tasks: set[asyncio.Task] = set()
+    reverse_ids: set[str] = set()
+    _reverse_active[id(ws)] = reverse_tasks
+
+    async def reverse_reply(request_id: str, command: Any):
+        answer = await reverse.dispatch(command, authorized=lambda: _registered_session(ws))
+        async with _send_lock:
+            if _registered_session(ws):
+                await ws.send_text(json.dumps({'windows_response': request_id, **answer},
+                                              separators=(',', ':'), allow_nan=False))
+
+    def retire_reverse(task: asyncio.Task):
+        reverse_tasks.discard(task)
+        if not task.cancelled():
+            task.exception()
+
     try:
         while True:
             raw = await ws.receive_text()
@@ -165,6 +190,23 @@ async def phone_live(ws: WebSocket):
                 continue
             if message.get("pong") is True:
                 continue
+            if 'windows_request' in message:
+                request_id = message['windows_request']
+                if (not _registered_session(ws) or set(message) != {'windows_request','operation'}
+                        or not isinstance(request_id,str) or not reverse.REQUEST_ID.fullmatch(request_id)
+                        or request_id in reverse_ids or len(reverse_ids) >= reverse.MAX_SESSION_IDS
+                        or len(raw.encode('utf-8')) > reverse.MAX_REQUEST
+                        or len(reverse_tasks) >= reverse.MAX_IN_FLIGHT):
+                    # No duplicate dispatch. Close this exact connection so the
+                    # phone treats outstanding mutations as uncertain, not refused.
+                    await ws.close(code=1008)
+                    break
+                reverse_ids.add(request_id)
+                _response_epoch += 1
+                task=asyncio.create_task(reverse_reply(request_id,message['operation']))
+                reverse_tasks.add(task)
+                task.add_done_callback(retire_reverse)
+                continue
             id_ = message.get("id")
             if not isinstance(id_, str):
                 continue
@@ -179,6 +221,14 @@ async def phone_live(ws: WebSocket):
     except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:
+        # Stop waiting for the local worker on disconnect. An already dispatched
+        # operation may have committed; never claim it was cancelled or replay it.
+        outstanding=list(reverse_tasks)
+        for task in outstanding:
+            task.cancel()
+        if outstanding:
+            await asyncio.gather(*outstanding,return_exceptions=True)
+        _reverse_active.pop(id(ws),None)
         if _active is ws:
             _active = None
             _active_registration = None
