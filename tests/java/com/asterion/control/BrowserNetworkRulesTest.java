@@ -89,7 +89,7 @@ public final class BrowserNetworkRulesTest {
         check("".equals(BrowserNetworkRules.requestType(Map.of("Accept","text/html,image/avif,*/*"))),"document Accept cannot be inferred as image");
         check("".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","empty","Accept","image/png"))),"explicit ambiguous destination overrides Accept");
         BrowserNetworkRules.Builder expanded=new BrowserNetworkRules.Builder();
-        check(expanded.accept("/ad/$image"),"short indexed literal");
+        check(expanded.accept("/ad^$image"),"short indexed literal");
         check(expanded.accept("||assets.test^$css,3p"),"CSS and party aliases");
         check(expanded.accept("||publisher.test/x$xhr,1p"),"XHR and first party aliases");
         check(expanded.accept("@@||assets.test/essential.css$css"),"typed exception alias");
