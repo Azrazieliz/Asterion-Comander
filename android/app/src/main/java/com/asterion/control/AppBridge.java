@@ -47,7 +47,7 @@ final class AppBridge {
       throw new IllegalStateException("App does not provide an exported Asterion v1 bridge");
     return info;
   }
-  private static String signer(Context ctx,String pkg)throws Exception{
+  static String signer(Context ctx,String pkg)throws Exception{
     PackageManager pm=ctx.getPackageManager();
     Signature[] signed;
     if(Build.VERSION.SDK_INT>=28){

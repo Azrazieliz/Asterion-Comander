@@ -673,6 +673,8 @@ public final class ControlAccessibilityService extends AccessibilityService {
           if(!dispatched)ticket.complete(false);
           return;
         }
+        case "click_view": case "observe_view":
+          ticket.complete(exactViewAction(a,"click_view".equals(cmd)));return;
         case "click_text": {
           boolean result=false;
           AccessibilityNodeInfo root=getRootInActiveWindow(); String text=a.optString("text");
@@ -692,6 +694,64 @@ public final class ControlAccessibilityService extends AccessibilityService {
     if(!main.post(dispatch))ticket.rejectBeforeDispatch();
     try{return ticket.await(7,TimeUnit.SECONDS);}
     finally{main.removeCallbacks(dispatch);}
+  }
+  /** Exact semantic view action, without global gestures, parent walk,
+   * coordinate fallback or system permission UI. */
+  private JSONObject foregroundTargetIdentity(String pkg)throws Exception{
+    if(pkg.isEmpty()||pkg.equals(getPackageName()))return null;
+    android.content.pm.PackageManager pm=getPackageManager();
+    android.content.pm.PackageInfo installed=pm.getPackageInfo(pkg,0);
+    if(installed.applicationInfo==null||(installed.applicationInfo.flags&
+      (android.content.pm.ApplicationInfo.FLAG_SYSTEM|android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0)
+      return null;
+    return new JSONObject().put("package",pkg).put("signer",AppBridge.signer(this,pkg))
+      .put("version_code",installed.getLongVersionCode()).put("update_ms",installed.lastUpdateTime);
+  }
+  private boolean targetIdentityMatches(JSONObject expected)throws Exception{
+    JSONObject installed=foregroundTargetIdentity(expected.getString("expected_package"));
+    return installed!=null&&TargetedInputPolicy.identity(
+      expected.getString("expected_package"),expected.getString("expected_signer"),
+      expected.getLong("expected_version_code"),expected.getLong("expected_update_ms"),
+      installed.getString("package"),installed.getString("signer"),installed.getLong("version_code"),installed.getLong("update_ms"));
+  }
+  private static boolean targetWindow(AccessibilityNodeInfo root,String pkg,int windowId){
+    if(root==null||root.getWindowId()!=windowId||!pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName()))return false;
+    AccessibilityWindowInfo window=root.getWindow();
+    return window!=null&&window.getType()==AccessibilityWindowInfo.TYPE_APPLICATION&&window.isActive()&&window.isFocused();
+  }
+  private static boolean exactNode(AccessibilityNodeInfo node,String pkg,int windowId,String id,String text,boolean click){
+    return node!=null&&TargetedInputPolicy.node(pkg,windowId,id,text,
+      node.getPackageName()==null?"":node.getPackageName().toString(),node.getWindowId(),
+      node.getViewIdResourceName(),node.getText()==null?"":node.getText().toString(),
+      node.getContentDescription()==null?"":node.getContentDescription().toString(),
+      node.isVisibleToUser(),node.isEnabled(),node.isClickable(),click);
+  }
+  private boolean exactViewAction(JSONObject a,boolean click)throws Exception{
+    if(a.length()!=7)return false;
+    for(String key:new String[]{"action","expected_package","expected_signer","view_id","text"})
+      if(!(a.opt(key) instanceof String))return false;
+    for(String key:new String[]{"expected_version_code","expected_update_ms"})
+      if(!(a.opt(key) instanceof Integer)&&!(a.opt(key) instanceof Long))return false;
+    String pkg=a.getString("expected_package"),id=a.getString("view_id"),text=a.getString("text");
+    if(!TargetedInputPolicy.valid(pkg,a.getString("expected_signer"),a.getLong("expected_version_code"),
+      a.getLong("expected_update_ms"),id,text)||!targetIdentityMatches(a))return false;
+    AccessibilityNodeInfo root=getRootInActiveWindow();if(root==null)return false;
+    int windowId=root.getWindowId();if(!targetWindow(root,pkg,windowId))return false;
+    List<AccessibilityNodeInfo> found=root.findAccessibilityNodeInfosByViewId(id);
+    if(found==null||found.size()>128)return false;
+    AccessibilityNodeInfo target=null;
+    for(AccessibilityNodeInfo node:found){
+      if(node==null||!pkg.contentEquals(node.getPackageName()==null?"":node.getPackageName())||
+         node.getWindowId()!=windowId||!id.equals(node.getViewIdResourceName()))continue;
+      if(!text.contentEquals(node.getText()==null?"":node.getText())&&
+         !text.contentEquals(node.getContentDescription()==null?"":node.getContentDescription()))continue;
+      if(target!=null)return false;
+      target=node;
+    }
+    if(target==null||!targetIdentityMatches(a)||!targetWindow(getRootInActiveWindow(),pkg,windowId)||
+       !target.refresh()||!exactNode(target,pkg,windowId,id,text,click))return false;
+    if(!targetWindow(getRootInActiveWindow(),pkg,windowId)||!ControlSecurityPolicy.canRemote(this,"POST","/input"))return false;
+    return !click||target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
   }
   private static int exactDimension(JSONObject value,String name)throws Exception{
     Object raw=value.get(name);
@@ -729,6 +789,15 @@ public final class ControlAccessibilityService extends AccessibilityService {
       AccessibilityNodeInfo root=getRootInActiveWindow();
       result.put("available",root!=null);
       result.put("foreground_package",root==null||root.getPackageName()==null?"":root.getPackageName().toString());
+      result.put("exact_view_binding_v1",true);
+      if(root!=null){
+        String pkg=result.optString("foreground_package");
+        try{
+          JSONObject identity=foregroundTargetIdentity(pkg);
+          if(identity!=null&&targetWindow(getRootInActiveWindow(),pkg,root.getWindowId()))
+            result.put("foreground_identity",identity);
+        }catch(Exception unavailable){/* No verified identity, no target binding. */}
+      }
       InputMethod ime=Build.VERSION.SDK_INT>=33?getInputMethod():null;
       EditorInfo editor=ime==null?null:ime.getCurrentInputEditorInfo();
       result.put("keyboard",new JSONObject().put("active",ime!=null&&ime.getCurrentInputStarted())

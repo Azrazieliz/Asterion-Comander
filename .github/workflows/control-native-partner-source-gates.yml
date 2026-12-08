@@ -126,6 +126,8 @@ jobs:
           java -cp /tmp/partner-policy com.asterion.control.PartnerDispatchPolicyTest
           javac -encoding UTF-8 -d /tmp/partner-policy android/app/src/main/java/com/asterion/control/RemoteInputTicket.java tests/java/com/asterion/control/RemoteInputTicketTest.java
           java -cp /tmp/partner-policy com.asterion.control.RemoteInputTicketTest
+          javac -encoding UTF-8 -d /tmp/partner-policy android/app/src/main/java/com/asterion/control/TargetedInputPolicy.java tests/java/com/asterion/control/TargetedInputPolicyTest.java
+          java -cp /tmp/partner-policy com.asterion.control.TargetedInputPolicyTest
           javac -encoding UTF-8 -d /tmp/partner-policy android/app/src/main/java/com/asterion/control/ScreenGesturePolicy.java tests/java/com/asterion/control/ScreenGesturePolicyTest.java
           java -cp /tmp/partner-policy com.asterion.control.ScreenGesturePolicyTest
           javac -encoding UTF-8 -d /tmp/partner-policy android/app/src/main/java/com/asterion/control/VpnRouteScope.java android/app/src/main/java/com/asterion/control/VpnEvidencePolicy.java tests/java/com/asterion/control/VpnEvidencePolicyTest.java

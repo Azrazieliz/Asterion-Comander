@@ -735,6 +735,7 @@ public final class AgentService extends Service {
       .put("accessible",ControlAccessibilityService.active!=null).put("capture",CaptureService.active)
       .put("screen_width",m.widthPixels).put("screen_height",m.heightPixels)
       .put("screen_preview_input_v1",true)
+      .put("exact_view_binding_v1",true)
       .put("transfer_client_identity_v2",true)
       .put("frame_width",CaptureService.width).put("frame_height",CaptureService.height)
       .put("battery",b).put("memory_available",mem.availMem).put("memory_total",mem.totalMem)
