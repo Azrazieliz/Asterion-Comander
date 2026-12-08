@@ -1,0 +1,395 @@
+package com.asterion.control;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.*;
+import java.net.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.UUID;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+
+/** Owner-operated Windows remote view on the original provisioned pinned TLS identity.
+ * No cloud proxy, new credentials, queued/replayed input or static screenshot fallback. */
+public final class WindowsRemoteActivity extends Activity {
+  private final Handler ui=new Handler(Looper.getMainLooper());
+  private final ExecutorService inventory=Executors.newSingleThreadExecutor();
+  private final ArrayList<Monitor> monitors=new ArrayList<>();
+  private TextView status;
+  private Spinner selector;
+  private ImageView image;
+  private LinearLayout controls;
+  private SharedPreferences pcPrefs,agentPrefs;
+  private ConnectivityManager manager;
+  private volatile Connection current;
+  private volatile boolean visible;
+  private int generation=0,tapMode=0;
+  private FrameData displayed;
+  private long gestureFrame=0,gestureTime=0;
+  private int[] gestureStart;
+  private float gestureX,gestureY;
+
+  private int dp(float value){return DesignSystem.dp(this,value);}
+  private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
+  private TextView label(String value,int size,int color){
+    TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;
+  }
+  private Button button(LinearLayout parent,String text,Runnable action){
+    Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(12);b.setTextColor(DesignSystem.TEXT);
+    b.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,10));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(42));lp.setMargins(dp(3),0,dp(3),0);
+    parent.addView(b,lp);b.setOnClickListener(v->action.run());return b;
+  }
+  private LinearLayout strip(LinearLayout root){
+    HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout r=row();scroll.addView(r,new android.widget.FrameLayout.LayoutParams(-2,-2));
+    root.addView(scroll,new LinearLayout.LayoutParams(-1,-2));return r;
+  }
+
+  @Override public void onCreate(Bundle saved){
+    super.onCreate(saved);
+    pcPrefs=getSharedPreferences("control",MODE_PRIVATE);agentPrefs=getSharedPreferences("agent",MODE_PRIVATE);
+    manager=getSystemService(ConnectivityManager.class);
+    LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+    root.setBackgroundColor(DesignSystem.BG);root.setPadding(dp(10),dp(10),dp(10),dp(8));
+    LinearLayout header=row();button(header,"Back",this::finish);
+    TextView title=label("Windows remote display",19,DesignSystem.TEXT);
+    header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+    button(header,"Reconnect",this::loadMonitors);root.addView(header);
+    status=label("Connecting to your paired computer…",12,DesignSystem.MUTED);
+    status.setPadding(dp(7),dp(9),dp(7),dp(9));root.addView(status);
+    selector=new Spinner(this);selector.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,10));
+    root.addView(selector,new LinearLayout.LayoutParams(-1,dp(46)));
+    image=new ImageView(this);image.setBackgroundColor(0xFF080B10);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    image.setContentDescription("Live Windows screen");root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
+    controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);
+    LinearLayout pointer=strip(controls);
+    Button mode=new Button(this);mode.setAllCaps(false);mode.setText("Tap: left");mode.setTextColor(DesignSystem.TEXT);
+    mode.setTextSize(12);mode.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,10));
+    pointer.addView(mode,new LinearLayout.LayoutParams(-2,dp(42)));
+    mode.setOnClickListener(v->{tapMode=(tapMode+1)%3;mode.setText(new String[]{"Tap: left","Tap: right","Tap: double"}[tapMode]);});
+    button(pointer,"Scroll ↑",()->scroll(3));button(pointer,"Scroll ↓",()->scroll(-3));
+    button(pointer,"Type",this::typeText);
+    LinearLayout keys=strip(controls);
+    for(String k:new String[]{"enter","esc","tab","backspace","left","right","up","down","delete"})
+      button(keys,k,()->key("press",k));
+    button(keys,"Copy",()->key("hotkey","ctrl","c"));
+    button(keys,"Paste",()->key("hotkey","ctrl","v"));
+    button(keys,"Switch",()->key("hotkey","alt","tab"));
+    root.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+    setContentView(root);
+    selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+      public void onNothingSelected(AdapterView<?> p){}
+      public void onItemSelected(AdapterView<?> p,View v,int position,long id){
+        if(!visible||position<0||position>=monitors.size())return;
+        Monitor selected=monitors.get(position);Connection old=current;
+        if(old==null||old.monitor!=selected)open(selected);
+      }
+    });
+    image.setOnTouchListener(this::touch);
+  }
+
+  @Override protected void onResume(){super.onResume();visible=true;loadMonitors();}
+  @Override protected void onPause(){visible=false;generation++;stopCurrent();super.onPause();}
+  @Override protected void onDestroy(){inventory.shutdownNow();ui.removeCallbacksAndMessages(null);stopCurrent();super.onDestroy();}
+  private String savedPc(){return pcPrefs.getString("token","");}
+  private String savedPhone(){return agentPrefs.getString("token","");}
+  private boolean remoteEnabled(){return AgentService.running&&agentPrefs.getBoolean(AgentService.PREF_REMOTE_ENABLED,false);}
+  private void note(String text){status.setText(text);}
+  private void clearImage(){
+    gestureStart=null;gestureFrame=0;
+    image.setImageDrawable(null);
+    if(displayed!=null){displayed.bitmap.recycle();displayed=null;}
+  }
+  private void stopCurrent(){
+    Connection old=current;current=null;
+    if(old!=null)old.close();
+    if(image!=null)clearImage();
+  }
+  private void loadMonitors(){
+    if(!visible)return;
+    int ticket=++generation;stopCurrent();monitors.clear();selector.setAdapter(null);
+    String windows=savedPc();
+    if(windows.length()<32||savedPhone().length()<32||!remoteEnabled()){
+      note("Pair your Windows computer and enable Control access first.");return;
+    }
+    note("Reading the paired Windows displays…");
+    inventory.execute(()->{
+      try{
+        JSONObject receipt=WindowsReverseRpc.requestWindows(this,"GET","/api/v1/monitors",windows,null);
+        if(receipt.getInt("status")!=200)throw new IOException("Monitor enumeration refused");
+        JSONArray items=receipt.getJSONObject("body").getJSONArray("items");
+        if(items.length()<1||items.length()>17)throw new IOException("Invalid monitor inventory");
+        ArrayList<Monitor> found=new ArrayList<>();java.util.HashSet<Integer> ids=new java.util.HashSet<>();
+        for(int i=0;i<items.length();i++){
+          Monitor m=new Monitor(items.getJSONObject(i));
+          if(!ids.add(m.index))throw new IOException("Duplicate monitor identity");
+          found.add(m);
+        }
+        ui.post(()->{
+          if(!visible||generation!=ticket||!windows.equals(savedPc()))return;
+          monitors.addAll(found);ArrayList<String> names=new ArrayList<>();int chosen=0;
+          for(int i=0;i<found.size();i++){Monitor m=found.get(i);names.add(m.label());if(m.index==1)chosen=i;}
+          ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
+          adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+          selector.setAdapter(adapter);selector.setSelection(chosen);
+          open(found.get(chosen));
+        });
+      }catch(Exception error){ui.post(()->{
+        if(visible&&generation==ticket)note("Windows display inventory unavailable. Reconnect after the secure link is restored.");
+      });}
+    });
+  }
+  private void open(Monitor monitor){
+    if(!visible)return;
+    stopCurrent();
+    Network network=manager==null?null:manager.getActiveNetwork();
+    if(network==null){note("No active network.");return;}
+    Connection connection=new Connection(monitor,network,savedPc(),savedPhone());
+    current=connection;note("Opening "+monitor.label()+"…");
+    Thread reader=new Thread(connection::read,"asterion-native-desktop");reader.setDaemon(true);reader.start();
+  }
+
+  private static final class Monitor {
+    final int index,left,top,width,height;
+    Monitor(JSONObject row)throws Exception{
+      if(row.length()!=5)throw new IOException("Invalid monitor receipt");
+      index=exact(row,"index");left=exact(row,"left");top=exact(row,"top");
+      width=exact(row,"width");height=exact(row,"height");
+      if(index<0||index>16||width<1||height<1||width>16384||height>16384||(long)width*height>32_000_000L)
+        throw new IOException("Monitor extent is not supported");
+    }
+    static int exact(JSONObject row,String field)throws Exception{
+      Object value=row.get(field);if(!(value instanceof Integer))throw new IOException("Invalid monitor geometry");
+      return (Integer)value;
+    }
+    JSONObject json()throws Exception{return new JSONObject().put("index",index).put("left",left).put("top",top)
+      .put("width",width).put("height",height);}
+    boolean matches(JSONObject other)throws Exception{
+      Monitor m=new Monitor(other);return index==m.index&&left==m.left&&top==m.top&&width==m.width&&height==m.height;
+    }
+    String label(){return (index==0?"All displays":"Display "+index)+" · "+width+" × "+height;}
+  }
+  private static final class FrameData {
+    final long id,received;final Bitmap bitmap;
+    FrameData(long id,Bitmap bitmap){this.id=id;this.bitmap=bitmap;received=SystemClock.elapsedRealtime();}
+  }
+
+  private final class Connection {
+    final Monitor monitor;final Network network;final String windows,phone;
+    final AtomicReference<FrameData> latest=new AtomicReference<>();
+    final AtomicBoolean rendering=new AtomicBoolean(false);
+    final ExecutorService writer=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"asterion-desktop-input");t.setDaemon(true);return t;});
+    volatile Socket socket;
+    volatile OutputStream output;
+    volatile boolean closed=false;
+    volatile String pending=null;
+    boolean bound=false;long lastSequence=0;
+    Connection(Monitor monitor,Network network,String windows,String phone){
+      this.monitor=monitor;this.network=network;this.windows=windows;this.phone=phone;
+    }
+    boolean valid(){
+      return !closed&&visible&&current==this&&network.equals(manager.getActiveNetwork())&&
+        windows.length()>=32&&phone.length()>=32&&windows.equals(savedPc())&&phone.equals(savedPhone())&&remoteEnabled();
+    }
+    void close(){
+      closed=true;writer.shutdownNow();
+      Socket s=socket;if(s!=null)try{s.close();}catch(IOException ignored){}
+      FrameData unshown=latest.getAndSet(null);if(unshown!=null)unshown.bitmap.recycle();
+    }
+    SSLSocket dial()throws Exception{
+      CellularEndpoint endpoint=CellularEndpoint.load(WindowsRemoteActivity.this);
+      IOException failure=null;
+      for(InetAddress address:endpoint.addresses(network)){
+        if(!valid())throw new IOException("Remote session changed");
+        Socket plain=null;
+        try{
+          plain=network.getSocketFactory().createSocket();socket=plain;
+          if(!valid())throw new IOException("Remote session changed");
+          plain.setTcpNoDelay(true);plain.connect(new InetSocketAddress(address,endpoint.port),4000);
+          SSLSocket tls=(SSLSocket)endpoint.factory.createSocket(plain,endpoint.host,endpoint.port,true);
+          socket=tls;if(!valid())throw new IOException("Remote session changed");
+          SSLParameters parameters=tls.getSSLParameters();parameters.setEndpointIdentificationAlgorithm("HTTPS");tls.setSSLParameters(parameters);
+          tls.setSoTimeout(6000);tls.startHandshake();
+          PhoneDirectMcp.handshake(tls,phone,endpoint.authority(),"/phone/desktop");
+          return tls;
+        }catch(IOException error){
+          failure=error;if(plain!=null)try{plain.close();}catch(IOException ignored){}
+        }
+      }
+      throw failure==null?new IOException("No owner endpoint route"):failure;
+    }
+    void sendJson(JSONObject value)throws Exception{
+      byte[] raw=value.toString().getBytes(StandardCharsets.UTF_8);
+      if(raw.length>160000||!valid()||output==null)throw new IOException("Desktop session unavailable");
+      PhoneDirectMcp.writeMasked(output,1,raw);
+    }
+    void read(){
+      String reason="Secure display disconnected. Reconnect for a fresh screen.";
+      try(SSLSocket tls=dial()){
+        if(!valid())return;
+        output=tls.getOutputStream();
+        sendJson(new JSONObject().put("token",windows).put("monitor",monitor.index).put("fps",10)
+          .put("monitor_binding",monitor.json()));
+        InputStream input=tls.getInputStream();
+        while(valid()){
+          PhoneDirectMcp.Frame frame=PhoneDirectMcp.readFrame(input);
+          if(!valid())break;
+          if(frame.opcode==8)break;
+          if(frame.opcode==9){PhoneDirectMcp.writeMasked(output,10,frame.payload);continue;}
+          if(frame.opcode==10)continue;
+          if(frame.opcode==1){
+            JSONObject event=new JSONObject(new String(frame.payload,StandardCharsets.UTF_8));
+            String type=event.optString("type","");
+            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;continue;}
+            if("input_ack".equals(type)){
+              String id=event.getString("id");Object ok=event.opt("ok");
+              if(!(ok instanceof Boolean)||!id.equals(pending))throw new IOException("Unmatched input acknowledgement");
+              final boolean applied=(Boolean)ok;
+              ui.post(()->{
+                if(current!=this||!id.equals(pending))return;
+                pending=null;
+                if(applied)note("Input applied · "+monitor.label());
+                else terminate("Input not confirmed. Reconnect before issuing another action.");
+              });continue;
+            }
+            if("error".equals(type)){reason="Windows display or input changed. Reconnect to verify the current screen.";break;}
+            throw new IOException("Invalid native display receipt");
+          }
+          if(frame.opcode!=2||!bound||frame.payload.length<12||frame.payload.length>4_000_008)
+            throw new IOException("Invalid native display frame");
+          long sequence=ByteBuffer.wrap(frame.payload,0,8).getLong();
+          if(sequence<=lastSequence)throw new IOException("Non-current desktop frame");
+          BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
+          BitmapFactory.decodeByteArray(frame.payload,8,frame.payload.length-8,options);
+          if(options.outWidth!=monitor.width||options.outHeight!=monitor.height)throw new IOException("Monitor geometry changed");
+          options.inJustDecodeBounds=false;options.inSampleSize=1;
+          while((long)Math.ceil((double)monitor.width/options.inSampleSize)*Math.ceil((double)monitor.height/options.inSampleSize)>3_000_000L)
+            options.inSampleSize*=2;
+          Bitmap pixels=BitmapFactory.decodeByteArray(frame.payload,8,frame.payload.length-8,options);
+          if(pixels==null)throw new IOException("Desktop pixels could not be decoded");
+          lastSequence=sequence;
+          FrameData frameData=new FrameData(sequence,pixels),previous=latest.getAndSet(frameData);
+          if(previous!=null)previous.bitmap.recycle();
+          if(rendering.compareAndSet(false,true))ui.post(this::render);
+        }
+      }catch(Exception error){/* No raw credentials, addresses or worker details in the interface. */}
+      finally{
+        close();
+        final String detail=pending==null?reason:"Input outcome unknown. Reconnect and inspect the screen; no action was replayed.";
+        ui.post(()->{if(current==this)terminate(detail);});
+      }
+    }
+    void render(){
+      FrameData frame=latest.getAndSet(null);
+      if(frame!=null){
+        if(valid()){
+          FrameData old=displayed;displayed=frame;image.setImageBitmap(frame.bitmap);
+          if(old==null)note("Live · "+monitor.label());else old.bitmap.recycle();
+        }else frame.bitmap.recycle();
+      }
+      rendering.set(false);
+      if(latest.get()!=null&&rendering.compareAndSet(false,true))ui.post(this::render);
+    }
+    void terminate(String reason){
+      if(current!=this)return;
+      stopCurrent();note(reason);
+    }
+    void dispatch(JSONObject payload,long frameId,long received)throws Exception{
+      if(!valid()||output==null||pending!=null||SystemClock.elapsedRealtime()-received>1800)
+        throw new IOException("Current display and previous acknowledgement required");
+      String id=UUID.randomUUID().toString().replace("-","");
+      JSONObject request=new JSONObject().put("type","input").put("id",id).put("frame_id",frameId)
+        .put("payload",payload.put("monitor",monitor.index));
+      pending=id;note("Applying input…");
+      writer.execute(()->{
+        try{
+          if(!id.equals(pending)||SystemClock.elapsedRealtime()-received>1800)throw new IOException("Displayed frame expired");
+          sendJson(request);
+        }catch(Exception error){ui.post(()->terminate("Input not confirmed. Reconnect; no replay."));}
+      });
+      ui.postDelayed(()->{if(current==this&&id.equals(pending))terminate("Input outcome unknown. Reconnect and inspect the screen; no replay.");},7000);
+    }
+  }
+
+  private boolean fresh(){
+    Connection c=current;return c!=null&&c.valid()&&displayed!=null&&SystemClock.elapsedRealtime()-displayed.received<=1800;
+  }
+  private int[] point(MotionEvent event){
+    Connection c=current;FrameData f=displayed;
+    if(c==null||f==null)return null;
+    return RemoteMonitorGeometry.point(event.getX(),event.getY(),image.getWidth(),image.getHeight(),
+      f.bitmap.getWidth(),f.bitmap.getHeight(),c.monitor.width,c.monitor.height);
+  }
+  private boolean touch(View view,MotionEvent event){
+    if(event.getPointerCount()!=1||event.getActionMasked()==MotionEvent.ACTION_CANCEL){gestureStart=null;return true;}
+    if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+      if(!fresh()||current.pending!=null){gestureStart=null;return true;}
+      gestureStart=point(event);gestureFrame=displayed.id;gestureTime=displayed.received;
+      gestureX=event.getX();gestureY=event.getY();return true;
+    }
+    if(event.getActionMasked()==MotionEvent.ACTION_UP){
+      int[] start=gestureStart;gestureStart=null;
+      int[] end=point(event);
+      if(start==null||end==null||!fresh()||SystemClock.elapsedRealtime()-gestureTime>1800)return true;
+      boolean moved=Math.hypot(event.getX()-gestureX,event.getY()-gestureY)>dp(9);
+      try{
+        JSONObject p=new JSONObject().put("action",moved?"drag":new String[]{"click","right_click","double_click"}[tapMode])
+          .put("x",start[0]).put("y",start[1]);
+        if(moved)p.put("to_x",end[0]).put("to_y",end[1]).put("seconds",.25);
+        current.dispatch(p,gestureFrame,gestureTime);
+      }catch(Exception e){note("Wait for a current screen and confirmed previous input.");}
+      view.performClick();return true;
+    }
+    return true;
+  }
+  private void action(JSONObject payload){
+    try{
+      if(!fresh())throw new IOException("No fresh frame");
+      current.dispatch(payload,displayed.id,displayed.received);
+    }catch(Exception e){note("Wait for a current screen and confirmed previous input.");}
+  }
+  private void scroll(int amount){
+    try{
+      Connection c=current;if(c==null)return;
+      action(new JSONObject().put("action","scroll").put("amount",amount)
+        .put("x",c.monitor.width/2).put("y",c.monitor.height/2));
+    }catch(Exception ignored){}
+  }
+  private void key(String mode,String... values){
+    try{
+      JSONArray keys=new JSONArray();for(String value:values)keys.put(value);
+      action(new JSONObject().put("action",mode).put("keys",keys));
+    }catch(Exception ignored){}
+  }
+  private void typeText(){
+    if(!fresh()||current.pending!=null){note("Wait for a fresh Windows display.");return;}
+    EditText field=new EditText(this);field.setHint("Text to enter on Windows");field.setTextColor(DesignSystem.TEXT);
+    field.setSingleLine(false);
+    new AlertDialog.Builder(this).setTitle("Enter text on Windows").setView(field)
+      .setPositiveButton("Send",(dialog,which)->{
+        try{String value=field.getText().toString();if(!value.isEmpty())action(new JSONObject().put("action","type").put("text",value));}
+        catch(Exception ignored){}
+      }).setNegativeButton("Cancel",null).show();
+  }
+}

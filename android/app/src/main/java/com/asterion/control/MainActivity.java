@@ -2056,6 +2056,9 @@ public final class MainActivity extends Activity {
     if(!java.util.Arrays.asList("desktop","android","diagnostics","workflows").contains(section))return;
     pendingRemoteSection=section;
     lastRemoteStatusObservation=0;
+    if("desktop".equals(section)&&(useReverseWindowsRoute()||!remoteReady&&!authenticatedNativeRoute().isEmpty())){
+      startActivity(new Intent(this,WindowsRemoteActivity.class));return;
+    }
     String name=switch(section){case "desktop"->"Windows";case "android"->"phone";case "workflows"->"workflow studio";default->"incidents";};
     if(screenConnection!=null)screenConnection.setText("Opening "+name+" workspace…");
     if(currentTab!=1)show(1);
@@ -3021,6 +3024,9 @@ public final class MainActivity extends Activity {
   }
   private void connectRemote(boolean force){
     String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
+    if(useReverseWindowsRoute()&&!url.isEmpty()&&!token.isEmpty()){
+      remoteUnavailable("Secure remote connection","Open PC for the native live Windows display. Other dashboard workspaces still require the private LAN.");return;
+    }
     if(!ControlPrivateVpn.pairedLanStillValid(this)){
       remoteUnavailable("Private connection changed","Restore the original paired LAN or verified VPN route before using the Windows dashboard.");return;
     }

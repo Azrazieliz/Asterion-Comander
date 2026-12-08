@@ -71,3 +71,27 @@ def test_reverse_desktop_handshake_requires_exact_monitor_and_existing_bearer():
     assert not native_desktop_relay.valid_initial(dict(initial,monitor=2))
     assert not native_desktop_relay.valid_initial(dict(initial,token=""))
     assert not native_desktop_relay.valid_initial(dict(initial,destination="example.test"))
+
+
+def test_actual_jvm_fit_center_mapping(tmp_path):
+    import pathlib
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("javac") or not shutil.which("java"):
+        pytest.skip("JVM toolchain unavailable")
+    source=pathlib.Path(__file__).resolve().parents[1]/"android/app/src/main/java/com/asterion/control/RemoteMonitorGeometry.java"
+    harness=tmp_path/"GeometryCheck.java"
+    harness.write_text("""package com.asterion.control;
+public class GeometryCheck {
+  public static void main(String[] args) {
+    int[] p=RemoteMonitorGeometry.point(500,500,1000,1000,960,540,3840,2160);
+    if(p[0]!=1920||p[1]!=1080) throw new AssertionError("center");
+    if(RemoteMonitorGeometry.point(500,100,1000,1000,960,540,3840,2160)!=null) throw new AssertionError("letterbox");
+    p=RemoteMonitorGeometry.point(0,219,1000,1000,960,540,3840,2160);
+    if(p==null||p[0]!=0||p[1]>2) throw new AssertionError("edge");
+    if(RemoteMonitorGeometry.point(Float.NaN,200,1000,1000,960,540,3840,2160)!=null) throw new AssertionError("invalid");
+  }
+}""",encoding="utf-8")
+    subprocess.run(["javac","-d",str(tmp_path),str(source),str(harness)],check=True,timeout=30)
+    subprocess.run(["java","-cp",str(tmp_path),"com.asterion.control.GeometryCheck"],check=True,timeout=15)

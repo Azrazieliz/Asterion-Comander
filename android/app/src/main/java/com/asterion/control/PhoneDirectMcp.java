@@ -201,10 +201,14 @@ final class PhoneDirectMcp {
     return Base64.encodeToString(digest,Base64.NO_WRAP);
   }
   private static void handshake(SSLSocket sock,String bearer,String authority)throws Exception{
+    handshake(sock,bearer,authority,PATH);
+  }
+  static void handshake(SSLSocket sock,String bearer,String authority,String path)throws Exception{
+    if(!PATH.equals(path)&&!"/phone/desktop".equals(path))throw new IOException("Unsupported native upgrade");
     byte[] nonce=new byte[16];RANDOM.nextBytes(nonce);
     String wsKey=Base64.encodeToString(nonce,Base64.NO_WRAP);
     OutputStream out=sock.getOutputStream();
-    String request="GET "+PATH+" HTTP/1.1\r\n"
+    String request="GET "+path+" HTTP/1.1\r\n"
       +"Host: "+authority+"\r\n"
       +"Upgrade: websocket\r\n"
       +"Connection: Upgrade\r\n"
@@ -267,11 +271,11 @@ final class PhoneDirectMcp {
     int c=in.read();if(c<0)throw new java.io.EOFException("WSS disconnected");
     return c;
   }
-  private static final class Frame {
+  static final class Frame {
     final int opcode;final byte[] payload;
     Frame(int op,byte[] b){opcode=op;payload=b;}
   }
-  private static Frame readFrame(InputStream in)throws Exception{
+  static Frame readFrame(InputStream in)throws Exception{
     int a=(int)unsigned(in);
     // Only an idle timeout BEFORE a frame is safe for a heartbeat.
     // Once a frame starts, a timeout is an incomplete protocol message.
