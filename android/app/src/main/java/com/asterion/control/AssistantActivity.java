@@ -83,6 +83,17 @@ public final class AssistantActivity extends Activity {
         v.setPadding(dp(12),dp(8),dp(12),dp(8));v.setContentDescription(name);
         DesignSystem.clickable(v,this,panel,0,12);v.setOnClickListener(w->action.run());return v;
     }
+    private View iconControl(String kind,String description,Runnable run){
+        android.widget.FrameLayout button=new android.widget.FrameLayout(this);
+        button.setMinimumHeight(dp(48));button.setMinimumWidth(dp(48));
+        DesignSystem.clickable(button,this,panel,0,14);
+        DesignSystem.Icon glyph=new DesignSystem.Icon(this,kind,accent);
+        button.addView(glyph,new android.widget.FrameLayout.LayoutParams(dp(21),dp(21),Gravity.CENTER));
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(48),dp(48)));
+        button.setContentDescription(description);button.setTooltipText(description);button.setFocusable(true);
+        button.setOnClickListener(v->run.run());return button;
+    }
+    private void updateStatus(String value){status.setText(value);status.setVisibility(value==null||value.isBlank()?View.GONE:View.VISIBLE);}
     @Override public void onCreate(Bundle state){super.onCreate(state);
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         bg=dark?0xFF0D1015:0xFFF7F8FA;panel=dark?0xFF191D25:Color.WHITE;
@@ -100,11 +111,11 @@ public final class AssistantActivity extends Activity {
         setContentView(root);root.requestApplyInsets();
         if(!dark)root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout bar=DesignSystem.horizontal(this);bar.setPadding(dp(12),dp(8),dp(12),dp(8));
-        bar.addView(control("History",this::history));
+        bar.addView(iconControl("menu","Conversation history",this::history));
         title=label("",19,text,true);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(dp(12),0,dp(8),0);title.setMinHeight(dp(48));title.setGravity(Gravity.CENTER_VERTICAL);
         title.setOnClickListener(v->rename());title.setContentDescription("Rename conversation");bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        bar.addView(control("New",this::newConversation));root.addView(bar);
+        bar.addView(iconControl("edit","New conversation",this::newConversation));root.addView(bar);
         LinearLayout meta=DesignSystem.horizontal(this);meta.setPadding(dp(16),0,dp(16),dp(8));
         project=control("General",this::changeProject);project.setSingleLine(true);project.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(project,new LinearLayout.LayoutParams(0,-2,1));
         model=control("",this::modelSettings);model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(model,new LinearLayout.LayoutParams(0,-2,1));root.addView(meta);
@@ -112,7 +123,7 @@ public final class AssistantActivity extends Activity {
         body.setPadding(dp(20),dp(8),dp(20),dp(20));transcript.addView(body);
         root.addView(transcript,new LinearLayout.LayoutParams(-1,0,1));
         status=label("",12,muted,false);status.setPadding(dp(20),dp(6),dp(20),dp(6));status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(status);
-        LinearLayout box=DesignSystem.vertical(this);box.setPadding(dp(14),dp(8),dp(14),dp(10));
+        LinearLayout box=DesignSystem.vertical(this);box.setPadding(dp(12),dp(6),dp(12),dp(10));
         selectedDocument=control("",()->{
             if(!idle())return;
             session.conversation.selectSource("","");session.save(this);render();
@@ -121,10 +132,16 @@ public final class AssistantActivity extends Activity {
         composer=new EditText(this);composer.setTextColor(text);composer.setTextSize(16);composer.setHintTextColor(muted);composer.setHint("Message Asterion");
         composer.setMaxLines(7);composer.setMinLines(1);composer.setPadding(dp(14),dp(12),dp(14),dp(12));
         composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        composer.setBackground(DesignSystem.shape(this,panel,edge,18));box.addView(composer,new LinearLayout.LayoutParams(-1,-2));
-        LinearLayout actions=DesignSystem.horizontal(this);actions.addView(control("Attach",this::attach));actions.addView(control("Voice",this::voice));
-        View space=new View(this);actions.addView(space,new LinearLayout.LayoutParams(0,1,1));
-        send=control("Send",()->{if(session.conversation.running()||session.importingModel())session.cancel();else submit();});send.setTextColor(accent);actions.addView(send);box.addView(actions);root.addView(box);
+        composer.setBackgroundColor(Color.TRANSPARENT);composer.setMinHeight(dp(48));
+        LinearLayout actions=DesignSystem.horizontal(this);actions.setGravity(Gravity.BOTTOM);
+        actions.setBackground(DesignSystem.shape(this,panel,edge,24));actions.setPadding(dp(3),dp(3),dp(3),dp(3));
+        actions.addView(iconControl("plus","Attach or manage sources",this::attach));
+        actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(iconControl("mic","Voice input",this::voice));
+        send=control("↑",()->{if(session.conversation.running()||session.importingModel())session.cancel();else submit();});
+        send.setTextColor(Color.WHITE);send.setTextSize(24);send.setPadding(0,0,0,0);send.setGravity(Gravity.CENTER);
+        DesignSystem.clickable(send,this,0xFF6546C7,0,22);actions.addView(send,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        box.addView(actions);root.addView(box);
         if(state!=null&&session.conversation.id.equals(state.getString("draft_conversation",""))){draft=state.getString("draft","");composer.setText(draft);}
         speech=new TextToSpeech(this,result->{speechReady=result==TextToSpeech.SUCCESS;});
         session.listeners.add(observer);render();
@@ -186,9 +203,10 @@ public final class AssistantActivity extends Activity {
         selectedDocument.setContentDescription("Remove attached document "+c.pendingSourceName);
         selectedDocument.setVisibility(c.pendingSourceId.isEmpty()?View.GONE:View.VISIBLE);
         model.setText("On device · "+ControlAssistantPreferences.effort(this));
-        send.setText(c.running()||session.importingModel()?"Stop":"Send");
+        send.setText(c.running()||session.importingModel()?"■":"↑");
+        send.setContentDescription(c.running()||session.importingModel()?"Stop response":"Send message");
         send.setEnabled(!session.busy()||c.running()||session.importingModel());
-        status.setText(!session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
+        updateStatus(!session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
         boolean atBottom=transcript.getChildCount()==0||body.getHeight()-transcript.getScrollY()-transcript.getHeight()<dp(120);
         boolean rebuild=!drawnConversation.equals(c.id)||drawnRevision!=c.revision||drawnCount!=c.messages.size()||drawnRunning!=c.running();
         if(rebuild){
@@ -203,9 +221,10 @@ public final class AssistantActivity extends Activity {
             }
             for(int i=0;i<c.messages.size();i++){
                 AssistantConversation.Message m=c.messages.get(i);final int index=i;
-                LinearLayout turn=DesignSystem.vertical(this);turn.setPadding(dp(14),dp(12),dp(14),dp(12));
-                if(m.role.equals("user"))turn.setBackground(DesignSystem.shape(this,panel,0,16));
-                TextView role=label(m.role.equals("user")?"You":m.visual?"Asterion · visual model":"Asterion",12,muted,true);turn.addView(role);
+                boolean user=m.role.equals("user");
+                LinearLayout turn=DesignSystem.vertical(this);turn.setPadding(dp(user?14:3),dp(10),dp(user?14:3),dp(10));
+                if(user)turn.setBackground(DesignSystem.shape(this,panel,0,18));
+                if(!user){TextView role=label(m.visual?"Asterion · image":"Asterion",12,muted,true);role.setPadding(0,0,0,dp(6));turn.addView(role);}
                 boolean sourced=m.role.equals("assistant")&&index>0&&!c.messages.get(index-1).sourceId.isEmpty();
                 if(!m.sourceName.isEmpty())turn.addView(label(m.sourceName,13,accent,true));
                 LinearLayout answer=DesignSystem.vertical(this);turn.addView(answer);
@@ -216,19 +235,18 @@ public final class AssistantActivity extends Activity {
                 else AssistantMarkdown.render(this,answer,m.text,text,muted,panel);
                 if(!m.state.equals("running")){
                     LinearLayout tools=DesignSystem.horizontal(this);
-                    tools.addView(control("Copy",()->((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Asterion",m.text))));
+                    tools.addView(iconControl("copy","Copy message",()->((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Asterion",m.text))));
                     if(m.role.equals("user")){
                         if(i+1<c.messages.size()&&c.messages.get(i+1).visual)tools.addView(control("New image question",this::chooseImage));
-                        else if(m.sourceId.isEmpty()||m.sourceProject.equals(c.project))tools.addView(control("Edit",()->edit(index)));
+                        else if(m.sourceId.isEmpty()||m.sourceProject.equals(c.project))tools.addView(iconControl("edit","Edit message",()->edit(index)));
                     }
                     else{
-                        tools.addView(control("Read",()->readAnswer(m)));
+                        tools.addView(iconControl("speaker","Read answer aloud",()->readAnswer(m)));
                         if(m.visual){
                             if(!m.visualEvidence.isBlank())turn.addView(label(m.visualEvidence,12,muted,false));
                             tools.addView(control("Analyze image again",this::chooseImage));
                         }else if(i==c.messages.size()-1){
-                            addActionStrip(turn,tools);tools=DesignSystem.horizontal(this);
-                            tools.addView(control("Retry",this::retry));
+                            tools.addView(iconControl("refresh","Regenerate response",this::retry));
                             if(sourced){
                                 AssistantConversation.Message previous=c.messages.get(index-1);
                                 tools.addView(control("Ask about this source",()->{
@@ -259,7 +277,8 @@ public final class AssistantActivity extends Activity {
                     if(m.omittedReferenceBlocks>0)turn.addView(label(m.omittedReferenceBlocks+" retrieved reference blocks did not fit this response",12,muted,false));
                     if(!m.state.equals("completed"))turn.addView(label(m.state.equals("cancelled")?"Stopped":m.state.equals("interrupted")?"Interrupted · response incomplete":m.state.equals("truncated")?(m.visual?"Incomplete visual answer · reattach image":"Incomplete answer · Continue to extend"):"Response incomplete",12,muted,false));
                 }
-                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(14);body.addView(turn,p);
+                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(12);
+                if(user)p.leftMargin=dp(34);body.addView(turn,p);
             }
             drawnConversation=c.id;drawnRevision=c.revision;drawnCount=c.messages.size();drawnRunning=c.running();
         }else if(liveAnswer!=null&&c.running()){
@@ -296,7 +315,7 @@ public final class AssistantActivity extends Activity {
             }
         };
     }
-    private void notice(String value){status.setText(value);}
+    private void notice(String value){updateStatus(value);}
     private boolean idle(){if(session.busy()){notice("Finish or stop the active response or receipt check first.");return false;}return true;}
     private void newConversation(){confirmDraftChange(()->{if(preserveBeforeSwitch())showConversation(new AssistantConversation());});}
     private void rename(){if(!idle())return;input("Conversation title",session.conversation.title,value->{session.conversation.title=value;session.save(this);render();});}
@@ -333,43 +352,103 @@ public final class AssistantActivity extends Activity {
     private void retry(){if(!idle())return;if(!session.conversation.messages.isEmpty()&&session.conversation.messages.get(session.conversation.messages.size()-1).visual){chooseImage();return;}try{session.save(this);session.conversation=session.conversation.fork();session.send(this,session.conversation.retry());}catch(Exception failure){notice("This conversation has no response to regenerate.");}}
     private void history(){historyPage(0);}
     private void historyPage(int offset){
-        if(!idle())return;notice("Opening encrypted history");
+        if(!idle())return;
         AssistantConversation original=session.conversation;
+        boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+        android.app.Dialog drawer=new android.app.Dialog(this,dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout shell=DesignSystem.vertical(this);shell.setBackgroundColor(bg);shell.setPadding(dp(14),dp(10),dp(14),dp(12));
+        shell.setOnApplyWindowInsetsListener((view,insets)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                android.graphics.Insets keyboard=insets.getInsets(WindowInsets.Type.ime());
+                shell.setPadding(dp(14)+bars.left,dp(10)+bars.top,dp(14)+bars.right,dp(12)+Math.max(bars.bottom,keyboard.bottom));
+            }return insets;
+        });
+        LinearLayout top=DesignSystem.horizontal(this);TextView heading=label("Conversations",23,text,true);
+        top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));top.addView(control("Close",drawer::dismiss));shell.addView(top);
+        TextView create=control("+ New conversation",()->{drawer.dismiss();newConversation();});create.setTextColor(accent);shell.addView(create);
+        EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(14);search.setTextColor(text);search.setHintTextColor(muted);search.setHint("Filter shown conversations");
+        search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(DesignSystem.shape(this,panel,edge,14));shell.addView(search);
+        TextView result=label("Opening encrypted history…",12,muted,false);result.setPadding(0,dp(10),0,dp(10));shell.addView(result);
+        ScrollView scroll=new ScrollView(this);LinearLayout listView=DesignSystem.vertical(this);scroll.addView(listView);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout bottom=DesignSystem.horizontal(this);
+        TextView prev=control("Previous",()->{drawer.dismiss();historyPage(Math.max(0,offset-50));});
+        TextView next=control("Next",()->{drawer.dismiss();historyPage(offset+50);});
+        prev.setEnabled(offset>0);next.setEnabled(false);bottom.addView(prev,new LinearLayout.LayoutParams(0,-2,1));bottom.addView(next,new LinearLayout.LayoutParams(0,-2,1));shell.addView(bottom);
+        shell.addView(control("Manage current conversation",()->{
+            drawer.dismiss();if(!idle())return;
+            OwnerWorkspace options=new OwnerWorkspace(this,"Conversation settings");
+            options.row("edit","Rename",session.conversation.title,()->{options.dialog.dismiss();rename();});
+            options.row("storage","Project",session.conversation.project,()->{options.dialog.dismiss();changeProject();});
+            options.row("settings","Delete conversation","Remove only this conversation",()->{options.dialog.dismiss();deleteConversation();});options.show();
+        }));
+        drawer.setContentView(shell);shell.setFocusableInTouchMode(true);shell.requestFocus();drawer.show();
+        if(drawer.getWindow()!=null){android.view.Window window=drawer.getWindow();window.setGravity(Gravity.START|Gravity.TOP);
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(30),dp(460)),-1);
+            window.setStatusBarColor(bg);window.setNavigationBarColor(bg);window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.28f);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+        shell.requestApplyInsets();
         session.work.execute(()->{
             try{JSONArray list=ControlAssistantMemory.conversations(this,offset,51);runOnUiThread(()->{
-                if(!alive||session.busy()||session.conversation!=original)return;
-                int count=Math.min(50,list.length());
-                java.util.ArrayList<String> titles=new java.util.ArrayList<>();
-                if(offset>0)titles.add("Previous 50 conversations");
-                int first=titles.size();
-                for(int i=0;i<count;i++){JSONObject item=list.optJSONObject(i);titles.add(item.optString("title")+"\n"+item.optString("project"));}
-                if(list.length()>count)titles.add("Next 50 conversations");
-                new AlertDialog.Builder(this).setTitle("Conversations · "+(offset+1)+"–"+(offset+count))
-                    .setItems(titles.toArray(new String[0]),(d,index)->{
-                        if(first==1&&index==0){historyPage(Math.max(0,offset-50));return;}
-                        if(index-first==count){historyPage(offset+50);return;}
-                        session.work.execute(()->{
-                            try{
-                                AssistantConversation selected=ControlAssistantMemory.loadConversation(this,list.getJSONObject(index-first).getString("id"));
-                                runOnUiThread(()->{if(!alive||session.busy()||session.conversation!=original)return;confirmDraftChange(()->{if(session.conversation==original&&preserveBeforeSwitch())showConversation(selected);});});
-                            }catch(Exception failure){runOnUiThread(()->notice("This encrypted conversation could not be opened."));}
-                        });
-                    }).setNeutralButton("Delete current",(d,w)->deleteConversation()).setNegativeButton("Close",null).show();notice("");
-            });}catch(Exception e){runOnUiThread(()->notice("Encrypted history could not be opened."));}
+                if(!alive||session.busy()||session.conversation!=original||!drawer.isShowing())return;
+                int count=Math.min(50,list.length());next.setEnabled(list.length()>count);
+                Runnable renderList=()->{
+                    listView.removeAllViews();String query=search.getText().toString().strip().toLowerCase(Locale.ROOT);int visible=0;
+                    for(int i=0;i<count;i++){
+                        JSONObject item=list.optJSONObject(i);if(item==null)continue;
+                        String id=item.optString("id"),name=item.optString("title"),category=item.optString("project");
+                        if(!query.isEmpty()&&!(name+" "+category).toLowerCase(Locale.ROOT).contains(query))continue;
+                        visible++;
+                        LinearLayout row=DesignSystem.vertical(this);row.setPadding(dp(12),dp(12),dp(10),dp(12));row.setMinimumHeight(dp(58));
+                        DesignSystem.clickable(row,this,id.equals(original.id)?panel:bg,id.equals(original.id)?edge:0,12);
+                        TextView label=label(name,15,text,true);label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);row.addView(label);
+                        TextView projectLabel=label(category,12,muted,false);projectLabel.setPadding(0,dp(4),0,0);row.addView(projectLabel);
+                        row.setContentDescription(name+", "+category);row.setFocusable(true);
+                        row.setOnClickListener(view->{
+                            drawer.dismiss();if(id.equals(original.id)||!idle())return;
+                            session.work.execute(()->{
+                                try{AssistantConversation selected=ControlAssistantMemory.loadConversation(this,id);
+                                    runOnUiThread(()->{if(!alive||session.busy()||session.conversation!=original)return;confirmDraftChange(()->{if(session.conversation==original&&preserveBeforeSwitch())showConversation(selected);});});
+                                }catch(Exception failure){runOnUiThread(()->notice("This encrypted conversation could not be opened."));}
+                            });
+                        });listView.addView(row,new LinearLayout.LayoutParams(-1,-2));
+                    }
+                    result.setText(count==0?"No saved conversations":visible+" shown · "+(offset+1)+"–"+(offset+count)+(query.isEmpty()?"":" · current page filter"));
+                };
+                search.addTextChangedListener(new android.text.TextWatcher(){
+                    public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+                    public void onTextChanged(CharSequence value,int start,int before,int count){renderList.run();}
+                    public void afterTextChanged(android.text.Editable value){}
+                });renderList.run();
+            });}catch(Exception e){runOnUiThread(()->{if(drawer.isShowing())result.setText("Encrypted history could not be opened.");});}
         });
     }
     private void deleteConversation(){if(!idle())return;AssistantConversation original=session.conversation;new AlertDialog.Builder(this).setTitle("Delete this conversation?").setMessage("This conversation and its unsent draft will be removed. Saved memories remain under Memory controls.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{if(!idle()||session.conversation!=original)return;ControlAssistantMemory.deleteConversation(this,session.conversation.id);showConversation(new AssistantConversation());}).show();}
     private void modelSettings(){
-        String[] modes={"Fast","Balanced","Deep","Memory and assistant settings","Installed model details","Import signed model files","GPU acceleration","Voice language","Visual model files"};
-        new AlertDialog.Builder(this).setTitle("Model and reasoning").setItems(modes,(d,index)->{
-            if(index<3){ControlAssistantPreferences.save(this,new String[]{"fast","balanced","deep"}[index],ControlAssistantPreferences.guidance(this));render();}
-            else if(index==3){startActivity(new Intent(this,MainActivity.class).putExtra("assistant_settings",true));}
-            else if(index==5){chooseModelArtifact();}
-            else if(index==6){showAcceleration();}
-            else if(index==7){VoiceLanguageSettings.show(this,()->notice("Voice language saved"));}
-            else if(index==8){chooseVisionArtifact();}
-            else session.work.execute(()->{try{JSONObject p=OnDeviceLlm.status(this);runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Installed model").setMessage(p.optString("model_name")+"\n"+(p.optBoolean("model_loaded")?"Loaded":"Not loaded")+"\nContext: "+p.optInt("model_context_tokens")+" tokens\n"+p.optString("model_source")).setPositiveButton("Close",null).show());}catch(Exception e){runOnUiThread(()->notice("Model details unavailable."));}});
-        }).setNegativeButton("Close",null).show();
+        OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
+        page.heading("Reasoning");
+        String[] modes={"fast","balanced","deep"},names={"Fast","Balanced","Deep"};
+        for(int i=0;i<modes.length;i++){
+            final String effort=modes[i];
+            page.row("activity",names[i],effort.equals(ControlAssistantPreferences.effort(this))?"Current selection":"Choose this response effort",()->{
+                if(!idle())return;ControlAssistantPreferences.save(this,effort,ControlAssistantPreferences.guidance(this));page.dialog.dismiss();render();
+            });
+        }
+        page.heading("Conversation");
+        page.row("storage","Project",session.conversation.project,()->{page.dialog.dismiss();changeProject();});
+        page.row("settings","Memory and history","Manage local preferences",()->{page.dialog.dismiss();startActivity(new Intent(this,MainActivity.class).putExtra("assistant_settings",true));});
+        page.row("activity","Installed model","Actual runtime and residency status",()->{page.dialog.dismiss();ModelStatusWorkspace.show(this,session.work);});
+        page.row("speaker","Voice language",VoiceLanguageSettings.locale(this),()->{page.dialog.dismiss();VoiceLanguageSettings.show(this,()->notice("Voice language saved"));});
+        page.gap(12);
+        LinearLayout advanced=DesignSystem.vertical(this);advanced.setVisibility(View.GONE);
+        page.add(page.body,page.action("Advanced model configuration",()->advanced.setVisibility(advanced.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE)));
+        TextView importPack=control("Import signed model files",()->{page.dialog.dismiss();chooseModelArtifact();});
+        TextView gpu=control("GPU configuration",()->{page.dialog.dismiss();showAcceleration();});
+        TextView vision=control("Visual model files",()->{page.dialog.dismiss();chooseVisionArtifact();});
+        page.add(advanced,importPack);page.add(advanced,gpu);page.add(advanced,vision);page.add(page.body,advanced);
+        page.show();
     }
     private void showAcceleration(){
         if(!idle())return;

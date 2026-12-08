@@ -100,6 +100,11 @@ public final class DesignSystem {
         case "share":{c.drawRoundRect(5,8,19,22,2,2,p);line(c,12,16,12,2);line(c,7,7,12,2);line(c,17,7,12,2);break;}
         case "battery":c.drawRoundRect(2,6,20,18,2,2,p);line(c,22,10,22,14);p.setStyle(Paint.Style.FILL);c.drawRoundRect(5,9,14,15,1,1,p);break;
         case "storage":c.drawRoundRect(3,4,21,20,3,3,p);line(c,3,11,21,11);p.setStyle(Paint.Style.FILL);c.drawCircle(17,16,1,p);break;
+        case "menu":line(c,3,6,21,6);line(c,3,12,16,12);line(c,3,18,21,18);break;
+        case "plus":line(c,12,4,12,20);line(c,4,12,20,12);break;
+        case "edit":line(c,5,16,16,5);line(c,8,19,19,8);line(c,16,5,19,8);line(c,5,16,4,20);line(c,4,20,8,19);line(c,13,20,21,20);break;
+        case "mic":c.drawRoundRect(9,3,15,14,3,3,p);c.drawArc(5,5,19,18,0,180,false,p);line(c,12,18,12,22);line(c,8,22,16,22);break;
+        case "speaker":{Path speaker=new Path();speaker.moveTo(3,9);speaker.lineTo(7,9);speaker.lineTo(12,5);speaker.lineTo(12,19);speaker.lineTo(7,15);speaker.lineTo(3,15);speaker.close();c.drawPath(speaker,p);c.drawArc(10,6,20,18,-65,130,false,p);c.drawArc(9,2,24,22,-60,120,false,p);break;}
         case "copy":c.drawRoundRect(8,7,20,21,2,2,p);c.drawRoundRect(4,3,16,17,2,2,p);break;
         case "check":line(c,4,12,10,18);line(c,10,18,20,6);break;
         case "activity":{Path q=new Path();q.moveTo(2,16);q.lineTo(7,11);q.lineTo(10,14);q.lineTo(16,6);q.lineTo(22,8);c.drawPath(q,p);break;}

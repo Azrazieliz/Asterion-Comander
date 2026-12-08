@@ -23,6 +23,13 @@ final class OwnerWorkspace {
         boolean dark=(owner.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         dialog=new Dialog(owner,dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         root=DesignSystem.vertical(owner);root.setBackgroundColor(DesignSystem.BG);
+        root.setOnApplyWindowInsetsListener((view,insets)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+                android.graphics.Insets keyboard=insets.getInsets(android.view.WindowInsets.Type.ime());
+                root.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,keyboard.bottom));
+            }return insets;
+        });
         header=DesignSystem.horizontal(owner);header.setPadding(dp(8),dp(8),dp(12),dp(8));
         TextView back=action("‹",dialog::dismiss);back.setTextSize(30);back.setContentDescription("Back");
         header.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -60,7 +67,7 @@ final class OwnerWorkspace {
     }
     void show(){
         if(owner.isFinishing()||owner.isDestroyed())return;
-        dialog.show();Window window=dialog.getWindow();
+        dialog.show();root.requestApplyInsets();Window window=dialog.getWindow();
         if(window!=null){
             window.setLayout(-1,-1);window.setStatusBarColor(DesignSystem.BG);window.setNavigationBarColor(DesignSystem.BG);
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
