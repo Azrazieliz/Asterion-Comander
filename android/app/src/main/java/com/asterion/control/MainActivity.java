@@ -94,6 +94,7 @@ public final class MainActivity extends Activity {
   // Read-only health observations must not queue behind owner transfers, VPN
   // measurements or other slow user operations.
   private final ExecutorService healthIo=Executors.newSingleThreadExecutor();
+  private final ExecutorService vpnObservationIo=Executors.newSingleThreadExecutor();
   private SharedPreferences prefs;
   private LinearLayout root,navbar,content,homeBody,healthBody,devicesBody;
   private FrameLayout stage;
@@ -815,19 +816,11 @@ public final class MainActivity extends Activity {
     }
   }
   private void showVpnVerification(){
-    String[] actions={
-      "Observe current public IP and country now",
-      "1. Measure normal public IP & speed before VPN",
-      "2. Verify public IP change and speed with VPN active",
-      "3. Record 30-second normal throughput baseline",
-      "4. Compare 30-second VPN throughput"
-    };
-    new AlertDialog.Builder(this).setTitle("VPN proof · this phone")
-      .setItems(actions,(dialog,index)->{
-        if(index==0){showVpnExitObservation();return;}
-        final boolean baseline=index==1||index==3;
-        final boolean sustained=index>=3;
-        if(sustained){showVpnSustainedMeasurement(baseline);return;}
+    // The explicit Verify IP tap authorizes this small external observation;
+    // no speed sample, hidden background probe, or extra selection menu.
+    showVpnExitObservation();
+  }
+  private void showVpnShortMeasurement(boolean baseline){
         new AlertDialog.Builder(this)
           .setTitle("Owner-approved external network test")
           .setMessage("This check contacts ipify IPv4/IPv6 and Cloudflare over HTTPS. "+
@@ -891,38 +884,109 @@ public final class MainActivity extends Activity {
               });
             });
           }).setNegativeButton("Cancel",null).show();
-      }).setNegativeButton("Close",null).show();
   }
 
   private void showVpnExitObservation(){
-    new AlertDialog.Builder(this).setTitle("Check actual egress")
-      .setMessage("This contacts ipify and Cloudflare over the current Android network to observe public IPv4, IPv6 and the reported country. These providers see your IP. With VPN off, Control saves the observed address and country on this phone for the next comparison. With VPN on, it compares observations on the same connection. GPS is separate.")
-      .setPositiveButton("Check now",(d,w)->{
-        toast("Checking current public addresses…");
-        io.execute(()->{
-          String report;
-          try{
-            JSONObject r=ControlVpnVerification.observeExit(getApplicationContext());
-            String country=r.optString("observed_country_code","");
-            String comparison=r.optString("exit_comparison"),previous=r.optString("baseline_country_code");
-            String outcome="normal_baseline".equals(comparison)?"Normal exit recorded":
-              "different_country".equals(comparison)?"Observed country changed from "+previous+" to "+country:
-              "same_country".equals(comparison)?"Observed country stayed "+country:
-              "A comparable country change could not be established";
-            String v6=r.optString("public_ipv6","");
-            report=outcome+"\n\nPublic IPv4 · "+r.getString("public_ipv4")+
-              "\nPublic IPv6 · "+(v6.isEmpty()?"Unavailable":v6)+
-              "\nCountry · "+(country.isEmpty()?"Unavailable":country)+
-              (r.has("ipv4_changed")?"\nIPv4 address · "+(r.optBoolean("ipv4_changed")?"Changed":"Unchanged"):"");
-          }catch(Exception e){report="Current egress could not be verified: "+e.getClass().getSimpleName()+". No location change is claimed.";}
-          final String result=report;runOnUiThread(()->{
-            if(!destroyed)new AlertDialog.Builder(this).setTitle("Actual network egress")
-              .setMessage(result).setPositiveButton("Close",null).show();
-          });
+    final android.content.Context app=getApplicationContext();
+    LinearLayout page=v();pad(page,18,14);
+    LinearLayout result=card();rowTitle(result,"Public IP","Live observation from this phone",icon("globe",DesignSystem.TEAL,23));
+    gap(result,14);
+    TextView state=t("Checking current connection…",14,DesignSystem.PURPLE,true);
+    wide(result,state);gap(result,12);
+    TextView ipv4=t("—",23,DesignSystem.TEXT,true),ipv6=t("—",15,DesignSystem.TEXT,false);
+    TextView country=t("—",17,DesignSystem.TEXT,true),route=t("—",14,DesignSystem.TEXT,false);
+    for(TextView value:new TextView[]{ipv4,ipv6,country,route})value.setTextIsSelectable(true);
+    wide(result,eyebrow("PUBLIC IPV4"));margin(result,ipv4,5);gap(result,14);
+    wide(result,eyebrow("PUBLIC IPV6"));margin(result,ipv6,5);gap(result,14);
+    wide(result,eyebrow("EXIT COUNTRY"));margin(result,country,5);gap(result,14);
+    wide(result,eyebrow("NETWORK ROUTE"));margin(result,route,5);
+    TextView compare=t("",12,DesignSystem.MUTED,false);margin(result,compare,12);
+    wide(page,result);gap(page,12);
+    TextView info=t("ipify and Cloudflare see the public IP used for this check. Country is the provider's report, not GPS.",11,DesignSystem.MUTED,false);wide(page,info);
+    gap(page,14);
+    LinearLayout speeds=card();rowTitle(speeds,"Speed & VPN comparison","Optional measurements on the current connection",icon("activity",DesignSystem.PURPLE,22));
+    gap(speeds,8);
+    final AlertDialog[] holder=new AlertDialog[1];
+    boolean[] running={false};
+    Runnable refresh=()->{
+      if(running[0]||destroyed||holder[0]==null||!holder[0].isShowing())return;
+      running[0]=true;
+      state.setText("Measuring current egress…");state.setTextColor(DesignSystem.PURPLE);
+      ipv4.setText("—");ipv6.setText("—");country.setText("—");route.setText("—");compare.setText("");
+      holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+      holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+      try{vpnObservationIo.execute(()->{
+        JSONObject evidence=null;String failure="";
+        try{evidence=ControlVpnVerification.observeExit(app);}
+        catch(Exception error){failure=error.getMessage()==null?error.getClass().getSimpleName():error.getMessage();}
+        final JSONObject row=evidence;final String reason=failure;
+        runOnUiThread(()->{
+          running[0]=false;
+          if(destroyed||!holder[0].isShowing())return;
+          holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
+          if(row==null||!row.optBoolean("ok")){
+            state.setText("Current IP unavailable");state.setTextColor(DesignSystem.WARNING);
+            compare.setText(reason.replace('_',' '));return;
+          }
+          String ip=row.optString("public_ipv4",""),v6=row.optString("public_ipv6","");
+          String code=row.optString("observed_country_code","");
+          String countryName=code.isEmpty()?"Not established":new Locale("",code).getDisplayCountry();
+          ipv4.setText(ip.isEmpty()?"Unavailable":ip);
+          ipv6.setText(v6.isEmpty()?"Unavailable":v6);
+          country.setText(code.isEmpty()?countryName:countryName+" ("+code+")");
+          route.setText((row.optBoolean("vpn_route_observed")?"VPN":"Direct")+" · "+row.optString("physical_transport","unknown")+
+            (row.optBoolean("vpn_route_observed")?(row.optBoolean("public_route_coverage")?" · IPv4/IPv6 routes covered":" · Partial/unverified public routes"):""));
+          String outcome=row.optString("exit_comparison"),previous=row.optString("baseline_country_code","");
+          compare.setText(("normal_baseline".equals(outcome)?"Direct-network baseline saved":
+            "different_country".equals(outcome)?"Observed country changed from "+previous+" to "+code:
+            "same_country".equals(outcome)?"Observed country unchanged":
+            "No comparable exit-country baseline")+(row.has("ipv4_changed")?
+            "\nIPv4 address "+(row.optBoolean("ipv4_changed")?"changed":"unchanged"):""));
+          state.setText("Measured just now");state.setTextColor(DesignSystem.TEAL);
+          holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!ip.isEmpty()||!v6.isEmpty());
         });
-      }).setNegativeButton("Cancel",null).show();
+      });}catch(java.util.concurrent.RejectedExecutionException stopped){running[0]=false;}
+    };
+    button(speeds,"Short speed measurement","activity",false,()->{
+      if(running[0]){toast("Current IP measurement is still running");return;}
+      holder[0].dismiss();showVpnShortMeasurement(!activeVpnRoute());
+    });
+    gap(speeds,7);
+    button(speeds,"30-second throughput test","activity",false,()->{
+      if(running[0]){toast("Current IP measurement is still running");return;}
+      holder[0].dismiss();showVpnSustainedMeasurement(!activeVpnRoute());
+    });
+    wide(page,speeds);
+    ScrollView scroll=new ScrollView(this);scroll.addView(page);
+    holder[0]=new AlertDialog.Builder(this).setView(scroll).setNegativeButton("Close",null)
+      .setNeutralButton("Refresh",null).setPositiveButton("Copy IP",null).create();
+    holder[0].setOnShowListener(d->{
+      holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->refresh.run());
+      holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+        String value=ipv4.getText().toString();
+        if("Unavailable".equals(value))value=ipv6.getText().toString();
+        if("Unavailable".equals(value)||"—".equals(value))return;
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Public IP",value));toast("Public IP copied");}
+      });
+      refresh.run();
+    });holder[0].show();
+    fitWorkspace(holder[0],680);
   }
-
+  private boolean activeVpnRoute(){
+    android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+    android.net.Network active=cm==null?null:cm.getActiveNetwork();
+    android.net.NetworkCapabilities caps=active==null?null:cm.getNetworkCapabilities(active);
+    return caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+  }
+  private void fitWorkspace(AlertDialog dialog,int maxHeight){
+    if(dialog.getWindow()==null)return;
+    android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
+    dialog.getWindow().setLayout(Math.min(metrics.widthPixels-dp(20),dp(620)),
+      Math.min(metrics.heightPixels-dp(64),dp(maxHeight)));
+    dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
+      android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+  }
   private void showVpnSustainedMeasurement(boolean baseline){
     new AlertDialog.Builder(this).setTitle(baseline?"Record longer normal baseline":"Compare longer VPN sample")
       .setMessage("This deliberate network test contacts ipify and Cloudflare and downloads up to 512 MiB over about 30 seconds. "+
@@ -1024,8 +1088,7 @@ public final class MainActivity extends Activity {
           "Original paired LAN changed · reconnect VPN to authorize a new link":
           "Paired LAN exception · none",12,DesignSystem.MUTED,false));
       gap(proof,9);
-      wide(proof,t("Exit-IP replacement  •  Not yet measured",
-          12,DesignSystem.WARNING,false));
+      wide(proof,t("Public IP and country are measured on demand below.",12,DesignSystem.MUTED,false));
       if(tunnel.has("peer_statistics_error_code")&&
           !tunnel.optString("peer_statistics_error_code","").isEmpty()){
         gap(proof,9);
@@ -1056,7 +1119,7 @@ public final class MainActivity extends Activity {
         });
       }
       gap(controls,10);
-      button(controls,"Verify public IP and real speed","activity",false,()->{
+      button(controls,"Check current public IP","globe",false,()->{
         close.run();showVpnVerification();
       });
       gap(controls,10);
@@ -1124,11 +1187,26 @@ public final class MainActivity extends Activity {
       .setNegativeButton("Not now",null).show();
   }
   private void showVpnImportType(){
-    final String[] options={"Private-device split routes (recommended)",
-      "Full-device tunnel (requires extra consent)"};
-    new AlertDialog.Builder(this).setTitle("WireGuard traffic scope")
-      .setItems(options,(d,which)->showVpnImportMethod(which==1))
-      .setNegativeButton("Cancel",null).show();
+    LinearLayout page=v();pad(page,16,12);
+    rowTitle(page,"Choose traffic routing","Select what this profile will protect.",icon("shield",DesignSystem.TEAL,24));
+    gap(page,16);
+    android.widget.RadioGroup choices=new android.widget.RadioGroup(this);
+    int split=View.generateViewId(),full=View.generateViewId();
+    android.widget.RadioButton privateRoutes=scopeOption(split,"Private routes","Only the networks declared by a split profile. Ordinary browsing is not routed through this tunnel.");
+    android.widget.RadioButton allRoutes=scopeOption(full,"Entire phone","Route public IPv4 and IPv6 traffic through the imported VPN; requires Android approval.");
+    choices.addView(privateRoutes,new android.widget.RadioGroup.LayoutParams(-1,-2));
+    android.widget.RadioGroup.LayoutParams second=new android.widget.RadioGroup.LayoutParams(-1,-2);second.topMargin=dp(10);choices.addView(allRoutes,second);
+    choices.check(split);wide(page,choices);
+    AlertDialog dialog=new AlertDialog.Builder(this).setView(page).setNegativeButton("Cancel",null)
+      .setPositiveButton("Continue",(d,w)->showVpnImportMethod(choices.getCheckedRadioButtonId()==full)).create();
+    dialog.show();
+  }
+  private android.widget.RadioButton scopeOption(int id,String title,String description){
+    android.widget.RadioButton option=new android.widget.RadioButton(this);
+    option.setId(id);option.setText(title+"\n"+description);option.setTextSize(14);option.setTextColor(DesignSystem.TEXT);
+    option.setButtonTintList(android.content.res.ColorStateList.valueOf(DesignSystem.PURPLE));
+    option.setPadding(dp(12),dp(12),dp(12),dp(12));option.setMinimumHeight(dp(88));
+    option.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,14));return option;
   }
   private void showVpnImportMethod(boolean fullTunnel){
     String[] methods={"Select a local WireGuard .conf file",
@@ -1410,8 +1488,12 @@ public final class MainActivity extends Activity {
     if(prefs.getString("url","").isEmpty())
       button(summary,"Find Windows computer","devices",true,this::discoverComputer);
     else button(summary,"Auto-repair connection","refresh",true,()->fullRepair(false));
-    gap(summary,9);button(summary,"Force reinitialize all components","power",false,()->fullRepair(true));
-    gap(summary,9);button(summary,"Cycle status","check",false,this::showCycleStatus);
+    gap(summary,9);
+    LinearLayout recovery=v();recovery.setVisibility(View.GONE);
+    button(summary,"Advanced recovery","settings",false,()->recovery.setVisibility(recovery.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+    button(recovery,"Force reinitialize all components","power",false,()->fullRepair(true));
+    gap(recovery,6);button(recovery,"Cycle status","check",false,this::showCycleStatus);
+    wide(summary,recovery);
     gap(summary,10);pairingFeedback=t("Your phone is the controller. Connect once; the Windows worker follows.",12,DesignSystem.MUTED,false);
     pairingFeedback.setMaxLines(13);wide(summary,pairingFeedback);
     gap(summary,10);connectionIssue=t("Checking last disconnection…",12,DesignSystem.MUTED,false);
@@ -1512,14 +1594,14 @@ public final class MainActivity extends Activity {
     gap(privacyTools,10);
     button(privacyTools,"Activate / manage free VPN","shield",true,this::showVpnDetails);
     gap(privacyTools,9);
+    wide(privacyTools,t("IP check uses ipify and Cloudflare; speed tests are optional.",11,DesignSystem.MUTED,false));
+    gap(privacyTools,7);
     twoActions(privacyTools,"Verify IP","shield",this::showVpnVerification,
       "Security","settings",this::showSecurityChoices);
     gap(privacyTools,9);
     button(privacyTools,"Android permissions","shield",false,
       this::showPermissionsHub);
-    gap(privacyTools,9);
-    button(privacyTools,"Advanced privacy settings","settings",false,
-      this::showSecurityChoices);
+
     wide(toolsBody,privacyTools);
 
     // Internal relays, checkpoints and observation have authenticated APIs,
@@ -1549,14 +1631,8 @@ public final class MainActivity extends Activity {
         updateHealth();
       });
     wide(voice,voiceStopAction);
-    gap(voice,9);
-    button(voice,"Voice assistant route","settings",false,this::showOwnerVoiceRoute);
-    gap(voice,9);
-    button(voice,"Voice language","settings",false,()->VoiceLanguageSettings.show(this,()->toast("Voice language saved")));
-    gap(voice,9);button(voice,"Speech privacy and offline mode","shield",false,this::showVoicePrivacy);
-    gap(voice,9);button(voice,"Check installed speech packs","settings",false,()->VoicePackReadiness.show(this));
-    gap(voice,9);button(voice,"Test speaker and microphone now","activity",false,this::testVoiceDialogue);
     gap(voice,9);button(voice,"Live voice session","activity",false,this::showVoiceAnswerStatus);
+    gap(voice,7);button(voice,"Voice settings","settings",false,this::showVoiceSettingsWorkspace);
     gap(voice,8);voiceTestStatus=t("No local voice test performed in this session.",12,DesignSystem.MUTED,false);
     wide(voice,voiceTestStatus);
     wide(toolsBody,voice);
@@ -3420,6 +3496,26 @@ public final class MainActivity extends Activity {
   private String observedAudioTime(JSONObject timing,String field){
     return timing!=null&&timing.has(field)&&!timing.isNull(field)?timing.optLong(field)+" ms":"Not observed";
   }
+  private void showVoiceSettingsWorkspace(){
+    LinearLayout body=v();pad(body,16,12);
+    ScrollView scroll=new ScrollView(this);scroll.addView(body);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Voice settings").setView(scroll).setNegativeButton("Close",null).create();
+    settingRow(body,"activity","Assistant route",VoiceDialogueService.nativeOwnerRoute(this)?"Native assistant":"ChatGPT",()->{dialog.dismiss();showOwnerVoiceRoute();});
+    settingRow(body,"globe","Language",VoiceLanguageSettings.locale(this),()->{dialog.dismiss();VoiceLanguageSettings.show(this,()->showVoiceSettingsWorkspace());});
+    settingRow(body,"shield","Speech privacy",VoiceDialogueService.systemSpeechAllowed(this)?"System speech allowed":"On-device speech only",()->{dialog.dismiss();showVoicePrivacy();});
+    settingRow(body,"storage","Installed speech packs","Inspect available languages",()->{dialog.dismiss();VoicePackReadiness.show(this);});
+    settingRow(body,"activity","Speaker and microphone test","Run a live audio exchange",()->{dialog.dismiss();testVoiceDialogue();});
+    dialog.show();fitWorkspace(dialog,540);
+  }
+  private void settingRow(LinearLayout parent,String kind,String title,String subtitle,Runnable action){
+    LinearLayout row=h();row.setPadding(dp(10),dp(12),dp(10),dp(12));row.setMinimumHeight(dp(58));
+    DesignSystem.clickable(row,this,DesignSystem.SURFACE,0,10);
+    row.addView(icon(kind,DesignSystem.PURPLE,22));
+    LinearLayout words=v();words.setPadding(dp(12),0,dp(9),0);wide(words,t(title,15,DesignSystem.TEXT,true));margin(words,t(subtitle,12,DesignSystem.MUTED,false),5);
+    row.addView(words,new LinearLayout.LayoutParams(0,-2,1));row.addView(icon("arrow",DesignSystem.MUTED,17));
+    row.setContentDescription(title+", "+subtitle);row.setFocusable(true);row.setOnClickListener(w->action.run());wide(parent,row);
+    parent.addView(line(),new LinearLayout.LayoutParams(-1,dp(1)));
+  }
   private void showVoiceAnswerStatus(){
     VoiceDialogueService session=VoiceDialogueService.active;
     if(session==null){toast("Speech session not enabled");return;}
@@ -4233,7 +4329,7 @@ public final class MainActivity extends Activity {
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();
   }
-  @Override protected void onDestroy(){destroyed=true;handler.removeCallbacks(ticker);io.shutdownNow();healthIo.shutdownNow();remoteLoadedToken="";if(web!=null){web.destroy();}super.onDestroy();}
+  @Override protected void onDestroy(){destroyed=true;handler.removeCallbacks(ticker);io.shutdownNow();healthIo.shutdownNow();vpnObservationIo.shutdownNow();remoteLoadedToken="";if(web!=null){web.destroy();}super.onDestroy();}
   @Override protected void onNewIntent(Intent intent){
     super.onNewIntent(intent);setIntent(intent);
     if(intent.getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));

@@ -81,9 +81,10 @@ final class ControlVpnVerification {
         try{
             RouteSnapshot before=new RouteSnapshot(context);
             long firstPhysicalHandle=before.physicalHandle(context);
-            String ipv4=fetchPublicIp(before.network,false);
-            String ipv6="";
+            String ipv4="",ipv6="";
+            try{ipv4=fetchPublicIp(before.network,false);}catch(Exception unavailable){}
             try{ipv6=fetchPublicIp(before.network,true);}catch(Exception unavailable){}
+            if(ipv4.isEmpty()&&ipv6.isEmpty())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
             String country="",traceIp="";
             HttpURLConnection connection=null;
             try{
@@ -108,7 +109,7 @@ final class ControlVpnVerification {
             try{
                 if(traceIp.matches("[0-9a-fA-F:.]+")){
                     InetAddress reported=android.net.InetAddresses.parseNumericAddress(traceIp);
-                    matches=reported.equals(android.net.InetAddresses.parseNumericAddress(ipv4))||
+                    matches=(!ipv4.isEmpty()&&reported.equals(android.net.InetAddresses.parseNumericAddress(ipv4)))||
                         (!ipv6.isEmpty()&&reported.equals(android.net.InetAddresses.parseNumericAddress(ipv6)));
                 }
             }catch(Exception invalid){}
@@ -128,9 +129,10 @@ final class ControlVpnVerification {
             int boot=android.provider.Settings.Global.getInt(context.getContentResolver(),
                 android.provider.Settings.Global.BOOT_COUNT,-1);
             if(!before.vpn){
+                if(ipv4.isEmpty()||handle==0||boot<0)return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
                 if(!prefs.edit().putString("exit_normal_country",country).putString("exit_normal_ipv4",ipv4)
                     .putLong("exit_normal_time",now).putLong("exit_normal_network",handle)
-                    .putInt("exit_normal_boot",boot).commit())throw new java.io.IOException("Baseline could not be saved");
+                    .putInt("exit_normal_boot",boot).commit())return receipt.put("exit_comparison","baseline_not_saved");
                 return receipt.put("exit_comparison","normal_baseline");
             }
             long age=now-prefs.getLong("exit_normal_time",-1);
@@ -141,8 +143,8 @@ final class ControlVpnVerification {
             String previous=prefs.getString("exit_normal_country","");
             if(!comparable||!ourTunnel||!VpnEvidencePolicy.fullRoute(before.vpn,before.validated,before.covered4,before.covered6,before.dns))
                 return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
-            receipt.put("baseline_country_code",previous).put("ipv4_changed",
-                !ipv4.equals(prefs.getString("exit_normal_ipv4","")));
+            receipt.put("baseline_country_code",previous);
+            if(!ipv4.isEmpty()&&!prefs.getString("exit_normal_ipv4","").isEmpty())receipt.put("ipv4_changed",!ipv4.equals(prefs.getString("exit_normal_ipv4","")));
             String comparison=previous.isEmpty()||country.isEmpty()?"country_unavailable":
                 previous.equals(country)?"same_country":"different_country";
             return receipt.put("exit_comparison",comparison);
