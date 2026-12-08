@@ -58,14 +58,23 @@ class CapabilitySurfaceTests(unittest.TestCase):
             'private void showWindowsIntelligence()',1)[0]
         connect=source.split('private View scrollDevices()',1)[1].split(
             'private View scrollTools()',1)[0]
-        for item in ("Asterion voice","Connected applications",
-                     "Private file transfer","Asterion Control updates"):
-            self.assertIn(item,tools)
-            self.assertNotIn(item,connect)
-        for item in ("Asterion intelligence","Incident investigation","Network & privacy"):
-            self.assertIn(item,tools)
-        self.assertIn('this::showPhoneAiChat',tools)
-        self.assertIn('this::showPhoneAiStatus',tools)
+        # The primary workspace is grouped by owner tasks, while diagnosis
+        # and model state have their own contextual subpages.
+        main_tools=tools.split("private void showWorkflowWorkspace()",1)[0]
+        for item in ('"Voice"','"Applications"','"File transfers"','"Check for updates"','"Network & privacy"'):
+            self.assertIn(item,main_tools)
+        for route in ("this::showPhoneAiChat","this::showAssistantSettingsWorkspace",
+                      "this::showAppBridgeApprovals","this::promptWifiTransfer",
+                      "this::promptPhoneExport","this::showVpnVerification",
+                      "this::showWorkflowWorkspace","this::showCycleStatus",
+                      'showRemoteSection("nexus")','showRemoteSection("transfers")'):
+            self.assertIn(route,main_tools)
+        self.assertIn("WorkflowRunnerUi.show(this)",tools)
+        self.assertIn('showRemoteSection("workflows")',tools)
+        self.assertIn("showPhoneAiStatus()",tools)
+        self.assertIn("this::showSupportWorkspace",source)
+        self.assertNotIn("Test speaker and microphone now",main_tools)
+        self.assertNotIn("Check app diagnostic coverage",main_tools)
         self.assertIn('private void showWindowsIntelligence()',source)
         self.assertIn('"/api/v1/intelligence/capabilities"',source)
         self.assertIn('new Intent(this,AssistantActivity.class)',source)
@@ -79,7 +88,10 @@ class CapabilitySurfaceTests(unittest.TestCase):
         self.assertIn(".authbar,.notice,.tabs{display:none!important}",text)
         for item in ('showRemoteSection("desktop")',
                      'showRemoteSection("android")',
-                     'showRemoteSection("diagnostics")'):
+                     'showRemoteSection("diagnostics")',
+                     'showRemoteSection("nexus")',
+                     'showRemoteSection("transfers")',
+                     'showRemoteSection("workflows")'):
             self.assertIn(item,text)
         self.assertIn("showPage(",text)
         self.assertIn("JSONObject.quote(pendingRemoteSection)",text)

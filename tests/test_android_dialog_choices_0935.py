@@ -38,19 +38,27 @@ class VisibleNativeChoices(unittest.TestCase):
         # view instead of competing AlertDialog message/list panels. Retain the
         # original behavioral gate, now including every row-to-action mapping.
         self.assertNotIn(".setMessage(",self.permissions)
-        self.assertIn('setTitle("Permissions & access")',self.permissions)
-        self.assertIn("ScrollView scroll=new ScrollView(this);scroll.addView(page);dialog.setView(scroll);dialog.show();",self.permissions)
-        self.assertIn("LinearLayout row=clickableCard(()->{dialog.dismiss();openPermissionStep(index);});",self.permissions)
-        self.assertIn("wide(page,row)",self.permissions)
+        self.assertIn('new OwnerWorkspace(this,"Permissions & access")',self.permissions)
+        workspace=JAVA.with_name("OwnerWorkspace.java").read_text("utf8")
+        self.assertIn("scroll.addView(body)",workspace)
+        self.assertIn("dialog.setContentView(root)",workspace)
+        self.assertIn("dialog.show()",workspace)
+        self.assertIn("row.setOnClickListener(w->{page.dialog.dismiss();openPermissionStep(index);})",self.permissions)
+        self.assertIn("page.add(page.body,row)",self.permissions)
         self.assertIn("row.setContentDescription",self.permissions)
         expected=("Remote touch","Screen sharing","Notifications","Microphone",
                   "Usage access","Battery restrictions","Install APK updates",
-                  "WireGuard VPN","Android app settings","Developer options")
+                  "WireGuard VPN","Android app settings")
         for i,title in enumerate(expected):
-            self.assertIn(f'permissionRow(page,dialog,{i},"{title}"',self.permissions)
-        self.assertEqual(self.permissions.count("permissionRow(page,dialog,"),len(expected))
+            self.assertIn(f'permissionRow(page,{i},"{title}"',self.permissions)
+        self.assertEqual(self.permissions.count("permissionRow(page,"),len(expected))
         self.assertIn("ControlPermissionMatrix.status(this)",self.permissions)
-        self.assertIn('setPositiveButton("Refresh",(d,w)->showPermissionsHub())',self.permissions)
+        self.assertIn('page.topAction("Refresh",()->{page.dialog.dismiss();showPermissionsHub();})',self.permissions)
+        source=JAVA.read_text("utf8")
+        support=source.split("private void showSupportWorkspace(){",1)[1].split("private void showPhoneAiPreferences()",1)[0]
+        self.assertIn('"Android developer options"',support)
+        self.assertIn("openPermissionStep(9)",support)
+        self.assertIn("advanced.setVisibility(View.GONE)",support)
 
     def test_approval_confirmation_remains_owner_local(self):
         self.assertIn("if(!bridge)",self.app)

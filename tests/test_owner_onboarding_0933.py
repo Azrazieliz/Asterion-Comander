@@ -19,7 +19,7 @@ class OwnerOnboardingTests(unittest.TestCase):
         s=self.source
         for direct in (
             '"Add app","devices",this::showAppBridgeApprovals',
-            '"Diagnose","activity",this::showCrossAppDiagnostics',
+            '"Health","activity",()->show(2)',
             '"Permissions","shield",this::showPermissionsHub',
             '"Tools","settings",()->show(4)',
         ):
@@ -51,8 +51,12 @@ class OwnerOnboardingTests(unittest.TestCase):
             "private void showVpnDetails()",1)[0]
         for label in ("Remote touch", "Screen sharing", "Notifications",
                       "Microphone", "Usage access", "Battery restrictions",
-                      "Install APK updates", "WireGuard VPN", "Developer options"):
+                      "Install APK updates", "WireGuard VPN"):
             self.assertIn(label,permissions)
+        support=s.split("private void showSupportWorkspace(){",1)[1].split("private void showPhoneAiPreferences()",1)[0]
+        self.assertIn('"Android developer options"',support)
+        self.assertIn("openPermissionStep(9)",support)
+        self.assertNotIn('"Developer options"',permissions)
         for route in ("Settings.ACTION_ACCESSIBILITY_SETTINGS",
                       "Settings.ACTION_USAGE_ACCESS_SETTINGS",
                       "Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES",

@@ -39,3 +39,34 @@ def test_home_single_address_control_and_private_previews_not_retained():
     assert "safeSessionUrl(tab.committedUrl)" in capture
     assert "!privateMode&&item.preview" in browser
     assert "navigateResolved(exact)" in browser
+
+
+def test_control_preserving_vpn_is_the_only_owner_connect_flow():
+    main=source("MainActivity.java")
+    entry=method(main,"private void requestVpnConsentAndConnect(){","private TextView serviceLine(")
+    assert "requestVpnConsentAndConnect(true)" in entry
+    assert "ControlPrivateVpn.connect(this,true" in entry
+    assert "Strict tunnel" not in entry
+    assert "Repair Windows connection" in entry
+    vpn=source("ControlPrivateVpn.java")
+    connect=method(vpn,"static void connect(Activity owner,","static void disconnect(Activity owner,")
+    assert "if(!keepPairedLan)" in connect
+    assert "proveControlAfterActivation(context,lan)" in connect
+    assert "instance.setState(TUNNEL,Tunnel.State.DOWN,null)" in connect
+    proof=method(vpn,"private static boolean proveControlAfterActivation(","static void connect(Activity owner,")
+    assert 'proof.matches(receipt.getString("proof"),"accepted"' in proof
+    assert 'openPairedPc(c,new URL(lan.origin+"/api/v1/phone"))' in proof
+    assert 'receipt.optBoolean("reachable")' in proof
+    assert 'selectPhysicalLan(cm,ip)' in vpn
+
+def test_assistant_layout_preserves_encrypted_conversation_and_send():
+    a=source("AssistantActivity.java")
+    assert 'iconControl("menu","Conversation history",this::history)' in a
+    assert 'actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1))' in a
+    assert 'session.send(this,prompt)' in a
+    drawer=method(a,"private void historyPage(int offset){","private void deleteConversation(){")
+    assert "window.setGravity(Gravity.START|Gravity.TOP)" in drawer
+    assert "ControlAssistantMemory.conversations(this,offset,51)" in drawer
+    assert "ControlAssistantMemory.loadConversation(this,id)" in drawer
+    assert "preserveBeforeSwitch()" in drawer and "confirmDraftChange(" in drawer
+    assert "historyPage(offset+50)" in drawer
