@@ -2,7 +2,8 @@
 
 An authorized regular file is read through a bounded descriptor, checked
 against the caller's exact identity, and parsed without execution or
-extraction. No content strings or raw bytes are exported.
+extraction. Only declared binary interface names and bounded structural
+metadata are returned; no raw bytes, arbitrary strings or code are exported.
 """
 import hashlib
 import hmac
@@ -13,6 +14,9 @@ from pathlib import Path
 
 MAX_BYTES=64*1024*1024
 MAX_SECTIONS=96
+MAX_INTERFACES=256
+MAX_NAME_BYTES=256
+MAX_TABLE_ROWS=4096
 
 def _check_span(data,offset,length):
     if offset<0 or length<0 or offset>len(data) or length>len(data)-offset:
@@ -60,10 +64,188 @@ def _elf(data):
     for i in range(shnum):
         fmt=order+("IIQQQQIIQQ" if is64 else "IIIIIIIIII")
         row=struct.unpack(fmt,_span(data,shoff+i*shsize,struct.calcsize(fmt)))
-        _,section_type,section_flags,address,offset,size,*_=row
+        _,section_type,section_flags,address,offset,size,link,_,_,entry_size=row
         if section_type not in (0,8) and size:_check_span(data,offset,size)
-        sections.append({"index":i,"type":section_type,"flags":section_flags,"virtual_address":address,"file_offset":offset,"logical_bytes":size,"file_bytes":0 if section_type in (0,8) else size})
+        sections.append({"index":i,"type":section_type,"flags":section_flags,"virtual_address":address,"file_offset":offset,"logical_bytes":size,"file_bytes":0 if section_type in (0,8) else size,"link":link,"entry_size":entry_size})
     return "ELF",{"machine":machine,"bits":64 if is64 else 32,"type":kind,"entry":entry,"flags":flags,"segments":phnum},sections
+
+def _declared_name(data,offset,limit):
+    if offset<0 or limit>len(data) or offset>=limit:
+        raise ValueError("interface_name_outside_table")
+    end=data.find(b"\0",offset,min(limit,offset+MAX_NAME_BYTES+1))
+    if end<0:raise ValueError("interface_name_unterminated_or_too_long")
+    raw=data[offset:end]
+    if not raw or any(x<32 or x>126 for x in raw):
+        raise ValueError("unsupported_interface_name_encoding")
+    return raw.decode("ascii")
+
+def _interface_result():
+    return {"state":"declared_tables","dependencies":[],"imports":[],"exports":[],
+            "truncated":False,"coverage":"declared_binary_interfaces_only"}
+
+def _append(out,key,value):
+    if len(out[key])>=MAX_INTERFACES:
+        out["truncated"]=True
+        return False
+    out[key].append(value)
+    return True
+
+def _pe_interfaces(data,header,sections):
+    out=_interface_result()
+    pe=struct.unpack_from("<I",data,60)[0]
+    size=struct.unpack_from("<H",data,pe+20)[0]
+    opt=_span(data,pe+24,size)
+    wide=header["bits"]==64
+    directory=112 if wide else 96
+    if len(opt)<directory:
+        out["state"]="data_directories_unavailable"
+        return out
+    count=struct.unpack_from("<I",opt,directory-4)[0]
+    if count==0:return out
+    if count>(len(opt)-directory)//8:raise ValueError("invalid_pe_directory_count")
+    headers_size=struct.unpack_from("<I",opt,60)[0]
+    def mapped(rva,length):
+        matches=[]
+        if headers_size and rva>=0 and rva+length<=min(headers_size,len(data)):
+            matches.append((rva,min(headers_size,len(data))))
+        for section in sections:
+            delta=rva-section["virtual_address"]
+            if delta>=0 and delta+length<=section["file_bytes"]:
+                pos=section["file_offset"]+delta
+                matches.append((pos,section["file_offset"]+section["file_bytes"]))
+        if len(matches)!=1:raise ValueError("unmapped_or_ambiguous_pe_rva")
+        return matches[0]
+    def read(rva,fmt):
+        pos,_=mapped(rva,struct.calcsize(fmt))
+        return struct.unpack_from(fmt,data,pos)
+    def name(rva,skip=0):
+        pos,limit=mapped(rva,skip+1)
+        return _declared_name(data,pos+skip,limit)
+    def table(index):
+        if index>=count:return (0,0)
+        rva,length=struct.unpack_from("<II",opt,directory+8*index)
+        if bool(rva)!=bool(length):raise ValueError("inconsistent_pe_directory")
+        if length:mapped(rva,length)
+        return rva,length
+    # Public export table. Exported names and ordinals are actual entries,
+    # not guessed function signatures or decompiled implementation.
+    rva,length=table(0)
+    if length:
+        if length<40:raise ValueError("short_pe_export_directory")
+        _,_,_,_,_,base,nfunctions,nnames,functions,names,ordinals=read(rva,"<IIHHIIIIIII")
+        if nnames>nfunctions:raise ValueError("invalid_pe_export_counts")
+        if nfunctions:
+            mapped(functions,4*nfunctions)
+        if nnames:
+            mapped(names,4*nnames);mapped(ordinals,2*nnames)
+        named=set()
+        for i in range(min(nnames,MAX_TABLE_ROWS)):
+            nrva,=read(names+4*i,"<I")
+            ordinal,=read(ordinals+2*i,"<H")
+            if ordinal>=nfunctions:raise ValueError("invalid_pe_export_ordinal")
+            address,=read(functions+4*ordinal,"<I")
+            row={"name":name(nrva),"ordinal":base+ordinal,"rva":address}
+            if rva<=address<rva+length:row["forwarded_to"]=name(address)
+            named.add(ordinal)
+            if not _append(out,"exports",row):break
+        if nnames>MAX_TABLE_ROWS or nfunctions>MAX_TABLE_ROWS:out["truncated"]=True
+        # Do not falsely classify unseen named entries as ordinal-only.
+        if len(named)==nnames:
+            for ordinal in range(min(nfunctions,MAX_TABLE_ROWS)):
+                if ordinal in named:continue
+                address,=read(functions+4*ordinal,"<I")
+                if not address:continue
+                row={"ordinal":base+ordinal,"rva":address}
+                if rva<=address<rva+length:row["forwarded_to"]=name(address)
+                if not _append(out,"exports",row):break
+    rva,length=table(1)
+    if length:
+        if length<20:raise ValueError("short_pe_import_directory")
+        terminated=False
+        step=8 if wide else 4
+        fmt="<Q" if wide else "<I"
+        ordinal_bit=1<<(step*8-1)
+        limit=min(length//20,MAX_TABLE_ROWS)
+        for i in range(limit):
+            original,stamp,chain,dll,first=read(rva+20*i,"<IIIII")
+            if not any((original,stamp,chain,dll,first)):
+                terminated=True;break
+            if not dll or not first:raise ValueError("invalid_pe_import_descriptor")
+            module=name(dll)
+            if not _append(out,"dependencies",module):break
+            thunk=original or first
+            thunk_end=False
+            for j in range(MAX_TABLE_ROWS):
+                value,=read(thunk+j*step,fmt)
+                if not value:thunk_end=True;break
+                item={"module":module}
+                if value&ordinal_bit:item["ordinal"]=value&0xffff
+                else:
+                    if value>0xffffffff:raise ValueError("unresolved_pe_bound_import")
+                    item["name"]=name(value,2)
+                if not _append(out,"imports",item):break
+            if not thunk_end:
+                if out["truncated"]:break
+                out["truncated"]=True;break
+        if not terminated and not out["truncated"]:
+            if length//20>MAX_TABLE_ROWS:out["truncated"]=True
+            else:raise ValueError("unterminated_pe_import_directory")
+    return out
+
+def _elf_interfaces(data,header,sections):
+    out=_interface_result()
+    if not sections:
+        out["state"]="section_tables_unavailable"
+        return out
+    order="<" if data[5]==1 else ">"
+    wide=header["bits"]==64
+    def names(section):
+        index=section["link"]
+        if not 0<=index<len(sections) or sections[index]["type"]!=3:
+            raise ValueError("invalid_elf_string_table_link")
+        strings=sections[index]
+        start=strings["file_offset"];end=start+strings["file_bytes"]
+        def get(offset):
+            if offset<0 or start+offset>=end:raise ValueError("invalid_elf_name_offset")
+            return _declared_name(data,start+offset,end)
+        return get
+    # Read bounded SHT_DYNAMIC and SHT_DYNSYM tables, never relocations,
+    # arbitrary strings, or instruction bodies.
+    for sec in sections:
+        typ=sec["type"]
+        if typ not in (6,11):continue
+        fmt=order+(("qQ" if wide else "iI") if typ==6 else ("IBBHQQ" if wide else "IIIBBH"))
+        record=struct.calcsize(fmt);step=sec["entry_size"]
+        if step<record or sec["file_bytes"]%step:raise ValueError("invalid_elf_interface_entry_size")
+        count=sec["file_bytes"]//step
+        if count>MAX_TABLE_ROWS:out["truncated"]=True
+        string=names(sec)
+        for i in range(min(count,MAX_TABLE_ROWS)):
+            row=struct.unpack_from(fmt,data,sec["file_offset"]+i*step)
+            if typ==6:
+                tag,value=row
+                if tag==0:break
+                if tag==1 and not _append(out,"dependencies",string(value)):break
+            else:
+                if wide:index,info,other,shndx,value,size=row
+                else:index,value,size,info,other,shndx=row
+                binding=info>>4
+                visibility=other&3
+                if index==0 or binding not in (1,2) or visibility not in (0,3):continue
+                if shndx>=len(sections) and shndx<0xff00:raise ValueError("invalid_elf_symbol_section")
+                item={"name":string(index),"binding":"global" if binding==1 else "weak","type":info&15}
+                if shndx:item.update(value=value,size=size,section=shndx)
+                if not _append(out,"exports" if shndx else "imports",item):break
+    return out
+
+def _interfaces(data,kind,header,sections):
+    if kind not in ("PE","ELF"):return {"state":"unsupported_format","coverage":"none"}
+    try:
+        return _pe_interfaces(data,header,sections) if kind=="PE" else _elf_interfaces(data,header,sections)
+    except (ValueError,struct.error) as error:
+        # Never publish a partial table as a complete interface. Keep the
+        # independently verified identity and structural intake available.
+        return {"state":"unavailable","coverage":"none","reason":str(error)[:120]}
 
 def inspect(path:Path,expected_sha256:str):
     path=Path(path)
@@ -95,5 +277,7 @@ def inspect(path:Path,expected_sha256:str):
         header={"declared_entries":n_total,"directory_offset":cd_offset,"directory_bytes":cd_size}
     else:kind,header,rows="Unknown format",{},[]
     return {"ok":True,"sha256":digest,"size":len(data),"format":kind,"header":header,"structures":rows,
-            "coverage":"static_header_and_section_intake","target_executed":False,"source_recovered":False,
-            "limitations":["No disassembly, decompilation, behavioral reconstruction or compatibility certification."]}
+            "interfaces":_interfaces(data,kind,header,rows),
+            "coverage":"static_header_section_and_declared_interface_intake","target_executed":False,"source_recovered":False,
+            "limitations":["Declared PE/ELF tables only; absent or malformed tables are not inferred.",
+                           "No disassembly, decompilation, behavioral reconstruction or compatibility certification."]}

@@ -67,3 +67,51 @@ def test_internal_route_and_relay_preserve_authority(tmp_path,monkeypatch):
         with pytest.raises(ValueError):
             github_bridge.run({"op":"pc_artifact_inspect","params":{"path":str(path)}},"A"*40)
         assert len(calls)==1
+
+def test_pe_declared_imports_exports(tmp_path):
+    data=bytearray(1024);data[:2]=b"MZ";struct.pack_into("<I",data,60,64)
+    struct.pack_into("<4sHHIIIHH",data,64,b"PE\0\0",0x8664,1,0,0,0,240,0)
+    opt=88;struct.pack_into("<H",data,opt,0x20b)
+    struct.pack_into("<I",data,opt+60,352)
+    struct.pack_into("<I",data,opt+108,16)
+    struct.pack_into("<IIII",data,opt+112,0x1000,64,0x1040,40)
+    struct.pack_into("<IIII",data,328+8,512,0x1000,512,512)
+    # One named export at RVA 0x1100.
+    struct.pack_into("<IIHHIIIIIII",data,512,0,0,0,0,0,1,1,1,0x1028,0x102c,0x1030)
+    struct.pack_into("<IIH",data,552,0x1100,0x1032,0)
+    data[562:570]=b"ExportA\0"
+    # Two import thunks (name, ordinal) followed by terminator.
+    struct.pack_into("<IIIII",data,576,0x10a0,0,0,0x1080,0x10a0)
+    data[640:652]=b"fixture.dll\0"
+    struct.pack_into("<QQQ",data,672,0x10c0,(1<<63)|7,0)
+    data[706:714]=b"ImportA\0"
+    path=tmp_path/"fixture.exe";path.write_bytes(data)
+    result=inspect(path,hashlib.sha256(data).hexdigest())
+    interface=result["interfaces"]
+    assert interface["state"]=="declared_tables",interface
+    assert interface["dependencies"]==["fixture.dll"]
+    assert interface["imports"]==[{"module":"fixture.dll","name":"ImportA"},{"module":"fixture.dll","ordinal":7}]
+    assert interface["exports"]==[{"name":"ExportA","ordinal":1,"rva":0x1100}]
+    # Re-point the import directory outside the file-backed section.
+    struct.pack_into("<I",data,opt+120,0x5000);path.write_bytes(data)
+    changed=inspect(path,hashlib.sha256(data).hexdigest())
+    assert changed["interfaces"]["state"]=="unavailable"
+    assert "imports" not in changed["interfaces"]
+
+def test_elf_declared_interfaces(tmp_path):
+    data=bytearray(640);data[:6]=b"\x7fELF\x02\x01"
+    struct.pack_into("<HHIQQQIHHHHHH",data,16,3,183,1,0,0,64,0,64,0,0,64,4,0)
+    strings=b"\0libfixture.so\0incoming\0outgoing\0"
+    data[320:320+len(strings)]=strings
+    struct.pack_into("<IIQQQQIIQQ",data,128,0,3,0,0,320,len(strings),0,0,1,0)
+    struct.pack_into("<IIQQQQIIQQ",data,192,0,6,0,0,384,32,1,0,8,16)
+    struct.pack_into("<IIQQQQIIQQ",data,256,0,11,0,0,416,72,1,0,8,24)
+    struct.pack_into("<qQqQ",data,384,1,1,0,0)
+    struct.pack_into("<IBBHQQ",data,440,strings.index(b"incoming"),0x12,0,0,0,0)
+    struct.pack_into("<IBBHQQ",data,464,strings.index(b"outgoing"),0x12,0,2,0x1000,16)
+    path=tmp_path/"fixture.so";path.write_bytes(data)
+    report=inspect(path,hashlib.sha256(data).hexdigest())["interfaces"]
+    assert report["state"]=="declared_tables",report
+    assert report["dependencies"]==["libfixture.so"]
+    assert report["imports"]==[{"name":"incoming","binding":"global","type":2}]
+    assert report["exports"]==[{"name":"outgoing","binding":"global","type":2,"value":0x1000,"size":16,"section":2}]
