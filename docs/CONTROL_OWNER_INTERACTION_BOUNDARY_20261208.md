@@ -1,0 +1,14 @@
+# Control interface ownership and internal-service boundary
+
+Owner clarification, 2026-12-08: the user should operate only what requires user interaction. Everything the authorized assistant can manage stays internal but functional. This overrides earlier efforts to give every engine its own visible dashboard; it does not waive any approved capability or physical acceptance requirement.
+
+| Classification | Functions |
+|---|---|
+| Direct owner interaction | Conversation, voice, browser, manual remote desktop/phone control, VPN activation/status, actual IP, security and OS permissions, app grants, connection management, personal preferences, task objectives and progress, cancellation, review and consequential approval. |
+| Contextual owner interaction | Development, reverse engineering, laboratory experiments, workflow/skill creation, compatibility findings and requested outputs; show artifact/source selection only when needed, actual findings, proposals, evidence, approval and recovery choices. |
+| Internal operational services | Nexus original inspection and library retrieval, file and folder exchange, Windows file transfer, indexing/retrieval, source/repo context, static and isolated analysis, lab measurement/acquisition, diagnostics, test/build commands, authorization/evidence validation, scheduling, transport, repair, retry and receipt reconciliation. |
+| Exceptional support | Necessary OS consent, genuine physical audio/display verification, incident resolution and decisions the machine cannot safely make. Do not expose ordinary users to debug commands or coding fixtures. |
+
+Implemented at add94df604fe459573d340e40d28ee02fd948406: removed standalone Android Nexus and transfer panels/entries, hid their Windows dashboard tabs while preserving existing internal views and API implementations; added exact-digest read-only PE/ELF/ZIP structural intake via the authenticated Windows API and existing private GitHub command relay, plus machine-callable static scan and model candidate inventory. No target execution, decompilation, full behavioral reconstruction or compatibility acceptance claimed. Existing APIs retain their original permission boundaries. Internal route availability at source is not proof of installed execution. Private queue operations are exposed to the authorized external assistant after coordinated worker update, not automatically to the existing on-device neural assistant. The full on-device tool integration is part of the requested .asterion migration. No source modifications in the universal repository, no deployments, and no physical qualification.
+
+All other approved laboratory, reverse-engineering, programming, compatibility, security, workflow, automation and inter-app capabilities remain required. Do not interpret hidden navigation as completion or deletion. The complete integration request is in CONTROL_ASTERION_FILES_INTEGRATION_REQUEST_20261208.md.
