@@ -231,6 +231,9 @@ public final class BrowserActivity extends Activity {
         go.setVisibility(View.GONE);
         search.addView(addressAction,new LinearLayout.LayoutParams(dp(48),dp(48)));
         address.setOnFocusChangeListener((view,focused)->{
+            if(focused&&current()!=null&&!START.equals(current().pageUrl)){
+                address.setText(current().pageUrl);address.selectAll();
+            }
             go.setVisibility(focused?View.VISIBLE:View.GONE);
             reload.setVisibility(focused?View.GONE:View.VISIBLE);
             if(!focused&&status!=null)refreshToolbar();
@@ -566,6 +569,7 @@ public final class BrowserActivity extends Activity {
     private void captureTabPreview(BrowserTab tab){
         if(tab==null||tab.privateProfile!=null||tab!=current()||viewport.getWidth()<1||viewport.getHeight()<1)return;
         boolean home=START.equals(tab.pageUrl);
+        if(home&&address.hasFocus()||!home&&START.equals(safeSessionUrl(tab.committedUrl)))return;
         if(!home&&(!BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl())||
             tab.web.getParent()!=viewport||!tab.pageUrl.equals(tab.committedUrl)))return;
         try{
@@ -681,7 +685,10 @@ public final class BrowserActivity extends Activity {
         String url=tab.pageUrl;
         address.setHint("Search with "+providerName()+" or enter URL");
         address.setImeOptions(EditorInfo.IME_ACTION_GO|(tab.privateProfile!=null?EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING:0));
-        if(url!=null && !address.hasFocus()) address.setText(START.equals(url)?"":url);
+        if(url!=null&&!address.hasFocus()){
+            Uri location=Uri.parse(url);String host=location.getHost();
+            address.setText(START.equals(url)?"":host==null?url:host+(location.getPort()>0?":"+location.getPort():""));
+        }
         boolean committed=BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl());
         site.setText(tab.privateProfile!=null?"Private":(START.equals(url)?"Site":
             ("https".equalsIgnoreCase(Uri.parse(url).getScheme())?
@@ -1245,7 +1252,7 @@ public final class BrowserActivity extends Activity {
     }
     private View shortcutTile(String name,android.graphics.Bitmap favicon,boolean wallpaper,Runnable action){
         LinearLayout tile=DesignSystem.vertical(this);tile.setGravity(Gravity.CENTER_HORIZONTAL);tile.setPadding(dp(3),dp(7),dp(3),dp(7));tile.setMinimumHeight(dp(90));
-        FrameLayout art=new FrameLayout(this);DesignSystem.clickable(art,this,DesignSystem.SURFACE2,DesignSystem.EDGE,15);
+        FrameLayout art=new FrameLayout(this);art.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,15));
         tile.addView(art,new LinearLayout.LayoutParams(dp(52),dp(52)));
         if(favicon!=null){
             android.widget.ImageView image=new android.widget.ImageView(this);image.setImageBitmap(favicon);image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
@@ -1302,7 +1309,7 @@ public final class BrowserActivity extends Activity {
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return;
                 homeWallpaper=selected;
-                BrowserTab tab=current();if(tab!=null&&tab.privateProfile==null&&START.equals(tab.pageUrl)&&!address.hasFocus())showTab(active);
+                BrowserTab tab=current();if(selected!=null&&tab!=null&&tab.privateProfile==null&&START.equals(tab.pageUrl)&&!address.hasFocus())showTab(active);
             });
         });
     }

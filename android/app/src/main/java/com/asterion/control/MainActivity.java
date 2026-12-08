@@ -116,7 +116,8 @@ public final class MainActivity extends Activity {
   private boolean advancedSetupVisible=false;
   private LinearLayout advancedSetup;
   private TextView privacyStatus;
-  private TextView securitySummary;
+  private TextView securitySummary,vpnSummary;
+  private long lastRemoteStatusObservation;
   private int currentTab=0;
   private String pendingRemoteSection="desktop";
   private boolean webStarted=false,remoteReady=false,hostRefreshing=false;
@@ -397,10 +398,10 @@ public final class MainActivity extends Activity {
     gap(security,9);button(security,"Permissions and developer access","activity",false,
       ()->showPermissionDetails());wide(healthBody,security);
     gap(healthBody,12);LinearLayout connectivity=card();rowTitle(connectivity,"Private connectivity",
-      "Existing encrypted link is preserved; optional Asterion VPN is not active",
-      icon("shield",DesignSystem.TEAL,23));
-    gap(connectivity,11);button(connectivity,"Inspect VPN and network permissions","devices",false,
-      ()->showVpnDetails());wide(healthBody,connectivity);
+      "Current VPN route and connection controls",icon("shield",DesignSystem.TEAL,23));
+    vpnSummary=t("Reading Android network state…",13,DesignSystem.TEXT,true);margin(connectivity,vpnSummary,9);
+    gap(connectivity,11);button(connectivity,"Manage VPN","devices",false,this::showVpnDetails);
+    gap(connectivity,7);button(connectivity,"Verify IP","globe",false,this::showVpnVerification);wide(healthBody,connectivity);
     return scroll(healthBody);
   }
 
@@ -2102,11 +2103,13 @@ public final class MainActivity extends Activity {
     if(!"desktop".equals(section)&&!"android".equals(section)
        &&!"diagnostics".equals(section))return;
     pendingRemoteSection=section;
+    lastRemoteStatusObservation=0;
+    if(screenConnection!=null)screenConnection.setText("Opening "+("desktop".equals(section)?"Windows":"android".equals(section)?"phone":"incidents")+" workspace…");
     if(currentTab!=1)show(1);
     if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE)
       web.evaluateJavascript(
         "(function(){if(typeof showPage==='function')showPage("+
-        JSONObject.quote(section)+");})()",null);
+        JSONObject.quote(section)+");})()",value->observeRemoteScreenStatus());
   }
   private void transferStatus(String message){
     if(transferFeedback!=null)transferFeedback.setText(message);
@@ -3040,7 +3043,7 @@ public final class MainActivity extends Activity {
       remoteLoadedToken.equals(prefs.getString("token",""))&&ControlPrivateVpn.pairedLanStillValid(this);
   }
   private void remoteUnavailable(String heading,String detail){
-    webStarted=false;remoteReady=false;remoteLoadedOrigin="";remoteLoadedToken="";
+    webStarted=false;remoteReady=false;lastRemoteStatusObservation=0;remoteLoadedOrigin="";remoteLoadedToken="";
     if(web!=null){web.stopLoading();web.loadUrl("about:blank");web.setVisibility(View.INVISIBLE);}
     if(remoteHeading!=null)remoteHeading.setText(heading);
     if(remotePlaceholder!=null)remotePlaceholder.setText(detail);
@@ -3074,6 +3077,26 @@ public final class MainActivity extends Activity {
     if(screenConnection!=null)screenConnection.setText("Connecting to paired Windows worker…");
     if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);
     web.loadUrl(url+"/?embedded=1");
+  }
+  private void observeRemoteScreenStatus(){
+    if(currentTab!=1||!remoteReady||!remoteBindingCurrent()||web==null||web.getVisibility()!=View.VISIBLE)return;
+    long observation=android.os.SystemClock.elapsedRealtime();
+    if(observation-lastRemoteStatusObservation<1000)return;
+    lastRemoteStatusObservation=observation;
+    final String origin=remoteLoadedOrigin,token=remoteLoadedToken,section=pendingRemoteSection;
+    web.evaluateJavascript("(function(){try{if(typeof state==='undefined'||!state.token)return 'Connecting to worker';"+
+      "if(state.page==='diagnostics')return 'Incident workspace';"+
+      "if(typeof freshFrame!=='function')return 'Dashboard loaded · display evidence unavailable';"+
+      "const phone=state.page==='android',image=document.getElementById(phone?'android-image':'desktop-image');"+
+      "if(image&&freshFrame(image))return (phone?'Phone':'Windows')+' · fresh screen '+image.naturalWidth+' × '+image.naturalHeight;"+
+      "if(phone&&state.phoneInfo&&state.phoneInfo.capture===false)return 'Phone · screen sharing not active';"+
+      "return (phone?'Phone':'Windows')+' · waiting for fresh screen pixels';}catch(e){return 'Display evidence unavailable';}})()",value->{
+        if(destroyed||currentTab!=1||!remoteReady||!remoteBindingCurrent()||!origin.equals(remoteLoadedOrigin)||!token.equals(remoteLoadedToken)||!section.equals(pendingRemoteSection)||observation!=lastRemoteStatusObservation)return;
+        try{
+          Object decoded=new org.json.JSONTokener(value).nextValue();
+          if(decoded instanceof String&&((String)decoded).length()<=160&&screenConnection!=null)screenConnection.setText((String)decoded);
+        }catch(Exception ignored){}
+      });
   }
   private void updateHealth(){try{
     Intent b=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));int level=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
@@ -3156,6 +3179,9 @@ public final class MainActivity extends Activity {
     if(headerStatus!=null)headerStatus.setText(
        captureFresh?"LOCAL CAPTURE LIVE":AgentService.running?"PHONE SERVICE ON":"ON DEVICE");
     updateConnectionIssue();
+    if(securitySummary!=null)securitySummary.setText("Current: "+ControlSecurityPolicy.level(this));
+    if(vpnSummary!=null)vpnSummary.setText(activeVpnRoute()?"Android VPN route active · verify public exit":"No active Android VPN route");
+    observeRemoteScreenStatus();
     long observedNow=android.os.SystemClock.elapsedRealtime();
     if(!hostRefreshing&&observedNow-lastHostRefresh>12000){checkHost();}
     if(currentTab==1&&!webStarted&&!prefs.getString("token","").isEmpty()&&ControlPrivateVpn.pairedLanStillValid(this)&&observedNow-remoteLastAttempt>15000)connectRemote(false);
@@ -3504,7 +3530,7 @@ public final class MainActivity extends Activity {
     settingRow(body,"globe","Language",VoiceLanguageSettings.locale(this),()->{dialog.dismiss();VoiceLanguageSettings.show(this,()->showVoiceSettingsWorkspace());});
     settingRow(body,"shield","Speech privacy",VoiceDialogueService.systemSpeechAllowed(this)?"System speech allowed":"On-device speech only",()->{dialog.dismiss();showVoicePrivacy();});
     settingRow(body,"storage","Installed speech packs","Inspect available languages",()->{dialog.dismiss();VoicePackReadiness.show(this);});
-    settingRow(body,"activity","Speaker and microphone test","Run a live audio exchange",()->{dialog.dismiss();testVoiceDialogue();});
+    settingRow(body,"activity","Test speaker and microphone now","Run a live audio exchange",()->{dialog.dismiss();testVoiceDialogue();});
     dialog.show();fitWorkspace(dialog,540);
   }
   private void settingRow(LinearLayout parent,String kind,String title,String subtitle,Runnable action){
