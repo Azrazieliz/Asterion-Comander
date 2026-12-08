@@ -61,14 +61,18 @@ class CapabilitySurfaceTests(unittest.TestCase):
         # The primary workspace is grouped by owner tasks, while diagnosis
         # and model state have their own contextual subpages.
         main_tools=tools.split("private void showWorkflowWorkspace()",1)[0]
-        for item in ('"Voice"','"Applications"','"File transfers"','"Check for updates"','"Network & privacy"'):
+        for item in ('"Voice"','"Applications"','"Check for updates"','"Network & privacy"'):
             self.assertIn(item,main_tools)
         for route in ("this::showPhoneAiChat","this::showAssistantSettingsWorkspace",
-                      "this::showAppBridgeApprovals","this::promptWifiTransfer",
-                      "this::promptPhoneExport","this::showVpnVerification",
-                      "this::showWorkflowWorkspace","this::showCycleStatus",
-                      'showRemoteSection("nexus")','showRemoteSection("transfers")'):
+                      "this::showAppBridgeApprovals","this::showVpnVerification",
+                      "this::showWorkflowWorkspace","this::showCycleStatus"):
             self.assertIn(route,main_tools)
+        for internal in ('showRemoteSection("nexus")','showRemoteSection("transfers")',
+                         "this::promptWifiTransfer","this::promptPhoneExport"):
+            self.assertNotIn(internal,main_tools)
+        # UI removal must not remove the transfer implementation.
+        self.assertIn("private void promptWifiTransfer()",source)
+        self.assertIn("private void promptPhoneExport()",source)
         self.assertIn("WorkflowRunnerUi.show(this)",tools)
         self.assertIn('showRemoteSection("workflows")',tools)
         self.assertIn("showPhoneAiStatus()",tools)
@@ -89,10 +93,13 @@ class CapabilitySurfaceTests(unittest.TestCase):
         for item in ('showRemoteSection("desktop")',
                      'showRemoteSection("android")',
                      'showRemoteSection("diagnostics")',
-                     'showRemoteSection("nexus")',
-                     'showRemoteSection("transfers")',
                      'showRemoteSection("workflows")'):
             self.assertIn(item,text)
+        self.assertNotIn('showRemoteSection("nexus")',text)
+        self.assertNotIn('showRemoteSection("transfers")',text)
+        html=(ROOT/"asterion_remote/static/index.html").read_text("utf8")
+        self.assertIn('data-page="nexus" hidden',html)
+        self.assertIn('data-page="transfers" hidden',html)
         self.assertIn("showPage(",text)
         self.assertIn("JSONObject.quote(pendingRemoteSection)",text)
 

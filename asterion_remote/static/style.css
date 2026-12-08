@@ -141,3 +141,6 @@ body.embedded .transfer-intro{display:block!important}
 #workflows [hidden]{display:none!important}
 #workflows button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:680px){.workbench-grid{grid-template-columns:1fr}#workflows .wf-fields{grid-template-columns:1fr}.wf-library{max-height:240px}}
+
+/* Internal service views are retained for machine/developer qualification, not ordinary navigation. */
+.tabs button[hidden]{display:none!important}

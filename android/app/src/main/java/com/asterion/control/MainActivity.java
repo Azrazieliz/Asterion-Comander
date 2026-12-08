@@ -1571,7 +1571,6 @@ public final class MainActivity extends Activity {
     settingRow(quick,"globe","Asterion Browser","Web, bookmarks and downloads",()->startActivity(new Intent(this,BrowserActivity.class)));
     settingRow(quick,"activity","Scheduled tasks","Manage reminders and approved workflows",()->AssistantScheduleUi.show(this));
     settingRow(quick,"activity","Workflows","Review, author, schedule and run workflows",this::showWorkflowWorkspace);
-    settingRow(quick,"storage","Nexus library","Inspect originals and available knowledge",()->showRemoteSection("nexus"));
     settingRow(quick,"activity","Development cycles","Manage existing continuation and cycle state",this::showCycleStatus);
     wide(toolsBody,quick);gap(toolsBody,10);
     LinearLayout privacyTools=card();rowTitle(privacyTools,"Network & privacy","",icon("shield",DesignSystem.TEAL,23));gap(privacyTools,8);
@@ -1595,19 +1594,8 @@ public final class MainActivity extends Activity {
     settingRow(apps,"devices","Manage applications","Installed apps and authorized integrations",this::showAppBridgeApprovals);
     settingRow(apps,"storage","My added apps","Your saved application shortcuts",this::showMyAddedApps);wide(toolsBody,apps);
     gap(toolsBody,10);
-    LinearLayout transfer=card();rowTitle(transfer,"File transfers","Windows ↔ Phone",icon("share",DesignSystem.TEAL,24));gap(transfer,10);
-    twoActions(transfer,"Receive file","download",this::promptWifiTransfer,"Send file","share",this::promptPhoneExport);
-    LinearLayout more=v();more.setVisibility(View.GONE);
-    settingRow(transfer,"storage","More transfer options","Multiple files, folders and interrupted transfers",()->more.setVisibility(more.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
-    settingRow(more,"download","Receive multiple Windows files","Select files on the paired computer",this::promptWindowsBatch);
-    settingRow(more,"share","Send prepared phone files together","Send a selected batch",this::promptPhoneBatch);
-    settingRow(more,"storage","Folder transfers","Transfer folder contents",this::showFolderTransferActions);
-    settingRow(more,"refresh","Resume retained transfer","Resume a verified interrupted transfer",this::promptResumeTransfer);
-    settingRow(more,"storage","Review multi-file receipt","Inspect the last batch result",this::reviewLastBatch);wide(transfer,more);
-    settingRow(transfer,"activity","Transfer status","Current or most recent transfer",this::checkLastTransfer);
-    settingRow(transfer,"monitor","Windows file browser & transfers","Browse the paired computer and select transfer files",()->showRemoteSection("transfers"));
-    transferCancelAction=v();button(transferCancelAction,"Cancel transfer","power",false,this::cancelWifiTransfer);wide(transfer,transferCancelAction);transferCancelAction.setVisibility(View.GONE);
-    transferFeedback=t("No transfer active.",12,DesignSystem.MUTED,false);transferFeedback.setMaxLines(6);margin(transfer,transferFeedback,8);wide(toolsBody,transfer);gap(toolsBody,10);
+    // Original retrieval, transport and receipt reconciliation are internal
+    // service operations. User tasks request their outputs, not the plumbing.
     LinearLayout settings=card();rowTitle(settings,"Settings","",icon("settings",DesignSystem.PURPLE,22));gap(settings,8);
     settingRow(settings,"settings","Assistant settings","Reasoning, memories and history",this::showAssistantSettingsWorkspace);
     settingRow(settings,"refresh","Check for updates","Official signed Control releases",()->UpdateManager.check(this,this::showUpdateFeedback));
@@ -1625,8 +1613,6 @@ public final class MainActivity extends Activity {
     OwnerWorkspace page=new OwnerWorkspace(this,"Windows workspaces");
     page.row("monitor","Desktop","Live Windows display and input",()->{page.dialog.dismiss();showRemoteSection("desktop");});
     page.row("phone","Phone","Authorized Android display",()->{page.dialog.dismiss();showRemoteSection("android");});
-    page.row("storage","Nexus library","Authorized originals and knowledge",()->{page.dialog.dismiss();showRemoteSection("nexus");});
-    page.row("share","File transfers","Browse and exchange files or folders",()->{page.dialog.dismiss();showRemoteSection("transfers");});
     page.row("activity","Workflow studio","Saved definitions, authoring and execution",()->{page.dialog.dismiss();showRemoteSection("workflows");});
     page.heading("Support");
     page.row("activity","Incidents","Recorded Windows and Android problems",()->{page.dialog.dismiss();showRemoteSection("diagnostics");});
@@ -2061,10 +2047,10 @@ public final class MainActivity extends Activity {
     });
   }
   private void showRemoteSection(String section){
-    if(!java.util.Arrays.asList("desktop","android","diagnostics","nexus","transfers","workflows").contains(section))return;
+    if(!java.util.Arrays.asList("desktop","android","diagnostics","workflows").contains(section))return;
     pendingRemoteSection=section;
     lastRemoteStatusObservation=0;
-    String name=switch(section){case "desktop"->"Windows";case "android"->"phone";case "nexus"->"Nexus";case "transfers"->"file transfers";case "workflows"->"workflow studio";default->"incidents";};
+    String name=switch(section){case "desktop"->"Windows";case "android"->"phone";case "workflows"->"workflow studio";default->"incidents";};
     if(screenConnection!=null)screenConnection.setText("Opening "+name+" workspace…");
     if(currentTab!=1)show(1);
     if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE)
@@ -3047,7 +3033,7 @@ public final class MainActivity extends Activity {
     final String origin=remoteLoadedOrigin,token=remoteLoadedToken,section=pendingRemoteSection;
     web.evaluateJavascript("(function(){try{if(typeof state==='undefined'||!state.token)return 'Connecting to worker';"+
       "if(state.page==='diagnostics')return 'Incident workspace';"+
-      "if(state.page==='nexus'||state.page==='transfers'||state.page==='workflows')return document.body.classList.contains('paired')?'Paired Windows workspace':'Connecting to paired Windows workspace';"+
+      "if(state.page==='workflows')return document.body.classList.contains('paired')?'Paired Windows workspace':'Connecting to paired Windows workspace';"+
       "if(typeof freshFrame!=='function')return 'Dashboard loaded · display evidence unavailable';"+
       "const phone=state.page==='android',image=document.getElementById(phone?'android-image':'desktop-image');"+
       "if(image&&freshFrame(image))return (phone?'Phone':'Windows')+' · fresh screen '+image.naturalWidth+' × '+image.naturalHeight;"+

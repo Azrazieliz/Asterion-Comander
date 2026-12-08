@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, StrictInt
 
 from .security import require_token
-from . import security_scanner,model_lab,skill_studio,workflow_automation
+from . import security_scanner,model_lab,skill_studio,workflow_automation,artifact_inspection
 from .security import configured_token
 
 router=APIRouter(prefix="/api/v1/v2",dependencies=[Depends(require_token)])
@@ -99,6 +99,17 @@ def security_quarantine_inventory(limit:int=50):
     try:return security_scanner.inventory(_vault(),limit)
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
+
+class ArtifactInspectionRequest(BaseModel):
+    path:str=Field(min_length=1,max_length=2048)
+    expected_sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+@router.post("/laboratory/artifacts/inspect")
+def inspect_external_artifact(body:ArtifactInspectionRequest):
+    try:
+        return artifact_inspection.inspect(_authorized_path(body.path),body.expected_sha256)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(422,type(exc).__name__+":"+str(exc)[:120]) from exc
 
 class ModelWatch(BaseModel):
     app:str=Field(min_length=3,max_length=80)

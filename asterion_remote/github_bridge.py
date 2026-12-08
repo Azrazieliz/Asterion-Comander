@@ -19,6 +19,9 @@ ALLOWED={
  'pc_intelligence_capabilities':('GET','/api/v1/intelligence/capabilities'),
  'pc_intelligence_cycles':('GET','/api/v1/intelligence/cycles'),
  'pc_v2_models':('GET','/api/v1/v2/models'),
+ 'pc_v2_model_candidates':('GET','/api/v1/v2/models/candidates'),
+ 'pc_artifact_inspect':('POST','/api/v1/v2/laboratory/artifacts/inspect'),
+ 'pc_static_file_scan':('POST','/api/v1/v2/security/scan'),
  'pc_v2_skills':('GET','/api/v1/v2/skills'),
  'phone_vpn_status':('GET','/api/v1/phone/diagnostics/vpn'),
  'pc_screen':('GET','/api/v1/screen'),
@@ -401,6 +404,12 @@ def run(request,key):
         return phone_native(path,method,args if method=='POST' else None)
     if op not in ALLOWED:raise ValueError('Unsupported operation')
     method,path=ALLOWED[op]
+    if op=='pc_artifact_inspect':
+        if set(args)!={'path','expected_sha256'} or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
+            raise ValueError('Exact authorized artifact path and digest required')
+    if op=='pc_static_file_scan':
+        if set(args)-{'path','profile'} or not isinstance(args.get('path'),str) or not 1<=len(args['path'])<=2048 or args.get('profile','auto') not in ('auto','quick','standard','deep'):
+            raise ValueError('Invalid static file scan request')
     if op=='phone_diagnostic_events':
         # Authenticated native Android Control *own-process* telemetry only.
         # Query values are fixed scalar cursors, never arbitrary URLs/paths.

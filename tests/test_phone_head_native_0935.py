@@ -108,7 +108,7 @@ class PhoneHeadTests(unittest.TestCase):
 
     def test_phone_ai_can_cancel_expensive_decode(self):
         self.assertIn("session.cancel()",WORKSPACE)
-        self.assertIn('c.running()||session.importingModel()?"Stop":"Send"',WORKSPACE)
+        self.assertIn('c.running()||session.importingModel()?"Stop response":"Send message"',WORKSPACE)
         self.assertIn("OnDeviceLlm.cancel(activeRequest)",SESSION)
         self.assertIn("OnDeviceLlm.cancel(job.request)",JOBS)
         self.assertIn("nativeCancel()",LOCAL)
