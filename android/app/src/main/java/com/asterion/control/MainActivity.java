@@ -3696,43 +3696,71 @@ public final class MainActivity extends Activity {
         runOnUiThread(()->{
           if(destroyed)return;
           LinearLayout layout=v();pad(layout,14,10);
-          TextView explanation=t("Tap any installed app to add it to Control or authorize "+
-            "a supported native integration. An app without a bridge can be saved "+
-            "as a shortcut, but cannot be remotely controlled or diagnosed automatically.",
+          TextView explanation=t("Choose an app to manage its shortcut and permissions. Apps without a native bridge cannot be remotely controlled or diagnosed automatically.",
             12,DesignSystem.MUTED,false);
-          wide(layout,explanation);gap(layout,12);
+          wide(layout,explanation);gap(layout,10);
           EditText search=input("",false,"Search installed apps");
           wide(layout,search);gap(layout,8);
+          android.widget.RadioGroup filter=new android.widget.RadioGroup(this);
+          filter.setOrientation(LinearLayout.HORIZONTAL);
+          int allId=View.generateViewId(),bridgeId=View.generateViewId(),savedId=View.generateViewId();
+          for(int n=0;n<3;n++){
+            android.widget.RadioButton item=new android.widget.RadioButton(this);
+            item.setId(n==0?allId:n==1?bridgeId:savedId);
+            item.setText(n==0?"All":n==1?"Bridges":"Saved");
+            item.setTextSize(12);item.setTextColor(DesignSystem.TEXT);
+            item.setButtonTintList(android.content.res.ColorStateList.valueOf(DesignSystem.PURPLE));
+            item.setMinHeight(dp(44));filter.addView(item,new android.widget.RadioGroup.LayoutParams(0,-2,1));
+          }
+          filter.check(allId);wide(layout,filter);
+          TextView count=t("",12,DesignSystem.MUTED,false);margin(layout,count,4);gap(layout,8);
           ListView list=new ListView(this);
-          final ArrayAdapter<String> adapter=new ArrayAdapter<>(
-            this,android.R.layout.simple_list_item_1,new ArrayList<>());
-          list.setAdapter(adapter);
-          layout.addView(list,new LinearLayout.LayoutParams(-1,dp(410)));
+          list.setDivider(new android.graphics.drawable.ColorDrawable(DesignSystem.EDGE));list.setDividerHeight(dp(1));
           final java.util.List<String> shown=new ArrayList<>();
+          final ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,new ArrayList<>()){
+            @Override public View getView(int position,View convertView,android.view.ViewGroup parent){
+              String pkg=getItem(position);
+              String name=installed.getOrDefault(pkg,pkg);
+              boolean nativeBridge=bridged.containsKey(pkg),approved=Boolean.TRUE.equals(bridged.get(pkg));
+              LinearLayout row=h();row.setPadding(dp(6),dp(10),dp(6),dp(10));row.setMinimumHeight(dp(68));
+              android.widget.ImageView appIcon=new android.widget.ImageView(MainActivity.this);
+              appIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+              try{appIcon.setImageDrawable(getPackageManager().getApplicationIcon(pkg));}
+              catch(Exception unavailable){appIcon.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
+              row.addView(appIcon,new LinearLayout.LayoutParams(dp(42),dp(42)));
+              LinearLayout words=v();words.setPadding(dp(12),0,dp(8),0);
+              TextView title=t(name,15,DesignSystem.TEXT,true);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);wide(words,title);
+              TextView detail=t(nativeBridge?(approved?"Native bridge authorized":"Native bridge · approval required"):
+                favorites.contains(pkg)?"Saved shortcut · no native bridge":"Shortcut available",12,approved?DesignSystem.TEAL:DesignSystem.MUTED,false);
+              margin(words,detail,5);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+              row.addView(icon("arrow",DesignSystem.MUTED,18));return row;
+            }
+          };
+          list.setAdapter(adapter);
+          layout.addView(list,new LinearLayout.LayoutParams(-1,0,1));
           Runnable update=()->{
             String query=search.getText().toString().trim().toLowerCase(Locale.ROOT);
-            shown.clear();adapter.clear();
+            shown.clear();adapter.setNotifyOnChange(false);adapter.clear();
+            int selected=filter.getCheckedRadioButtonId();
             for(java.util.Map.Entry<String,String> entry:all){
               String pkg=entry.getKey(),name=entry.getValue();
+              if(selected==bridgeId&&!bridged.containsKey(pkg)||selected==savedId&&!favorites.contains(pkg))continue;
               if(!query.isEmpty()&&!name.toLowerCase(Locale.ROOT).contains(query)
                  &&!pkg.toLowerCase(Locale.ROOT).contains(query))continue;
-              shown.add(pkg);
-              String state=bridged.containsKey(pkg)?
-                (bridged.get(pkg)?" · Authorized":" · Approve bridge"):
-                (favorites.contains(pkg)?" · Saved (not integrated)":" · Add");
-              adapter.add(name+state);
-              if(shown.size()>=120)break;
+              shown.add(pkg);adapter.add(pkg);
             }
             adapter.notifyDataSetChanged();
+            count.setText(shown.isEmpty()?"No matching apps":shown.size()+(shown.size()==1?" app":" apps"));
           };
           search.addTextChangedListener(new android.text.TextWatcher(){
             @Override public void beforeTextChanged(CharSequence x,int start,int count,int after){}
             @Override public void onTextChanged(CharSequence x,int start,int before,int count){update.run();}
             @Override public void afterTextChanged(android.text.Editable x){}
           });
+          filter.setOnCheckedChangeListener((group,checked)->update.run());
           update.run();
           AlertDialog dlg=new AlertDialog.Builder(this)
-            .setTitle("Add an installed app")
+            .setTitle("Installed applications")
             .setView(layout)
             .setNegativeButton("Close",null).create();
           list.setOnItemClickListener((parent,view,position,id)->{
@@ -3743,7 +3771,8 @@ public final class MainActivity extends Activity {
             dlg.dismiss();
             showAppIntegrationActions(pkg,label,provider,approved);
           });
-          dlg.show();
+          dlg.show();fitWorkspace(dlg,720);
+          layout.setFocusableInTouchMode(true);layout.requestFocus();
         });
       }catch(Exception e){
         runOnUiThread(()->toast("Unable to load installed app list: "+
