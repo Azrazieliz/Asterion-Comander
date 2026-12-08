@@ -414,38 +414,45 @@ public final class MainActivity extends Activity {
     }catch(Exception e){toast("Security change rejected: "+e.getClass().getSimpleName());}
   }
   private void showSecurityChoices(){
-    final String[] choices={"Normal — existing encrypted paired control",
-      "Developer — 60 minutes, owner-approved diagnostics",
-      "Lockdown — block remote operations, allow only status",
-      "Custom — choose permitted remote capabilities"};
-    new AlertDialog.Builder(this).setTitle("Asterion security level")
-      .setSingleChoiceItems(choices,-1,(dialog,which)->{
-        dialog.dismiss();
-        if(which==0)setSecurityModeLocally(ControlSecurityPolicy.NORMAL,null);
-        else if(which==1)
-          new AlertDialog.Builder(this).setTitle("Temporary Developer access")
-            .setMessage("Developer mode expires after 60 minutes. Android system permissions remain required and are never granted automatically.")
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Enable", (d,w)->setSecurityModeLocally(
-              ControlSecurityPolicy.DEVELOPER,null)).show();
-        else if(which==2)
-          new AlertDialog.Builder(this).setTitle("Enable Lockdown?")
-            .setMessage("Remote input, app launches, file writes and automated commands will be denied. You can restore Normal here on this phone.")
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Enable Lockdown",(d,w)->setSecurityModeLocally(
-              ControlSecurityPolicy.LOCKDOWN,null)).show();
-        else{
-          final String[] names={"Remote touch and text","Launch applications",
-            "Authorized app engine actions","Remote file transfers",
-            "ChatGPT continuation and cycles","Developer diagnostics"};
-          final boolean[] selected={true,true,true,true,true,false};
-          new AlertDialog.Builder(this).setTitle("Custom remote permissions")
-            .setMultiChoiceItems(names,selected,(d,index,checked)->selected[index]=checked)
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Apply custom policy",(d,w)->setSecurityModeLocally(
-              ControlSecurityPolicy.CUSTOM,selected)).show();
-        }
-      }).setNegativeButton("Cancel",null).show();
+    final String[] modes={ControlSecurityPolicy.NORMAL,ControlSecurityPolicy.DEVELOPER,ControlSecurityPolicy.LOCKDOWN,ControlSecurityPolicy.CUSTOM};
+    final String[] names={"Normal","Developer","Lockdown","Custom"};
+    final String[] details={"Existing authorized and paired control.","Temporary diagnostics for up to 60 minutes.","Remote status only; block remote operations.","Choose the remote capabilities you want to authorize."};
+    String current=ControlSecurityPolicy.level(this);
+    LinearLayout page=v();pad(page,16,10);
+    wide(page,t("Current security level · "+current,15,DesignSystem.TEAL,true));gap(page,12);
+    android.widget.RadioGroup group=new android.widget.RadioGroup(this);
+    int[] ids=new int[modes.length];
+    for(int i=0;i<modes.length;i++){
+      ids[i]=View.generateViewId();
+      android.widget.RadioButton item=scopeOption(ids[i],names[i],details[i]);
+      android.widget.RadioGroup.LayoutParams lp=new android.widget.RadioGroup.LayoutParams(-1,-2);lp.bottomMargin=dp(8);group.addView(item,lp);
+      if(modes[i].equals(current))group.check(ids[i]);
+    }
+    wide(page,group);ScrollView scroll=new ScrollView(this);scroll.addView(page);
+    new AlertDialog.Builder(this).setTitle("Security").setView(scroll).setNegativeButton("Cancel",null)
+      .setPositiveButton("Apply",(d,w)->{
+        int selected=-1;for(int i=0;i<ids.length;i++)if(ids[i]==group.getCheckedRadioButtonId())selected=i;
+        if(selected==0)setSecurityModeLocally(ControlSecurityPolicy.NORMAL,null);
+        else if(selected==1)new AlertDialog.Builder(this).setTitle("Temporary Developer access")
+          .setMessage("Developer access expires after 60 minutes. Android permissions remain required.")
+          .setNegativeButton("Cancel",null).setPositiveButton("Enable",(x,y)->setSecurityModeLocally(ControlSecurityPolicy.DEVELOPER,null)).show();
+        else if(selected==2)new AlertDialog.Builder(this).setTitle("Enable Lockdown?")
+          .setMessage("Remote input, launches, file writes and automation will be denied. Restore Normal locally when needed.")
+          .setNegativeButton("Cancel",null).setPositiveButton("Enable Lockdown",(x,y)->setSecurityModeLocally(ControlSecurityPolicy.LOCKDOWN,null)).show();
+        else if(selected==3)showCustomSecurity();
+      }).show();
+  }
+  private void showCustomSecurity(){
+    final String[] names={"Remote touch and text","Launch applications","Authorized app engine actions","Remote file transfers","ChatGPT continuation and cycles","Developer diagnostics"};
+    final String[] keys={"remote_input","app_launch","app_bridge","file_transfer","cycle_automation","developer_diagnostics"};
+    final boolean[] selected=new boolean[keys.length];
+    try{
+      JSONObject capabilities=ControlSecurityPolicy.status(this).getJSONObject("capabilities");
+      for(int i=0;i<keys.length;i++)selected[i]=capabilities.optBoolean(keys[i],false);
+    }catch(Exception unavailable){toast("Current capability policy could not be read");return;}
+    new AlertDialog.Builder(this).setTitle("Custom remote permissions")
+      .setMultiChoiceItems(names,selected,(d,i,checked)->selected[i]=checked)
+      .setNegativeButton("Cancel",null).setPositiveButton("Apply custom policy",(d,w)->setSecurityModeLocally(ControlSecurityPolicy.CUSTOM,selected)).show();
   }
   private String localExitMeaning(int code){
     switch(code){
@@ -1210,19 +1217,17 @@ public final class MainActivity extends Activity {
     option.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,14));return option;
   }
   private void showVpnImportMethod(boolean fullTunnel){
-    String[] methods={"Select a local WireGuard .conf file",
-                      "Paste WireGuard configuration"};
-    new AlertDialog.Builder(this)
-      .setTitle("Import WireGuard inside Control")
-      .setItems(methods,(d,which)->{
-        if(which==1){showVpnImportEditor(fullTunnel);return;}
-        pendingVpnFullTunnel=fullTunnel;
-        Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        picker.addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType("*/*");
-        try{startActivityForResult(picker,VPN_IMPORT_REQUEST);}
-        catch(Exception error){toast("Android file picker unavailable");}
-      }).setNegativeButton("Cancel",null).show();
+    LinearLayout body=v();pad(body,16,10);
+    wide(body,t(fullTunnel?"Entire phone routing":"Private-device routing",14,DesignSystem.TEAL,true));gap(body,8);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Import VPN profile").setView(body)
+      .setNegativeButton("Back",(d,w)->showVpnImportType()).create();
+    settingRow(body,"storage","Select a .conf file","Open Android's local document picker",()->{
+      dialog.dismiss();pendingVpnFullTunnel=fullTunnel;
+      Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);picker.addCategory(Intent.CATEGORY_OPENABLE);picker.setType("*/*");
+      try{startActivityForResult(picker,VPN_IMPORT_REQUEST);}catch(Exception unavailable){toast("Android file picker unavailable");}
+    });
+    settingRow(body,"copy","Paste configuration","Enter an existing WireGuard profile",()->{dialog.dismiss();showVpnImportEditor(fullTunnel);});
+    dialog.show();
   }
   private void showVpnImportEditor(boolean fullTunnel){
     final EditText editor=new EditText(this);
@@ -3377,49 +3382,48 @@ public final class MainActivity extends Activity {
     toast("Phone agent disabled");
   }
   private void showAwayFromHomeStatus(){
-    try{
-      JSONObject network=TransportConnectivity.report(this);
-      JSONObject direct=PhoneDirectMcp.status();
-      boolean ready=direct.optBoolean("connected",false);
-      String route=network.optString("network","offline");
-      String phase=direct.optString("phase","stopped");
-      String title=ready?"Phone relay connected":"Phone relay offline";
-      String detail=ready?"Authenticated on "+route:
-        "waiting_for_network".equals(phase)?"Waiting for a Wi-Fi, Ethernet, mobile or VPN connection.":
-        "stopped".equals(phase)?"Turn on phone access in Connections.":
-        "Trying the saved relay over "+route+".";
-      long when=direct.optLong("wire_last_authenticated_frame_ms",0);
-      if(when>0)detail+="\n\nLast response · "+java.text.DateFormat.getDateTimeInstance(
-        java.text.DateFormat.SHORT,java.text.DateFormat.MEDIUM).format(new java.util.Date(when));
-      if(!ready&&!direct.optString("last_error","").isEmpty())
-        detail+="\nLast attempt · "+direct.optString("last_stage","connection").replace('_',' ')+
-          " ("+direct.optString("last_error")+")";
-      new AlertDialog.Builder(this).setTitle(title).setMessage(detail).setPositiveButton("Close",null).show();
-    }catch(Exception e){toast("Direct connection status unavailable");}
+    LinearLayout body=v();pad(body,16,12);
+    LinearLayout summary=card();rowTitle(summary,"Direct Control link","Live authenticated relay observations",icon("devices",DesignSystem.TEAL,24));
+    TextView title=t("",18,DesignSystem.TEXT,true),networkText=t("",13,DesignSystem.MUTED,false),last=t("",13,DesignSystem.TEXT,false),error=t("",12,DesignSystem.WARNING,false);
+    margin(summary,title,12);margin(summary,networkText,8);margin(summary,last,8);margin(summary,error,7);wide(body,summary);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Connection status").setView(body)
+      .setNegativeButton("Close",null).setNeutralButton("Repair",(d,w)->fullRepair(false)).create();
+    Runnable refresh=new Runnable(){public void run(){
+      if(destroyed||!dialog.isShowing())return;
+      try{
+        JSONObject network=TransportConnectivity.report(MainActivity.this),direct=PhoneDirectMcp.status();
+        boolean ready=direct.optBoolean("connected"),validated=network.optBoolean("validated");
+        title.setText(ready?"Authenticated relay connected":direct.optString("phase","offline").replace('_',' '));
+        title.setTextColor(ready?DesignSystem.TEAL:DesignSystem.WARNING);
+        networkText.setText(network.optString("network","offline")+" · "+(validated?"Internet validated":"Internet not validated")+
+          (network.optBoolean("metered")?" · Metered":"")+
+          "\nLocal agent: "+(AgentService.running&&AgentService.listenerReady?"Ready":AgentService.running?"Starting":"Stopped"));
+        long time=direct.optLong("wire_last_authenticated_frame_ms",0);
+        last.setText("Last authenticated response\n"+(time>0?incidentTime(time):"None observed"));
+        String failure=direct.optString("last_error","");
+        error.setText(!ready&&!failure.isEmpty()?"Last failure · "+direct.optString("last_stage","connection").replace('_',' ')+" / "+failure:"");
+      }catch(Exception unavailable){title.setText("Connection evidence unavailable");title.setTextColor(DesignSystem.WARNING);networkText.setText("");last.setText("");error.setText("");}
+      handler.postDelayed(this,1500);
+    }};
+    dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));dialog.show();refresh.run();
   }
   private void showCycleStatus(){
     try{
       JSONObject ledger=ContinuationLedger.get(this).status();
       JSONObject cycle=ContinuationCycle.get(this).status();
-      String information="Development cycle: "+cycle.optString("state","idle")
-        +"\nActive: "+cycle.optBoolean("active",false)
-        +"  |  Current turn number: "+cycle.optInt("index",0)
-        +"  |  Verified replies: "+cycle.optInt("ack_count",0)
-        +"\nTotal-turn limit: "+(cycle.optBoolean("active",false)?
-          (cycle.optBoolean("overnight_unbounded",false)?"None (until stop or genuine completion)":"Owner-configured"):
-          "No cycle running")
-        +"\nSubstantial work target: ~30 minutes per turn (25-minute minimum quality warning)"
-        +"\nAction performance targets (not verified measurements): <10 seconds end-to-end; trivial navigation ~1 second"
-        +"\nCurrent chat: "+cycle.optInt("messages_in_chat",0)+"/"+cycle.optInt("chat_rollover_messages",20)+" messages"
-        +"\nAutomatic rollover count: "+cycle.optInt("rollover_count",0)
-        +"\nContinuation enabled: "+ledger.optBoolean("enabled",false)
-        +"\nCheckpoint: "+ledger.optString("state","idle")
-        +"\nLast error: "+cycle.optString("last_error","none")
-        +"\nA cycle is a long-running sequence of substantive ChatGPT turns, not one tap or one turn."
-        +"\nA real reply/receipt is required before any continuation; uncertain sends are never replayed.";
+      LinearLayout body=v();pad(body,16,12);
+      LinearLayout summary=card();rowTitle(summary,"Development cycle",cycle.optString("state","idle").replace('_',' '),icon("activity",DesignSystem.PURPLE,23));
+      margin(summary,t(cycle.optBoolean("active")?"Active":"Not running",18,cycle.optBoolean("active")?DesignSystem.TEAL:DesignSystem.MUTED,true),10);
+      margin(summary,t("Current turn · "+cycle.optInt("index")+"    Verified replies · "+cycle.optInt("ack_count"),14,DesignSystem.TEXT,true),8);
+      margin(summary,t("Messages in chat · "+cycle.optInt("messages_in_chat")+"/"+cycle.optInt("chat_rollover_messages",20),13,DesignSystem.MUTED,false),8);
+      margin(summary,t("Rollovers · "+cycle.optInt("rollover_count"),13,DesignSystem.MUTED,false),6);
+      margin(summary,t("Continuation · "+(ledger.optBoolean("enabled")?"Enabled":"Disabled")+"   Checkpoint · "+ledger.optString("state","idle"),13,DesignSystem.TEXT,false),8);
+      String failure=cycle.optString("last_error","");
+      if(!failure.isEmpty())margin(summary,t("Last error · "+failure,12,DesignSystem.WARNING,false),8);
+      wide(body,summary);
       AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Continuous development cycle status")
-        .setMessage(information).setPositiveButton("Close",null);
-      if(cycle.optBoolean("active",false))dialog.setNeutralButton("Manage cycle",(d,w)->manageCurrentCycle());
+        .setView(body).setPositiveButton("Close",null).setNeutralButton("Refresh",(d,w)->showCycleStatus());
+      if(cycle.optBoolean("active"))dialog.setNegativeButton("Manage cycle",(d,w)->manageCurrentCycle());
       dialog.show();
     }catch(Exception e){toast("Cycle status unavailable: "+e.getClass().getSimpleName());}
   }
@@ -3836,12 +3840,7 @@ public final class MainActivity extends Activity {
       "Choose another app",
       "Live capabilities & knowledge"
     };
-    // AlertDialog message and setItems are mutually exclusive in the native
-    // ListAlertController. A message hid ALL action rows on Android 17.
-    new AlertDialog.Builder(this)
-      .setTitle(label+" · "+(bridge?(approved?"Authorized":"Approval needed"):
-        "App shortcut"))
-      .setItems(actions,(dlg,which)->{
+    java.util.function.IntConsumer selectAction=which->{
         if(which==0){
           if(markTrackedApp(pkg,!tracked))
             toast(tracked?"Removed from Control shortcuts":
@@ -3913,7 +3912,26 @@ public final class MainActivity extends Activity {
           }catch(Exception e){toast("Android app settings unavailable");}
         }else if(which==(writer?6:5))showAppBridgeApprovals();
         else if(which==(writer?7:6))showPartnerKnowledge(pkg,label,bridge,approved);
-      }).setNegativeButton("Close",null).show();
+      };
+    LinearLayout content=v();pad(content,16,12);
+    LinearLayout top=h();android.widget.ImageView logo=new android.widget.ImageView(this);
+    try{logo.setImageDrawable(getPackageManager().getApplicationIcon(pkg));}catch(Exception unavailable){logo.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
+    top.addView(logo,new LinearLayout.LayoutParams(dp(54),dp(54)));
+    LinearLayout words=v();words.setPadding(dp(13),0,0,0);wide(words,t(label,18,DesignSystem.TEXT,true));margin(words,t(pkg,11,DesignSystem.MUTED,false),5);top.addView(words,new LinearLayout.LayoutParams(0,-2,1));wide(content,top);
+    margin(content,t(state,13,bridge&&approved?DesignSystem.TEAL:DesignSystem.WARNING,true),12);
+    margin(content,t(tracked?"Saved in Control apps":"Not saved in Control apps",12,DesignSystem.MUTED,false),6);gap(content,12);
+    ScrollView scroll=new ScrollView(this);scroll.addView(content);
+    AlertDialog dialog=new AlertDialog.Builder(this).setView(scroll).setNegativeButton("Close",null).create();
+    for(int index=0;index<actions.length;index++){
+      final int selected=index;
+      boolean requiresBridge=index==2||(writer&&index==3)||index==(writer?7:6);
+      if(index==1&&!bridge||requiresBridge&&(!bridge||!approved))continue;
+      String description=index==0?"Manage this shortcut":index==1?"Local signed bridge permission":requiresBridge?"Read actual authorized partner response":index==(writer?4:3)?"Open the installed application":index==(writer?5:4)?"Open Android settings":"Return to the installed catalog";
+      settingRow(content,index==1?"shield":requiresBridge?"activity":index==(writer?4:3)?"arrow":"settings",actions[index],description,()->{
+        dialog.dismiss();selectAction.accept(selected);
+      });
+    }
+    dialog.show();fitWorkspace(dialog,640);
   }
 
   private void showPartnerKnowledge(String pkg,String label,boolean bridge,boolean approved){
