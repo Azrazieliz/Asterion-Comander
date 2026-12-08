@@ -254,8 +254,9 @@ final class BrowserProtection {
                 for(String line;(line=reader.readLine())!=null;)builder.accept(line);
             }
         }
-        if(builder.parsed<MIN_RULES)throw new IOException("Cached lists contain too few usable rules");
-        return builder.build();
+        Rules rules=builder.build();
+        if(rules.network.count()<MIN_RULES)throw new IOException("Cached lists contain too few usable active rules");
+        return rules;
     }
     private void loadCached(){
         if(!folder.isDirectory())return;
@@ -331,8 +332,9 @@ final class BrowserProtection {
                         }
                     }
                 }
-                if(builder.parsed<MIN_RULES)
-                    throw new IOException("Downloaded lists contain too few usable rules");
+                Rules verified=builder.build();
+                if(verified.network.count()<MIN_RULES)
+                    throw new IOException("Downloaded lists contain too few usable active rules");
                 // Publish one atomic generation pointer only after both
                 // complete lists have been downloaded and parsed. A failed
                 // refresh leaves the previous pair active across app restarts.
@@ -343,7 +345,7 @@ final class BrowserProtection {
                 // The verified pair is already committed to disk. A failure
                 // of secondary display metadata must not keep the running
                 // matcher on its bootstrap or obsolete rules.
-                active.set(builder.build());
+                active.set(verified);
                 recoveredCache=false;
                 recoveredAt=0;
                 success=true;
@@ -352,7 +354,8 @@ final class BrowserProtection {
                     .putString("update_error","").commit();
                 reason=metadata?"EasyList + EasyPrivacy updated":"Full filters active; update metadata could not be saved";
             }catch(Exception failure){
-                reason=failure.getClass().getSimpleName();
+                String detail=failure.getMessage();
+                reason=failure.getClass().getSimpleName()+(detail==null?"":": "+detail.substring(0,Math.min(detail.length(),120)));
                 pref.edit().putString("update_error",reason).apply();
             }finally{
                 BrowserFilterCacheStore.discardStaging(folder,stageDirectory,CACHE);

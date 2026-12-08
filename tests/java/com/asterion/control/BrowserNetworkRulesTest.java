@@ -100,6 +100,25 @@ public final class BrowserNetworkRulesTest {
         expect(e,"https://assets.test/essential.css","https://publisher.test","stylesheet",false,-1);
         expect(e,"https://publisher.test/x","https://publisher.test","xmlhttprequest",false,1);
         expect(e,"https://publisher.test/x","https://other.test","xmlhttprequest",false,0);
+        check("script".equals(BrowserNetworkRules.requestType(Map.of("Accept","application/javascript,text/javascript,*/*;q=0.1"))),"explicit JS MIME evidence");
+        check("".equals(BrowserNetworkRules.requestType(Map.of("Accept","text/javascript,text/html"))),"mixed JS and HTML ambiguous");
+        BrowserNetworkRules.Builder priority=new BrowserNetworkRules.Builder();
+        check(priority.accept("||priority.test/advert.js$script,important"),"important supported");
+        check(priority.accept("@@||priority.test^$script"),"normal exception");
+        check(priority.accept("||disabled.test^$image,third-party"),"rule subject to disable");
+        check(!priority.accept("||disabled.test^$3p,image,badfilter"),"badfilter is a disable not a block");
+        check(!priority.accept("||future.test^$badfilter"),"disable can precede target");
+        check(priority.accept("||future.test^"),"target accepted before book finalization");
+        check(priority.accept("@@||ordinary.test^"),"normal exception");
+        check(priority.accept("||ordinary.test^"),"normal block");
+        check(!priority.accept("@@||ordinary.test^$badfilter"),"exception can be disabled");
+        BrowserNetworkRules.Book q=priority.build();
+        expect(q,"https://priority.test/advert.js","https://publisher.test","script",false,1);
+        expect(q,"https://priority.test/ordinary.js","https://publisher.test","script",false,-1);
+        expect(q,"https://disabled.test/img.png","https://publisher.test","image",false,0);
+        expect(q,"https://future.test/ad","https://publisher.test","",false,0);
+        expect(q,"https://ordinary.test/ad","https://publisher.test","",false,1);
+        check(q.count()==3,"disabled rules not counted as active");
         System.out.println("BROWSER_NETWORK_RULES_PASS "+checks+" assertions");
     }
 }

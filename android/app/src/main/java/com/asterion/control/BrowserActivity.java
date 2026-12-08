@@ -1630,51 +1630,44 @@ public final class BrowserActivity extends Activity {
     private void showProtectionDetails(){
         BrowserTab tab=current();
         String url=tab==null?START:tab.web.getUrl();
-        if(url==null)url=START;
-        final String currentUrl=url;
-        int blocked=tab==null?0:tab.blocked.get();
-        int popups=tab==null?0:tab.popups.get();
-        boolean siteAllowed=protection.isAllowedSite(currentUrl);
+        final String currentUrl=url==null?START:url;
         final boolean privateSite=tab!=null&&tab.privateProfile!=null;
-        String details="Status: "+(protection.isEnabled()?"Enabled":"Disabled")+
-            "\nSupported network rules: "+protection.domainRules()+
-            "\nOfficial subscriptions loaded: "+protection.subscriptionsLoaded()+
-            (protection.recoveredSubscriptions()?" (previous verified generation, refresh needed)":"")+
-            "\nRequests blocked on this tab: "+blocked+
-            "\nPopups blocked: "+popups+
-            "\nThis site excepted: "+siteAllowed+
-            "\n"+(protection.recoveredSubscriptions()?"Recovered cache date: ":"Last updated: ")+(protection.lastUpdated()>0?
-                  new java.util.Date(protection.lastUpdated()).toString():"Not downloaded")+
-            (protection.updateError().isEmpty()?"":"\nUpdate status: "+protection.updateError())+
-            "\n\nEasyList and EasyPrivacy apply to interceptable resource requests, supported URL patterns and explicit request-type metadata. Unsupported filter syntax, in-stream and opaque service-worker advertising may remain.";
-        final String[] options={"Update real filters",
-            protection.isEnabled()?"Turn shield off":"Turn shield on",
-            siteAllowed?"Protect this site":"Allow this site"};
-        new AlertDialog.Builder(this).setTitle("Browser shields")
-            .setMessage(details).setPositiveButton("Settings",(dialog,which)->
-                new AlertDialog.Builder(this).setTitle("Shields")
-                    .setItems(options,(d,index)->{
-                        if(index==0){
-                            protection.refresh(true,(ok,msg)->{
-                                notice(msg);
-                                if(ok)refreshOpenTabShields();
-                                refreshToolbar();
-                            });
-                            notice("Refreshing original filter lists");
-                        }else if(index==1){
-                            protection.setEnabled(!protection.isEnabled());
-                            refreshOpenTabShields();
-                            refreshToolbar();
-                        }else{
-                            if(privateSite){notice("Private tabs do not save site exceptions");return;}
-                            try{
-                                protection.allowSite(currentUrl,!siteAllowed);
-                                refreshOpenTabShields();
-                                refreshToolbar();
-                            }catch(Exception error){notice("Site exception unavailable");}
-                        }
-                    }).show())
-            .setNegativeButton("Close",null).show();
+        OwnerWorkspace page=new OwnerWorkspace(this,"Browser shields");
+        Runnable render=()->{
+            page.body.removeAllViews();
+            boolean on=protection.isEnabled(),full=protection.subscriptionsLoaded(),allowed=protection.isAllowedSite(currentUrl);
+            LinearLayout hero=DesignSystem.card(this);
+            String state=!on?"Protection off":allowed?"Site excepted":full?"Protection active":"Limited protection";
+            page.add(hero,page.text(state,24,on&&full&&!allowed?DesignSystem.TEAL:DesignSystem.WARNING,true));
+            TextView detail=page.text(!on?"Shield disabled":allowed?"The current site is excluded":full?"Verified subscription pair loaded":"Only the built-in bootstrap rules are available",13,DesignSystem.MUTED,false);
+            detail.setPadding(0,dp(9),0,0);page.add(hero,detail);page.add(page.body,hero);
+            page.heading("Current tab");
+            page.add(page.body,page.text((tab==null?0:tab.blocked.get())+" blocked requests",19,DesignSystem.TEXT,true));
+            page.gap(7);page.add(page.body,page.text((tab==null?0:tab.popups.get())+" blocked popups",15,DesignSystem.TEXT,false));
+            page.heading("Filter lists");
+            page.add(page.body,page.text(protection.domainRules()+" active network rules (including bootstrap)",15,DesignSystem.TEXT,true));
+            page.gap(6);page.add(page.body,page.text(protection.lastUpdated()>0?"Last verified update: "+new java.util.Date(protection.lastUpdated()):"No verified download recorded",12,DesignSystem.MUTED,false));
+            if(protection.recoveredSubscriptions())page.add(page.body,page.text("Using the previous verified filter generation.",13,DesignSystem.WARNING,false));
+            if(!protection.updateError().isEmpty())page.add(page.body,page.text(protection.updateError(),12,DesignSystem.WARNING,false));
+            page.heading("Controls");
+            page.row("shield",on?"Turn shield off":"Turn shield on","Changes apply to open and future documents",()->{
+                protection.setEnabled(!on);refreshOpenTabShields();refreshToolbar();page.dialog.dismiss();showProtectionDetails();
+            });
+            if(!privateSite&&BrowserNavigationPolicy.isWeb(currentUrl))page.row("globe",allowed?"Protect this site":"Allow this site","Only this exact site",()->{
+                try{protection.allowSite(currentUrl,!allowed);refreshOpenTabShields();refreshToolbar();page.dialog.dismiss();showProtectionDetails();}
+                catch(Exception error){notice("Site exception unavailable");}
+            });
+            page.gap(10);page.add(page.body,page.text("Counts are intercepted requests, not a measured blocking percentage. Unsupported rule syntax, opaque service workers and in-stream ads may remain.",12,DesignSystem.MUTED,false));
+        };
+        page.topAction("Update",()->{
+            if(protection.isUpdating()){notice("Filter update in progress");return;}
+            protection.refresh(true,(ok,msg)->{
+                if(isDestroyed())return;if(ok)refreshOpenTabShields();refreshToolbar();
+                if(page.dialog.isShowing())render.run();notice(msg);
+            });
+            page.add(page.body,page.text("Refreshing original filter lists…",13,DesignSystem.PURPLE,true));
+        });
+        render.run();page.show();
     }
 
     /** Password vault is a purely local native screen, never AI or JavaScript. */

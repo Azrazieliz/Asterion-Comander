@@ -75,6 +75,7 @@ final class BrowserNetworkRules {
             if(mime.equals("*/*"))continue;
             String candidate=mime.startsWith("image/")?"image":
                 mime.equals("text/css")?"stylesheet":
+                Set.of("application/javascript","text/javascript","application/ecmascript","text/ecmascript","application/x-javascript").contains(mime)?"script":
                 mime.startsWith("font/")||mime.equals("application/font-woff")?"font":
                 mime.startsWith("audio/")||mime.startsWith("video/")?"media":"";
             // Mixed HTML/image or generic application requests are ambiguous.
@@ -85,7 +86,7 @@ final class BrowserNetworkRules {
     }
     private static final class Rule {
         String domain="",pattern="",gram="";
-        boolean exception,caseSensitive,start,end;
+        boolean exception,caseSensitive,start,end,important;
         int party=0; // 0 any, 1 third-party, -1 first-party
         final Set<String> include=new HashSet<>(),exclude=new HashSet<>(),
             types=new HashSet<>(),excludedTypes=new HashSet<>();
@@ -177,6 +178,7 @@ final class BrowserNetworkRules {
                     if(r.party!=0&&r.party!=n)return null;
                     r.party=n;
                 }else if("match-case".equals(opt))r.caseSensitive=true;
+                else if("important".equals(opt)){if(r.exception)return null;r.important=true;}
                 else if(opt.startsWith("domain=")){
                     String[] domains=opt.substring(7).split("\\|",-1);
                     if(domains.length>64)return null;
@@ -225,8 +227,123 @@ final class BrowserNetworkRules {
     }
     static final class Builder {
         private final Map<String,List<Rule>> byHost=new HashMap<>(),byGram=new HashMap<>();
-        private final Set<String> seen=new HashSet<>();
+        private final Set<String> seen=new HashSet<>(),disabled=new HashSet<>();
+        private final Map<Rule,String> identities=new IdentityHashMap<>();
         private int count=0;
+        private static String identity(Rule r){
+            return r.domain+"|"+r.pattern+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+
+                "|"+new TreeSet<>(r.include)+"|"+new TreeSet<>(r.exclude)+"|"+new TreeSet<>(r.types)+"|"+new TreeSet<>(r.excludedTypes);
+        }
+        private static String removeBadfilter(String line){
+            int dollar=line.indexOf('
+        boolean accept(String line){
+            if(line==null)return false;
+            String cleaned=removeBadfilter(line.trim());
+            if(cleaned!=null){
+                Rule target=parse(cleaned);
+                if(target!=null&&disabled.size()<MAX_RULES)disabled.add(identity(target));
+                return false;
+            }
+            if(count>=MAX_RULES||seen.contains(line))return false;
+            Rule r=parse(line);
+            if(r==null)return false;
+            seen.add(line);identities.put(r,identity(r));
+            Map<String,List<Rule>> index=r.domain.isEmpty()?byGram:byHost;
+            index.computeIfAbsent(r.domain.isEmpty()?r.gram:r.domain,k->new ArrayList<>()).add(r);
+            count++;return true;
+        }
+        Book build(){
+            Map<String,List<Rule>> h=withoutDisabled(byHost),g=withoutDisabled(byGram);
+            int total=h.values().stream().mapToInt(List::size).sum()+g.values().stream().mapToInt(List::size).sum();
+            return new Book(h,g,total);
+        }
+        private Map<String,List<Rule>> withoutDisabled(Map<String,List<Rule>> source){
+            Map<String,List<Rule>> result=new HashMap<>();
+            source.forEach((key,values)->{
+                List<Rule> kept=new ArrayList<>();
+                for(Rule rule:values)if(!disabled.contains(identities.get(rule)))kept.add(rule);
+                if(!kept.isEmpty())result.put(key,kept);
+            });
+            return result;
+        }
+    }
+    static final class Book {
+        private final Map<String,List<Rule>> hosts,grams;
+        private final int count;
+        private final boolean threeGrams,fourGrams;
+        // Document exceptions are evaluated for every resource of the same
+        // page. Reuse the result in memory; no page URL is persisted here.
+        private final Map<String,Boolean> documentCache=Collections.synchronizedMap(
+            new LinkedHashMap<String,Boolean>(64,0.75f,true){
+                @Override protected boolean removeEldestEntry(Map.Entry<String,Boolean> eldest){
+                    return size()>64;
+                }
+            });
+        Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n){
+            hosts=copy(h);grams=copy(g);count=n;
+            threeGrams=grams.keySet().stream().anyMatch(k->k.length()==3);
+            fourGrams=grams.keySet().stream().anyMatch(k->k.length()==4);
+        }
+        private static Map<String,List<Rule>> copy(Map<String,List<Rule>> from){
+            Map<String,List<Rule>> out=new HashMap<>();
+            from.forEach((k,v)->out.put(k,Collections.unmodifiableList(new ArrayList<>(v))));
+            return Collections.unmodifiableMap(out);
+        }
+        int count(){return count;}
+        /** Explicit document allow rules disable shielding for the admitted
+         * document itself. They are not inferred from arbitrary resource
+         * exceptions or a cross-origin redirect. */
+        boolean documentAllowed(String page){
+            if(page==null||page.length()>MAX_URL)return false;
+            Boolean known=documentCache.get(page);
+            if(known!=null)return known;
+            final Address a;
+            try{a=new Address(page);}catch(IllegalArgumentException ex){return false;}
+            boolean allowed=false;
+            for(Rule rule:candidates(a)){
+                if(rule.exception&&rule.types.contains("document")&&
+                   rule.applies(a,a,"document",false)){allowed=true;break;}
+            }
+            documentCache.put(page,allowed);
+            return allowed;
+        }
+        private Set<Rule> candidates(Address a){
+            Set<Rule> candidates=new LinkedHashSet<>();
+            for(String h=a.host;;){
+                List<Rule> rules=hosts.get(h);if(rules!=null)candidates.addAll(rules);
+                int dot=h.indexOf('.');if(dot<0)break;h=h.substring(dot+1);
+            }
+            for(int length=MIN_GRAM;length<=GRAM;length++){
+                if(length==3&&!threeGrams||length==4&&!fourGrams)continue;
+                for(int i=0;i+length<=a.folded.length();i++){
+                    List<Rule> rules=grams.get(a.folded.substring(i,i+length));
+                    if(rules!=null)candidates.addAll(rules);
+                }
+            }
+            return candidates;
+        }
+        // -1 exception, 0 no match, 1 block
+        int decision(String resource,String page,String type,boolean navigation){
+            if(resource==null||page==null||resource.length()>MAX_URL||page.length()>MAX_URL)return 0;
+            final Address a,o;
+            try{a=new Address(resource);o=new Address(page);}catch(IllegalArgumentException ex){return 0;}
+            Set<Rule> candidates=candidates(a);
+            String effectiveType=navigation?"document":type==null?"":type;
+            boolean blocked=false,excepted=false;
+            for(Rule r:candidates){
+                if(!r.applies(a,o,effectiveType,navigation))continue;
+                if(r.important&&!r.exception)return 1;
+                if(r.exception)excepted=true;else blocked=true;
+            }
+            return excepted?-1:blocked?1:0;
+        }
+    }
+}
+);if(dollar<0)return null;
+            List<String> options=new ArrayList<>(Arrays.asList(line.substring(dollar+1).split(",",-1)));
+            if(!options.remove("badfilter")||options.contains("badfilter"))return null;
+            return line.substring(0,dollar)+(options.isEmpty()?"":"$"+String.join(",",options));
+        }
         boolean accept(String line){
             if(count>=MAX_RULES||line==null||seen.contains(line))return false;
             Rule r=parse(line);
