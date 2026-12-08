@@ -292,6 +292,11 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
     if not 200<=r.status_code<300:
         try_record("transport_error",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"phone_http_error"})
+        # A non-success input reply without a proven pre-dispatch rejection
+        # cannot establish that the accessibility action did not execute.
+        # Apply the same uncertain-outcome barrier as native WSS.
+        if path=='/input' and method=='POST':
+            raise HTTPException(503, f'Phone command outcome unknown: private LAN HTTP {r.status_code}')
         raise HTTPException(503, f'Phone returned {r.status_code}: '+r.text[:300])
     try:require_current_pairing(p)
     except HTTPException as exc:

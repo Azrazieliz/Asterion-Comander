@@ -69,3 +69,25 @@ def test_dispatched_native_rpc_error_is_uncertain(monkeypatch):
     monkeypatch.setattr(phone_bridge,"_phone_http",Native())
     with pytest.raises(HTTPException,match="outcome unknown"):
         phone_bridge._request_via_outbound_wss("/input","POST",payload(),9,PAIR["token"])
+
+
+@pytest.mark.parametrize("code",[302,400,409,500,503,504])
+def test_private_lan_input_error_stops_uncertain_session(tmp_path,monkeypatch,code):
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path/"receipts"))
+    monkeypatch.setattr(phone_bridge,"load",lambda:dict(PAIR))
+    monkeypatch.setattr(phone_bridge,"_request_via_outbound_wss",lambda *a,**kw:None)
+    calls=[]
+    class Lan:
+        def request(self,method,url,**kw):
+            calls.append((method,url))
+            return httpx.Response(code,text="reply not proving dispatch outcome")
+    monkeypatch.setattr(phone_bridge,"_phone_http",Lan())
+    ident="b"*32
+    req=sessions.SessionRequest(device="phone",stop_on_error=False,steps=[
+        steps()[0],{"kind":"health"}])
+    session_journal.reserve(ident,"phone",len(req.steps))
+    monkeypatch.setattr(sessions,"_jobs",{ident:{"state":"queued"}})
+    sessions.worker(ident,req,threading.Event(),PAIR)
+    assert sessions.status(ident)["state"]=="outcome_unknown"
+    assert session_journal.get(ident)["state"]=="outcome_unknown"
+    assert calls==[("POST",PAIR["base_url"]+"/input")]
