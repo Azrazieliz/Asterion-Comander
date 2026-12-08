@@ -56,12 +56,12 @@ async function request(path,options={}){
  return type.includes('json')?r.json():r.text();
 }
 function qp(obj){return '?'+new URLSearchParams(obj).toString()}
-function showPage(name){ if(state.page==='nexus'&&name!=='nexus'&&typeof nexusLeave==='function')nexusLeave(); if(state.page==='workflows'&&name!=='workflows'&&typeof wfLeave==='function')wfLeave(); state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='nexus'&&typeof nexusControls==='function')nexusControls();if(name==='workflows'&&typeof wfEnter==='function')wfEnter();if(name==='transfers')refreshTransfers();else {pauseTransferPolling();pauseFolderPolling();} startLive();}
+function showPage(name){ if(state.page!==name){$('#desktop-text').value='';$('#android-text').value='';} if(state.page==='nexus'&&name!=='nexus'&&typeof nexusLeave==='function')nexusLeave(); if(state.page==='workflows'&&name!=='workflows'&&typeof wfLeave==='function')wfLeave(); state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='nexus'&&typeof nexusControls==='function')nexusControls();if(name==='workflows'&&typeof wfEnter==='function')wfEnter();if(name==='transfers')refreshTransfers();else {pauseTransferPolling();pauseFolderPolling();} startLive();}
 async function connect(){
  const nextToken=$('#token').value.trim()||state.token;
  if(nextToken!==state.token&&typeof nexusLeave==='function')nexusLeave();
  if(nextToken!==state.token&&typeof wfLeave==='function')wfLeave();
- if(nextToken!==state.token)resetLiveScreen();
+ if(nextToken!==state.token){resetLiveScreen();$('#desktop-text').value='';$('#android-text').value='';}
  state.token=nextToken;
  if(!state.token){toast('Enter the Windows access key');return;}
  try{
@@ -822,6 +822,28 @@ function formatPhoneInfo(info){
  ].join('\n');
 }
 
+// BEGIN acknowledged remote text submission
+// A successful input acknowledgement consumes only the exact submitted draft.
+// An uncertain or rejected operation retains the text and is never replayed.
+async function submitRemoteText(source){
+ const field=$(source==='desktop'?'#desktop-text':'#android-text');
+ const button=$(source==='desktop'?'#desktop-type':'#android-type');
+ if(button.disabled)return false;
+ const draft=field.value;
+ if(!draft)return false;
+ const context={token:state.token,device:state.device,page:state.page};
+ if(!context.token||context.page!==(source==='desktop'?'desktop':'android')||
+    source==='phone'&&context.device!=='native')throw Error('Connect the selected device first');
+ button.disabled=true;
+ try{
+  const result=await controlInput(source,{action:'type',text:draft});
+  if(result?.ok!==true)throw Error('Input was not acknowledged; inspect the device before retrying');
+  if(state.token===context.token&&state.device===context.device&&state.page===context.page&&field.value===draft)
+   field.value='';
+  return true;
+ }finally{button.disabled=false;}
+}
+// END acknowledged remote text submission
 async function androidAction(action){
  if(state.device!=='native')throw Error('Android agent not paired');
  const a={...action};
@@ -1431,9 +1453,9 @@ bind('#desktop-backspace',()=>request('/input',{method:'POST',body:{action:'pres
 bind('#desktop-enter',()=>request('/input',{method:'POST',body:{action:'press',keys:['enter']}}));
 bind('#desktop-escape',()=>request('/input',{method:'POST',body:{action:'press',keys:['esc']}}));
 bind('#desktop-right',()=>{state.desktopRight=!state.desktopRight;$('#desktop-right').textContent='Right-click mode: '+(state.desktopRight?'ON':'OFF')});
-bind('#desktop-type',()=>request('/input',{method:'POST',body:{action:'type',text:$('#desktop-text').value}}));
+bind('#desktop-type',()=>submitRemoteText('desktop'));
 document.querySelectorAll('[data-android-key]').forEach(b=>b.addEventListener('click',()=>androidAction({action:'key',key:b.dataset.androidKey}).catch(e=>toast(e.message))));
-bind('#android-type',()=>androidAction({action:'text',text:$('#android-text').value}));
+bind('#android-type',()=>submitRemoteText('phone'));
 bind('#android-pair',async()=>{const address=prompt('Wireless debugging pairing address (IP:pairing-port):');if(!address)return;const code=prompt('Six-digit pairing code shown on your phone:');if(!code)return;const result=await request('/android/pair',{method:'POST',body:{address,code}});toast(result.output);await discover();});
 bind('#android-connect',async()=>{const address=prompt('Wireless debugging connection address (IP:connection-port):');if(!address)return;const result=await request('/android/connect',{method:'POST',body:{address}});toast(result.output);await discover();});
 bind('#android-info',async()=>{

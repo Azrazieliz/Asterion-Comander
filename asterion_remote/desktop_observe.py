@@ -8,6 +8,14 @@ def foreground():
     import ctypes
     from ctypes import wintypes
     user=ctypes.windll.user32
+    user.GetForegroundWindow.argtypes=[]
+    user.GetForegroundWindow.restype=wintypes.HWND
+    user.GetWindowTextLengthW.argtypes=[wintypes.HWND]
+    user.GetWindowTextLengthW.restype=ctypes.c_int
+    user.GetWindowTextW.argtypes=[wintypes.HWND,wintypes.LPWSTR,ctypes.c_int]
+    user.GetWindowTextW.restype=ctypes.c_int
+    user.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowThreadProcessId.restype=wintypes.DWORD
     hwnd=user.GetForegroundWindow()
     if not hwnd:
         return {"available":False,"reason":"No foreground window in this desktop session"}
@@ -15,6 +23,8 @@ def foreground():
     buf=ctypes.create_unicode_buffer(n+1)
     user.GetWindowTextW(hwnd,buf,n+1)
     pid=wintypes.DWORD()
-    user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+    thread=user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+    if not thread or not pid.value or user.GetForegroundWindow()!=hwnd:
+        return {"available":False,"reason":"Foreground window changed during observation"}
     return {"available":True,"title":buf.value,"pid":int(pid.value),
             "window_handle":int(hwnd)}

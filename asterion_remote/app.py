@@ -631,15 +631,26 @@ def desktop_input(data: DesktopInput):
         if data.action in ('click','double_click','right_click','move','drag','mouse_down','mouse_up'):
             import mss
             with mss.mss() as sct:
-                if data.monitor >= len(sct.monitors):
+                displays=sct.monitors
+                if data.monitor >= len(displays):
                     raise HTTPException(422, 'Monitor does not exist')
-                offset_x=sct.monitors[data.monitor]['left']
-                offset_y=sct.monitors[data.monitor]['top']
+                selected=displays[data.monitor]
+                offset_x,offset_y=selected['left'],selected['top']
+                points=[(data.x,data.y)]
+                if data.action=='drag':points.append((data.to_x,data.to_y))
+                for px,py in points:
+                    if not (0<=px<selected['width'] and 0<=py<selected['height']):
+                        raise HTTPException(422, 'Screen coordinate outside selected monitor')
+                    absolute=(px+offset_x,py+offset_y)
+                    # The virtual desktop's bounding rectangle may include
+                    # gaps between staggered or differently sized displays.
+                    if data.monitor==0 and not any(
+                        m['left']<=absolute[0]<m['left']+m['width'] and
+                        m['top']<=absolute[1]<m['top']+m['height'] for m in displays[1:]):
+                        raise HTTPException(422, 'Screen coordinate is between physical monitors')
         x,y=data.x+offset_x,data.y+offset_y
         to_x,to_y=data.to_x+offset_x,data.to_y+offset_y
         if data.action in ('click', 'double_click', 'right_click', 'move', 'drag', 'mouse_down', 'mouse_up'):
-            if data.x < 0 or data.y < 0 or data.to_x < 0 or data.to_y < 0:
-                raise HTTPException(422, 'Negative screen coordinate')
             if data.action == 'click': pg.click(x, y)
             elif data.action == 'double_click': pg.doubleClick(x, y)
             elif data.action == 'right_click': pg.click(x, y, button='right')
