@@ -61,6 +61,8 @@ final class BrowserProtection {
         new BrowserCosmeticFilters.Builder().build()));
     private volatile boolean enabled;
     private volatile boolean updating;
+    private volatile boolean recoveredCache;
+    private volatile long recoveredAt;
     // Accessed only on the main looper. Weak keys do not retain closed tabs.
     private static final class VisualJob {
         final long id;
@@ -111,7 +113,8 @@ final class BrowserProtection {
     boolean isUpdating(){return updating;}
     boolean subscriptionsLoaded(){return active.get().loaded;}
     int domainRules(){return active.get().network.count()+SEED.size();}
-    long lastUpdated(){return pref.getLong("updated_ms",0);}
+    long lastUpdated(){return recoveredCache?recoveredAt:pref.getLong("updated_ms",0);}
+    boolean recoveredSubscriptions(){return recoveredCache;}
     String sourceDigest(){return pref.getString("lists_sha256","");}
     String updateError(){return pref.getString("update_error","");}
     private static String host(String raw){
@@ -243,26 +246,36 @@ final class BrowserProtection {
             else if(visualCurrent(view,page,generation,observed))invalidateCosmetic(view);
         });
     }
-    private void loadCached(){
-        try{
-            if(!folder.isDirectory())return;
-            // Resolve one immutable, fully hash-verified list pair. A partial
-            // refresh or interrupted process cannot mix subscriptions.
-            File[] files=BrowserFilterCacheStore.activeFiles(folder,CACHE,MAX_SOURCE);
-            Builder builder=new Builder();
-            for(File file:files){
-                try(BufferedReader reader=new BufferedReader(new InputStreamReader(
-                        new FileInputStream(file),StandardCharsets.UTF_8))){
-                    for(String line;(line=reader.readLine())!=null;)builder.accept(line);
-                }
+    private Rules readCachedRules(File[] files)throws IOException{
+        Builder builder=new Builder();
+        for(File file:files){
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(
+                    new FileInputStream(file),StandardCharsets.UTF_8))){
+                for(String line;(line=reader.readLine())!=null;)builder.accept(line);
             }
-            if(builder.parsed>=MIN_RULES)active.set(builder.build());
-        }catch(Exception ignored){
-            // Corrupt caches are never interpreted as a successful refresh.
+        }
+        if(builder.parsed<MIN_RULES)throw new IOException("Cached lists contain too few usable rules");
+        return builder.build();
+    }
+    private void loadCached(){
+        if(!folder.isDirectory())return;
+        try{
+            active.set(readCachedRules(BrowserFilterCacheStore.activeFiles(folder,CACHE,MAX_SOURCE)));
+            return;
+        }catch(Exception invalid){/* Never mix a damaged active pair with legacy lists. */}
+        try{
+            File[] recovered=BrowserFilterCacheStore.recoverVerifiedFiles(folder,CACHE,MAX_SOURCE);
+            Rules rules=readCachedRules(recovered);
+            recoveredAt=recovered[0].getParentFile().lastModified();
+            recoveredCache=true;
+            active.set(rules);
+            pref.edit().putString("update_error","Recovered verified previous generation; refresh required").apply();
+        }catch(Exception unavailable){
+            pref.edit().putString("update_error","Full subscription cache unavailable").apply();
         }
     }
     void refresh(boolean force,Listener callback){
-        if(!force&&active.get().loaded&&
+        if(!force&&active.get().loaded&&!recoveredCache&&
            System.currentTimeMillis()-lastUpdated()<REFRESH_MS){
             if(callback!=null)new Handler(Looper.getMainLooper()).post(
                 ()->callback.updated(false,"Lists already current"));
@@ -327,13 +340,17 @@ final class BrowserProtection {
                 StringBuilder digest=new StringBuilder(64);
                 for(byte value:hash.digest())
                     digest.append(String.format(Locale.ROOT,"%02x",value&255));
-                if(!pref.edit().putLong("updated_ms",System.currentTimeMillis())
-                    .putString("lists_sha256",digest.toString())
-                    .putString("update_error","").commit())
-                    throw new IOException("Filter metadata not persisted");
+                // The verified pair is already committed to disk. A failure
+                // of secondary display metadata must not keep the running
+                // matcher on its bootstrap or obsolete rules.
                 active.set(builder.build());
+                recoveredCache=false;
+                recoveredAt=0;
                 success=true;
-                reason="EasyList + EasyPrivacy updated";
+                boolean metadata=pref.edit().putLong("updated_ms",System.currentTimeMillis())
+                    .putString("lists_sha256",digest.toString())
+                    .putString("update_error","").commit();
+                reason=metadata?"EasyList + EasyPrivacy updated":"Full filters active; update metadata could not be saved";
             }catch(Exception failure){
                 reason=failure.getClass().getSimpleName();
                 pref.edit().putString("update_error",reason).apply();

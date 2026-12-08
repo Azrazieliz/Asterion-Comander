@@ -428,12 +428,12 @@ public final class BrowserActivity extends Activity {
                 }
             }
             @Override public void onPageFinished(WebView web, String url) {
-                if(!tabs.contains(tab)||!url.equals(web.getUrl()))return;
+                if(!tabs.contains(tab)||!url.equals(web.getUrl())||!url.equals(tab.pageUrl))return;
                 tab.pageUrl=url;
                 // Cached or same-document navigations can finish without a
                 // new visual-commit callback. Require the exact WebView
                 // history entry and a nonfailed main document before saving.
-                if(tab.committedUrl==null&&BrowserNavigationPolicy.isWeb(url)&&!url.equals(tab.failedUrl)){
+                if(tab.committedUrl==null&&url.equals(tab.pageUrl)&&BrowserNavigationPolicy.isWeb(url)&&!url.equals(tab.failedUrl)){
                     android.webkit.WebBackForwardList list=web.copyBackForwardList();
                     android.webkit.WebHistoryItem item=list==null?null:list.getCurrentItem();
                     if(item!=null&&url.equals(item.getUrl())){
@@ -1442,11 +1442,13 @@ public final class BrowserActivity extends Activity {
         String details="Status: "+(protection.isEnabled()?"Enabled":"Disabled")+
             "\nSupported network rules: "+protection.domainRules()+
             "\nOfficial subscriptions loaded: "+protection.subscriptionsLoaded()+
+            (protection.recoveredSubscriptions()?" (previous verified generation, refresh needed)":"")+
             "\nRequests blocked on this tab: "+blocked+
             "\nPopups blocked: "+popups+
             "\nThis site excepted: "+siteAllowed+
-            "\nLast updated: "+(protection.lastUpdated()>0?
+            "\n"+(protection.recoveredSubscriptions()?"Recovered cache date: ":"Last updated: ")+(protection.lastUpdated()>0?
                   new java.util.Date(protection.lastUpdated()).toString():"Not downloaded")+
+            (protection.updateError().isEmpty()?"":"\nUpdate status: "+protection.updateError())+
             "\n\nEasyList and EasyPrivacy apply to interceptable resource requests, supported URL patterns and explicit request-type metadata. Unsupported filter syntax, in-stream and opaque service-worker advertising may remain.";
         final String[] options={"Update real filters",
             protection.isEnabled()?"Turn shield off":"Turn shield on",

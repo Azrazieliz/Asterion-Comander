@@ -11,6 +11,8 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.UUID;
 
 /**
@@ -20,8 +22,9 @@ import java.util.UUID;
  *
  * Earlier code renamed the two active files independently: a crash or failure
  * after the first rename permanently mixed two unrelated subscription versions.
- * Missing/corrupt generation metadata fails closed to BrowserProtection's seed
- * rules; a legacy, pre-migration cache is read only when no pointer exists.
+ * Strict active resolution never trusts a corrupted pointer or mixed pair.
+ * Separate recovery can admit a previously verified immutable generation; the
+ * legacy pre-migration pair is read only when no pointer exists.
  *
  * No Android APIs or alternative Browser engine are involved.
  */
@@ -115,6 +118,35 @@ final class BrowserFilterCacheStore {
         return files;
     }
 
+    /** Admit the newest retained complete, self-verifying generation without
+     * consulting the damaged pointer or mixing either list with legacy data.
+     * The caller marks this as recovered, not as a successful fresh update. */
+    static File[] recoverVerifiedFiles(File root,String[] names,long maxBytes)throws IOException{
+        validateNames(names);
+        if(!root.isDirectory()||Files.isSymbolicLink(root.toPath()))
+            throw new IOException("Browser subscriptions missing");
+        File[] generations=root.listFiles(f->f.getName().matches("generation-[0-9a-f]{64}")&&
+            f.isDirectory()&&!Files.isSymbolicLink(f.toPath()));
+        if(generations==null)throw new IOException("Browser generations unavailable");
+        Arrays.sort(generations,Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
+        for(int i=0;i<Math.min(generations.length,16);i++){
+            File directory=generations[i];
+            try{
+                if(!directory.getName().equals(PREFIX+hashPair(directory,names,maxBytes)))continue;
+                File[] files=new File[names.length];
+                for(int n=0;n<names.length;n++)files[n]=new File(directory,names[n]);
+                return files;
+            }catch(IOException invalid){/* try an older complete pair */}
+        }
+        throw new IOException("No retained verified browser generation");
+    }
+
+    private static boolean verifiedGeneration(File generation,String id,String[] names,long maxBytes){
+        try{return generation.isDirectory()&&!Files.isSymbolicLink(generation.toPath())&&
+            id.equals(hashPair(generation,names,maxBytes));}
+        catch(IOException invalid){return false;}
+    }
+
     /**
      * Promote the *pair*, not individual files. On failure the previous
      * pointer remains readable. Unreferenced complete generations after an
@@ -129,17 +161,23 @@ final class BrowserFilterCacheStore {
             throw new IOException("Browser refresh must use its own staging directory");
         String id = hashPair(stage, names, maxBytes);
         File generation = new File(root, PREFIX + id);
-        if (!generation.exists()) {
-            try {
-                Files.move(stage.toPath(), generation.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException failure) {
-                // A non-atomic directory swap cannot guarantee consistency.
-                throw new IOException("Atomic browser generation rename unavailable", failure);
+        // A byte-identical fresh official download must be able to repair a
+        // corrupted generation bearing the same expected digest. Move only
+        // the failed generation out of the verified namespace; never replace
+        // an intact generation or mutate a single active list in place.
+        if(Files.exists(generation.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)&&
+            !verifiedGeneration(generation,id,names,maxBytes)){
+            File quarantine=new File(root,"damaged-generation-"+UUID.randomUUID());
+            Files.move(generation.toPath(),quarantine.toPath(),StandardCopyOption.ATOMIC_MOVE);
+        }
+        if(!generation.exists()){
+            try{
+                Files.move(stage.toPath(),generation.toPath(),StandardCopyOption.ATOMIC_MOVE);
+            }catch(IOException failure){
+                throw new IOException("Atomic browser generation rename unavailable",failure);
             }
         }
-        if (!generation.isDirectory() || Files.isSymbolicLink(generation.toPath())
-                || !id.equals(hashPair(generation, names, maxBytes)))
+        if(!verifiedGeneration(generation,id,names,maxBytes))
             throw new IOException("Existing browser generation failed integrity check");
         File candidate = new File(root, "active-generation-" + UUID.randomUUID() + ".partial");
         try {

@@ -73,6 +73,15 @@ public final class BrowserFilterCacheStoreTest {
         expectFailure(()->BrowserFilterCacheStore.activeFiles(root,NAMES,1024),
                 "reject modified active generation bytes");
 
+        // Downloading the same official bytes repairs the damaged generation
+        // with that digest, rather than permanently rejecting every refresh.
+        File identical=BrowserFilterCacheStore.newStagingDirectory(root);
+        write(identical,"first-new-A\n","first-new-B\n");
+        check(id.equals(BrowserFilterCacheStore.commit(root,identical,NAMES,1024)),
+              "same-digest corruption repaired");
+        check(read(BrowserFilterCacheStore.activeFiles(root,NAMES,1024)[0]).equals("first-new-A\n"),
+              "identical official bytes restored");
+
         File repair=BrowserFilterCacheStore.newStagingDirectory(root);
         write(repair,"repaired-A\n","repaired-B\n");
         BrowserFilterCacheStore.commit(root,repair,NAMES,1024);
@@ -98,6 +107,19 @@ public final class BrowserFilterCacheStoreTest {
         Files.writeString(new File(root,"active-generation.txt").toPath(),"not-an-id");
         expectFailure(()->BrowserFilterCacheStore.activeFiles(root,NAMES,1024),
                 "invalid pointer fails closed rather than reads legacy");
+        File[] recovered=BrowserFilterCacheStore.recoverVerifiedFiles(root,NAMES,1024);
+        String recoveredA=read(recovered[0]),recoveredB=read(recovered[1]);
+        check(recovered[0].getParentFile().equals(recovered[1].getParentFile()),"one immutable recovered pair");
+        check((recoveredA.equals("first-new-A\n")&&recoveredB.equals("first-new-B\n"))||
+              (recoveredA.equals("repaired-A\n")&&recoveredB.equals("repaired-B\n")),"never recover legacy or mixed lists");
+        // Even when the newest retained generation is damaged, an older
+        // separately verified generation can be admitted.
+        Files.writeString(recovered[0].toPath(),"damaged-again");
+        File[] older=BrowserFilterCacheStore.recoverVerifiedFiles(root,NAMES,1024);
+        check(!older[0].getParentFile().equals(recovered[0].getParentFile()),"skip corrupt recovered generation");
+        Files.writeString(older[0].toPath(),"damaged-all");
+        expectFailure(()->BrowserFilterCacheStore.recoverVerifiedFiles(root,NAMES,1024),
+                "no unverified fallback when all generations are corrupted");
         System.out.println("BROWSER_ATOMIC_CACHE_PASS "+checks+" assertions");
     }
 }
