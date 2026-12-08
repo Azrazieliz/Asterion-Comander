@@ -91,6 +91,9 @@ public final class MainActivity extends Activity {
   private boolean pendingVpnKeepLan=false;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
+  // Read-only health observations must not queue behind owner transfers, VPN
+  // measurements or other slow user operations.
+  private final ExecutorService healthIo=Executors.newSingleThreadExecutor();
   private SharedPreferences prefs;
   private LinearLayout root,navbar,content,homeBody,healthBody,devicesBody;
   private FrameLayout stage;
@@ -100,7 +103,7 @@ public final class MainActivity extends Activity {
   private final TextView[] tabLabels=new TextView[5];
   private TextView headerStatus,pcName,pcConnection,homeAgent,homeBattery,homeMemory,homeThermal,homeConnectionIssue,connectionIssue;
   private TextView healthBattery,healthTemp,healthMemory,healthStorage,healthThermal,healthWifi,healthActionStatus,pcPerformanceActionStatus;
-  private TextView remoteConnection,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
+  private TextView remoteConnection,screenConnection,remoteHeading,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
   private String activeTransferId=null;
   private int transferPollGeneration=0;
   private boolean transferSubmitting=false;
@@ -115,7 +118,9 @@ public final class MainActivity extends Activity {
   private TextView securitySummary;
   private int currentTab=0;
   private String pendingRemoteSection="desktop";
-  private boolean webStarted=false,hostRefreshing=false;
+  private boolean webStarted=false,remoteReady=false,hostRefreshing=false;
+  private String remoteLoadedOrigin="",remoteLoadedToken="";
+  private long remoteLastAttempt=0;
   private boolean fullRepairInProgress=false;
   private String fullRepairTicket="";
   private String workerPhoneState="Windows-to-phone connection not checked yet";
@@ -306,8 +311,8 @@ public final class MainActivity extends Activity {
   }
   private View remotePage(){LinearLayout layout=v();layout.setPadding(dp(17),dp(11),dp(17),dp(14));
     LinearLayout title=h();LinearLayout labels=v();labels.addView(eyebrow("REMOTE VIEW"));margin(labels,t("Remote control",21,DesignSystem.TEXT,true),7);title.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->{if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE){web.evaluateJavascript("(function(){if(typeof state!==\'undefined\'&&state.page===\'android\'&&typeof discover===\'function\'){discover();}else if(typeof startLive===\'function\'){startLive();}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
-    remoteConnection=t("Checking Windows connection…",12,DesignSystem.MUTED,false);margin(layout,remoteConnection,10);gap(layout,10);
+    LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->{if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE){web.evaluateJavascript("(function(){if(typeof state!==\'undefined\'&&state.page===\'android\'&&typeof discover===\'function\'){discover();}else if(typeof startLive===\'function\'){startLive();}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
+    screenConnection=t("Checking Windows connection…",12,DesignSystem.MUTED,false);margin(layout,screenConnection,10);gap(layout,10);
     LinearLayout remoteTabs=h();
     action(remoteTabs,"PC","monitor",false,()->showRemoteSection("desktop"));
     action(remoteTabs,"Phone","phone",false,()->showRemoteSection("android"));
@@ -317,21 +322,39 @@ public final class MainActivity extends Activity {
     web=new WebView(this);web.setBackgroundColor(DesignSystem.SURFACE);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);
     settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setCacheMode(WebSettings.LOAD_NO_CACHE);settings.setBuiltInZoomControls(false);settings.setDisplayZoomControls(false);
     web.setWebViewClient(new WebViewClient(){
-      @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !ControlPrivateVpn.pairedLanStillValid(MainActivity.this)||!sameOrigin(request.getUrl().toString(),prefs.getString("url",""));}
-      @Override public void onPageFinished(WebView view,String url){if(!ControlPrivateVpn.pairedLanStillValid(MainActivity.this)||!sameOrigin(url,prefs.getString("url","")))return;
-        String token=prefs.getString("token","");
+      @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !remoteBindingCurrent()||!sameOrigin(request.getUrl().toString(),remoteLoadedOrigin);}
+      @Override public void onPageFinished(WebView view,String url){if(!webStarted||!remoteBindingCurrent()||!sameOrigin(url,remoteLoadedOrigin)||!url.equals(view.getUrl()))return;
+        String token=remoteLoadedToken;
+        remoteReady=true;
+        if(emptyRemote!=null)emptyRemote.setVisibility(View.GONE);
+        view.setVisibility(View.VISIBLE);
+        if(screenConnection!=null)screenConnection.setText("Dashboard loaded · verifying live stream");
         String css="header,footer,.headline,.authbar,.notice,.tabs{display:none!important}.app{padding:7px 9px!important}main{margin:0!important}.tabs{margin:0 0 12px!important}.tabs button{padding:9px 14px!important}.tabs button[data-page=files],.tabs button[data-page=processes],.tabs button[data-page=system]{display:none!important}.sectiontitle{flex-wrap:wrap!important}body{background:#13192b!important}.phone-viewer{min-height:270px!important}";
         String script="(function(){if(!document.getElementById('asterion-embedded')){const st=document.createElement('style');st.id='asterion-embedded';st.textContent="+JSONObject.quote(css)+";document.head.appendChild(st);}const t=document.querySelector('#token');const b=document.querySelector('#connect');if(t&&b){t.value="+JSONObject.quote(token)+";b.click();}})()";
         view.evaluateJavascript(script,null);
          view.evaluateJavascript("(function(){if(typeof showPage==='function')showPage("+
            JSONObject.quote(pendingRemoteSection)+");})()",null);
       }
+      @Override public void onReceivedError(WebView view,WebResourceRequest request,android.webkit.WebResourceError error){
+        if(request.isForMainFrame()&&webStarted&&sameOrigin(request.getUrl().toString(),remoteLoadedOrigin))
+          remoteUnavailable("Dashboard unavailable","Could not load the paired Windows dashboard. Check the connection or retry.");
+      }
+      @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,android.webkit.WebResourceResponse response){
+        if(request.isForMainFrame()&&webStarted&&sameOrigin(request.getUrl().toString(),remoteLoadedOrigin))
+          remoteUnavailable("Dashboard unavailable","Windows returned HTTP "+response.getStatusCode()+". Check the connection or retry.");
+      }
+      @Override public void onReceivedSslError(WebView view,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
+        handler.cancel();
+        if(webStarted&&error!=null&&sameOrigin(error.getUrl(),remoteLoadedOrigin))
+          remoteUnavailable("Certificate verification failed","The paired dashboard could not be verified.");
+      }
     });frame.addView(web,new FrameLayout.LayoutParams(-1,-1));
     emptyRemote=v();emptyRemote.setGravity(Gravity.CENTER);pad(emptyRemote,24,16);
     DesignSystem.Icon big=icon("monitor",DesignSystem.PURPLE,42);emptyRemote.addView(big);
-    TextView heading=t("Connect to your PC",21,DesignSystem.TEXT,true);heading.setGravity(Gravity.CENTER);margin(emptyRemote,heading,18);
+    remoteHeading=t("Connect to your PC",21,DesignSystem.TEXT,true);remoteHeading.setGravity(Gravity.CENTER);margin(emptyRemote,remoteHeading,18);
     remotePlaceholder=t("Pair your Windows agent to stream the desktop and control it remotely.",13,DesignSystem.MUTED,false);remotePlaceholder.setGravity(Gravity.CENTER);margin(emptyRemote,remotePlaceholder,12);
-    gap(emptyRemote,22);button(emptyRemote,"Set up Windows link","devices",true,()->show(3));frame.addView(emptyRemote,new FrameLayout.LayoutParams(-1,-1));
+    gap(emptyRemote,22);button(emptyRemote,"Retry dashboard","refresh",true,()->connectRemote(true));
+    gap(emptyRemote,9);button(emptyRemote,"Connection settings","devices",false,()->show(3));frame.addView(emptyRemote,new FrameLayout.LayoutParams(-1,-1));
     layout.addView(frame,new LinearLayout.LayoutParams(-1,0,1));return layout;
   }
   private View scrollHealth(){healthBody=v();wide(healthBody,eyebrow("LIVE DEVICE DIAGNOSTICS"));sectionTitle(healthBody,"Health & performance","");gap(healthBody,21);
@@ -1836,7 +1859,7 @@ public final class MainActivity extends Activity {
       conn=ControlPrivateVpn.openPairedPc(this,new URL(host+path));
       conn.setInstanceFollowRedirects(false);
       conn.setRequestMethod("GET");
-      conn.setConnectTimeout(4000);conn.setReadTimeout(8000);
+      conn.setConnectTimeout(4000);conn.setReadTimeout("/api/v1/diagnostics/coverage".equals(path)?16000:8000);
       conn.setRequestProperty("Authorization","Bearer "+token);
       if(conn.getResponseCode()!=200)throw new IllegalStateException(
         "Windows HTTP "+conn.getResponseCode());
@@ -1950,7 +1973,7 @@ public final class MainActivity extends Activity {
         if(!pkg.matches("[A-Za-z0-9_.]{3,180}")||
             (!term.isEmpty()&&!pkg.toLowerCase(Locale.ROOT).contains(term)&&!name.toLowerCase(Locale.ROOT).contains(term)))continue;
         boolean observed=app.optBoolean("recent_instrumented_event_observed"),discovered=app.optBoolean("partner_bridge_discovered"),approved=app.optBoolean("partner_bridge_approved");
-        String bridgeStatus=!bridges?"Bridge status unavailable":approved&&discovered?"Bridge approved":discovered?"Approval required":"Bridge not discovered";
+        String bridgeStatus=!bridges?"Bridge status unavailable":approved&&discovered?"Bridge approved":discovered?"Requires local approval":"Bridge not discovered";
         LinearLayout row=clickableCard(()->{
           dialog.dismiss();inspectCoverageApp(pkg,name);
         });
@@ -2004,7 +2027,7 @@ public final class MainActivity extends Activity {
        &&!"diagnostics".equals(section))return;
     pendingRemoteSection=section;
     if(currentTab!=1)show(1);
-    if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE)
+    if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE)
       web.evaluateJavascript(
         "(function(){if(typeof showPage==='function')showPage("+
         JSONObject.quote(section)+");})()",null);
@@ -2935,23 +2958,46 @@ public final class MainActivity extends Activity {
   }
   private void save(){prefs.edit().putString("url",serverUrl.getText().toString().trim())
     .putString("phoneip",localAddress.getText().toString().trim()).apply();updateHealth();}
-  void suspendChangedPairedLan(){
-    if(ControlPrivateVpn.pairedLanStillValid(this))return;
-    if(webStarted&&web!=null){
-      web.stopLoading();web.loadUrl("about:blank");webStarted=false;
-      web.setVisibility(View.GONE);
-    }
+  private boolean remoteBindingCurrent(){
+    return !remoteLoadedOrigin.isEmpty()&&!remoteLoadedToken.isEmpty()&&
+      remoteLoadedOrigin.equals(prefs.getString("url","").replaceAll("/+$",""))&&
+      remoteLoadedToken.equals(prefs.getString("token",""))&&ControlPrivateVpn.pairedLanStillValid(this);
+  }
+  private void remoteUnavailable(String heading,String detail){
+    webStarted=false;remoteReady=false;remoteLoadedOrigin="";remoteLoadedToken="";
+    if(web!=null){web.stopLoading();web.loadUrl("about:blank");web.setVisibility(View.INVISIBLE);}
+    if(remoteHeading!=null)remoteHeading.setText(heading);
+    if(remotePlaceholder!=null)remotePlaceholder.setText(detail);
     if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);
+    if(screenConnection!=null)screenConnection.setText(heading);
+  }
+  void suspendChangedPairedLan(){
+    if(ControlPrivateVpn.pairedLanStillValid(this)){
+      if(webStarted&&!remoteBindingCurrent())
+        remoteUnavailable("Pairing changed","Reload the dashboard for the current authorized Windows computer.");
+      return;
+    }
+    if(webStarted||remoteReady||emptyRemote!=null&&emptyRemote.getVisibility()!=View.VISIBLE)
+      remoteUnavailable("Private connection changed","Restore the original paired LAN or verified VPN route before using the Windows dashboard.");
     if(remoteConnection!=null)remoteConnection.setText("Original paired LAN changed · reconnect VPN before using Windows LAN");
   }
-  private void connectRemote(boolean force){String url=prefs.getString("url","");String token=prefs.getString("token","");
-    if(!ControlPrivateVpn.pairedLanStillValid(this)){suspendChangedPairedLan();return;}
+  private void connectRemote(boolean force){
+    String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
+    if(!ControlPrivateVpn.pairedLanStillValid(this)){
+      remoteUnavailable("Private connection changed","Restore the original paired LAN or verified VPN route before using the Windows dashboard.");return;
+    }
     if(!url.matches("(?i)^https?://[^\\s/]+(?:/.*)?$")||token.isEmpty()){
-      if(remoteConnection!=null)remoteConnection.setText("Not paired · Open Devices to configure");
-      if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);if(web!=null)web.setVisibility(View.GONE);return;}
-    if(remoteConnection!=null)remoteConnection.setText("Connecting to "+url.replaceFirst("^https?://",""));
-    emptyRemote.setVisibility(View.GONE);web.setVisibility(View.VISIBLE);
-    if(force||!webStarted){webStarted=true;web.loadUrl(url.replaceAll("/+$","")+"/?embedded=1");}
+      remoteUnavailable("Connect to your PC","Pair the Windows agent in Connections to open the remote workspace.");return;
+    }
+    if(!force&&webStarted&&remoteBindingCurrent())return;
+    remoteLastAttempt=android.os.SystemClock.elapsedRealtime();
+    remoteReady=false;webStarted=true;remoteLoadedOrigin=url;remoteLoadedToken=token;
+    web.stopLoading();web.setVisibility(View.INVISIBLE);
+    if(remoteHeading!=null)remoteHeading.setText("Opening paired dashboard");
+    if(remotePlaceholder!=null)remotePlaceholder.setText("Waiting for the Windows workspace to load.");
+    if(screenConnection!=null)screenConnection.setText("Connecting to paired Windows worker…");
+    if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);
+    web.loadUrl(url+"/?embedded=1");
   }
   private void updateHealth(){try{
     Intent b=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));int level=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
@@ -3034,7 +3080,9 @@ public final class MainActivity extends Activity {
     if(headerStatus!=null)headerStatus.setText(
        captureFresh?"LOCAL CAPTURE LIVE":AgentService.running?"PHONE SERVICE ON":"ON DEVICE");
     updateConnectionIssue();
-    if(!hostRefreshing&&(currentTab==0||currentTab==2||currentTab==3)&&System.currentTimeMillis()-lastHostRefresh>12000){lastHostRefresh=System.currentTimeMillis();checkHost();}
+    long observedNow=android.os.SystemClock.elapsedRealtime();
+    if(!hostRefreshing&&observedNow-lastHostRefresh>12000){checkHost();}
+    if(currentTab==1&&!webStarted&&!prefs.getString("token","").isEmpty()&&ControlPrivateVpn.pairedLanStillValid(this)&&observedNow-remoteLastAttempt>15000)connectRemote(false);
   }catch(Exception ignored){} }
   private void applyPerformanceAction(String mode){
     try{
@@ -3107,6 +3155,8 @@ public final class MainActivity extends Activity {
     return true;
   }
   private void checkHost(){
+    if(destroyed||hostRefreshing)return;
+    lastHostRefresh=android.os.SystemClock.elapsedRealtime();
     // Avoid a doomed private HTTP request on cellular or after the one
     // approved VPN LAN exception has become invalid. Do not suppress
     // working LAN telemetry merely because WSS is also connected.
@@ -3123,19 +3173,22 @@ public final class MainActivity extends Activity {
     }
     hostRefreshing=true;
     final Network checkedNetwork=getSystemService(ConnectivityManager.class).getActiveNetwork();
-    io.execute(()->{
+    try{healthIo.execute(()->{
       boolean phoneVerified=false;
       String status="Offline · Check connection",metric="Windows telemetry unavailable";
       String peer="Worker not reachable",hostLabel="Paired Windows computer";
       try{
         HttpURLConnection c=ControlPrivateVpn.openPairedPc(this,new URL(url+"/api/v1/device-health"));
         try{
+          c.setInstanceFollowRedirects(false);
           c.setConnectTimeout(2400);c.setReadTimeout(2600);
           c.setRequestProperty("Authorization","Bearer "+token);
           int code=c.getResponseCode();
           if(code==200){
-            byte[] bytes=c.getInputStream().readNBytes(500000);
+            byte[] bytes=c.getInputStream().readNBytes(500001);
+            if(bytes.length>500000)throw new java.io.IOException("Health response too large");
             JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            if(data.optString("host","").isBlank()||data.optJSONObject("memory")==null)throw new java.io.IOException("Invalid Windows telemetry");
             status="Online · Secure key accepted";
             String observedHost=data.optString("host","").strip();
             if(!observedHost.isEmpty()&&observedHost.length()<=128&&observedHost.chars().noneMatch(c1->c1<32||c1==127))hostLabel=observedHost;
@@ -3156,6 +3209,7 @@ public final class MainActivity extends Activity {
         if(status.startsWith("Online")){
           HttpURLConnection phoneConn=ControlPrivateVpn.openPairedPc(this,new URL(url+"/api/v1/phone"));
           try{
+            phoneConn.setInstanceFollowRedirects(false);
             phoneConn.setConnectTimeout(2800);phoneConn.setReadTimeout(4500);
             phoneConn.setRequestProperty("Authorization","Bearer "+token);
             int code=phoneConn.getResponseCode();
@@ -3200,7 +3254,7 @@ public final class MainActivity extends Activity {
           state.startsWith("Online")?"Windows worker online":state);
         updateConnectionIssue();
       });
-    });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){hostRefreshing=false;}
   }
   private void startAgent(){try{
     // Notification permission is not a prerequisite for a user-started foreground agent.
@@ -4179,7 +4233,7 @@ public final class MainActivity extends Activity {
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();
   }
-  @Override protected void onDestroy(){destroyed=true;handler.removeCallbacks(ticker);io.shutdownNow();if(web!=null){web.destroy();}super.onDestroy();}
+  @Override protected void onDestroy(){destroyed=true;handler.removeCallbacks(ticker);io.shutdownNow();healthIo.shutdownNow();remoteLoadedToken="";if(web!=null){web.destroy();}super.onDestroy();}
   @Override protected void onNewIntent(Intent intent){
     super.onNewIntent(intent);setIntent(intent);
     if(intent.getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));
