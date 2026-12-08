@@ -2633,8 +2633,8 @@ public final class MainActivity extends Activity {
     String url=prefs.getString("url","").replaceAll("/+$","");
     String token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
-    if(useReverseWindowsRoute()&&PhoneDirectMcp.supportsWindowsOperation(method,path)){
-      JSONObject receipt=PhoneDirectMcp.requestWindows(this,method,path,token,body);
+    if(useReverseWindowsRoute()&&WindowsReverseRpc.supportsWindowsOperation(method,path)){
+      JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,token,body);
       int code=receipt.getInt("status");JSONObject parsed=receipt.getJSONObject("body");
       if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
       return parsed;
@@ -3223,7 +3223,7 @@ public final class MainActivity extends Activity {
     }catch(Exception unavailable){return false;}
   }
   private JSONObject windowsHealthRequest(String url,String token,String path,boolean reverse,int connectMs,int readMs,int limit)throws Exception{
-    if(reverse)return PhoneDirectMcp.requestWindows(this,"GET",path,token,null);
+    if(reverse)return WindowsReverseRpc.requestWindows(this,"GET",path,token,null);
     HttpURLConnection c=ControlPrivateVpn.openPairedPc(this,new URL(url+path));
     try{
       c.setInstanceFollowRedirects(false);c.setConnectTimeout(connectMs);c.setReadTimeout(readMs);

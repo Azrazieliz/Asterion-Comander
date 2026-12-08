@@ -31,7 +31,6 @@ final class PhoneDirectMcp {
   private static final AtomicBoolean STARTED=new AtomicBoolean(false);
   private static volatile boolean stop=false,connected=false;
   private static volatile Socket active;
-  private static volatile ReverseSession reverseSession;
   private static volatile String phase="stopped",lastError="",lastStage="idle",lastErrorDetail="";
   private static volatile Network socketNetwork;
   private static volatile String socketRoute="";
@@ -237,7 +236,7 @@ final class PhoneDirectMcp {
     if(!upgraded||!connection||!accepted)
       throw new java.io.IOException("Invalid authenticated WSS upgrade response");
   }
-  private static void writeMasked(OutputStream out,int opcode,byte[] payload)throws Exception{
+  static void writeMasked(OutputStream out,int opcode,byte[] payload)throws Exception{
     synchronized(out){writeFrame(out,opcode,payload);}
   }
   private static void writeFrame(OutputStream out,int opcode,byte[] payload)throws Exception{
@@ -328,109 +327,6 @@ final class PhoneDirectMcp {
     if(failure!=null)throw failure;
     throw new IOException("No route to the authenticated Control endpoint");
   }
-  // A phone-originated Windows operation uses the same pinned TLS connection.
-  // Never send the Windows bearer to a public or arbitrary HTTP origin.
-  static boolean supportsWindowsOperation(String method,String path){
-    if("GET".equals(method))return path.equals("/api/v1/device-health")||
-      path.equals("/api/v1/phone")||path.equals("/api/v1/phone/exports")||
-      path.matches("/api/v1/phone/(transfers|folder-operations)/[a-f0-9]{32}");
-    if(!"POST".equals(method))return false;
-    return path.equals("/api/v1/phone/transfers")||path.equals("/api/v1/phone/transfer-batches")||
-      path.equals("/api/v1/phone/exports/receive")||path.equals("/api/v1/phone/folder-operations")||
-      path.matches("/api/v1/phone/transfers/[a-f0-9]{32}/(resume|cancel)")||
-      path.matches("/api/v1/phone/exports/[a-f0-9]{32}/resume")||
-      path.matches("/api/v1/phone/folder-operations/[a-f0-9]{32}/cancel");
-  }
-  static JSONObject requestWindows(Context context,String method,String path,String bearer,JSONObject body)throws Exception{
-    if(!supportsWindowsOperation(method,path))throw new IOException("Unsupported paired Windows operation");
-    if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())
-      throw new IllegalStateException("Windows operation requires background execution");
-    if(bearer==null||bearer.length()<32||bearer.length()>512||
-       !bearer.equals(context.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","")))
-      throw new IOException("Original Windows pairing changed");
-    ReverseSession session=reverseSession;
-    if(session==null||!session.current())throw new IOException("No authenticated Windows reverse session");
-    JSONObject answer=session.request(method,path,bearer,body);
-    if(!session.current()||!bearer.equals(context.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","")))
-      throw new IOException("Windows operation outcome unknown after route or pairing change");
-    return answer;
-  }
-  private static final class ReverseSession {
-    final AgentService owner;
-    final ConnectivityManager manager;
-    final Network network;
-    final SSLSocket socket;
-    final OutputStream out;
-    final String phoneToken;
-    final java.util.concurrent.Semaphore slots=new java.util.concurrent.Semaphore(4);
-    final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.CompletableFuture<JSONObject>> pending=
-        new java.util.concurrent.ConcurrentHashMap<>();
-    final java.util.concurrent.ExecutorService writer=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
-      Thread thread=new Thread(r,"asterion-windows-rpc-writer");thread.setDaemon(true);return thread;
-    });
-    volatile boolean closed=false;
-    ReverseSession(AgentService owner,ConnectivityManager manager,Network network,SSLSocket socket,
-        OutputStream out,String token){
-      this.owner=owner;this.manager=manager;this.network=network;this.socket=socket;
-      this.out=out;this.phoneToken=token;
-    }
-    boolean current(){
-      return !closed&&!stop&&connected&&reverseSession==this&&active==socket&&
-        network.equals(manager.getActiveNetwork())&&owner.authenticatedSessionActive(phoneToken);
-    }
-    JSONObject request(String method,String path,String bearer,JSONObject body)throws Exception{
-      if(!slots.tryAcquire())throw new IOException("Windows operation concurrency limit reached");
-      String id=java.util.UUID.randomUUID().toString().replace("-","");
-      java.util.concurrent.CompletableFuture<JSONObject> result=new java.util.concurrent.CompletableFuture<>();
-      pending.put(id,result);
-      try{
-        JSONObject command=new JSONObject().put("method",method).put("path",path)
-          .put("bearer",bearer).put("body",body==null?JSONObject.NULL:body);
-        byte[] raw=new JSONObject().put("windows_request",id).put("operation",command)
-          .toString().getBytes(StandardCharsets.UTF_8);
-        if(raw.length>128*1024)throw new IOException("Windows operation exceeds request budget");
-        writer.execute(()->{
-          try{
-            if(!current()||pending.get(id)!=result||
-                !bearer.equals(owner.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","")))
-              throw new IOException("Original Windows session changed before dispatch");
-            writeMasked(out,1,raw);
-          }catch(Exception e){
-            result.completeExceptionally(new IOException("Windows operation outcome unknown"));
-            try{socket.close();}catch(IOException ignored){}
-          }
-        });
-        // The deadline includes queued or blocked TLS writes. Abort only this
-        // exact session; a successor connection must never be closed here.
-        try{return result.get(18,java.util.concurrent.TimeUnit.SECONDS);}
-        catch(java.util.concurrent.TimeoutException|InterruptedException e){
-          if(e instanceof InterruptedException)Thread.currentThread().interrupt();
-          try{socket.close();}catch(IOException ignored){}
-          throw new IOException("Windows operation outcome unknown; do not replay",e);
-        }catch(java.util.concurrent.ExecutionException e){
-          throw new IOException("Windows operation outcome unknown; do not replay",e);
-        }
-      }finally{pending.remove(id,result);slots.release();}
-    }
-    void receive(JSONObject message)throws Exception{
-      String id=message.optString("windows_response","");
-      if(!id.matches("[a-f0-9]{32}")||message.length()!=3)
-        throw new IOException("Invalid Windows reverse response");
-      java.util.concurrent.CompletableFuture<JSONObject> result=pending.get(id);
-      if(result==null)return; // late receipt cannot satisfy a successor operation
-      Object code=message.opt("status");
-      if(!(code instanceof Integer)||((Integer)code)<200||((Integer)code)>599||
-          message.optJSONObject("body")==null)
-        throw new IOException("Invalid Windows reverse receipt");
-      if(!current())throw new IOException("Windows reverse session changed");
-      result.complete(message);
-    }
-    void close(){
-      closed=true;writer.shutdownNow();
-      for(java.util.concurrent.CompletableFuture<JSONObject> result:pending.values())
-        result.completeExceptionally(new IOException("Windows session disconnected; outcome unknown"));
-    }
-  }
   private static void session(AgentService owner,ConnectivityManager manager,Network network,
       CellularEndpoint endpoint,String pairedToken)throws Exception{
     try(SSLSocket sock=openBoundTlsSocket(manager,network,endpoint)){
@@ -445,8 +341,8 @@ final class PhoneDirectMcp {
       outstandingPingAtMs=0;
       ControlEventJournal.write(owner,"transport_connected","wss_upgrade","connected","authenticated",0);
       InputStream in=sock.getInputStream();OutputStream out=sock.getOutputStream();
-      ReverseSession reverse=new ReverseSession(owner,manager,network,sock,out,pairedToken);
-      reverseSession=reverse;
+      WindowsReverseRpc.Session reverse=WindowsReverseRpc.attach(owner,sock,out,
+        ()->!stop&&connected&&active==sock&&network.equals(manager.getActiveNetwork())&&owner.authenticatedSessionActive(pairedToken));
       try{while(!stop){
         Frame frame;
         try{frame=readFrame(in);}
@@ -496,7 +392,7 @@ final class PhoneDirectMcp {
         writeMasked(out,1,response.toString().getBytes(StandardCharsets.UTF_8));
         lastSuccess=System.currentTimeMillis();
       }}finally{
-        reverse.close();if(reverseSession==reverse)reverseSession=null;
+        WindowsReverseRpc.detach(reverse);
       }
     }
   }
