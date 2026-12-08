@@ -40,6 +40,16 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.mayCommitEnrollment("attempt","attempt",false,false,true));
         for(int i=0;i<32;i++)expect(i==31,VpnEvidencePolicy.fullRoute(
             (i&1)!=0,(i&2)!=0,(i&4)!=0,(i&8)!=0,(i&16)!=0?2:0));
+        for(int i=0;i<8;i++)expect(i==7,VpnEvidencePolicy.freshReturnReceipt((i&1)!=0,(i&2)!=0,"native_wss",(i&4)!=0));
+        expect(false,VpnEvidencePolicy.freshReturnReceipt(true,true,"unknown",true));
+        expect(true,VpnEvidencePolicy.freshReturnReceipt(true,true,"private_lan",true));
+        byte[] host=java.net.InetAddress.getByName("192.168.1.42").getAddress();
+        VpnRouteScope.Prefix network=new VpnRouteScope.Prefix(java.net.InetAddress.getByName("192.168.1.0").getAddress(),24);
+        java.util.List<VpnRouteScope.Prefix> split=VpnRouteScope.minusHost(network,host);
+        expect(true,VpnEvidencePolicy.excludesPairedHost(split,host,false));
+        expect(false,VpnEvidencePolicy.excludesPairedHost(split,host,true));
+        expect(false,VpnEvidencePolicy.excludesPairedHost(java.util.List.of(network),host,false));
+        expect(false,VpnEvidencePolicy.excludesPairedHost(java.util.List.of(),host,false));
         expect(true,VpnEvidencePolicy.comparable("wifi","wifi",100,1000));
         expect(false,VpnEvidencePolicy.comparable("wifi","cellular",100,1000));
         expect(false,VpnEvidencePolicy.comparable("unknown","unknown",100,1000));

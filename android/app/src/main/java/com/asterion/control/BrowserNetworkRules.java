@@ -228,7 +228,6 @@ final class BrowserNetworkRules {
     static final class Builder {
         private final Map<String,List<Rule>> byHost=new HashMap<>(),byGram=new HashMap<>();
         private final Set<String> seen=new HashSet<>(),disabled=new HashSet<>();
-        private final Map<Rule,String> identities=new IdentityHashMap<>();
         private int count=0;
         private static String identity(Rule r){
             return r.domain+"|"+r.pattern+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+
@@ -247,7 +246,7 @@ final class BrowserNetworkRules {
             if(count>=MAX_RULES||seen.contains(line))return false;
             Rule r=parse(line);
             if(r==null)return false;
-            seen.add(line);identities.put(r,identity(r));
+            seen.add(line);
             Map<String,List<Rule>> index=r.domain.isEmpty()?byGram:byHost;
             index.computeIfAbsent(r.domain.isEmpty()?r.gram:r.domain,k->new ArrayList<>()).add(r);
             count++;return true;
@@ -261,7 +260,7 @@ final class BrowserNetworkRules {
             Map<String,List<Rule>> result=new HashMap<>();
             source.forEach((key,values)->{
                 List<Rule> kept=new ArrayList<>();
-                for(Rule rule:values)if(!disabled.contains(identities.get(rule)))kept.add(rule);
+                for(Rule rule:values)if(disabled.isEmpty()||!disabled.contains(identity(rule)))kept.add(rule);
                 if(!kept.isEmpty())result.put(key,kept);
             });
             return result;

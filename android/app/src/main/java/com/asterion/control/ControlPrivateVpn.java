@@ -60,6 +60,8 @@ final class ControlPrivateVpn {
   private static volatile String lastErrorCode="";
   private static final Object LAN_LOCK=new Object();
   private static volatile LanException activeLan;
+  private static volatile long coexistenceVerifiedGeneration=-1;
+  private static volatile LanException coexistenceVerifiedLan;
   private static final class LanException {
     final Network network;
     final InetAddress host;
@@ -74,6 +76,7 @@ final class ControlPrivateVpn {
     @Override public void onStateChange(State state){
       synchronized(LAN_LOCK){
         TUNNEL_GENERATION.incrementAndGet();
+        coexistenceVerifiedGeneration=-1;coexistenceVerifiedLan=null;
         connectionState=state==State.UP?"tunnel_up":"off";
         if(state!=State.UP)activeLan=null;
       }
@@ -248,7 +251,7 @@ final class ControlPrivateVpn {
        !identity.equals(pairingIdentity(c,saved.getString("token",""))))return null;
     return new LanException(network,ip,origin,identity);
   }
-  private static Config withPairedLan(Config original,LanException lan)throws Exception{
+  private static Config withPairedLan(Config original,LanException lan,boolean full)throws Exception{
     byte[] host=lan.host.getAddress();
     for(InetAddress dns:original.getInterface().getDnsServers())
       if(dns.equals(lan.host))throw new IllegalArgumentException("Paired peer conflicts with tunnel DNS");
@@ -261,18 +264,19 @@ final class ControlPrivateVpn {
       if(old.getEndpoint().isPresent())peer.setEndpoint(old.getEndpoint().get());
       if(old.getPersistentKeepalive().isPresent())peer.setPersistentKeepalive(old.getPersistentKeepalive().get());
       if(old.getPreSharedKey().isPresent())peer.setPreSharedKey(old.getPreSharedKey().get());
+      int retained=0;
       for(InetNetwork allowed:old.getAllowedIps()){
         VpnRouteScope.Prefix prefix=new VpnRouteScope.Prefix(allowed.getAddress().getAddress(),allowed.getMask());
         for(VpnRouteScope.Prefix route:VpnRouteScope.minusHost(prefix,host)){
-          all.add(route);
+          all.add(route);retained++;
           peer.addAllowedIp(InetNetwork.parse(InetAddress.getByAddress(route.address).getHostAddress()+"/"+route.bits));
         }
       }
+      if(retained==0)throw new IllegalArgumentException("Profile routes only the paired host; no usable tunnel route remains");
       config.addPeer(peer.build());
     }
-    if(!VpnRouteScope.coversExcept(all,4,host.length==4?host:null)||
-       !VpnRouteScope.coversExcept(all,16,host.length==16?host:null))
-      throw new IllegalStateException("Public route coverage could not be preserved");
+    if(!VpnEvidencePolicy.excludesPairedHost(all,host,full))
+      throw new IllegalStateException("Requested route coverage could not be preserved");
     return config.build();
   }
   static byte[] pairedLanException(){
@@ -536,7 +540,9 @@ final class ControlPrivateVpn {
       try(java.io.InputStream in=conn.getInputStream()){
         byte[] raw=in.readNBytes(16385);if(raw.length>16384)return false;
         JSONObject receipt=new JSONObject(new String(raw,StandardCharsets.UTF_8));
-        return receipt.optBoolean("reachable")&&pairedLanStillValid(c)&&activeLan==lan;
+        JSONObject info=receipt.optJSONObject("info");
+        return VpnEvidencePolicy.freshReturnReceipt(receipt.optBoolean("paired"),receipt.optBoolean("reachable"),
+          receipt.optString("transport",""),info!=null&&info.optBoolean("ok"))&&pairedLanStillValid(c)&&activeLan==lan;
       }
     }finally{conn.disconnect();}
   }
@@ -560,14 +566,15 @@ final class ControlPrivateVpn {
         TRANSITION.set(false);report.accept("Disconnect the existing Android VPN before connecting Asterion");return;
       }
     }catch(Exception e){TRANSITION.set(false);report.accept("Could not verify existing VPN state");return;}
-    connectionState="starting";
+    connectionState="starting";lastErrorCode="";coexistenceVerifiedGeneration=-1;coexistenceVerifiedLan=null;
     WORKER.submit(()->{
       long started=android.os.SystemClock.elapsedRealtime();
+      boolean attemptedActivation=false,acceptedActivation=false;
       try{
         boolean full=pref(context).getBoolean("allow_full_tunnel",false);
         Config config=parseAndValidate(decrypt(context),full);
         LanException lan=null;
-        if(full&&keepPairedLan){
+        if(keepPairedLan){
           String failure="paired_lan_unverified";
           try{lan=pairedLan(context);}
           catch(java.net.SocketTimeoutException unavailable){failure="paired_lan_timeout";}
@@ -579,13 +586,14 @@ final class ControlPrivateVpn {
             MAIN.post(()->report.accept("VPN not started — Windows link could not be verified."));
             return;
           }
-          config=withPairedLan(config,lan);
+          config=withPairedLan(config,lan,full);
         }
         GoBackend instance=backend;
         if(instance==null){
           instance=new GoBackend(context);
           backend=instance;
         }
+        attemptedActivation=true;
         Tunnel.State after=instance.setState(TUNNEL,Tunnel.State.UP,config);
         if(after!=Tunnel.State.UP)
           throw new IllegalStateException("VPN engine did not reach UP");
@@ -595,14 +603,18 @@ final class ControlPrivateVpn {
           // Wait for the new OS VPN network to become the default before
           // verifying the preserved route. No bypass or process rebinding.
           connectionState="verifying_control";
-          long deadline=android.os.SystemClock.elapsedRealtime()+8000L;
+          long deadline=android.os.SystemClock.elapsedRealtime()+30000L;
+          int attempts=0;
           ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
           while(android.os.SystemClock.elapsedRealtime()<deadline){
             Network current=cm==null?null:cm.getActiveNetwork();
             NetworkCapabilities caps=current==null?null:cm.getNetworkCapabilities(current);
             if(caps!=null&&caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)){
+              if(!pairedLanStillValid(context)||activeLan!=lan)break;
+              attempts++;
               try{verified=proveControlAfterActivation(context,lan);}catch(Exception unavailable){}
-              break;
+              if(verified||attempts>=3||android.os.SystemClock.elapsedRealtime()>=deadline)break;
+              Thread.sleep(800L);
             }
             Thread.sleep(200L);
           }
@@ -612,24 +624,45 @@ final class ControlPrivateVpn {
               if(instance.setState(TUNNEL,Tunnel.State.DOWN,null)!=Tunnel.State.DOWN||instance.getState(TUNNEL)!=Tunnel.State.DOWN)
                 throw new IllegalStateException("Tunnel rollback not confirmed");
               synchronized(LAN_LOCK){activeLan=null;connectionState="off";}
+              attemptedActivation=false;
             }catch(Exception rollback){lastErrorCode="vpn_rollback_unverified";connectionState="error";}
             ControlEventJournal.write(context,"vpn_tunnel","wireguard","failed",lastErrorCode,android.os.SystemClock.elapsedRealtime()-started);
             MAIN.post(()->{AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();report.accept("VPN coexistence check failed. "+("vpn_rollback_unverified".equals(lastErrorCode)?"Disconnect could not be confirmed.":"VPN stopped to restore the Control link."));});
             return;
           }
         }
-        connectionState="tunnel_up";lastErrorCode="";
+        if(!verified)throw new IllegalStateException("Control coexistence not verified");
+        synchronized(LAN_LOCK){
+          if(activeLan!=lan||lan==null||!pairedLanStillValid(context)||instance.getState(TUNNEL)!=Tunnel.State.UP)
+            throw new IllegalStateException("Control route changed after verification");
+          coexistenceVerifiedGeneration=TUNNEL_GENERATION.get();coexistenceVerifiedLan=lan;
+          connectionState="tunnel_up";lastErrorCode="";
+        }
+        acceptedActivation=true;
         final boolean preserved=verified;
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "connected",preserved?"paired_control_roundtrip_verified":"split_backend_up",android.os.SystemClock.elapsedRealtime()-started);
         MAIN.post(()->{AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();report.accept(preserved?
             "VPN active · Windows link verified in both directions.":"Private split tunnel active · Control route not yet verified.");});
       }catch(Exception|LinkageError e){
-        connectionState="error";lastErrorCode=e.getClass().getSimpleName();
+        String error=e.getClass().getSimpleName();
+        if(attemptedActivation&&!acceptedActivation){
+          try{
+            GoBackend instance=backend;
+            if(instance==null||instance.setState(TUNNEL,Tunnel.State.DOWN,null)!=Tunnel.State.DOWN||
+                instance.getState(TUNNEL)!=Tunnel.State.DOWN)throw new IllegalStateException("Rollback not verified");
+            synchronized(LAN_LOCK){activeLan=null;connectionState="off";}
+          }catch(Exception|LinkageError rollback){error="vpn_rollback_unverified";connectionState="error";}
+        }else connectionState="error";
+        lastErrorCode=error;coexistenceVerifiedGeneration=-1;coexistenceVerifiedLan=null;
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "failed",lastErrorCode,android.os.SystemClock.elapsedRealtime()-started);
-        MAIN.post(()->report.accept("VPN failed: "+lastErrorCode));
-      }finally{TRANSITION.set(false);}
+        final String failure=error;
+        MAIN.post(()->report.accept("VPN failed: "+failure));
+      }finally{
+        TRANSITION.set(false);
+        AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
+      }
     });
   }
   static void disconnect(Activity owner,Consumer<String> report){
@@ -695,13 +728,15 @@ final class ControlPrivateVpn {
       .put("android_validated_vpn_route",systemVpnRoute)
       .put("paired_private_host_exception",up&&activeLan!=null)
       .put("paired_lan_exception_current",up&&activeLan!=null&&pairedLanStillValid(c))
+      .put("control_coexistence_roundtrip_verified",up&&!TRANSITION.get()&&activeLan!=null&&
+        activeLan==coexistenceVerifiedLan&&coexistenceVerifiedGeneration==TUNNEL_GENERATION.get()&&pairedLanStillValid(c))
       .put("public_traffic_bypass_allowed",false)
       .put("provider_enrollment_state",providerEnrollmentState(c))
       .put("verified_active_tunnel",up&&peerVerified&&systemVpnRoute)
       .put("transition_in_progress",TRANSITION.get())
       .put("backend","wireguard_go")
       .put("active",up)
-      .put("state",up?"tunnel_up":connectionState)
+      .put("state",TRANSITION.get()?connectionState:up?"tunnel_up":connectionState)
       .put("configuration_present",!pref(c).getString("encrypted_configuration","").isEmpty())
       .put("configuration_encrypted_at_rest",true)
       .put("full_tunnel_owner_approved",pref(c).getBoolean("allow_full_tunnel",false))

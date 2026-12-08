@@ -42,6 +42,15 @@ final class VpnEvidencePolicy {
     static boolean sameRenewalEpoch(long admitted,long current,boolean sameException,boolean transition){
         return admitted>=0&&admitted==current&&sameException&&!transition;
     }
+    static boolean excludesPairedHost(java.util.List<VpnRouteScope.Prefix> routes,byte[] host,boolean full){
+        if(!VpnRouteScope.pairedPrivateHost(host)||routes==null||routes.isEmpty())return false;
+        for(VpnRouteScope.Prefix route:routes)if(route.contains(host))return false;
+        return !full||VpnRouteScope.coversExcept(routes,4,host.length==4?host:null)&&
+            VpnRouteScope.coversExcept(routes,16,host.length==16?host:null);
+    }
+    static boolean freshReturnReceipt(boolean paired,boolean reachable,String transport,boolean healthy){
+        return paired&&reachable&&healthy&&("native_wss".equals(transport)||"private_lan".equals(transport));
+    }
     static boolean fullRoute(boolean vpn,boolean validated,boolean ipv4,boolean ipv6,int dnsCount){
         return vpn&&validated&&ipv4&&ipv6&&dnsCount>0;
     }
