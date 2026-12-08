@@ -57,7 +57,7 @@ final class PendingVoiceStore {
     if(!prefs(context).edit().putString("ciphertext",
         Base64.encodeToString(combined,Base64.NO_WRAP))
       .putString("locale",language).putInt("format",2)
-      .putLong("created",System.currentTimeMillis()).remove("dispatch_claimed").commit())
+      .putLong("created",System.currentTimeMillis()).remove("dispatch_claimed").remove("claim_id").remove("claim_route").commit())
       throw new IllegalStateException("Could not persist pending voice command");
     Arrays.fill(combined,(byte)0);
   }
@@ -91,13 +91,30 @@ final class PendingVoiceStore {
     SharedPreferences p=prefs(context);
     return p.getInt("format",1)==2?VoiceReplyPolicy.canonicalLocale(p.getString("locale","")):"en-US";
   }
-  static synchronized boolean claimForNativeDispatch(Context context){
+  /** One exact durable claim shared by both voice routes. */
+  static synchronized String claimForDispatch(Context context,String message,String locale,String route)throws Exception{
+    if(!"native".equals(route)&&!"chatgpt".equals(route))throw new IllegalArgumentException("Invalid voice route");
     SharedPreferences p=prefs(context);
-    if(p.getBoolean("dispatch_claimed",false)||p.getString("ciphertext","").isEmpty())return false;
-    return p.edit().putBoolean("dispatch_claimed",true).commit();
+    if(p.getBoolean("dispatch_claimed",false))return "";
+    if(message==null||message.isBlank()||!message.equals(restore(context))||
+        !VoiceReplyPolicy.canonicalLocale(locale).equals(restoreLocale(context)))return "";
+    String id=java.util.UUID.randomUUID().toString();
+    if(!p.edit().putBoolean("dispatch_claimed",true).putString("claim_id",id).putString("claim_route",route).commit())
+      throw new IllegalStateException("Could not persist voice dispatch claim");
+    return id;
   }
-  static synchronized boolean releaseNativeClaim(Context context){
-    return prefs(context).edit().remove("dispatch_claimed").commit();
+  static synchronized boolean claimCurrent(Context context,String id){
+    SharedPreferences p=prefs(context);
+    return id!=null&&!id.isEmpty()&&p.getBoolean("dispatch_claimed",false)&&id.equals(p.getString("claim_id",""));
+  }
+  static synchronized boolean releaseClaim(Context context,String id){
+    return claimCurrent(context,id)&&prefs(context).edit().remove("dispatch_claimed").remove("claim_id").remove("claim_route").commit();
+  }
+  static synchronized boolean clearClaim(Context context,String id){
+    return claimCurrent(context,id)&&clearRecord(context);
+  }
+  static synchronized String claimRoute(Context context){
+    return hasNativeClaim(context)?prefs(context).getString("claim_route","legacy_unknown"):"";
   }
   static synchronized boolean hasNativeClaim(Context context){
     return prefs(context).getBoolean("dispatch_claimed",false);
@@ -105,7 +122,9 @@ final class PendingVoiceStore {
   static synchronized boolean hasSaved(Context context){
     return !prefs(context).getString("ciphertext","").isEmpty();
   }
-  static synchronized void clear(Context context){
-    prefs(context).edit().remove("ciphertext").remove("created").remove("dispatch_claimed").remove("locale").remove("format").commit();
+  private static boolean clearRecord(Context context){
+    return prefs(context).edit().remove("ciphertext").remove("created").remove("dispatch_claimed")
+      .remove("claim_id").remove("claim_route").remove("locale").remove("format").commit();
   }
+  static synchronized void clear(Context context){clearRecord(context);}
 }

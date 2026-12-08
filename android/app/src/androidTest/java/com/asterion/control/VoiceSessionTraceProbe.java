@@ -6,6 +6,30 @@ import org.json.JSONObject;
  * No generated timestamps are represented as physical audio evidence. */
 final class VoiceSessionTraceProbe {
     private static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
+    static void verifyDispatchClaims(android.content.Context owner)throws Exception{
+        String prefix="voice_probe_"+java.util.UUID.randomUUID()+"_";
+        android.content.Context context=new android.content.ContextWrapper(owner){
+            @Override public android.content.SharedPreferences getSharedPreferences(String name,int mode){
+                return super.getSharedPreferences(prefix+name,mode);
+            }
+        };
+        try{
+            PendingVoiceStore.save(context,"fixture command","en-US");
+            require(PendingVoiceStore.claimForDispatch(context,"different command","en-US","chatgpt").isEmpty(),"wrong text refused");
+            require(PendingVoiceStore.claimForDispatch(context,"fixture command","fr-FR","native").isEmpty(),"wrong locale refused");
+            String first=PendingVoiceStore.claimForDispatch(context,"fixture command","en-US","chatgpt");
+            require(!first.isEmpty()&&PendingVoiceStore.claimCurrent(context,first),"actual encrypted chat dispatch claim");
+            require(PendingVoiceStore.restore(context).isEmpty(),"claimed command cannot replay");
+            require(PendingVoiceStore.claimForDispatch(context,"fixture command","en-US","native").isEmpty(),"second route cannot claim");
+            require(!PendingVoiceStore.releaseClaim(context,"unrelated")&&PendingVoiceStore.claimCurrent(context,first),"wrong release refused");
+            require(PendingVoiceStore.releaseClaim(context,first),"exact not-dispatched release");
+            require(PendingVoiceStore.restore(context).equals("fixture command"),"explicit release restores only original");
+            String second=PendingVoiceStore.claimForDispatch(context,"fixture command","en-US","native");
+            require(!second.isEmpty()&&!second.equals(first),"fresh exact native claim");
+            require(!PendingVoiceStore.clearClaim(context,first)&&PendingVoiceStore.claimCurrent(context,second),"late callback cannot clear later claim");
+            require(PendingVoiceStore.clearClaim(context,second)&&!PendingVoiceStore.hasSaved(context),"exact finalization");
+        }finally{PendingVoiceStore.clear(context);}
+    }
     static void run()throws Exception{
         VoiceSessionTrace trace=new VoiceSessionTrace();
         trace.admit("first",100);

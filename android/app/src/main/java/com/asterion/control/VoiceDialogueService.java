@@ -232,7 +232,7 @@ public final class VoiceDialogueService extends Service {
     ui.postDelayed(ambientRetry,delayMs);
   }
   private void onAmbientTranscript(String heard){
-    final long now=System.currentTimeMillis();
+    final long now=android.os.SystemClock.elapsedRealtime();
     VoiceWakeWords.Decision parsed=VoiceWakeWords.decide(
       heard,ambientAwaitingCommand,lastWakePhraseAtMs,now);
     ambientAwaitingCommand=parsed.awaitingCommand;
@@ -891,10 +891,10 @@ public final class VoiceDialogueService extends Service {
     long now=android.os.SystemClock.elapsedRealtime();
     if(now-lastVoiceDispatchAt<1100L||!voiceRequestDispatching.compareAndSet(false,true))return;
     lastVoiceDispatchAt=now;
-    voiceControlWorker.execute(()->{
+    try{voiceControlWorker.execute(()->{
       try{dispatchOwnerVoiceRequest();}
       finally{voiceRequestDispatching.set(false);}
-    });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){voiceRequestDispatching.set(false);}
   }
   private void retryOwnerVoiceWhenChatReady(){
     if(ownerDispatchRetry!=null)ui.removeCallbacks(ownerDispatchRetry);
@@ -969,29 +969,47 @@ public final class VoiceDialogueService extends Service {
       "microphone question only if a response is required.";
     if(ownerDispatchRetry!=null)ui.removeCallbacks(ownerDispatchRetry);
     ownerDispatchRetry=null;ownerDispatchRetryCount=0;
-    JSONObject result=access.sendChatMessage(message);
-    if(result.optBoolean("sent",false)){
-      pendingOwnerSpeech="";pendingRestored=false;PendingVoiceStore.clear(this);
-      transcript="";consumed=true;
-      lastVoiceDispatch="submitted_unverified";
-      state("delivered","");
-      if(ambientEnabled)scheduleAmbient(800L);
-      refreshVoiceNotification();
-    }else if(result.optBoolean("uncertain",false)){
-      // The gesture may have reached Send. Never double-send it.
-      pendingOwnerSpeech="";pendingRestored=false;PendingVoiceStore.clear(this);
-      lastVoiceDispatch="needs_review";
-      state("failed",result.optString("reason","ChatGPT Send not verified"));
-      if(ambientEnabled)scheduleAmbient(800L);
-      refreshVoiceNotification();
-    }else{
-      lastVoiceDispatch="not_sent";
-      state("awaiting_device",result.optString("reason","ChatGPT cannot accept voice text yet"));
-      refreshVoiceNotification();
+    String claim="";
+    try{
+      if(active!=this||nativeOwnerRoute(this)||!spoken.equals(pendingOwnerSpeech))return;
+      if(!PendingVoiceStore.hasSaved(this))PendingVoiceStore.save(this,spoken,pendingSpeechLocale);
+      claim=PendingVoiceStore.claimForDispatch(this,spoken,pendingSpeechLocale,"chatgpt");
+      if(claim.isEmpty()){
+        lastVoiceDispatch="voice_claim_unavailable";
+        state("awaiting_device","Exact saved voice command or prior dispatch requires review");
+        refreshVoiceNotification();return;
+      }
+      if(active!=this||nativeOwnerRoute(this)){
+        PendingVoiceStore.releaseClaim(this,claim);return;
+      }
+      JSONObject result=access.sendChatMessage(message);
+      if(active!=this||!PendingVoiceStore.claimCurrent(this,claim))return;
+      if(result.optBoolean("sent",false)){
+        pendingOwnerSpeech="";pendingRestored=false;transcript="";consumed=true;
+        boolean cleared=PendingVoiceStore.clearClaim(this,claim);
+        lastVoiceDispatch=cleared?"submitted_unverified":"submission_cleanup_requires_review";
+        state(cleared?"delivered":"failed",cleared?"":"Submitted; retained claim requires review");
+        if(cleared&&ambientEnabled)scheduleAmbient(800L);
+      }else if(result.optBoolean("uncertain",false)){
+        pendingOwnerSpeech="";pendingRestored=false;
+        lastVoiceDispatch="needs_review";
+        state("failed",result.optString("reason","ChatGPT Send not verified"));
+      }else if(PendingVoiceStore.releaseClaim(this,claim)){
+        lastVoiceDispatch="not_sent";
+        state("awaiting_device",result.optString("reason","ChatGPT cannot accept voice text yet"));
+      }else{
+        lastVoiceDispatch="voice_claim_release_failed";
+        state("failed","Dispatch claim requires review");
+      }
+    }catch(Exception failure){
+      if(!claim.isEmpty()){pendingOwnerSpeech="";pendingRestored=false;}
+      lastVoiceDispatch=claim.isEmpty()?"voice_storage_unavailable":"needs_review";
+      state("failed",claim.isEmpty()?"Voice request was not dispatched; encrypted storage unavailable":"Voice dispatch not confirmed; review conversation");
     }
+    refreshVoiceNotification();
   }
   private void dispatchNativeOwnerVoice(){
-    if(active!=this||pendingOwnerSpeech.isEmpty()||nativeVoiceBusy)return;
+    if(active!=this||!nativeOwnerRoute(this)||pendingOwnerSpeech.isEmpty()||nativeVoiceBusy)return;
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
     KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
     if(power==null||!power.isInteractive()||(lock!=null&&lock.isDeviceLocked())){
@@ -1006,27 +1024,32 @@ public final class VoiceDialogueService extends Service {
     }
     String spoken=pendingOwnerSpeech;
     final String responseLocale=pendingSpeechLocale;
-    boolean claimed=false;
+    String claim="";
     try{
       if(!PendingVoiceStore.hasSaved(this))PendingVoiceStore.save(this,spoken,responseLocale);
-      if(!PendingVoiceStore.claimForNativeDispatch(this)){
+      claim=PendingVoiceStore.claimForDispatch(this,spoken,responseLocale,"native");
+      if(claim.isEmpty()){
         lastVoiceDispatch="native_submission_uncertain_review_history";
         state("failed","Review native assistant history before retrying");
         refreshVoiceNotification();return;
       }
-      claimed=true;
+      final String dispatchClaim=claim;
       nativeVoiceBusy=true;
       state("native_generating","Native assistant is preparing a response");
       boolean submitted=nativeAssistant.submit(this,spoken,responseLocale,new VoiceNativeAssistant.Listener(){
         public void accepted(){
+          if(active!=VoiceDialogueService.this||!PendingVoiceStore.claimCurrent(VoiceDialogueService.this,dispatchClaim))return;
           pendingOwnerSpeech="";pendingRestored=false;transcript="";consumed=true;
           ownerDispatchRetryCount=0;
           lastVoiceDispatch="native_submitted";
           refreshVoiceNotification();
         }
         public void completed(String text,boolean review){
+          if(active!=VoiceDialogueService.this||!PendingVoiceStore.claimCurrent(VoiceDialogueService.this,dispatchClaim))return;
           nativeVoiceBusy=false;
-          PendingVoiceStore.clear(VoiceDialogueService.this);
+          if(!PendingVoiceStore.clearClaim(VoiceDialogueService.this,dispatchClaim)){
+            state("failed","Native response saved; dispatch claim cleanup requires review");refreshVoiceNotification();return;
+          }
           lastVoiceDispatch="native_response_completed";
           state("ready","");
           String spoken=VoiceReplyPolicy.speech(text,review,responseLocale);
@@ -1041,8 +1064,9 @@ public final class VoiceDialogueService extends Service {
           refreshVoiceNotification();
         }
         public void failed(String reason){
+          if(active!=VoiceDialogueService.this||!PendingVoiceStore.claimCurrent(VoiceDialogueService.this,dispatchClaim))return;
           nativeVoiceBusy=false;
-          PendingVoiceStore.clear(VoiceDialogueService.this);
+          PendingVoiceStore.clearClaim(VoiceDialogueService.this,dispatchClaim);
           lastVoiceDispatch="native_response_"+reason;
           state("failed","Native assistant did not complete; review conversation");
           if(ambientEnabled)scheduleAmbient(800L);
@@ -1051,14 +1075,16 @@ public final class VoiceDialogueService extends Service {
       });
       if(!submitted){
         nativeVoiceBusy=false;
-        PendingVoiceStore.releaseNativeClaim(this);
+        if(!PendingVoiceStore.releaseClaim(this,dispatchClaim)){
+          state("failed","Native voice claim requires review");refreshVoiceNotification();return;
+        }
         state("awaiting_device","Native assistant busy; spoken request retained");
         retryOwnerVoiceWhenChatReady();
       }
     }catch(Exception failure){
       nativeVoiceBusy=false;
-      if(claimed){pendingOwnerSpeech="";pendingRestored=false;}
-      lastVoiceDispatch=claimed?"native_submission_uncertain_review_history":"native_storage_unavailable";
+      if(!claim.isEmpty()){pendingOwnerSpeech="";pendingRestored=false;}
+      lastVoiceDispatch=!claim.isEmpty()?"native_submission_uncertain_review_history":"native_storage_unavailable";
       state("failed","Native voice submission not confirmed; review assistant history");
       refreshVoiceNotification();
     }
@@ -1125,6 +1151,7 @@ public final class VoiceDialogueService extends Service {
       .put("voice_control_active",ownerCommandMode||nativeVoiceBusy)
       .put("owner_voice_route",nativeOwnerRoute(this)?"native":"chatgpt")
       .put("native_submission_claimed",PendingVoiceStore.hasNativeClaim(this))
+      .put("voice_dispatch_claim_route",PendingVoiceStore.claimRoute(this))
       .put("always_listening_enabled",ambientEnabled&&!audioPausedByOwner)
       .put("wake_requested",ambientEnabled)
       .put("wake_paused_by_owner",audioPausedByOwner)

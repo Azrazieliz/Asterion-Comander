@@ -62,6 +62,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             WorkflowRunnerProbe.run();
             result.putString("workflow_runner","exact_approval_receipt_passed");
             VoiceSessionTraceProbe.run();
+            VoiceSessionTraceProbe.verifyDispatchClaims(context);
             result.putString("voice_audio_trace","exchange_bound_trace_passed");
             verifyIncidentSnapshot(context);
             verifyCaptureFreshness();
