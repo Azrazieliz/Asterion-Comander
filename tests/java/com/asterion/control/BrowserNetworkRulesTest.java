@@ -84,6 +84,22 @@ public final class BrowserNetworkRulesTest {
         check("".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","empty","Sec-Fetch-Mode","no-cors"))),"ambiguous beacon/fetch not guessed");
         check("".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Mode","cors"))),"absent destination is not empty");
         check("document".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","document"))),"document evidence");
+        check("image".equals(BrowserNetworkRules.requestType(Map.of("Accept","image/avif,image/webp,image/*,*/*;q=0.8"))),"WebView image Accept");
+        check("stylesheet".equals(BrowserNetworkRules.requestType(Map.of("Accept","text/css,*/*;q=0.1"))),"WebView CSS Accept");
+        check("".equals(BrowserNetworkRules.requestType(Map.of("Accept","text/html,image/avif,*/*"))),"document Accept cannot be inferred as image");
+        check("".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","empty","Accept","image/png"))),"explicit ambiguous destination overrides Accept");
+        BrowserNetworkRules.Builder expanded=new BrowserNetworkRules.Builder();
+        check(expanded.accept("/ad/$image"),"short indexed literal");
+        check(expanded.accept("||assets.test^$css,3p"),"CSS and party aliases");
+        check(expanded.accept("||publisher.test/x$xhr,1p"),"XHR and first party aliases");
+        check(expanded.accept("@@||assets.test/essential.css$css"),"typed exception alias");
+        BrowserNetworkRules.Book e=expanded.build();
+        expect(e,"https://publisher.test/ad/banner","https://publisher.test",BrowserNetworkRules.requestType(Map.of("Accept","image/*")),false,1);
+        expect(e,"https://publisher.test/adapter/banner","https://publisher.test","image",false,0);
+        expect(e,"https://assets.test/main.css","https://publisher.test","stylesheet",false,1);
+        expect(e,"https://assets.test/essential.css","https://publisher.test","stylesheet",false,-1);
+        expect(e,"https://publisher.test/x","https://publisher.test","xmlhttprequest",false,1);
+        expect(e,"https://publisher.test/x","https://other.test","xmlhttprequest",false,0);
         System.out.println("BROWSER_NETWORK_RULES_PASS "+checks+" assertions");
     }
 }

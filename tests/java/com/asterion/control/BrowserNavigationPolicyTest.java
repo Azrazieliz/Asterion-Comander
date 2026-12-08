@@ -34,6 +34,16 @@ public final class BrowserNavigationPolicyTest {
         equal("https://search.brave.com/images?q=olive+oil&source=web",BrowserNavigationPolicy.sessionUrl("https://search.brave.com/images?q=olive+oil&source=web"));
         equal("https://example.com/article?page=2#section-3",BrowserNavigationPolicy.sessionUrl("https://example.com/article?page=2#section-3"));
         equal("https://example.com/a%20b",BrowserNavigationPolicy.sessionUrl("https://example.com/a%20b"));
+        String pixiv="https://www.pixiv.net/en/tags/Fate/artworks?mode=safe&s_mode=s_tag&order=date_d&ai_type=1";
+        equal(pixiv,BrowserNavigationPolicy.sessionUrl(pixiv));
+        String chapter="https://reader.example.test/book?chapter_id=42&view_mode=continuous#/books/12/chapter-42";
+        equal(chapter,BrowserNavigationPolicy.sessionUrl(chapter));
+        equal(chapter,BrowserNavigationPolicy.resolve(BrowserNavigationPolicy.sessionUrl(chapter),P));
+        String hashbang="https://reader.example.test/#!/library/volume-3";
+        equal(hashbang,BrowserNavigationPolicy.sessionUrl(hashbang));
+        equal(home,BrowserNavigationPolicy.sessionUrl("https://reader.example.test/#/auth/callback"));
+        equal(home,BrowserNavigationPolicy.sessionUrl("https://reader.example.test/#/library/../token"));
+        equal(home,BrowserNavigationPolicy.sessionUrl("https://reader.example.test/#/library?access_token=secret"));
         for(String sensitive:new String[]{
             "https://example.com/?access_token=secret",
             "https://example.com/?%74oken=secret",

@@ -41,7 +41,11 @@ final class BrowserNavigationPolicy {
         "q","query","search","page","p","offset","start","limit","sort","order",
         "lang","hl","locale","category","tag","topic","section","view","type","id",
         "v","t","tab","filter","slug","ref","utm_source","utm_medium","utm_campaign",
-        "utm_term","utm_content");
+        "utm_term","utm_content","word","mode","s_mode","search_type","artwork_id","illust_id",
+        "work_id","novel_id","chapter","chapter_id","volume","episode","episode_id","post_id",
+        "thread_id","comment_id","index","cursor","offset_id","before","after","rating",
+        "duration","quality","resolution","size","width","height","format","media","content_type",
+        "ai_type","display","layout","view_mode","selected","item","item_id","collection","series");
     private static final Set<String> BING_KEYS=Set.of(
         "form","first","count","qft","filters","qpvt","pq","qs","sc","sk","sp",
         "cvid","ghsh","ghacc","ghpl","ajaxhist","ajaxserp","vt","sim","cw","ch",
@@ -96,10 +100,23 @@ final class BrowserNavigationPolicy {
             String fragment=u.getRawFragment();
             if(fragment!=null&&!fragment.isEmpty()){
                 String anchor=URLDecoder.decode(fragment,StandardCharsets.UTF_8);
-                if(!anchor.matches("[\\p{L}\\p{N}_.:-]{1,160}"))return HOME;
+                if(!anchor.matches("[\\p{L}\\p{N}_.:-]{1,160}")&&
+                    !safeFragmentRoute(anchor))return HOME;
             }
             return value;
         }catch(IllegalArgumentException invalid){return HOME;}
+    }
+    // Hash routers use a path rather than a simple HTML anchor. Keep the
+    // exact raw fragment after checking the decoded route for credential
+    // destinations and nested delimiters. Never strip its route.
+    private static boolean safeFragmentRoute(String route){
+        if(route.startsWith("!/"))route=route.substring(1);
+        if(!route.matches("/[\\p{L}\\p{N}_.~/-]{1,512}")||route.contains("//"))return false;
+        for(String segment:route.toLowerCase(Locale.ROOT).split("/"))
+            if(segment.equals(".")||segment.equals("..")||
+                segment.matches("oauth2?|auth|authorize|authorization|callback|sso|signin|sign-in|login|logout|token|password|reset|reset-password|verify|magic-link|session"))
+                return false;
+        return true;
     }
     static String committedSessionUrl(String current,String committed,String failed){
         return sameDocument(committed,current)&&!current.equals(failed)?sessionUrl(current):HOME;

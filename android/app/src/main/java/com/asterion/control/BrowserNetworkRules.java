@@ -9,8 +9,8 @@ import java.util.*;
  * required context WebView cannot establish are not treated as host blocks.
  */
 final class BrowserNetworkRules {
-    private static final int MAX_RULES=120000, MAX_PATTERN=256, MAX_URL=8192, GRAM=5;
-    private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument","xmlhttprequest","document");
+    private static final int MAX_RULES=120000, MAX_PATTERN=256, MAX_URL=8192, GRAM=5, MIN_GRAM=3;
+    private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument","xmlhttprequest","document","object","ping","websocket","other");
     private static final String[] MULTIPART={"co","com","org","net","ac","gov","edu"};
     private BrowserNetworkRules(){}
 
@@ -41,14 +41,15 @@ final class BrowserNetworkRules {
                 (u.getRawQuery()==null?"":"?"+u.getRawQuery());
         }
     }
-    /** Only explicit request metadata is used; extensions do not prove types. */
+    /** Use explicit destination metadata, or a single unambiguous Accept category.\n     * Never infer a script, XHR or beacon from a filename or generic MIME header. */
     static String requestType(Map<String,String> headers){
         if(headers==null)return "";
-        String dest="",mode="";
+        String dest="",mode="",accept="";
         for(Map.Entry<String,String> e:headers.entrySet()){
             if(e.getKey()==null||e.getValue()==null)continue;
             if("sec-fetch-dest".equalsIgnoreCase(e.getKey()))dest=lower(e.getValue().trim());
             if("sec-fetch-mode".equalsIgnoreCase(e.getKey()))mode=lower(e.getValue().trim());
+            if("accept".equalsIgnoreCase(e.getKey()))accept=lower(e.getValue().trim());
         }
         switch(dest){
             case "script":case "worker":case "sharedworker":case "serviceworker":return "script";
@@ -58,12 +59,29 @@ final class BrowserNetworkRules {
             case "audio":case "video":case "track":return "media";
             case "iframe":case "frame":return "subdocument";
             case "document":return "document";
+            case "object":case "embed":return "object";
             // Fetch/XHR request metadata. An absent destination is not the
             // literal "empty" destination. No-cors empty also covers beacons
             // and ping requests; do not guess a type there.
             case "empty":return "cors".equals(mode)||"same-origin".equals(mode)?"xmlhttprequest":"";
-            default:return "";
+            default:return dest.isEmpty()?acceptType(accept):"";
         }
+    }
+    private static String acceptType(String accept){
+        if(accept.isEmpty())return "";
+        String found="";
+        for(String entry:accept.split(",")){
+            String mime=entry.split(";",2)[0].trim();
+            if(mime.equals("*/*"))continue;
+            String candidate=mime.startsWith("image/")?"image":
+                mime.equals("text/css")?"stylesheet":
+                mime.startsWith("font/")||mime.equals("application/font-woff")?"font":
+                mime.startsWith("audio/")||mime.startsWith("video/")?"media":"";
+            // Mixed HTML/image or generic application requests are ambiguous.
+            if(candidate.isEmpty()||(!found.isEmpty()&&!found.equals(candidate)))return "";
+            found=candidate;
+        }
+        return found;
     }
     private static final class Rule {
         String domain="",pattern="",gram="";
@@ -135,7 +153,7 @@ final class BrowserNetworkRules {
         String best="";
         for(String literal:pattern.split("[*^]",-1))
             if(literal.length()>best.length())best=literal;
-        return best.length()<GRAM?"":lower(best.substring(best.length()-GRAM));
+        return best.length()<MIN_GRAM?"":lower(best.substring(Math.max(0,best.length()-GRAM)));
     }
     private static Rule parse(String raw){
         if(raw==null)return null;
@@ -151,6 +169,9 @@ final class BrowserNetworkRules {
             if(options.isEmpty())return null;
             for(String option:options.split(",",-1)){
                 String opt=lower(option);
+                if("3p".equals(opt))opt="third-party";
+                else if("~3p".equals(opt)||"1p".equals(opt))opt="~third-party";
+                else if("~1p".equals(opt))opt="third-party";
                 if("third-party".equals(opt)||"~third-party".equals(opt)){
                     int n=opt.startsWith("~")?-1:1;
                     if(r.party!=0&&r.party!=n)return null;
@@ -168,6 +189,9 @@ final class BrowserNetworkRules {
                 }else{
                     boolean excluded=opt.startsWith("~");
                     String type=excluded?opt.substring(1):opt;
+                    if(type.equals("xhr"))type="xmlhttprequest";
+                    else if(type.equals("css"))type="stylesheet";
+                    else if(type.equals("frame"))type="subdocument";
                     if(!TYPES.contains(type))return null;
                     (excluded?r.excludedTypes:r.types).add(type);
                 }
@@ -217,6 +241,7 @@ final class BrowserNetworkRules {
     static final class Book {
         private final Map<String,List<Rule>> hosts,grams;
         private final int count;
+        private final boolean threeGrams,fourGrams;
         // Document exceptions are evaluated for every resource of the same
         // page. Reuse the result in memory; no page URL is persisted here.
         private final Map<String,Boolean> documentCache=Collections.synchronizedMap(
@@ -227,6 +252,8 @@ final class BrowserNetworkRules {
             });
         Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n){
             hosts=copy(h);grams=copy(g);count=n;
+            threeGrams=grams.keySet().stream().anyMatch(k->k.length()==3);
+            fourGrams=grams.keySet().stream().anyMatch(k->k.length()==4);
         }
         private static Map<String,List<Rule>> copy(Map<String,List<Rule>> from){
             Map<String,List<Rule>> out=new HashMap<>();
@@ -257,9 +284,12 @@ final class BrowserNetworkRules {
                 List<Rule> rules=hosts.get(h);if(rules!=null)candidates.addAll(rules);
                 int dot=h.indexOf('.');if(dot<0)break;h=h.substring(dot+1);
             }
-            for(int i=0;i+GRAM<=a.folded.length();i++){
-                List<Rule> rules=grams.get(a.folded.substring(i,i+GRAM));
-                if(rules!=null)candidates.addAll(rules);
+            for(int length=MIN_GRAM;length<=GRAM;length++){
+                if(length==3&&!threeGrams||length==4&&!fourGrams)continue;
+                for(int i=0;i+length<=a.folded.length();i++){
+                    List<Rule> rules=grams.get(a.folded.substring(i,i+length));
+                    if(rules!=null)candidates.addAll(rules);
+                }
             }
             return candidates;
         }
