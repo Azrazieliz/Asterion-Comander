@@ -1,8 +1,25 @@
 'use strict';
 // A workbench over the existing deterministic skill and session engines.
 const wf={generation:0,busy:false,record:null,dirty:false,receipt:null,timer:null};
-const wfKinds=['health','wait','capture','input','assert_text','window','assert_window','assert_package','await_package'];
+const wfKinds=['health','wait','capture','input','assert_text','window','assert_window','assert_package','await_package','assert_view'];
 const wfTerminal=new Set(['completed','cancelled','failed','timed_out','outcome_unknown']);
+function wfSchedulable(def){
+ const steps=def?.steps||[];
+ return steps.every((step,i)=>{
+  if(step.kind!=='input')return true;
+  if(def.stop_on_error===false||(step.device||def.device)!=='phone'||step.payload?.action!=='click_view')return false;
+  const target=step.payload,identity=['expected_package','expected_signer','expected_version_code','expected_update_ms'];
+  if(!identity.every(key=>target[key]!==undefined)||!target.view_id||!target.text)return false;
+  for(const later of steps.slice(i+1)){
+   if(later.kind==='input')break;
+   const seen=later.payload;
+   if(later.kind==='assert_view'&&(later.device||def.device)==='phone'&&later.depends_on?.includes(i)&&
+      seen?.action==='observe_view'&&identity.every(key=>seen[key]===target[key])&&seen.view_id&&seen.text&&
+      (seen.view_id!==target.view_id||seen.text!==target.text))return true;
+  }
+  return false;
+ });
+}
 function wfSecure(){return location.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname);}
 function wfText(value){return String(value??'');}
 function wfMessage(value){$('#wf-state').textContent=value;}
@@ -24,7 +41,7 @@ function wfControls(){
  $('#wf-cancel').disabled=!ready||!wf.receipt?.id||wfTerminal.has(wf.receipt.state);
  $('#wf-approval').disabled=!ready;
  $('#wf-auto-create').disabled=!ready||!saved||wf.record.state!=='approved'||!Number.isSafeInteger(wf.record.approved_ms)||
-  wf.record.definition.steps.some(step=>step.kind==='input');
+  !wfSchedulable(wf.record.definition);
  $('#wf-auto-refresh').disabled=!ready;
  const condition=$('#wf-auto-condition').value;
  $('#wf-auto-path').disabled=!ready||condition==='time';
@@ -56,7 +73,7 @@ function wfStep(value={}){
   wfField('Wait (ms)',wait),wfField('Expected package / window / text',expected),wfField('Requires earlier step numbers',depends));
  const payloadLabel=wfField('Explicit input / capture payload (JSON object)',payload);
  row.append(head,fields,payloadLabel);
- const update=()=>{wait.disabled=!['wait','await_package','assert_window'].includes(kind.value);expected.disabled=!kind.value.startsWith('assert_')&&kind.value!=='await_package';payloadLabel.hidden=!['input','capture'].includes(kind.value);};
+ const update=()=>{wait.disabled=!['wait','await_package','assert_window'].includes(kind.value);expected.disabled=kind.value==='assert_view'||(!kind.value.startsWith('assert_')&&kind.value!=='await_package');payloadLabel.hidden=!['input','capture','assert_view'].includes(kind.value);};
  row.readStep=()=>{
   const dep=depends.value.trim()?depends.value.split(',').map(x=>Number(x.trim())-1):[];
   if(dep.some(x=>!Number.isInteger(x)||x<0))throw Error('Use earlier step numbers for dependencies.');
@@ -304,7 +321,7 @@ $('#wf-auto-refresh').addEventListener('click',()=>wfOperation(async(g,t)=>{
 }));
 $('#wf-auto-create').addEventListener('click',()=>wfOperation(async(g,t)=>{
  const r=wf.record;
- if(!r||wf.dirty||r.state!=='approved'||r.definition.steps.some(step=>step.kind==='input'))return;
+ if(!r||wf.dirty||r.state!=='approved'||!wfSchedulable(r.definition))return;
  const condition=$('#wf-auto-condition').value;
  const body={id:crypto.randomUUID().replaceAll('-',''),skill_id:r.id,sha256:r.sha256,version:r.version,
   approval_ms:r.approved_ms,condition,delay_seconds:wfAutoInteger('delay',1,2592000),

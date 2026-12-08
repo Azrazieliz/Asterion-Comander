@@ -257,7 +257,7 @@ def execution_receipt(skill_id:str,expected_sha256:str,request_id:str)->dict|Non
 
 
 def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:int|None=None,
-            expected_approval_ms:int|None=None)->dict:
+            expected_approval_ms:int|None=None,expected_phone_pairing:dict|None=None)->dict:
     """Reserve one exact approved version before submitting its native session.
 
     An uncertain admission is retained, not replayed. A repeated request for a
@@ -303,7 +303,7 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
                 (request_id,skill_id,expected_sha256,entry["version"],internal,None,time.time_ns()//1000000,entry["approved_ms"]))
             # The durable admission precedes execution. Approval, edit, revoke
             # and dispatch are serialized under the existing skill lock.
-            result=start(session)
+            result=start(session) if expected_phone_pairing is None else start(session,expected_phone_pairing=expected_phone_pairing)
             db.execute("UPDATE skill_runs SET session_id=? WHERE request_id=?",(result["id"],request_id))
             if not result.get("reused",False):
                 db.execute("UPDATE skills SET executions=executions+1 WHERE id=?",(skill_id,))

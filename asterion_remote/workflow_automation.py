@@ -22,6 +22,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from . import skill_studio
+from .phone_bridge import PhoneInput,TARGET_IDENTITY_FIELDS,load as load_phone_pairing
 
 LOG = logging.getLogger(__name__)
 _LOCK = threading.RLock()
@@ -95,7 +96,9 @@ def _row(raw):
 
 
 def _public(row):
-    return {k:v for k,v in row.items() if k not in ("fingerprint","revision")}
+    result={k:v for k,v in row.items() if k not in ("fingerprint","revision")}
+    result["definition"]={k:v for k,v in row["definition"].items() if k!="phone_pairing_digest"}
+    return result
 
 
 def _get(db,ident):
@@ -119,14 +122,44 @@ def _approved(entry,definition):
             entry["version"]==definition["version"] and entry["approved_ms"]==definition["approval_ms"])
 
 
+def _has_mutations(entry):
+    return any(s.get("kind")=="input" for s in entry["definition"]["steps"])
+
+def _pairing_digest(pairing):
+    if not isinstance(pairing,dict) or not isinstance(pairing.get("token"),str) or len(pairing["token"])<32:
+        return None
+    return hashlib.sha256(("Asterion exact scheduled phone pairing v1\n"+pairing["token"]).encode()).hexdigest()
+
 def _workflow_allowed(entry):
-    # Existing foreground input workflows are intentionally not silently
-    # turned into unattended gestures: a verified target at actual dispatch
-    # is not yet a part of that engine's input contract. All other supported
-    # steps are real read-only observation, capture, assertion, or waiting.
-    return all(step.get("kind") in ("health","wait","capture","assert_text","window",
-                   "assert_window","assert_package","await_package")
-               for step in entry["definition"]["steps"])
+    # Only the exact semantic view click can be scheduled. Its native
+    # dispatch binds the signed installed app and unique visible resource.
+    # A different verified view in the same app must follow before another
+    # mutation. No automatic arbitrary gestures, typing, system actions or
+    # coordinate fallback. The owner approves the exact ordered definition.
+    doc=entry["definition"];steps=doc["steps"]
+    read_only=("health","wait","capture","assert_text","window",
+               "assert_window","assert_package","await_package","assert_view")
+    for i,step in enumerate(steps):
+        if step.get("kind") in read_only:continue
+        if step.get("kind")!="input" or not doc.get("stop_on_error",True):
+            return False
+        if (step.get("device") or doc["device"])!="phone":return False
+        try:
+            target=PhoneInput(**step.get("payload",{}))
+            if target.action!="click_view":return False
+            bound=False
+            for after in steps[i+1:]:
+                if after.get("kind")=="input":break
+                if after.get("kind")!="assert_view" or i not in (after.get("depends_on") or []):continue
+                if (after.get("device") or doc["device"])!="phone":continue
+                seen=PhoneInput(**after.get("payload",{}))
+                if (seen.action=="observe_view" and
+                    all(getattr(seen,k)==getattr(target,k) for k in TARGET_IDENTITY_FIELDS) and
+                    (seen.view_id,seen.text)!=(target.view_id,target.text)):
+                    bound=True;break
+            if not bound:return False
+        except (ValueError,TypeError):return False
+    return True
 
 
 def _bound_path(path,safe_path):
@@ -153,6 +186,10 @@ def create(data,safe_path):
             if not _approved(entry,definition):raise PermissionError("workflow_approval_changed")
             if not _workflow_allowed(entry):
                 raise PermissionError("unattended_input_requires_dispatch_target_binding")
+            if _has_mutations(entry):
+                digest=_pairing_digest(load_phone_pairing())
+                if digest is None:raise PermissionError("original_phone_pairing_unavailable")
+                definition["phone_pairing_digest"]=digest
             if data.path is not None:
                 definition["resolved_path"]=_bound_path(data.path,safe_path)
             if data.prerequisite_session is not None:
@@ -345,6 +382,9 @@ def tick(safe_path,*,now=None):
                     _change(db,row,"revoked",next_ms=0,error="workflow_missing");continue
                 if not _approved(entry,definition) or not _workflow_allowed(entry):
                     _change(db,row,"revoked",next_ms=0,error="workflow_approval_changed");continue
+                if _has_mutations(entry) and (_pairing_digest(load_phone_pairing())!=definition.get("phone_pairing_digest") or
+                    not definition.get("phone_pairing_digest")):
+                    _change(db,row,"revoked",next_ms=0,error="original_phone_pairing_changed");continue
                 prerequisite=_dependency(definition)
                 observation=_observation(definition,safe_path)
                 fields={"observation":observation,"observed_ms":now,"prerequisite":prerequisite}
@@ -381,12 +421,18 @@ def tick(safe_path,*,now=None):
                     if observation!="true" or prerequisite not in ("not_required","satisfied"):
                         _change(db,row,next_ms=min(row["expires_ms"],current_now+definition["check_seconds"]*1000),**fields)
                         continue
+                    execution_binding={}
+                    if _has_mutations(entry):
+                        pairing=load_phone_pairing()
+                        if not definition.get("phone_pairing_digest") or _pairing_digest(pairing)!=definition["phone_pairing_digest"]:
+                            _change(db,row,"revoked",next_ms=0,error="original_phone_pairing_changed",**fields);continue
+                        execution_binding["expected_phone_pairing"]=dict(pairing)
                     claimed=_change(db,row,"dispatching",next_ms=0,claimed_ms=current_now,**fields)
                     if claimed is None:continue
                     try:
                         result=skill_studio.execute(definition["skill_id"],definition["sha256"],
                             claimed["receipt"]["execution_request_id"],expected_version=definition["version"],
-                            expected_approval_ms=definition["approval_ms"])
+                            expected_approval_ms=definition["approval_ms"],**execution_binding)
                         # Admission is not final execution proof. Reconcile
                         # only the actual durable session receipt on next tick.
                         _change(db,claimed,"running",next_ms=0,session=result["session"])
