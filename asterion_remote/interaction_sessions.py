@@ -63,10 +63,19 @@ _pool=ThreadPoolExecutor(max_workers=3,thread_name_prefix="asterion-interaction"
 _jobs: dict[str,dict] = {}
 _cancels: dict[str,threading.Event] = {}
 
+_TERMINAL=frozenset(("completed","cancelled","failed","timed_out","outcome_unknown"))
+
 def update(key: str,**kw):
+    # Serialize the live and durable transition. A delayed running update
+    # must never overwrite an accepted cancellation or terminal receipt.
     with _guard:
-        _jobs[key].update(kw)
         row=_jobs[key]
+        if row["state"] in _TERMINAL:return
+        requested=kw.get("state")
+        if row["state"]=="cancelling":
+            if requested in ("queued","running"):kw.pop("state",None)
+            elif requested=="completed":kw["state"]="cancelled"
+        row.update(kw)
         row["updated_at"]=time.time()
         results=list(row.get("results",[]))
         safe={"state":row["state"],"current_step":row.get("current_step",0),
@@ -74,13 +83,13 @@ def update(key: str,**kw):
               "failed_steps":sum(not bool(r.get("ok")) for r in results),
               "elapsed_ms":row.get("elapsed_ms"),
               "failure_class":str(row.get("error") or "").split(":",1)[0][:60]}
-    # Evidence recording is best-effort and stores only safe operation metrics.
-    # It MUST NOT turn a successful user action into a failed control command.
-    try:
-        session_journal.progress(key,**safe)
-    except Exception:
-        try_record("control_failure",component="session_receipts",severity="warning",
-                   state="failed",attributes={"reason":"receipt_write_failed"})
+        # Persist in transition order; evidence failure must not replay
+        # an already dispatched operation.
+        try:
+            session_journal.progress(key,**safe)
+        except Exception:
+            try_record("control_failure",component="session_receipts",severity="warning",
+                       state="failed",attributes={"reason":"receipt_write_failed"})
 
 def flatten_ui(node,found):
     if not isinstance(node,dict):return
@@ -116,14 +125,18 @@ def perform(step: Step,device: str):
                 if step.wait_ms else 3.0))
             last=""
             while True:
-                last=phone_request("/ui",timeout=8.0).json().get("foreground_package","")
+                remaining=deadline-time.monotonic()
+                if remaining<=0:
+                    raise AssertionError("Android package observation deadline elapsed")
+                timeout=8.0 if kind=="assert_package" else min(8.0,remaining)
+                last=phone_request("/ui",timeout=timeout).json().get("foreground_package","")
                 if last==step.text:
                     return {"expected_package":step.text,
                             "observed_package":last,"verified":True}
                 if kind=="assert_package" or time.monotonic()>=deadline:
                     raise AssertionError("Android package mismatch; expected "
                                          +step.text+" got "+str(last)[:100])
-                time.sleep(.08)
+                time.sleep(max(0,min(.08,deadline-time.monotonic())))
         if kind=="assert_text":
             contents=[]
             flatten_ui(phone_request("/ui",timeout=8.0).json().get("root"),contents)
@@ -171,8 +184,12 @@ def perform(step: Step,device: str):
 def worker(key: str,request: SessionRequest,cancel:threading.Event):
     started=time.monotonic()
     deadline=started+request.timeout_s
-    update(key,state="running")
     try:
+        if cancel.is_set():
+            update(key,state="cancelled",current_step=0);return
+        update(key,state="running")
+        if cancel.is_set():
+            update(key,state="cancelled",current_step=0);return
         needs_phone=request.device=="phone" or any(step.device=="phone" for step in request.steps)
         if needs_phone and load() is None:
             update(key,state="failed",error="Phone not paired");return
@@ -216,6 +233,12 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event):
             update(key,current_step=i+1,results=results.copy())
             if outcome_unknown:
                 update(key,state="outcome_unknown",error=result["error"]);return
+            # A stop during the last in-flight step must not turn into a
+            # successful completion or rearm a recurring automation.
+            # Preserve the actual step receipt, even if it completed after
+            # cancellation; cancellation never implies rollback.
+            if cancel.is_set():
+                update(key,state="cancelled",elapsed_ms=round((time.monotonic()-started)*1000,1));return
             if not result["ok"]:
                 first_error=first_error or result["error"]
                 if request.stop_on_error:
@@ -248,7 +271,7 @@ def start(data:SessionRequest):
             for item in old[:max(0,len(_jobs)-120)]:
                 _jobs.pop(item["id"],None)
                 _cancels.pop(item["id"],None)
-        if sum(1 for j in _jobs.values() if j["state"] in ("queued","running"))>=3:
+        if sum(1 for j in _jobs.values() if j["state"] in ("queued","running","cancelling"))>=3:
             raise HTTPException(429,"Maximum concurrent control sessions reached")
         ident=uuid.uuid4().hex
         receipt,reused=session_journal.reserve(ident,data.device,len(data.steps),data.request_id)
@@ -262,7 +285,15 @@ def start(data:SessionRequest):
                       "error":None,"created_at":time.time(),"updated_at":time.time()}
         cancel=threading.Event()
         _cancels[ident]=cancel
-    _pool.submit(worker,ident,data,cancel)
+    try:
+        _pool.submit(worker,ident,data,cancel)
+    except RuntimeError as exc:
+        # The reserved command was never submitted. Do not retain an
+        # apparently queued job or try to submit it a second time.
+        with _guard:
+            update(ident,state="failed",error="Worker unavailable before dispatch")
+            _cancels.pop(ident,None)
+        raise HTTPException(503,"Interaction worker unavailable; receipt retained") from exc
     try_record("session_created",component="interaction_sessions",state="queued",
                operation_id=ident,attributes={"stage":"execution","worker_limit":3})
     return {"id":ident,"state":"queued","device":data.device,
@@ -286,7 +317,12 @@ def cancel(key:str):
             prior=session_journal.get(key)
             if prior is None:raise HTTPException(404,"Unknown control session")
             return {"ok":False,"state":prior["state"],"reason":"not_running_in_current_worker"}
+        if _jobs[key]["state"]=="cancelling":
+            return {"ok":True,"state":"cancelling"}
         if _jobs[key]["state"] not in ("queued","running"):
             return {"ok":False,"state":_jobs[key]["state"]}
-        _cancels[key].set()
-    return {"ok":True,"state":"cancelling"}
+        event=_cancels.get(key)
+        if event is None:return {"ok":False,"state":_jobs[key]["state"],"reason":"worker_not_available"}
+        event.set()
+        update(key,state="cancelling")
+        return {"ok":True,"state":"cancelling"}

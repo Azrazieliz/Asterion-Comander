@@ -128,9 +128,12 @@ def progress(ident: str, *, state: str, current_step: int = 0,
             now=time.time_ns() // 1_000_000
             db.execute("""UPDATE sessions SET state=?,current_step=?,completed_steps=?,
                 failed_steps=?,elapsed_ms=?,failure_class=?,updated_at_ms=?
-                WHERE id=? AND worker_epoch=?""",
+                WHERE id=? AND worker_epoch=?
+                AND state NOT IN ('completed','cancelled','failed','timed_out','outcome_unknown')
+                AND current_step<=?
+                AND NOT (state='cancelling' AND ? IN ('queued','running','completed'))""",
                 (state,current_step,completed_steps,failed_steps,elapsed_ms,failure_class,
-                 now,ident,_EPOCH))
+                 now,ident,_EPOCH,current_step,state))
             result = _row(db, "id=?", ident)
             if result is None:
                 raise KeyError(ident)

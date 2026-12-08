@@ -98,6 +98,56 @@ class SessionReceiptTests(unittest.TestCase):
             perform.assert_called_once()
         self.assertEqual(session_journal.get(ident)["state"],"outcome_unknown")
 
+    def test_terminal_receipt_cannot_regress(self):
+        ident="session-terminal-proof"
+        session_journal.reserve(ident,"pc",1)
+        session_journal.progress(ident,state="completed",current_step=1,completed_steps=1)
+        late=session_journal.progress(ident,state="running",current_step=0)
+        self.assertEqual((late["state"],late["completed_steps"]),("completed",1))
+
+    def test_cancel_during_final_step_is_durable_and_retains_result(self):
+        req=interaction_sessions.SessionRequest(device="pc",steps=[{"kind":"health"}])
+        ident="session-cancel-last"
+        session_journal.reserve(ident,"pc",1)
+        entered=threading.Event()
+        release=threading.Event()
+        stop=threading.Event()
+        def admitted(*_):
+            entered.set()
+            if not release.wait(5):raise RuntimeError("test release timeout")
+            return {"ok":True}
+        with patch.object(interaction_sessions,"_jobs",{ident:{"state":"queued"}}), \
+                patch.object(interaction_sessions,"_cancels",{ident:stop}), \
+                patch.object(interaction_sessions,"perform",side_effect=admitted):
+            worker=threading.Thread(target=interaction_sessions.worker,args=(ident,req,stop))
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertEqual(interaction_sessions.cancel(ident)["state"],"cancelling")
+                self.assertEqual(session_journal.get(ident)["state"],"cancelling")
+                self.assertEqual(interaction_sessions.status(ident)["state"],"cancelling")
+                self.assertEqual(interaction_sessions.cancel(ident)["state"],"cancelling")
+            finally:
+                release.set();worker.join(5)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(interaction_sessions.status(ident)["state"],"cancelled")
+            receipt=session_journal.get(ident)
+            self.assertEqual(receipt["state"],"cancelled")
+            self.assertEqual(receipt["completed_steps"],1)
+
+    def test_already_cancelled_session_does_not_dispatch(self):
+        req=interaction_sessions.SessionRequest(device="pc",steps=[{"kind":"health"}])
+        ident="session-stop-before-start"
+        session_journal.reserve(ident,"pc",1)
+        stop=threading.Event()
+        with patch.object(interaction_sessions,"_jobs",{ident:{"state":"queued"}}), \
+                patch.object(interaction_sessions,"_cancels",{ident:stop}), \
+                patch.object(interaction_sessions,"perform") as perform:
+            interaction_sessions.cancel(ident)
+            interaction_sessions.worker(ident,req,stop)
+            perform.assert_not_called()
+        self.assertEqual(session_journal.get(ident)["state"],"cancelled")
+
 
 if __name__=="__main__":
     unittest.main()
