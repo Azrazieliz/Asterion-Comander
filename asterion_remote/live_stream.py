@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
+import struct
 import time
 import httpx
 from fastapi import WebSocket, WebSocketDisconnect
@@ -46,7 +47,7 @@ def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
     return frame
 
 
-def install_stream(app, desktop_capture, desktop_input):
+def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None):
     @app.websocket('/api/v1/stream/{source}')
     async def stream(websocket: WebSocket, source: str):
         if source not in ('desktop', 'phone'):
@@ -72,6 +73,16 @@ def install_stream(app, desktop_capture, desktop_input):
             with contextlib.suppress(Exception): await websocket.close(code=1008)
             return
 
+        binding=initial.get('monitor_binding')
+        if binding is not None:
+            if (source!='desktop' or desktop_monitors is None or
+                    type(binding) is not dict or set(binding)!={'index','left','top','width','height'} or
+                    any(type(v) is not int for v in binding.values()) or binding['index']!=monitor or
+                    not 1<=binding['width']<=16384 or not 1<=binding['height']<=16384 or
+                    binding['width']*binding['height']>32_000_000):
+                await websocket.close(code=1008)
+                return
+
         phone=load_phone_pairing() if source=='phone' else None
         if source=='phone' and phone is None:
             await websocket.send_json({'type':'error','error':'Phone agent is not paired'})
@@ -85,6 +96,8 @@ def install_stream(app, desktop_capture, desktop_input):
         # Bound per-session input IDs; when exhausted, a new authenticated
         # stream is required. Never replay a command after an uncertain ACK.
         seen_inputs=set()
+        recent_frames={}
+        frame_sequence=0
 
         def verify_session():
             if not (secrets.compare_digest(key,configured_token()) or is_authorized(key)):
@@ -92,11 +105,18 @@ def install_stream(app, desktop_capture, desktop_input):
             if phone is not None:
                 require_current_pairing(phone)
 
+        async def verify_monitor():
+            if binding is not None:
+                rows=await asyncio.to_thread(desktop_monitors)
+                if binding not in rows.get('items',[]):
+                    raise HTTPException(409,'Selected Windows monitor changed; reopen the display')
+
         async def report(payload):
             async with outgoing:
                 await websocket.send_json(payload)
 
         async def push_frames():
+            nonlocal frame_sequence
             interval=1/fps
             if source=='phone':
                 # Prefer the original continuous LAN MJPEG stream when it
@@ -160,14 +180,28 @@ def install_stream(app, desktop_capture, desktop_input):
                     async with outgoing:await websocket.send_bytes(frame)
                     await asyncio.sleep(max(.005,snapshot_interval-(time.perf_counter()-started)))
                 return
+            if binding is not None:
+                verify_session();await verify_monitor()
+                await report({'type':'stream_binding','monitor':binding})
             while not closed.is_set():
                 verify_session()
                 start=time.perf_counter()
+                await verify_monitor()
                 frame=await asyncio.to_thread(desktop_capture,monitor)
+                await verify_monitor()
                 verify_session()
                 if not frame or len(frame)>4_000_000:
                     raise ValueError('Invalid frame payload')
-                async with outgoing:await websocket.send_bytes(frame)
+                async with outgoing:
+                    if binding is None:
+                        await websocket.send_bytes(frame)
+                    else:
+                        frame_sequence+=1
+                        now=time.monotonic()
+                        recent_frames[frame_sequence]=now
+                        for key_ in list(recent_frames):
+                            if now-recent_frames[key_]>2.5:recent_frames.pop(key_)
+                        await websocket.send_bytes(struct.pack('>Q',frame_sequence)+frame)
                 await asyncio.sleep(max(.005,interval-(time.perf_counter()-start)))
 
         async def pull_actions():
@@ -199,6 +233,14 @@ def install_stream(app, desktop_capture, desktop_input):
                     if not isinstance(payload,dict):
                         raise ValueError('Input payload must be an object')
                     if source=='desktop':
+                        if binding is not None:
+                            frame_id=request.get('frame_id')
+                            if (type(frame_id) is not int or frame_id not in recent_frames or
+                                    time.monotonic()-recent_frames[frame_id]>2.5 or
+                                    payload.get('monitor')!=monitor or payload.get('action') in ('mouse_down','mouse_up')):
+                                raise HTTPException(409,'Fresh displayed frame and selected monitor required')
+                            await verify_monitor()
+                            payload=dict(payload,expected_monitor=binding)
                         result=await asyncio.to_thread(desktop_input,payload)
                     else:
                         from .phone_bridge import PhoneInput
@@ -215,6 +257,10 @@ def install_stream(app, desktop_capture, desktop_input):
                 except Exception as exc:
                     await report({'type':'input_ack','id':ident,'ok':False,
                                   'error':type(exc).__name__+': '+str(exc)[:160]})
+                    if binding is not None:
+                        # The owner must see a new display before any subsequent
+                        # input after an uncertain or invalid action.
+                        return
 
         first=None
         second=None

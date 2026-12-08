@@ -608,6 +608,14 @@ def monitors():
         raise api_error(exc, 'Monitor enumeration')
 
 
+class DesktopMonitorBinding(BaseModel):
+    index: int = Field(strict=True,ge=0,le=16)
+    left: int = Field(strict=True)
+    top: int = Field(strict=True)
+    width: int = Field(strict=True,ge=1,le=16384)
+    height: int = Field(strict=True,ge=1,le=16384)
+
+
 class DesktopInput(BaseModel):
     action: Literal['click', 'double_click', 'right_click', 'move', 'drag', 'scroll',
                     'type', 'hotkey', 'press', 'mouse_down', 'mouse_up']
@@ -620,6 +628,7 @@ class DesktopInput(BaseModel):
     amount: int = Field(default=0, ge=-100, le=100)
     text: str = Field(default='', max_length=131072)
     keys: list[str] = Field(default_factory=list, max_length=6)
+    expected_monitor: DesktopMonitorBinding | None = None
 
 
 @app.post('/api/v1/input', dependencies=[Depends(require_token)])
@@ -628,7 +637,9 @@ def desktop_input(data: DesktopInput):
         import pyautogui as pg
         pg.FAILSAFE = True  # mouse upper-left corner aborts
         offset_x=offset_y=0
-        if data.action in ('click','double_click','right_click','move','drag','mouse_down','mouse_up'):
+        pointer_action=data.action in ('click','double_click','right_click','move','drag','mouse_down','mouse_up')
+        positioned_scroll=data.expected_monitor is not None and data.action=='scroll'
+        if pointer_action or positioned_scroll or data.expected_monitor is not None:
             import mss
             with mss.mss() as sct:
                 displays=sct.monitors
@@ -636,7 +647,11 @@ def desktop_input(data: DesktopInput):
                     raise HTTPException(422, 'Monitor does not exist')
                 selected=displays[data.monitor]
                 offset_x,offset_y=selected['left'],selected['top']
-                points=[(data.x,data.y)]
+                if data.expected_monitor is not None:
+                    observed={'index':data.monitor,**{k:selected[k] for k in ('left','top','width','height')}}
+                    if observed!=data.expected_monitor.model_dump():
+                        raise HTTPException(409,'Selected Windows monitor changed before input')
+                points=[(data.x,data.y)] if pointer_action or positioned_scroll else []
                 if data.action=='drag':points.append((data.to_x,data.to_y))
                 for px,py in points:
                     if not (0<=px<selected['width'] and 0<=py<selected['height']):
@@ -658,7 +673,9 @@ def desktop_input(data: DesktopInput):
             elif data.action == 'drag': pg.moveTo(x, y); pg.dragTo(to_x, to_y, duration=data.seconds)
             elif data.action == 'mouse_down': pg.mouseDown(x, y)
             elif data.action == 'mouse_up': pg.mouseUp(x, y)
-        elif data.action == 'scroll': pg.scroll(data.amount)
+        elif data.action == 'scroll':
+            if positioned_scroll:pg.moveTo(x,y)
+            pg.scroll(data.amount)
         elif data.action == 'type':
             from .windows_text_input import insert_text
             return {'ok': True, **insert_text(data.text)}
@@ -867,7 +884,7 @@ def _desktop_jpeg(monitor: int):
 def _desktop_ws_input(payload: dict):
     return desktop_input(DesktopInput(**payload))
 
-install_stream(app, _desktop_jpeg, _desktop_ws_input)
+install_stream(app, _desktop_jpeg, _desktop_ws_input, monitors)
 
 @app.on_event('shutdown')
 def stop_lan_discovery():

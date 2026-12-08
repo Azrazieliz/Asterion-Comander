@@ -23,6 +23,7 @@ REQUEST_ID = re.compile(r"[a-f0-9]{32}\Z")
 
 _EXACT = {
     ("GET", "/api/v1/device-health"),
+    ("GET", "/api/v1/monitors"),
     ("GET", "/api/v1/phone"),
     ("GET", "/api/v1/phone/exports"),
     ("POST", "/api/v1/phone/transfers"),

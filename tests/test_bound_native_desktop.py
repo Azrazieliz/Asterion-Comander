@@ -1,0 +1,73 @@
+"""Behavioral bound desktop stream and exact public upgrade coverage."""
+import io
+import struct
+import threading
+import time
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from PIL import Image
+from asterion_remote import live_stream, cellular_ingress, native_desktop_relay
+from test_selfhosted_cellular_ingress import request, TOKEN, HOST
+
+KEY="test-windows-bearer-"+"x"*40
+BINDING={"index":1,"left":-1920,"top":0,"width":32,"height":24}
+
+
+def test_only_exact_authenticated_desktop_upgrade():
+    assert b"GET /phone/desktop HTTP/1.1\r\n" in cellular_ingress.allowed_upgrade(request("/phone/desktop"),TOKEN,HOST)
+    import pytest
+    for bad in ("/phone/desktop?other=1","/phone/desktop/","/api/v1/stream/desktop"):
+        with pytest.raises(ValueError):
+            cellular_ingress.allowed_upgrade(request(bad),TOKEN,HOST)
+    with pytest.raises(PermissionError):
+        cellular_ingress.allowed_upgrade(request("/phone/desktop",token="b"*64),TOKEN,HOST)
+
+
+def test_bound_stream_uses_real_display_frame_and_binds_input(monkeypatch):
+    monkeypatch.setattr(live_stream,"configured_token",lambda:KEY)
+    monkeypatch.setattr(live_stream,"is_authorized",lambda _:False)
+    rows=[dict(BINDING)]
+    sent=[]
+    image=io.BytesIO()
+    Image.new("RGB",(32,24),(12,34,56)).save(image,format="JPEG")
+    def capture(monitor):
+        assert monitor==1
+        return image.getvalue()
+    def execute(payload):
+        sent.append(payload)
+        return {"ok":True}
+    app=FastAPI()
+    live_stream.install_stream(app,capture,execute,lambda:{"items":rows})
+    initial={"token":KEY,"monitor":1,"fps":5,"monitor_binding":BINDING}
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/v1/stream/desktop") as ws:
+            ws.send_json(initial)
+            assert ws.receive_json()=={"type":"stream_binding","monitor":BINDING}
+            frame=ws.receive_bytes()
+            seq=struct.unpack(">Q",frame[:8])[0]
+            assert seq==1 and Image.open(io.BytesIO(frame[8:])).size==(32,24)
+            payload={"action":"click","monitor":1,"x":10,"y":10}
+            ws.send_json({"type":"input","id":"one","frame_id":seq,"payload":payload})
+            while True:
+                event=ws.receive()
+                if "text" in event:
+                    import json
+                    ack=json.loads(event["text"])
+                    if ack.get("type")=="input_ack":break
+            assert ack["ok"] and ack["id"]=="one"
+            assert sent==[dict(payload,expected_monitor=BINDING)]
+            ws.send_json({"type":"input","id":"two","frame_id":0,"payload":payload})
+            while True:
+                event=ws.receive()
+                if "text" in event:
+                    ack=json.loads(event["text"])
+                    if ack.get("type")=="input_ack":break
+            assert not ack["ok"] and len(sent)==1
+
+
+def test_reverse_desktop_handshake_requires_exact_monitor_and_existing_bearer():
+    initial={"token":KEY,"monitor":1,"fps":8,"monitor_binding":BINDING}
+    assert native_desktop_relay.valid_initial(initial)
+    assert not native_desktop_relay.valid_initial(dict(initial,monitor=2))
+    assert not native_desktop_relay.valid_initial(dict(initial,token=""))
+    assert not native_desktop_relay.valid_initial(dict(initial,destination="example.test"))
