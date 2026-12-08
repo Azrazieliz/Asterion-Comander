@@ -1068,10 +1068,16 @@ public final class MainActivity extends Activity {
       wide(proof,t("Transferred  •  "+(rx/1024)+" KB received / "+
           (tx/1024)+" KB sent",12,DesignSystem.TEXT,false));
       gap(proof,9);
-      wide(proof,t(tunnel.optBoolean("paired_private_host_exception")?
-          tunnel.optBoolean("paired_lan_exception_current")?"Paired Windows LAN exception · current private link":
-          "Original paired LAN changed · reconnect VPN to authorize a new link":
-          "Paired LAN exception · none",12,DesignSystem.MUTED,false));
+      boolean controlVerified=tunnel.optBoolean("control_coexistence_roundtrip_verified",false);
+      String controlLink=!active?"Windows coexistence · not measured while VPN is off":
+          controlVerified?"Windows link · both directions verified":
+          tunnel.optBoolean("paired_lan_exception_current")?"Windows link · verifying return connection":
+          "Windows link · waiting for the original paired LAN";
+      wide(proof,t(controlLink,13,controlVerified?DesignSystem.TEAL:active?DesignSystem.WARNING:DesignSystem.MUTED,true));
+      if(controlVerified){
+        gap(proof,5);
+        wide(proof,t("Last verified "+tunnel.optLong("control_coexistence_age_ms",0)/1000+" seconds ago",12,DesignSystem.MUTED,false));
+      }
       gap(proof,9);
       wide(proof,t("Public IP and country are measured on demand below.",12,DesignSystem.MUTED,false));
       if(tunnel.has("peer_statistics_error_code")&&

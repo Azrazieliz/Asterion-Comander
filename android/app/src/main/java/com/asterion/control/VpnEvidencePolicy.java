@@ -51,6 +51,10 @@ final class VpnEvidencePolicy {
     static boolean freshReturnReceipt(boolean paired,boolean reachable,String transport,boolean healthy){
         return paired&&reachable&&healthy&&("native_wss".equals(transport)||"private_lan".equals(transport));
     }
+    static boolean currentCoexistenceProof(boolean up,boolean transition,long admitted,long generation,
+                                            boolean sameLan,boolean routeValid,long age,long maxAge){
+        return up&&!transition&&admitted>=0&&admitted==generation&&sameLan&&routeValid&&age>=0&&age<maxAge;
+    }
     static boolean fullRoute(boolean vpn,boolean validated,boolean ipv4,boolean ipv6,int dnsCount){
         return vpn&&validated&&ipv4&&ipv6&&dnsCount>0;
     }

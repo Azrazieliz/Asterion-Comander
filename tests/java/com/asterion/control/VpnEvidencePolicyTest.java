@@ -50,6 +50,12 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.excludesPairedHost(split,host,true));
         expect(false,VpnEvidencePolicy.excludesPairedHost(java.util.List.of(network),host,false));
         expect(false,VpnEvidencePolicy.excludesPairedHost(java.util.List.of(),host,false));
+        for(int mask=0;mask<16;mask++)
+            expect(mask==13,VpnEvidencePolicy.currentCoexistenceProof((mask&1)!=0,(mask&2)!=0,4,4,
+                (mask&4)!=0,(mask&8)!=0,10,240000));
+        expect(false,VpnEvidencePolicy.currentCoexistenceProof(true,false,4,5,true,true,10,240000));
+        expect(false,VpnEvidencePolicy.currentCoexistenceProof(true,false,4,4,true,true,240000,240000));
+        expect(false,VpnEvidencePolicy.currentCoexistenceProof(true,false,4,4,true,true,-1,240000));
         expect(true,VpnEvidencePolicy.comparable("wifi","wifi",100,1000));
         expect(false,VpnEvidencePolicy.comparable("wifi","cellular",100,1000));
         expect(false,VpnEvidencePolicy.comparable("unknown","unknown",100,1000));

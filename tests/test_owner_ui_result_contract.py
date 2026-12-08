@@ -70,3 +70,19 @@ def test_assistant_layout_preserves_encrypted_conversation_and_send():
     assert "ControlAssistantMemory.loadConversation(this,id)" in drawer
     assert "preserveBeforeSwitch()" in drawer and "confirmDraftChange(" in drawer
     assert "historyPage(offset+50)" in drawer
+
+def test_vpn_reauth_rechecks_real_worker_return_and_expires_evidence():
+    vpn=source("ControlPrivateVpn.java")
+    renewal=source("PairedLanRefresh.java")
+    assert "ControlPrivateVpn.acceptPairedRenewal(owner,route)" in renewal
+    assert "ControlPrivateVpn.verifyRenewalReturn(owner,route)" in renewal
+    assert renewal.index("ControlPrivateVpn.acceptPairedRenewal(owner,route)")<renewal.index("ControlPrivateVpn.verifyRenewalReturn(owner,route)")
+    verify=method(vpn,"static boolean verifyRenewalReturn(","static void connect(Activity owner,")
+    assert "verifyPairedReturn(c,lan)" in verify
+    assert "new CoexistenceProof(lan,route.generation)" in verify
+    assert "coexistenceProof=null" in verify
+    assert "route.generation==TUNNEL_GENERATION.get()" in verify
+    assert "VpnEvidencePolicy.currentCoexistenceProof(" in vpn
+    assert 'control_coexistence_age_ms' in vpn
+    main=source("MainActivity.java")
+    assert 'tunnel.optBoolean("control_coexistence_roundtrip_verified",false)' in main

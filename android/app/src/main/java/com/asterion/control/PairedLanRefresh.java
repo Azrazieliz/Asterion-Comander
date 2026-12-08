@@ -129,6 +129,8 @@ final class PairedLanRefresh {
                 throw new IOException("Unverified address receipt");
             if(!enabled()||!ControlPrivateVpn.acceptPairedRenewal(owner,route))
                 throw new IOException("Paired network changed during confirmation");
+            if(!ControlPrivateVpn.verifyRenewalReturn(owner,route))
+                throw new IOException("Windows return connection not verified after renewal");
             later = 180000;
             retryMs = 2000;
         } catch (Exception failure) {
