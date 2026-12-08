@@ -298,7 +298,7 @@ public final class MainActivity extends Activity {
     gap(quick,9);
     button(quick,"Asterion Browser","globe",false,()->startActivity(new Intent(this,BrowserActivity.class)));
     gap(quick,9);
-    twoActions(quick,"Diagnose","activity",this::showCrossAppDiagnostics,
+    twoActions(quick,"Health","activity",()->show(2),
       "Permissions","shield",this::showPermissionsHub);
     wide(homeBody,quick);
 
@@ -383,13 +383,7 @@ public final class MainActivity extends Activity {
     gap(healthBody,24);wide(healthBody,eyebrow("WINDOWS HEALTH"));gap(healthBody,10);
     LinearLayout windows=card();hostHealth=t("Connect your Windows agent to see its CPU, memory, storage and temperature sensors.",12,DesignSystem.MUTED,false);wide(windows,hostHealth);
     wide(healthBody,windows);
-    gap(healthBody,24);wide(healthBody,eyebrow("CONTROL DIAGNOSTICS & SECURITY"));gap(healthBody,10);
-    LinearLayout diagnostics=card();rowTitle(diagnostics,"Incident diagnostics",
-      "Durable Control events and actual Android process exit history",icon("activity",DesignSystem.PURPLE,23));
-    gap(diagnostics,10);button(diagnostics,"Inspect recent Control incidents","activity",false,
-      ()->showLocalDiagnostics());
-    gap(diagnostics,10);button(diagnostics,"Review recorded Asterion app incidents","activity",false,
-      ()->showCrossAppDiagnostics());wide(healthBody,diagnostics);
+    gap(healthBody,18);settingRow(healthBody,"activity","Troubleshooting","Recent incidents and support tools",this::showSupportWorkspace);
     gap(healthBody,12);LinearLayout security=card();rowTitle(security,"Security level",
       "Enforced locally on both network and direct Control commands",icon("shield",DesignSystem.TEAL,23));
     securitySummary=t("Current: "+ControlSecurityPolicy.level(this),13,DesignSystem.TEXT,true);
@@ -711,58 +705,41 @@ public final class MainActivity extends Activity {
     if(isFinishing()||isDestroyed())return;
     try{
       JSONObject state=ControlPermissionMatrix.status(this);
-      boolean accessibility=state.optBoolean("accessibility_running");
-      boolean capture=state.optBoolean("media_projection_active");
+      boolean accessibility=state.optBoolean("accessibility_running"),capture=state.optBoolean("media_projection_active");
       boolean notifications=state.optBoolean("notifications_enabled")&&state.optBoolean("notifications_granted");
-      boolean usage=state.optBoolean("usage_stats_granted");
-      boolean mic=state.optBoolean("microphone_granted");
-      boolean installs=state.optBoolean("package_install_allowed");
-      boolean battery=state.optBoolean("battery_optimization_exempt");
-      String touchStatus=accessibility?"Service running":permissionState(state,"accessibility_service_granted",
-        "Granted; service not connected","Not granted");
-      String notificationStatus=permissionState(state,"notifications_granted","Permission granted","Permission denied");
-      if(state.opt("notifications_enabled") instanceof Boolean)
-        notificationStatus+=" · "+(state.optBoolean("notifications_enabled")?"App notifications enabled":"Blocked in Android");
-      LinearLayout page=v();pad(page,16,10);
-      wide(page,t("Android grants and actual service activity are separate. Changing a setting does not start voice, remote access or VPN. Checked "+
-        java.text.DateFormat.getTimeInstance().format(new java.util.Date(state.optLong("observed_at_ms"))),
-        13,DesignSystem.MUTED,false));gap(page,12);
-      final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Permissions & access")
-        .setNegativeButton("Close",null).setPositiveButton("Refresh",(d,w)->showPermissionsHub()).create();
-      wide(page,eyebrow("REMOTE CONTROL"));gap(page,8);
-      permissionRow(page,dialog,0,"Remote touch","Required for phone input",touchStatus,accessibility);
-      permissionRow(page,dialog,1,"Screen sharing","Android consent for every capture session",
-        capture?(state.optBoolean("media_projection_frame_ready")?"Live frame available":"Active; waiting for fresh pixels"):"No active capture session",capture);
-      wide(page,eyebrow("OPTIONAL CAPABILITIES"));gap(page,8);
-      permissionRow(page,dialog,2,"Notifications","Background service and reminder delivery",notificationStatus,notifications);
-      permissionRow(page,dialog,3,"Microphone","Optional voice input",
-        permissionState(state,"microphone_granted","Granted","Denied")+" · "+
-        (state.optBoolean("voice_service_running")?"Voice service running":"Voice service stopped"),mic);
-      permissionRow(page,dialog,4,"Usage access","Optional application observation",permissionState(state,"usage_stats_granted","Allowed","Not granted"),usage);
-      permissionRow(page,dialog,5,"Battery restrictions","Background reliability depends on system settings",permissionState(state,"battery_optimization_exempt","Optimization exemption","Standard Android restrictions"),battery);
-      permissionRow(page,dialog,6,"Install APK updates","Optional; Android confirms installation",permissionState(state,"package_install_allowed","Allowed","Not granted"),installs);
+      boolean usage=state.optBoolean("usage_stats_granted"),mic=state.optBoolean("microphone_granted");
+      boolean installs=state.optBoolean("package_install_allowed"),battery=state.optBoolean("battery_optimization_exempt");
+      OwnerWorkspace page=new OwnerWorkspace(this,"Permissions & access");
+      page.topAction("Refresh",()->{page.dialog.dismiss();showPermissionsHub();});
+      page.add(page.body,page.text("Checked "+java.text.DateFormat.getTimeInstance().format(new java.util.Date(state.optLong("observed_at_ms"))),12,DesignSystem.MUTED,false));
+      page.heading("Remote control");
+      permissionRow(page,0,"Remote touch",accessibility?"Service running":permissionState(state,"accessibility_service_granted","Granted · service stopped","Not granted"),accessibility);
+      permissionRow(page,1,"Screen sharing",capture?(state.optBoolean("media_projection_frame_ready")?"Live frames":"Active · waiting for pixels"):"Not sharing",capture&&state.optBoolean("media_projection_frame_ready"));
+      page.heading("App permissions");
+      permissionRow(page,2,"Notifications",notifications?"Allowed":permissionState(state,"notifications_granted","Blocked or unavailable","Not granted"),notifications);
+      permissionRow(page,3,"Microphone",permissionState(state,"microphone_granted","Granted","Denied")+" · "+(state.optBoolean("voice_service_running")?"Voice active":"Voice stopped"),mic);
+      permissionRow(page,4,"Usage access",permissionState(state,"usage_stats_granted","Allowed","Not granted"),usage);
+      permissionRow(page,5,"Battery restrictions",permissionState(state,"battery_optimization_exempt","Exempt","Standard restrictions"),battery);
+      permissionRow(page,6,"Install APK updates",permissionState(state,"package_install_allowed","Allowed","Not granted"),installs);
       boolean vpn=state.optBoolean("asterion_vpn_active");
-      permissionRow(page,dialog,7,"WireGuard VPN","Optional, never enabled automatically",permissionState(state,"asterion_vpn_active","Active","Inactive"),vpn);
-      wide(page,eyebrow("SYSTEM PERMISSIONS"));gap(page,8);
-      permissionRow(page,dialog,8,"Android app settings","Browser site consent remains separate",
-        "Camera: "+permissionState(state,"camera_granted","Granted","Denied")+" · Location: "+
-        permissionState(state,"location_approximate_granted","Granted","Denied"),false);
-      boolean dev=state.optBoolean("developer_options_enabled");
-      permissionRow(page,dialog,9,"Developer options","Optional diagnostics only",permissionState(state,"developer_options_enabled","Enabled","Disabled"),dev);
-      ScrollView scroll=new ScrollView(this);scroll.addView(page);dialog.setView(scroll);dialog.show();
-    }catch(Exception e){
-      toast("Permission status unavailable: "+e.getClass().getSimpleName());
-    }
+      page.heading("Network & system");
+      permissionRow(page,7,"WireGuard VPN",permissionState(state,"asterion_vpn_active","Active","Inactive"),vpn);
+      permissionRow(page,8,"Android app settings","Camera: "+permissionState(state,"camera_granted","Granted","Denied")+" · Location: "+permissionState(state,"location_approximate_granted","Granted","Denied"),false);
+      page.gap(12);
+      page.add(page.body,page.text("System permissions and running services are shown separately. Tap a row to change the relevant setting or request sharing.",12,DesignSystem.MUTED,false));
+      page.show();
+    }catch(Exception e){toast("Permission status unavailable: "+e.getClass().getSimpleName());}
   }
-  private void permissionRow(LinearLayout page,AlertDialog dialog,int index,String title,String detail,String status,boolean granted){
-    LinearLayout row=clickableCard(()->{dialog.dismiss();openPermissionStep(index);});
-    rowTitle(row,title,detail,icon("arrow",DesignSystem.MUTED,20));
-    margin(row,t(status,13,granted?DesignSystem.TEAL:DesignSystem.MUTED,true),8);
-    String action=index==1?(CaptureService.active?"Stop screen sharing":"Request screen sharing"):
-      index==7?"Manage VPN":index==3&&!granted?"Request microphone":index==2&&!granted?"Review notifications":"Open Android settings";
-    margin(row,t(action,12,DesignSystem.TEAL,true),5);
-    row.setContentDescription(title+", "+detail+", "+status+", "+action);
-    wide(page,row);gap(page,8);
+  private void permissionRow(OwnerWorkspace page,int index,String title,String status,boolean granted){
+    LinearLayout row=h();row.setPadding(dp(9),dp(11),dp(9),dp(11));row.setMinimumHeight(dp(58));
+    DesignSystem.clickable(row,this,DesignSystem.SURFACE,0,12);
+    row.addView(icon(index==1?"share":index==7?"globe":index==5?"battery":"shield",DesignSystem.MUTED,22));
+    LinearLayout words=v();words.setPadding(dp(12),0,dp(8),0);wide(words,t(title,15,DesignSystem.TEXT,true));
+    margin(words,t(status,12,granted?DesignSystem.TEAL:DesignSystem.MUTED,false),5);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+    String action=index==1?(CaptureService.active?"Stop":"Start"):index==7?"Manage":index==3&&!granted?"Allow":"Settings";
+    TextView target=t(action,12,DesignSystem.PURPLE,true);target.setGravity(Gravity.CENTER);target.setMinWidth(dp(48));row.addView(target,new LinearLayout.LayoutParams(-2,-2));
+    row.setContentDescription(title+", "+status+", "+action);row.setFocusable(true);
+    row.setOnClickListener(w->{page.dialog.dismiss();openPermissionStep(index);});page.add(page.body,row);page.gap(3);
   }
   private void openPermissionStep(int selected){
     try{
@@ -1556,155 +1533,82 @@ public final class MainActivity extends Activity {
    * Existing features are moved here, not cloned or removed.
    */
   private View scrollTools(){
-    LinearLayout toolsBody=v();
-    wide(toolsBody,eyebrow("CONTROL CAPABILITIES"));
-    sectionTitle(toolsBody,"Tools","");
-    gap(toolsBody,15);
-    LinearLayout intelligence=card();
-    rowTitle(intelligence,"Asterion intelligence",
-      "Local AI workspace • verified model status is available separately",
-      icon("activity",DesignSystem.PURPLE,23));
-    gap(intelligence,12);
-    button(intelligence,"Open assistant","activity",true,
-      this::showPhoneAiChat);
-    gap(intelligence,9);
-    twoActions(intelligence,"Model status","check",this::showPhoneAiStatus,
-      "App integrations","settings",this::showAppBridgeApprovals);
-    gap(intelligence,9);
-    button(intelligence,"Local AI behavior & reasoning","settings",false,
-      this::showPhoneAiPreferences);
-    gap(intelligence,9);
-    twoActions(intelligence,"Remember","check",this::showAiRemember,
-      "Review memories","settings",this::showAiMemoryReview);
-    gap(intelligence,9);
-    button(intelligence,"Scheduled tasks","activity",false,()->AssistantScheduleUi.show(this));
-    wide(toolsBody,intelligence);
-    LinearLayout advancedPanel=v();gap(advancedPanel,12);LinearLayout incidents=card();
-    rowTitle(incidents,"Incident investigation",
-      "Cross-app opt-in evidence and Android's own crash history",
-      icon("activity",DesignSystem.TEAL,23));
-    gap(incidents,10);
-    button(incidents,"Asterion application incidents","activity",true,
-      this::showCrossAppDiagnostics);
-    gap(incidents,8);
-    button(incidents,"Android Control crash history","activity",false,
-      this::showLocalDiagnostics);
-    gap(incidents,8);
-    button(incidents,"Historical Windows event archive","monitor",false,
-      ()->showRemoteSection("diagnostics"));
-    wide(advancedPanel,incidents);
-    gap(toolsBody,12);LinearLayout privacyTools=card();
-    rowTitle(privacyTools,"Network & privacy",
-      "Free VPN connection, measured IP and Android permissions",
-      icon("shield",DesignSystem.TEAL,23));
-    gap(privacyTools,10);
-    button(privacyTools,"Activate / manage free VPN","shield",true,this::showVpnDetails);
-    gap(privacyTools,9);
-    wide(privacyTools,t("IP check uses ipify and Cloudflare; speed tests are optional.",11,DesignSystem.MUTED,false));
-    gap(privacyTools,7);
-    twoActions(privacyTools,"Verify IP","shield",this::showVpnVerification,
-      "Security","settings",this::showSecurityChoices);
-    gap(privacyTools,9);
-    button(privacyTools,"Android permissions","shield",false,
-      this::showPermissionsHub);
-
-    wide(toolsBody,privacyTools);
-
-    // Internal relays, checkpoints and observation have authenticated APIs,
-    // not duplicate diagnostic switches on this user-facing screen.
-    gap(toolsBody,12);LinearLayout voice=card();
-    rowTitle(voice,"Asterion voice",
-      "Enable the wake word once. Android microphone approval is required.",
-      icon("activity",DesignSystem.TEAL,22));
-    voiceStartAction=v();
-    button(voiceStartAction,"Enable Asterion wake word","check",true,this::startVoiceQuestions);
-    wide(voice,voiceStartAction);
-    voiceTalkAction=v();
-    button(voiceTalkAction,"Talk to Asterion","activity",true,()->{
-      try{
-        VoiceDialogueService v=VoiceDialogueService.active;
-        if(v==null){startVoiceQuestions();return;}
-        v.beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));
-        toast("Voice exchange requested; check the live session.");
-      }catch(Exception e){toast("Voice: "+e.getMessage());}
-    });
-    wide(voice,voiceTalkAction);
-    voiceStopAction=v();
-    button(voiceStopAction,"Stop voice session","power",false,
-      ()->{
-        try{VoiceDialogueService.stopFromOwnerApi(this);}
-        catch(Exception e){toast("Voice could not stop: "+e.getMessage());}
-        updateHealth();
-      });
-    wide(voice,voiceStopAction);
-    gap(voice,9);button(voice,"Live voice session","activity",false,this::showVoiceAnswerStatus);
-    gap(voice,7);button(voice,"Voice settings","settings",false,this::showVoiceSettingsWorkspace);
-    gap(voice,8);voiceTestStatus=t("No local voice test performed in this session.",12,DesignSystem.MUTED,false);
-    wide(voice,voiceTestStatus);
-    wide(toolsBody,voice);
-
-    gap(toolsBody,12);LinearLayout integrations=card();
-    rowTitle(integrations,"Connected applications",
-      "Only signed and approved app bridges can execute native actions",icon("shield",DesignSystem.TEAL,22));
-    gap(integrations,10);
-    button(integrations,"Manage signed applications","devices",true,this::showAppBridgeApprovals);
-    gap(integrations,9);
-    button(integrations,"My added apps","settings",false,this::showMyAddedApps);
-    gap(integrations,9);
-    button(integrations,"Check app diagnostic coverage","activity",false,
-      this::showIntegrationCoverage);
-    wide(toolsBody,integrations);
-
-    gap(advancedPanel,12);LinearLayout transfer=card();
-    rowTitle(transfer,"Private file transfer","Windows ↔ Phone · Paired LAN or native WSS",icon("download",DesignSystem.TEAL,24));
-    gap(transfer,12);button(transfer,"Receive a Windows file","share",true,this::promptWifiTransfer);
-    gap(transfer,9);button(transfer,"Send a phone file to Windows","share",true,this::promptPhoneExport);
-    gap(transfer,9);button(transfer,"Receive multiple Windows files","share",false,this::promptWindowsBatch);
-    gap(transfer,9);button(transfer,"Send prepared phone files together","share",false,this::promptPhoneBatch);
-    gap(transfer,9);button(transfer,"Folder transfers","share",false,this::showFolderTransferActions);
-    gap(transfer,9);button(transfer,"Review multi-file receipt","refresh",false,this::reviewLastBatch);
-    gap(transfer,9);button(transfer,"Check transfer status","refresh",false,this::checkLastTransfer);
-     gap(transfer,9);button(transfer,"Resume retained transfer","refresh",false,this::promptResumeTransfer);
-    transferCancelAction=v();button(transferCancelAction,"Cancel transfer","power",false,this::cancelWifiTransfer);
-    wide(transfer,transferCancelAction);transferCancelAction.setVisibility(View.GONE);
-    gap(transfer,9);transferFeedback=t("No transfer active. File contents use the paired private connection, never GitHub or ADB.",12,DesignSystem.MUTED,false);
-    transferFeedback.setMaxLines(6);wide(transfer,transferFeedback);wide(advancedPanel,transfer);
-
-    gap(advancedPanel,12);LinearLayout workflows=card();
-    rowTitle(workflows,"Workflow execution","Review an approved workflow, run exact steps and inspect retained native results",
-      icon("activity",DesignSystem.TEAL,22));
-    gap(workflows,12);button(workflows,"Open workflow execution workspace","activity",true,()->WorkflowRunnerUi.show(this));
-    wide(advancedPanel,workflows);
-
-    gap(advancedPanel,12);LinearLayout updater=card();
-    rowTitle(updater,"Asterion Control updates","Official signed releases · install without losing data",icon("refresh",DesignSystem.TEAL,22));
-    gap(updater,12);button(updater,"Check for updates","refresh",true,
-      ()->UpdateManager.check(this,this::showUpdateFeedback));
-    gap(updater,9);updateFeedback=t("Checks the official release, verifies SHA-256 and requests Android approval before installing.",12,DesignSystem.MUTED,false);
-    updateFeedback.setMaxLines(5);wide(updater,updateFeedback);
-    wide(advancedPanel,updater);
-
-
-        gap(toolsBody,15);
-    LinearLayout advancedHead=card();
-    rowTitle(advancedHead,"Advanced tools",
-      "Incident evidence, secure file transfer and signed updates",
-      icon("settings",DesignSystem.PURPLE,22));
-    gap(advancedHead,11);
-    TextView expandAction=t("Show advanced tools",13,DesignSystem.TEXT,true);
-    expandAction.setGravity(Gravity.CENTER);
-    expandAction.setPadding(dp(13),dp(14),dp(13),dp(14));
-    DesignSystem.clickable(expandAction,this,DesignSystem.SURFACE2,DesignSystem.EDGE,14);
-    wide(advancedHead,expandAction);
-    advancedPanel.setVisibility(View.GONE);
-    expandAction.setOnClickListener(w->{
-      boolean open=advancedPanel.getVisibility()!=View.VISIBLE;
-      advancedPanel.setVisibility(open?View.VISIBLE:View.GONE);
-      expandAction.setText(open?"Hide advanced tools":"Show advanced tools");
-    });
-    wide(toolsBody,advancedHead);
-    wide(toolsBody,advancedPanel);
+    LinearLayout toolsBody=v();sectionTitle(toolsBody,"Tools","");gap(toolsBody,12);
+    // Primary functions are not buried under a developer/diagnostic expansion.
+    LinearLayout quick=card();
+    rowTitle(quick,"Workspace","",icon("activity",DesignSystem.PURPLE,24));gap(quick,8);
+    settingRow(quick,"activity","Open assistant","Conversation and local knowledge",this::showPhoneAiChat);
+    settingRow(quick,"globe","Asterion Browser","Web, bookmarks and downloads",()->startActivity(new Intent(this,BrowserActivity.class)));
+    settingRow(quick,"activity","Scheduled tasks","Manage reminders and approved workflows",()->AssistantScheduleUi.show(this));
+    settingRow(quick,"activity","Workflows","Review and run approved workflows",()->WorkflowRunnerUi.show(this));
+    wide(toolsBody,quick);gap(toolsBody,10);
+    LinearLayout privacyTools=card();rowTitle(privacyTools,"Network & privacy","",icon("shield",DesignSystem.TEAL,23));gap(privacyTools,8);
+    settingRow(privacyTools,"shield","VPN","Connect or manage your private tunnel",this::showVpnDetails);
+    settingRow(privacyTools,"globe","Verify IP","Observe public addresses and country",this::showVpnVerification);
+    settingRow(privacyTools,"shield","Security","Current policy and remote permissions",this::showSecurityChoices);
+    settingRow(privacyTools,"settings","Android permissions","Review grants and running services",this::showPermissionsHub);
+    wide(toolsBody,privacyTools);gap(toolsBody,10);
+    LinearLayout voice=card();rowTitle(voice,"Voice","",icon("activity",DesignSystem.TEAL,22));gap(voice,8);
+    voiceStartAction=v();button(voiceStartAction,"Enable Asterion wake word","check",true,this::startVoiceQuestions);wide(voice,voiceStartAction);
+    voiceTalkAction=v();button(voiceTalkAction,"Talk to Asterion","activity",true,()->{
+      try{VoiceDialogueService v=VoiceDialogueService.active;if(v==null){startVoiceQuestions();return;}v.beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));showVoiceAnswerStatus();}
+      catch(Exception e){toast("Voice: "+e.getMessage());}
+    });wide(voice,voiceTalkAction);
+    voiceStopAction=v();button(voiceStopAction,"Stop voice session","power",false,()->{
+      try{VoiceDialogueService.stopFromOwnerApi(this);}catch(Exception e){toast("Voice could not stop: "+e.getMessage());}updateHealth();
+    });wide(voice,voiceStopAction);
+    settingRow(voice,"settings","Voice settings","Language, assistant route and speech privacy",this::showVoiceSettingsWorkspace);
+    wide(toolsBody,voice);gap(toolsBody,10);
+    LinearLayout apps=card();rowTitle(apps,"Applications","",icon("devices",DesignSystem.TEAL,22));gap(apps,8);
+    settingRow(apps,"devices","Manage applications","Installed apps and authorized integrations",this::showAppBridgeApprovals);
+    settingRow(apps,"storage","My added apps","Your saved application shortcuts",this::showMyAddedApps);wide(toolsBody,apps);
+    gap(toolsBody,10);
+    LinearLayout transfer=card();rowTitle(transfer,"File transfers","Windows ↔ Phone",icon("share",DesignSystem.TEAL,24));gap(transfer,10);
+    twoActions(transfer,"Receive file","download",this::promptWifiTransfer,"Send file","share",this::promptPhoneExport);
+    LinearLayout more=v();more.setVisibility(View.GONE);
+    settingRow(transfer,"storage","More transfer options","Multiple files, folders and interrupted transfers",()->more.setVisibility(more.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+    settingRow(more,"download","Receive multiple Windows files","Select files on the paired computer",this::promptWindowsBatch);
+    settingRow(more,"share","Send prepared phone files together","Send a selected batch",this::promptPhoneBatch);
+    settingRow(more,"storage","Folder transfers","Transfer folder contents",this::showFolderTransferActions);
+    settingRow(more,"refresh","Resume retained transfer","Resume a verified interrupted transfer",this::promptResumeTransfer);
+    settingRow(more,"storage","Review multi-file receipt","Inspect the last batch result",this::reviewLastBatch);wide(transfer,more);
+    settingRow(transfer,"activity","Transfer status","Current or most recent transfer",this::checkLastTransfer);
+    transferCancelAction=v();button(transferCancelAction,"Cancel transfer","power",false,this::cancelWifiTransfer);wide(transfer,transferCancelAction);transferCancelAction.setVisibility(View.GONE);
+    transferFeedback=t("No transfer active.",12,DesignSystem.MUTED,false);transferFeedback.setMaxLines(6);margin(transfer,transferFeedback,8);wide(toolsBody,transfer);gap(toolsBody,10);
+    LinearLayout settings=card();rowTitle(settings,"Settings","",icon("settings",DesignSystem.PURPLE,22));gap(settings,8);
+    settingRow(settings,"settings","Assistant settings","Reasoning, memories and history",this::showAssistantSettingsWorkspace);
+    settingRow(settings,"refresh","Check for updates","Official signed Control releases",()->UpdateManager.check(this,this::showUpdateFeedback));
+    updateFeedback=t("",12,DesignSystem.MUTED,false);updateFeedback.setMaxLines(5);wide(settings,updateFeedback);wide(toolsBody,settings);
     return scroll(toolsBody);
+  }
+  private void showAssistantSettingsWorkspace(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
+    page.row("settings","Reasoning and preferences","Current effort: "+ControlAssistantPreferences.effort(this),()->{page.dialog.dismiss();showPhoneAiPreferences();});
+    page.row("activity","Model status","Installed and resident model state",()->{page.dialog.dismiss();showPhoneAiStatus();});
+    page.heading("Memory");
+    page.row("storage","Remember","Save an explicit fact or correction",()->{page.dialog.dismiss();showAiRemember();});
+    page.row("storage","Review memories","Manage saved local knowledge",()->{page.dialog.dismiss();showAiMemoryReview();});
+    page.show();
+  }
+  private void showSupportWorkspace(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Troubleshooting");
+    page.heading("Incident history");
+    page.row("activity","Control incidents","Android exits and recorded Control events",()->{page.dialog.dismiss();showLocalDiagnostics();});
+    page.row("devices","Application incidents","Available signed application evidence",()->{page.dialog.dismiss();showCrossAppDiagnostics();});
+    page.row("monitor","Windows incidents","Open the paired computer's incident archive",()->{page.dialog.dismiss();showRemoteSection("diagnostics");});
+    page.heading("Connection");
+    page.row("refresh","Repair connection","Recover the saved Control connection",()->{page.dialog.dismiss();fullRepair(false);});
+    page.row("activity","Direct Control link","Live authenticated relay state",()->{page.dialog.dismiss();showAwayFromHomeStatus();});
+    // Optional service checks are available to the owner on demand, never
+    // exposed as normal actions or left permanently on the Tools dashboard.
+    LinearLayout advanced=v();advanced.setVisibility(View.GONE);
+    page.add(page.body,page.action("Advanced diagnostics",()->advanced.setVisibility(advanced.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE)));
+    settingRow(advanced,"activity","Check app diagnostic coverage","Inspect which installed apps expose diagnostic data",()->{page.dialog.dismiss();showIntegrationCoverage();});
+    settingRow(advanced,"activity","Test speaker and microphone now","Run the local audio self-test",this::testVoiceDialogue);
+    voiceTestStatus=t("",12,DesignSystem.MUTED,false);wide(advanced,voiceTestStatus);
+    settingRow(advanced,"storage","Check installed speech packs","Inspect speech engine support",()->{page.dialog.dismiss();VoicePackReadiness.show(this);});
+    settingRow(advanced,"settings","Android developer options","Open system developer settings",()->{page.dialog.dismiss();openPermissionStep(9);});
+    page.add(page.body,advanced);page.show();
   }
 
   /** Explicit owner action. Preferences stay in this signed app's private data. */
@@ -1847,40 +1751,7 @@ public final class MainActivity extends Activity {
   }
 
   /** Phone is the AI head. No PC or cloud model endpoint is consulted. */
-  private void showPhoneAiStatus(){
-    io.execute(()->{
-      String report;
-      try{
-        JSONObject data=OnDeviceLlm.status(getApplicationContext());
-        report="Host: this Android phone\n"+
-          "Runtime included: "+data.optBoolean("native_library_loaded",false)+
-          "\nGGUF weights bundled in signed APK: "+
-            data.optBoolean("model_bundled_in_apk",false)+
-          "\nPrivate verified model loaded: "+
-            data.optBoolean("model_loaded",false)+
-          "\nModel source: "+data.optString("model_source","unavailable")+
-          "\nMaximum input characters: "+data.optInt("max_input_chars",0)+
-          "\nConfigured context tokens: "+data.optInt("model_context_tokens",0)+
-          "\nOwner reasoning effort: "+data.optString("reasoning_effort","balanced")+
-          "\nWindows inference required: No"+
-          "\nInternet inference required: No"+
-          "\nLast local failure: "+data.optString("last_failure_code","none")+
-          "\n\nA model file and a compiled native library must both be "+
-          "present before inference can work. Model readiness is NOT "+
-          "evidence that an app operation has been carried out.";
-      }catch(Exception e){report="Phone AI status unavailable: "+
-        e.getClass().getSimpleName();}
-      final String text=report;
-      runOnUiThread(()->{
-        if(destroyed)return;
-        new AlertDialog.Builder(this).setTitle("Phone AI status")
-          .setMessage(text).setPositiveButton("Close",null).show();
-      });
-    });
-  }
-  private void showPhoneAiChat(){
-    startActivity(new Intent(this,AssistantActivity.class));
-  }
+  private void showPhoneAiStatus(){ModelStatusWorkspace.show(this,io);}
 
   private void showWindowsIntelligence(){
     String host=prefs.getString("url","").replaceAll("/+$","");
@@ -3533,8 +3404,7 @@ public final class MainActivity extends Activity {
     settingRow(body,"activity","Assistant route",VoiceDialogueService.nativeOwnerRoute(this)?"Native assistant":"ChatGPT",()->{dialog.dismiss();showOwnerVoiceRoute();});
     settingRow(body,"globe","Language",VoiceLanguageSettings.locale(this),()->{dialog.dismiss();VoiceLanguageSettings.show(this,()->showVoiceSettingsWorkspace());});
     settingRow(body,"shield","Speech privacy",VoiceDialogueService.systemSpeechAllowed(this)?"System speech allowed":"On-device speech only",()->{dialog.dismiss();showVoicePrivacy();});
-    settingRow(body,"storage","Installed speech packs","Inspect available languages",()->{dialog.dismiss();VoicePackReadiness.show(this);});
-    settingRow(body,"activity","Test speaker and microphone now","Run a live audio exchange",()->{dialog.dismiss();testVoiceDialogue();});
+    settingRow(body,"activity","Live voice session","Current microphone and speech state",()->{dialog.dismiss();showVoiceAnswerStatus();});
     dialog.show();fitWorkspace(dialog,540);
   }
   private void settingRow(LinearLayout parent,String kind,String title,String subtitle,Runnable action){
