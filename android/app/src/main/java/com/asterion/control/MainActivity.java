@@ -98,7 +98,7 @@ public final class MainActivity extends Activity {
   private final LinearLayout[] tabButtons=new LinearLayout[5];
   private final DesignSystem.Icon[] tabIcons=new DesignSystem.Icon[5];
   private final TextView[] tabLabels=new TextView[5];
-  private TextView headerStatus,pcConnection,homeAgent,homeBattery,homeMemory,homeThermal,homeConnectionIssue,connectionIssue;
+  private TextView headerStatus,pcName,pcConnection,homeAgent,homeBattery,homeMemory,homeThermal,homeConnectionIssue,connectionIssue;
   private TextView healthBattery,healthTemp,healthMemory,healthStorage,healthThermal,healthWifi,healthActionStatus,pcPerformanceActionStatus;
   private TextView remoteConnection,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
   private String activeTransferId=null;
@@ -265,7 +265,7 @@ public final class MainActivity extends Activity {
     button(homeBody,"Open assistant","activity",true,this::showPhoneAiChat);gap(homeBody,12);
     LinearLayout hero=card();hero.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,22));
     LinearLayout r=h();r.addView(squareIcon("monitor",0xFFD4C9FF));LinearLayout copy=v();copy.setPadding(dp(13),0,0,0);
-    copy.addView(eyebrow("WINDOWS COMPUTER"));margin(copy,t("LAPTOP-1LI4VRCJ",17,DesignSystem.TEXT,true),5);r.addView(copy,new LinearLayout.LayoutParams(0,-2,1));wide(hero,r);
+    copy.addView(eyebrow("WINDOWS COMPUTER"));pcName=t(prefs.getString("url","").isEmpty()?"No computer linked":"Paired Windows computer",17,DesignSystem.TEXT,true);margin(copy,pcName,5);r.addView(copy,new LinearLayout.LayoutParams(0,-2,1));wide(hero,r);
     pcConnection=t("Checking your computer…",12.5f,DesignSystem.MUTED,false);margin(hero,pcConnection,17);
     gap(hero,17);button(hero,"Open remote desktop","monitor",true,()->show(1));wide(homeBody,hero);gap(homeBody,12);
     LinearLayout phone=clickableCard(()->show(3));LinearLayout phoneR=h();phoneR.addView(squareIcon("phone",DesignSystem.TEAL));
@@ -294,8 +294,7 @@ public final class MainActivity extends Activity {
     twoActions(quick,"Diagnose","activity",this::showCrossAppDiagnostics,
       "Permissions","shield",this::showPermissionsHub);
     wide(homeBody,quick);
-    gap(homeBody,20);
-    LinearLayout privacy=card();rowTitle(privacy,"Permissions","Device access and connected applications",icon("shield",DesignSystem.TEAL,24));wide(homeBody,privacy);
+
     return scroll(homeBody);
   }
   private TextView smallMetric(LinearLayout p,String name,String initial,int color){
@@ -1835,6 +1834,7 @@ public final class MainActivity extends Activity {
     HttpURLConnection conn=null;
     try{
       conn=ControlPrivateVpn.openPairedPc(this,new URL(host+path));
+      conn.setInstanceFollowRedirects(false);
       conn.setRequestMethod("GET");
       conn.setConnectTimeout(4000);conn.setReadTimeout(8000);
       conn.setRequestProperty("Authorization","Bearer "+token);
@@ -1845,6 +1845,8 @@ public final class MainActivity extends Activity {
       JSONObject obj=new JSONObject(new String(raw,StandardCharsets.UTF_8));
       if(!obj.optBoolean("ok",false))throw new IllegalStateException(
         "Unverified owner status");
+      if(!host.equals(prefs.getString("url","").replaceAll("/+$",""))||!token.equals(prefs.getString("token","")))
+        throw new IllegalStateException("Pairing changed during status read");
       return obj;
     }finally{if(conn!=null)conn.disconnect();}
   }
@@ -1885,46 +1887,116 @@ public final class MainActivity extends Activity {
     });
   }
   private void showIntegrationCoverage(){
+    final String pairedHost=prefs.getString("url",""),pairedToken=prefs.getString("token","");
+    if(pairedHost.isEmpty()||pairedToken.isEmpty()){
+      new AlertDialog.Builder(this).setTitle("Application evidence")
+        .setMessage("Connect to your Windows worker to inspect its retained diagnostic evidence.")
+        .setPositiveButton("Connections",(d,w)->show(3))
+        .setNeutralButton("Local apps",(d,w)->showCrossAppDiagnostics()).setNegativeButton("Close",null).show();
+      return;
+    }
     io.execute(()->{
-      String message;
       try{
         JSONObject response=readOwnerStatus("/api/v1/diagnostics/coverage");
-        StringBuilder summary=new StringBuilder();
-        summary.append("Event sources observed: ")
-          .append(response.optInt("recent_event_source_count",0));
-        if(!response.optBoolean("phone_app_catalog_available"))
-          summary.append("\\nPhone app inventory unavailable");
-        if(!response.optBoolean("partner_bridge_catalog_available"))
-          summary.append("\\nNative bridge inventory unavailable");
-        else summary.append("\\nNative opt-in bridge providers: ")
-          .append(response.optInt("native_partner_count",0));
-        org.json.JSONArray apps=response.optJSONArray("apps");
-        if(apps!=null)for(int i=0;i<Math.min(20,apps.length());i++){
-          JSONObject item=apps.optJSONObject(i);
-          if(item==null)continue;
-          summary.append("\\n\\n").append(item.optString("name","App"))
-            .append("\\nBridge: ")
-            .append(item.optBoolean("partner_bridge_discovered")?
-              (item.optBoolean("partner_bridge_approved")?
-                "approved":"requires local approval"):"not discovered")
-            .append(" · Recent diagnostic events: ")
-            .append(item.optBoolean("recent_instrumented_event_observed")?
-              "observed":"not observed");
-        }
-        summary.append("\\n\\nNo observed event is not proof of a healthy or "+
-          "uninstrumented app. Other apps' private logs are inaccessible.");
-        message=summary.toString();
-      }catch(Exception e){
-        message="Integration coverage unavailable: "+
-          e.getClass().getSimpleName()+
-          ". Existing app access and pairing are unchanged.";
+        if(response.optBoolean("phone_app_catalog_available")&&response.optJSONArray("apps")==null)
+          throw new IllegalStateException("Invalid coverage catalog");
+        runOnUiThread(()->{
+          if(destroyed||!pairedHost.equals(prefs.getString("url",""))||!pairedToken.equals(prefs.getString("token","")))return;
+          renderIntegrationCoverage(response);
+        });
+      }catch(Exception error){
+        runOnUiThread(()->{
+          if(destroyed||!pairedHost.equals(prefs.getString("url",""))||!pairedToken.equals(prefs.getString("token","")))return;
+          new AlertDialog.Builder(this).setTitle("Application evidence unavailable")
+            .setMessage("Windows diagnostic coverage could not be read ("+error.getClass().getSimpleName()+"). No app coverage is inferred.")
+            .setPositiveButton("Retry",(d,w)->showIntegrationCoverage())
+            .setNeutralButton("Local apps",(d,w)->showCrossAppDiagnostics()).setNegativeButton("Close",null).show();
+        });
       }
-      final String result=message;
-      runOnUiThread(()->{
+    });
+  }
+  private void renderIntegrationCoverage(JSONObject response){
+    boolean catalog=response.optBoolean("phone_app_catalog_available"),bridges=response.optBoolean("partner_bridge_catalog_available");
+    org.json.JSONArray apps=response.optJSONArray("apps");
+    LinearLayout page=v();pad(page,15,12);
+    LinearLayout summary=card();
+    rowTitle(summary,"Diagnostic evidence","Windows worker · retained event window",icon("activity",DesignSystem.TEAL,23));
+    gap(summary,8);
+    wide(summary,t(response.optInt("events_examined",0)+" events examined · "+response.optInt("recent_event_source_count",0)+" sources",14,DesignSystem.TEXT,true));
+    gap(summary,7);
+    wide(summary,t("Window: "+response.optInt("lookback_minutes",0)+" minutes"+
+      (response.optBoolean("events_window_may_be_truncated")?" · results may be truncated":""),12,DesignSystem.MUTED,false));
+    gap(summary,7);
+    wide(summary,t(catalog?"App catalog available":"App catalog unavailable",12,catalog?DesignSystem.TEAL:DesignSystem.WARNING,true));
+    wide(summary,t(bridges?response.optInt("native_partner_count",0)+" native bridge providers":"Bridge inventory unavailable",
+      12,bridges?DesignSystem.TEXT:DesignSystem.WARNING,false));
+    gap(summary,7);
+    wide(summary,t("No observed event does not establish health, failure or absence of instrumentation.",11,DesignSystem.MUTED,false));
+    wide(page,summary);gap(page,10);
+    EditText search=input("",false,"Find an app by name or package");wide(page,search);gap(page,8);
+    TextView matches=t("",12,DesignSystem.MUTED,false);wide(page,matches);gap(page,8);
+    ScrollView scroll=new ScrollView(this);LinearLayout rows=v();scroll.addView(rows);
+    page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Application evidence")
+      .setView(page).setPositiveButton("Local apps",(d,w)->showCrossAppDiagnostics())
+      .setNeutralButton("Refresh",(d,w)->showIntegrationCoverage()).setNegativeButton("Close",null).create();
+    Runnable render=()->{
+      rows.removeAllViews();
+      String term=search.getText().toString().strip().toLowerCase(Locale.ROOT);
+      int count=0;
+      if(catalog&&apps!=null)for(int i=0;i<apps.length();i++){
+        JSONObject app=apps.optJSONObject(i);if(app==null)continue;
+        String pkg=app.optString("package",""),name=app.optString("name",pkg);
+        if(!pkg.matches("[A-Za-z0-9_.]{3,180}")||
+            (!term.isEmpty()&&!pkg.toLowerCase(Locale.ROOT).contains(term)&&!name.toLowerCase(Locale.ROOT).contains(term)))continue;
+        boolean observed=app.optBoolean("recent_instrumented_event_observed"),discovered=app.optBoolean("partner_bridge_discovered"),approved=app.optBoolean("partner_bridge_approved");
+        String bridgeStatus=!bridges?"Bridge status unavailable":approved&&discovered?"Bridge approved":discovered?"Approval required":"Bridge not discovered";
+        LinearLayout row=clickableCard(()->{
+          dialog.dismiss();inspectCoverageApp(pkg,name);
+        });
+        rowTitle(row,name,pkg,icon("arrow",DesignSystem.MUTED,18));gap(row,7);
+        wide(row,t(bridgeStatus,12,bridges&&approved&&discovered?DesignSystem.TEAL:DesignSystem.MUTED,true));
+        gap(row,4);wide(row,t(observed?"Recent instrumented event observed":"No recent instrumented event observed",12,DesignSystem.MUTED,false));
+        wide(rows,row);gap(rows,7);count++;
+      }
+      matches.setText(count+(count==1?" app":" apps"));
+      if(count==0)wide(rows,t(!catalog?"App catalog unavailable. Refresh or inspect local apps.":term.isEmpty()?"No matching Asterion apps in the returned catalog.":"No apps match this search.",13,DesignSystem.MUTED,false));
+    };
+    search.addTextChangedListener(new android.text.TextWatcher(){
+      public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+      public void onTextChanged(CharSequence value,int start,int before,int count){render.run();}
+      public void afterTextChanged(android.text.Editable value){}
+    });
+    render.run();dialog.show();
+    if(dialog.getWindow()!=null){
+      int height=getResources().getDisplayMetrics().heightPixels;
+      dialog.getWindow().setLayout(-1,Math.min(dp(700),Math.max(dp(240),height-dp(72))));
+      dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
+        android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+    }
+    page.setFocusableInTouchMode(true);page.requestFocus();
+  }
+  /** Windows evidence is a snapshot, not permission to dispatch to an app.
+   * Re-discover the local package and current signed provider before opening
+   * the existing action workspace. */
+  private void inspectCoverageApp(String pkg,String name){
+    io.execute(()->{
+      try{
+        String local=AppCatalog.launchable(this).get(pkg);
+        if(local==null)throw new IllegalStateException("App no longer discovered");
+        org.json.JSONArray providers=AppBridge.list(this).getJSONArray("apps");
+        boolean found=false,approved=false;
+        for(int i=0;i<providers.length();i++){
+          JSONObject provider=providers.optJSONObject(i);
+          if(provider!=null&&pkg.equals(provider.optString("package"))){found=true;approved=provider.optBoolean("approved");break;}
+        }
+        final boolean available=found,authorized=approved;
+        runOnUiThread(()->{if(!destroyed)showAppIntegrationActions(pkg,local,available,authorized);});
+      }catch(Exception error){runOnUiThread(()->{
         if(destroyed)return;
-        new AlertDialog.Builder(this).setTitle("Asterion app coverage")
-          .setMessage(result).setPositiveButton("Close",null).show();
-      });
+        new AlertDialog.Builder(this).setTitle(name).setMessage("Current installed-app access could not be verified. No action was dispatched.")
+          .setPositiveButton("Local apps",(d,w)->showCrossAppDiagnostics()).setNegativeButton("Close",null).show();
+      });}
     });
   }
   private void showRemoteSection(String section){
@@ -3027,6 +3099,7 @@ public final class MainActivity extends Activity {
     // The WSS round trip proves phone control, not a live desktop
     // stream or the private HTTP dashboard. Keep those states separate.
     workerPhoneState="Authenticated phone relay connected · "+route;
+    if(pcName!=null)pcName.setText("Paired Windows computer");
     if(pcConnection!=null)pcConnection.setText("Connected · secure "+route+" relay");
     if(hostHealth!=null)hostHealth.setText("Phone relay connected. Windows telemetry and desktop stream are separate.");
     if(remoteConnection!=null)remoteConnection.setText("Native phone relay connected · Windows dashboard unavailable");
@@ -3043,6 +3116,7 @@ public final class MainActivity extends Activity {
     String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty()){
       workerPhoneState="Windows not paired";
+      if(pcName!=null)pcName.setText("No computer linked");
       if(pcConnection!=null)pcConnection.setText("Not linked yet · Connect to start");
       if(hostHealth!=null)hostHealth.setText("Windows agent not paired.");
       updateConnectionIssue();return;
@@ -3052,7 +3126,7 @@ public final class MainActivity extends Activity {
     io.execute(()->{
       boolean phoneVerified=false;
       String status="Offline · Check connection",metric="Windows telemetry unavailable";
-      String peer="Worker not reachable";
+      String peer="Worker not reachable",hostLabel="Paired Windows computer";
       try{
         HttpURLConnection c=ControlPrivateVpn.openPairedPc(this,new URL(url+"/api/v1/device-health"));
         try{
@@ -3063,6 +3137,8 @@ public final class MainActivity extends Activity {
             byte[] bytes=c.getInputStream().readNBytes(500000);
             JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
             status="Online · Secure key accepted";
+            String observedHost=data.optString("host","").strip();
+            if(!observedHost.isEmpty()&&observedHost.length()<=128&&observedHost.chars().noneMatch(c1->c1<32||c1==127))hostLabel=observedHost;
             double cpu=data.optDouble("cpu_percent",-1);
             JSONObject mem=data.optJSONObject("memory");
             metric="CPU "+(cpu>=0?String.format(Locale.US,"%.1f%%",cpu):"—")
@@ -3105,7 +3181,7 @@ public final class MainActivity extends Activity {
         ConnectionDiagnostics.failure(this,"worker_probe_failed",peer);
       }
       final boolean checkedPhone=phoneVerified;
-      final String state=status,details=metric,phoneStatus=peer;
+      final String state=status,details=metric,phoneStatus=peer,computer=hostLabel;
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
         if(!java.util.Objects.equals(checkedNetwork,getSystemService(ConnectivityManager.class).getActiveNetwork())||
@@ -3117,6 +3193,7 @@ public final class MainActivity extends Activity {
         // disconnected, particularly when a VPN becomes the default route.
         if(!state.startsWith("Online")&&reportNativeOnlyConnection(authenticatedNativeRoute()))return;
         workerPhoneState=phoneStatus;
+        if(pcName!=null)pcName.setText(computer);
         if(pcConnection!=null)pcConnection.setText(state);
         if(hostHealth!=null)hostHealth.setText(details);
         if(remoteConnection!=null)remoteConnection.setText(
