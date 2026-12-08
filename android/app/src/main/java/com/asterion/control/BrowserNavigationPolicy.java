@@ -81,30 +81,40 @@ final class BrowserNavigationPolicy {
             // Do not retain authentication, authorization or password-reset
             // destinations. Never accept nested/encoded query delimiters in keys.
             if(path.matches("(?s).*(?:^|/)(?:oauth2?|auth|authorize|authorization|callback|sso|signin|sign-in|login|logout|token|password|reset|reset-password|verify|magic-link|session)(?:/|$).*"))return HOME;
-            String query=u.getRawQuery();
-            if(query!=null&&!query.isEmpty()){
-                String host=u.getHost().toLowerCase(Locale.ROOT);
-                String[] parts=query.split("&",-1);
-                if(parts.length>64)return HOME;
-                for(String part:parts){
-                    int split=part.indexOf('=');
-                    if(split<=0||part.indexOf(';')>=0)return HOME;
-                    String key=URLDecoder.decode(part.substring(0,split),StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
-                    if(!key.matches("[a-z][a-z0-9_]{0,40}")||
-                        (!NAVIGATION_KEYS.contains(key)&&!publicSearch(host,path,key)))return HOME;
-                    String decoded=URLDecoder.decode(part.substring(split+1),StandardCharsets.UTF_8);
-                    if(decoded.length()>2048||decoded.chars().anyMatch(c->c<32||c==127)||
-                        decoded.matches("(?is).*(?:https?://|(?:access_token|refresh_token|id_token|client_secret|password|authorization|oauth_token|api_key|signature|session_id)\\s*=).*"))return HOME;
-                }
-            }
+            String host=u.getHost().toLowerCase(Locale.ROOT);
+            if(!safeQuery(u.getRawQuery(),host,path))return HOME;
             String fragment=u.getRawFragment();
             if(fragment!=null&&!fragment.isEmpty()){
-                String anchor=URLDecoder.decode(fragment,StandardCharsets.UTF_8);
-                if(!anchor.matches("[\\p{L}\\p{N}_.:-]{1,160}")&&
-                    !safeFragmentRoute(anchor))return HOME;
+                // Split literal delimiters before decoding. The admitted
+                // path and query remain exactly as originally entered.
+                int question=fragment.indexOf('?');
+                if(question>=0){
+                    String route=URLDecoder.decode(fragment.substring(0,question),StandardCharsets.UTF_8);
+                    if(!safeFragmentRoute(route)||!safeQuery(fragment.substring(question+1),"",""))return HOME;
+                }else{
+                    String anchor=URLDecoder.decode(fragment,StandardCharsets.UTF_8);
+                    if(!anchor.matches("[\\p{L}\\p{N}_.:-]{1,160}")&&
+                        !safeFragmentRoute(anchor))return HOME;
+                }
             }
             return value;
         }catch(IllegalArgumentException invalid){return HOME;}
+    }
+    private static boolean safeQuery(String query,String host,String path){
+        if(query==null||query.isEmpty())return true;
+        String[] parts=query.split("&",-1);
+        if(parts.length>64)return false;
+        for(String part:parts){
+            int split=part.indexOf('=');
+            if(split<=0||part.indexOf(';')>=0)return false;
+            String key=URLDecoder.decode(part.substring(0,split),StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+            if(!key.matches("[a-z][a-z0-9_]{0,40}")||
+                (!NAVIGATION_KEYS.contains(key)&&!publicSearch(host,path,key)))return false;
+            String decoded=URLDecoder.decode(part.substring(split+1),StandardCharsets.UTF_8);
+            if(decoded.length()>2048||decoded.chars().anyMatch(c->c<32||c==127)||
+                decoded.matches("(?is).*(?:https?://|(?:access_token|refresh_token|id_token|client_secret|password|authorization|oauth_token|api_key|signature|session_id)\\s*=).*"))return false;
+        }
+        return true;
     }
     // Hash routers use a path rather than a simple HTML anchor. Keep the
     // exact raw fragment after checking the decoded route for credential
