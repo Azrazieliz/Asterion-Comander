@@ -212,7 +212,7 @@ public final class BrowserActivity extends Activity {
         address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);address.setPadding(dp(12),0,dp(12),0);address.setSelectAllOnFocus(true);
         address.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,16));
-        address.setOnFocusChangeListener((view,focused)->{if(!focused&&status!=null)refreshToolbar();});
+
         address.setOnEditorActionListener((view,action,event)->{
             if(action==EditorInfo.IME_ACTION_GO||(event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN)){
                 navigate(address.getText().toString());return true;
@@ -220,7 +220,19 @@ public final class BrowserActivity extends Activity {
         });
         LinearLayout.LayoutParams addressLp=new LinearLayout.LayoutParams(0,dp(48),1);
         addressLp.leftMargin=dp(4);search.addView(address,addressLp);
-        search.addView(iconButton("go","Open address or search",()->navigate(address.getText().toString())),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        // One contextual action replaces separate permanent Go and Reload buttons.
+        FrameLayout addressAction=new FrameLayout(this);
+        View go=iconButton("go","Open address or search",()->navigate(address.getText().toString()));
+        View reload=iconButton("reload","Reload current page",this::reloadCurrentPage);
+        addressAction.addView(go,new FrameLayout.LayoutParams(-1,-1));
+        addressAction.addView(reload,new FrameLayout.LayoutParams(-1,-1));
+        go.setVisibility(View.GONE);
+        search.addView(addressAction,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        address.setOnFocusChangeListener((view,focused)->{
+            go.setVisibility(focused?View.VISIBLE:View.GONE);
+            reload.setVisibility(focused?View.GONE:View.VISIBLE);
+            if(!focused&&status!=null)refreshToolbar();
+        });
         add(root,search);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);progress.setVisibility(View.GONE);
@@ -230,8 +242,7 @@ public final class BrowserActivity extends Activity {
         back=navButton("back","Back",()->{BrowserTab t=current();if(t!=null&&t.web.canGoBack()){leaveAddressEdit();t.web.goBack();}});
         forward=navButton("forward","Forward",()->{BrowserTab t=current();if(t!=null&&t.web.canGoForward()){leaveAddressEdit();t.web.goForward();}});
         navButton("home","Home",()->navigate(""));
-        navButton("reload","Reload",()->{BrowserTab t=current();if(t!=null&&!START.equals(t.pageUrl)){leaveAddressEdit();t.web.reload();}});
-        navButton("download","Downloads",this::showDownloadProgress);
+
         counter=control("1",this::showTabSwitcher);counter.setTextSize(16);counter.setPadding(0,0,0,0);
         navigation.addView(counter,new LinearLayout.LayoutParams(0,dp(48),1));
         navButton("menu","Browser menu",this::showBrowserMenu);
@@ -239,6 +250,7 @@ public final class BrowserActivity extends Activity {
         status.setMaxLines(1);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(dp(16),dp(7),dp(16),dp(7));
         status.setBackgroundColor(DesignSystem.SURFACE);
+        status.setVisibility(View.GONE);
         root.addView(status,root.indexOfChild(viewport),new LinearLayout.LayoutParams(-1,-2));
         add(root,navigation);root.requestFocus();root.requestApplyInsets();
 
@@ -418,6 +430,17 @@ public final class BrowserActivity extends Activity {
             @Override public void onPageFinished(WebView web, String url) {
                 if(!tabs.contains(tab)||!url.equals(web.getUrl()))return;
                 tab.pageUrl=url;
+                // Cached or same-document navigations can finish without a
+                // new visual-commit callback. Require the exact WebView
+                // history entry and a nonfailed main document before saving.
+                if(tab.committedUrl==null&&BrowserNavigationPolicy.isWeb(url)&&!url.equals(tab.failedUrl)){
+                    android.webkit.WebBackForwardList list=web.copyBackForwardList();
+                    android.webkit.WebHistoryItem item=list==null?null:list.getCurrentItem();
+                    if(item!=null&&url.equals(item.getUrl())){
+                        tab.committedUrl=url;
+                        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
+                    }
+                }
                 protection.applyCosmetic(web,url);
                 if(tab.privateProfile==null){CookieManager.getInstance().flush();rememberCommittedPage(tab);}
                 if(current()==tab) refreshToolbar();
@@ -559,6 +582,11 @@ public final class BrowserActivity extends Activity {
         android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
         if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);
     }
+    private void reloadCurrentPage(){
+        BrowserTab tab=current();
+        if(tab!=null&&!START.equals(tab.pageUrl)){leaveAddressEdit();tab.web.reload();}
+        else focusSearch();
+    }
     private void refreshToolbar() {
         BrowserTab tab=current();
         if(tab==null) return;
@@ -587,6 +615,12 @@ public final class BrowserActivity extends Activity {
                     (protection.isEnabled()?"":" · Shield off"));
             }catch(Exception ignored){status.setText("Browser");}
         }
+        // Healthy browsing has no extra status strip. Keep degraded shielding
+        // visible, and expose normal details through Site information.
+        status.setVisibility(!protection.isEnabled()||!protection.subscriptionsLoaded()?View.VISIBLE:View.GONE);
+        if(protection.isEnabled()&&!protection.subscriptionsLoaded()){
+            status.setText(protection.isUpdating()?"Loading full protection lists…":"Limited protection: full filter lists unavailable · tap Site");
+        }
     }
     private void openEmbeddedTor(String url){
         Intent intent=new Intent(this,TorActivity.class);
@@ -607,6 +641,17 @@ public final class BrowserActivity extends Activity {
         if(TorAddressPolicy.looksOnion(value)){notice("Invalid onion address; not sent to search");return;}
         String url=safeAddress(value);
         if(START.equals(url)&&value!=null&&!value.trim().isEmpty()&&!START.equals(value.trim())){notice("Unsupported or invalid address");return;}
+        navigateResolved(url);
+    }
+    /** Saved destinations never enter search interpretation or a remote/Windows action. */
+    private void openSavedPage(String stored){
+        String exact=safeSessionUrl(stored);
+        if(START.equals(exact)||!exact.equals(stored)){notice("Saved address is unavailable; edit or revisit it");return;}
+        navigateResolved(exact);
+    }
+    private void navigateResolved(String url){
+        BrowserTab tab=current();if(tab==null)return;
+        if(!START.equals(url)&&!BrowserNavigationPolicy.isWeb(url)){notice("Invalid destination");return;}
         if(pendingSiteRequest!=null)finishSiteRequest(false);
         tab.committedUrl=null;
         tab.failedUrl=null;
@@ -959,6 +1004,7 @@ public final class BrowserActivity extends Activity {
         TextView heading=label(title,15,DesignSystem.TEXT,true);add(details,heading);
         if(subtitle!=null&&!subtitle.isBlank()){
             TextView desc=label(subtitle,12,DesignSystem.MUTED,false);
+            desc.setMaxLines(2);desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
             desc.setPadding(0,dp(4),0,0);add(details,desc);
         }
         row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
@@ -973,7 +1019,19 @@ public final class BrowserActivity extends Activity {
         lp.bottomMargin=dp(7);panel.addView(browserAction(icon,title,sub,action),lp);
     }
     private void menuAction(LinearLayout panel,AlertDialog dialog,String icon,String title,String sub,Runnable action){
-        addAction(panel,icon,title,sub,()->{dialog.dismiss();action.run();});
+        LinearLayout row=DesignSystem.horizontal(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));row.setPadding(dp(8),dp(6),dp(8),dp(6));
+        DesignSystem.clickable(row,this,DesignSystem.SURFACE,0,9);
+        DesignSystem.Icon graphic=new DesignSystem.Icon(this,icon,DesignSystem.MUTED);
+        row.addView(graphic,new LinearLayout.LayoutParams(dp(22),dp(22)));
+        LinearLayout words=DesignSystem.vertical(this);words.setPadding(dp(12),0,0,0);
+        add(words,label(title,15,DesignSystem.TEXT,true));
+        if(sub!=null&&!sub.isBlank()){
+            TextView detail=label(sub,12,DesignSystem.MUTED,false);detail.setMaxLines(2);add(words,detail);
+        }
+        row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+        row.setFocusable(true);row.setContentDescription(title+(sub==null?"":", "+sub));
+        row.setOnClickListener(v->{dialog.dismiss();action.run();});add(panel,row);
     }
     private void toggleDesktopSite(){
         BrowserTab t=current();if(t==null)return;
@@ -987,34 +1045,45 @@ public final class BrowserActivity extends Activity {
     private void showBrowserMenu(){
         BrowserTab tab=current();boolean priv=tab!=null&&tab.privateProfile!=null;
         LinearLayout panel=browserActionPanel();
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.addView(panel);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Browser workspace")
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Browser")
             .setView(scroll).setNegativeButton("Close",null).create();
-        actionHeading(panel,"BROWSE");
-        menuAction(panel,dialog,"home","Home","Return to this tab's start page",()->navigate(""));
+        if(!priv){
+            menuAction(panel,dialog,"storage","Bookmarks & history",null,this::showSavedPages);
+            menuAction(panel,dialog,"storage","Save current bookmark",null,this::bookmarkCurrent);
+        }
+        menuAction(panel,dialog,"copy","Copy current link",null,this::copyCurrentPageLink);
+        menuAction(panel,dialog,"storage","Downloads",null,this::showDownloadProgress);
+        menuAction(panel,dialog,"shield","New private tab",null,this::newPrivateTab);
+        menuAction(panel,dialog,"shield","Shields",protection.isEnabled()?(protection.subscriptionsLoaded()?"On":"Limited · filters not loaded"):"Off",this::showProtectionDetails);
+        menuAction(panel,dialog,"activity","Research tools",null,this::showBrowserResearchMenu);
+        menuAction(panel,dialog,"settings","Browser settings",null,this::showBrowserSettingsMenu);
+        dialog.show();
+    }
+    private void showBrowserSettingsMenu(){
+        BrowserTab tab=current();
+        LinearLayout panel=browserActionPanel();ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Browser settings")
+            .setView(scroll).setNegativeButton("Back",(d,w)->showBrowserMenu()).create();
         menuAction(panel,dialog,"globe","Search engine",providerName(),this::chooseSearchProvider);
-        menuAction(panel,dialog,"devices","Tabs",tabs.size()+" of "+MAX_TABS+" open",this::showTabSwitcher);
         menuAction(panel,dialog,"monitor",tab!=null&&tab.desktop?"Mobile site":"Desktop site",
             tab!=null&&tab.desktop?"Desktop layout active":"Mobile layout active",this::toggleDesktopSite);
+        menuAction(panel,dialog,"settings","Site permissions",null,this::showSitePermissions);
+        menuAction(panel,dialog,"shield","Encrypted vault",null,this::showVault);
+        menuAction(panel,dialog,"globe","Tor network",null,this::showTorOptions);
+        dialog.show();
+    }
+    private void showBrowserResearchMenu(){
+        BrowserTab tab=current();boolean priv=tab!=null&&tab.privateProfile!=null;
+        LinearLayout panel=browserActionPanel();ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Research tools")
+            .setView(scroll).setNegativeButton("Back",(d,w)->showBrowserMenu()).create();
+        menuAction(panel,dialog,"copy","Extract visible page",null,this::extractVisiblePage);
         if(!priv){
-            actionHeading(panel,"LIBRARY");
-            menuAction(panel,dialog,"storage","Bookmarks & history","Search, open and manage saved pages",this::showSavedPages);
+            menuAction(panel,dialog,"storage","Pin research source",null,this::pinResearchPage);
+            menuAction(panel,dialog,"activity","Research board",null,()->startActivity(new Intent(this,BrowserResearchActivity.class)));
         }
-        menuAction(panel,dialog,"storage","Downloads","Actual Android download activity",this::showDownloadProgress);
-        menuAction(panel,dialog,"copy","Copy current link","Copy the committed page address",this::copyCurrentPageLink);
-        actionHeading(panel,"PRIVACY & SECURITY");
-        menuAction(panel,dialog,"shield","Shields",protection.isEnabled()?"Enabled · "+(tab==null?0:tab.blocked.get())+" blocked in this tab":"Disabled",this::showProtectionDetails);
-        menuAction(panel,dialog,"settings","Site permissions","Manage this website's permissions",this::showSitePermissions);
-        menuAction(panel,dialog,"shield","Encrypted vault","Passwords and sessions",this::showVault);
-        menuAction(panel,dialog,"shield","New private tab","Separate site storage and no saved history",this::newPrivateTab);
-        menuAction(panel,dialog,"globe","Tor network","Restricted embedded browsing or existing Tor route",this::showTorOptions);
-        actionHeading(panel,"RESEARCH");
-        menuAction(panel,dialog,"copy","Extract visible page","Read the actual rendered page text",this::extractVisiblePage);
-        if(!priv){
-            menuAction(panel,dialog,"storage","Pin research source","Retain an approved local source",this::pinResearchPage);
-            menuAction(panel,dialog,"activity","Research board","Open collected evidence",()->startActivity(new Intent(this,BrowserResearchActivity.class)));
-        }
-        menuAction(panel,dialog,"activity","Assistant","Open native assistant",()->startActivity(new Intent(this,AssistantActivity.class)));
+        menuAction(panel,dialog,"activity","Assistant",null,()->startActivity(new Intent(this,AssistantActivity.class)));
         dialog.show();
     }
     private void focusSearch(){
@@ -1034,20 +1103,8 @@ public final class BrowserActivity extends Activity {
         TextView title=label(privateHome?"Private browsing":"Browser",25,DesignSystem.TEXT,true);
         title.setPadding(0,dp(5),0,0);add(identity,title);
         heading.addView(identity,new LinearLayout.LayoutParams(0,-2,1));add(body,heading);
-        LinearLayout searchCard=DesignSystem.card(this);
-        add(searchCard,label("Where to?",20,DesignSystem.TEXT,true));
-        TextView desc=label("Search or enter an address using "+providerName(),13,DesignSystem.MUTED,false);
-        desc.setPadding(0,dp(7),0,dp(13));add(searchCard,desc);
-        addAction(searchCard,"globe","Search the web","Focus the address field",this::focusSearch);
-        LinearLayout.LayoutParams searchLp=new LinearLayout.LayoutParams(-1,-2);
-        searchLp.topMargin=dp(22);body.addView(searchCard,searchLp);
-        LinearLayout shortcuts=DesignSystem.horizontal(this);shortcuts.setPadding(0,dp(12),0,dp(8));
-        TextView shield=control(protection.isEnabled()?"Shield on":"Shield off",this::showProtectionDetails);
-        shield.setTextColor(protection.isEnabled()?DesignSystem.TEAL:DesignSystem.WARNING);
-        LinearLayout.LayoutParams half=new LinearLayout.LayoutParams(0,-2,1);
-        half.rightMargin=dp(7);shortcuts.addView(shield,half);
-        shortcuts.addView(control("Tabs · "+tabs.size(),this::showTabSwitcher),new LinearLayout.LayoutParams(0,-2,1));
-        add(body,shortcuts);
+        TextView hint=label(privateHome?"Private browsing does not save history.":"Use the address bar to search or open a link.",13,DesignSystem.MUTED,false);
+        hint.setPadding(0,dp(12),0,dp(4));add(body,hint);
         if(privateHome){
             LinearLayout privacy=DesignSystem.card(this);
             add(privacy,label("Your private session",17,DesignSystem.TEXT,true));
@@ -1067,11 +1124,11 @@ public final class BrowserActivity extends Activity {
         return title.isEmpty()?entryHost(url):title;
     }
     private String entrySubtitle(JSONObject entry,String url,String key){
-        String host=entryHost(url);
         long stamp=entry.optLong("at",0);
-        return "history".equals(key)&&stamp>0?host+" · "+
+        String note=entry.optInt("url_format",0)<2?" · Legacy address, verify destination":"";
+        return url+("history".equals(key)&&stamp>0?" · "+
             android.text.format.DateUtils.getRelativeTimeSpanString(stamp,System.currentTimeMillis(),
-                android.text.format.DateUtils.MINUTE_IN_MILLIS):host;
+                android.text.format.DateUtils.MINUTE_IN_MILLIS):"")+note;
     }
     private JSONArray storedPages(String key)throws Exception{
         return new JSONArray(browserPrefs.getString(key,"[]"));
@@ -1104,10 +1161,10 @@ public final class BrowserActivity extends Activity {
                     add(tile,initial);
                     TextView primary=label(name,14,DesignSystem.TEXT,true);
                     primary.setPadding(0,dp(7),0,dp(4));primary.setMaxLines(1);primary.setEllipsize(android.text.TextUtils.TruncateAt.END);add(tile,primary);
-                    TextView domain=label(entryHost(url),12,DesignSystem.MUTED,false);
-                    domain.setMaxLines(1);domain.setEllipsize(android.text.TextUtils.TruncateAt.END);add(tile,domain);
-                    tile.setFocusable(true);tile.setContentDescription(name+", "+entryHost(url));
-                    tile.setOnClickListener(v->navigate(url));tile.setOnLongClickListener(v->{editBookmark(url,name);return true;});
+                    TextView domain=label(entrySubtitle(entry,url,key),12,DesignSystem.MUTED,false);
+                    domain.setMaxLines(2);domain.setEllipsize(android.text.TextUtils.TruncateAt.END);add(tile,domain);
+                    tile.setFocusable(true);tile.setContentDescription(name+", "+entrySubtitle(entry,url,key));
+                    tile.setOnClickListener(v->openSavedPage(url));tile.setOnLongClickListener(v->{editBookmark(url,name);return true;});
                     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(shown%2==0)lp.rightMargin=dp(8);row.addView(tile,lp);shown++;
                 }
                 if(row!=null&&shown%2!=0)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
@@ -1115,7 +1172,7 @@ public final class BrowserActivity extends Activity {
                 for(int i=0;i<entries.length()&&shown<limit;i++){
                     JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
                     String url=safeSessionUrl(entry.optString("url",START));if(START.equals(url))continue;
-                    addAction(body,"globe",entryTitle(entry,url),entrySubtitle(entry,url,key),()->navigate(url));shown++;
+                    addAction(body,"globe",entryTitle(entry,url),entrySubtitle(entry,url,key),()->openSavedPage(url));shown++;
                 }
             }
             if(shown==0){
@@ -1270,7 +1327,7 @@ public final class BrowserActivity extends Activity {
                         !url.toLowerCase(java.util.Locale.ROOT).contains(term))continue;
                     matched++;
                     LinearLayout item=DesignSystem.horizontal(this);
-                    View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{dialog.dismiss();navigate(url);});
+                    View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{dialog.dismiss();openSavedPage(url);});
                     item.addView(open,new LinearLayout.LayoutParams(0,-2,1));
                     TextView manage=control(bookmarks?"Edit":"Remove",()->{
                         dialog.dismiss();
