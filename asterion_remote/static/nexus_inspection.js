@@ -2,7 +2,7 @@
 // The same authenticated dashboard and origin; no provider bearer, local
 // runtime paths or private pixels are placed in GitHub or browser storage.
 const nexusUi={generation:0,busy:false,roots:[],cursor:null,root:null,folder:'',retryUntil:0,
- record:null,url:null,mode:'',expiry:null,retryTimer:null};
+ record:null,stageItem:null,url:null,mode:'',expiry:null,retryTimer:null};
 function nexusMessage(text){$('#nexus-state').textContent=text;}
 function nexusCurrent(generation,token){return state.page==='nexus'&&generation===nexusUi.generation&&token===state.token;}
 async function nexusRequest(path,body,token){
@@ -34,7 +34,7 @@ function nexusClearRaster(){
 }
 function nexusClearRecord(){
  clearTimeout(nexusUi.expiry);nexusUi.expiry=null;
- nexusClearRaster();nexusUi.record=null;
+ nexusClearRaster();nexusUi.record=null;nexusUi.stageItem=null;
  $('#nexus-title').textContent='Choose an original';
  $('#nexus-evidence').textContent='No original selected.';
  $('#nexus-knowledge').textContent='Knowledge access is independent of original retrieval.';
@@ -70,6 +70,7 @@ function nexusControls(){
  $('#nexus-pixel-actions').hidden=!raster;$('#nexus-region').hidden=!raster;
  $('#nexus-play').hidden=!playable;$('#nexus-play').disabled=!ready||!playable;
  $('#nexus-save').disabled=!ready||nexusUi.record?.original_ready!==true;
+ $('#nexus-stage').hidden=!nexusUi.stageItem;$('#nexus-stage').disabled=!ready||waiting||!nexusUi.stageItem;
  for(const id of ['left','top','width','height','frame'])$('#nexus-'+id).disabled=!ready||!raster;
  if(nexusUi.record&&!nexusUi.record.animated)$('#nexus-frame').disabled=true;
 }
@@ -188,27 +189,34 @@ function nexusKnowledge(record){
  }
  $('#nexus-metadata').textContent=JSON.stringify(record,null,2);
 }
-async function nexusOpen(item,name){
+async function nexusOpen(item,name,large=false){
  return nexusOperation(async(generation,token)=>{
   if(nexusUi.retryUntil>Date.now())throw Error('Wait for the provider retry deadline.');
   if(!/^[a-f0-9]{64}$/.test(item.revision||'')||typeof item.asset_id!=='string')throw Error('Selected original has no valid pinned identity');
-  nexusClearRecord();nexusMessage('Retrieving and verifying the selected original…');
-  const response=await nexusRequest('open',{account:item.account,path:item.path,asset_id:item.asset_id,revision:item.revision},token);
+  nexusClearRecord();
+  if(large)nexusUi.stageItem={item,name};
+  nexusMessage(large?'Preparing a private temporary original and verifying all source ranges…':'Retrieving and verifying the selected original…');
+  const response=await nexusRequest(large?'open-large':'open',{account:item.account,path:item.path,asset_id:item.asset_id,revision:item.revision},token);
   const record=await response.json();
   if(!nexusCurrent(generation,token)){await nexusRelease(record.inspection_id,token);return;}
   const raster=record.preview_kind==='raster',metadata=record.preview_kind==='metadata';
+  const staged=record.delivery_mode==='bounded_ranges';
   if(!/^[a-f0-9]{32}$/.test(record.inspection_id||'')||record.asset_id!==item.asset_id||record.revision!==item.revision||
     !['raster','audio','video','attachment','metadata'].includes(record.preview_kind)||
     typeof record.mime!=='string'||record.original_ready!==!metadata||
     (raster&&(!Number.isSafeInteger(record.width)||!Number.isSafeInteger(record.height)||record.width<1||record.height<1))||
     !Number.isSafeInteger(record.bytes)||record.bytes<0||record.bytes!==item.size_bytes||
-    (!metadata&&(record.bytes<1||record.bytes>33554432))||
+    (!metadata&&(record.bytes<1||record.bytes>(staged?268435456:33554432)))||
+    (staged&&(!large||record.bytes<=33554432))||
+    (metadata&&record.delivery_mode&&record.delivery_mode!=='metadata')||
+    (!metadata&&!staged&&record.delivery_mode&&record.delivery_mode!=='inline')||
     (metadata?record.sha256!==null:!/^[a-f0-9]{64}$/.test(record.sha256||''))||record.phone_relay_used!==false||
     typeof record.provider_checksum_verified!=='boolean'||typeof record.registry_checksum_verified!=='boolean'||
     (metadata&&(record.provider_checksum_verified||record.registry_checksum_verified))){
    await nexusRelease(record.inspection_id,token);throw Error('Original verification receipt inconsistent');
   }
   nexusUi.record=record;
+  nexusUi.stageItem=metadata&&record.staged_original_available===true&&record.bytes>33554432&&record.bytes<=268435456?{item,name}:null;
   $('#nexus-title').textContent=name;
   $('#nexus-evidence').textContent=(raster?record.width+' × '+record.height+' original':record.mime)+' · '+transferSize(record.bytes)+
    ' · Provider checksum '+(record.provider_checksum_verified?'verified':'not available')+
@@ -219,7 +227,7 @@ async function nexusOpen(item,name){
   $('#nexus-width').value=String(raster?Math.min(512,record.width):512);$('#nexus-height').value=String(raster?Math.min(512,record.height):512);
   $('#nexus-frame').value='0';
   nexusKnowledge(record);
-  const ttl=Math.min(180,Number(record.expires_in_seconds)||180);
+  const ttl=Math.min(staged?600:180,Number(record.expires_in_seconds)||180);
   nexusUi.expiry=setTimeout(()=>{
    if(nexusUi.record?.inspection_id!==record.inspection_id)return;
    nexusUi.generation++;nexusUi.busy=false;nexusClearRecord();
@@ -228,7 +236,7 @@ async function nexusOpen(item,name){
   },ttl*1000);
   if(raster)await nexusRender(generation,token,'overview');
   else{
-   $('#nexus-empty').textContent=metadata?'Metadata and authorized knowledge only; original exceeds the local inspection budget.':
+   $('#nexus-empty').textContent=metadata?(nexusUi.stageItem?'Choose Prepare large original to explicitly stage and verify this file in a private temporary handle.':'Metadata and authorized knowledge only; original exceeds the local inspection budget.'):
      (['audio','video'].includes(record.preview_kind)?'Original retrieved. Choose Load media player for private local playback.':'Original retrieved. This type has no embedded decoder; use Save verified original.');
    $('#nexus-pixel-info').textContent=metadata?'No original bytes or independent checksum verified.':
      'Original bytes hashed locally. No claim of media decoding until a browser decoder succeeds.';
@@ -275,25 +283,48 @@ async function nexusRender(generation,token,mode){
 async function nexusOriginal(generation,token,save){
  const record=nexusUi.record;
  if(!record||record.original_ready!==true)return;
- if(!Number.isSafeInteger(record.bytes)||record.bytes<1||record.bytes>33554432)
+ const staged=record.delivery_mode==='bounded_ranges';
+ if(!Number.isSafeInteger(record.bytes)||record.bytes<1||record.bytes>(staged?268435456:33554432))
   throw Error('Original exceeds the bounded private browser delivery budget.');
  const live=()=>nexusCurrent(generation,token)&&nexusUi.record?.inspection_id===record.inspection_id;
  const kind=record.preview_kind;
  const media=!save&&['audio','video'].includes(kind)?$('#nexus-'+kind):null;
  if(!save&&(!media||!media.canPlayType(record.mime)))throw Error('Local browser does not support this media type; the original can still be saved.');
  if(!globalThis.crypto?.subtle)throw Error('Secure local browser required for original checksum validation.');
- const response=await nexusRequest('original',{inspection_id:record.inspection_id},token);
- if(!live())return;
- if(response.headers.get('X-Nexus-Inspection')!==record.inspection_id||
-    response.headers.get('X-Nexus-SHA256')!==record.sha256||
-    response.headers.get('Content-Length')!==String(record.bytes)||
-    (response.headers.get('Content-Type')||'').split(';')[0]!=='application/octet-stream')
-  throw Error('Original delivery identity differs from inspection receipt.');
- const bytes=await response.arrayBuffer();
+ let bytes;
+ const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),
+  b=>b.toString(16).padStart(2,'0')).join('');
+ const common=(response,length)=>response.headers.get('X-Nexus-Inspection')===record.inspection_id&&
+    response.headers.get('X-Nexus-SHA256')===record.sha256&&
+    response.headers.get('Content-Length')===String(length)&&
+    (response.headers.get('Content-Type')||'').split(';')[0]==='application/octet-stream';
+ if(staged){
+  const destination=new Uint8Array(record.bytes);
+  for(let offset=0;offset<record.bytes;){
+   if(!live())return;
+   const length=Math.min(8388608,record.bytes-offset);
+   const response=await nexusRequest('original-range',{inspection_id:record.inspection_id,offset,length},token);
+   if(!live())return;
+   const digest=response.headers.get('X-Nexus-Range-SHA256');
+   if(!common(response,length)||response.headers.get('X-Nexus-Range-Offset')!==String(offset)||!/^[a-f0-9]{64}$/.test(digest||''))
+    throw Error('Staged range identity differs from inspection receipt.');
+   const part=await response.arrayBuffer();
+   if(!live())return;
+   if(part.byteLength!==length||await hash(part)!==digest)throw Error('Staged range extent or checksum mismatch.');
+   if(!live())return;
+   destination.set(new Uint8Array(part),offset);offset+=length;
+   nexusMessage('Verified private ranges: '+Math.round(100*offset/record.bytes)+'%');
+  }
+  bytes=destination.buffer;
+ }else{
+  const response=await nexusRequest('original',{inspection_id:record.inspection_id},token);
+  if(!live())return;
+  if(!common(response,record.bytes))throw Error('Original delivery identity differs from inspection receipt.');
+  bytes=await response.arrayBuffer();
+ }
  if(!live())return;
  if(bytes.byteLength!==record.bytes)throw Error('Original delivery extent differs from inspection receipt.');
- const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
-  b=>b.toString(16).padStart(2,'0')).join('');
+ const digest=await hash(bytes);
  if(!live())return;
  if(digest!==record.sha256)throw Error('Original delivery checksum mismatch.');
  if(save){
@@ -322,6 +353,9 @@ async function nexusOriginal(generation,token,save){
  media.src=url;media.hidden=false;$('#nexus-empty').hidden=true;
  nexusMessage('Original bytes verified by the local browser; opening its media decoder…');
 }
+$('#nexus-stage').addEventListener('click',()=>{
+ const choice=nexusUi.stageItem;if(choice)nexusOpen(choice.item,choice.name,true);
+});
 $('#nexus-play').addEventListener('click',()=>nexusOperation((g,t)=>nexusOriginal(g,t,false)));
 $('#nexus-save').addEventListener('click',()=>nexusOperation((g,t)=>nexusOriginal(g,t,true)));
 $('#nexus-refresh').addEventListener('click',nexusRefresh);

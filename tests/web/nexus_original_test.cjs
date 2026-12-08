@@ -7,8 +7,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const {webcrypto,createHash}=require('node:crypto');
 const source=fs.readFileSync(path.join(__dirname,'../../asterion_remote/static/nexus_inspection.js'),'utf8');
-function fixture(){
- const bytes=Buffer.from('fixture source bytes');
+function fixture(bytes=Buffer.from('fixture source bytes')){
  const sha=createHash('sha256').update(bytes).digest('hex');
  const record={inspection_id:'a'.repeat(32),bytes:bytes.length,sha256:sha,
   original_ready:true,preview_kind:'video',mime:'video/mp4'};
@@ -29,11 +28,19 @@ function fixture(){
   setTimeout:()=>1,clearTimeout(){},
   fetch:async(url,options)=>{
    requests.push({url,options});
+   let data=reply;
    const headers=new Headers({'X-Nexus-Inspection':headerId,'X-Nexus-SHA256':sha,
     'Content-Type':'application/octet-stream','Content-Length':String(declared)});
+   if(url.endsWith('/original-range')){
+    const {offset,length}=JSON.parse(options.body);
+    data=reply.subarray(offset,offset+length);
+    headers.set('Content-Length',String(data.length));
+    headers.set('X-Nexus-Range-Offset',String(offset));
+    headers.set('X-Nexus-Range-SHA256',createHash('sha256').update(data).digest('hex'));
+   }
    return {ok:true,headers,arrayBuffer:async()=>{
     if(onRead)onRead();
-    return reply.buffer.slice(reply.byteOffset,reply.byteOffset+reply.byteLength);
+    return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
    }};
   }});
  vm.runInContext(source+'\n;globalThis.testUi={nexusUi,nexusOriginal,nexusClearRecord,nexusRootSelection};',context);
@@ -88,4 +95,20 @@ test('folder root switch revokes prior media and requests release of exact origi
  const last=f.requests.at(-1);
  assert.equal(last.url,'/api/v1/nexus-inspection/close');
  assert.equal(JSON.parse(last.options.body).inspection_id,f.record.inspection_id);
+});
+
+test('staged media is assembled from distinct bounded ranges and whole digest verified',async()=>{
+ const data=Buffer.alloc(8388608+23,37);data[data.length-1]=91;
+ const f=fixture(data);f.record.delivery_mode='bounded_ranges';
+ await f.deliver(false);
+ assert.equal(f.requests.length,2);
+ assert.deepEqual(f.requests.map(r=>JSON.parse(r.options.body).offset),[0,8388608]);
+ const blob=f.urls.get(f.$('#nexus-video').src);
+ assert.equal(createHash('sha256').update(Buffer.from(await blob.arrayBuffer())).digest('hex'),f.record.sha256);
+});
+test('staged per-range self hashes cannot replace the admitted whole digest',async()=>{
+ const f=fixture(Buffer.alloc(8388608+17,37));f.record.delivery_mode='bounded_ranges';
+ f.changeBytes(Buffer.alloc(f.record.bytes,38));
+ await assert.rejects(f.deliver(true),/checksum mismatch/);
+ assert.equal(f.downloads.length,0);assert.equal(f.urls.size,0);
 });

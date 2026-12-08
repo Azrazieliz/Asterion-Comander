@@ -296,3 +296,68 @@ def test_original_download_cannot_reuse_closed_inspection(env):
     ident={"inspection_id":row["inspection_id"]}
     client.post("/api/v1/nexus-inspection/close",json=ident)
     assert client.post("/api/v1/nexus-inspection/original",json=ident).status_code==404
+
+
+def test_explicit_large_original_uses_temporary_handle_and_verified_ranges(env,monkeypatch):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",7)
+    backend.raw=b"actual staged fixture original bytes"
+    backend.asset.update(mime="video/mp4",size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    meta=open_original(client).json()
+    assert meta["delivery_mode"]=="metadata" and meta["staged_original_available"]
+    assert not any(route=="/v1/original" for route,_ in backend.calls)
+    response=client.post("/api/v1/nexus-inspection/open-large",json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+    assert response.status_code==200,response.text
+    r=response.json()
+    assert r["delivery_mode"]=="bounded_ranges" and r["provider_checksum_verified"]
+    assert r["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    retained=inspector.selected["raw"]
+    assert retained.file is not None and retained.memory is None
+    ident={"inspection_id":r["inspection_id"]}
+    assert client.post("/api/v1/nexus-inspection/original",json=ident).status_code==413
+    parts=[]
+    for offset in range(0,len(backend.raw),5):
+        length=min(5,len(backend.raw)-offset)
+        part=client.post("/api/v1/nexus-inspection/original-range",json={**ident,"offset":offset,"length":length})
+        assert part.status_code==200,part.text
+        assert part.headers["x-nexus-range-offset"]==str(offset)
+        assert part.headers["x-nexus-range-sha256"]==hashlib.sha256(part.content).hexdigest()
+        assert part.headers["x-nexus-sha256"]==r["sha256"]
+        parts.append(part.content)
+    assert b"".join(parts)==backend.raw
+    assert client.post("/api/v1/nexus-inspection/original-range",json={**ident,"offset":len(backend.raw),"length":1}).status_code==416
+    backend.revoked=True
+    assert client.post("/api/v1/nexus-inspection/original-range",json={**ident,"offset":0,"length":1}).status_code==401
+    assert retained.file.closed and inspector.selected is None
+
+
+def test_staged_prefix_resumes_and_closes_on_replacement(env,monkeypatch):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",7)
+    backend.raw=b"private complete original fixture bytes"
+    backend.asset.update(mime="audio/wav",size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    actual=backend.run;offsets=[]
+    def run(token,route,body):
+        if route=="/v1/original":
+            offsets.append(body["offset"])
+            if offsets==[0,7]:raise HTTPException(503,"temporary provider interruption")
+        return actual(token,route,body)
+    monkeypatch.setattr(backend,"run",run)
+    clock=[100.]
+    inspector.clock=lambda:clock[0]
+    body={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}
+    assert client.post("/api/v1/nexus-inspection/open-large",json=body).status_code==503
+    retained=inspector.partial["raw"]
+    assert retained.file is not None and len(retained)==7
+    clock[0]+=2
+    response=client.post("/api/v1/nexus-inspection/open-large",json=body)
+    assert response.status_code==200,response.text
+    r=response.json()
+    assert r["resumed_from_bytes"]==7 and offsets.count(0)==1
+    assert inspector.selected["raw"] is retained
+    assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":r["inspection_id"]}).status_code==200
+    assert retained.file.closed
