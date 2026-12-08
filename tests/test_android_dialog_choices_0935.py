@@ -18,13 +18,20 @@ class VisibleNativeChoices(unittest.TestCase):
             "private void openPermissionStep(",1)[0]
 
     def test_app_approval_rows_are_not_replaced_by_message(self):
-        first=self.app.split(".setItems(actions,",1)[0].split(
-            "new AlertDialog.Builder(this)")[-1]
-        self.assertNotIn(".setMessage(",first)
-        self.assertIn(".setTitle(",first)
+        # One scrollable custom panel owns all visible rows and the app header.
+        panel=self.app.split("LinearLayout content=v();pad(content,16,12);",1)[1].split(
+            "private void showPartnerKnowledge(",1)[0]
+        self.assertNotIn(".setMessage(",panel)
+        self.assertIn("wide(content,top)",panel)
+        self.assertIn("scroll.addView(content)",panel)
+        self.assertIn(".setView(scroll)",panel)
+        self.assertIn("settingRow(content,",panel)
+        self.assertIn("actions[index],description,()->{",panel)
+        self.assertIn("selectAction.accept(selected)",panel)
+        self.assertIn("if(index==1&&!bridge||requiresBridge&&(!bridge||!approved))continue;",panel)
+        self.assertIn("dialog.show()",panel)
         self.assertIn("Authorize native bridge",self.app)
         self.assertIn("AppBridge.approveLocally(this,pkg,!approved)",self.app)
-        self.assertIn(".setItems(actions,",self.app)
 
     def test_permission_items_are_displayed_not_hidden(self):
         # The reconstructed permission workspace uses one explicit scrollable

@@ -52,5 +52,10 @@ def test_checkpoint_open_preserves_existing_chat():
 def test_static_success_claims_removed():
     assert "The app teams have been asked to add it" not in MAIN
     assert 'healthActionStatus=t("Automatic management is active"' not in MAIN
-    assert 'Action performance targets (not verified measurements): ' in MAIN
-    assert 'Current turn number: ' in MAIN
+    cycle=MAIN.split("private void showCycleStatus(){",1)[1].split("private void manageCurrentCycle(){",1)[0]
+    assert 'ContinuationCycle.get(this).status()' in cycle
+    assert '"Current turn · "+cycle.optInt("index")' in cycle
+    assert '"    Verified replies · "+cycle.optInt("ack_count")' in cycle
+    assert 'ledger.optBoolean("enabled")' in cycle
+    assert 'cycle.optBoolean("active")?"Active":"Not running"' in cycle
+    assert 'Action performance targets' not in cycle

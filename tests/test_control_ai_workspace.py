@@ -190,7 +190,10 @@ def test_capability_registry_keeps_knowledge_declarative_and_marks_missing_categ
     assert 'showPartnerKnowledge(pkg,label,bridge,approved)' in main
     assert 'Not published by this installed partner version.' in main
     assert 'authorization alone does not establish a working integration' in main
-    assert ' · Authorized' in main
+    assert 'nativeBridge?(approved?"Native bridge authorized":"Native bridge · approval required")' in main
+    assert 'bridge?(approved?"Native bridge authorized":' in main
+    assert 'entry.optBoolean("approved")' in main
+    assert 'if(!bridge||!approved)' in main
     extension=(ROOT/'docs/CONTROL_PARTNER_KNOWLEDGE_EXTENSION_20261127.md').read_text(encoding="utf-8")
     assert 'at most 40 entries' in extension
     assert 'does not grant any operation authority' in extension
