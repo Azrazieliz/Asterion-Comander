@@ -28,8 +28,12 @@ class PairPhone(BaseModel):
     base_url: str = Field(max_length=180, min_length=12)
     token: str = Field(min_length=32, max_length=512)
 
+TARGET_FIELDS=frozenset(("action","expected_package","expected_signer","expected_version_code",
+                         "expected_update_ms","view_id","text"))
+TARGET_IDENTITY_FIELDS=("expected_package","expected_signer","expected_version_code","expected_update_ms")
+
 class PhoneInput(BaseModel):
-    action: str = Field(pattern='^(tap|swipe|long_press|back|home|recents|notifications|type|click_text)$')
+    action: str = Field(pattern='^(tap|swipe|long_press|back|home|recents|notifications|type|click_text|click_view|observe_view)$')
     x: float | None = None
     y: float | None = None
     x2: float | None = None
@@ -38,9 +42,33 @@ class PhoneInput(BaseModel):
     text: str | None = Field(default=None, max_length=2000)
     preview_width: int | None = Field(default=None,strict=True,ge=1,le=8192)
     preview_height: int | None = Field(default=None,strict=True,ge=1,le=8192)
+    expected_package: str | None = Field(default=None,strict=True,max_length=180,
+        pattern=r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){1,12}$")
+    expected_signer: str | None = Field(default=None,strict=True,max_length=519,
+        pattern=r"^[a-f0-9]{64}(\+[a-f0-9]{64}){0,7}$")
+    expected_version_code: int | None = Field(default=None,strict=True,ge=1,le=(1<<53)-1)
+    expected_update_ms: int | None = Field(default=None,strict=True,ge=1,le=(1<<53)-1)
+    view_id: str | None = Field(default=None,strict=True,max_length=320)
+
+    @model_validator(mode="before")
+    @classmethod
+    def exact_target_payload(cls,raw):
+        if isinstance(raw,dict) and raw.get("action") in ("click_view","observe_view"):
+            if set(raw)!=TARGET_FIELDS or any(raw[k] is None for k in TARGET_FIELDS):
+                raise ValueError("Exact signed application and visible resource binding required")
+        elif isinstance(raw,dict) and any(k in raw and raw[k] is not None for k in TARGET_FIELDS-{"action","text"}):
+            raise ValueError("Target binding is only supported for exact view actions")
+        return raw
 
     @model_validator(mode="after")
     def preview_geometry(self):
+        if self.action in ("click_view","observe_view"):
+            if (not self.expected_package or not self.view_id or not self.expected_signer or
+                not self.expected_version_code or not self.expected_update_ms or not self.text or
+                len(self.text)>300 or not self.text.strip() or
+                not re.fullmatch(re.escape(self.expected_package)+r":id/[A-Za-z0-9_]{1,120}",self.view_id) or
+                self.expected_signer.split("+")!=sorted(set(self.expected_signer.split("+")))):
+                raise ValueError("Invalid exact target identity")
         if (self.preview_width is None)!=(self.preview_height is None):
             raise ValueError("Both preview dimensions are required")
         if self.preview_width is not None and self.action not in ("tap","swipe","long_press"):
@@ -121,7 +149,11 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
         try: detail = resp.json().get('detail', {})
         except (ValueError, AttributeError): detail = {}
         reason = detail.get('state', 'native_rpc_failure') if isinstance(detail, dict) else 'native_rpc_failure'
-        # Never silently replay a POST after the phone may have received it.
+        # A dispatched tool error, malformed receipt, or relay failure may
+        # follow an actual side effect. Never report a proven rejection or
+        # allow a subsequent mutation after this ambiguous result.
+        if method=='POST' and (not isinstance(detail,dict) or detail.get('dispatched') is not False):
+            raise HTTPException(503,'Phone command outcome unknown over native WSS: '+str(reason))
         raise HTTPException(503, 'Native phone RPC ' + str(reason))
     try:
         item = resp.json()
@@ -135,7 +167,9 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
                 raise ValueError('Image exceeds limit')
             return httpx.Response(200, content=raw, headers={'content-type':expected})
     except (ValueError, KeyError, TypeError) as exc:
+        if method=='POST':raise HTTPException(503,'Phone command outcome unknown: invalid native receipt') from exc
         raise HTTPException(502, 'Invalid authenticated native phone RPC response') from exc
+    if method=='POST':raise HTTPException(503,'Phone command outcome unknown: unsupported native receipt')
     raise HTTPException(502, 'Unsupported native phone response')
 
 
@@ -219,7 +253,10 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
     headers={'Authorization':'Bearer '+p['token']}
     native = _request_via_outbound_wss(path, method, payload, timeout, p['token'])
     if native is not None:
-        require_current_pairing(p)
+        try:require_current_pairing(p)
+        except HTTPException as exc:
+            if method=='POST':raise HTTPException(503,'Phone command outcome unknown: pairing changed after dispatch') from exc
+            raise
         native.extensions["asterion_transport"] = "native_wss"
         return native
     # Never carry a former pairing's bearer to a callback that was replaced
@@ -256,7 +293,10 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
         try_record("transport_error",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"phone_http_error"})
         raise HTTPException(503, f'Phone returned {r.status_code}: '+r.text[:300])
-    require_current_pairing(p)
+    try:require_current_pairing(p)
+    except HTTPException as exc:
+        if method=='POST':raise HTTPException(503,'Phone command outcome unknown: pairing changed after dispatch') from exc
+        raise
     r.extensions["asterion_transport"] = "private_lan"
     elapsed=round((time.perf_counter()-started)*1000,1)
     if elapsed>1000:

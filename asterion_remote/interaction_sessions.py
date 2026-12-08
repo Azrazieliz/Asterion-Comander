@@ -15,12 +15,12 @@ from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
 
-from .phone_bridge import PhoneInput, load, request as phone_request
+from .phone_bridge import PhoneInput, load, require_current_pairing, request as phone_request
 from . import session_journal
 from .diagnostic_core import try_record
 
 class Step(BaseModel):
-    kind: Literal["input","wait","assert_text","capture","health","window","assert_window","assert_package","await_package"]
+    kind: Literal["input","wait","assert_text","capture","health","window","assert_window","assert_package","await_package","assert_view"]
     device: Literal["phone","pc"] | None = None
     payload: dict[str,Any] = Field(default_factory=dict)
     wait_ms: int = Field(default=0,ge=0,le=10000)
@@ -31,6 +31,12 @@ class Step(BaseModel):
     def check(self):
         if self.kind in ("assert_text","assert_window","assert_package","await_package") and not self.text:raise ValueError("Expected text required")
         if self.kind=="input" and not self.payload:raise ValueError("Input payload required")
+        if self.kind=="assert_view":
+            if self.payload.get("action")!="observe_view":raise ValueError("Exact visible view assertion required")
+            PhoneInput(**self.payload)
+        elif self.kind=="input" and self.payload.get("action") in ("click_view","observe_view"):
+            if self.payload.get("action")!="click_view":raise ValueError("Use assert_view for observation")
+            PhoneInput(**self.payload)
         if self.kind=="wait" and not self.wait_ms:raise ValueError("Wait duration required")
         return self
 
@@ -51,7 +57,8 @@ class SessionRequest(BaseModel):
             raise ValueError("Step device conflicts with session device")
         for i,step in enumerate(self.steps):
             target=step.device or self.device
-            if step.kind in ("assert_package","await_package") and target!="phone":
+            if (step.kind in ("assert_package","await_package","assert_view") or
+                step.kind=="input" and step.payload.get("action")=="click_view") and target!="phone":
                 raise ValueError("Android package assertion requires phone target")
             dependencies=step.depends_on or []
             if len(set(dependencies))!=len(dependencies) or any(not 0<=index<i for index in dependencies):
@@ -98,26 +105,38 @@ def flatten_ui(node,found):
             found.append(node[field])
     for child in node.get("children",[]):flatten_ui(child,found)
 
-def perform(step: Step,device: str):
+def perform(step: Step,device: str,*,expected_pairing=None):
     """Run one explicitly approved step through the original primary WSS bridge.
 
     The previous implementation used paired private-LAN HTTP directly and
     failed on cellular. Reuse the existing no-duplicate/unknown-outcome logic
     in phone_bridge.request; never make this session a second transport engine.
     """
+    def paired_request(*args,**kwargs):
+        if expected_pairing is not None:kwargs["expected_pairing"]=expected_pairing
+        return phone_request(*args,**kwargs)
     kind=step.kind
     if kind=="wait":
         return {"wait_ms":step.wait_ms}
     if device=="phone":
-        if kind=="input":
+        if kind in ("input","assert_view"):
             data=PhoneInput(**step.payload).model_dump(exclude_none=True)
-            resp=phone_request("/input","POST",data,timeout=8.0)
-            result=resp.json()
-            if not result.get("ok"):
-                raise RuntimeError("Phone did not confirm the authorized input")
+            try:
+                resp=paired_request("/input","POST",data,timeout=9.0)
+                result=resp.json()
+            except (ValueError,TypeError) as exc:
+                if kind=="input":raise HTTPException(503,"Phone command outcome unknown: invalid acknowledgement") from exc
+                raise
+            if not isinstance(result,dict) or type(result.get("ok")) is not bool:
+                if kind=="input":raise HTTPException(503,"Phone command outcome unknown: invalid acknowledgement")
+                raise AssertionError("Exact visible view was not verified")
+            if not result["ok"]:raise RuntimeError("Phone rejected the exact authorized action or observation")
+            if kind=="assert_view":return {"verified":True,"package":data["expected_package"],"view_id":data["view_id"]}
+            if data["action"]=="click_view":
+                return {"ok":True,"action":"click_view","target_state_verified":False}
             return {"ok":True,"action":data["action"]}
         if kind=="health":
-            value=phone_request("/health",timeout=8.0).json()
+            value=paired_request("/health",timeout=8.0).json()
             return {"ok":bool(value.get("ok")),"accessible":value.get("accessible"),
                     "capture":value.get("capture"),"battery":value.get("battery")}
         if kind in ("assert_package","await_package"):
@@ -129,7 +148,7 @@ def perform(step: Step,device: str):
                 if remaining<=0:
                     raise AssertionError("Android package observation deadline elapsed")
                 timeout=8.0 if kind=="assert_package" else min(8.0,remaining)
-                last=phone_request("/ui",timeout=timeout).json().get("foreground_package","")
+                last=paired_request("/ui",timeout=timeout).json().get("foreground_package","")
                 if last==step.text:
                     return {"expected_package":step.text,
                             "observed_package":last,"verified":True}
@@ -139,13 +158,13 @@ def perform(step: Step,device: str):
                 time.sleep(max(0,min(.08,deadline-time.monotonic())))
         if kind=="assert_text":
             contents=[]
-            flatten_ui(phone_request("/ui",timeout=8.0).json().get("root"),contents)
+            flatten_ui(paired_request("/ui",timeout=8.0).json().get("root"),contents)
             expected=step.text.casefold()
             if not any(expected in value.casefold() for value in contents):
                 raise AssertionError("Expected text is not visible: "+step.text)
             return {"matched":step.text,"visible":True}
         if kind=="capture":
-            frame=phone_request("/screen",timeout=12.0).content
+            frame=paired_request("/screen",timeout=12.0).content
             if not frame:
                 raise RuntimeError("Consented native frame unavailable")
             return {"bytes":len(frame),"sha256":hashlib.sha256(frame).hexdigest()}
@@ -181,7 +200,12 @@ def perform(step: Step,device: str):
             raise ValueError("Windows screen text assertions are unavailable; use capture comparison")
     raise ValueError("Unsupported step kind")
 
-def worker(key: str,request: SessionRequest,cancel:threading.Event):
+_PAIRING_NOT_CAPTURED=object()
+
+def needs_phone(request):
+    return request.device=="phone" or any(step.device=="phone" for step in request.steps)
+
+def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pairing=_PAIRING_NOT_CAPTURED):
     started=time.monotonic()
     deadline=started+request.timeout_s
     try:
@@ -190,9 +214,14 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event):
         update(key,state="running")
         if cancel.is_set():
             update(key,state="cancelled",current_step=0);return
-        needs_phone=request.device=="phone" or any(step.device=="phone" for step in request.steps)
-        if needs_phone and load() is None:
-            update(key,state="failed",error="Phone not paired");return
+        pairing=None
+        if needs_phone(request):
+            pairing=load() if expected_pairing is _PAIRING_NOT_CAPTURED else expected_pairing
+            if pairing is None:
+                update(key,state="failed",error="Phone not paired at admission");return
+            try:require_current_pairing(pairing)
+            except HTTPException:
+                update(key,state="failed",error="Phone pairing changed before execution");return
         results=[]
         first_error=None
         for i,step in enumerate(request.steps):
@@ -219,7 +248,9 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event):
                             return
                         observation={"wait_ms":step.wait_ms}
                     else:
-                        observation=perform(step,result["device"])
+                        if result["device"]=="phone":
+                            observation=perform(step,"phone",expected_pairing=pairing)
+                        else:observation=perform(step,result["device"])
                     result["observation"]=observation
                     result["ok"]=observation.get("ok",True) is not False and observation.get("verified",True) is not False
                     if not result["ok"]:
@@ -251,7 +282,7 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event):
         with _guard:
             _cancels.pop(key,None)
 
-def start(data:SessionRequest):
+def start(data:SessionRequest,*,expected_phone_pairing=None):
     try:
         previous=session_journal.reserve_if_new(data.request_id)
     except ValueError as exc:
@@ -261,6 +292,10 @@ def start(data:SessionRequest):
                 "device":previous["device"],"steps_total":previous["steps_total"],
                 "reused":True,"replay_allowed":False,
                 "status_path":"/api/v1/sessions/"+previous["id"]}
+    pairing=None
+    if needs_phone(data):
+        pairing=load() if expected_phone_pairing is None else require_current_pairing(expected_phone_pairing)
+        if pairing is not None:pairing=dict(pairing)
     with _guard:
         # The durable SQLite journal preserves terminal receipts across
         # restarts. Bound live in-memory state without touching active jobs.
@@ -286,7 +321,7 @@ def start(data:SessionRequest):
         cancel=threading.Event()
         _cancels[ident]=cancel
     try:
-        _pool.submit(worker,ident,data,cancel)
+        _pool.submit(worker,ident,data,cancel,pairing)
     except RuntimeError as exc:
         # The reserved command was never submitted. Do not retain an
         # apparently queued job or try to submit it a second time.

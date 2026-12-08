@@ -836,7 +836,8 @@ async function submitRemoteText(source){
     source==='phone'&&context.device!=='native')throw Error('Connect the selected device first');
  button.disabled=true;
  try{
-  const result=await controlInput(source,{action:'type',text:draft});
+  const result=source==='desktop'?await request('/input',{method:'POST',body:{action:'type',text:draft}}):
+    await controlInput(source,{action:'type',text:draft});
   if(result?.ok!==true)throw Error('Input was not acknowledged; inspect the device before retrying');
   if(state.token===context.token&&state.device===context.device&&state.page===context.page&&field.value===draft)
    field.value='';

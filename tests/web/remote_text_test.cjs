@@ -7,7 +7,8 @@ function fixture(send,page='desktop'){
  const field={value:'entered text'},button={disabled:false},calls=[];
  const state={token:'authorized',device:'native',page};
  const ctx=vm.createContext({state,$:key=>key.endsWith('-text')?field:button,
-   controlInput:async(...args)=>{calls.push(args);return send(...args);}});
+   controlInput:async(...args)=>{calls.push(args);return send(...args);},
+   request:async(...args)=>{calls.push(args);return send(...args);}});
  vm.runInContext(region+'\nglobalThis.submit=submitRemoteText;',ctx);
  return {field,button,calls,state,submit:ctx.submit};
 }
