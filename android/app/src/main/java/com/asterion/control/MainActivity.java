@@ -1229,26 +1229,56 @@ public final class MainActivity extends Activity {
       }).show();
   }
   private void requestVpnConsentAndConnect(){
-    new AlertDialog.Builder(this).setTitle("VPN and your paired Windows computer")
-      .setMessage("Keep the existing Windows link by excluding only its currently reachable, paired private LAN address. All public IPv4 and IPv6 destinations stay in the VPN. No application or public host is excluded. On another network, the private link may require reconnecting the VPN.")
-      .setPositiveButton("Connect + keep Windows",(d,w)->requestVpnConsentAndConnect(true))
-      .setNeutralButton("Strict tunnel",(d,w)->requestVpnConsentAndConnect(false))
-      .setNegativeButton("Cancel",null).show();
+    requestVpnConsentAndConnect(true);
   }
   private void requestVpnConsentAndConnect(boolean keepLan){
     try{
-      pendingVpnKeepLan=keepLan;
+      pendingVpnKeepLan=true;
       Intent permission=ControlPrivateVpn.consentIntent(this);
       if(permission!=null){
-        new AlertDialog.Builder(this).setTitle("Android VPN approval")
-          .setMessage("Android will request permission to activate Asterion Private. If another VPN is running, it may be displaced. No VPN is activated without your approval.")
+        new AlertDialog.Builder(this).setTitle("Connect VPN")
+          .setMessage("Allow Asterion's VPN in Android. Control checks the existing Windows connection before and after activation.")
           .setNegativeButton("Cancel",null)
-          .setPositiveButton("Continue",(d,w)->startActivityForResult(permission,VPN_REQUEST))
-          .show();
-      }else{
-        ControlPrivateVpn.connect(this,pendingVpnKeepLan,this::toast);
-      }
+          .setPositiveButton("Continue",(d,w)->startActivityForResult(permission,VPN_REQUEST)).show();
+      }else connectPreservedVpn();
     }catch(Exception e){toast("Unable to start VPN: "+e.getClass().getSimpleName());}
+  }
+  private void connectPreservedVpn(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection");
+    TextView title=page.text("Connecting…",23,DesignSystem.TEXT,true);
+    page.add(page.body,title);page.gap(12);
+    TextView details=page.text("Checking the saved Windows pairing, tunnel and return connection.",14,DesignSystem.MUTED,false);
+    page.add(page.body,details);page.gap(18);
+    android.widget.ProgressBar progress=new android.widget.ProgressBar(this);page.body.addView(progress,new LinearLayout.LayoutParams(dp(42),dp(42)));
+    LinearLayout actions=v();actions.setVisibility(View.GONE);
+    settingRow(actions,"refresh","Retry connection","Reuse the same pairing and VPN profile",()->{page.dialog.dismiss();requestVpnConsentAndConnect();});
+    settingRow(actions,"devices","Repair Windows connection","Recover the existing paired link",()->{page.dialog.dismiss();fullRepair(false);});
+    settingRow(actions,"shield","VPN status","Inspect the actual tunnel and network state",()->{page.dialog.dismiss();showVpnDetails();});
+    page.add(page.body,actions);page.show();
+    ControlPrivateVpn.connect(this,true,message->{
+      if(destroyed)return;
+      if(!page.dialog.isShowing()){toast(message);return;}
+      progress.setVisibility(View.GONE);details.setText(message);actions.setVisibility(View.VISIBLE);
+      try{
+        JSONObject state=ControlPrivateVpn.status(this);
+        boolean up=state.optBoolean("active");
+        title.setText(up?"Tunnel active":"VPN not connected");
+        title.setTextColor(up&&message.contains("both directions")?DesignSystem.TEAL:DesignSystem.WARNING);
+        String code=state.optString("error_code","");
+        if(!code.isBlank()){
+          String reason=switch(code){
+            case "paired_lan_no_attached_route"->"The saved computer is not directly reachable on the current Wi-Fi or Ethernet network.";
+            case "paired_lan_proof_rejected"->"Windows rejected the existing pairing proof.";
+            case "paired_lan_worker_registration_missing"->"Windows could not find its saved phone registration.";
+            case "paired_lan_timeout","paired_lan_connection_refused"->"The Windows worker did not answer the private network check.";
+            case "paired_lan_post_activation_unverified"->"The return connection could not be confirmed after VPN activation.";
+            default->"Connection verification: "+code.replace('_',' ');
+          };
+          details.setText(message+"\n\n"+reason);
+        }
+      }catch(Exception unavailable){title.setText("Connection status unavailable");}
+      updateHealth();checkHost();
+    });
   }
 
   private TextView serviceLine(LinearLayout card,String title,String iconName){LinearLayout row=h();row.setPadding(0,dp(11),0,dp(11));row.addView(icon(iconName,DesignSystem.PURPLE,20));TextView titleText=t(title,13,DesignSystem.TEXT,true);titleText.setPadding(dp(14),0,0,0);row.addView(titleText,new LinearLayout.LayoutParams(0,-2,1));TextView value=t("Checking",12,DesignSystem.MUTED,false);row.addView(value);wide(card,row);return value;}
@@ -1752,6 +1782,7 @@ public final class MainActivity extends Activity {
 
   /** Phone is the AI head. No PC or cloud model endpoint is consulted. */
   private void showPhoneAiStatus(){ModelStatusWorkspace.show(this,io);}
+  private void showPhoneAiChat(){startActivity(new Intent(this,AssistantActivity.class));}
 
   private void showWindowsIntelligence(){
     String host=prefs.getString("url","").replaceAll("/+$","");
@@ -4205,7 +4236,7 @@ public final class MainActivity extends Activity {
       }
     }
     if(request==VPN_REQUEST){
-      if(code==RESULT_OK)ControlPrivateVpn.connect(this,pendingVpnKeepLan,this::toast);
+      if(code==RESULT_OK)connectPreservedVpn();
       else toast("Android VPN authorization declined; existing connection unchanged");
       pendingVpnKeepLan=false;
     }

@@ -73,6 +73,21 @@ class PairedRecovery(unittest.TestCase):
         self.assertEqual(phone_bridge.load(), {**self.original,'base_url':'http://192.168.3.9:8973'})
         self.assertEqual(self.post(payload).status_code, 409)
 
+    def test_mapped_ipv4_listener_preserves_the_same_signed_lan_identity(self):
+        nonce = "e" * 32
+        payload = {"grant": self.grant, "nonce": nonce, "proof": self.sign("hello", nonce)}
+        self.assertEqual(self.post(payload, "::ffff:8.8.8.8").status_code, 403)
+        self.assertEqual(self.post(payload, "::ffff:192.168.3.10").status_code, 403)
+        offer = self.post(payload, "::ffff:192.168.3.9")
+        self.assertEqual(offer.status_code, 200, offer.text)
+        challenge = offer.json()["challenge"]
+        self.assertEqual(offer.json()["proof"], self.sign("challenge", nonce, challenge))
+        confirm = {**payload, "challenge": challenge, "proof": self.sign("confirm", nonce, challenge)}
+        ack = self.post(confirm, "::ffff:192.168.3.9")
+        self.assertEqual(ack.status_code, 200, ack.text)
+        self.assertEqual(phone_bridge.load(), {**self.original, "base_url": "http://192.168.3.9:8973"})
+        self.assertEqual(self.post(confirm, "192.168.3.9").status_code, 409)
+
     def test_revocation_expiry_and_public_network_leave_pairing_untouched(self):
         payload = self.hello()
         self.assertEqual(self.post(payload, '8.8.8.8').status_code, 403)

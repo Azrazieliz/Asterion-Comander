@@ -18,6 +18,10 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.retainsPairedLan(origin,"http://192.168.1.43:8911",identity,identity,true));
         expect(false,VpnEvidencePolicy.retainsPairedLan(origin,origin,identity,VpnEvidencePolicy.pairingIdentity(windows,"q".repeat(43)),true));
         expect(false,VpnEvidencePolicy.retainsPairedLan(origin,origin,"","",true));
+        expect("wifi-2",VpnEvidencePolicy.selectInitialLan("cellular",java.util.List.of("wifi-2")));
+        expect("ethernet",VpnEvidencePolicy.selectInitialLan("ethernet",java.util.List.of("wifi-2","ethernet")));
+        expect(true,VpnEvidencePolicy.selectInitialLan("cellular",java.util.List.of("wifi-2","ethernet"))==null);
+        expect(true,VpnEvidencePolicy.selectInitialLan("cellular",java.util.List.of())==null);
         expect("wifi-2",VpnEvidencePolicy.uniqueReplacementLan(java.util.List.of("wifi-2")));
         expect(true,VpnEvidencePolicy.uniqueReplacementLan(java.util.List.of())==null);
         expect(true,VpnEvidencePolicy.uniqueReplacementLan(java.util.List.of("wifi-2","ethernet"))==null);

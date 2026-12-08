@@ -46,6 +46,11 @@ def renew(data: Renewal, request: Request):
         peer = ipaddress.ip_address(request.client.host if request.client else "")
     except ValueError:
         raise HTTPException(403, "Private LAN required")
+    # A dual-stack Windows listener can represent a genuine IPv4 peer as
+    # ::ffff:a.b.c.d. Canonicalize the socket address before LAN admission
+    # and proof construction, not a caller-controlled header or payload.
+    if isinstance(peer, ipaddress.IPv6Address) and peer.scope_id is None and peer.ipv4_mapped is not None:
+        peer = peer.ipv4_mapped
     if not any(peer in net for net in _lan) or "%" in str(peer):
         raise HTTPException(403, "Private LAN required")
     host = peer.packed.hex()

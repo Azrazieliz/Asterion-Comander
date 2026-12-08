@@ -29,6 +29,11 @@ final class VpnEvidencePolicy {
         return directlyAttached&&original!=null&&original.equals(current)&&
             originalPairing!=null&&!originalPairing.isEmpty()&&originalPairing.equals(currentPairing);
     }
+    static <T> T selectInitialLan(T active,java.util.List<T> attached){
+        if(attached==null||attached.isEmpty())return null;
+        if(active!=null&&attached.contains(active))return active;
+        return uniqueReplacementLan(attached);
+    }
     static <T> T uniqueReplacementLan(java.util.List<T> attached){
         // A replacement may be challenged only when its directly attached
         // physical route is unambiguous. A challenge is not a bearer grant.
