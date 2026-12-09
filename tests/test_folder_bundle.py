@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-from asterion_remote import folder_bundle as b, folder_operations as ops
+from asterion_remote import folder_bundle as b, folder_operations as ops, native_transfer as t
 
 ID = "a"*32
 
@@ -225,6 +225,8 @@ def test_real_durable_prepare_and_restore_jobs(job_env):
     assert row["state"]=="completed" and not row["worker_active"],row
     bundle=Path(row["result"]["bundle_path"])
     assert bundle.is_file()
+    assert row["result"]["bundle_sha256"]==hashlib.sha256(bundle.read_bytes()).hexdigest()
+    assert "bundle_signature" not in row["result"]
     assert ops.start(request(),safe)["result"]==row["result"]
     with pytest.raises(HTTPException) as exc:ops.start(request(folder=destination),safe)
     assert exc.value.status_code==409
@@ -259,3 +261,55 @@ def test_worker_restart_never_replays_reserved_folder_operation(job_env,monkeypa
     assert row["state"]=="outcome_unknown" and not row["replay_allowed"]
     assert ops.start(request(),safe)["state"]=="outcome_unknown"
     assert queued.pending==[] and list(staging.iterdir())==[]
+
+
+@pytest.mark.parametrize("substitute",["in_place","replacement","redirect"])
+def test_stale_prepared_bundle_cannot_advertise_verified_source_or_dispatch(job_env,monkeypatch,substitute):
+    source,staging,destination,safe,request=job_env
+    expected=ops.start(request(),safe)["result"]
+    path=Path(expected["bundle_path"])
+    original=path.read_bytes()
+    if substitute=="in_place":
+        with path.open("r+b") as output:
+            output.write(b"changed")
+    elif substitute=="replacement":
+        other=destination/"identical-copy.zip"
+        other.write_bytes(original)
+        other.replace(path)
+    else:
+        other=destination/"different-owner-file.bin"
+        other.write_bytes(b"not the prepared archive")
+        path.unlink()
+        try:path.symlink_to(other)
+        except OSError:pytest.skip("Creating symlinks requires an unavailable Windows privilege")
+    row=ops.status(ID,safe)
+    assert row["state"]=="outcome_unknown" and row["result"] is None
+    assert "prepare it again" in row["error"].lower()
+    monkeypatch.setattr(t,"phone_pairing",lambda:pytest.fail("Stale prepared files must not be sent"))
+    with pytest.raises(HTTPException) as exc:
+        t.start_transfer(t.TransferRequest(pc_path=str(path)),safe)
+    assert exc.value.status_code==409
+    assert path.exists()
+
+
+def test_prepared_source_hash_checked_before_any_peer_request_even_with_matching_metadata(job_env,monkeypatch):
+    source,staging,destination,safe,request=job_env
+    expected=ops.start(request(),safe)["result"]
+    path=Path(expected["bundle_path"])
+    with path.open("r+b") as output:output.write(b"changed")
+    # Model a provider/path race whose cheap identity comparison appears
+    # valid. The send worker must still recompute the admitted full digest.
+    saved=ops._get(ID)
+    admitted=t._admit_source(path)
+    evidence=saved[1]["result"]
+    evidence["bundle_signature"]=list(b._signature(b._safe_info(path,False)))
+    monkeypatch.setattr(ops,"_get",lambda ident:saved)
+    assert ops.prepared_bundle_binding(path,str(path),safe,admitted)==expected["bundle_sha256"]
+    for key in ("_jobs","_cancels","_active_sources"):monkeypatch.setattr(t,key,{})
+    monkeypatch.setattr(t,"_workers",Immediate())
+    monkeypatch.setattr(t,"phone_pairing",lambda:{"token":"test-pairing","base_url":"http://127.0.0.1:8973"})
+    monkeypatch.setattr(t.httpx,"Client",lambda **kw:pytest.fail("Changed bytes must not reach peer"))
+    accepted=t.start_transfer(t.TransferRequest(pc_path=str(path)),safe)
+    row=t.transfer_status(accepted["id"])
+    assert row["state"]=="failed" and row["bytes_sent"]==0 and not row["worker_active"]
+    assert row["prepared_bundle_sha256"]==expected["bundle_sha256"] and row.get("phone_transfer_id") is None

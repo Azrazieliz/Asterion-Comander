@@ -250,9 +250,11 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                     if not target.is_absolute() or ".." in target.parts:
                         raise ValueError("Output must be an absolute authorized path")
                     if binding["action"]=="prepare":
+                        bundle_digest=evidence.get("bundle_sha256")
                         if (target.name!="Control-"+expected+".control-folder.zip" or
                             type(evidence.get("bundle_bytes")) is not int or
-                            not max(1,size)<=evidence["bundle_bytes"]<=(1<<53)-1):
+                            not max(1,size)<=evidence["bundle_bytes"]<=(1<<53)-1 or
+                            not isinstance(bundle_digest,str) or not re.fullmatch(r"[a-f0-9]{64}",bundle_digest)):
                             raise ValueError("Prepared archive identity differs")
                     elif target.name!=root:
                         raise ValueError("Restored root differs")

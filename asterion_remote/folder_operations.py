@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Literal
 
 from fastapi import HTTPException
@@ -22,6 +24,7 @@ _guard = threading.RLock()
 _active = {}
 _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="asterion-folder-operation")
 _TERMINAL = {"completed", "failed", "cancelled", "outcome_unknown"}
+_PREPARED_NAME=re.compile(r"Control-([a-f0-9]{32})\.control-folder\.zip",re.IGNORECASE)
 
 
 class FolderRequest(BaseModel):
@@ -95,8 +98,62 @@ def _update(row, revision):
             db.close()
 
 
+def _verified_prepared_source(evidence,source):
+    digest=evidence.get("bundle_sha256")
+    signature=evidence.get("bundle_signature")
+    if (evidence.get("verified") is not True or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest)
+        or not isinstance(signature,list) or len(signature)!=6 or any(type(v) is not int for v in signature)
+        or type(evidence.get("bundle_bytes")) is not int or signature[3]!=evidence["bundle_bytes"]):
+        raise bundle.FolderError("Prepare this folder again to bind its exact verified archive")
+    if bundle._signature(bundle._safe_info(source,False))!=tuple(signature):
+        raise bundle.FolderError("Prepared folder bundle changed; prepare it again")
+    return digest
+
+
+def prepared_bundle_binding(source,requested=None,safe_path=None,admitted_signature=None):
+    """Return the digest for an owned prepared source, not a filename guess."""
+    paths={source}
+    if requested is not None:
+        selected=Path(requested).expanduser()
+        if _PREPARED_NAME.fullmatch(selected.name):
+            if selected.is_absolute():
+                paths.add(Path(os.path.abspath(selected)))
+            if safe_path is not None:
+                # Resolve only the requested parent to retain the selected
+                # leaf even if it is now a link to a different source.
+                paths.add(safe_path(str(selected.parent))/selected.name)
+    identities={match.group(1).lower() for path in paths if (match:=_PREPARED_NAME.fullmatch(path.name))}
+    for ident in sorted(identities):
+        try:
+            found=_get(ident)
+        except Exception as exc:
+            raise HTTPException(503,"Prepared folder receipt unavailable; nothing submitted") from exc
+        if found is None or found[1].get("action")!="prepare":
+            continue
+        record=found[1]
+        evidence=record.get("result") or {}
+        bound_path=record.get("prepared_bundle_path") or evidence.get("bundle_path")
+        if not isinstance(bound_path,str) or Path(bound_path) not in paths:
+            # A different filename/path remains an ordinary authorized file.
+            continue
+        try:
+            if record.get("state")!="completed" or Path(bound_path)!=source:
+                raise bundle.FolderError("Prepared folder has no exact completed verified source")
+            digest=_verified_prepared_source(evidence,source)
+            if admitted_signature is not None:
+                # The exact filesystem snapshot granted to the asynchronous
+                # send worker must also match the prepared-bundle receipt.
+                dev,inode,_,size,modified,changed=evidence["bundle_signature"]
+                if admitted_signature!=(dev,inode,size,modified,changed):
+                    raise bundle.FolderError("Prepared archive changed during send admission")
+            return digest
+        except (OSError,ValueError) as exc:
+            raise HTTPException(409,"Prepared folder bundle no longer matches its verified receipt; prepare it again") from exc
+    return None
+
+
 def _public(row, active, safe_path):
-    result = {k: v for k, v in row.items() if k != "fingerprint"}
+    result = {k: v for k, v in row.items() if k not in ("fingerprint","prepared_bundle_path")}
     result["worker_active"] = active
     result["replay_allowed"] = False
     if not active and result["state"] not in _TERMINAL:
@@ -109,8 +166,13 @@ def _public(row, active, safe_path):
             field = "bundle_path" if row["action"] == "prepare" else "restored_path"
             if str(safe_path(evidence[field])) != evidence[field]:
                 raise ValueError("Path changed")
+            if row["action"]=="prepare":
+                _verified_prepared_source(evidence,Path(evidence[field]))
+                evidence.pop("bundle_signature",None)
         except Exception:
             evidence = None
+            if row["action"]=="prepare":
+                result.update(state="outcome_unknown",error="Prepared folder bundle is unavailable or changed; prepare it again.")
         result["result"] = evidence
     return result
 
@@ -175,6 +237,8 @@ def start(data, safe_path):
         row = {"id": data.request_id, "action": data.action, "fingerprint": fingerprint,
                "state": "queued", "phase_bytes": 0, "source_name": source.name,
                "created_at": now, "updated_at": now, "result": None, "error": None}
+        if data.action=="prepare":
+            row["prepared_bundle_path"]=str(target)
         try:
             revision, retained, created = _reserve(row)
         except Exception as exc:

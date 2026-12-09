@@ -1,4 +1,5 @@
 """Actual Windows folder engine through the existing private queue dispatcher."""
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -71,6 +72,8 @@ def test_actual_folder_prepare_restore_and_lost_ack(env):
     evidence=result["result"]["receipt"]
     archive=Path(evidence["bundle_path"])
     assert archive.is_file() and evidence["files"]==1 and evidence["directories"]==3
+    assert evidence["bundle_sha256"]==hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert "bundle_signature" not in evidence
     restore=queue("restore-folder-fixture","restore",archive,dest)
     result=finish(restore["id"])
     assert result["ok"] and result["result"]["receipt"]["verified"]
@@ -89,14 +92,16 @@ def test_reconciliation_requires_original_action_and_actual_verified_output(monk
         "result":{"id":ident,"action":"prepare"},"ok":False}
     valid={"id":ident,"action":"prepare","state":"completed","worker_active":False,
         "phase_bytes":3,"result":{"root":"fixture","files":1,"directories":1,"bytes":3,
-            "verified":True,"bundle_bytes":1024,"bundle_path":"D:/allowed/Control-"+ident+".control-folder.zip"}}
+            "verified":True,"bundle_bytes":1024,"bundle_path":"D:/allowed/Control-"+ident+".control-folder.zip",
+            "bundle_sha256":"a"*64}}
     written=[];calls=[]
     monkeypatch.setattr(worker,"write_result",lambda _,row,**kw:written.append(row) or True)
     monkeypatch.setattr(worker,"run",lambda req,key:calls.append(req) or valid)
     pending=[(Path(cmd+".json"),marker)]
     worker.reconcile_jobs("local",pending,publish_now=False)
     assert written[-1]["ok"]
-    for change in ({"verified":False},{"files":True},{"bytes":4},{"bundle_path":"D:/wrong.zip"}):
+    for change in ({"verified":False},{"files":True},{"bytes":4},{"bundle_path":"D:/wrong.zip"},
+                   {"bundle_sha256":None},{"bundle_sha256":"not-a-digest"}):
         original=valid["result"]
         valid["result"]={**original,**change}
         worker.reconcile_jobs("local",pending,publish_now=False)

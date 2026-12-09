@@ -15,7 +15,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from asterion_remote import native_transfer as t, native_transfer_batch as b, session_journal as j
+from asterion_remote import folder_operations as folders, native_transfer as t, native_transfer_batch as b, session_journal as j
 
 BATCH="a"*32
 DATA={"one.bin":b"one"*5000,"two.bin":bytes(range(256))*3000,"empty.bin":b""}
@@ -145,6 +145,36 @@ def test_forward_batch_actual_bytes_and_durable_replay(env):
     for file in source.iterdir():file.unlink()
     assert b.start(data,safe)["status"]=="completed"
     assert len(peer.started)==3
+
+
+def test_forward_batch_sends_exact_prepared_archive_and_retains_its_binding(env,monkeypatch):
+    peer,safe,source,dest,forward,_=env
+    monkeypatch.setattr(folders,"_worker",Immediate())
+    ident="e"*32
+    prepared=folders.start(folders.FolderRequest(request_id=ident,action="prepare",source_path=str(source),
+                                                  destination_folder=str(dest)),safe)["result"]
+    archive=Path(prepared["bundle_path"])
+    data=b.BatchRequest(request_id=BATCH,direction="pc_to_phone",paths=[str(archive),str(source/"one.bin")])
+    assert b.start(data,safe)["id"]==BATCH
+    finished=b.status(BATCH)
+    assert finished["state"]=="completed" and finished["files_verified"]==2
+    child=finished["children"][0]
+    saved=j.get_transfer_receipt(child["id"])
+    assert child["sha256"]==saved["prepared_bundle_sha256"]==prepared["bundle_sha256"]
+    assert bytes(peer.received[child["id"]])==archive.read_bytes()
+
+
+def test_stale_prepared_archive_refuses_transactional_batch_preflight(env,monkeypatch):
+    peer,safe,source,dest,forward,_=env
+    monkeypatch.setattr(folders,"_worker",Immediate())
+    prepared=folders.start(folders.FolderRequest(request_id="e"*32,action="prepare",source_path=str(source),
+                                                  destination_folder=str(dest)),safe)["result"]
+    archive=Path(prepared["bundle_path"])
+    with archive.open("r+b") as output:output.write(b"changed")
+    data=b.BatchRequest(request_id=BATCH,direction="pc_to_phone",paths=[str(source/"one.bin"),str(archive)])
+    with pytest.raises(HTTPException) as exc:b.start(data,safe)
+    assert exc.value.status_code==409
+    assert not peer.started and j.read_transfer_batch(BATCH) is None
 
 
 def test_reverse_batch_actual_multichunk_and_zero_byte_publication(env):

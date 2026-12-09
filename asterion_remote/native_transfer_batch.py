@@ -18,7 +18,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import native_transfer as transfer, session_journal as journal
+from . import folder_operations, native_transfer as transfer, session_journal as journal
 
 MAX_FILES=64
 MAX_TOTAL=(1<<53)-1
@@ -83,13 +83,14 @@ def _prepare(data,safe_path,pairing,max_upload):
         for index,raw in enumerate(data.paths):
             path=_path(safe_path,raw)
             signature=transfer._admit_source(path)
+            prepared=folder_operations.prepared_bundle_binding(path,raw,safe_path,signature)
             name=transfer._name(path.name)
             if name.casefold() in names:
                 raise HTTPException(409,"Duplicate destination filename in batch")
             names.add(name.casefold())
             plans.append({"raw":raw,"path":path,"signature":signature,
                 "id":_child_id(data.request_id,index),"name":name,"size":signature[2],
-                "source_key":transfer._source_key(path,name)})
+                "source_key":transfer._source_key(path,name),"expected_sha256":prepared})
     else:
         folder=_path(safe_path,data.destination_folder)
         if not folder.is_dir():
@@ -146,6 +147,7 @@ def _verified(row,plan,direction,pairing):
             and result.get("direction")==direction and result.get("name")==plan["name"])
     name=result.get("name")
     return (row.get("source_key")==plan["source_key"] and row.get("android_name")==plan["name"]
+        and (plan.get("expected_sha256") is None or digest==plan["expected_sha256"]==row.get("prepared_bundle_sha256"))
         and isinstance(name,str) and name not in ("",".","..")
         and "/" not in name and "\\" not in name
         and result.get("location")=="Downloads/Asterion Control/"+name
@@ -274,7 +276,7 @@ def _run(record,revision,plans,safe_path,max_upload,event):
                     ack=transfer.start_transfer(transfer.TransferRequest(pc_path=plan["raw"],
                         name=plan["name"],request_id=plan["id"]),safe_path,
                         expected_signature=plan["signature"],expected_pairing_key=pairing,
-                        expected_source_key=plan["source_key"],require_new=True)
+                        expected_source_key=plan["source_key"],expected_bundle_sha256=plan["expected_sha256"],require_new=True)
                 else:
                     ack=transfer.start_export_receive(transfer.ExportReceiveRequest(
                         pc_path=str(plan["path"]),export_id=plan["export_id"]),safe_path,max_upload,

@@ -348,6 +348,24 @@ def inspect(bundle, cancel=None, progress=None):
         return summary
 
 
+def _container_digest(path, signature, cancel):
+    digest=hashlib.sha256()
+    count=0
+    with path.open("rb") as file:
+        if _signature(os.fstat(file.fileno()))!=signature:
+            raise FolderError("Prepared bundle changed before identity verification")
+        while data:=file.read(BLOCK):
+            _checkpoint(cancel)
+            digest.update(data);count+=len(data)
+            if count>signature[3]:
+                raise FolderError("Prepared bundle grew during identity verification")
+        if count!=signature[3] or _signature(os.fstat(file.fileno()))!=signature:
+            raise FolderError("Prepared bundle changed during identity verification")
+    if _signature(_safe_info(path,False))!=signature:
+        raise FolderError("Prepared bundle changed during identity verification")
+    return digest.hexdigest()
+
+
 def prepare(source, target, safe_path, cancel=None, progress=None):
     """Build and verify a new archive outside its source, never overwrite."""
     source = Path(source)
@@ -412,6 +430,7 @@ def prepare(source, target, safe_path, cancel=None, progress=None):
         verified_signature = _signature(_safe_info(temp, False))
         if inspect(temp, cancel, verified_bytes) != summary:
             raise FolderError("Prepared archive does not match manifest")
+        digest=_container_digest(temp,verified_signature,cancel)
         _checkpoint(cancel)
         _resolved(parent, safe_path)
         _resolved(target, safe_path)
@@ -425,7 +444,13 @@ def prepare(source, target, safe_path, cancel=None, progress=None):
             os.link(temp, target)  # Atomic no-clobber publication.
             published = True
             temp.unlink()
-        return dict(summary, bundle_bytes=target.stat().st_size, bundle_path=str(target), verified=True)
+        published_signature=_signature(_safe_info(target,False))
+        # Link/rename may update ctime, but the verified inode and bytes
+        # must be the same object. Capture its final post-publication state.
+        if published_signature[:5]!=verified_signature[:5]:
+            raise FolderError("Final prepared bundle is not the verified staged object")
+        return dict(summary,bundle_bytes=published_signature[3],bundle_path=str(target),
+                    bundle_sha256=digest,bundle_signature=list(published_signature),verified=True)
     finally:
         if owned and not published:
             # Only delete this operation's exclusively created staging file.

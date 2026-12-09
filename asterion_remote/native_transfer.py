@@ -23,7 +23,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .phone_bridge import load as phone_pairing
-from . import session_journal
+from . import folder_operations, session_journal
 
 from .native_phone_rpc import MAX_TRANSFER_BYTES as TRANSFER_LIMIT
 
@@ -312,7 +312,7 @@ def _send_verified_chunk(client,base,headers,transfer_id,checksum,size,offset,pa
 def _source_signature(info):
     if not stat.S_ISREG(info.st_mode):
         raise ValueError("Source is not a regular file")
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 def _require_source_unchanged(file, expected):
     actual=_source_signature(os.fstat(file.fileno()))
@@ -383,6 +383,10 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
             _require_source_unchanged(file,admitted)
             if size!=admitted[2]:raise RuntimeError("Source changed during transfer")
             checksum=expected.hexdigest()
+            with _guard:
+                prepared_digest=_jobs.get(key,{}).get("prepared_bundle_sha256")
+            if prepared_digest is not None and checksum!=prepared_digest:
+                raise ValueError("Selected bytes do not match the previously verified folder archive")
             if resume is not None and (checksum!=resume.get("sha256") or size!=resume.get("size")):
                 raise ValueError("Selected source does not match the retained transfer")
             with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),
@@ -499,12 +503,13 @@ def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
 
 
 def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,
-                   expected_source_key=None,require_new=False):
+                   expected_source_key=None,expected_bundle_sha256=None,require_new=False):
     try:
         source=safe_path(data.pc_path)
+        signature=_admit_source(source)
+        prepared_digest=folder_operations.prepared_bundle_binding(source,data.pc_path,safe_path,signature)
     except PermissionError as exc:
         raise HTTPException(403,"Source path access denied") from exc
-    signature=_admit_source(source)
     paired=phone_pairing()
     if not paired:raise HTTPException(503,"Phone not paired")
     name=_name(data.name or source.name)
@@ -512,7 +517,8 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
     source_key=_source_key(source,name)
     pairing_key=_pairing_key(paired)
     if ((expected_signature is not None and signature!=expected_signature) or
-        (expected_source_key is not None and source_key!=expected_source_key)):
+        (expected_source_key is not None and source_key!=expected_source_key) or
+        (expected_bundle_sha256 is not None and prepared_digest!=expected_bundle_sha256)):
         raise HTTPException(409,"Batch source changed before dispatch")
     if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
         raise HTTPException(409,"Batch phone authorization changed")
@@ -542,6 +548,8 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
                     "pc_name":source.name,"android_name":name,
                     "bytes_sent":0,"size":signature[2],
                     "created_at":time.time(),"updated_at":time.time(),"result":None,"error":None}
+        if prepared_digest is not None:
+            record["prepared_bundle_sha256"]=prepared_digest
         try:
             saved=session_journal.save_transfer_receipt(record)
             if saved.get("state")!="queued" or saved.get("source_key")!=source_key or saved.get("pairing_key")!=pairing_key:
@@ -563,9 +571,10 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
 def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
     try:
         source=safe_path(data.pc_path)
+        signature=_admit_source(source)
+        prepared_digest=folder_operations.prepared_bundle_binding(source,data.pc_path,safe_path,signature)
     except PermissionError as exc:
         raise HTTPException(403,"Source path access denied") from exc
-    signature=_admit_source(source)
     paired=phone_pairing()
     if not paired:raise HTTPException(503,"Phone not paired")
     with _guard:
@@ -585,6 +594,9 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
         if signature[2]!=record.get("size"):
             raise HTTPException(409,"Selected source size does not match retained transfer")
         name=_name(record["android_name"])
+        if record.get("prepared_bundle_sha256") is not None and (
+            prepared_digest!=record["prepared_bundle_sha256"] or _source_key(source,name)!=record.get("source_key")):
+            raise HTTPException(409,"Resume requires the original verified folder bundle")
         if any(active[1]==name for active in _active_sources.values()):
             raise HTTPException(409,"Destination filename already has an active transfer")
         if len(_cancels)>=3:
