@@ -123,3 +123,15 @@ test('Android route recovery retires old frame decoding on the same socket',asyn
  assert.equal(f.ui.freshFrame(img),true);
  assert.equal(f.urls.size,1);
 });
+
+
+test('a paired but temporarily unreachable phone remains eligible for display recovery',()=>{
+ const context=vm.createContext({});
+ const selection=source.slice(source.indexOf('function retainedPhoneSelection('),source.indexOf('function showPage('));
+ vm.runInContext(selection+'globalThis.selectPhone=retainedPhoneSelection;',context);
+ const pending=context.selectPhone({paired:true,reachable:false});
+ assert.equal(pending.device,'native');
+ assert.equal(pending.info,null);
+ assert.equal(pending.reachable,false);
+ assert.equal(context.selectPhone({paired:false,reachable:false}),null);
+});

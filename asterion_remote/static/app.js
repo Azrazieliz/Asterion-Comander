@@ -56,7 +56,12 @@ async function request(path,options={}){
  return type.includes('json')?r.json():r.text();
 }
 function qp(obj){return '?'+new URLSearchParams(obj).toString()}
-function showPage(name){ if(state.page!==name){$('#desktop-text').value='';$('#android-text').value='';} if(state.page==='nexus'&&name!=='nexus'&&typeof nexusLeave==='function')nexusLeave(); if(state.page==='workflows'&&name!=='workflows'&&typeof wfLeave==='function')wfLeave(); state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='nexus'&&typeof nexusControls==='function')nexusControls();if(name==='workflows'&&typeof wfEnter==='function')wfEnter();if(name==='transfers')refreshTransfers();else {pauseTransferPolling();pauseFolderPolling();} startLive();}
+let phoneDiscoveryGeneration=0,phoneDiscoveryPending=0,phoneDiscoveryAt=-Infinity;
+function retainedPhoneSelection(probe){
+ if(probe?.paired!==true)return null;
+ return {device:'native',info:probe.reachable===true?(probe.info||{}):null,reachable:probe.reachable===true};
+}
+function showPage(name){ if(state.page!==name){phoneDiscoveryGeneration++;phoneDiscoveryPending=0;$('#desktop-text').value='';$('#android-text').value='';} if(state.page==='nexus'&&name!=='nexus'&&typeof nexusLeave==='function')nexusLeave(); if(state.page==='workflows'&&name!=='workflows'&&typeof wfLeave==='function')wfLeave(); state.page=name;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===name));document.querySelectorAll('.tabs button').forEach(e=>e.classList.toggle('active',e.dataset.page===name)); if(name==='android')discover().catch(e=>toast(e.message));if(name==='files')files().catch(e=>toast(e.message));if(name==='processes')processes().catch(e=>toast(e.message));if(name==='system')system().catch(e=>toast(e.message));if(name==='diagnostics')loadDiagnostics().catch(e=>toast(e.message));if(name==='nexus'&&typeof nexusControls==='function')nexusControls();if(name==='workflows'&&typeof wfEnter==='function')wfEnter();if(name==='transfers')refreshTransfers();else {pauseTransferPolling();pauseFolderPolling();} startLive();}
 async function connect(){
  const nextToken=$('#token').value.trim()||state.token;
  if(nextToken!==state.token&&typeof nexusLeave==='function')nexusLeave();
@@ -645,6 +650,8 @@ function resetLiveScreen(){
 }
 function checkScreenRefresh(){
  if(!state.token)return;
+ if(state.page==='android'&&!state.device&&!phoneDiscoveryPending&&performance.now()-phoneDiscoveryAt>=10000)
+   discover().catch(e=>phoneStatus(friendlyError(e)));
  const target=state.page==='desktop'?'desktop':state.page==='android'&&state.device?'phone':null;
  if(!target)return;
  const img=target==='desktop'?$('#desktop-image'):$('#android-image');
@@ -792,29 +799,38 @@ function bindPointer(img,mode){
  img.addEventListener('contextmenu',ev=>ev.preventDefault());
 }
 async function discover(){
- const select=$('#device-select');select.replaceChildren();
- let native=null;
+ if(state.page!=='android'||!state.token||phoneDiscoveryPending)return;
+ const requestId=++phoneDiscoveryGeneration,token=state.token;
+ phoneDiscoveryPending=requestId;phoneDiscoveryAt=performance.now();
+ const current=()=>requestId===phoneDiscoveryGeneration&&state.token===token&&state.page==='android';
+ let native=null,failure=null;
  try{native=await request('/phone');}
- catch(e){phoneStatus(friendlyError(e));}
+ catch(e){failure=e;}
+ finally{if(phoneDiscoveryPending===requestId)phoneDiscoveryPending=0;}
+ if(!current())return;
+ // A transient probe failure does not retire an already admitted selection.
+ // A definitive unpaired reply does, and cannot leave old pixels usable.
+ if(failure){phoneStatus(friendlyError(failure));return;}
+ const select=$('#device-select');select.replaceChildren();
  const detail=$('#android-detail');
  if(detail)detail.hidden=true;
- if(native?.paired&&native?.reachable){
-   const opt=document.createElement('option');opt.value='native';
+ const paired=retainedPhoneSelection(native);
+ if(paired){
+   const opt=document.createElement('option');opt.value=paired.device;
    opt.textContent=(native.device||'Android')+' · Native';select.append(opt);
-   state.device='native';state.phoneInfo=native.info||{};
-   const info=state.phoneInfo,access=info.accessible===true,capture=info.capture===true;
-   if(!capture){
+   state.device=paired.device;state.phoneInfo=paired.info;
+   if(!paired.reachable){
+     phoneStatus('Phone paired · Reconnecting display and control.');
+   }else if(paired.info?.capture===false){
      phoneStatus('Phone connected · Start screen sharing in Control to see the display.');
-   }else if(!access){
-     phoneStatus('Live screen available · Accessibility input not authorized.');
+   }else if(paired.info?.accessible===false){
+     phoneStatus('Phone connected · Accessibility input not authorized.');
    }else{
-     phoneStatus('Phone connected · Waiting for fresh screen pixels; touch permission available.');
+     phoneStatus('Phone connected · Waiting for fresh screen pixels.');
    }
  }else{
    state.device='';state.phoneInfo=null;
-   if(!native?.paired)phoneStatus('Phone not registered with Windows. Use Force activate connection in Control.');
-   else phoneStatus(friendlyError(native?.reason||'Windows cannot reach the phone agent.'));
-   $('#android-image').classList.remove('shown');$('#android-empty').style.display='flex';
+   phoneStatus('Phone not registered with Windows. Use Force activate connection in Control.');
  }
  select.value=state.device;
  startLive();
