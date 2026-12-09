@@ -229,7 +229,7 @@ class CandidateExecutor:
             test.get("runner_kind") not in {"isolated_container","isolated_vm"}):
             raise RuntimeError("candidate_functional_tests_not_verified")
         if (_git(candidate_dir,"write-tree")!=queued_tree or
-                test.get("tree_sha",None if "target_paths" in task else queued_tree)!=queued_tree):
+                test.get("tree_sha")!=queued_tree):
             raise RuntimeError("candidate_test_tree_not_bound_to_staged_source")
         if test.get("exit_code")==1:
             raise CandidateRejected("candidate_functional_tests_failed",test)

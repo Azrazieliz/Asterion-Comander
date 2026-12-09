@@ -220,6 +220,7 @@ def save_transfer_receipt(row: dict) -> dict:
             "created_at","updated_at","result","error","transport","recovered_bytes",
             "phone_transfer_id","sha256","direction","export_id","destination_key","pairing_key",
             "publication_pending","staging_file_key","prefix_sha256","source_key","transfer_protocol","prepared_bundle_sha256",
+            "cancellation_requested",
             "expected_export_name","expected_export_size","expected_export_sha256")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):

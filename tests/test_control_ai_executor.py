@@ -85,7 +85,7 @@ def test_real_candidate_commit_with_synthetic_test_gate(prepared):
     def fake_isolated_gate(*args):
         assert args[0].is_dir()
         return {"exit_code":0,"runner_kind":"isolated_container",
-                "receipt_sha256":SHA}
+                "receipt_sha256":SHA,"tree_sha":git(args[0],"write-tree")}
     executor=CandidateExecutor(repo,scratch,sandbox_test=fake_isolated_gate)
     evidence=executor.run(proposal(task,target),"testcycle01",
                           "testcycle01-turn-4",task)
@@ -203,7 +203,8 @@ def test_cycle_repairs_failed_candidate_then_continues_from_verified_commit(prep
         text=(path/task["target_path"]).read_text()
         passed=text==("value = 2\n" if task_id=="first_fixture" else "value = 3\n")
         return {"exit_code":0 if passed else 1,"runner_kind":"isolated_container",
-                "receipt_sha256":SHA,"output_tail":"" if passed else "Wanted value 2, saw 0"}
+                "receipt_sha256":SHA,"tree_sha":git(path,"write-tree"),
+                "output_tail":"" if passed else "Wanted value 2, saw 0"}
     monkeypatch.setattr(cycle_dev,"LocalModelProvider",lambda config:model)
     monkeypatch.setattr(cycle_dev,"IsolatedContainerTests",lambda *args:sandbox)
     settings={"cycle":cycle,"canonical_root":repo,"isolated_root":scratch,
@@ -297,3 +298,13 @@ def test_candidate_receipt_binds_exact_staged_bytes_even_when_git_normalizes_che
     executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
     result=executor.run(proposal(task,target,value=replacement),"testcycle01","exact-stage-crlf",task)
     assert result["proof"]["file_sha256"]==hashlib.sha256(replacement.encode()).hexdigest()
+
+
+def test_single_file_candidate_does_not_infer_the_runners_tested_tree(prepared):
+    repo,scratch,task,target=prepared
+    def incomplete_gate(*_):
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=incomplete_gate)
+    with pytest.raises(RuntimeError,match="candidate_test_tree_not_bound"):
+        executor.run(proposal(task,target),"testcycle01","ambiguous-runner-tree",task)
+    assert git(scratch/"ambiguous-runner-tree","rev-parse","HEAD")==git(repo,"rev-parse","HEAD")

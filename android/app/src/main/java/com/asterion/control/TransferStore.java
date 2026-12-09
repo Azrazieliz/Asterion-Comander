@@ -23,7 +23,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 /** Authenticated, chunked Wi-Fi receive. Android owns the files; no ADB is used. */
@@ -38,11 +38,12 @@ final class TransferStore {
   private final SecureRandom random = new SecureRandom();
   // Dedicated original TransferStore commit worker. An APK ~505 MB must not
   // occupy a network request for re-hashing + MediaStore publication.
-  private final ExecutorService publisher=Executors.newSingleThreadExecutor(r->{
+  private static Executor commitWorker(){return Executors.newSingleThreadExecutor(r->{
     Thread thread=new Thread(r,"asterion-android-transfer-publisher");
     thread.setDaemon(false);
     return thread;
-  });
+  });}
+  private final Executor publisher;
 
   private static final class Job {
     String id, name, expected;
@@ -54,10 +55,14 @@ final class TransferStore {
     JSONObject finalReceipt=null;
     long completedAt=0;
     boolean commitStarted=false;
+    volatile boolean cancelRequested=false;
+    boolean releaseStarted=false;
   }
 
-  TransferStore(Context context){
+  TransferStore(Context context){this(context,commitWorker());}
+  TransferStore(Context context,Executor publisher){
     app=context.getApplicationContext();
+    this.publisher=publisher;
     journalDir=new File(app.getNoBackupFilesDir(),"transfer-receipts-v1");
     stagingDir=new File(app.getCacheDir(),"incoming-asterion");
     restoreJournal();
@@ -66,14 +71,16 @@ final class TransferStore {
   private AtomicFile record(Job job){
     return new AtomicFile(new File(journalDir,job.id+".json"));
   }
-  private void persist(Job job)throws Exception{
+  private void persist(Job job)throws Exception{persist(job,job.cancelRequested);}
+  private void persist(Job job,boolean cancelRequested)throws Exception{
     if(!journalDir.isDirectory()&&!journalDir.mkdirs())
       throw new IllegalStateException("Transfer receipt storage unavailable");
     JSONObject value=new JSONObject().put("schema",1).put("id",job.id)
       .put("name",job.name).put("sha256",job.expected).put("size",job.size)
       .put("written",job.written).put("created",job.created).put("phase",job.phase)
       .put("publication_uri",job.publicationUri).put("error_code",job.failureCode)
-      .put("completed_at",job.completedAt);
+      .put("completed_at",job.completedAt).put("cancel_requested",cancelRequested)
+      .put("release_started",job.releaseStarted);
     if(job.finalReceipt!=null)value.put("result",job.finalReceipt);
     byte[] encoded=value.toString().getBytes(StandardCharsets.UTF_8);
     AtomicFile disk=record(job);FileOutputStream stream=disk.startWrite();
@@ -114,6 +121,11 @@ final class TransferStore {
         job.completedAt=saved.optLong("completed_at",0);
         job.failureCode=saved.optString("error_code","");
         job.publicationUri=saved.optString("publication_uri","");
+        job.cancelRequested=saved.optBoolean("cancel_requested",false);
+        // A legacy publishing receipt did not record the release boundary.
+        // Treat it as possibly visible; never infer permission to delete.
+        job.releaseStarted=saved.optBoolean("release_started",
+          "publishing".equals(job.phase)||"outcome_unknown".equals(job.phase)||"completed".equals(job.phase));
         job.finalReceipt=saved.optJSONObject("result");
         if(job.finalReceipt!=null&&(!job.finalReceipt.optBoolean("ok")||
            !job.expected.equals(job.finalReceipt.optString("sha256"))||
@@ -138,11 +150,14 @@ final class TransferStore {
               flagUncertainAppend(job,"staging_recovery_unverified");throw e;
             }
         }else if("verify".equals(action)){
-          job.commitStarted=true;publisher.submit(()->commitInBackground(job));
+          job.commitStarted=true;publisher.execute(()->commitInBackground(job));
         }else if("reconcile".equals(action)){
-          // Read the original URI only; never insert another MediaStore row.
           job.phase="publishing";job.commitStarted=true;
-          publisher.submit(()->recoverPublication(job));
+          // A persisted cancellation may clean only its original, still
+          // pending row. Every other recovery is read-only.
+          if(job.cancelRequested&&!job.releaseStarted)
+            publisher.execute(()->recoverCancelledPublication(job));
+          else publisher.execute(()->recoverPublication(job));
         }else if("unknown".equals(action)){
           job.phase="outcome_unknown";job.failureCode="publication_outcome_unknown_after_restart";
           persist(job);
@@ -156,7 +171,7 @@ final class TransferStore {
   }
 
   private JSONObject verifiedPublication(Job job,Uri uri)throws Exception{
-    if(!"content".equals(uri.getScheme())||!"media".equals(uri.getAuthority()))
+    if(!mediaUri(uri))
       throw new IllegalStateException("Invalid MediaStore receipt URI");
     String actualName,relative;
     try(Cursor row=app.getContentResolver().query(uri,new String[]{
@@ -165,8 +180,7 @@ final class TransferStore {
       if(row==null||!row.moveToFirst()||row.getInt(2)!=0)
         throw new IllegalStateException("MediaStore publication not verified");
       actualName=filename(row.getString(0));relative=row.getString(1);
-      if(!"Downloads/Asterion Control/".equals(relative)&&
-         !("Download/Asterion Control/").equals(relative))
+      if(!isTransferDirectory(relative))
         throw new IllegalStateException("Unexpected publication directory");
     }
     MessageDigest digest=MessageDigest.getInstance("SHA-256");long size=0;
@@ -183,6 +197,56 @@ final class TransferStore {
     return new JSONObject().put("ok",true).put("name",actualName)
       .put("size",size).put("sha256",job.expected)
       .put("location","Downloads/Asterion Control/"+actualName).put("uri",uri.toString());
+  }
+  private static boolean mediaUri(Uri uri){
+    return "content".equals(uri.getScheme())&&"media".equals(uri.getAuthority());
+  }
+  private static boolean isTransferDirectory(String relative){
+    return "Downloads/Asterion Control/".equals(relative)||"Download/Asterion Control/".equals(relative);
+  }
+  private boolean deleteStillPending(Uri uri)throws Exception{
+    if(!mediaUri(uri))return false;
+    Uri scoped=MediaStore.setIncludePending(uri);
+    String relative;
+    String owner=app.getPackageName();
+    try(Cursor row=app.getContentResolver().query(scoped,new String[]{
+      MediaStore.MediaColumns.IS_PENDING,MediaStore.MediaColumns.RELATIVE_PATH,
+      MediaStore.MediaColumns.OWNER_PACKAGE_NAME},null,null,null)){
+      if(row==null||!row.moveToFirst()||row.getInt(0)!=1||
+          !isTransferDirectory(row.getString(1))||!owner.equals(row.getString(2)))return false;
+      relative=row.getString(1);
+    }
+    // Both the observation and the provider mutation are conditional.
+    // An unsupported selection, changed ownership, or a now-visible row
+    // must not fall through to an unqualified delete.
+    String where=MediaStore.MediaColumns.IS_PENDING+"=? AND "+
+      MediaStore.MediaColumns.RELATIVE_PATH+"=? AND "+MediaStore.MediaColumns.OWNER_PACKAGE_NAME+"=?";
+    return app.getContentResolver().delete(scoped,where,new String[]{"1",relative,owner})==1;
+  }
+  private void recoverCancelledPublication(Job job){
+    boolean removed=false;
+    try{removed=deleteStillPending(Uri.parse(job.publicationUri));}
+    catch(Exception ignored){}
+    synchronized(this){
+      job.commitStarted=false;
+      if(removed){
+        finishCancellation(job);
+      }else{
+        job.phase="outcome_unknown";job.failureCode="cancellation_pending_row_unverified";
+        persistOrClose(job);
+      }
+    }
+  }
+  private void finishCancellation(Job job){
+    job.phase="cancelled";job.failureCode="";job.created=System.currentTimeMillis();
+    try{persist(job);}catch(Exception e){
+      job.phase="outcome_unknown";job.failureCode="cancellation_receipt_unverified";journalHealthy=false;
+      return;
+    }
+    if(job.path.exists())job.path.delete();
+  }
+  private static void checkCancellation(Job job)throws InterruptedException{
+    if(job.cancelRequested)throw new InterruptedException("Transfer cancellation requested");
   }
   private void recoverPublication(Job job){
     try{
@@ -386,6 +450,9 @@ final class TransferStore {
     }
     if("failed".equals(job.phase)||"outcome_unknown".equals(job.phase))
       response.put("error_code",job.failureCode);
+    if(job.cancelRequested&&("verifying".equals(job.phase)||"publishing".equals(job.phase)||
+       "outcome_unknown".equals(job.phase)))
+      response.put("cancellation_requested",true);
     return response;
   }
 
@@ -397,6 +464,7 @@ final class TransferStore {
    */
   synchronized JSONObject finish(String id)throws Exception {
     Job job=get(id);
+    if("cancelled".equals(job.phase))return status(id);
     if(job.written!=job.size)
       throw new IllegalArgumentException("File transfer incomplete");
     if("completed".equals(job.phase)&&job.finalReceipt!=null)
@@ -413,7 +481,7 @@ final class TransferStore {
     job.created=System.currentTimeMillis();
     try{persist(job);}catch(Exception e){job.phase="receiving";journalHealthy=false;throw e;}
     job.commitStarted=true;
-    publisher.submit(()->commitInBackground(job));
+    publisher.execute(()->commitInBackground(job));
     return status(id);
   }
 
@@ -422,6 +490,7 @@ final class TransferStore {
     Uri uri=null;
     boolean published=false,insertionAttempted=false,releaseAttempted=false;
     try{
+      checkCancellation(job);
       // Re-hash stable private staging; MessageDigest.digest() consumes state
       // and cannot safely be reused after an ambiguous final HTTP response.
       MessageDigest digest=MessageDigest.getInstance("SHA-256");
@@ -429,6 +498,7 @@ final class TransferStore {
       try(InputStream source=new FileInputStream(job.path)){
         byte[] block=new byte[256*1024];int n;
         while((n=source.read(block))!=-1){
+          checkCancellation(job);
           digest.update(block,0,n);
           bytes+=n;
         }
@@ -441,6 +511,7 @@ final class TransferStore {
         return;
       }
       synchronized(this){
+        checkCancellation(job);
         job.phase="publishing";
         job.created=System.currentTimeMillis();
         persist(job); // Record intent BEFORE any MediaStore insertion.
@@ -455,6 +526,7 @@ final class TransferStore {
       values.put(MediaStore.MediaColumns.RELATIVE_PATH,
         Environment.DIRECTORY_DOWNLOADS+"/Asterion Control/");
       values.put(MediaStore.MediaColumns.IS_PENDING,1);
+      checkCancellation(job);
       insertionAttempted=true;
       uri=app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
       if(uri==null){
@@ -462,6 +534,7 @@ final class TransferStore {
         return;
       }
       synchronized(this){job.publicationUri=uri.toString();persist(job);}
+      checkCancellation(job);
       long count=0;
       try(InputStream source=new FileInputStream(job.path);
           OutputStream dest=app.getContentResolver().openOutputStream(uri,"w")){
@@ -471,6 +544,7 @@ final class TransferStore {
         }
         byte[] block=new byte[256*1024];int n;
         while((n=source.read(block))!=-1){
+          checkCancellation(job);
           dest.write(block,0,n);count+=n;
           if(count>job.size){
             failure="publication_size_mismatch";
@@ -484,7 +558,14 @@ final class TransferStore {
       }
       ContentValues release=new ContentValues();
       release.put(MediaStore.MediaColumns.IS_PENDING,0);
-      releaseAttempted=true;
+      synchronized(this){
+        checkCancellation(job);
+        // Serialize the last cancellable check with the durable release
+        // gate. A lost provider reply after this point cannot prove abort.
+        job.releaseStarted=true;
+        persist(job);
+        releaseAttempted=true;
+      }
       if(app.getContentResolver().update(uri,release,null,null)!=1){
         failure="downloads_commit_denied";
         return;
@@ -510,15 +591,20 @@ final class TransferStore {
       boolean uncertain=(insertionAttempted&&uri==null)||
         (releaseAttempted&&(!published||job.finalReceipt==null));
       if(!releaseAttempted&&uri!=null){
-        try{if(app.getContentResolver().delete(uri,null,null)!=1)uncertain=true;}
+        try{if(!deleteStillPending(uri))uncertain=true;}
         catch(Exception ignored){uncertain=true;}
       }
       synchronized(this){
         if(!published||job.finalReceipt==null){
-          job.phase=uncertain?"outcome_unknown":"failed";
-          job.failureCode=uncertain?"publication_outcome_unknown":failure;
-          job.created=System.currentTimeMillis();
-          persistOrClose(job);
+          if(job.cancelRequested&&!uncertain&&!releaseAttempted){
+            finishCancellation(job);
+          }else{
+            job.phase=uncertain?"outcome_unknown":"failed";
+            job.failureCode=uncertain?
+              (job.cancelRequested?"cancellation_pending_row_unverified":"publication_outcome_unknown"):failure;
+            job.created=System.currentTimeMillis();
+            persistOrClose(job);
+          }
         }
         job.commitStarted=false;
       }
@@ -528,15 +614,26 @@ final class TransferStore {
   synchronized JSONObject cancel(String id)throws Exception {
     Job job=jobs.get(id);
     if(job==null)return new JSONObject().put("cancelled",false);
-    if(job.commitStarted||"verifying".equals(job.phase)||
-       "publishing".equals(job.phase)||"completed".equals(job.phase)||"outcome_unknown".equals(job.phase))
+    if(job.releaseStarted||"completed".equals(job.phase)||"outcome_unknown".equals(job.phase))
       return new JSONObject().put("cancelled",false)
-        .put("reason","finalization_in_progress_or_completed");
+        .put("id",id).put("reason",job.releaseStarted||"completed".equals(job.phase)?
+          "publication_release_may_have_started":"transfer_outcome_requires_reconciliation");
     if("cancelled".equals(job.phase))return new JSONObject().put("cancelled",true).put("id",id);
+    if(job.commitStarted||"verifying".equals(job.phase)||"publishing".equals(job.phase)){
+      if(!job.cancelRequested){
+        try{persist(job,true);}catch(Exception failure){journalHealthy=false;throw failure;}
+        job.cancelRequested=true;
+      }
+      return new JSONObject().put("id",id).put("cancelled",false).put("cancellation_requested",true);
+    }
     // Persist cancellation before deleting staging. A lost cancel reply or
     // restart must not turn a client-selected identity into a new receive.
+    String previousPhase=job.phase;
+    long previousCreated=job.created;
     job.phase="cancelled";job.created=System.currentTimeMillis();
-    try{persist(job);}catch(Exception failure){journalHealthy=false;throw failure;}
+    try{persist(job);}catch(Exception failure){
+      job.phase=previousPhase;job.created=previousCreated;journalHealthy=false;throw failure;
+    }
     boolean removed=job.path==null||!job.path.exists()||job.path.delete();
     return new JSONObject().put("cancelled",true).put("id",id).put("staging_removed",removed);
   }

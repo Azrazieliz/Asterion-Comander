@@ -618,6 +618,43 @@ def test_queued_cancel_never_contacts_phone_even_for_empty_file(tmp_path,monkeyp
     assert j.get_transfer_receipt(ident)["state"]=="cancelled"
 
 
+def test_cancel_during_publication_requests_exact_abort_once_then_reconciles_cleanup(tmp_path,monkeypatch):
+    import hashlib
+    ident="4"*32
+    digest=hashlib.sha256(b"abcd").hexdigest()
+    calls=[];state={"phase":"verifying"}
+    def handler(req):
+        path=req.url.path
+        calls.append((req.method,path))
+        if path=="/health":
+            return httpx.Response(200,json={"ok":True,"transfer_client_identity_v2":True})
+        if path=="/transfer/start":
+            return httpx.Response(200,json={"id":ident,"name":"file.bin","size":4,
+                "sha256":digest,"phase":"receiving","chunk_max":4096,"received":0})
+        if path=="/transfer/chunk/"+ident:
+            return httpx.Response(200,json={"id":ident,"received":4,"total":4})
+        if path=="/transfer/finish/"+ident:
+            assert t.cancel_transfer(ident)["ok"]
+            return httpx.Response(200,json={"id":ident,"phase":"verifying","received":4})
+        if path=="/transfer/cancel/"+ident:
+            return httpx.Response(200,json={"id":ident,"cancelled":False,"cancellation_requested":True})
+        if path=="/transfer/status/"+ident:
+            return httpx.Response(200,json={"id":ident,"name":"file.bin","size":4,
+                "sha256":digest,"received":4,"cancellation_requested":state["phase"]!="cancelled",**state})
+        raise AssertionError(path)
+    t,j,src,_,_=_forward_fixture(tmp_path,monkeypatch,handler)
+    data=t.TransferRequest(pc_path=str(src),request_id=ident)
+    assert t.start_transfer(data,lambda _:src)["id"]==ident
+    saved=j.get_transfer_receipt(ident)
+    assert saved["state"]=="outcome_unknown" and saved["cancellation_requested"] is True
+    assert t.transfer_status(ident)["state"]=="outcome_unknown"
+    state["phase"]="cancelled"
+    assert t.transfer_status(ident)["state"]=="cancelled"
+    assert j.get_transfer_receipt(ident)["cancellation_requested"] is False
+    assert calls.count(("POST","/transfer/finish/"+ident))==1
+    assert calls.count(("POST","/transfer/cancel/"+ident))==1
+
+
 def test_repeated_forward_request_is_not_replayed_or_rebound(tmp_path,monkeypatch):
     import pytest
     from fastapi import HTTPException

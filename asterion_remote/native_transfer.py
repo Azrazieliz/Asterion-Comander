@@ -177,6 +177,14 @@ def _post(client: httpx.Client,base: str,token: str,path: str,body: dict):
     response.raise_for_status()
     return response.json()
 
+class _AndroidPublicationCancelRequested(RuntimeError):
+    """Local abort still needs a single request on the original phone job."""
+
+
+class _AndroidPublicationCancelled(RuntimeError):
+    """Exact Android status independently confirmed terminal cancellation."""
+
+
 def finalize_verified_android_transfer(
     *, client: httpx.Client, base: str, token: str,
     transfer_id: str, checksum: str, size: int,
@@ -193,6 +201,8 @@ def finalize_verified_android_transfer(
     headers={"Authorization":"Bearer "+token}
     issued=time.monotonic()
     envelope=None
+    if cancel.is_set():
+        raise _AndroidPublicationCancelRequested("android_publication_cancel_ambiguous")
     if initial_phase=="receiving":
         try:
             envelope=_post(client,base,token,"/transfer/finish/"+transfer_id,{})
@@ -206,6 +216,8 @@ def finalize_verified_android_transfer(
             publish_state("outcome_unknown")
     elif initial_phase=="outcome_unknown":
         raise RuntimeError("android_publication_outcome_unknown")
+    elif initial_phase=="cancelled":
+        raise _AndroidPublicationCancelled("android_publication_cancelled")
     elif initial_phase not in ("verifying","publishing","completed","failed"):
         raise RuntimeError("android_unknown_initial_transfer_phase")
     if envelope is not None and envelope.get("ok") is True:
@@ -214,7 +226,7 @@ def finalize_verified_android_transfer(
         receipt=None
         while time.monotonic()-issued<max_wait_seconds:
             if cancel.is_set():
-                raise RuntimeError("android_publication_cancel_ambiguous")
+                raise _AndroidPublicationCancelRequested("android_publication_cancel_ambiguous")
             time.sleep(1)
             try:
                 probe=client.get(base+"/transfer/status/"+transfer_id,
@@ -230,7 +242,8 @@ def finalize_verified_android_transfer(
                     continue
                 raise RuntimeError(f"android_transfer_receipt_http_{code}") from ex
             state=probe.json()
-            if state.get("sha256")!=checksum or int(state.get("size",-1))!=size:
+            if (state.get("sha256")!=checksum or int(state.get("size",-1))!=size
+                or state.get("id",transfer_id)!=transfer_id):
                 raise RuntimeError("android_transfer_identity_changed")
             phase=state.get("phase")
             if phase=="completed":
@@ -238,6 +251,10 @@ def finalize_verified_android_transfer(
                 break
             if phase=="outcome_unknown":
                 raise RuntimeError("android_publication_outcome_unknown")
+            if phase=="cancelled":
+                if state.get("id")!=transfer_id:
+                    raise RuntimeError("android_publication_outcome_unknown")
+                raise _AndroidPublicationCancelled("android_publication_cancelled")
             if phase=="failed":
                 error=state.get("error_code","android_publication_failed")
                 if not isinstance(error,str) or len(error)>100:
@@ -470,7 +487,8 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                     "location":done["location"],"android_uri":done["uri"],
                     "transport":client.route,"verified":True})
     except Exception as e:
-        aborted=isinstance(e,InterruptedError)
+        aborted=isinstance(e,(InterruptedError,_AndroidPublicationCancelRequested))
+        cancelled=isinstance(e,_AndroidPublicationCancelled)
         # A disconnected sender cannot assume the phone did not accept data.
         # Keep partial bytes until explicit cancellation or Android TTL cleanup;
         # the same SHA/name can resume without a second media publication.
@@ -481,12 +499,14 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
         # A dispatched start with no validated identity acknowledgement is
         # never a proven cancellation or failure, even for an old peer.
         if start_dispatched and transfer_id is None:unknown=True
-        label="cancelled" if aborted and transfer_id is None and not start_dispatched else ("outcome_unknown" if unknown or aborted else "failed")
+        label=("cancelled" if cancelled or (aborted and transfer_id is None and not start_dispatched)
+               else "outcome_unknown" if unknown or aborted else "failed")
         if resume is not None and not resume_admitted:
             # Hash mismatch, temporarily unavailable device, or cancelled local
             # hashing must not erase the existing partial Android receipt.
             label="outcome_unknown"
-        if transfer_id and aborted:
+        cancellation_pending=False
+        if transfer_id and aborted and not cancelled:
             try:
                 with httpx.Client(timeout=4,trust_env=False,follow_redirects=False) as c:
                     route=_TransferTransport(c,base,paired["token"],phone_pairing)
@@ -494,11 +514,19 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                     reply=route.post(base+"/transfer/cancel/"+transfer_id,json={},headers=headers)
                     reply.raise_for_status()
                     receipt=reply.json()
-                    if receipt.get("cancelled") is True and receipt.get("id",transfer_id)==transfer_id:label="cancelled"
+                    if isinstance(receipt,dict) and receipt.get("id")==transfer_id:
+                        if receipt.get("cancelled") is True:
+                            label="cancelled"
+                        elif receipt.get("cancellation_requested") is True:
+                            cancellation_pending=True
             except Exception:pass
         detail=("Source read access denied" if isinstance(e,PermissionError) else
                 "Source file unavailable" if isinstance(e,OSError) and not aborted else str(e)[:160])
-        _update(key,state=label,error=type(e).__name__+": "+detail)
+        if cancellation_pending:
+            _update(key,state="outcome_unknown",cancellation_requested=True,
+                    error="Android cancellation requested; awaiting exact cleanup receipt")
+        else:
+            _update(key,state=label,error=None if label=="cancelled" else type(e).__name__+": "+detail)
 
 def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
     try:
@@ -668,14 +696,16 @@ def _reconcile_receipt(job: dict) -> dict:
                 not isinstance(done.get("uri"),str) or not done["uri"].startswith("content://")):
                 return job
             _name(done["name"])
-            observed.update(state="completed",error=None,result={
+            observed.update(state="completed",error=None,cancellation_requested=False,result={
                 "name":done["name"],"size":done["size"],"sha256":checksum,
                 "location":done["location"],"android_uri":done["uri"],
                 "transport":route.route,"verified":True})
         elif phase=="failed":
-            observed.update(state="failed",error="Android reported publication failure")
+            observed.update(state="failed",error="Android reported publication failure",cancellation_requested=False)
         elif phase=="cancelled":
-            observed.update(state="cancelled",error=None)
+            observed.update(state="cancelled",error=None,cancellation_requested=False)
+        elif state.get("cancellation_requested") is True:
+            observed.update(cancellation_requested=True,error="Android cancellation requested; awaiting exact cleanup receipt")
         else:
             observed["error"]="Android phase: "+phase if phase in ("receiving","verifying","publishing","outcome_unknown") else "Android outcome unverified"
         with _guard:

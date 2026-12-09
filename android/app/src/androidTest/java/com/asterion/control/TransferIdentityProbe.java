@@ -10,6 +10,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.UUID;
 import org.json.JSONObject;
@@ -111,6 +112,32 @@ final class TransferIdentityProbe {
             TransferStore afterExpiryRestart=new TransferStore(isolated);
             require("failed".equals(afterExpiryRestart.start(request(expired,original)).getString("phase")),
                 "expiry replay barrier survives restart");
+
+            // Hold the real finalizer at its durable verifying boundary.
+            // Cancellation here must survive restart without touching MediaStore.
+            String finalizing=identity();
+            ArrayDeque<Runnable> scheduled=new ArrayDeque<>();
+            TransferStore waiting=new TransferStore(isolated,scheduled::add);
+            waiting.start(request(finalizing,original));
+            waiting.append(finalizing,0,new ByteArrayInputStream(original),original.length);
+            require("verifying".equals(waiting.finish(finalizing).getString("phase"))&&scheduled.size()==1,
+                "finalization is durably accepted before background execution");
+            JSONObject pending=waiting.cancel(finalizing);
+            require(!pending.getBoolean("cancelled")&&pending.getBoolean("cancellation_requested"),
+                "abort acceptance is not a terminal provider-cleanup receipt");
+            require(waiting.cancel(finalizing).getBoolean("cancellation_requested")&&scheduled.size()==1,
+                "repeated cancellation does not schedule another worker");
+            scheduled.clear();
+            ArrayDeque<Runnable> recoveredJobs=new ArrayDeque<>();
+            TransferStore abortRestart=new TransferStore(isolated,recoveredJobs::add);
+            require(abortRestart.status(finalizing).getBoolean("cancellation_requested")&&recoveredJobs.size()==1,
+                "cancellation is restored with the exact pending worker");
+            recoveredJobs.remove().run();
+            JSONObject terminal=abortRestart.status(finalizing);
+            require("cancelled".equals(terminal.getString("phase"))&&!terminal.has("result"),
+                "pre-publication abort produces only a cancellation receipt");
+            require(!new File(cacheRoot,"incoming-asterion/"+finalizing+".part").exists(),
+                "staging is retired only after terminal cancellation");
         }finally{removeFixture(root);}
     }
 }
