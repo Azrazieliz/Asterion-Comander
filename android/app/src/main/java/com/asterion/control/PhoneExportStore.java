@@ -12,10 +12,14 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Reverse half of Control's native transfer contract. Only a file explicitly
@@ -27,14 +31,19 @@ final class PhoneExportStore {
     static final long FILE_MAX=TransferCapacityPolicy.MAX_FILE_BYTES;
     static final int MAX_EXPORTS=64;
     static final int CHUNK_MAX=512*1024;
+    private static final String RANGE_PROOF="control-phone-export-block-mac-v1";
+    private static final int PROOF_BYTES=32;
     static final long TTL_MS=24L*60*60*1000;
     private static final Object LOCK=new Object();
     private static boolean preparing=false;
+    private static String sealingLegacy=null;
     private PhoneExportStore(){}
 
     private static File dir(Context c){return new File(c.getNoBackupFilesDir(),"native-phone-export-v1");}
     private static AtomicFile record(Context c,String key){return new AtomicFile(new File(dir(c),key+".json"));}
     private static File bytes(Context c,String id){return new File(dir(c),id+".bin");}
+    private static AtomicFile proof(Context c,String id){return new AtomicFile(new File(dir(c),id+".proof"));}
+    private static long proofSize(long size){return ((size+CHUNK_MAX-1)/CHUNK_MAX)*PROOF_BYTES;}
     private static boolean identity(String id){return id!=null&&id.matches("[a-f0-9]{32}");}
     private static String hex(byte[] bytes){
         StringBuilder out=new StringBuilder(bytes.length*2);
@@ -45,7 +54,63 @@ final class PhoneExportStore {
         return hex(MessageDigest.getInstance("SHA-256").digest(value));
     }
     private static String pairing(Context c)throws Exception{
-        return digest(AgentService.token(c).getBytes(StandardCharsets.UTF_8));
+        return pairing(AgentService.token(c));
+    }
+    private static String pairing(String token)throws Exception{
+        return digest(token.getBytes(StandardCharsets.UTF_8));
+    }
+    private static Mac blockVerifier(String token)throws Exception{
+        Mac mac=Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(token.getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
+        return mac;
+    }
+    private static byte[] blockDomain(JSONObject row)throws Exception{
+        return (RANGE_PROOF+":"+row.getString("id")+":"+row.getString("sha256")+":"+row.getLong("size")+":")
+            .getBytes(StandardCharsets.US_ASCII);
+    }
+    private static byte[] blockProof(Mac mac,byte[] domain,long offset,byte[] block,int length){
+        mac.update(domain);
+        mac.update(ByteBuffer.allocate(Long.BYTES+Integer.BYTES).putLong(offset).putInt(length).array());
+        mac.update(block,0,length);
+        return mac.doFinal();
+    }
+    private static void writeRecord(Context c,String key,JSONObject row)throws Exception{
+        byte[] wanted=row.toString().getBytes(StandardCharsets.UTF_8);
+        AtomicFile atomic=record(c,key);FileOutputStream stream=atomic.startWrite();
+        try{stream.write(wanted);stream.getFD().sync();}
+        catch(Exception e){atomic.failWrite(stream);throw e;}
+        atomic.finishWrite(stream);
+        if(!Arrays.equals(wanted,atomic.readFully()))
+            throw new IllegalStateException("Prepared export receipt could not be verified");
+    }
+    private static void buildProof(Context c,JSONObject row,String token,String legacyKey)throws Exception{
+        String id=row.getString("id");
+        long size=row.getLong("size");
+        byte[] domain=blockDomain(row),block=new byte[CHUNK_MAX];
+        Mac mac=blockVerifier(token);
+        MessageDigest full=MessageDigest.getInstance("SHA-256");
+        AtomicFile sealed=proof(c,id);FileOutputStream out=sealed.startWrite();
+        try(RandomAccessFile from=new RandomAccessFile(bytes(c,id),"r")){
+            if(from.length()!=size)throw new IllegalStateException("Prepared file changed");
+            for(long offset=0;offset<size;){
+                FolderBundle.checkpoint();
+                if(!token.equals(AgentService.token(c))||
+                    (legacyKey!=null&&!record(c,legacyKey).getBaseFile().isFile()))
+                    throw new IllegalStateException("Prepared export authorization changed");
+                int length=(int)Math.min(CHUNK_MAX,size-offset);
+                from.readFully(block,0,length);
+                full.update(block,0,length);
+                out.write(blockProof(mac,domain,offset,block,length));
+                offset+=length;
+            }
+            if(from.length()!=size||!row.getString("sha256").equals(hex(full.digest())))
+                throw new IllegalStateException("Prepared file differs from its original checksum");
+            out.getFD().sync();
+        }catch(Exception e){sealed.failWrite(out);throw e;}
+        sealed.finishWrite(out);
+        File indexed=sealed.getBaseFile();
+        if(!indexed.isFile()||indexed.length()!=proofSize(size))
+            throw new IllegalStateException("Prepared range proof unavailable");
     }
     private static String displayName(Context c,Uri uri){
         String name="phone-file";
@@ -72,10 +137,16 @@ final class PhoneExportStore {
             long now=System.currentTimeMillis(),created=r.optLong("created_at_ms",0);
             File data=bytes(c,id);
             if(now<created||now-created>=TTL_MS||!pairing(c).equals(r.optString("pairing"))){
-                file.delete();data.delete();return null;
+                file.delete();data.delete();proof(c,id).delete();return null;
             }
             if(!data.isFile()||data.length()!=r.getLong("size"))
                 throw new IllegalStateException("Prepared bytes unavailable");
+            if(r.has("range_proof")){
+                File indexed=proof(c,id).getBaseFile();
+                if(!RANGE_PROOF.equals(r.optString("range_proof"))||!indexed.isFile()||
+                        indexed.length()!=proofSize(r.getLong("size")))
+                    throw new IllegalStateException("Prepared range proof unavailable");
+            }
             return r;
         }
     }
@@ -83,6 +154,7 @@ final class PhoneExportStore {
         return new JSONObject().put("id",r.getString("id")).put("name",r.getString("name"))
             .put("size",r.getLong("size")).put("sha256",r.getString("sha256"))
             .put("expires_at_ms",r.getLong("created_at_ms")+TTL_MS)
+            .put("range_integrity_bound",RANGE_PROOF.equals(r.optString("range_proof")))
             .put("chunk_max",CHUNK_MAX).put("state","ready");
     }
     private static java.util.SortedSet<String> recordKeys(Context c){
@@ -94,12 +166,48 @@ final class PhoneExportStore {
         }
         return keys;
     }
-    private static JSONObject find(Context c,String id)throws Exception{
+    private static final class GrantedExport {
+        final String receiptKey;
+        final JSONObject row;
+        GrantedExport(String receiptKey,JSONObject row){this.receiptKey=receiptKey;this.row=row;}
+    }
+    private static GrantedExport find(Context c,String id,String token,long offset,long length)throws Exception{
         if(!identity(id))return null;
         JSONObject row=read(c,id);
-        if(row!=null)return row;
-        row=read(c,"active");
-        return row!=null&&id.equals(row.getString("id"))?row:null;
+        String key=id;
+        if(row==null){row=read(c,"active");key="active";}
+        if(row==null||!id.equals(row.getString("id"))||!pairing(token).equals(row.getString("pairing")))return null;
+        long size=row.getLong("size");
+        if(offset>size||length>size-offset)throw new IllegalArgumentException("Invalid export range");
+        return new GrantedExport(key,row);
+    }
+    private static void ensureRangeProof(Context c,String id,String token,long offset,long length)throws Exception{
+        GrantedExport legacy;
+        synchronized(LOCK){
+            legacy=find(c,id,token,offset,length);
+            if(legacy==null)throw new IllegalArgumentException("Export not authorized or expired");
+            if(legacy.row.has("range_proof"))return;
+            if(sealingLegacy!=null)throw new IllegalStateException("A legacy prepared export is being verified");
+            sealingLegacy=id;
+        }
+        try{
+            // Full legacy readback can be large. Keep it outside the lock
+            // used by revocation, short proven ranges, and export listing.
+            buildProof(c,legacy.row,token,legacy.receiptKey);
+            synchronized(LOCK){
+                GrantedExport current=find(c,id,token,offset,length);
+                if(current==null||!token.equals(AgentService.token(c))||
+                    !legacy.receiptKey.equals(current.receiptKey)||!legacy.row.toString().equals(current.row.toString()))
+                    throw new IllegalStateException("Original prepared export changed during proof verification");
+                current.row.put("range_proof",RANGE_PROOF);
+                writeRecord(c,current.receiptKey,current.row);
+            }
+        }finally{
+            synchronized(LOCK){
+                if(!record(c,legacy.receiptKey).getBaseFile().isFile())proof(c,id).delete();
+                sealingLegacy=null;
+            }
+        }
     }
     static JSONObject list(Context c)throws Exception{
         synchronized(LOCK){
@@ -138,9 +246,13 @@ final class PhoneExportStore {
         return prepareSnapshot(c,id,name,file->{
             MessageDigest hash=MessageDigest.getInstance("SHA-256");
             long size=0;
+            long declared=-1;
             try(Cursor meta=c.getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){
-                if(meta!=null&&meta.moveToFirst()&&!meta.isNull(0)&&meta.getLong(0)>file.getParentFile().getUsableSpace())
-                    throw new java.io.IOException("Insufficient phone storage for the prepared copy");
+                if(meta!=null&&meta.moveToFirst()&&meta.getType(0)==Cursor.FIELD_TYPE_INTEGER){
+                    declared=meta.getLong(0);
+                    if(declared>file.getParentFile().getUsableSpace())
+                        throw new java.io.IOException("Insufficient phone storage for the prepared copy");
+                }
             }catch(IllegalArgumentException ignored){ /* Some document providers omit the optional size. */ }
             try(InputStream in=c.getContentResolver().openInputStream(uri);
                 FileOutputStream out=new FileOutputStream(file)){
@@ -151,11 +263,14 @@ final class PhoneExportStore {
                     if(Thread.currentThread().isInterrupted())throw new InterruptedException("Export preparation stopped");
                     if(n==0)continue;
                     size+=n;
-                    if(size>FILE_MAX)throw new IllegalArgumentException("File exceeds the exact wire-size range");
+                    if(size>FILE_MAX||(declared>=0&&size>declared))
+                        throw new IllegalArgumentException("Provider stream exceeds its authorized extent");
                     hash.update(buffer,0,n);out.write(buffer,0,n);
                 }
                 out.flush();out.getFD().sync();
             }
+            if(declared>=0&&declared!=size)
+                throw new java.io.IOException("The document provider returned an incomplete original");
             return new Snapshot(size,hex(hash.digest()));
         });
     }
@@ -180,7 +295,7 @@ final class PhoneExportStore {
         });
     }
     private static JSONObject prepareSnapshot(Context c,String id,String name,Writer writer)throws Exception{
-        String bound=pairing(c);
+        String token=AgentService.token(c),bound=pairing(token);
         File folder=dir(c),data=bytes(c,id);
         synchronized(LOCK){
             if(preparing)throw new IllegalStateException("Another file is being prepared");
@@ -196,11 +311,14 @@ final class PhoneExportStore {
             // snapshot. Do not infer orphan status or delete those bytes.
             if(unavailable==0){
                 File[] stale=folder.listFiles((d,n)->n.matches("[a-f0-9]{32}\\.bin")&&!retained.contains(n));
-                if(stale!=null)for(File f:stale)if(!f.delete())throw new IllegalStateException("Old export cleanup failed");
+                if(stale!=null)for(File f:stale){
+                    if(!f.delete())throw new IllegalStateException("Old export cleanup failed");
+                    proof(c,f.getName().substring(0,32)).delete();
+                }
             }
             preparing=true;
         }
-        boolean ready=false,owned=false;
+        boolean ready=false,owned=false,receiptAttempted=false;
         try{
             if(!data.createNewFile())throw new IllegalStateException("Prepared snapshot identity already exists");
             owned=true;
@@ -209,19 +327,21 @@ final class PhoneExportStore {
                 !snapshot.digest.matches("[a-f0-9]{64}"))throw new IllegalStateException("Prepared bytes failed extent verification");
             JSONObject r=new JSONObject().put("schema",1).put("id",id).put("name",name)
                 .put("size",snapshot.size).put("sha256",snapshot.digest).put("pairing",bound)
-                .put("created_at_ms",System.currentTimeMillis());
+                .put("created_at_ms",System.currentTimeMillis()).put("range_proof",RANGE_PROOF);
+            buildProof(c,r,token,null);
             synchronized(LOCK){
                 if(Thread.currentThread().isInterrupted()||!bound.equals(pairing(c)))
                     throw new IllegalStateException("Preparation or pairing changed");
-                AtomicFile atomic=record(c,id);FileOutputStream stream=atomic.startWrite();
-                try{stream.write(r.toString().getBytes(StandardCharsets.UTF_8));stream.getFD().sync();atomic.finishWrite(stream);}
-                catch(Exception e){atomic.failWrite(stream);throw e;}
+                receiptAttempted=true;
+                writeRecord(c,id,r);
                 ready=true;
             }
             return publicRecord(r);
         }finally{
             synchronized(LOCK){
-                if(!ready&&owned)data.delete();
+                // A failed receipt readback may follow a committed rename.
+                // Do not delete the bytes of a possibly accepted receipt.
+                if(!ready&&owned&&!receiptAttempted){data.delete();proof(c,id).delete();}
                 preparing=false;
             }
         }
@@ -235,18 +355,35 @@ final class PhoneExportStore {
         if(!(o instanceof Integer||o instanceof Long)||!(l instanceof Integer||l instanceof Long))
             throw new IllegalArgumentException("Invalid export range");
         long offset=((Number)o).longValue(),length=((Number)l).longValue();
+        if(offset<0||length<1||length>CHUNK_MAX)
+            throw new IllegalArgumentException("Invalid export range");
+        String token=AgentService.token(c);
+        ensureRangeProof(c,id,token,offset,length);
         synchronized(LOCK){
-            JSONObject r=find(c,id);
-            if(r==null||!id.equals(r.getString("id")))
+            GrantedExport granted=find(c,id,token,offset,length);
+            if(granted==null||!granted.row.has("range_proof"))
                 throw new IllegalArgumentException("Export not authorized or expired");
+            JSONObject r=granted.row;
             long size=r.getLong("size");
-            if(offset<0||length<1||length>CHUNK_MAX||offset>size||length>size-offset)
-                throw new IllegalArgumentException("Invalid export range");
             byte[] data=new byte[(int)length];
-            try(RandomAccessFile from=new RandomAccessFile(bytes(c,id),"r")){
-                if(from.length()!=size)throw new IllegalStateException("Prepared file changed");
-                from.seek(offset);from.readFully(data);
+            byte[] domain=blockDomain(r),block=new byte[CHUNK_MAX],expected=new byte[PROOF_BYTES];
+            Mac verifier=blockVerifier(token);
+            try(RandomAccessFile from=new RandomAccessFile(bytes(c,id),"r");
+                RandomAccessFile sealed=new RandomAccessFile(proof(c,id).getBaseFile(),"r")){
+                if(from.length()!=size||sealed.length()!=proofSize(size))
+                    throw new IllegalStateException("Prepared file changed");
+                long end=offset+length;
+                for(long first=offset/CHUNK_MAX*CHUNK_MAX;first<end;first+=CHUNK_MAX){
+                    int count=(int)Math.min(CHUNK_MAX,size-first);
+                    from.seek(first);from.readFully(block,0,count);
+                    sealed.seek(first/CHUNK_MAX*PROOF_BYTES);sealed.readFully(expected);
+                    if(!MessageDigest.isEqual(expected,blockProof(verifier,domain,first,block,count)))
+                        throw new IllegalStateException("Prepared block checksum or authority changed");
+                    long left=Math.max(first,offset),right=Math.min(first+count,end);
+                    System.arraycopy(block,(int)(left-first),data,(int)(left-offset),(int)(right-left));
+                }
             }
+            if(!token.equals(AgentService.token(c)))throw new IllegalStateException("Export pairing changed");
             return publicRecord(r).put("offset",offset).put("length",length)
                 .put("chunk_sha256",digest(data)).put("data",Base64.getEncoder().encodeToString(data));
         }
@@ -266,6 +403,7 @@ final class PhoneExportStore {
             }
             File snapshot=bytes(c,id);
             if(snapshot.exists()&&!snapshot.delete())throw new IllegalStateException("Authorization removed; copy cleanup pending");
+            proof(c,id).delete();
         }
     }
     static void revoke(Context c)throws Exception{
@@ -275,6 +413,8 @@ final class PhoneExportStore {
             File[] snapshots=dir(c).listFiles((d,n)->n.matches("[a-f0-9]{32}\\.bin"));
             if(snapshots!=null)for(File data:snapshots)if(!data.delete())
                 throw new IllegalStateException("Authorization removed; copy cleanup pending");
+            File[] proofs=dir(c).listFiles((d,n)->n.matches("[a-f0-9]{32}\\.proof(?:\\.new|\\.bak)?"));
+            if(proofs!=null)for(File index:proofs)proof(c,index.getName().substring(0,32)).delete();
         }
     }
 }

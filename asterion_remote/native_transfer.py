@@ -770,6 +770,7 @@ def _export_list(client):
             or not 0<=row["size"]<=TRANSFER_LIMIT or not isinstance(row.get("name"),str)
             or not 1<=len(row["name"])<=180 or not re.fullmatch(r"[a-f0-9]{64}",str(row.get("sha256","")))
             or type(row.get("chunk_max")) is not int or not 1<=row["chunk_max"]<=CHUNK
+            or ("range_integrity_bound" in row and type(row["range_integrity_bound"]) is not bool)
             or type(row.get("expires_at_ms")) is not int):
             raise ValueError("Invalid prepared export metadata")
         if row["id"] in seen: raise ValueError("Duplicate prepared export identity")
@@ -795,7 +796,9 @@ def _read_export_chunk(client,meta,offset,length):
     if (not isinstance(row,dict) or row.get("id")!=meta["id"] or row.get("sha256")!=meta["sha256"]
         or type(row.get("size")) is not int or row["size"]!=meta["size"]
         or row.get("state")!="ready" or type(row.get("offset")) is not int or row["offset"]!=offset
-        or type(row.get("length")) is not int or row["length"]!=length):
+        or type(row.get("length")) is not int or row["length"]!=length
+        or (meta.get("range_integrity_bound") is True and row.get("range_integrity_bound") is not True)
+        or ("range_integrity_bound" in row and type(row["range_integrity_bound"]) is not bool)):
         raise ValueError("Prepared export identity or range changed")
     encoded=row.get("data")
     if not isinstance(encoded,str) or len(encoded)!=4*((length+2)//3):
@@ -803,6 +806,8 @@ def _read_export_chunk(client,meta,offset,length):
     chunk=base64.b64decode(encoded,validate=True)
     if len(chunk)!=length or hashlib.sha256(chunk).hexdigest()!=row.get("chunk_sha256"):
         raise ValueError("Export chunk checksum mismatch")
+    if row.get("range_integrity_bound") is True:
+        meta["range_integrity_bound"]=True
     return chunk
 
 def _file_object_key(info):

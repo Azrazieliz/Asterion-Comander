@@ -225,6 +225,28 @@ def test_export_read_accepts_large_offsets_without_allowing_oversized_ranges():
     assert rpc.resolved_tool("POST","/transfer/export/chunk",args)[1] == args
 
 
+def test_source_range_integrity_cannot_downgrade_after_legacy_snapshot_is_upgraded():
+    class Peer:
+        bound=True
+        def export_read(self,path,args):
+            assert path=="/transfer/export/chunk"
+            offset,length=args["offset"],args["length"]
+            payload=DATA[offset:offset+length]
+            row={**META,"offset":offset,"length":length,
+                 "chunk_sha256":hashlib.sha256(payload).hexdigest(),
+                 "data":base64.b64encode(payload).decode("ascii")}
+            if self.bound:
+                row["range_integrity_bound"]=True
+            return httpx.Response(200,json=row,request=httpx.Request("POST","http://127.0.0.1"))
+    peer=Peer()
+    legacy_offer={**META,"range_integrity_bound":False}
+    assert t._read_export_chunk(peer,legacy_offer,0,9)==DATA[:9]
+    assert legacy_offer["range_integrity_bound"] is True
+    peer.bound=False
+    with pytest.raises(ValueError,match="identity or range changed"):
+        t._read_export_chunk(peer,legacy_offer,9,10)
+
+
 def test_receive_follows_authenticated_address_change_but_rejects_replaced_pairing():
     addresses = []
     token = "existing-grant"

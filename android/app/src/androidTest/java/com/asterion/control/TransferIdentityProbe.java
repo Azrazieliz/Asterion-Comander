@@ -8,10 +8,12 @@ import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.UUID;
 import org.json.JSONObject;
 
@@ -45,6 +47,66 @@ final class TransferIdentityProbe {
             return input.read()==-1&&Arrays.equals(actual,expected);
         }
     }
+    private static void writeFixture(File target,byte[] bytes)throws Exception{
+        try(FileOutputStream file=new FileOutputStream(target)){file.write(bytes);file.getFD().sync();}
+    }
+    private static String legacyExport(Context c,File directory,byte[] original,byte[] staged)throws Exception{
+        String id=identity();
+        writeFixture(new File(directory,id+".bin"),staged);
+        JSONObject record=new JSONObject().put("schema",1).put("id",id)
+            .put("sha256",digest(original)).put("size",original.length).put("name","export.bin")
+            .put("pairing",digest(AgentService.token(c).getBytes(StandardCharsets.UTF_8)))
+            .put("created_at_ms",System.currentTimeMillis());
+        writeFixture(new File(directory,id+".json"),record.toString().getBytes(StandardCharsets.UTF_8));
+        return id;
+    }
+    private static JSONObject exportRange(String id,long offset,int length)throws Exception{
+        return new JSONObject().put("export_id",id).put("offset",offset).put("length",length);
+    }
+    private static void checkPrivateExportRanges(Context c)throws Exception{
+        File directory=new File(c.getNoBackupFilesDir(),"native-phone-export-v1");
+        require(directory.mkdir(),"isolated private export directory");
+        int block=PhoneExportStore.CHUNK_MAX;
+        byte[] source=new byte[block+23];
+        for(int i=0;i<source.length;i++)source[i]=(byte)i;
+        String id=legacyExport(c,directory,source,source);
+        JSONObject request=exportRange(id,block-3,12);
+        JSONObject reply=PhoneExportStore.chunk(c,request);
+        byte[] expected=Arrays.copyOfRange(source,block-3,block+9);
+        require(Arrays.equals(expected,Base64.getDecoder().decode(reply.getString("data")))&&
+            reply.getBoolean("range_integrity_bound")&&digest(source).equals(reply.getString("sha256")),
+            "legacy authorized copy acquires canonical range proof across both touched blocks");
+        require(reply.getString("data").equals(PhoneExportStore.chunk(c,request).getString("data")),
+            "repeated authorized reads remain idempotent");
+
+        File snapshot=new File(directory,id+".bin");
+        try(RandomAccessFile modified=new RandomAccessFile(snapshot,"rw")){modified.write(99);}
+        try{
+            PhoneExportStore.chunk(c,request);
+            throw new AssertionError("same-length changed block escaped the approved snapshot");
+        }catch(IllegalStateException expectedFailure){}
+        require(PhoneExportStore.chunk(c,exportRange(id,block,8)).getBoolean("range_integrity_bound"),
+            "an independently intact range still works");
+
+        File proof=new File(directory,id+".proof");
+        try(RandomAccessFile modified=new RandomAccessFile(proof,"rw")){
+            modified.seek(32);int was=modified.readUnsignedByte();
+            modified.seek(32);modified.write(was^1);
+        }
+        try{
+            PhoneExportStore.chunk(c,exportRange(id,block,8));
+            throw new AssertionError("a tampered proof released private export bytes");
+        }catch(IllegalStateException expectedFailure){}
+        byte[] mismatched=source.clone();mismatched[0]^=1;
+        String stale=legacyExport(c,directory,source,mismatched);
+        try{
+            PhoneExportStore.chunk(c,exportRange(stale,block,1));
+            throw new AssertionError("a changed legacy copy acquired a new range proof");
+        }catch(IllegalStateException expectedFailure){}
+        require(!new File(directory,stale+".proof").exists(),"invalid legacy proof not published");
+        PhoneExportStore.revoke(c,id);
+        require(!snapshot.exists()&&!proof.exists(),"exact revoke removes snapshot and its proof");
+    }
     static void run(Context context)throws Exception{
         File root=new File(context.getCacheDir(),"transfer-id-probe-"+identity());
         require(root.mkdir(),"isolated transfer fixture");
@@ -54,6 +116,9 @@ final class TransferIdentityProbe {
             @Override public Context getApplicationContext(){return this;}
             @Override public File getNoBackupFilesDir(){return journalRoot;}
             @Override public File getCacheDir(){return cacheRoot;}
+            @Override public android.content.SharedPreferences getSharedPreferences(String name,int mode){
+                return context.getSharedPreferences(root.getName()+"-"+name,mode);
+            }
         };
         try{
             byte[] original={1,2,3,4};
@@ -138,6 +203,10 @@ final class TransferIdentityProbe {
                 "pre-publication abort produces only a cancellation receipt");
             require(!new File(cacheRoot,"incoming-asterion/"+finalizing+".part").exists(),
                 "staging is retired only after terminal cancellation");
-        }finally{removeFixture(root);}
+            checkPrivateExportRanges(isolated);
+        }finally{
+            context.deleteSharedPreferences(root.getName()+"-agent");
+            removeFixture(root);
+        }
     }
 }
