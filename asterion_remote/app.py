@@ -662,8 +662,26 @@ class DesktopInput(BaseModel):
     expected_monitor: DesktopMonitorBinding | None = None
 
 
+_DESKTOP_INPUT_LOCK=Lock()
+
+
 @app.post('/api/v1/input', dependencies=[Depends(require_token)])
 def desktop_input(data: DesktopInput):
+    return _serialized_desktop_input(data)
+
+
+def _serialized_desktop_input(data: DesktopInput, preflight=None):
+    # All callers share one dispatch lane. A drag and a key sequence must
+    # never interleave merely because they arrived on REST and WSS.
+    if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
+        raise HTTPException(429,"Another Windows input is in progress; inspect the desktop before retrying")
+    try:
+        if preflight is not None:preflight()
+        return _dispatch_desktop_input(data,preflight)
+    finally:_DESKTOP_INPUT_LOCK.release()
+
+
+def _dispatch_desktop_input(data: DesktopInput, preflight):
     try:
         import pyautogui as pg
         pg.FAILSAFE = True  # mouse upper-left corner aborts
@@ -694,6 +712,7 @@ def desktop_input(data: DesktopInput):
                         m['left']<=absolute[0]<m['left']+m['width'] and
                         m['top']<=absolute[1]<m['top']+m['height'] for m in displays[1:]):
                         raise HTTPException(422, 'Screen coordinate is between physical monitors')
+        if preflight is not None:preflight()
         x,y=data.x+offset_x,data.y+offset_y
         to_x,to_y=data.to_x+offset_x,data.to_y+offset_y
         if data.action in ('click', 'double_click', 'right_click', 'move', 'drag', 'mouse_down', 'mouse_up'):
@@ -711,10 +730,14 @@ def desktop_input(data: DesktopInput):
             from .windows_text_input import insert_text
             return {'ok': True, **insert_text(data.text)}
         elif data.action in ('press', 'hotkey'):
-            if not data.keys or any(not re.fullmatch(r'[a-zA-Z0-9_]+', k) for k in data.keys):
-                raise HTTPException(422, 'Invalid key name')
-            if data.action == 'press': pg.press(data.keys[0])
-            else: pg.hotkey(*data.keys)
+            keys=[key.lower() for key in data.keys]
+            if (not keys or (data.action=='press' and len(keys)!=1) or
+                    len(set(keys))!=len(keys) or any(not re.fullmatch(r'[a-z0-9_]+',key) or
+                    not pg.isValidKey(key) for key in keys)):
+                raise HTTPException(422, 'Windows keyboard action contains invalid or unsupported keys')
+            if preflight is not None:preflight()
+            if data.action == 'press':pg.press(keys[0])
+            else:pg.hotkey(*keys)
         return {'ok': True}
     except HTTPException:
         raise
@@ -919,7 +942,12 @@ def _desktop_bound_jpeg(monitor:int,binding:dict):
 def _desktop_ws_input(payload: dict):
     return desktop_input(DesktopInput(**payload))
 
-install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_bound=_desktop_bound_jpeg)
+def _desktop_ws_bound_input(payload:dict,preflight):
+    return _serialized_desktop_input(DesktopInput(**payload),preflight)
+
+
+install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_bound=_desktop_bound_jpeg,
+               desktop_input_bound=_desktop_ws_bound_input)
 
 @app.on_event('shutdown')
 def stop_lan_discovery():

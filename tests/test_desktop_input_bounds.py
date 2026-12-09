@@ -19,6 +19,7 @@ def devices(monkeypatch):
         def __exit__(self,*args):pass
     pg=types.SimpleNamespace(**{name:(lambda *args, n=name, **kw:calls.append((n,args,kw)))
         for name in ("click","doubleClick","moveTo","dragTo","mouseDown","mouseUp","scroll","press","hotkey")})
+    pg.isValidKey=lambda name:name in {"ctrl","s","enter"}
     monkeypatch.setitem(sys.modules,"pyautogui",pg)
     monkeypatch.setitem(sys.modules,"mss",types.SimpleNamespace(mss=Capture))
     return calls
@@ -48,3 +49,29 @@ def test_virtual_monitor_reaches_actual_display(devices):
 def test_drag_endpoints_checked_before_first_action(devices):
     assert desktop_input(DesktopInput(action="drag",monitor=1,x=1,y=2,to_x=98,to_y=99))["ok"]
     assert [row[0] for row in devices]==["moveTo","dragTo"]
+
+
+def test_windows_keys_reject_unknown_names_and_extra_press_keys(devices):
+    for action,keys in (("press",["not_a_key"]),("press",["s","enter"]),
+                        ("hotkey",["ctrl","CTRL"])):
+        with pytest.raises(HTTPException) as err:desktop_input(DesktopInput(action=action,keys=keys))
+        assert err.value.status_code==422
+    assert devices==[]
+    assert desktop_input(DesktopInput(action="hotkey",keys=["Ctrl","S"]))["ok"]
+    assert devices==[("hotkey",("ctrl","s"),{})]
+
+
+def test_busy_lane_never_orders_a_second_input_and_freshness_is_rechecked_inside_it(devices):
+    from asterion_remote import app as desktop
+    with desktop._DESKTOP_INPUT_LOCK:
+        with pytest.raises(HTTPException) as err:desktop_input(DesktopInput(action="click",x=5,y=6))
+        assert err.value.status_code==429
+    enters=[]
+    def video_preflight():
+        enters.append(True)
+        assert desktop._DESKTOP_INPUT_LOCK.locked()
+        if len(enters)==2:raise HTTPException(409,"frame expired during monitor observation")
+    with pytest.raises(HTTPException) as err:
+        desktop._serialized_desktop_input(DesktopInput(action="click",x=5,y=6),video_preflight)
+    assert err.value.status_code==409 and len(enters)==2
+    assert devices==[] and not desktop._DESKTOP_INPUT_LOCK.locked()

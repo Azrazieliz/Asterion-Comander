@@ -72,7 +72,8 @@ def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
     return frame
 
 
-def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *, desktop_capture_bound=None):
+def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *, desktop_capture_bound=None,
+                   desktop_input_bound=None):
     @app.websocket('/api/v1/stream/{source}')
     async def stream(websocket: WebSocket, source: str):
         if source not in ('desktop', 'phone'):
@@ -364,10 +365,14 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             captured=recent_frames[frame_id]
                             await verify_monitor()
                             payload=dict(payload,expected_monitor=binding)
-                            def dispatch_bound():
+                            def preflight():
                                 verify_session()
                                 if not _frame_current(captured):
                                     raise HTTPException(409,'Displayed frame expired before input dispatch')
+                            def dispatch_bound():
+                                if desktop_input_bound is not None:
+                                    return desktop_input_bound(payload,preflight)
+                                preflight()
                                 return desktop_input(payload)
                             result=await asyncio.to_thread(dispatch_bound)
                         else:
