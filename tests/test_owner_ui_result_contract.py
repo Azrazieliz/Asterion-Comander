@@ -210,3 +210,22 @@ def test_vpn_privacy_leads_with_observed_public_location_and_distinguishes_warp(
     assert 'observed.optLong("direct_evidence_epoch",-1)!=directEpoch' in finish
     assert 'state.optLong("tunnel_generation",-1)!=generation' in finish
     assert 'Requested country not reached' in finish and 'GPS was not changed or hidden' in finish
+
+
+def test_browser_can_block_device_location_without_claiming_ip_concealment():
+    browser=source("BrowserActivity.java")
+    assert 'getBoolean("block_site_location_v1",true)' in browser
+    assert "setGeolocationEnabled(privateProfile==null&&!locationBlocked())" in browser
+    assert "if(locationBlocked()||tab.privateProfile!=null){callback.invoke(origin,false,false);return;}" in browser
+    policy=method(browser,"private void setLocationBlocked(","private void focusSearch(")
+    assert 'tab.siteGrants.contains("Location")' in policy and 'closeTab(index)' in policy
+    assert 'Sites can still infer location from your IP or account.' in browser
+
+
+def test_control_home_keeps_main_tools_and_uses_native_remote_routing():
+    main=source("MainActivity.java")
+    home=method(main,"private View scrollHome(){","private TextView smallMetric(")
+    assert '"Assistant"' in home and '"Browser"' in home
+    assert '()->showRemoteSection("desktop")' in home
+    assert 'this::showVpnDetails' in home
+    assert 'homeThermal' not in home and 'homeMemory' not in home

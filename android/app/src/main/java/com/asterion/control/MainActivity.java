@@ -181,7 +181,9 @@ public final class MainActivity extends Activity {
   }
   private LinearLayout squareIcon(String name,int tint){LinearLayout box=h();box.setGravity(Gravity.CENTER);box.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,0,16));box.addView(icon(name,tint,25));box.setLayoutParams(new LinearLayout.LayoutParams(dp(52),dp(52)));return box;}
   private void rowTitle(LinearLayout parent,String head,String sub,View trailing){
-    LinearLayout r=h();LinearLayout labels=v();labels.addView(t(head,17,DesignSystem.TEXT,true));TextView s=t(sub,12,DesignSystem.MUTED,false);s.setMaxLines(2);margin(labels,s,5);r.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout r=h();LinearLayout labels=v();labels.addView(t(head,17,DesignSystem.TEXT,true));
+    if(sub!=null&&!sub.isBlank()){TextView detail=t(sub,12,DesignSystem.MUTED,false);detail.setMaxLines(2);margin(labels,detail,5);}
+    r.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
     if(trailing!=null){r.addView(trailing);}wide(parent,r);
   }
   private void metricRow(LinearLayout parent,String title,String desc,TextView current,int color){

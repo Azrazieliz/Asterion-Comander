@@ -9,6 +9,12 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Current code-only checkpoint: public-location outcome and whole Control UI
+
+- VPN now leads with what sites see, separates WARP IP replacement from a foreign exit, and records the direct public observation before an owner-approved connect-and-verify attempt. It checks the same saved profile, tunnel generation, baseline and address family. An unchanged country, wrong requested country, unchanged public address, or inconclusive evidence is not presented as location success.
+- Control Home now foregrounds Assistant, Browser and the actual Windows remote route rather than repeating Health status and several technical shortcuts. Browser can block web geolocation without claiming to hide an IP or change GPS system-wide; pre-existing granted tabs require an explicit confirmation before they are closed.
+- The restricted service's own region decision, actual provider location, and whole installed UI are not qualified. No runtime tests, device operations, builds, or deployment were performed.
+
 ### Current code-only checkpoint: exact specialist workflow authority
 
 - Approved workflows can now assert a phone partner's exact advertised action, intent and module under a digest of its signing identity, local approval, installed revision and advertised action set. The assertion is read-only and can run on a schedule under the original pairing. An optional dependent manual invocation carries the same digest through a dedicated phone route that fails closed on older agents, instead of treating a substituted app or reapproval as the original.
