@@ -92,12 +92,34 @@ final class AssistantScheduleUi {
             dialog.show();
         }catch(Exception failure){notice(a,"Encrypted scheduled tasks unavailable.");}
     }
-    private static EditText field(Activity a,LinearLayout form,String hint,String value,boolean numeric){
-        EditText e=new EditText(a);e.setHint(hint);e.setText(value);e.setSaveEnabled(false);
+    private static EditText field(Activity a,LinearLayout form,String title,String value,boolean numeric){
+        EditText e=new EditText(a);e.setId(android.view.View.generateViewId());
+        e.setText(value);e.setSaveEnabled(false);
         e.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
-        if(numeric)e.setInputType(InputType.TYPE_CLASS_NUMBER);
-        e.setContentDescription(hint);e.setTextColor(DesignSystem.TEXT);e.setHintTextColor(DesignSystem.MUTED);
-        form.addView(e);return e;
+        if(numeric){e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setSingleLine(true);}
+        e.setTextColor(DesignSystem.TEXT);
+        TextView label=DesignSystem.text(a,title,13,DesignSystem.TEXT,true);
+        label.setLabelFor(e.getId());label.setPadding(0,DesignSystem.dp(a,8),0,0);
+        form.addView(label);form.addView(e);return e;
+    }
+    private static Integer boundedNumber(EditText field,int min,int max,String help){
+        try{
+            int value=Integer.parseInt(field.getText().toString().strip());
+            if(value>=min&&value<=max){field.setError(null);return value;}
+        }catch(NumberFormatException invalid){}
+        field.setError(help);field.requestFocus();return null;
+    }
+    private static void relevantOnly(Spinner selector,LinearLayout region,int position){
+        android.widget.AdapterView.OnItemSelectedListener update=new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View item,int index,long id){
+                region.setVisibility(index==position?android.view.View.VISIBLE:android.view.View.GONE);
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){
+                region.setVisibility(android.view.View.GONE);
+            }
+        };
+        selector.setOnItemSelectedListener(update);
+        region.setVisibility(selector.getSelectedItemPosition()==position?android.view.View.VISIBLE:android.view.View.GONE);
     }
     private static void chooseTask(Activity a){
         new AlertDialog.Builder(a).setTitle("Create local task")
@@ -120,8 +142,9 @@ final class AssistantScheduleUi {
         heading(a,form,"Observed condition","A missing or changing observation never counts as a match.");
         Spinner condition=new Spinner(a);condition.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,labels));
         form.addView(condition);
-        heading(a,form,"Battery threshold (%)","Used only for the battery condition.");
-        EditText threshold=field(a,form,"Battery percentage","20",true);
+        LinearLayout battery=DesignSystem.vertical(a);
+        EditText threshold=field(a,battery,"Battery threshold (%)","20",true);
+        form.addView(battery);relevantOnly(condition,battery,0);
         heading(a,form,"Check schedule","Android may defer inexact checks; brief state changes between checks may not be observed.");
         EditText delay=field(a,form,"First check delay (minutes)","1",true);
         EditText interval=field(a,form,"Check every (minutes, minimum 15)","15",true);
@@ -146,11 +169,14 @@ final class AssistantScheduleUi {
         dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
                 int selected=condition.getSelectedItemPosition();
-                ConditionalScheduleRule rule=new ConditionalScheduleRule(types[selected],selected==0?
-                    Integer.parseInt(threshold.getText().toString().strip()):0);
+                if(selected<0||selected>=types.length)return;
+                Integer level=0;
+                if(selected==0){level=boundedNumber(threshold,1,100,"Enter 1–100%.");if(level==null)return;}
+                ConditionalScheduleRule rule=new ConditionalScheduleRule(types[selected],level);
                 String name=title.getText().toString().strip(),message=prompt.getText().toString();
-                int first=Integer.parseInt(delay.getText().toString().strip()),minutes=Integer.parseInt(interval.getText().toString().strip());
-                if(minutes<15)throw new IllegalArgumentException("Minimum check interval");
+                Integer checkedDelay=boundedNumber(delay,1,525600,"Enter 1–525600 minutes.");if(checkedDelay==null)return;
+                Integer checkedInterval=boundedNumber(interval,15,525600,"Enter 15–525600 minutes.");if(checkedInterval==null)return;
+                int first=checkedDelay,minutes=checkedInterval;
                 new AssistantSchedulePlan("reminder",name,first,minutes,message);
                 boolean once=repeat.getSelectedItemPosition()==0;
                 String prerequisite=ids.get(parent.getSelectedItemPosition()),prerequisiteName=names.get(parent.getSelectedItemPosition());
@@ -175,24 +201,31 @@ final class AssistantScheduleUi {
         mode.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Reminder","Offline AI answer"}));
         mode.setSelection(inference?1:0);
         form.addView(mode);
-        heading(a,form,"Title","");
         EditText title=field(a,form,"Task title","",false);
-        heading(a,form,"Instructions","Reminder text or an AI prompt; retained on this phone.");
-        EditText prompt=field(a,form,"Task instructions","",false);
-        heading(a,form,"First execution","Delay in minutes after approval (1–525600).");
-        EditText delay=field(a,form,"Delay in minutes","15",true);
-        heading(a,form,"Recurrence","0 = once; 15–525600 = fixed interval in minutes.");
-        EditText interval=field(a,form,"Repeat minutes","0",true);
+        EditText prompt=field(a,form,"Reminder text or offline instructions","",false);
+        EditText delay=field(a,form,"Start after (minutes)","15",true);
+        heading(a,form,"Repeat","");
+        Spinner recurrence=new Spinner(a);
+        recurrence.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Run once","Repeat on an interval"}));
+        form.addView(recurrence);
+        LinearLayout recurring=DesignSystem.vertical(a);
+        EditText interval=field(a,recurring,"Repeat every (minutes, minimum 15)","60",true);
+        form.addView(recurring);relevantOnly(recurrence,recurring,1);
         TextView error=DesignSystem.text(a,"",12,DesignSystem.WARNING,true);form.addView(error);
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Create scheduled task").setView(scroll(a,form))
             .setPositiveButton("Review",null).setNegativeButton("Cancel",null).create();
         dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
+                Integer start=boundedNumber(delay,1,525600,"Enter 1–525600 minutes.");if(start==null)return;
+                Integer repeatMinutes=0;
+                if(recurrence.getSelectedItemPosition()==1){
+                    repeatMinutes=boundedNumber(interval,15,525600,"Enter 15–525600 minutes.");
+                    if(repeatMinutes==null)return;
+                }
                 AssistantSchedulePlan p=new AssistantSchedulePlan(mode.getSelectedItemPosition()==0?"reminder":"inference",
-                    title.getText().toString().strip(),Integer.parseInt(delay.getText().toString().strip()),
-                    Integer.parseInt(interval.getText().toString().strip()),prompt.getText().toString());
+                    title.getText().toString().strip(),start,repeatMinutes,prompt.getText().toString());
                 dialog.dismiss();review(a,p,null,id->show(a));
-            }catch(Exception invalid){error.setText("Enter a title and instructions; delay 1–525600 minutes, recurrence 0 or 15–525600.");}
+            }catch(Exception invalid){error.setText("Enter a title and reminder text or offline instructions.");}
         }));
         dialog.show();
     }

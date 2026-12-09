@@ -316,3 +316,18 @@ def test_regional_vpn_import_checks_equivalent_prefix_coverage_then_installed_ro
     assert 'VpnRouteScope.privateSubnet(address,mask)' in admission
     assert 'getDnsServers().isEmpty()' in admission and 'getExcludedApplications().isEmpty()' in admission
     assert 'ControlVpnVerification.installedFullRoute(context)' in vpn
+
+def test_schedule_controls_have_persistent_labels_and_only_use_relevant_values():
+    schedules=source("AssistantScheduleUi.java")
+    fields=method(schedules,"private static EditText field(","private static void chooseTask(")
+    assert 'label.setLabelFor(e.getId())' in fields and 'field.setError(help)' in fields
+    assert 'region.setVisibility(index==position?' in fields
+    standard=method(schedules,"private static void create(Activity","static void review(")
+    assert '"Run once","Repeat on an interval"' in standard
+    assert 'Integer repeatMinutes=0' in standard
+    assert 'if(recurrence.getSelectedItemPosition()==1)' in standard
+    assert 'start,repeatMinutes,prompt.getText()' in standard and 'review(a,p,null' in standard
+    conditional=method(schedules,"private static void createConditional(","private static void create(Activity")
+    assert 'relevantOnly(condition,battery,0)' in conditional
+    assert 'if(selected==0){level=boundedNumber(threshold,1,100' in conditional
+    assert 'AssistantSchedules.createConditional' in conditional

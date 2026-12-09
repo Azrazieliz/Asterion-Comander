@@ -14,6 +14,10 @@ Next: prove and extend physical VPN/Android/Windows continuity and native relay 
 - Downloads now appears in the regular Browser menu and shows actual Android receipts with saved-file readback. For a confirmed current HTTPS origin, signed-in files use a separate same-origin Browser transfer. It never gives Browser cookies to Android Download Manager, Nexus, or a redirect on another origin. It stages the file in Downloads, verifies the destination bytes against the received stream, and then publishes it. Public and private-profile downloads continue without Browser credentials.
 - Signed-in receipt recovery reconciles an exact pending or visible MediaStore row across interruption, never deletes a visible file as rollback, and can reopen a saved file from Browser to compare its bytes to the transfer's retained digest. A process killed between reservation and journaling still relies on the OS pending-row expiry. Foreground signed-in saves currently restart rather than resume after cancellation or process loss. Cross-origin authenticated provider redirects, device UI and actual source/destination verification remain subject to runtime qualification. Authored fixtures were not executed.
 
+### Current code-only checkpoint: Assistant schedule controls
+
+- Schedule fields retain visible, accessible labels even with default values. One-shot versus recurrence is an explicit choice, battery threshold appears only for that condition, and invalid numbers are identified at their bound controls before the existing owner review. No reminders were created and no scheduling logic was relaxed.
+
 ### Current code-only checkpoint: searchable Assistant history
 
 - Conversation history searches encrypted titles and projects beyond the visible page, retains the query when navigating older results, and shows saved update dates. Bounded scans use a stable timestamp/ID boundary and expose additional pages even if the latest window has no matches. Closing the drawer cancels the read; ordinary conversation switching still protects the active draft. No history is sent off-device or indexed in plaintext.
