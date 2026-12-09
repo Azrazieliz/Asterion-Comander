@@ -68,10 +68,39 @@ public final class AssistantActivity extends Activity {
     private android.os.CancellationSignal attachmentSignal;
     private java.util.concurrent.Future<?> attachmentTask;
     private int dp(int x){return DesignSystem.dp(this,x);}
-    private void addActionStrip(LinearLayout parent,LinearLayout actions){
-        android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);scroll.addView(actions);
-        parent.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+    private static final class TurnAction{
+        final String label;
+        final Runnable run;
+        TurnAction(String label,Runnable run){this.label=label;this.run=run;}
+    }
+    private void addMessageOverflow(LinearLayout tools,AssistantConversation owner,
+                                    AssistantConversation.Message message,java.util.List<TurnAction> actions){
+        if(actions.isEmpty())return;
+        View more=iconControl("menu","More message actions",()->{});
+        more.setOnClickListener(anchor->{
+            if(!alive||session.conversation!=owner||!owner.messages.contains(message))return;
+            android.widget.PopupMenu menu=new android.widget.PopupMenu(this,anchor,Gravity.END);
+            for(int i=0;i<actions.size();i++)menu.getMenu().add(0,i,i,actions.get(i).label);
+            menu.setOnMenuItemClickListener(item->{
+                int index=item.getItemId();
+                if(alive&&session.conversation==owner&&owner.messages.contains(message)&&index>=0&&index<actions.size())
+                    actions.get(index).run.run();
+                return true;
+            });
+            menu.show();
+        });
+        tools.addView(more);
+    }
+    private void copyMessage(AssistantConversation owner,AssistantConversation.Message message){
+        if(session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;
+        ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+        if(clipboard==null){notice("Clipboard unavailable.");return;}
+        ClipData clip=ClipData.newPlainText("Asterion",message.text);
+        android.os.PersistableBundle metadata=new android.os.PersistableBundle();
+        metadata.putBoolean("android.content.extra.IS_SENSITIVE",true);
+        clip.getDescription().setExtras(metadata);
+        try{clipboard.setPrimaryClip(clip);notice("Message copied.");}
+        catch(RuntimeException unavailable){notice("Clipboard unavailable.");}
     }
     private void confirmDraftChange(Runnable change){
         if(!idle())return;
@@ -117,6 +146,16 @@ public final class AssistantActivity extends Activity {
         button.setLayoutParams(new LinearLayout.LayoutParams(dp(48),dp(48)));
         button.setContentDescription(description);button.setTooltipText(description);button.setFocusable(true);
         button.setOnClickListener(v->run.run());return button;
+    }
+    private void refreshSendAction(){
+        if(send==null||composer==null)return;
+        boolean stopping=session.conversation.running()||session.importingModel();
+        boolean ready=!session.busy()&&composerOwner==session.conversation&&!textAttachment.pending()&&
+            dictationAttempt.active()==null&&!composer.getText().toString().isBlank();
+        send.setText(stopping?"■":"↑");
+        send.setContentDescription(session.importingModel()?"Stop import":stopping?"Stop response":"Send message");
+        send.setEnabled(stopping||ready);
+        send.setAlpha(stopping||ready?1f:.48f);
     }
     private void updateStatus(String value){status.setText(value);status.setVisibility(value==null||value.isBlank()?View.GONE:View.VISIBLE);}
     @Override public void onCreate(Bundle state){super.onCreate(state);
@@ -174,6 +213,7 @@ public final class AssistantActivity extends Activity {
             public void onTextChanged(CharSequence value,int start,int before,int count){
                 if(!replacingComposer&&composerOwner!=null&&composerOwner==session.conversation)
                     composerOwner.replaceDraft(value.toString());
+                refreshSendAction();
             }
             public void afterTextChanged(android.text.Editable value){}
         });
@@ -307,9 +347,7 @@ public final class AssistantActivity extends Activity {
         selectedDocument.setContentDescription("Remove attached document "+c.pendingSourceName);
         selectedDocument.setVisibility(c.pendingSourceId.isEmpty()?View.GONE:View.VISIBLE);
         model.setText("On device · "+ControlAssistantPreferences.effort(this));
-        send.setText(c.running()||session.importingModel()?"■":"↑");
-        send.setContentDescription(c.running()||session.importingModel()?"Stop response":"Send message");
-        send.setEnabled(!session.busy()||c.running()||session.importingModel());
+        refreshSendAction();
         updateStatus(!session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
         session.artifactExport.abandonPickerIfMoved(c);
         renderArtifactStatus(c);
@@ -341,43 +379,48 @@ public final class AssistantActivity extends Activity {
                 else AssistantMarkdown.render(this,answer,m.text,text,muted,panel);
                 if(!m.state.equals("running")){
                     LinearLayout tools=DesignSystem.horizontal(this);
-                    tools.addView(iconControl("copy","Copy message",()->((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Asterion",m.text))));
+                    java.util.List<TurnAction> secondary=new java.util.ArrayList<>();
+                    if(!m.text.isBlank())tools.addView(iconControl("copy","Copy message",()->copyMessage(c,m)));
                     if(m.role.equals("user")){
-                        if(i+1<c.messages.size()&&c.messages.get(i+1).visual)tools.addView(control("New image question",this::chooseImage));
+                        if(i+1<c.messages.size()&&c.messages.get(i+1).visual)secondary.add(new TurnAction("New image question",this::chooseImage));
                         else if(m.sourceId.isEmpty()||m.sourceProject.equals(c.project))tools.addView(iconControl("edit","Edit message",()->edit(index)));
                     }
                     else{
                         if(!m.text.isBlank())tools.addView(answerAudioControl(c,m));
                         if(m.visual){
                             if(!m.visualEvidence.isBlank())turn.addView(label(m.visualEvidence,12,muted,false));
-                            tools.addView(control("Analyze image again",this::chooseImage));
+                            secondary.add(new TurnAction("Analyze image again",this::chooseImage));
                         }else if(i==c.messages.size()-1){
-                            tools.addView(iconControl("refresh","Regenerate response",this::retry));
+                            secondary.add(new TurnAction("Regenerate response",this::retry));
                             if(sourced){
                                 AssistantConversation.Message previous=c.messages.get(index-1);
-                                tools.addView(control("Ask about this source",()->{
+                                secondary.add(new TurnAction("Ask about this source",()->{
                                     if(!idle()||session.conversation!=c||!c.project.equals(previous.sourceProject))return;
                                     c.selectSource(previous.sourceId,previous.sourceName);session.save(this);render();composer.requestFocus();
                                 }));
-                            }else tools.addView(control("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
+                            }else secondary.add(new TurnAction("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
                         }
                         if(m.actionRecord!=null){
-                            tools.addView(control("Check receipt",()->session.recheck(this,c,m)));
-                             tools.addView(control("Interpret receipt",()->interpretReceipt(c,m)));
-                        }else if(!m.visual&&!sourced)try{JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;if(proposal!=null)tools.addView(control("Review action",()->reviewAction(c,m,proposal)));}catch(Exception ignored){}
+                            secondary.add(new TurnAction("Check receipt",()->session.recheck(this,c,m)));
+                            secondary.add(new TurnAction("Interpret receipt",()->interpretReceipt(c,m)));
+                        }else if(!m.visual&&!sourced)try{
+                            JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;
+                            if(proposal!=null)turn.addView(control("Review proposed action",()->reviewAction(c,m,proposal)));
+                        }catch(Exception ignored){}
                         if(!m.visual&&!sourced&&m.state.equals("completed"))try{
                             String query=AssistantResearchPlan.parse(m.text);
-                            if(query!=null)tools.addView(control("Review search",()->reviewResearch(c,m,query)));
+                            if(query!=null)secondary.add(new TurnAction("Review search",()->reviewResearch(c,m,query)));
                         }catch(IllegalArgumentException ignored){}
                         if(!m.visual&&!sourced&&m.state.equals("completed"))try{
                             AssistantSchedulePlan schedule=AssistantSchedulePlan.parse(m.text);
-                            if(schedule!=null)tools.addView(control("Review schedule",()->{
+                            if(schedule!=null)turn.addView(control("Review schedule",()->{
                                 if(idle()&&session.conversation==c&&c.messages.contains(m))
                                     AssistantScheduleUi.review(this,schedule,m.id,id->notice("Local schedule saved. Manage it under Tools."));
                             }));
                         }catch(IllegalArgumentException ignored){}
                     }
-                    addActionStrip(turn,tools);
+                    addMessageOverflow(tools,c,m,secondary);
+                    if(tools.getChildCount()>0)turn.addView(tools,new LinearLayout.LayoutParams(-1,-2));
                     if(m.actionRecord!=null)turn.addView(label(m.actionRecord.evidence(),12,muted,false));
                     if(m.omittedContextMessages>0)turn.addView(label(m.omittedContextMessages+" earlier messages remain in history outside this response's context",12,muted,false));
                     if(m.omittedReferenceBlocks>0)turn.addView(label(m.omittedReferenceBlocks+" retrieved reference blocks did not fit this response",12,muted,false));
@@ -391,7 +434,10 @@ public final class AssistantActivity extends Activity {
             String current=c.messages.get(c.messages.size()-1).text;
             if(!current.equals(liveText)){liveAnswer.removeAllViews();AssistantMarkdown.render(this,liveAnswer,current,text,muted,panel);liveText=current;}
         }
-        if(atBottom)transcript.post(()->transcript.fullScroll(View.FOCUS_DOWN));
+        if(atBottom)transcript.post(()->{
+            if(alive&&session.conversation==c)
+                transcript.scrollTo(0,Math.max(0,body.getHeight()-transcript.getHeight()));
+        });
     }
     private void submitSelection(AssistantConversation owner,AssistantConversation.Message message,String selection){
         if(session.conversation!=owner||!owner.messages.contains(message)||!message.state.equals("completed")||!idle())return;
@@ -703,6 +749,7 @@ public final class AssistantActivity extends Activity {
         finishDictationAction.setEnabled(!dictationAttempt.finishing());
         finishDictationAction.setText(dictationAttempt.finishing()?"Finalizing speech…":"Finish dictation");
         finishDictationAction.setContentDescription(dictationAttempt.finishing()?"Finalizing speech":"Finish dictation and use recognized text");
+        refreshSendAction();
     }
     private void stopDictation(){
         dictationAttempt.cancel();clearDictationDeadline();closeDictationRecognizer(true);refreshDictationControls();
@@ -1047,7 +1094,10 @@ public final class AssistantActivity extends Activity {
                 picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml"});
                 if(which==0){
                     if(textAttachment.pending())return;
-                    try{startActivityForResult(picker,textAttachment.open(original,original.revision,original.project));}
+                    try{
+                        int request=textAttachment.open(original,original.revision,original.project);
+                        refreshSendAction();startActivityForResult(picker,request);
+                    }
                     catch(RuntimeException failure){cancelTextAttachment();notice("Document picker unavailable.");}
                     return;
                 }
@@ -1091,7 +1141,7 @@ public final class AssistantActivity extends Activity {
         });
     }
     private void cancelTextAttachment(){
-        textAttachment.cancel();
+        textAttachment.cancel();refreshSendAction();
         if(attachmentSignal!=null){attachmentSignal.cancel();attachmentSignal=null;}
         if(attachmentTask!=null){attachmentTask.cancel(true);attachmentTask=null;attachmentReader.purge();}
     }
@@ -1100,6 +1150,7 @@ public final class AssistantActivity extends Activity {
         if(result!=RESULT_OK||data==null||data.getData()==null){cancelTextAttachment();return;}
         AssistantConversation owner=session.conversation;
         AssistantTextAttachment.Ticket ticket=textAttachment.selection(code,owner,owner.revision,owner.project,session.busy());
+        refreshSendAction();
         if(ticket==null){notice("Attachment selection no longer belongs to this draft. Select the file again.");return;}
         android.net.Uri uri=data.getData();
         if(!"content".equals(uri.getScheme())){cancelTextAttachment();notice("Document provider required.");return;}
@@ -1125,7 +1176,7 @@ public final class AssistantActivity extends Activity {
         AssistantConversation current=session.conversation;
         AssistantTextAttachment.Finish result=textAttachment.complete(ticket,current,current.revision,current.project,session.busy());
         if(result==AssistantTextAttachment.Finish.STALE)return;
-        attachmentTask=null;attachmentSignal=null;
+        attachmentTask=null;attachmentSignal=null;refreshSendAction();
         if(result==AssistantTextAttachment.Finish.DISCARDED){notice("Attachment not added because the draft context changed.");return;}
         if(decoded==null){notice("Choose a readable UTF-8 text file up to 16 KB.");return;}
         String addition="\n\nAttached text:\n"+decoded;
