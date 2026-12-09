@@ -278,6 +278,8 @@ function wfAutoRender(data){
    wfElement('small',row.state==='waiting'?'Next check: '+new Date(row.next_ms).toLocaleString():'Current occurrence: '+(r.occurrence||1)),
    wfElement('small','Receipt: '+row.id));
   if(r.cancellation_requested)box.append(wfElement('p','Cancellation requested; no future occurrence may be admitted.'));
+  if(r.pause_requested&&!r.cancellation_requested&&['running','dispatching'].includes(row.state))
+   box.append(wfElement('p','Pause requested after the active occurrence; its actual receipt is still pending.'));
   if(Array.isArray(r.occurrences)&&r.occurrences.length){
    const history=wfElement('details');history.append(wfElement('summary','Occurrence history · '+r.occurrences.length));
    for(const occurrence of r.occurrences){
@@ -295,7 +297,16 @@ function wfAutoRender(data){
    box.append(history);
   }
   if(r.error)box.append(wfElement('p',r.error));
-  if(row.state==='waiting'||row.state==='running'||row.state==='dispatching'){
+  if(row.state==='paused'||row.state==='waiting'||(['running','dispatching'].includes(row.state)&&!r.pause_requested&&!r.cancellation_requested)){
+   const resume=row.state==='paused',operation=resume?'resume':'pause';
+   const control=wfElement('button',resume?'Resume automation':row.state==='waiting'?'Pause automation':'Pause after current occurrence');control.type='button';
+   control.addEventListener('click',()=>wfOperation(async(g,t)=>{
+    if(!wfReview(resume?'Resume this exact unchanged grant before its original deadline?':'Pause future admission? Any active occurrence is not interrupted.'))return;
+    const updated=await request('/v2/automations/'+row.id+'/'+operation,{method:'POST',headers:wfSecret()});
+    if(wfLive(g,t))wfAutoRender({items:rows.map(x=>x.id===row.id?updated:x)});
+   }));box.append(control);
+  }
+  if(['waiting','paused','running','dispatching'].includes(row.state)){
    const cancel=wfElement('button','Cancel automation');cancel.type='button';
    cancel.addEventListener('click',()=>wfOperation(async(g,t)=>{
     if(!wfReview('Cancel future work for this automation? Already executed steps cannot be undone.'))return;

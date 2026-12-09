@@ -332,3 +332,69 @@ def test_automation_expires_during_final_observation_without_dispatch(env,monkey
     row=auto.status(plan.id)
     assert count==["true","true"]
     assert row["state"]=="expired" and studio.details(entry["id"])["executions"]==0
+
+
+def test_pause_waiting_preserves_deadline_and_requires_fresh_observation(env):
+    root,safe,skill,request=env
+    entry=skill();target=root/"ready"
+    target.write_text("present")
+    plan=request(entry,condition="path_present",path=str(target))
+    admitted=auto.create(plan,safe)
+    paused=auto.pause(plan.id)
+    assert paused["state"]=="paused" and paused["expires_ms"]==admitted["expires_ms"]
+    auto.tick(safe,now=admitted["next_ms"]+1000)
+    assert studio.details(entry["id"])["executions"]==0
+    target.unlink()
+    resumed=auto.resume(plan.id)
+    assert resumed["state"]=="waiting" and resumed["receipt"]["observation"]=="not_observed"
+    auto.tick(safe,now=resumed["next_ms"])
+    waiting=auto.status(plan.id)
+    assert waiting["receipt"]["observation"]=="false"
+    target.write_text("present again")
+    auto.tick(safe,now=waiting["next_ms"])
+    assert finish(plan.id,safe)["state"]=="completed"
+    assert studio.details(entry["id"])["executions"]==1
+
+
+def test_pause_after_active_occurrence_retains_receipt_and_distinct_resume(env):
+    root,safe,skill,request=env
+    entry=skill();plan=request(entry,max_runs=2,repeat_seconds=60)
+    admitted=auto.create(plan,safe)
+    auto.tick(safe,now=admitted["next_ms"])
+    row=auto.pause(plan.id)
+    for _ in range(400):
+        auto.tick(safe)
+        row=auto.status(plan.id)
+        if row["state"]=="paused":break
+        time.sleep(.01)
+    assert row["state"]=="paused",row
+    assert row["receipt"]["occurrences"][0]["state"]=="completed"
+    assert row["receipt"]["occurrence"]==2
+    assert row["receipt"]["execution_request_id"]=="automation-"+plan.id+"-2"
+    auto.tick(safe,now=row["next_ms"]+1000)
+    assert studio.details(entry["id"])["executions"]==1
+    resumed=auto.resume(plan.id)
+    auto.tick(safe,now=resumed["next_ms"])
+    done=finish(plan.id,safe)
+    assert done["state"]=="completed"
+    assert len(done["receipt"]["occurrences"])==2
+    assert studio.details(entry["id"])["executions"]==2
+
+
+def test_paused_grant_revocation_expiry_and_cancellation(env):
+    root,safe,skill,request=env
+    entry=skill()
+    a=auto.create(request(entry,ident="a"*32),safe)
+    b=auto.create(request(entry,ident="b"*32),safe)
+    c=auto.create(request(entry,ident="c"*32),safe)
+    for row in (a,b,c):assert auto.pause(row["id"])["state"]=="paused"
+    assert auto.cancel(c["id"])["state"]=="cancelled"
+    auto.tick(safe,now=a["expires_ms"])
+    assert auto.status(a["id"])["state"]=="expired"
+    assert auto.resume(a["id"])["state"]=="expired"
+    assert auto.resume(c["id"])["state"]=="cancelled"
+    d=auto.create(request(entry,ident="d"*32),safe)
+    auto.pause(d["id"])
+    studio.revoke(entry["id"])
+    assert auto.resume(d["id"])["state"]=="revoked"
+    assert studio.details(entry["id"])["executions"]==0

@@ -213,7 +213,7 @@ def create(data,safe_path):
                     db.commit();return _public(old)
                 if db.execute("SELECT count(*) FROM workflow_automations").fetchone()[0]>=MAX_SCHEDULES:
                     raise ValueError("automation_receipt_budget_exhausted")
-                if db.execute("SELECT count(*) FROM workflow_automations WHERE state IN ('waiting','dispatching','running')").fetchone()[0]>=MAX_PENDING:
+                if db.execute("SELECT count(*) FROM workflow_automations WHERE state IN ('waiting','paused','dispatching','running')").fetchone()[0]>=MAX_PENDING:
                     raise ValueError("too_many_pending_automations")
                 db.execute("INSERT INTO workflow_automations VALUES(?,?,?,?,?,?,?,?)",
                     (data.id,fingerprint,0,"waiting",now+data.delay_seconds*1000,
@@ -230,7 +230,7 @@ def list_schedules():
         db=_db()
         try:return {"items":[_public(_row(r)) for r in db.execute(
             """SELECT * FROM workflow_automations ORDER BY
-                CASE WHEN state IN ('waiting','dispatching','running') THEN 0 ELSE 1 END,rowid DESC LIMIT ?""",(MAX_LIST,))]}
+                CASE WHEN state IN ('waiting','paused','dispatching','running') THEN 0 ELSE 1 END,rowid DESC LIMIT ?""",(MAX_LIST,))]}
         finally:db.close()
 
 
@@ -319,11 +319,11 @@ def _finish_occurrence(db,row,phase,result=None,error=None):
     if next_ms>=row["expires_ms"]:
         _change(db,row,"expired",next_ms=0,**dict(fields,error="recurrence_deadline_elapsed"))
         return
-    _change(db,row,"waiting",next_ms=next_ms,**dict(fields,
+    _change(db,row,"paused" if receipt.get("pause_requested") else "waiting",next_ms=next_ms,**dict(fields,
         occurrence=index+1,execution_request_id="automation-"+row["id"]+"-"+str(index+1),
         session=None,observation="not_observed",observed_ms=0,claimed_ms=0,
         prerequisite="waiting" if definition.get("prerequisite_session") else "not_required",
-        cancellation_requested=False,cancel_dispatched=False))
+        cancellation_requested=False,cancel_dispatched=False,pause_requested=False))
 
 
 def _reconcile(db,row):
@@ -366,6 +366,20 @@ def tick(safe_path,*,now=None):
             # condition budget even if another worker has many uncertain claims.
             rows=[_row(r) for r in db.execute("""SELECT * FROM workflow_automations
                 WHERE state IN ('dispatching','running') ORDER BY rowid LIMIT ?""",(MAX_PENDING,))]
+            # Paused grants do not dispatch. Keep absolute expiry and revoke
+            # invalid grants even while the owner has suspended scheduling.
+            for paused in db.execute("SELECT * FROM workflow_automations WHERE state='paused' LIMIT ?",(MAX_PENDING,)).fetchall():
+                row=_row(paused)
+                if now>=row["expires_ms"]:
+                    _change(db,row,"expired",next_ms=0,error="condition_deadline_elapsed");continue
+                try:entry=skill_studio.details(row["definition"]["skill_id"])
+                except KeyError:
+                    _change(db,row,"revoked",next_ms=0,error="workflow_missing");continue
+                if not _approved(entry,row["definition"]) or not _workflow_allowed(entry):
+                    _change(db,row,"revoked",next_ms=0,error="workflow_approval_changed");continue
+                if _has_mutations(entry) and (_pairing_digest(load_phone_pairing())!=row["definition"].get("phone_pairing_digest")
+                    or not row["definition"].get("phone_pairing_digest")):
+                    _change(db,row,"revoked",next_ms=0,error="original_phone_pairing_changed")
             rows.extend(_row(r) for r in db.execute("""SELECT * FROM workflow_automations
                 WHERE state='waiting' AND (next_ms<=? OR expires_ms<=?)
                 ORDER BY next_ms LIMIT 16""",(now,now)))
@@ -449,7 +463,7 @@ def cancel(ident):
         db=_db()
         try:
             row=_get(db,ident)
-            if row["state"]=="waiting":
+            if row["state"] in ("waiting","paused"):
                 updated=_change(db,row,"cancelled",next_ms=0)
                 if updated is None:raise ValueError("automation_state_changed")
                 return _public(updated)
@@ -461,6 +475,52 @@ def cancel(ident):
                     if row is None:raise ValueError("automation_state_changed")
                 _reconcile(db,row)
                 return _public(_get(db,ident))
+            return _public(row)
+        finally:db.close()
+
+
+def pause(ident):
+    """Stop future admission, never pretend an in-flight action was halted."""
+    if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
+    with _LOCK:
+        db=_db()
+        try:
+            row=_get(db,ident)
+            if row["state"]=="waiting":
+                row=_change(db,row,"paused",paused_ms=_now())
+            elif row["state"] in ("dispatching","running") and not row["receipt"].get("cancellation_requested"):
+                if not row["receipt"].get("pause_requested"):
+                    row=_change(db,row,pause_requested=True,paused_ms=_now())
+                if row is not None:_reconcile(db,row)
+                return _public(_get(db,ident))
+            if row is None:raise ValueError("automation_state_changed")
+            return _public(row)
+        finally:db.close()
+
+
+def resume(ident):
+    """Resume only the unchanged grant within its original expiry.
+    The next dispatch must still independently observe its condition."""
+    if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
+    with _LOCK,skill_studio._LOCK:
+        db=_db()
+        try:
+            row=_get(db,ident);definition=row["definition"];now=_now()
+            if row["state"]!="paused":return _public(row)
+            if now>=row["expires_ms"]:
+                row=_change(db,row,"expired",next_ms=0,error="condition_deadline_elapsed")
+            else:
+                try:entry=skill_studio.details(definition["skill_id"])
+                except KeyError:entry=None
+                if entry is None or not _approved(entry,definition) or not _workflow_allowed(entry):
+                    row=_change(db,row,"revoked",next_ms=0,error="workflow_approval_changed")
+                elif _has_mutations(entry) and (not definition.get("phone_pairing_digest") or
+                    _pairing_digest(load_phone_pairing())!=definition["phone_pairing_digest"]):
+                    row=_change(db,row,"revoked",next_ms=0,error="original_phone_pairing_changed")
+                else:
+                    row=_change(db,row,"waiting",next_ms=max(now,row["next_ms"]),
+                        pause_requested=False,resumed_ms=now,observation="not_observed",observed_ms=0)
+            if row is None:raise ValueError("automation_state_changed")
             return _public(row)
         finally:db.close()
 

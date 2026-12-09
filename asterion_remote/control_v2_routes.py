@@ -307,3 +307,17 @@ def cancel_automation(ident:str):
     try:return workflow_automation.cancel(ident)
     except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
     except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
+@router.post("/automations/{ident}/pause",dependencies=[Depends(_automation_owner)])
+def pause_automation(ident:str):
+    try:return workflow_automation.pause(ident)
+    except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
+@router.post("/automations/{ident}/resume",dependencies=[Depends(_automation_owner)])
+def resume_automation(ident:str):
+    try:return workflow_automation.resume(ident)
+    except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
