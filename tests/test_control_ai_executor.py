@@ -342,3 +342,28 @@ def test_candidate_refuses_changed_detached_parent_even_with_matching_tree(prepa
     with pytest.raises(RuntimeError,match="candidate_head_changed_during_test"):
         executor.run(proposal(task,target),"testcycle01","detached-parent-changed",task)
     assert target.read_text()=="value = 1\n"
+
+def test_candidate_never_uses_an_inherited_canonical_index(prepared,monkeypatch):
+    from asterion_remote.isolated_test_runner import _isolated_git_env
+
+    repo,scratch,task,target=prepared
+    baseline=git(repo,"rev-parse","HEAD")
+    exact_index=(repo/".git"/"index").read_bytes()
+    monkeypatch.setenv("GIT_INDEX_FILE",str(repo/".git"/"index"))
+    monkeypatch.setenv("GIT_DIR",str(repo/".git"))
+    monkeypatch.setenv("GIT_WORK_TREE",str(repo))
+    monkeypatch.setenv("GIT_CONFIG_COUNT","1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0","core.hooksPath")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0","unreviewed-hooks")
+    env=_isolated_git_env()
+    assert not ({"GIT_INDEX_FILE","GIT_DIR","GIT_WORK_TREE","GIT_CONFIG_COUNT","GIT_CONFIG_KEY_0"} & env.keys())
+    def gate(path,identity):
+        checked=subprocess.run(["git","-C",str(path),"write-tree"],capture_output=True,check=True,
+                               text=True,env=env).stdout.strip()
+        assert (repo/".git"/"index").read_bytes()==exact_index
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,"tree_sha":checked}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    result=executor.run(proposal(task,target),"testcycle01","sealed-git-environment",task,baseline=baseline)
+    assert (repo/".git"/"index").read_bytes()==exact_index
+    assert target.read_text()=="value = 1\n"
+    executor.verify_receipt(result["proof"],result["evidence_sha256"],task)

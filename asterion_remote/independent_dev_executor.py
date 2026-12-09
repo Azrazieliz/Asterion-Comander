@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 from typing import Callable
 
-from .isolated_test_runner import _snapshot
+from .isolated_test_runner import _isolated_git_env, _snapshot
 
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -34,7 +34,7 @@ def _git(root: Path, *args: str, timeout: int = 60) -> str:
     result = subprocess.run(["git", "-C", str(root), *args],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         errors="replace", timeout=timeout, check=False,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        env=_isolated_git_env())
     if result.returncode:
         raise RuntimeError("git_" + args[0] + "_failed: " + result.stderr[-400:])
     return result.stdout.strip()
@@ -70,14 +70,14 @@ def _committed_source(root, commit, relative):
     if int(_git(root,"cat-file","-s",blob))>200000:
         raise ValueError("source_exceeds_model_context_budget")
     return subprocess.run(["git","-C",str(root),"cat-file","blob",blob],
-        check=True,capture_output=True,timeout=30).stdout
+        check=True,capture_output=True,timeout=30,env=_isolated_git_env()).stdout
 
 
 def _stage_exact_source(root,relative,mode,data):
     # Worktree-specific attributes and autocrlf must not substitute a
     # transformed candidate for the exact bytes admitted before testing.
     staged=subprocess.run(["git","-C",str(root),"hash-object","-w","--no-filters","--stdin"],
-        input=data,capture_output=True,check=True,timeout=30).stdout.decode("ascii").strip()
+        input=data,capture_output=True,check=True,timeout=30,env=_isolated_git_env()).stdout.decode("ascii").strip()
     if not _COMMIT.fullmatch(staged):raise RuntimeError("candidate_source_blob_unverified")
     _git(root,"update-index","--cacheinfo",mode,staged,relative)
 
@@ -226,7 +226,7 @@ class CandidateExecutor:
         formatting = subprocess.run(
             ["git","-C",str(candidate_dir),"diff","--cached","--no-ext-diff","--no-textconv","--check"],
             capture_output=True,text=True,errors="replace",timeout=60,check=False,
-            env={**os.environ,"GIT_TERMINAL_PROMPT":"0"})
+            env=_isolated_git_env())
         if formatting.returncode == 2 and formatting.stdout.strip():
             raise CandidateRejected("candidate_formatting_failed",diagnostic=formatting.stdout[-1000:])
         if formatting.returncode:

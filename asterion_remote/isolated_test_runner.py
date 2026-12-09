@@ -21,6 +21,20 @@ import uuid
 SNAPSHOT_MAX_BYTES=512*1024*1024
 SNAPSHOT_MAX_FILES=40_000
 
+_GIT_ROUTING_ENV={"GIT_DIR","GIT_WORK_TREE","GIT_COMMON_DIR","GIT_INDEX_FILE","GIT_NAMESPACE",
+                  "GIT_OBJECT_DIRECTORY","GIT_ALTERNATE_OBJECT_DIRECTORIES","GIT_QUARANTINE_PATH",
+                  "GIT_CONFIG","GIT_CONFIG_PARAMETERS","GIT_CONFIG_COUNT","GIT_REPLACE_REF_BASE",
+                  "GIT_TEMPLATE_DIR","GIT_CEILING_DIRECTORIES"}
+
+def _isolated_git_env():
+    # git -C changes the working directory, not inherited repository, object
+    # or index overrides. Never let a service/parent checkout redirect a
+    # candidate's plumbing to a live index or object store.
+    return {**{k:v for k,v in os.environ.items() if k.upper() not in _GIT_ROUTING_ENV and
+               not k.upper().startswith(("GIT_CONFIG_KEY_","GIT_CONFIG_VALUE_"))},
+            "GIT_TERMINAL_PROMPT":"0","GIT_NO_REPLACE_OBJECTS":"1","GIT_NO_LAZY_FETCH":"1"}
+
+
 
 def _snapshot_entries(git,tree,destination):
     # Archive filters (export-ignore/export-subst) must not act on the
@@ -60,16 +74,18 @@ def _snapshot_entries(git,tree,destination):
 
 def _snapshot(worktree: Path, destination: Path) -> str:
     """Materialize exact admitted index bytes, without archive rewrite or Git metadata."""
+    git_env=_isolated_git_env()
     def git(*args):
         return subprocess.run(["git","-C",str(worktree),*args],check=True,
-                              capture_output=True,timeout=60).stdout
+                              capture_output=True,timeout=60,env=git_env).stdout
     tree=git("write-tree").decode("ascii").strip()
     if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}",tree):
         raise RuntimeError("invalid_candidate_tree")
     entries=_snapshot_entries(git,tree,destination)
     algorithm="sha1" if len(tree)==40 else "sha256"
     with subprocess.Popen(["git","-C",str(worktree),"cat-file","--batch"],
-                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as reader:
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          env=git_env) as reader:
         def stop():
             try:reader.kill()
             except OSError:pass
