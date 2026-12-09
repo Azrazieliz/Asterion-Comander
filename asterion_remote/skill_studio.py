@@ -284,7 +284,7 @@ def execution_receipt(skill_id:str,expected_sha256:str,request_id:str)->dict|Non
 
 def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:int|None=None,
             expected_approval_ms:int|None=None,expected_phone_pairing:dict|None=None,
-            authority_expires_ms:int|None=None)->dict:
+            authority_expires_ms:int|None=None,occurrence_authority=None)->dict:
     """Reserve one exact approved version before submitting its native session.
 
     An uncertain admission is retained, not replayed. A repeated request for a
@@ -331,6 +331,9 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
                 if (current["state"]!="approved" or current["version"]!=pinned_version or
                     current["sha256"]!=expected_sha256 or current["approved_ms"]!=pinned_approval):
                     raise PermissionError("WorkflowApprovalChanged")
+                if request_id.startswith("automation-") and not callable(occurrence_authority):
+                    raise PermissionError("WorkflowOccurrenceAuthorityRequired")
+                if occurrence_authority is not None:occurrence_authority()
                 if authority_expires_ms is not None and time.time_ns()//1000000>=authority_expires_ms:
                     raise TimeoutError("WorkflowAuthorizationExpired")
 

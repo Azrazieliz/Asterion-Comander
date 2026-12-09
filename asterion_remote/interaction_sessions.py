@@ -28,6 +28,10 @@ _PARTNER_REQUEST=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}")
 _PARTNER_PENDING={"accepted","queued","running","in_progress","paused","ready","cancel_requested"}
 
 
+class WorkflowOccurrenceCancelled(PermissionError):
+    """The owner retired this scheduled occurrence, not its completed work."""
+
+
 class PartnerOutcomeUnknown(RuntimeError):
     """The original operation may have been submitted. Never send it again."""
 
@@ -452,6 +456,8 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
         def still_authorized(index):
             if authority_check is None:return True
             try:authority_check()
+            except WorkflowOccurrenceCancelled:
+                update(key,state="cancelled",current_step=index,error="WorkflowOccurrenceCancelled");return False
             except (PermissionError,TimeoutError) as refused:
                 update(key,state="failed",current_step=index,error=str(refused));return False
             except Exception:
@@ -500,6 +506,8 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                     result["ok"]=observation.get("ok",True) is not False and observation.get("verified",True) is not False
                     if not result["ok"]:
                         result["error"]="Step did not verify its expected state"
+            except WorkflowOccurrenceCancelled:
+                update(key,state="cancelled",current_step=i,error="WorkflowOccurrenceCancelled");return
             except Exception as e:
                 result["error"]=type(e).__name__+": "+str(e)[:200]
                 outcome_unknown=isinstance(e,PartnerOutcomeUnknown) or (

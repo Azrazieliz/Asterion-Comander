@@ -540,3 +540,83 @@ def test_expired_scheduled_authority_cannot_admit_a_fresh_session(env):
         studio.execute(entry["id"],entry["sha256"],request_id,expected_version=entry["version"],
             expected_approval_ms=entry["approved_ms"],authority_expires_ms=1)
     assert studio.execution_receipt(entry["id"],entry["sha256"],request_id) is None
+
+
+def test_durable_stop_blocks_next_dispatch_even_without_scheduler_reconciliation(env,monkeypatch):
+    _,safe,skill,request=env
+    entry=skill(steps=[{"kind":"health"},{"kind":"health"}])
+    plan=request(entry,max_runs=2,repeat_seconds=60)
+    admitted=auto.create(plan,safe)
+    began=threading.Event()
+    release_step=threading.Event()
+    scheduler_occupied=threading.Event()
+    release_scheduler=threading.Event()
+    calls=[]
+    def first_step(step,device,**_):
+        calls.append((step.kind,device))
+        began.set()
+        assert release_step.wait(4)
+        return {"ok":True}
+    def occupy_scheduler():
+        with auto._LOCK:
+            scheduler_occupied.set()
+            release_scheduler.wait(4)
+    monkeypatch.setattr(sessions,"perform",first_step)
+    auto.tick(safe,now=admitted["next_ms"])
+    run=auto.status(plan.id)["receipt"]["session"]
+    occupied=threading.Thread(target=occupy_scheduler,daemon=True)
+    occupied.start()
+    try:
+        assert began.wait(2)
+        assert scheduler_occupied.wait(2)
+        stop=auto.cancel(plan.id)
+        assert stop["receipt"]["cancellation_requested"] is True
+        assert stop["state"]=="running"
+        assert not stop["receipt"].get("cancel_dispatched")
+        release_step.set()
+        for _ in range(200):
+            receipt=journal.get(run["id"])
+            if receipt["state"] in auto.TERMINAL:break
+            time.sleep(.01)
+        assert receipt["state"]=="cancelled"
+        assert receipt["failure_class"]=="WorkflowOccurrenceCancelled"
+        assert receipt["completed_steps"]==1 and receipt["failed_steps"]==0
+        assert calls==[("health","pc")]
+    finally:
+        release_step.set()
+        release_scheduler.set()
+        occupied.join(2)
+    result=finish(plan.id,safe)
+    assert result["state"]=="cancelled" and len(result["receipt"]["occurrences"])==1
+    assert result["receipt"]["session"]["completed_steps"]==1
+    assert studio.details(entry["id"])["executions"]==1
+
+
+def test_stop_after_durable_claim_before_skill_admission_is_definitive(env,monkeypatch):
+    _,safe,skill,request=env
+    entry=skill()
+    plan=request(entry)
+    admitted=auto.create(plan,safe)
+    actual=studio.execute
+    def retire_claim(*args,**kwargs):
+        stop=auto.cancel(plan.id)
+        assert stop["state"]=="dispatching" and stop["receipt"]["cancellation_requested"]
+        return actual(*args,**kwargs)
+    monkeypatch.setattr(studio,"execute",retire_claim)
+    auto.tick(safe,now=admitted["next_ms"])
+    receipt=auto.status(plan.id)
+    assert receipt["state"]=="cancelled"
+    assert receipt["receipt"]["error"]=="cancelled_before_session_admission"
+    assert studio.execution_receipt(entry["id"],entry["sha256"],
+        receipt["receipt"]["execution_request_id"]) is None
+    assert studio.details(entry["id"])["executions"]==0
+
+
+def test_unexpired_reserved_skill_run_requires_live_occurrence_authority(env):
+    _,_,skill,_=env
+    entry=skill()
+    request_id="automation-"+"e"*32
+    with pytest.raises(PermissionError,match="WorkflowOccurrenceAuthorityRequired"):
+        studio.execute(entry["id"],entry["sha256"],request_id,expected_version=entry["version"],
+            expected_approval_ms=entry["approved_ms"],authority_expires_ms=auto._now()+60000)
+    assert studio.execution_receipt(entry["id"],entry["sha256"],request_id) is None

@@ -23,6 +23,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from . import skill_studio
+from .interaction_sessions import WorkflowOccurrenceCancelled
 from .phone_bridge import PhoneInput,TARGET_IDENTITY_FIELDS,load as load_phone_pairing
 
 LOG = logging.getLogger(__name__)
@@ -381,6 +382,33 @@ def _finish_occurrence(db,row,phase,result=None,error=None):
         cancellation_requested=False,cancel_dispatched=False,pause_requested=False))
 
 
+def _occurrence_authority(claimed):
+    ident=claimed["id"]
+    fingerprint=claimed["fingerprint"]
+    expiry=claimed["expires_ms"]
+    occurrence=claimed["receipt"].get("occurrence",1)
+    request_id=claimed["receipt"]["execution_request_id"]
+
+    def validate():
+        # A session worker must not wait on the scheduler lock: that
+        # scheduler can be blocked on a separate observation. Read the
+        # same durable binding that the owner stop commits with a CAS.
+        db=_db()
+        try:
+            row=_get(db,ident)
+        finally:db.close()
+        receipt=row["receipt"]
+        if (row["fingerprint"]!=fingerprint or row["expires_ms"]!=expiry or
+                receipt.get("occurrence",1)!=occurrence or receipt.get("execution_request_id")!=request_id):
+            raise PermissionError("WorkflowOccurrenceAuthorityChanged")
+        if row["state"]=="cancelled" or receipt.get("cancellation_requested") is True:
+            raise WorkflowOccurrenceCancelled("WorkflowOccurrenceCancelled")
+        if row["state"] not in ("dispatching","running"):
+            raise PermissionError("WorkflowOccurrenceAuthorityChanged")
+        # Pausing deliberately stops future occurrences, not this run.
+    return validate
+
+
 def _reconcile(db,row):
     definition=row["definition"]
     request_id=row["receipt"]["execution_request_id"]
@@ -502,10 +530,20 @@ def tick(safe_path,*,now=None):
                         result=skill_studio.execute(definition["skill_id"],definition["sha256"],
                             claimed["receipt"]["execution_request_id"],expected_version=definition["version"],
                             expected_approval_ms=definition["approval_ms"],
-                            authority_expires_ms=claimed["expires_ms"],**execution_binding)
+                            authority_expires_ms=claimed["expires_ms"],
+                            occurrence_authority=_occurrence_authority(claimed),**execution_binding)
                         # Admission is not final execution proof. Reconcile
                         # only the actual durable session receipt on next tick.
                         _change(db,claimed,"running",next_ms=0,session=result["session"])
+                    except WorkflowOccurrenceCancelled:
+                        # The synchronous skill guard refused before the
+                        # session was admitted. A worker-side stop is instead
+                        # reconciled from its own durable session receipt.
+                        latest=_get(db,claimed["id"])
+                        if (latest["state"]=="dispatching" and latest["fingerprint"]==claimed["fingerprint"] and
+                                latest["receipt"].get("cancellation_requested") is True and
+                                latest["receipt"]["execution_request_id"]==claimed["receipt"]["execution_request_id"]):
+                            _finish_occurrence(db,latest,"cancelled",error="cancelled_before_session_admission")
                     except Exception:
                         # Even an exception can follow actual admission.
                         # Read the original receipt on the next tick.
