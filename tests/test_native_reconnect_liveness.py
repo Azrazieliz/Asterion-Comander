@@ -159,3 +159,31 @@ def test_native_read_timeout_recovers_lan_but_writes_and_denials_do_not(monkeypa
         reply.update(status=status,state=state,dispatched=False)
         with pytest.raises(HTTPException):
             phone_bridge._request_via_outbound_wss("/health","GET",None,2,TOKEN)
+
+
+@pytest.mark.parametrize("status",[401,403])
+def test_control_screen_denial_stays_authorization_failure_on_native_and_direct_routes(monkeypatch,status):
+    from fastapi import HTTPException
+    from asterion_remote import phone_bridge
+
+    class Transport:
+        native_available=True
+        direct_reads=0
+        def post(self,*args,**kwargs):
+            if self.native_available:
+                return httpx.Response(status,json={"detail":{"state":"unauthorized","dispatched":False}})
+            return httpx.Response(503,json={"detail":{"state":"no_session","dispatched":False}})
+        def request(self,*args,**kwargs):
+            self.direct_reads+=1
+            return httpx.Response(status)
+
+    transport=Transport()
+    monkeypatch.setattr(phone_bridge,"_phone_http",transport)
+    monkeypatch.setattr(phone_bridge,"load",lambda:{"token":TOKEN,"base_url":"http://192.168.1.13:8973"})
+    with pytest.raises(HTTPException) as native:
+        phone_bridge.request("/screen")
+    assert native.value.status_code==status and transport.direct_reads==0
+    transport.native_available=False
+    with pytest.raises(HTTPException) as direct:
+        phone_bridge.request("/screen")
+    assert direct.value.status_code==status and transport.direct_reads==1

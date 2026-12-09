@@ -27,6 +27,7 @@ PHONE_LAN_RETRY_SECONDS=10.0
 PHONE_RELAY_RETRY_SECONDS=3.0
 PHONE_VIDEO_IDLE_SECONDS=6.0
 PHONE_FIRST_ROUTE_GRACE=.35
+PHONE_SNAPSHOT_RETRY_UNIT_SECONDS=1.0
 PHONE_DISPLAY_FEED="http://127.0.0.1:8995/phone/display/feed"
 
 
@@ -239,9 +240,9 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                     # handshake while the older snapshot RPC
                                     # is unavailable. Leave live recovery a
                                     # bounded chance, without replaying input.
-                                    transient_failures+=1
-                                    if error.status_code not in (503,504) or transient_failures>=3:raise
-                                    await asyncio.sleep(float(transient_failures))
+                                    transient_failures=min(4,transient_failures+1)
+                                    if error.status_code not in (503,504):raise
+                                    await asyncio.sleep(PHONE_SNAPSHOT_RETRY_UNIT_SECONDS*transient_failures)
                                     continue
                             else:
                                 transient_failures=0

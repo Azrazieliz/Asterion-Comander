@@ -323,3 +323,35 @@ def test_stalled_lan_does_not_hold_up_separately_admitted_continuous_relay(monke
                 break
         else:pytest.fail("Stalled LAN blocked the cellular route")
         assert lan_closed.wait(2), "Partial HTTP chunks must not extend the frame deadline"
+
+
+def test_long_snapshot_outage_does_not_close_live_recovery_socket(monkeypatch):
+    import asyncio
+    pixels=jpeg()
+    third_failed=threading.Event()
+    calls=0
+
+    class Cellular(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            assert await asyncio.to_thread(third_failed.wait,2)
+            await asyncio.sleep(.05)
+            yield (b"--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+
+                   str(len(pixels)).encode()+b"\r\n\r\n"+pixels+b"\r\n")
+            await asyncio.sleep(10)
+
+    def feed(_):
+        return httpx.Response(200,headers={"content-type":"multipart/x-mixed-replace; boundary=asterionframe"},
+                              stream=Cellular())
+    app,_,_,_=setup(monkeypatch,None,feed)
+    def unavailable(*a,**kw):
+        nonlocal calls
+        calls+=1
+        if calls==3:third_failed.set()
+        raise HTTPException(503,"snapshot still unavailable")
+    monkeypatch.setattr(live,"phone_request",unavailable)
+    monkeypatch.setattr(live,"PHONE_SNAPSHOT_RETRY_UNIT_SECONDS",.005)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        assert ws.receive_json()=={"type":"stream_transport","transport":"native_wss_mjpeg","continuous":True}
+        assert ws.receive_bytes()==pixels
+        assert calls>=3

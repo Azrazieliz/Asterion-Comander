@@ -145,6 +145,10 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
                     detail.get('dispatched') is True and
                     detail.get('state') in ('outcome_unknown','relay_error')):
                 return None
+    if method=="GET" and resp.status_code in (401,403):
+        # The authenticated relay explicitly refused this read. Do not mask
+        # denial as route unavailability or try the same read on another path.
+        raise HTTPException(resp.status_code,"Phone read authorization denied")
     if not 200 <= resp.status_code < 300:
         try: detail = resp.json().get('detail', {})
         except (ValueError, AttributeError): detail = {}
@@ -288,7 +292,7 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
     if r.status_code in (401,403):
         try_record("security_failure",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"pairing_rejected"})
-        raise HTTPException(502, 'Phone rejected pairing token')
+        raise HTTPException(r.status_code if method=='GET' else 502, 'Phone rejected pairing token')
     if not 200<=r.status_code<300:
         try_record("transport_error",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"phone_http_error"})
