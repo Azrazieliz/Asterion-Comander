@@ -51,6 +51,11 @@ public final class AssistantActivity extends Activity {
     private String liveText="";
     private boolean alive=true;
     private String pendingSourceProject;
+    private final AssistantTextAttachment textAttachment=new AssistantTextAttachment();
+    private final java.util.concurrent.ThreadPoolExecutor attachmentReader=new java.util.concurrent.ThreadPoolExecutor(
+        1,1,0L,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1));
+    private android.os.CancellationSignal attachmentSignal;
+    private java.util.concurrent.Future<?> attachmentTask;
     private int dp(int x){return DesignSystem.dp(this,x);}
     private void addActionStrip(LinearLayout parent,LinearLayout actions){
         android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
@@ -59,9 +64,9 @@ public final class AssistantActivity extends Activity {
     }
     private void confirmDraftChange(Runnable change){
         if(!idle())return;
-        if(composer.length()==0){change.run();return;}
+        if(composer.length()==0&&!textAttachment.pending()){change.run();return;}
         new AlertDialog.Builder(this).setTitle("Discard unsent draft?")
-            .setMessage("The draft belongs to this conversation and will not be sent or moved to another conversation.")
+            .setMessage("The draft belongs to this conversation. Changing conversations also cancels any in-progress attachment.")
             .setPositiveButton("Discard draft",(d,w)->{if(idle())change.run();}).setNegativeButton("Stay here",null).show();
     }
     private boolean preserveBeforeSwitch(){
@@ -70,6 +75,7 @@ public final class AssistantActivity extends Activity {
         return true;
     }
     private void showConversation(AssistantConversation target){
+        cancelTextAttachment();
         session.conversation=target;session.status="";composer.setText("");
         android.content.SharedPreferences.Editor last=getSharedPreferences("control",MODE_PRIVATE).edit();
         if(ControlAssistantPreferences.saveHistory(this)&&(!target.messages.isEmpty()||!target.pendingSourceId.isEmpty()))
@@ -95,6 +101,7 @@ public final class AssistantActivity extends Activity {
     }
     private void updateStatus(String value){status.setText(value);status.setVisibility(value==null||value.isBlank()?View.GONE:View.VISIBLE);}
     @Override public void onCreate(Bundle state){super.onCreate(state);
+        if(state!=null)AssistantTextAttachment.restoreRequestFloor(state.getInt("draft_attachment_request_floor",0));
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         bg=dark?0xFF0D1015:0xFFF7F8FA;panel=dark?0xFF191D25:Color.WHITE;
         text=dark?0xFFF1F2F5:0xFF181D26;muted=dark?0xFFA7AFBD:0xFF566174;
@@ -160,16 +167,16 @@ public final class AssistantActivity extends Activity {
         if(state==null&&session.conversation.messages.isEmpty()&&composer.length()==0&&!previous.isEmpty()&&ControlAssistantPreferences.saveHistory(this)){
             final String emptyId=session.conversation.id;
             session.work.execute(()->{try{AssistantConversation saved=ControlAssistantMemory.loadConversation(this,previous);
-                runOnUiThread(()->{if(alive&&session.conversation.id.equals(emptyId)&&session.conversation.messages.isEmpty()&&composer.length()==0&&!session.busy()){session.conversation=saved;render();}});
+                runOnUiThread(()->{if(alive&&session.conversation.id.equals(emptyId)&&session.conversation.messages.isEmpty()&&composer.length()==0&&!session.busy()&&!textAttachment.pending()){session.conversation=saved;render();}});
             }catch(Exception ignored){}});
         }
     }
     private void offerResearchDraft(AssistantResearchSelection selection){
-        if(!idle()||composer.length()>0){notice("Research handoff unavailable while a draft or response is active.");return;}
+        if(!idle()||composer.length()>0||textAttachment.pending()){notice("Research handoff unavailable while a draft, attachment or response is active.");return;}
         new AlertDialog.Builder(this).setTitle("Review browser research in new conversation")
             .setMessage("Open a new Browser Research conversation and load the comparison draft? The existing conversation is retained if encrypted history is enabled. Nothing is sent automatically.")
             .setPositiveButton("Prepare draft",(d,w)->{
-                if(!idle()||composer.length()>0)return;
+                if(!idle()||composer.length()>0||textAttachment.pending())return;
                 session.save(this);
                 if(!session.persistenceIssue.isEmpty()){notice("Existing conversation could not be saved; handoff cancelled.");return;}
                 session.conversation=new AssistantConversation();session.conversation.project=BrowserResearchText.PROJECT;
@@ -177,11 +184,20 @@ public final class AssistantActivity extends Activity {
                 session.status="";composer.setText(selection.prompt());session.save(this);session.changed();
             }).setNegativeButton("Cancel",null).show();
     }
-    @Override protected void onSaveInstanceState(Bundle state){state.putString("draft",composer.getText().toString());state.putString("draft_conversation",session.conversation.id);super.onSaveInstanceState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putString("draft",composer.getText().toString());state.putString("draft_conversation",session.conversation.id);
+        state.putInt("draft_attachment_request_floor",AssistantTextAttachment.requestFloor());
+        super.onSaveInstanceState(state);
+    }
     @Override protected void onPause(){stopDictation();if(speech!=null)speech.stop();super.onPause();}
-    @Override protected void onDestroy(){alive=false;stopDictation();dictationOwner=null;session.listeners.remove(observer);if(speech!=null){speech.stop();speech.shutdown();}super.onDestroy();}
+    @Override protected void onDestroy(){
+        alive=false;cancelTextAttachment();attachmentReader.shutdownNow();
+        stopDictation();dictationOwner=null;session.listeners.remove(observer);
+        if(speech!=null){speech.stop();speech.shutdown();}super.onDestroy();
+    }
     private void submit(){
         if(!idle())return;
+        if(textAttachment.pending()){notice("Wait for the text attachment, or cancel it using Attach.");return;}
         String prompt=composer.getText().toString().trim();if(prompt.isEmpty())return;
         try{
             boolean symbolic=session.conversation.pendingSourceId.isEmpty()&&session.conversation.researchSelection==null&&AssistantCompute.explicit(prompt);
@@ -192,11 +208,12 @@ public final class AssistantActivity extends Activity {
             }
         }
         catch(Exception e){notice("The installed model configuration could not be read.");return;}
-        composer.setText("");session.send(this,prompt);
+        if(session.send(this,prompt))composer.setText("");
     }
     private void render(){
         if(!alive)return;
         AssistantConversation c=session.conversation;
+        if(textAttachment.pending()&&!textAttachment.owns(c,c.revision,c.project))cancelTextAttachment();
         if(ControlAssistantPreferences.saveHistory(this)&&(!c.messages.isEmpty()||!c.pendingSourceId.isEmpty()))getSharedPreferences("control",MODE_PRIVATE).edit().putString("assistant_last_conversation",c.id).apply();
         title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
         selectedDocument.setText(c.pendingSourceName+"   ×");
@@ -338,7 +355,9 @@ public final class AssistantActivity extends Activity {
         if(!idle())return;
         input("Project context",session.conversation.project,value->{
             if(!value.matches("[A-Za-z0-9_. -]{1,80}")){notice("Use a project name of up to 80 letters, numbers, spaces or . _ -");return;}
-            if(!value.equals(session.conversation.project)){session.conversation.researchSelection=null;session.conversation.selectSource("","");}
+            if(!value.equals(session.conversation.project)){
+                cancelTextAttachment();session.conversation.researchSelection=null;session.conversation.selectSource("","");
+            }
             session.conversation.project=value;session.conversation.revision++;session.save(this);render();
         });
     }
@@ -706,10 +725,18 @@ public final class AssistantActivity extends Activity {
         }catch(Exception unavailable){pendingSourceProject=null;notice("Signed visual profile or image picker unavailable.");}
     }
     private void attach(){
+        if(textAttachment.pending()){
+            new AlertDialog.Builder(this).setTitle("Text attachment in progress")
+                .setMessage("Keep waiting, or cancel without changing the draft.")
+                .setNegativeButton("Keep waiting",null)
+                .setPositiveButton("Cancel attachment",(d,w)->{cancelTextAttachment();notice("Attachment cancelled. Draft unchanged.");}).show();
+            return;
+        }
         if(!idle())return;
+        AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
             .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally"},(dialog,which)->{
-                if(!idle())return;
+                if(!idle()||original!=session.conversation)return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
                 if(which==4){chooseImage();return;}
                 if(which==3){
@@ -722,8 +749,14 @@ public final class AssistantActivity extends Activity {
                 }
                 Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
                 picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml"});
-                if(which==1)pendingSourceProject=session.conversation.project;
-                try{startActivityForResult(picker,which==0?211:213);}
+                if(which==0){
+                    if(textAttachment.pending())return;
+                    try{startActivityForResult(picker,textAttachment.open(original,original.revision,original.project));}
+                    catch(RuntimeException failure){cancelTextAttachment();notice("Document picker unavailable.");}
+                    return;
+                }
+                pendingSourceProject=original.project;
+                try{startActivityForResult(picker,213);}
                 catch(Exception unavailable){pendingSourceProject=null;notice("Document picker unavailable.");}
             }).setNegativeButton("Cancel",null).show();
     }
@@ -761,7 +794,49 @@ public final class AssistantActivity extends Activity {
             }catch(Exception failure){runOnUiThread(()->{if(alive)notice("Encrypted sources unavailable.");});}
         });
     }
+    private void cancelTextAttachment(){
+        textAttachment.cancel();
+        if(attachmentSignal!=null){attachmentSignal.cancel();attachmentSignal=null;}
+        if(attachmentTask!=null){attachmentTask.cancel(true);attachmentTask=null;attachmentReader.purge();}
+    }
+    private void onDraftTextSelection(int code,int result,Intent data){
+        if(!textAttachment.awaiting(code))return;
+        if(result!=RESULT_OK||data==null||data.getData()==null){cancelTextAttachment();return;}
+        AssistantConversation owner=session.conversation;
+        AssistantTextAttachment.Ticket ticket=textAttachment.selection(code,owner,owner.revision,owner.project,session.busy());
+        if(ticket==null){notice("Attachment selection no longer belongs to this draft. Select the file again.");return;}
+        android.net.Uri uri=data.getData();
+        if(!"content".equals(uri.getScheme())){cancelTextAttachment();notice("Document provider required.");return;}
+        android.os.CancellationSignal signal=new android.os.CancellationSignal();attachmentSignal=signal;
+        android.content.ContentResolver resolver=getApplicationContext().getContentResolver();
+        notice("Reading selected text");
+        try{
+            attachmentTask=attachmentReader.submit(()->{
+                String selected=null;
+                try(android.content.res.AssetFileDescriptor asset=resolver.openAssetFileDescriptor(uri,"r",signal)){
+                    if(asset==null||asset.getLength()>AssistantTextAttachment.MAX_BYTES)throw new java.io.IOException("attachment_size");
+                    try(java.io.InputStream input=asset.createInputStream()){selected=AssistantTextAttachment.read(input);}
+                }catch(Exception failure){selected=null;}
+                if(signal.isCanceled())return;
+                String decoded=selected;runOnUiThread(()->completeDraftText(ticket,decoded));
+            });
+        }catch(java.util.concurrent.RejectedExecutionException busy){
+            cancelTextAttachment();notice("Cannot open the attachment yet. Try again after the previous file provider responds.");
+        }
+    }
+    private void completeDraftText(AssistantTextAttachment.Ticket ticket,String decoded){
+        if(!alive)return;
+        AssistantConversation current=session.conversation;
+        AssistantTextAttachment.Finish result=textAttachment.complete(ticket,current,current.revision,current.project,session.busy());
+        if(result==AssistantTextAttachment.Finish.STALE)return;
+        attachmentTask=null;attachmentSignal=null;
+        if(result==AssistantTextAttachment.Finish.DISCARDED){notice("Attachment not added because the draft context changed.");return;}
+        if(decoded==null){notice("Choose a readable UTF-8 text file up to 16 KB.");return;}
+        composer.append("\n\nAttached text:\n"+decoded);
+        notice("Text attached to this draft. Nothing sent.");
+    }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+        if(AssistantTextAttachment.isPickerRequest(request)){onDraftTextSelection(request,result,data);return;}
         if(request==219){
             String conversationId=pendingSourceProject;pendingSourceProject=null;
             if(result!=RESULT_OK||data==null||data.getData()==null||!idle()||
@@ -898,13 +973,7 @@ public final class AssistantActivity extends Activity {
             if(words!=null&&!words.isEmpty())composer.append(words.get(0));
             return;
         }
-        if(result!=RESULT_OK||data==null)return;
-        if(request==211&&data.getData()!=null){android.net.Uri uri=data.getData();session.work.execute(()->{
-            try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
-                if(in==null)throw new java.io.IOException();byte[] bytes=in.readNBytes(16001);if(bytes.length>16000)throw new java.io.IOException();
-                String attachment=new String(bytes,StandardCharsets.UTF_8);runOnUiThread(()->{if(alive)composer.append("\n\nAttached text:\n"+attachment);});
-            }catch(Exception failure){runOnUiThread(()->notice("Choose a readable text file up to 16 KB."));}
-        });}
+
     }
     private void reviewResearch(AssistantConversation owner,AssistantConversation.Message message,String query){
         if(!idle()||session.conversation!=owner||!owner.messages.contains(message))return;

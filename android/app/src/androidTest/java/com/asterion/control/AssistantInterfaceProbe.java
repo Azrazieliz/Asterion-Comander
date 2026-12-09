@@ -61,6 +61,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             result.putString("conditional_schedule","durable_condition_dependency_passed");
             WorkflowRunnerProbe.run();
             result.putString("workflow_runner","exact_approval_receipt_passed");
+            verifyDraftAttachmentBinding();
             VoiceSessionTraceProbe.run();
             VoiceSessionTraceProbe.verifyDispatchClaims(context);
             result.putString("voice_audio_trace","exchange_bound_trace_passed");
@@ -87,6 +88,22 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         }
         finish("native_interface_passed".equals(result.getString("stream")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
+    private static void verifyDraftAttachmentBinding()throws Exception{
+        AssistantTextAttachment attachment=new AssistantTextAttachment();
+        AssistantConversation original=new AssistantConversation(),replacement=new AssistantConversation();
+        int request=attachment.open(original,original.revision,original.project);
+        AssistantTextAttachment.Ticket ticket=attachment.selection(request,original,original.revision,original.project,false);
+        require(ticket!=null,"original text picker admitted");
+        String exact="Asterion attachment — français";
+        byte[] source=exact.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String read=AssistantTextAttachment.read(new java.io.ByteArrayInputStream(source));
+        require(read.equals(exact),"literal UTF-8 draft attachment");
+        require(attachment.complete(ticket,replacement,replacement.revision,replacement.project,false)==
+            AssistantTextAttachment.Finish.DISCARDED,"changed conversation cannot receive completed attachment");
+        require(attachment.complete(ticket,original,original.revision,original.project,false)==
+            AssistantTextAttachment.Finish.STALE,"late result cannot append after returning to original conversation");
+    }
+
     private static void verifyIncidentSnapshot(Context context)throws Exception{
         long before=ControlEventJournal.snapshot(context,1).getLong("retained_count");
         ControlEventJournal.write(context,"probe_event","isolated_test","failed","fixture_failure",23);

@@ -29,14 +29,14 @@ final class AssistantSession {
         try{ControlAssistantMemory.saveConversation(c,conversation);persistenceIssue="";}
         catch(Exception failure){persistenceIssue="History could not be saved. Keep this conversation open.";}
     }
-    void send(Context context,String prompt){send(context,prompt,"",null);}
+    boolean send(Context context,String prompt){return send(context,prompt,"",null);}
     void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null);}
     void sendImage(Context context,String prompt,android.net.Uri uri){
         if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
         send(context,prompt,"",uri);
     }
-    private void send(Context context,String prompt,String responseLocale,android.net.Uri image){
-        if(busy())return;
+    private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image){
+        if(busy())return false;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
         long generation=target.begin(prompt);
@@ -100,6 +100,7 @@ final class AssistantSession {
                 });
             }
         });
+        return true;
     }
     private boolean canOperate(AssistantConversation owner,AssistantConversation.Message message){
         int index=owner.messages.indexOf(message);
