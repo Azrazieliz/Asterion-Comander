@@ -44,6 +44,8 @@ _SCOPED = {
         r"/api/v1/phone/transfers/[a-f0-9]{32}/(?:resume|cancel)",
         r"/api/v1/phone/exports/[a-f0-9]{32}/resume",
         r"/api/v1/phone/folder-operations/[a-f0-9]{32}/cancel",
+        r"/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/run",
+        r"/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/runs/phone-workflow-[a-f0-9]{32}/cancel",
     ),
 }
 
@@ -61,6 +63,20 @@ def receipt(status: int, detail: str) -> dict:
     return {"status": status, "body": {"detail": detail}}
 
 
+def _bound_workflow_mutation(path: str, body: Any) -> bool:
+    if not isinstance(body,dict):
+        return False
+    identity="request_id" if path.endswith("/run") else "session_id"
+    if set(body)!={"version","approval_ms","sha256",identity}:
+        return False
+    pattern=r"phone-workflow-[a-f0-9]{32}" if identity=="request_id" else r"[a-f0-9]{32}"
+    sha,value=body["sha256"],body[identity]
+    return (type(body["version"]) is int and 0<body["version"]<=2**31-1
+            and type(body["approval_ms"]) is int and 0<body["approval_ms"]<=2**63-1
+            and isinstance(sha,str) and re.fullmatch(r"[a-f0-9]{64}",sha) is not None
+            and isinstance(value,str) and re.fullmatch(pattern,value) is not None)
+
+
 async def dispatch(command: Any, *, authorized) -> dict:
     if not isinstance(command, dict) or set(command) != {"method", "path", "bearer", "body"}:
         return receipt(400, "Invalid Windows operation envelope")
@@ -72,6 +88,8 @@ async def dispatch(command: Any, *, authorized) -> dict:
         return receipt(401, "Existing Windows pairing credential required")
     if (method == "GET" and body is not None) or (method == "POST" and body is not None and not isinstance(body, dict)):
         return receipt(400, "Invalid Windows operation body")
+    if method=="POST" and path.startswith("/api/v1/v2/skills/") and not _bound_workflow_mutation(path,body):
+        return receipt(400, "Exact workflow approval and run identity required")
     try:
         if len(json.dumps(command, ensure_ascii=False, allow_nan=False).encode("utf-8")) > MAX_REQUEST:
             return receipt(413, "Windows operation exceeds request budget")

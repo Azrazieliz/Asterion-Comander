@@ -347,6 +347,21 @@ def execute_skill(skill_id:str,body:SkillExecution):
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 
+class PhoneWorkflowCancellation(BaseModel):
+    model_config={"extra":"forbid"}
+    sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+    version:StrictInt=Field(ge=1)
+    approval_ms:StrictInt=Field(gt=0)
+    session_id:str=Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@router.post("/skills/{skill_id}/runs/{request_id}/cancel")
+def cancel_phone_workflow(skill_id:str,request_id:str,body:PhoneWorkflowCancellation):
+    try:return skill_studio.cancel_exact_run(skill_id,request_id,body.sha256,body.version,body.approval_ms,body.session_id)
+    except KeyError as exc:raise HTTPException(404,"Workflow run not found") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
 def _automation_owner(request:Request,authorization:str|None=Header(default=None),
                       x_owner_approval:str|None=Header(default=None)):
     # A paired device key is not a standing grant to execute future work.

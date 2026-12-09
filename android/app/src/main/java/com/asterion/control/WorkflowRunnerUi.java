@@ -111,7 +111,7 @@ final class WorkflowRunnerUi {
             return value;
         }
     }
-    private boolean readOnlyRoute(){
+    private boolean usesPairedRelay(){
         try{
             String network=TransportConnectivity.report(app).optString("network","");
             return "cellular".equals(network)||ControlPrivateVpn.requiresNativeWindowsRoute()||
@@ -120,9 +120,8 @@ final class WorkflowRunnerUi {
     }
     private JSONObject request(String path,JSONObject body)throws Exception{
         if(!currentPairing())throw new IOException("Pairing changed");
-        if(readOnlyRoute()){
-            if(body!=null)throw new IOException("Workflow changes require the verified private Windows route");
-            JSONObject receipt=WindowsReverseRpc.requestWindows(app,"GET","/api/v1"+path,key,null);
+        if(usesPairedRelay()){
+            JSONObject receipt=WindowsReverseRpc.requestWindows(app,body==null?"GET":"POST","/api/v1"+path,key,body);
             if(!currentPairing())throw new IOException("Pairing changed");
             int code=receipt.getInt("status");
             if(code!=200)throw new IOException("Windows returned HTTP "+code);
@@ -236,7 +235,7 @@ final class WorkflowRunnerUi {
         final String id=selected;work(()->{readAll(id);notice="";});
     }
     private boolean canAdmit(){
-        if(receiptUnreadable||readOnlyRoute())return false;
+        if(receiptUnreadable)return false;
         if(pending==null)return true;
         return pendingMatched&&verifiedTerminal(session)&&!"outcome_unknown".equals(session.optString("state"));
     }
@@ -247,7 +246,6 @@ final class WorkflowRunnerUi {
                 "\nSHA-256: "+review.optString("sha256")+
                 "\n\nExecute the reviewed steps once. A lost reply will be reconciled, never replayed.")
             .setNegativeButton("Cancel",null).setPositiveButton("Execute once",(d,w)->work(()->{
-                if(readOnlyRoute())throw new IOException("Workflow execution requires the private Windows route");
                 JSONObject current=details(id);
                 if(!CONTRACT.equals(current.optString("manual_execution_contract"))||
                     !"approved".equals(current.optString("state"))||current.optInt("version")!=review.optInt("version")||
@@ -263,7 +261,6 @@ final class WorkflowRunnerUi {
                         if(!verifiedTerminal(prior)||"outcome_unknown".equals(prior.optString("state")))
                             throw new IOException("Previous execution still unresolved");
                     }
-                    if(readOnlyRoute())throw new IOException("Private Windows route changed before admission");
                     admitted=new JSONObject().put("skill",id).put("version",current.getInt("version"))
                         .put("sha256",current.getString("sha256")).put("approval_ms",current.getLong("approved_ms"))
                         .put("request_id","phone-workflow-"+UUID.randomUUID().toString().replace("-","")).put("pairing",binding);
@@ -293,7 +290,17 @@ final class WorkflowRunnerUi {
             .setNegativeButton("Keep running",null).setPositiveButton("Cancel session",(d,w)->work(()->{
                 JSONObject observed=findReceipt(retained,runs(retained.optString("skill"),retained.optString("request_id")));
                 if(observed==null||!id.equals(observed.optString("id")))throw new IOException("Session identity changed");
-                if(!terminal(observed.optString("state")))request("/sessions/"+id+"/cancel",new JSONObject());
+                if(!terminal(observed.optString("state"))){
+                    if(usesPairedRelay()){
+                        JSONObject stop=request("/v2/skills/"+retained.getString("skill")+
+                            "/runs/"+retained.getString("request_id")+"/cancel",new JSONObject()
+                            .put("version",retained.getInt("version")).put("sha256",retained.getString("sha256"))
+                            .put("approval_ms",retained.getLong("approval_ms")).put("session_id",id));
+                        if(!stop.optBoolean("ok")||!matchesRun(retained,stop)||!id.equals(stop.optString("session_id"))||
+                            !retained.optString("skill").equals(stop.optString("skill"))||stop.optJSONObject("cancellation")==null)
+                            throw new IOException("Cancellation receipt identity mismatch");
+                    }else request("/sessions/"+id+"/cancel",new JSONObject());
+                }
                 readAll(selected);
             })).show();
     }
@@ -388,8 +395,8 @@ final class WorkflowRunnerUi {
         // Keep the focused receipt and scroll position while an unchanged
         // poll reads the host; do not rebuild its controls every 1.8 s.
         if(busy)return;
-        boolean readOnly=readOnlyRoute();
-        String key=readOnly+"\n"+selected+"\n"+receiptUnreadable+"\n"+pendingMatched+"\n"+
+        boolean relay=usesPairedRelay();
+        String key=relay+"\n"+selected+"\n"+receiptUnreadable+"\n"+pendingMatched+"\n"+
             String.valueOf(library)+"\n"+String.valueOf(definition)+"\n"+String.valueOf(history)+"\n"+
             String.valueOf(pending)+"\n"+String.valueOf(session)+"\n"+String.valueOf(inspected);
         if(key.equals(renderedKey))return;
@@ -397,7 +404,7 @@ final class WorkflowRunnerUi {
         int previousY=scroll.getScrollY();
         panel.removeAllViews();
         scroll.post(()->{if(visible()&&key.equals(renderedKey))scroll.scrollTo(0,previousY);});
-        if(readOnly)text("Viewing receipts over the secure relay. To start or stop a run, reconnect to the paired private Windows route.",false);
+        if(relay)text("Connected over the secure relay. A run uses its existing Windows approval.",false);
         if(receiptUnreadable||pending!=null){
             text("Retained execution",true);
             if(pending!=null)text(pending.optString("skill")+" · v"+pending.optInt("version")+" · On this phone",false);
@@ -408,7 +415,7 @@ final class WorkflowRunnerUi {
                 text("Verified steps: "+session.optInt("completed_steps",0)+" / "+session.optInt("steps_total",0)+
                     " · Failed: "+session.optInt("failed_steps",0),false);
                 if(nativeId(session.optString("id")))button("View step results",!busy,()->inspect(session.optString("id")));
-                if(!terminal(phase)&&nativeId(session.optString("id")))button("Stop this run",!busy&&!readOnly,this::cancelCurrent);
+                if(!terminal(phase)&&nativeId(session.optString("id")))button("Stop this run",!busy,this::cancelCurrent);
             }
             if(receiptUnreadable||!pendingMatched||session!=null&&terminal(session.optString("state"))&&
                 (!verifiedTerminal(session)||"outcome_unknown".equals(session.optString("state"))))

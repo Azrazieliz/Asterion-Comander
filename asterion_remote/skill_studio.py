@@ -242,6 +242,32 @@ def runs(skill_id:str,limit:int=40,request_id:str|None=None)->dict:
             "session":_run_receipt(row)} for row in records]}
 
 
+def cancel_exact_run(skill_id:str,request_id:str,sha256:str,version:int,approval_ms:int,session_id:str)->dict:
+    """Stop only the admitted run whose complete identity was reviewed."""
+    _valid_id(skill_id)
+    if (not re.fullmatch(r"phone-workflow-[a-f0-9]{32}",request_id) or not _SHA.fullmatch(sha256)
+            or not re.fullmatch(r"[a-f0-9]{32}",session_id) or type(version) is not int or version<1
+            or type(approval_ms) is not int or approval_ms<1):
+        raise ValueError("invalid_workflow_stop_identity")
+    with _LOCK:
+        db=_db()
+        try:
+            row=db.execute("SELECT * FROM skill_runs WHERE skill_id=? AND request_id=?",(skill_id,request_id)).fetchone()
+            if row is None:raise KeyError(request_id)
+            if (row["sha256"],row["version"],row["approval_ms"],row["session_id"])!=(sha256,version,approval_ms,session_id):
+                raise ValueError("workflow_stop_binding_changed")
+            retained=_run_receipt(row)
+            if retained.get("id")!=session_id or retained.get("client_request_id")!=row["session_request_id"]:
+                raise ValueError("workflow_session_identity_unverified")
+        finally:db.close()
+    # A workflow cannot inherit a different session ID; no current version
+    # or current approval can redirect the already admitted cancellation.
+    from .interaction_sessions import cancel
+    result=cancel(session_id)
+    return {"ok":True,"skill":skill_id,"request_id":request_id,"sha256":sha256,"version":version,
+            "approval_ms":approval_ms,"session_id":session_id,"cancellation":result}
+
+
 def execution_receipt(skill_id:str,expected_sha256:str,request_id:str)->dict|None:
     """Read an existing admission only; never reserve or dispatch a new run."""
     _valid_id(skill_id)

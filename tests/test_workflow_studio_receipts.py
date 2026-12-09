@@ -150,6 +150,44 @@ def test_exact_manual_approval_revision_and_reserved_identity(monkeypatch):
         assert studio.details(saved["id"])["executions"]==2
 
 
+def test_phone_workflow_cancel_cannot_stop_a_different_run_or_approval(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from asterion_remote.control_v2_routes import router
+    worker=[]
+    class HeldPool:
+        def submit(self,*job):worker.append(job)
+    monkeypatch.setattr(sessions,"_pool",HeldPool())
+    monkeypatch.setattr(sessions,"_jobs",{})
+    monkeypatch.setattr(sessions,"_cancels",{})
+    token="fixture-owner-"+"a"*40
+    monkeypatch.setenv("ASTERION_API_TOKEN",token)
+    app=FastAPI();app.include_router(router)
+    saved=draft()
+    studio.approve(saved["id"],saved["sha256"])
+    approved=studio.details(saved["id"])
+    body={"sha256":saved["sha256"],"version":saved["version"],"approval_ms":approved["approved_ms"]}
+    first_request="phone-workflow-"+"a"*32
+    other_request="phone-workflow-"+"b"*32
+    prefix="/api/v1/v2/skills/"+saved["id"]
+    with TestClient(app,headers={"Authorization":"Bearer "+token}) as client:
+        first=client.post(prefix+"/run",json={**body,"request_id":first_request}).json()["session"]["id"]
+        other=client.post(prefix+"/run",json={**body,"request_id":other_request}).json()["session"]["id"]
+        target=prefix+"/runs/"+first_request+"/cancel"
+        assert client.post(target,json={**body,"session_id":other}).status_code==409
+        assert client.post(target,json={**body,"approval_ms":body["approval_ms"]+1,"session_id":first}).status_code==409
+        assert client.post(target,json={**body,"session_id":first,"unsafe_extra":True}).status_code==422
+        assert sessions.status(first)["state"]=="queued" and sessions.status(other)["state"]=="queued"
+        studio.revoke(saved["id"])
+        stopped=client.post(target,json={**body,"session_id":first})
+        assert stopped.status_code==200,stopped.text
+        assert stopped.json()["cancellation"]["state"]=="cancelling"
+        assert sessions.status(other)["state"]=="queued"
+        fn,*args=worker[0]
+        fn(*args)
+        assert sessions.status(first)["state"]=="cancelled"
+
+
 def test_preexisting_skill_run_table_migrates_without_replaying(tmp_path,monkeypatch):
     import sqlite3
     root=tmp_path/"legacy";root.mkdir()

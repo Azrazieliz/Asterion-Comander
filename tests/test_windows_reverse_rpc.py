@@ -30,7 +30,7 @@ def test_reverse_allowlist_excludes_proxy_and_privilege_paths():
     assert not reverse.allowed("DELETE", "/api/v1/phone/transfers/" + "a"*32)
 
 
-def test_workflow_read_allowlist_cannot_approve_run_or_replace_a_definition():
+def test_workflow_relay_only_registers_exact_receipt_and_execution_paths():
     name="a"+"b"*71
     skill="/api/v1/v2/skills/"+name
     history=skill+"/runs?limit=100"
@@ -42,8 +42,18 @@ def test_workflow_read_allowlist_cannot_approve_run_or_replace_a_definition():
     for route in [history+"&limit=100",history+"&request_id=random",skill+"/versions",
                   session+"/partner-status/0",retained+"%0a","/api/v1/v2/skills?limit=100&debug=1"]:
         assert not reverse.allowed("GET",route)
-    for route in [skill+"/run",skill+"/approve",skill+"/rollback",session+"/cancel"]:
+    bound_stop=skill+"/runs/phone-workflow-"+"a"*32+"/cancel"
+    assert reverse.allowed("POST",skill+"/run")
+    assert reverse.allowed("POST",bound_stop)
+    for route in [skill+"/approve",skill+"/rollback",session+"/cancel",skill+"/runs/not-a-phone-run/cancel"]:
         assert not reverse.allowed("POST",route)
+    valid={"version":1,"approval_ms":42,"sha256":"a"*64,"request_id":"phone-workflow-"+"c"*32}
+    assert reverse._bound_workflow_mutation(skill+"/run",valid)
+    assert not reverse._bound_workflow_mutation(skill+"/run",dict(valid,version=True))
+    assert not reverse._bound_workflow_mutation(skill+"/run",dict(valid,approval_ms=0))
+    assert not reverse._bound_workflow_mutation(skill+"/run",dict(valid,steps=[]))
+    assert not reverse._bound_workflow_mutation(bound_stop,valid)
+    assert asyncio.run(reverse.dispatch(command(skill+"/run","POST",{}),authorized=lambda:True))["status"]==400
 
 
 def test_reverse_live_session_nested_callback_and_original_authorization(monkeypatch):
