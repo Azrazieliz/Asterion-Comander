@@ -113,6 +113,23 @@ def inspect_external_artifact(body:ArtifactInspectionRequest):
     except OSError as exc:
         raise HTTPException(422,type(exc).__name__) from exc
 
+class ArtifactDisassemblyRequest(ArtifactInspectionRequest):
+    section:StrictInt=Field(ge=0,lt=96)
+    offset:StrictInt=Field(ge=0,le=64*1024*1024)
+    length:StrictInt=Field(ge=1,le=16384)
+
+
+@router.post("/laboratory/artifacts/disassemble")
+def disassemble_external_artifact(body:ArtifactDisassemblyRequest):
+    try:
+        return artifact_inspection.disassemble(_authorized_path(body.path),body.expected_sha256,
+            body.section,body.offset,body.length)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)[:120]) from exc
+    except OSError as exc:
+        raise HTTPException(422,type(exc).__name__) from exc
+
+
 class ModelWatch(BaseModel):
     app:str=Field(min_length=3,max_length=80)
     repo:str=Field(min_length=5,max_length=201)

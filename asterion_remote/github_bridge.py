@@ -21,6 +21,7 @@ ALLOWED={
  'pc_v2_models':('GET','/api/v1/v2/models'),
  'pc_v2_model_candidates':('GET','/api/v1/v2/models/candidates'),
  'pc_artifact_inspect':('POST','/api/v1/v2/laboratory/artifacts/inspect'),
+ 'pc_artifact_disassemble':('POST','/api/v1/v2/laboratory/artifacts/disassemble'),
  'pc_static_file_scan':('POST','/api/v1/v2/security/scan'),
  'pc_v2_skills':('GET','/api/v1/v2/skills'),
  'phone_vpn_status':('GET','/api/v1/phone/diagnostics/vpn'),
@@ -407,6 +408,11 @@ def run(request,key):
     if op=='pc_artifact_inspect':
         if set(args)!={'path','expected_sha256'} or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
             raise ValueError('Exact authorized artifact path and digest required')
+    if op=='pc_artifact_disassemble':
+        if set(args)!={'path','expected_sha256','section','offset','length'} or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
+            raise ValueError('Exact authorized artifact path and digest required')
+        if any(type(args[key]) is not int for key in ('section','offset','length')) or not (0<=args['section']<96 and 0<=args['offset']<=64*1024*1024 and 1<=args['length']<=16384):
+            raise ValueError('Invalid bounded decode window')
     if op=='pc_static_file_scan':
         if set(args)-{'path','profile'} or not isinstance(args.get('path'),str) or not 1<=len(args['path'])<=2048 or args.get('profile','auto') not in ('auto','quick','standard','deep'):
             raise ValueError('Invalid static file scan request')

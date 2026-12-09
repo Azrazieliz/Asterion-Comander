@@ -10,6 +10,9 @@ import hmac
 import os
 import stat
 import struct
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 MAX_BYTES=64*1024*1024
@@ -41,7 +44,9 @@ def _pe(data):
     for i in range(count):
         vsize,va,rawsize,rawptr=struct.unpack_from("<IIII",table,i*40+8)
         if rawsize:_check_span(data,rawptr,rawsize)
-        sections.append({"index":i,"virtual_address":va,"virtual_bytes":vsize,"file_offset":rawptr,"file_bytes":rawsize})
+        characteristics=struct.unpack_from("<I",table,i*40+36)[0]
+        sections.append({"index":i,"virtual_address":va,"virtual_bytes":vsize,"file_offset":rawptr,"file_bytes":rawsize,
+                         "characteristics":characteristics})
     return "PE",{"machine":machine,"bits":64 if magic==0x20b else 32,"flags":flags},sections
 
 def _elf(data):
@@ -247,7 +252,7 @@ def _interfaces(data,kind,header,sections):
         # independently verified identity and structural intake available.
         return {"state":"unavailable","coverage":"none","reason":str(error)[:120]}
 
-def inspect(path:Path,expected_sha256:str):
+def _verified_bytes(path:Path,expected_sha256:str):
     path=Path(path)
     if path.is_symlink():raise ValueError("symbolic_link_not_admitted")
     before=path.stat()
@@ -263,6 +268,10 @@ def inspect(path:Path,expected_sha256:str):
     if identity(path.stat())!=identity(before):raise ValueError("artifact_changed")
     digest=hashlib.sha256(data).hexdigest()
     if not hmac.compare_digest(digest,expected_sha256):raise ValueError("artifact_digest_mismatch")
+    return data,digest
+
+def inspect(path:Path,expected_sha256:str):
+    data,digest=_verified_bytes(path,expected_sha256)
     if data.startswith(b"MZ"):kind,header,rows=_pe(data)
     elif data.startswith(b"\x7fELF"):kind,header,rows=_elf(data)
     elif data.startswith((b"PK\x03\x04",b"PK\x05\x06")):
@@ -281,3 +290,82 @@ def inspect(path:Path,expected_sha256:str):
             "coverage":"static_header_section_and_declared_interface_intake","target_executed":False,"source_recovered":False,
             "limitations":["Declared PE/ELF tables only; absent or malformed tables are not inferred.",
                            "No disassembly, decompilation, behavioral reconstruction or compatibility certification."]}
+
+
+MAX_DECODE_BYTES=16384
+MAX_DECODE_INSTRUCTIONS=2048
+
+
+def disassemble(path:Path,expected_sha256:str,section:int,offset:int,length:int):
+    """Disassemble an exact, bounded file-backed executable window.
+
+    A separate local decoder process receives only the verified selected
+    bytes. It never loads, executes, or dynamically links the artifact.
+    This is linear static decoding, not control-flow recovery or decompilation.
+    """
+    if any(type(x) is not int for x in (section,offset,length)) or not (
+            0<=section<MAX_SECTIONS and 0<=offset<=MAX_BYTES and 1<=length<=MAX_DECODE_BYTES):
+        raise ValueError("invalid_decode_window")
+    data,digest=_verified_bytes(path,expected_sha256)
+    if data.startswith(b"MZ"):
+        kind,header,sections=_pe(data)
+        machine=header["machine"]
+        arch={(0x14c,32):"x86",(0x8664,64):"x86_64",(0xaa64,64):"aarch64"}.get((machine,header["bits"]))
+        endian="little";address_kind="pe_rva"
+    elif data.startswith(b"\\x7fELF"):
+        kind,header,sections=_elf(data)
+        machine=header["machine"]
+        arch={(3,32):"x86",(62,64):"x86_64",(183,64):"aarch64"}.get((machine,header["bits"]))
+        endian="little" if data[5]==1 else "big";address_kind="elf_virtual_address"
+    else:raise ValueError("unsupported_decode_format")
+    if arch is None or (arch.startswith("x86") and endian!="little"):
+        raise ValueError("unsupported_or_ambiguous_instruction_architecture")
+    if section>=len(sections):raise ValueError("unknown_section")
+    row=sections[section]
+    executable=bool(row["characteristics"]&0x20000000) if kind=="PE" else bool(row["flags"]&4)
+    if not executable:raise ValueError("section_not_declared_executable")
+    available=row["file_bytes"]
+    if kind=="PE" and row["virtual_bytes"]:
+        available=min(available,row["virtual_bytes"])
+    if offset+length>available:raise ValueError("decode_window_outside_executable_file_bytes")
+    address=row["virtual_address"]+offset
+    if address+length>=1<<header["bits"]:raise ValueError("decode_address_overflow")
+    if arch=="aarch64" and (address%4 or length%4):raise ValueError("unaligned_aarch64_window")
+    raw=_span(data,row["file_offset"]+offset,length)
+    window_sha=hashlib.sha256(raw).hexdigest()
+    request={"architecture":arch,"endian":endian,"address":address,
+             "bytes":raw.hex(),"max_instructions":MAX_DECODE_INSTRUCTIONS}
+    # Avoid passing host bearer/approval tokens to the native decoder.
+    env={k:v for k,v in os.environ.items() if k.upper() in
+         {"SYSTEMROOT","WINDIR","SYSTEMDRIVE","TEMP","TMP","PATH","LANG","LC_ALL"}}
+    try:
+        process=subprocess.run([sys.executable,"-I",str(Path(__file__).with_name("artifact_decode_worker.py"))],
+            input=json.dumps(request,separators=(",",":")).encode("ascii"),
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=10,env=env,check=False)
+    except subprocess.TimeoutExpired as exc:raise ValueError("decoder_timeout") from exc
+    except OSError as exc:raise ValueError("decoder_unavailable") from exc
+    if process.returncode or len(process.stdout)>1024*1024:
+        raise ValueError("decoder_failed")
+    try:decoded=json.loads(process.stdout)
+    except (ValueError,UnicodeError) as exc:raise ValueError("invalid_decoder_receipt") from exc
+    if decoded.get("error"):raise ValueError(str(decoded["error"])[:100])
+    if not isinstance(decoded.get("instructions"),list) or len(decoded["instructions"])>MAX_DECODE_INSTRUCTIONS:
+        raise ValueError("invalid_decoder_receipt")
+    # Verify a contiguous prefix of the same requested window, independently
+    # of the decoder's reported completion and coverage fields.
+    consumed=0
+    for instruction in decoded["instructions"]:
+        size=instruction.get("size")
+        if type(size) is not int or not 1<=size<=16 or consumed+size>length or instruction.get("address")!=address+consumed:
+            raise ValueError("invalid_instruction_extent")
+        if not isinstance(instruction.get("mnemonic"),str) or not isinstance(instruction.get("operands"),str):
+            raise ValueError("invalid_instruction_record")
+        consumed+=size
+    report={"ok":True,"sha256":digest,"format":kind,"architecture":arch,
+            "address_kind":address_kind,"section":section,"offset":offset,"requested_bytes":length,
+            "window_sha256":window_sha,"decoded_bytes":consumed,"instructions":decoded["instructions"],
+            "decoder":decoded.get("decoder"),"decoder_version":decoded.get("version"),
+            "coverage":"bounded_linear_static_decode","complete_window":consumed==length,
+            "target_executed":False,"source_recovered":False,"control_flow_recovered":False}
+    report["receipt_sha256"]=hashlib.sha256(json.dumps(report,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    return report

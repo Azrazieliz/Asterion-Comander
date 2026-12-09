@@ -115,3 +115,42 @@ def test_elf_declared_interfaces(tmp_path):
     assert report["dependencies"]==["libfixture.so"]
     assert report["imports"]==[{"name":"incoming","binding":"global","type":2}]
     assert report["exports"]==[{"name":"outgoing","binding":"global","type":2,"value":0x1000,"size":16,"section":2}]
+
+
+def test_actual_native_decoder_and_exact_window(tmp_path):
+    from asterion_remote.artifact_inspection import disassemble
+    data=bytearray(512);data[:2]=b"MZ";struct.pack_into("<I",data,60,64)
+    struct.pack_into("<4sHHIIIHH",data,64,b"PE\\0\\0",0x8664,1,0,0,0,112,0)
+    struct.pack_into("<H",data,88,0x20b)
+    struct.pack_into("<IIII",data,208,64,4096,32,256)
+    struct.pack_into("<I",data,200+36,0x20000000)
+    # A harmless local fixture: nop; mov eax, 42; ret.
+    code=bytes.fromhex("90b82a000000c3")
+    data[256:256+len(code)]=code
+    path=tmp_path/"fixture.exe";path.write_bytes(data);digest=hashlib.sha256(data).hexdigest()
+    report=disassemble(path,digest,0,0,len(code))
+    assert report["decoder"]=="Capstone" and report["complete_window"]
+    assert report["architecture"]=="x86_64" and report["address_kind"]=="pe_rva"
+    assert [i["mnemonic"] for i in report["instructions"]]==["nop","mov","ret"]
+    assert report["decoded_bytes"]==len(code) and report["window_sha256"]==hashlib.sha256(code).hexdigest()
+    assert report["target_executed"] is False and report["source_recovered"] is False
+    assert disassemble(path,digest,0,0,len(code))["receipt_sha256"]==report["receipt_sha256"]
+    assert path.read_bytes()==data
+    with pytest.raises(ValueError,match="digest_mismatch"):disassemble(path,"0"*64,0,0,len(code))
+    with pytest.raises(ValueError,match="outside_executable"):disassemble(path,digest,0,31,2)
+    struct.pack_into("<I",data,236,0);path.write_bytes(data)
+    with pytest.raises(ValueError,match="not_declared_executable"):
+        disassemble(path,hashlib.sha256(data).hexdigest(),0,0,len(code))
+
+
+def test_aarch64_executable_section_decode(tmp_path):
+    from asterion_remote.artifact_inspection import disassemble
+    data=bytearray(512);data[:6]=b"\\x7fELF\\x02\\x01"
+    struct.pack_into("<HHIQQQIHHHHHH",data,16,3,183,1,0,0,64,0,64,0,0,64,2,0)
+    struct.pack_into("<IIQQQQIIQQ",data,128,0,1,6,0x1000,256,8,0,0,4,0)
+    data[256:264]=bytes.fromhex("1f2003d5c0035fd6")
+    path=tmp_path/"fixture.so";path.write_bytes(data);digest=hashlib.sha256(data).hexdigest()
+    result=disassemble(path,digest,1,0,8)
+    assert [i["mnemonic"] for i in result["instructions"]]==["nop","ret"]
+    assert result["complete_window"] and result["architecture"]=="aarch64"
+    with pytest.raises(ValueError,match="unaligned"):disassemble(path,digest,1,1,4)
