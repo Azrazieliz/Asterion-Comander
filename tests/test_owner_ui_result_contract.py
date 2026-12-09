@@ -308,3 +308,11 @@ def test_signed_in_download_recovers_exact_pending_or_visible_publication():
     ui=source("BrowserActivity.java")
     assert 'control("Signed-in saves",this::showSignedInSaves)' in ui
     assert 'BrowserDownloadReceipts.verify(getApplicationContext(),row,cancelled::get)' in ui
+
+def test_regional_vpn_import_checks_equivalent_prefix_coverage_then_installed_routes():
+    vpn=source("ControlPrivateVpn.java")
+    admission=method(vpn,"private static Config parseAndValidate(","static boolean directlyAttached(")
+    assert 'VpnRouteScope.completeDualStack(routes)' in admission
+    assert 'VpnRouteScope.privateSubnet(address,mask)' in admission
+    assert 'getDnsServers().isEmpty()' in admission and 'getExcludedApplications().isEmpty()' in admission
+    assert 'ControlVpnVerification.installedFullRoute(context)' in vpn

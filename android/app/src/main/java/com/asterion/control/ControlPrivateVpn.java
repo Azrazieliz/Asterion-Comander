@@ -223,26 +223,23 @@ final class ControlPrivateVpn {
       text.getBytes(StandardCharsets.UTF_8)));
     if(config.getPeers().isEmpty()||config.getPeers().size()>8)
       throw new IllegalArgumentException("Expected one to eight WireGuard peers");
-    int routes=0;
-    boolean v4Default=false,v6Default=false;
+    List<VpnRouteScope.Prefix> routes=new ArrayList<>();
     for(Peer peer:config.getPeers()){
       if(!peer.getEndpoint().isPresent())throw new IllegalArgumentException("Peer endpoint required");
       for(InetNetwork allowed:peer.getAllowedIps()){
-        routes++;
-        java.net.InetAddress network=allowed.getAddress();
+        byte[] address=allowed.getAddress().getAddress();
         int mask=allowed.getMask();
-        if(mask==0){
-          if(network instanceof java.net.Inet6Address)v6Default=true;else v4Default=true;
-        }
         // Split mode is for specific private-device routes, never an indirect
         // default route (two /1s, or a broad public subnet).
-        if(!allowFullTunnel&&!VpnRouteScope.privateSubnet(network.getAddress(),mask))
+        if(!allowFullTunnel&&!VpnRouteScope.privateSubnet(address,mask))
           throw new IllegalArgumentException("Public or broad routes require full-tunnel consent");
+        routes.add(new VpnRouteScope.Prefix(address,mask));
       }
     }
-    if(routes==0)throw new IllegalArgumentException("No permitted tunnel routes");
+    if(routes.isEmpty())throw new IllegalArgumentException("No permitted tunnel routes");
     if(allowFullTunnel){
-      if(!v4Default||!v6Default)throw new IllegalArgumentException("Full tunnel requires IPv4 and IPv6 default routes");
+      if(!VpnRouteScope.completeDualStack(routes))
+        throw new IllegalArgumentException("Full tunnel requires complete IPv4 and IPv6 routes; gaps are not allowed");
       if(config.getInterface().getDnsServers().isEmpty())throw new IllegalArgumentException("Full tunnel DNS required");
       if(!config.getInterface().getExcludedApplications().isEmpty()||!config.getInterface().getIncludedApplications().isEmpty())
         throw new IllegalArgumentException("Full phone tunnel cannot exclude applications");

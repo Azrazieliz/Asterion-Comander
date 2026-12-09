@@ -66,6 +66,15 @@ public final class VpnRouteScopeTest {
     }
     effectiveRoutes("0.0.0.0","203.0.113.0","203.0.113.0","203.0.113.128","203.0.113.8",24);
     effectiveRoutes("::","2001:db8::","2001:db8::","2001:db8:8000::","2001:db8:ffff::1",32);
+    var splitDefaults=new java.util.ArrayList<VpnRouteScope.Prefix>();
+    for(String half:new String[]{"0.0.0.0","128.0.0.0","::","8000::"})
+      splitDefaults.add(new VpnRouteScope.Prefix(ip(half),1));
+    check(VpnRouteScope.completeDualStack(splitDefaults),"Equivalent partitioned defaults are fully routed");
+    var missingV6=new java.util.ArrayList<>(splitDefaults);
+    missingV6.remove(2);
+    check(!VpnRouteScope.completeDualStack(missingV6),"Partial IPv6 coverage does not pass");
+    splitDefaults.add(new VpnRouteScope.Prefix(ip("203.0.113.1"),32,false));
+    check(!VpnRouteScope.completeDualStack(splitDefaults),"A public host hole cannot pass import policy");
     explicitPairedThrow("192.168.1.42");
     explicitPairedThrow("fd00::42");
     System.out.println("VPN scope, exact host complements and effective IPv4/IPv6 coverage cases passed");

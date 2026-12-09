@@ -98,6 +98,12 @@ final class VpnRouteScope {
         }
     }
 
+    /** Import checks the complete declared space without assuming a single
+     * default prefix. Actual OS installation is independently checked later. */
+    static boolean completeDualStack(List<Prefix> routes){
+        return coversExcept(routes,4,null)&&coversExcept(routes,16,null);
+    }
+
     /** Verify the effective VPN coverage, not the union of unicast entries:
      * a more specific throw/unreachable entry can shadow a default route.
      * Only the one exact, independently paired private host may be omitted. */
