@@ -65,8 +65,14 @@ class CapabilitySurfaceTests(unittest.TestCase):
             self.assertIn(item,main_tools)
         for route in ("this::showPhoneAiChat","this::showAssistantSettingsWorkspace",
                       "this::showAppBridgeApprovals","this::showVpnVerification",
-                      "this::showWorkflowWorkspace","this::showCycleStatus"):
+                      "this::showWorkflowWorkspace"):
             self.assertIn(route,main_tools)
+        # Development controls belong in their task context, not primary navigation.
+        self.assertNotIn("showCycleStatus",main_tools)
+        task_workspace=tools.split("private void showWorkflowWorkspace()",1)[1].split(
+            "private void showRemoteWorkspaces()",1)[0]
+        self.assertIn('"Development cycles"',task_workspace)
+        self.assertIn('page.dialog.dismiss();showCycleStatus();',task_workspace)
         for internal in ('showRemoteSection("nexus")','showRemoteSection("transfers")',
                          "this::promptWifiTransfer","this::promptPhoneExport"):
             self.assertNotIn(internal,main_tools)
