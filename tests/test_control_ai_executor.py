@@ -285,6 +285,7 @@ def test_stale_working_source_never_creates_a_candidate_workspace(prepared):
 def test_candidate_receipt_binds_exact_staged_bytes_even_when_git_normalizes_checkout(prepared):
     repo,scratch,task,target=prepared
     (repo/".gitattributes").write_text("*.py text eol=crlf\n")
+    git(repo,"config","core.whitespace","cr-at-eol")
     git(repo,"add",".gitattributes")
     git(repo,"commit","-m","Windows checkout policy fixture")
     replacement="value = 2\r\n"
