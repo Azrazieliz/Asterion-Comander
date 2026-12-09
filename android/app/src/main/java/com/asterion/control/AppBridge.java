@@ -400,6 +400,8 @@ final class AppBridge {
       JSONObject receipt=validatedReceipt(raw,requestId);
       status=receipt.getString("status");
       requireCurrentApproval(ctx,pkg,expected);
+      if(!exactPartnerReceipt(receipt,requestId))
+        return unboundPartnerObservation(pkg,requestId,receipt).put("dispatch_attempted",true);
       synchronized(LOCK){
         requireCurrentApproval(ctx,pkg,expected);
         String current=prefs(ctx).getString(receiptKey,"");
@@ -424,13 +426,24 @@ final class AppBridge {
         .put("retry_safe",false);
     }
   }
+  private static JSONObject unboundPartnerObservation(String pkg,String id,JSONObject receipt)throws Exception{
+    String reported=receipt.getString("status");
+    // Legacy v1 can report progress without echoing the request. Do not
+    // release its result, persist a terminal state, or permit a second send.
+    return new JSONObject().put("ok",false).put("package",pkg).put("request_id",id)
+        .put("status","outcome_unknown").put("partner_reported_status",reported)
+        .put("reason","partner_did_not_echo_operation_identity").put("retry_safe",false);
+  }
+  private static boolean exactPartnerReceipt(JSONObject value,String requested){
+    return PartnerDispatchPolicy.exactReceiptIdentity(requested,value.opt("request_id"));
+  }
   private static JSONObject validatedReceipt(String raw,String requestId)throws Exception{
     if(raw==null||raw.isEmpty()||raw.length()>8192)throw new IllegalStateException("Missing partner receipt");
     JSONObject value=new JSONObject(raw);
     Object ok=value.opt("ok"),status=value.opt("status");
     if(!(ok instanceof Boolean)||!(status instanceof String)||
        !PartnerDispatchPolicy.validReceipt((Boolean)ok,(String)status)||
-       !PartnerDispatchPolicy.exactReceiptIdentity(requestId,value.opt("request_id")))
+       (value.has("request_id")&&!exactPartnerReceipt(value,requestId)))
       throw new IllegalStateException("Invalid partner receipt identity or state");
     return value;
   }
@@ -476,6 +489,8 @@ final class AppBridge {
       JSONObject result=validatedReceipt(raw,requestId);
       String outcome=result.getString("status");
       requireCurrentApproval(ctx,pkg,cert);
+      if(!exactPartnerReceipt(result,requestId))
+        return unboundPartnerObservation(pkg,requestId,result);
       // A cancellation acknowledgement is not proof of cancellation.
       // Store its explicit state, subject to the same monotonic rule.
       if(result.getBoolean("ok")||PartnerDispatchPolicy.terminal(outcome)){
