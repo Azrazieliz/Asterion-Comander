@@ -62,6 +62,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             WorkflowRunnerProbe.run();
             result.putString("workflow_runner","exact_approval_receipt_passed");
             verifyDraftAttachmentBinding();
+            verifyPrivateArtifactExportBinding();
             verifyEncryptedDraftRecovery(context);
             VoiceSessionTraceProbe.run();
             VoiceSessionTraceProbe.verifyDispatchClaims(context);
@@ -104,6 +105,29 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             AssistantTextAttachment.Finish.DISCARDED,"changed conversation cannot receive completed attachment");
         require(attachment.complete(ticket,original,original.revision,original.project,false)==
             AssistantTextAttachment.Finish.STALE,"late result cannot append after returning to original conversation");
+    }
+
+    private static void verifyPrivateArtifactExportBinding(){
+        AssistantConversation original=new AssistantConversation(),different=new AssistantConversation();
+        AssistantConversation.Message answer=new AssistantConversation.Message("artifact-source","assistant","Private result","completed");
+        original.messages.add(answer);
+        AssistantArtifact artifact=AssistantArtifact.create("text","Private bytes");
+        AssistantArtifactExport export=new AssistantArtifactExport();
+        AssistantArtifactExport.Attempt abandoned=export.open(original,answer,artifact);
+        require(export.abandonPickerIfMoved(different)&&!export.active(),"switching conversations retires unaccepted picker scope");
+        AssistantArtifactExport.Attempt replacement=export.open(original,answer,artifact);
+        require(export.pendingPicker(abandoned.requestCode)==null&&export.pendingPicker(replacement.requestCode)==replacement,
+            "stale Android picker cannot consume replacement artifact");
+        require(!export.confirmOutcome(replacement,AssistantArtifactExport.Outcome.VERIFIED),"cannot certify before opening owner destination");
+        require(!export.selectDestination(replacement,original,false)&&!export.active(),"unverified document grant cannot start writing");
+        AssistantArtifactExport.Attempt admitted=export.open(original,answer,artifact);
+        require(export.selectDestination(admitted,original,true)&&export.writing(),"exact source and owner document can proceed once");
+        require(!export.selectDestination(admitted,original,true)&&!export.abandonPickerIfMoved(different),
+            "grant is single use and an admitted transfer is not silently cancelled by navigation");
+        require(!artifact.verified(new byte[artifact.size()])&&artifact.verified(artifact.data()),"readback is exact, not size-only");
+        require(export.confirmOutcome(admitted,AssistantArtifactExport.Outcome.VERIFIED)&&!export.active()&&
+            export.receiptFor(different).isEmpty()&&export.receiptFor(original).contains("read-back verified"),
+            "verified result is visible only in its owning conversation");
     }
 
     private static void verifyEncryptedDraftRecovery(Context context)throws Exception{

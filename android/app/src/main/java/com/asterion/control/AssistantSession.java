@@ -21,7 +21,8 @@ final class AssistantSession {
     private InferenceGate.Request activeRequest;
     private boolean actionBusy;
     private InferenceGate.Request modelImportRequest;
-    AssistantArtifact pendingArtifact;
+    final AssistantArtifactExport artifactExport=new AssistantArtifactExport();
+    final ExecutorService artifactExportWork=Executors.newSingleThreadExecutor();
     boolean importingModel(){return modelImportRequest!=null;}
     boolean busy(){return actionBusy||conversation.running()||importingModel();}
     private long lastNotification;

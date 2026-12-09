@@ -35,7 +35,7 @@ public final class AssistantActivity extends Activity {
     private final Runnable observer=this::render;
     private LinearLayout root,body;
     private ScrollView transcript;
-    private TextView title,status,send,model,project,selectedDocument;
+    private TextView title,status,send,model,project,selectedDocument,artifactStatus;
     private EditText composer;
     private int bg,text,muted,panel,accent,edge;
     private TextToSpeech speech;
@@ -61,6 +61,7 @@ public final class AssistantActivity extends Activity {
     private String liveText="";
     private boolean alive=true;
     private String pendingSourceProject;
+    private boolean artifactOutcomeLost;
     private final AssistantTextAttachment textAttachment=new AssistantTextAttachment();
     private final java.util.concurrent.ThreadPoolExecutor attachmentReader=new java.util.concurrent.ThreadPoolExecutor(
         1,1,0L,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1));
@@ -119,9 +120,12 @@ public final class AssistantActivity extends Activity {
     }
     private void updateStatus(String value){status.setText(value);status.setVisibility(value==null||value.isBlank()?View.GONE:View.VISIBLE);}
     @Override public void onCreate(Bundle state){super.onCreate(state);
+        artifactOutcomeLost=state!=null&&state.getBoolean("artifact_export_in_progress",false)&&
+            !session.processInstance.equals(state.getString("assistant_process",""));
         if(state!=null){
             AssistantTextAttachment.restoreRequestFloor(state.getInt("draft_attachment_request_floor",0));
             AssistantDictation.restoreRequestFloor(state.getInt("dictation_request_floor",0));
+            AssistantArtifactExport.restoreRequestFloor(state.getInt("artifact_request_floor",0));
         }
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         bg=dark?0xFF0D1015:0xFFF7F8FA;panel=dark?0xFF191D25:Color.WHITE;
@@ -151,6 +155,8 @@ public final class AssistantActivity extends Activity {
         body.setPadding(dp(20),dp(8),dp(20),dp(20));transcript.addView(body);
         root.addView(transcript,new LinearLayout.LayoutParams(-1,0,1));
         status=label("",12,muted,false);status.setPadding(dp(20),dp(6),dp(20),dp(6));status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(status);
+        artifactStatus=label("",12,muted,false);artifactStatus.setPadding(dp(20),dp(6),dp(20),dp(6));
+        artifactStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(artifactStatus);
         LinearLayout box=DesignSystem.vertical(this);box.setPadding(dp(12),dp(6),dp(12),dp(10));
         selectedDocument=control("",()->{
             if(!idle())return;
@@ -249,6 +255,8 @@ public final class AssistantActivity extends Activity {
             state.putString("assistant_conversation_id",session.conversation.id);
         state.putInt("draft_attachment_request_floor",AssistantTextAttachment.requestFloor());
         state.putInt("dictation_request_floor",AssistantDictation.requestFloor());
+        state.putInt("artifact_request_floor",AssistantArtifactExport.requestFloor());
+        state.putBoolean("artifact_export_in_progress",artifactOutcomeLost||session.artifactExport.active());
         super.onSaveInstanceState(state);
     }
     private void persistDraftOnLeave(){
@@ -303,6 +311,8 @@ public final class AssistantActivity extends Activity {
         send.setContentDescription(c.running()||session.importingModel()?"Stop response":"Send message");
         send.setEnabled(!session.busy()||c.running()||session.importingModel());
         updateStatus(!session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
+        session.artifactExport.abandonPickerIfMoved(c);
+        renderArtifactStatus(c);
         boolean atBottom=transcript.getChildCount()==0||body.getHeight()-transcript.getScrollY()-transcript.getHeight()<dp(120);
         boolean rebuild=!drawnConversation.equals(c.id)||drawnRevision!=c.revision||drawnCount!=c.messages.size()||drawnRunning!=c.running();
         if(rebuild){
@@ -327,7 +337,7 @@ public final class AssistantActivity extends Activity {
                 if(m.state.equals("running")){liveAnswer=answer;liveText=m.text;}
                 if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced)
                     AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),
-                        this::exportArtifact,interfaceHost(c,m));
+                        artifact->exportArtifact(c,m,artifact),interfaceHost(c,m));
                 else AssistantMarkdown.render(this,answer,m.text,text,muted,panel);
                 if(!m.state.equals("running")){
                     LinearLayout tools=DesignSystem.horizontal(this);
@@ -905,15 +915,79 @@ public final class AssistantActivity extends Activity {
             audioUi.postDelayed(answerSpeechTimeout,420_000L);
         }catch(RuntimeException failure){stopAnswerSpeech();notice("Requested speech playback unavailable.");}
     }
-    private void exportArtifact(AssistantArtifact artifact){
-        if(!idle())return;
-        if(session.pendingArtifact!=null){notice("Finish the current file picker first.");return;}
-        session.pendingArtifact=artifact;
+    private void renderArtifactStatus(AssistantConversation current){
+        String receipt=session.artifactExport.receiptFor(current);
+        if(receipt.isEmpty()&&artifactOutcomeLost)
+            receipt="An earlier export was interrupted. Check the selected file before exporting again; no retry was attempted.";
+        if(!receipt.contentEquals(artifactStatus.getText()))artifactStatus.setText(receipt);
+        artifactStatus.setVisibility(receipt.isEmpty()?View.GONE:View.VISIBLE);
+    }
+    private void exportArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact){
+        if(!idle()||session.conversation!=owner)return;
+        if(session.artifactExport.active()){notice("Finish the current file selection or export first.");return;}
+        AssistantArtifactExport.Attempt attempt=null;
         try{
+            attempt=session.artifactExport.open(owner,source,artifact);
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(artifact.mime).addCategory(Intent.CATEGORY_OPENABLE);
             intent.putExtra(Intent.EXTRA_TITLE,artifact.filename);
-            startActivityForResult(intent,212);
-        }catch(Exception unavailable){session.pendingArtifact=null;notice("No document provider is available for this file.");}
+            artifactOutcomeLost=false;renderArtifactStatus(owner);
+            startActivityForResult(intent,attempt.requestCode);
+        }catch(RuntimeException unavailable){
+            if(attempt!=null){session.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.REFUSED);renderArtifactStatus(owner);}
+            notice("The answer changed or no document provider is available for this file.");
+        }
+    }
+    private void onExportDestination(int request,int result,Intent data){
+        AssistantArtifactExport.Attempt attempt=session.artifactExport.pendingPicker(request);
+        if(attempt==null){
+            if(result==RESULT_OK)notice("Export selection expired. Control did not write any contents for it.");
+            return;
+        }
+        if(result!=RESULT_OK||data==null||data.getData()==null){
+            session.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.CANCELLED);
+            renderArtifactStatus(session.conversation);return;
+        }
+        final android.net.Uri destination=data.getData();
+        final android.content.Context app=getApplicationContext();
+        boolean valid;
+        try{
+            valid="content".equals(destination.getScheme())&&android.provider.DocumentsContract.isDocumentUri(app,destination)&&
+                app.checkUriPermission(destination,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }catch(RuntimeException invalid){valid=false;}
+        if(!session.artifactExport.selectDestination(attempt,session.conversation,valid)){
+            renderArtifactStatus(session.conversation);return;
+        }
+        renderArtifactStatus(session.conversation);
+        AssistantSession ownerSession=session;
+        final Handler main=audioUi;
+        try{
+            ownerSession.artifactExportWork.execute(()->{
+                AssistantArtifactExport.Outcome outcome=AssistantArtifactExport.Outcome.UNVERIFIED;
+                byte[] source=attempt.artifact.data();
+                try{
+                    android.content.ContentResolver provider=app.getContentResolver();
+                    try(java.io.OutputStream out=provider.openOutputStream(destination,"wt")){
+                        if(out==null)throw new java.io.IOException("no_output_stream");
+                        out.write(source);out.flush();
+                    }
+                    boolean matches;
+                    try(java.io.InputStream in=provider.openInputStream(destination)){
+                        if(in==null)throw new java.io.IOException("no_readback_stream");
+                        byte[] readback=in.readNBytes(source.length+1);
+                        try{matches=attempt.artifact.verified(readback);}
+                        finally{java.util.Arrays.fill(readback,(byte)0);}
+                    }
+                    if(matches)outcome=AssistantArtifactExport.Outcome.VERIFIED;
+                }catch(Exception unavailable){/* A provider may have written some bytes; never claim success. */}
+                finally{java.util.Arrays.fill(source,(byte)0);}
+                AssistantArtifactExport.Outcome observed=outcome;
+                main.post(()->{if(ownerSession.artifactExport.confirmOutcome(attempt,observed))ownerSession.changed();});
+            });
+        }catch(java.util.concurrent.RejectedExecutionException closed){
+            session.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.REFUSED);
+            renderArtifactStatus(session.conversation);
+        }
     }
     private void chooseVisionArtifact(){
         if(!idle())return;
@@ -1063,6 +1137,7 @@ public final class AssistantActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(AssistantTextAttachment.isPickerRequest(request)){onDraftTextSelection(request,result,data);return;}
+        if(AssistantArtifactExport.isPickerRequest(request)){onExportDestination(request,result,data);return;}
         if(request==219){
             String conversationId=pendingSourceProject;pendingSourceProject=null;
             if(result!=RESULT_OK||data==null||data.getData()==null||!idle()||
@@ -1104,28 +1179,6 @@ public final class AssistantActivity extends Activity {
                 }})
                 .setNegativeButton("Cancel",null).show();
             return;
-        }
-        if(request==212){
-            AssistantArtifact artifact=session.pendingArtifact;session.pendingArtifact=null;
-            if(result!=RESULT_OK||data==null||data.getData()==null)return;
-            if(artifact==null){notice("Export context was lost before writing. No file write was attempted.");return;}
-            android.net.Uri uri=data.getData();
-            android.content.Context app=getApplicationContext();
-            notice("Writing and verifying selected file");
-            session.work.execute(()->{
-                String outcome;
-                try{
-                    try(java.io.OutputStream out=app.getContentResolver().openOutputStream(uri,"w")){
-                        if(out==null)throw new java.io.IOException("no_output_stream");
-                        out.write(artifact.data());out.flush();
-                    }
-                    try(java.io.InputStream in=app.getContentResolver().openInputStream(uri)){
-                        if(in==null||!artifact.verified(in.readNBytes(artifact.size()+1)))throw new java.io.IOException("readback_mismatch");
-                    }
-                    outcome="File saved and read-back verified ("+artifact.size()+" bytes).";
-                }catch(Exception failure){outcome="Export outcome unverified. A partial file may exist at the selected destination.";}
-                String report=outcome;runOnUiThread(()->{if(alive)notice(report);});
-            });return;
         }
         if(request==214){
             String scope=pendingSourceProject;pendingSourceProject=null;
