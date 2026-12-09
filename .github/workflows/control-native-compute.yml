@@ -63,7 +63,26 @@ jobs:
           test -s "$SDK/platforms/android-37.0/android.jar"
       - name: Build isolated debug packages
         working-directory: android
-        run: gradle --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            # Explicit dependency throttling only; do not retry compiler,
+            # test, SDK, signing, or ordinary dependency-resolution failures.
+            if ! grep -Eiq 'Could not (GET|HEAD).*https://repo\.maven\.apache\.org/.*(429|Too Many Requests)|Received status code 429 from server: Too Many Requests' "$log"; then
+              exit 1
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Maven dependency rate limit persisted after three attempts" >&2
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
       - name: Verify symbolic intelligence and native assistant generation, memory admission and retained UI on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:

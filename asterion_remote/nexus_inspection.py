@@ -605,7 +605,12 @@ class Inspector:
                 not hmac.compare_digest(lease["secret"],stream_identity(secret)) or
                 not hmac.compare_digest(lease["owner"],stream_identity(configured_token()))):
             raise HTTPException(401,"Original stream requires its current private lease")
-        if backend.authorize(token,record["asset"])!=revision or revision!=record["grant_revision"]:
+        try:
+            permitted=backend.authorize(token,record["asset"])
+        except Exception as error:
+            if getattr(error,"status_code",getattr(error,"status",0)) in (401,403):self._clear()
+            raise _error(error) from None
+        if permitted!=revision or revision!=record["grant_revision"]:
             self._clear();raise HTTPException(401,"Nexus grant changed")
         if self.clock()>=record["expires"]:
             self._clear();raise HTTPException(404,"Original stream expired")

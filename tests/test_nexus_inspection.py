@@ -504,11 +504,18 @@ def test_private_stream_revokes_on_replacement_scope_owner_and_close(env,monkeyp
     assert next(chunks)==backend.raw[:5]
     backend.deny=True
     with pytest.raises(HTTPException):next(chunks)
+    assert inspector.selected is None
     backend.deny=False
+    assert client.get(url).status_code==404
+    # Renew the original only via the owner-authorized acquisition path.
+    renewed=client.post("/api/v1/nexus-inspection/open-large",
+        json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}).json()
+    new_body={"inspection_id":renewed["inspection_id"],"mode":"media"}
+    url=client.post("/api/v1/nexus-inspection/stream-open",json=new_body).json()["url"]
     monkeypatch.setenv("ASTERION_API_TOKEN","changed-owner-"+("x"*40))
-    assert client.get(url).status_code in (401,404)
+    assert client.get(url).status_code==401
     monkeypatch.setenv("ASTERION_API_TOKEN",TOKEN)
-    client.post("/api/v1/nexus-inspection/close",json={"inspection_id":record["inspection_id"]})
+    client.post("/api/v1/nexus-inspection/close",json={"inspection_id":renewed["inspection_id"]})
     assert client.get(url).status_code==404
 
 
