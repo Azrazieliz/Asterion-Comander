@@ -134,9 +134,34 @@ final class VoiceSessionTraceProbe {
         require(dictation.takeFinal(next,otherDraft,4,8,"en-US",false)==AssistantDictation.Outcome.DISCARD,
             "authorization failure or deadline refuses final insertion");
     }
+    private static void verifyExactVoiceStartup(){
+        VoiceTransportPolicy.Startup startup=new VoiceTransportPolicy.Startup();
+        VoiceTransportPolicy.Startup.Attempt talk=startup.admit(VoiceTransportPolicy.Startup.Kind.TALK,"",100);
+        require(startup.admit(VoiceTransportPolicy.Startup.Kind.TEST,"queued-over-talk",150)==null,
+            "a self-test cannot replace a starting Talk");
+        require(startup.finish(talk,false,false,3000)==VoiceTransportPolicy.Startup.Outcome.WAIT,
+            "optional speaker gets its bounded admission window");
+        require(startup.finish(talk,false,false,3100)==VoiceTransportPolicy.Startup.Outcome.MICROPHONE_ONLY,
+            "manual request goes directly to microphone after missing speaker callback");
+        require(startup.finish(talk,true,true,3101)==VoiceTransportPolicy.Startup.Outcome.STALE,
+            "late initialization cannot replay that Talk");
+        VoiceTransportPolicy.Startup.Attempt test=startup.admit(VoiceTransportPolicy.Startup.Kind.TEST,"exact-test",4000);
+        require(startup.finish(test,false,false,19000)==VoiceTransportPolicy.Startup.Outcome.SPEAKER_FAILED,
+            "self-test without speaker initialization cannot proceed to microphone or report success");
+        VoiceTransportPolicy.Startup.Attempt removed=startup.admit(VoiceTransportPolicy.Startup.Kind.TALK,"",21000);
+        require(startup.cancel()==removed,"owner interruption retires waiting startup");
+        VoiceTransportPolicy.Startup.Attempt replacement=startup.admit(VoiceTransportPolicy.Startup.Kind.TEST,"later-test",21001);
+        require(startup.finish(removed,true,true,21002)==VoiceTransportPolicy.Startup.Outcome.STALE&&
+            startup.finish(replacement,true,true,21002)==VoiceTransportPolicy.Startup.Outcome.SPEAK,
+            "an old completion cannot consume the later test");
+        VoiceTransportPolicy.Startup.Attempt unavailable=startup.admit(VoiceTransportPolicy.Startup.Kind.TALK,"",22000);
+        require(startup.finish(unavailable,true,false,22001)==VoiceTransportPolicy.Startup.Outcome.MICROPHONE_ONLY,
+            "confirmed TTS failure does not delay a microphone-only Talk");
+    }
     static void run()throws Exception{
         verifyAnswerReadbackBinding();
         verifyExactDictationFinal();
+        verifyExactVoiceStartup();
         VoiceSessionTrace trace=new VoiceSessionTrace();
         trace.admit("first",100);
         JSONObject row=trace.report("first",105);

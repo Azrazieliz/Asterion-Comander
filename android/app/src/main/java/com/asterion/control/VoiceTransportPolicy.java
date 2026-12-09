@@ -38,6 +38,29 @@ final class VoiceTransportPolicy {
         }
     }
 
+    /** Exact queue for one foreground request waiting for the optional speaker.
+     * Initialization and timeout race at most once; a test never skips its speaker. */
+    static final class Startup {
+        enum Kind {TALK, TEST}
+        enum Outcome {WAIT, SPEAK, MICROPHONE_ONLY, SPEAKER_FAILED, STALE}
+        record Attempt(Kind kind,String testId,long deadlineMs){}
+        private Attempt pending;
+        synchronized Attempt admit(Kind kind,String testId,long now){
+            if(pending!=null)return null;
+            pending=new Attempt(kind,testId,now+(kind==Kind.TALK?3_000L:15_000L));
+            return pending;
+        }
+        synchronized Attempt pending(){return pending;}
+        synchronized Outcome finish(Attempt exact,boolean engineKnown,boolean engineReady,long now){
+            if(exact==null||pending!=exact)return Outcome.STALE;
+            if(now<exact.deadlineMs()&&!engineKnown)return Outcome.WAIT;
+            pending=null;
+            if(engineReady&&now<exact.deadlineMs())return Outcome.SPEAK;
+            return exact.kind()==Kind.TALK?Outcome.MICROPHONE_ONLY:Outcome.SPEAKER_FAILED;
+        }
+        synchronized Attempt cancel(){Attempt previous=pending;pending=null;return previous;}
+    }
+
     /** TTS receives a private utterance token, never the reusable caller ID.
      * Only the admitted utterance may advance to the microphone, once. */
     static final class Playback {
