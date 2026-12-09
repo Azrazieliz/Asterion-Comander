@@ -1449,8 +1449,8 @@ public final class MainActivity extends Activity {
             catch(Exception e){toast(e.getMessage());}
           }).show();
       });
-      page.row("settings","Import provider profile","Add a WireGuard exit you already have access to",()->{
-        page.dialog.dismiss();showVpnImportType();
+      if(!active)page.row("settings","Import a country profile","Use a WireGuard profile from a provider with an exit in the country you want",()->{
+        page.dialog.dismiss();showVpnImportType(true);
       });
       page.show();
     }catch(Exception e){toast("Saved exits could not be opened");}
@@ -1474,9 +1474,11 @@ public final class MainActivity extends Activity {
       })
       .setNegativeButton("Not now",null).show();
   }
-  private void showVpnImportType(){
+  private void showVpnImportType(){showVpnImportType(false);}
+  private void showVpnImportType(boolean regional){
     LinearLayout page=v();pad(page,16,12);
-    rowTitle(page,"Choose traffic routing","Select what this profile will protect.",icon("shield",DesignSystem.TEAL,24));
+    rowTitle(page,"Choose traffic routing",regional?"Public country changes need entire-phone routing.":
+      "Select what this profile will protect.",icon("shield",DesignSystem.TEAL,24));
     gap(page,16);
     android.widget.RadioGroup choices=new android.widget.RadioGroup(this);
     int split=View.generateViewId(),full=View.generateViewId();
@@ -1484,9 +1486,9 @@ public final class MainActivity extends Activity {
     android.widget.RadioButton allRoutes=scopeOption(full,"Entire phone","Route public IPv4 and IPv6 traffic through the imported VPN; requires Android approval.");
     choices.addView(privateRoutes,new android.widget.RadioGroup.LayoutParams(-1,-2));
     android.widget.RadioGroup.LayoutParams second=new android.widget.RadioGroup.LayoutParams(-1,-2);second.topMargin=dp(10);choices.addView(allRoutes,second);
-    choices.check(split);wide(page,choices);
+    choices.check(regional?full:split);wide(page,choices);
     AlertDialog dialog=new AlertDialog.Builder(this).setView(page).setNegativeButton("Cancel",null)
-      .setPositiveButton("Continue",(d,w)->showVpnImportMethod(choices.getCheckedRadioButtonId()==full)).create();
+      .setPositiveButton("Continue",(d,w)->showVpnImportMethod(choices.getCheckedRadioButtonId()==full,regional)).create();
     dialog.show();
   }
   private android.widget.RadioButton scopeOption(int id,String title,String description){
@@ -1496,11 +1498,11 @@ public final class MainActivity extends Activity {
     option.setPadding(dp(12),dp(12),dp(12),dp(12));option.setMinimumHeight(dp(88));
     option.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,14));return option;
   }
-  private void showVpnImportMethod(boolean fullTunnel){
+  private void showVpnImportMethod(boolean fullTunnel,boolean regional){
     LinearLayout body=v();pad(body,16,10);
     wide(body,t(fullTunnel?"Entire phone routing":"Private-device routing",14,DesignSystem.TEAL,true));gap(body,8);
     AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Import VPN profile").setView(body)
-      .setNegativeButton("Back",(d,w)->showVpnImportType()).create();
+      .setNegativeButton("Back",(d,w)->showVpnImportType(regional)).create();
     settingRow(body,"storage","Select a .conf file","Open Android's local document picker",()->{
       dialog.dismiss();pendingVpnFullTunnel=fullTunnel;
       Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);picker.addCategory(Intent.CATEGORY_OPENABLE);picker.setType("*/*");

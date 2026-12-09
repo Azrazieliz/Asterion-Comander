@@ -261,3 +261,13 @@ def test_exit_status_reuse_is_local_and_bound_to_live_route_profile_and_target()
     assert "handler.removeCallbacks(showLatest)" in screen
     assert "observeExit(" not in screen
     assert "This does not verify how a particular site sees your location." in screen
+
+def test_country_profile_import_leads_to_full_route_but_keeps_scope_consent():
+    main=source("MainActivity.java")
+    saved=method(main,"private void showSavedVpnExits(){","private void showFreeVpnConfigSetup(")
+    assert 'if(!active)page.row("settings","Import a country profile"' in saved
+    assert "showVpnImportType(true)" in saved
+    scope=method(main,"private void showVpnImportType(boolean regional)","private android.widget.RadioButton scopeOption(")
+    assert 'choices.check(regional?full:split)' in scope
+    assert 'showVpnImportMethod(choices.getCheckedRadioButtonId()==full,regional)' in scope
+    assert 'Disconnect' in saved
