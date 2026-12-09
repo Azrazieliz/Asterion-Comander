@@ -206,6 +206,16 @@ public final class BrowserNavigationPolicyTest {
         fragments.include("three",routeB);
         equal(true,fragments.document()==null);
         equal(true,fragments.uniqueSource()==null);
+        String publishingTab="https://publisher.example.test/account?page=7#visible";
+        String embedded="https://widgets.example.net/forms?id=widgets%2Fstate";
+        equal(embedded,BrowserNavigationPolicy.resourceRulePage(publishingTab,java.util.Map.of("referer",embedded)));
+        equal("https://widgets.example.net/",BrowserNavigationPolicy.resourceRulePage(publishingTab,
+            java.util.Map.of("Referer","https://widgets.example.net/")));
+        equal(publishingTab,BrowserNavigationPolicy.resourceRulePage(publishingTab,
+            java.util.Map.of("Referer",embedded,"REFERER","https://unrelated.example.test/other")));
+        for(String invalidReferrer:new String[]{embedded+"#state","https://person:token@widgets.example.net/forms",
+            embedded+",https://unrelated.example.test/forms","file:///data/browser/profile"})
+            equal(publishingTab,BrowserNavigationPolicy.resourceRulePage(publishingTab,java.util.Map.of("Referer",invalidReferrer)));
         System.out.println("BrowserNavigationPolicy: "+assertions+" assertions passed");
     }
 }

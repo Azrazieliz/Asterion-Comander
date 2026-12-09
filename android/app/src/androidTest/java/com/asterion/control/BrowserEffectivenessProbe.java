@@ -122,6 +122,30 @@ final class BrowserEffectivenessProbe {
         instrument.runOnMainSync(()->view.evaluateJavascript(script,ignored->completed.countDown()));
         require(completed.await(4,TimeUnit.SECONDS),"navigation fixture script did not run");
     }
+    private static WebResourceRequest embeddedResource(String referrer){
+        return new WebResourceRequest(){
+            @Override public android.net.Uri getUrl(){return android.net.Uri.parse("https://ad-fixture.test/resource");}
+            @Override public boolean isForMainFrame(){return false;}
+            @Override public boolean isRedirect(){return false;}
+            @Override public boolean hasGesture(){return false;}
+            @Override public String getMethod(){return "GET";}
+            @Override public java.util.Map<String,String> getRequestHeaders(){
+                return referrer==null?java.util.Map.of("Sec-Fetch-Dest","script"):
+                    java.util.Map.of("Sec-Fetch-Dest","script","Referer",referrer);
+            }
+        };
+    }
+    private static void verifyFrameScope(BrowserProtection shield){
+        String tab="https://publisher-fixture.test/active";
+        require(shield.intercept(embeddedResource("https://widget-fixture.test/form"),tab)!=null,"embedded resource did not use frame rule scope");
+        require(shield.intercept(embeddedResource("https://widget-fixture.test/"),tab)!=null,"reduced frame referrer lost host scope");
+        require(shield.intercept(embeddedResource(null),tab)==null,"missing frame context invented a scoped rule match");
+        require(shield.intercept(embeddedResource("https://widget-fixture.test/form#local"),tab)==null,"invalid wire referrer entered rule scope");
+        require(shield.intercept(embeddedResource("https://widget-fixture.test/allowed"),tab)!=null,"frame referrer granted whole-document allow");
+        shield.allowSite(tab,true);
+        try{require(shield.intercept(embeddedResource("https://widget-fixture.test/form"),tab)==null,"owner's top-tab exception lost authority");}
+        finally{shield.allowSite(tab,false);}
+    }
     private static void delete(File node){
         File[] children=node.listFiles();if(children!=null)for(File child:children)delete(child);
         node.delete();
@@ -141,6 +165,8 @@ final class BrowserEffectivenessProbe {
             StringBuilder list=new StringBuilder("[Adblock Plus 2.0]\n");
             for(int i=0;i<1200;i++)list.append("||unused-probe-").append(i).append(".test^\n");
             list.append(AD).append("\n").append(TRACK).append("\n")
+                .append("||ad-fixture.test/resource$script,domain=widget-fixture.test\n")
+                .append("@@|https://widget-fixture.test/allowed|$document\n")
                 .append("##.probe-ad\n127.0.0.1#@#.probe-ad.probe-excepted\n");
             // Exceptions must match the selector being removed. Use a distinct
             // targeted hide for the excepted element and an exact exception.
@@ -217,6 +243,7 @@ final class BrowserEffectivenessProbe {
                 appHits=origin.count(APP),dataHits=origin.count(DATA);
             require(adHits>0&&trackerHits>0&&appHits>0&&dataHits>0,"baseline server observations missing");
             shield.setEnabled(true);
+            verifyFrameScope(shield);
             JSONObject after=observe(instrument,view[0],page+"?q=protected",true);
             require(!after.getBoolean("ad")&&after.getBoolean("app")&&after.getInt("tracker")==403&&
                 after.getInt("data")==200&&after.getBoolean("content")&&!after.getBoolean("excepted"),"protected browser DOM/network behavior");
@@ -254,6 +281,7 @@ final class BrowserEffectivenessProbe {
             return new JSONObject().put("scope","isolated_loopback_fixture")
                 .put("exact_committed_history_checks",4)
                 .put("http_failure_exact_get_recovery",true)
+                .put("embedded_scope_assertions",6)
                 .put("baseline_ad_requests",2).put("blocked_ad_requests",2)
                 .put("allowed_resource_checks",2).put("cosmetic_hidden_checks",1)
                 .put("cosmetic_exception_checks",1).put("owner_site_exception_restored",true)

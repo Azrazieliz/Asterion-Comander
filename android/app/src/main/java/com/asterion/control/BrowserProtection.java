@@ -167,13 +167,18 @@ final class BrowserProtection {
         if(h.isEmpty()||h.length()>180)throw new IllegalArgumentException("No valid site");
         pref.edit().putBoolean("allow:"+h,value).apply();
     }
-    private boolean blocks(String resource,String page,String type,boolean navigation){
-        if(!enabled||isAllowedSite(page))return false;
-        String target=host(resource),origin=host(page);
+    private boolean blocks(String resource,String rulePage,String tabPage,String type,boolean navigation){
+        // An owner exception for the visited site remains authoritative for
+        // the entire tab, even when an embedded frame supplied the referrer.
+        if(!enabled||isAllowedSite(tabPage))return false;
+        String target=host(resource),origin=host(rulePage);
         if(target.isEmpty()||origin.isEmpty())return false;
         Rules rules=active.get();
-        if(rules.network.documentAllowed(page))return false;
-        int decision=rules.network.decision(resource,page,type,navigation);
+        // Whole-document exceptions need the document actually associated
+        // with this view. A network referrer may be reduced by policy, and is
+        // not equivalent to a committed frame address.
+        if(rules.network.documentAllowed(tabPage))return false;
+        int decision=rules.network.decision(resource,rulePage,type,navigation);
         if(decision!=0)return decision>0;
         // The small bootstrap list remains third-party only.
         String canonical=BrowserSiteBoundary.canonicalHost(target);
@@ -181,11 +186,22 @@ final class BrowserProtection {
             sites.canonicalParty(canonical,BrowserSiteBoundary.canonicalHost(origin))==BrowserSiteBoundary.Party.THIRD;
     }
     boolean blocks(String resource,String page){
-        return blocks(resource,page,"",true);
+        return blocks(resource,page,page,"",true);
     }
-    WebResourceResponse intercept(WebResourceRequest req,String page){
-        if(req==null||req.isForMainFrame()||
-           !blocks(req.getUrl().toString(),page,BrowserNetworkRules.requestType(req.getRequestHeaders()),false))return null;
+    WebResourceResponse intercept(WebResourceRequest req,String tabPage){
+        if(req==null||req.isForMainFrame())return null;
+        Map<String,String> headers=req.getRequestHeaders();
+        return interceptResource(req,BrowserNavigationPolicy.resourceRulePage(tabPage,headers),tabPage,headers);
+    }
+    WebResourceResponse interceptWorker(WebResourceRequest req,String committedPage){
+        if(req==null||req.isForMainFrame())return null;
+        // WorkerShield has already bound the wire referrer to this exact
+        // committed profile document. Do not resolve it a second time.
+        return interceptResource(req,committedPage,committedPage,req.getRequestHeaders());
+    }
+    private WebResourceResponse interceptResource(WebResourceRequest req,String rulePage,String tabPage,
+            Map<String,String> headers){
+        if(!blocks(req.getUrl().toString(),rulePage,tabPage,BrowserNetworkRules.requestType(headers),false))return null;
         return new WebResourceResponse("text/plain","UTF-8",403,
             "Blocked by Asterion Browser",
             Collections.singletonMap("Cache-Control","no-store"),

@@ -51,7 +51,7 @@ final class BrowserWorkerShield {
         if(document==null)return null;
         Page exact=context.uniqueSource();
         if(exact!=null&&(!document.equals(exact.url.get())||!scope.pages.containsValue(exact)))return null;
-        WebResourceResponse denied=protection.intercept(request,document);
+        WebResourceResponse denied=protection.interceptWorker(request,document);
         if(denied!=null&&exact!=null&&document.equals(exact.url.get())&&scope.pages.containsValue(exact))exact.blocked.run();
         return denied;
     }

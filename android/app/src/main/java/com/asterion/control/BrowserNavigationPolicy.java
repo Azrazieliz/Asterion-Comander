@@ -188,10 +188,9 @@ final class BrowserNavigationPolicy {
     static String committedSessionUrl(String current,String committed,String failed){
         return sameDocument(committed,current)&&!current.equals(failed)?sessionUrl(current):HOME;
     }
-    /** Fetch strips fragments from Referer. A path/query can still identify
-     * a WebView document exactly; an origin-only Referer cannot distinguish
-     * the root document from a reduced referrer sent by another page. */
-    static String exactWorkerReferrer(Map<String,String> headers){
+    /** The browser supplies a singleton Referer, not a list. Ignore
+     * conflicting spellings, impossible wire fragments and credentials. */
+    private static String observedHttpReferrer(Map<String,String> headers){
         if(headers==null)return "";
         String referrer=null;
         for(Map.Entry<String,String> entry:headers.entrySet()){
@@ -201,9 +200,25 @@ final class BrowserNavigationPolicy {
             referrer=value;
         }
         if(referrer==null||referrer.length()>8192||referrer.indexOf('#')>=0||referrer.indexOf(',')>=0||!isWeb(referrer))return "";
+        return referrer;
+    }
+    private static boolean offersDocumentPath(String referrer){
         URI address=URI.create(referrer);
         String path=address.getRawPath(),query=address.getRawQuery();
-        return (path==null||path.isEmpty()||"/".equals(path))&&(query==null||query.isEmpty())?"":referrer;
+        return path!=null&&!path.isEmpty()&&!"/".equals(path)||query!=null&&!query.isEmpty();
+    }
+    /** Fetch strips fragments from Referer. An origin-only value cannot
+     * distinguish a root document from a reduced referrer of another page. */
+    static String exactWorkerReferrer(Map<String,String> headers){
+        String referrer=observedHttpReferrer(headers);
+        return !referrer.isEmpty()&&offersDocumentPath(referrer)?referrer:"";
+    }
+    static String resourceRulePage(String tabPage,Map<String,String> headers){
+        String referrer=observedHttpReferrer(headers);
+        // WebView can supply the requesting frame's authority even when
+        // the referrer is reduced to an origin. This is sufficient for
+        // network domain/party matching, not document-wide exceptions.
+        return referrer.isEmpty()?tabPage:referrer;
     }
     static final class WorkerContext<T> {
         private final String wireReferrer;
