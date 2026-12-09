@@ -32,6 +32,14 @@ Next: prove and extend physical VPN/Android/Windows continuity and native relay 
 - Repository symbol retrieval pages exact reviewed blobs and reports unread sources; candidate staging and its isolation receipt name the exact committed bytes/tree. Diagnostic traces do not inherit another retry's completion. No tests, builds, emulator, benchmark or CI launched for these changes.
 - Still open at source: full coordinated Android input/recovery, broader browser filtering support, durable end-to-end typed workflows across signed partner apps, and remaining engineering/laboratory integration. Independent build/runtime evidence and all 85 original physical findings remain deferred, not closed.
 
+### Signed workflows, browser, transfer and isolation continuation
+
+- Explicit signed app actions now run in an owner-approved workflow only with an exact dependent completion check. The durable per-step reference is reserved before dispatch. A retained read-only verification queries only the original paired phone and never replays an action or resumes an interrupted workflow. Scheduled workflows may observe an exact operation but do not gain partner mutation authority. Legacy partner replies without their own matching operation ID do not prove completion.
+- Active browser windows share one verified shield generation with no reload on policy changes. Private workers and asynchronous cleanup follow the actual native profile. Android prepared exports verify every touched original block; downloaded pending files undergo exact readback before publication and again afterward.
+- VPN IP checks compare measured in-tunnel observations and only report actual observed address changes, not automatic rotation or leak-free routing. Existing owner DNS endpoints can separately opt into an exact Windows private IPv4 listener for an owner-configured NAT route. This is not a DNS/firewall/router or device change.
+- Isolated engineering snapshots now materialize verified staged Git blobs, and runner receipts require bounded full transcript identity plus verified container retirement. Assistant dictation binds a final result to the original draft; private answer exports write and reread the exact owner-selected document.
+- Source-only: no builds, tests, CI dispatches, benchmark, device actions, or release. General unattended partner transitions, additional specialist provider coverage, fully verified VPN rotation/leaks, cross-device deployment and all 85 original physical acceptance findings remain open.
+
 ---
 
 # 2026-12-07 — Recovery qualification, dispatch freshness and private multi-media original access
