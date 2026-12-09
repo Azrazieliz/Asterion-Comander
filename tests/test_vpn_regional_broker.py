@@ -210,7 +210,7 @@ def test_invalid_body_is_rejected_at_direct_and_reverse_boundaries(env, monkeypa
         assert client.post(broker.API_PATH, content=raw, headers=headers).status_code == 400
         assert client.post(broker.API_PATH, content=b" " * (broker.MAX_REQUEST_BYTES + 1), headers=headers).status_code == 413
     command = {"method": "POST", "path": broker.API_PATH, "bearer": WINDOWS, "body": ATTEMPT}
-    assert reverse.allowed("POST", broker.API_PATH) and not reverse.allowed("GET", broker.API_PATH)
+    assert reverse.allowed("POST", broker.API_PATH) and reverse.allowed("GET", broker.API_PATH)
     assert not reverse.allowed("POST", broker.API_PATH + "?host=untrusted")
     assert asyncio.run(reverse.dispatch(command, authorized=lambda: False))["status"] == 401
 
@@ -248,3 +248,24 @@ def test_terminal_receipt_with_revoked_pairing_is_withheld(env, monkeypatch):
     with TestClient(app) as client:
         result = post(client)
     assert result.status_code == 401 and "public_key" not in result.json()
+
+def test_regional_readiness_never_contacts_relay_or_exposes_secrets(env, monkeypatch):
+    app, _ = env
+
+    async def unexpected(_):
+        pytest.fail("Readiness must not contact the broker")
+
+    mock_broker(monkeypatch, unexpected)
+    owner_headers = {"Authorization": "Bearer " + WINDOWS}
+    with TestClient(app) as client:
+        for token in (PHONE, OWNER):
+            assert client.get(broker.API_PATH, headers={"Authorization":"Bearer " + token}).status_code == 401
+        result = client.get(broker.API_PATH, headers=owner_headers)
+        assert result.status_code == 200 and result.json() == {"state":"configured","country":COUNTRY}
+        assert result.headers["cache-control"] == "no-store"
+        monkeypatch.delenv(broker.URL_ENV)
+        result = client.get(broker.API_PATH, headers=owner_headers)
+        assert result.status_code == 503 and result.json() == {"state":"not_configured"}
+    assert asyncio.run(reverse.dispatch(
+        {"method":"GET","path":broker.API_PATH,"bearer":WINDOWS,"body":ATTEMPT},
+        authorized=lambda:True))["status"] == 400

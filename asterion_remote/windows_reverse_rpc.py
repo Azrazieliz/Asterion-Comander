@@ -34,6 +34,7 @@ _EXACT = {
     ("POST", "/api/v1/phone/exports/receive"),
     ("POST", "/api/v1/phone/folder-operations"),
     ("POST", regional_vpn.API_PATH),
+    ("GET", regional_vpn.API_PATH),
 }
 _SCOPED = {
     "GET": (
@@ -96,7 +97,7 @@ async def dispatch(command: Any, *, authorized) -> dict:
         return receipt(400, "Exact workflow approval and run identity required")
     if method=="POST" and "/partner-status/" in path and body!={}:
         return receipt(400, "Partner status never accepts a mutation body")
-    if path == regional_vpn.API_PATH and not regional_vpn.valid_attempt(body):
+    if method == "POST" and path == regional_vpn.API_PATH and not regional_vpn.valid_attempt(body):
         return receipt(400, "Exact regional VPN attempt and device public key required")
     try:
         if len(json.dumps(command, ensure_ascii=False, allow_nan=False).encode("utf-8")) > MAX_REQUEST:

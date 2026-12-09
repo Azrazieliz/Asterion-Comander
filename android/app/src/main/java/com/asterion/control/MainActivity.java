@@ -1385,17 +1385,27 @@ public final class MainActivity extends Activity {
       if(!ControlPrivateVpn.regionalDefaultAvailable(this)){
         toast("No regional connection is set up. Nothing was started.");showVpnDetails();return;
       }
+      boolean checkManagedFirst=!ControlPrivateVpn.hasSavedRegionalDefault(this);
       OwnerWorkspace progress=new OwnerWorkspace(this,"Checking location");
-      progress.add(progress.body,progress.text("Checking your direct public addresses…",16,DesignSystem.TEXT,true));
+      progress.add(progress.body,progress.text(checkManagedFirst?"Checking whether a regional relay is configured…":
+        "Checking your direct public addresses…",16,DesignSystem.TEXT,true));
       progress.show();
       try{vpnObservationIo.execute(()->{
         JSONObject observed=null;
-        try{observed=ControlVpnVerification.observeExit(getApplicationContext());}catch(Exception unavailable){}
+        String offered="",failure="";
+        try{
+          if(checkManagedFirst)offered=ManagedRegionalProvisioner.configuredCountry(getApplicationContext());
+          observed=ControlVpnVerification.observeExit(getApplicationContext());
+        }catch(ManagedRegionalProvisioner.Rejected unavailable){failure=unavailable.getMessage();}
+        catch(Exception unavailable){if(checkManagedFirst&&offered.isEmpty())
+          failure="Could not check the regional relay on your paired computer.";}
         final JSONObject direct=observed;
+        final String relayCountry=offered,preflightFailure=failure;
         runOnUiThread(()->{
           if(destroyed||!progress.dialog.isShowing())return;
           progress.dialog.dismiss();
           try{
+            if(!preflightFailure.isEmpty()){toast(preflightFailure);showVpnDetails();return;}
             if(direct==null||!"normal_baseline".equals(direct.optString("exit_comparison"))||
                 direct.optLong("direct_evidence_epoch",-1)<0||
                 !"IPv4 and IPv6".equals(direct.optString("country_observed_address_family"))){
@@ -1405,7 +1415,9 @@ public final class MainActivity extends Activity {
             long epoch=direct.getLong("direct_evidence_epoch");
             ControlPrivateVpn.DefaultRegionalConnection plan=ControlPrivateVpn.prepareRegionalDefault(this,country);
             if(plan!=null)continueDefaultRegionalExit(plan,country,epoch);
-            else prepareManagedRegionalExit(country,epoch);
+            else if(country.equals(relayCountry)){
+              toast("The default relay is in your current country. No tunnel was started.");showVpnDetails();
+            }else prepareManagedRegionalExit(country,epoch);
           }catch(Exception unavailable){clearPendingExitCheck();toast("The private connection could not start.");showVpnDetails();}
         });
       });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Location check unavailable.");}

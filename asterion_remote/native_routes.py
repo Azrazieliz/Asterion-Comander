@@ -27,6 +27,35 @@ def _regional_pairing_bearer(header):
     return token
 
 
+def _regional_config(paired):
+    config=regional_vpn.configured_broker()
+    # Even a deployment misconfiguration must not forward a Windows
+    # owner/pairing bearer or the currently registered phone credential.
+    phone=load()
+    agent=phone.get("token") if isinstance(phone,dict) else None
+    if (hmac.compare_digest(config.token,paired) or
+            hmac.compare_digest(config.token.encode(),configured_token().encode()) or
+            windows_pairing_authorized(config.token) or isinstance(agent,str) and
+            hmac.compare_digest(config.token.encode(),agent.encode())):
+        raise regional_vpn.BrokerUnavailable("Independent enrollment credential required")
+    return config
+
+
+@router.get('/vpn/default-regional')
+def regional_vpn_readiness(authorization:str|None=Header(default=None)):
+    paired=_regional_pairing_bearer(authorization)
+    try:
+        # Configuration only: do not contact the relay, allocate a peer,
+        # send address evidence, or return the upstream URL or token.
+        config=_regional_config(paired)
+    except regional_vpn.BrokerUnavailable:
+        return JSONResponse({"state":"not_configured"},status_code=503,
+                            headers={"Cache-Control":"no-store"})
+    _regional_pairing_bearer(authorization)
+    return JSONResponse({"state":"configured","country":config.country},
+                        headers={"Cache-Control":"no-store"})
+
+
 @router.post('/vpn/default-regional')
 async def regional_vpn_attempt(req:Request,authorization:str|None=Header(default=None)):
     # The normal router dependency is deliberately not sufficient: its
@@ -47,16 +76,7 @@ async def regional_vpn_attempt(req:Request,authorization:str|None=Header(default
     if not regional_vpn.valid_attempt(attempt):
         raise HTTPException(400,"Invalid regional VPN attempt")
     try:
-        config=regional_vpn.configured_broker()
-        # Even a deployment misconfiguration must not forward a Windows
-        # owner/pairing bearer or the currently registered phone credential.
-        phone=load()
-        agent=phone.get("token") if isinstance(phone,dict) else None
-        if (hmac.compare_digest(config.token,paired) or
-                hmac.compare_digest(config.token.encode(),configured_token().encode()) or
-                windows_pairing_authorized(config.token) or isinstance(agent,str) and
-                hmac.compare_digest(config.token.encode(),agent.encode())):
-            raise regional_vpn.BrokerUnavailable("Independent enrollment credential required")
+        config=_regional_config(paired)
         status=200
         try:
             lease=await regional_vpn.enroll(config,attempt,authorize=lambda:_regional_pairing_bearer(authorization))

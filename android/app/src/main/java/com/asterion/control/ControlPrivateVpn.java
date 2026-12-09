@@ -648,9 +648,11 @@ final class ControlPrivateVpn {
     long now=System.currentTimeMillis(),expiry=prefs.getLong(MANAGED_EXPIRY,0L);
     return expiry>now&&expiry-now>=minimumRemaining&&expiry-now<=24L*60*60*1000;
   }
+  static synchronized boolean hasSavedRegionalDefault(Context c)throws Exception{
+    return currentManualFull(pref(c))||usableManagedLease(pref(c),120000L)||!regionCandidates(c).isEmpty();
+  }
   static synchronized boolean regionalDefaultAvailable(Context c)throws Exception{
-    return currentManualFull(pref(c))||usableManagedLease(pref(c),120000L)||
-      !regionCandidates(c).isEmpty()||ManagedRegionalProvisioner.available();
+    return hasSavedRegionalDefault(c)||ManagedRegionalProvisioner.available();
   }
   static synchronized ManagedRegionalProvisioner.Pending reserveManagedDefault(Activity owner)throws Exception{
     requireLocal(owner);

@@ -30,7 +30,7 @@ final class WindowsReverseRpc {
   // A phone-originated Windows operation uses the same pinned TLS connection.
   // Never send the Windows bearer to a public or arbitrary HTTP origin.
   static boolean supportsWindowsOperation(String method,String path){
-    if("GET".equals(method))return path.equals("/api/v1/device-health")||path.equals("/api/v1/monitors")||
+    if("GET".equals(method))return path.equals("/api/v1/vpn/default-regional")||path.equals("/api/v1/device-health")||path.equals("/api/v1/monitors")||
       path.equals("/api/v1/phone")||path.equals("/api/v1/phone/exports")||
       path.matches("/api/v1/phone/(transfers|folder-operations)/[a-f0-9]{32}")||
       path.equals("/api/v1/v2/skills?limit=100")||

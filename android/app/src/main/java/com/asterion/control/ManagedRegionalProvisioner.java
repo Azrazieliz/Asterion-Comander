@@ -39,6 +39,20 @@ final class ManagedRegionalProvisioner {
         return session!=null&&session.current();
     }
 
+    static String configuredCountry(Context c)throws Exception{
+        String token=c.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","");
+        JSONObject result=WindowsReverseRpc.requestWindows(c,"GET",ROUTE,token,null);
+        int status=result.optInt("status",-1);
+        JSONObject body=result.getJSONObject("body");
+        if(status==503&&"not_configured".equals(body.opt("state")))
+            throw new Rejected("Your paired computer has no regional relay configured. No tunnel was started.");
+        String country=body.optString("country","");
+        if(status!=200||body.length()!=2||!"configured".equals(body.opt("state"))||
+            !VpnEvidencePolicy.validExitCountry(country))
+            throw new Rejected("The paired computer could not confirm a regional relay. No tunnel was started.");
+        return country;
+    }
+
     static Lease request(Context c,Pending pending,String directCountry)throws Exception{
         String token=ControlPrivateVpn.regionalEnrollmentBearer(c,pending);
         JSONObject result=WindowsReverseRpc.requestWindows(c,"POST",ROUTE,token,
