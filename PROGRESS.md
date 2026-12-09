@@ -9,6 +9,13 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Current code-only checkpoint: workflow continuity, voice stop and browser filtering
+
+- Approved phone workflows can inspect, start and stop exact retained executions through the existing authenticated Windows relay. Relay admission has no authoring or approval endpoints; run and cancellation bodies require exact identifiers, definition version/digest and approval revision. A stopped run is observed through its durable receipt, never inferred from request acceptance. The native workbench presents readable step state and polls the retained run independently of unrelated library availability.
+- Voice stop on Android turns off the session without deleting its original pending request or uncertain dispatch claim. An unclaimed request is held for review across restart and cannot automatically dispatch when voice is enabled again.
+- Browser cosmetic filtering indexes site-specific rules, keeps supported positive relational selectors, and refuses broad/faulty branches that could hide legitimate content. Rapid navigation and shield changes retain only the latest pending CSS build for each view.
+- Code and regression fixtures only. VPN public DNS leak verification, two-direction throughput and exit rotation, unattended partner transitions, physical qualification and the full interface acceptance pass remain open.
+
 ### Current code-only checkpoint: owner interface and remote viewer
 
 - Browser now uses a contextual action sheet with separate page, tab, privacy and research actions. Page mutations recheck the selected tab, navigation epoch and committed URL. Site permissions distinguish specific page consent from Android grants; closing a site is bound to the reviewed page.

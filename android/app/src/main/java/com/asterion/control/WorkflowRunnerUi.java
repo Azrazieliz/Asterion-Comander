@@ -49,7 +49,7 @@ final class WorkflowRunnerUi {
     private String renderedKey=null;
     private JSONObject library,definition,history,pending,session;
     private boolean pendingMatched,receiptUnreadable;
-    private final Runnable poll=()->work(this::readRetainedReceipt);
+    private final Runnable poll=()->work(()->{readRetainedReceipt();notice="";});
 
     static void show(Activity owner){
         try{new WorkflowRunnerUi(owner).open();}
@@ -416,7 +416,7 @@ final class WorkflowRunnerUi {
         // poll reads the host; do not rebuild its controls every 1.8 s.
         if(busy)return;
         boolean relay=usesPairedRelay();
-        String key=relay+"\n"+selected+"\n"+receiptUnreadable+"\n"+pendingMatched+"\n"+
+        String key=currentPairing()+"\n"+relay+"\n"+selected+"\n"+receiptUnreadable+"\n"+pendingMatched+"\n"+
             String.valueOf(library)+"\n"+String.valueOf(definition)+"\n"+String.valueOf(history)+"\n"+
             String.valueOf(pending)+"\n"+String.valueOf(session)+"\n"+String.valueOf(inspected);
         if(key.equals(renderedKey))return;
