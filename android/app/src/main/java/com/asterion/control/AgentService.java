@@ -267,7 +267,9 @@ public final class AgentService extends Service {
     long now=android.os.SystemClock.elapsedRealtime();
     long frameAge=frame==null?-1:frame.ageMs(now);
     boolean ready=frame!=null&&frame.fresh(now,5000L);
+    PhoneDisplayRelay relay=displayRelay;
     return new JSONObject().put("ok",true).put("capture_authorized",CaptureService.active)
+      .put("display_relay",relay==null?JSONObject.NULL:relay.status())
       .put("stream_ready",ready).put("stream_format","multipart/x-mixed-replace")
       .put("transport","native_android_mediaprojection_mjpeg")
       .put("stream_path","/stream")

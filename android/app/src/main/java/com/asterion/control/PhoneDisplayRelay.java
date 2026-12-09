@@ -25,7 +25,8 @@ final class PhoneDisplayRelay implements AutoCloseable {
   private volatile boolean closed;
   private volatile Socket active;
   private volatile Network boundNetwork;
-  private volatile long writingSince=-1L;
+  private volatile long writingSince=-1L,lastSentAt=-1L;
+  private volatile boolean authenticated;
   private Thread worker;
 
   PhoneDisplayRelay(AgentService owner){
@@ -40,7 +41,18 @@ final class PhoneDisplayRelay implements AutoCloseable {
     Socket sock=active;Network source=boundNetwork;
     if(sock!=null&&source!=null&&!source.equals(networkManager.getActiveNetwork()))closeSocket(sock);
   }
-  void retireCapture(){closeSocket(active);}
+  void retireCapture(){authenticated=false;closeSocket(active);}
+  org.json.JSONObject status()throws Exception{
+    Network network=boundNetwork;
+    boolean connected=authenticated&&authorized(network,
+        PhoneDirectMcp.eligibleRoute(networkManager,network),existingPairing());
+    long sent=lastSentAt;
+    long age=sent<0L?-1L:SystemClock.elapsedRealtime()-sent;
+    return new org.json.JSONObject().put("separate_authenticated_wss",connected)
+        .put("frame_write_age_ms",connected&&age>=0L?age:-1L)
+        .put("control_input_on_display_channel",false)
+        .put("receiver_presentation_verified",false);
+  }
   void watchdog(){
     Socket sock=active;
     long started=writingSince;
@@ -49,7 +61,7 @@ final class PhoneDisplayRelay implements AutoCloseable {
       closeSocket(sock);
   }
   @Override public synchronized void close(){
-    closed=true;closeSocket(active);
+    closed=true;authenticated=false;closeSocket(active);
     if(worker!=null)worker.interrupt();
   }
   private static void closeSocket(Socket sock){
@@ -80,8 +92,9 @@ final class PhoneDisplayRelay implements AutoCloseable {
           retry=500L;Thread.sleep(retry);continue;
         }
         try(SSLSocket connection=dial(network,route,pairing)){
-          retry=500L;publish(connection,network,route,pairing);
-        }finally{active=null;boundNetwork=null;}
+          retry=500L;lastSentAt=-1L;authenticated=true;
+          publish(connection,network,route,pairing);
+        }finally{authenticated=false;active=null;boundNetwork=null;}
       }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
       catch(Exception unavailable){active=null;boundNetwork=null;}
       if(closed)return;
@@ -134,6 +147,7 @@ final class PhoneDisplayRelay implements AutoCloseable {
       try{PhoneDirectMcp.writeMasked(output,2,payload);}
       finally{writingSince=-1L;}
       lastSent=frame.capturedElapsedMs;
+      lastSentAt=SystemClock.elapsedRealtime();
     }
   }
 }
