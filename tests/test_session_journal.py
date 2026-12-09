@@ -3,6 +3,7 @@ import os
 import tempfile
 import threading
 import unittest
+import pytest
 from unittest.mock import patch
 
 from asterion_remote import session_journal
@@ -169,3 +170,23 @@ def test_exact_session_plan_binding_is_atomic_and_legacy_receipts_are_read_only(
         session_journal.reserve_if_new("owner-legacy-session",plan_mac="a"*64)
     assert session_journal.get(legacy["id"])["state"]=="queued"
     assert "plan_mac" not in first
+
+
+def test_http_session_repeat_does_not_confuse_distinct_action_plans(tmp_path,monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from asterion_remote.native_routes import router
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    auth="owner-private-"+"a"*32
+    monkeypatch.setenv("ASTERION_API_TOKEN",auth)
+    app=FastAPI();app.include_router(router)
+    with TestClient(app,headers={"Authorization":"Bearer "+auth}) as client:
+        body={"device":"pc","request_id":"caller-session-exact","steps":[{"kind":"wait","wait_ms":10}]}
+        first=client.post("/api/v1/sessions",json=body)
+        assert first.status_code==200,first.text
+        same=client.post("/api/v1/sessions",json=body)
+        assert same.json()["id"]==first.json()["id"] and same.json()["reused"]
+        changed=client.post("/api/v1/sessions",json={**body,"steps":[{"kind":"wait","wait_ms":11}]})
+        assert changed.status_code==409
+        reserved=client.post("/api/v1/sessions",json={**body,"request_id":"skill-"+"a"*32})
+        assert reserved.status_code==403

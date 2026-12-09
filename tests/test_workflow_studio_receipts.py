@@ -80,10 +80,10 @@ def test_revoke_serializes_with_admission(monkeypatch):
     release=threading.Event()
     revoked=threading.Event()
     actual=sessions.start
-    def held(data):
+    def held(data,**authority):
         entered.set()
         if not release.wait(5):raise RuntimeError("test admission timeout")
-        return actual(data)
+        return actual(data,**authority)
     monkeypatch.setattr(sessions,"start",held)
     result=[]
     dispatch=threading.Thread(target=lambda:result.append(studio.execute(saved["id"],saved["sha256"],"revoke-race-run")))

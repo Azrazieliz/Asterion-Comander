@@ -310,6 +310,9 @@ def recent_control_sessions(limit:int=30):
 
 @router.post('/sessions')
 def submit_control_session(data: SessionRequest):
+    if data.request_id is not None and (data.request_id.startswith("automation-") or
+            re.fullmatch(r"skill-[a-f0-9]{32}",data.request_id)):
+        raise HTTPException(403,"Reserved internal Control session identity")
     try:
         # Keep request bindings independent of JSON key order. Only the
         # keyed commitment is durable, not action data or private input text.
