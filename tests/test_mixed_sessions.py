@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import httpx
+import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 from asterion_remote.interaction_sessions import SessionRequest, Step, perform
@@ -130,3 +131,12 @@ def test_partner_launch_without_exact_echo_is_not_retryable(monkeypatch):
     monkeypatch.setattr(sessions,"phone_request",bridge)
     with pytest.raises(sessions.PartnerOutcomeUnknown):
         sessions._perform_partner(stage,"a"*32,0,[],{},threading.Event(),time.monotonic()+2,None)
+
+
+def test_partner_launch_cannot_make_a_workflow_successful_without_its_own_completion_check():
+    invoke={"kind":"partner_invoke","payload":{"package":"com.asterion.nexus","action":"catalog.inspect","arguments":{}}}
+    with pytest.raises(ValidationError,match="exact dependent completion"):
+        SessionRequest(device="phone",steps=[invoke])
+    with pytest.raises(ValidationError,match="preceding phone invocation"):
+        SessionRequest(device="phone",steps=[{"kind":"health"},
+            {"kind":"await_partner_operation","wait_ms":600,"depends_on":[0],"payload":{"from_step":0}}])

@@ -99,6 +99,10 @@ class SessionRequest(BaseModel):
                 launch=self.steps[step.payload["from_step"]]
                 if launch.kind!="partner_invoke" or (launch.device or self.device)!="phone":
                     raise ValueError("Partner observation must name a preceding phone invocation")
+        observed_launches={step.payload["from_step"] for step in self.steps
+                           if step.kind=="await_partner_operation" and "from_step" in step.payload}
+        if any(step.kind=="partner_invoke" and i not in observed_launches for i,step in enumerate(self.steps)):
+            raise ValueError("A partner invocation needs an exact dependent completion check")
         return self
 
 _guard=threading.RLock()
