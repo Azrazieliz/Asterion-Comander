@@ -270,8 +270,11 @@ def _send_verified_chunk(client,base,headers,transfer_id,checksum,size,offset,pa
                 content=payload,headers={**headers,"Content-Type":"application/octet-stream",
                 "X-Transfer-Offset":str(offset)})
             response.raise_for_status()
-            if int(response.json().get("received",-1))!=end:
-                raise RuntimeError("Phone acknowledged unexpected chunk length")
+            receipt=response.json()
+            if (not isinstance(receipt,dict) or type(receipt.get("received")) is not int
+                or receipt["received"]!=end or receipt.get("id",transfer_id)!=transfer_id
+                or type(receipt.get("total",size)) is not int or receipt.get("total",size)!=size):
+                raise RuntimeError("Phone acknowledged an unexpected chunk identity or length")
             return end
         except (httpx.HTTPError,ValueError,TypeError,RuntimeError) as exc:
             last=exc
@@ -292,14 +295,20 @@ def _send_verified_chunk(client,base,headers,transfer_id,checksum,size,offset,pa
                 if exc.response.status_code in (408,429,500,502,503,504):continue
                 raise RuntimeError("Transfer offset outcome uncertain: status HTTP "+
                                    str(exc.response.status_code)) from exc
-            if (state.get("sha256")!=checksum or int(state.get("size",-1))!=size or
+            if (not isinstance(state,dict) or state.get("sha256")!=checksum or
+                type(state.get("size")) is not int or state["size"]!=size or
                 state.get("id",transfer_id)!=transfer_id):
                 raise RuntimeError("Transfer identity changed during recovery")
-            current=int(state.get("received",-1))
+            phase=state.get("phase","receiving")
+            if phase=="outcome_unknown":
+                raise RuntimeError("Transfer offset outcome uncertain: Android checkpoint not verified")
+            current=state.get("received")
+            if type(current) is not int:
+                raise RuntimeError("Transfer offset outcome uncertain: invalid receipt progress")
             if not offset<=current<=end:
                 raise RuntimeError("Transfer advanced outside expected chunk")
-            if current==end:return end
-            if state.get("phase","receiving")!="receiving":
+            if current==end and phase in ("receiving","verifying","publishing","completed"):return end
+            if phase!="receiving":
                 raise RuntimeError("Transfer not accepting remaining bytes")
             payload=payload[current-offset:]
             offset=current

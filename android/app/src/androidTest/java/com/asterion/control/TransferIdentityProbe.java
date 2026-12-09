@@ -4,10 +4,13 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.util.AtomicFile;
 import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.UUID;
 import org.json.JSONObject;
 
@@ -34,6 +37,13 @@ final class TransferIdentityProbe {
         if(children!=null)for(File child:children)removeFixture(child);
         root.delete();
     }
+    private static boolean bytesMatch(File stage,byte[] expected)throws Exception{
+        byte[] actual=new byte[expected.length];
+        try(DataInputStream input=new DataInputStream(new FileInputStream(stage))){
+            input.readFully(actual);
+            return input.read()==-1&&Arrays.equals(actual,expected);
+        }
+    }
     static void run(Context context)throws Exception{
         File root=new File(context.getCacheDir(),"transfer-id-probe-"+identity());
         require(root.mkdir(),"isolated transfer fixture");
@@ -52,13 +62,31 @@ final class TransferIdentityProbe {
             JSONObject ack=first.start(body);
             require(id.equals(ack.getString("id"))&&ack.getLong("received")==0,"exact caller identity");
             first.append(id,0,new ByteArrayInputStream(original,0,2),2);
+            File stage=new File(cacheRoot,"incoming-asterion/"+id+".part");
+            try{
+                first.append(id,2,new ByteArrayInputStream(new byte[]{99}),2);
+                throw new AssertionError("truncated chunk was acknowledged");
+            }catch(IllegalArgumentException expected){}
+            require(first.status(id).getLong("received")==2&&stage.length()==2,
+                "short input neither advances the receipt nor leaves a staged suffix");
+            require(bytesMatch(stage,Arrays.copyOf(original,2)),"rollback preserves committed prefix");
+            // Model a lost process after data reaches disk but before the
+            // journal commits it; restart must not infer progress from length.
+            try(FileOutputStream uncommitted=new FileOutputStream(stage,true)){
+                uncommitted.write(new byte[]{88,99});uncommitted.getFD().sync();
+            }
+            require(stage.length()==4,"uncheckpointed suffix present before recovery");
             TransferStore restored=new TransferStore(isolated);
             require(restored.status(id).getLong("received")==2,"durable byte offset after store restart");
+            require(stage.length()==2,"restart rolls back the uncheckpointed suffix");
             require(restored.start(body).getLong("received")==2,"repeat start reads original receipt");
             try{
                 restored.start(request(id,new byte[]{9,9,9,9}));
                 throw new AssertionError("different source rebound to existing identity");
             }catch(IllegalArgumentException expected){}
+            require(restored.append(id,2,new ByteArrayInputStream(original,2,2),2).getLong("received")==4,
+                "exact original suffix resumes after both kinds of interruption");
+            require(bytesMatch(stage,original),"resumed staged bytes match the source");
             require(restored.cancel(id).getBoolean("cancelled"),"cancel acknowledged");
             TransferStore afterCancel=new TransferStore(isolated);
             require("cancelled".equals(afterCancel.status(id).getString("phase")),"durable cancellation");

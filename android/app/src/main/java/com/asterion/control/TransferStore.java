@@ -6,7 +6,6 @@ import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.AtomicFile;
-import android.util.Log;
 import android.database.Cursor;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
@@ -16,6 +15,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -75,11 +75,17 @@ final class TransferStore {
       .put("publication_uri",job.publicationUri).put("error_code",job.failureCode)
       .put("completed_at",job.completedAt);
     if(job.finalReceipt!=null)value.put("result",job.finalReceipt);
+    byte[] encoded=value.toString().getBytes(StandardCharsets.UTF_8);
     AtomicFile disk=record(job);FileOutputStream stream=disk.startWrite();
     try{
-      stream.write(value.toString().getBytes(StandardCharsets.UTF_8));
-      stream.flush();disk.finishWrite(stream);
+      stream.write(encoded);
+      stream.flush();
     }catch(Exception e){disk.failWrite(stream);throw e;}
+    disk.finishWrite(stream);
+    // AtomicFile's completion API can log an I/O failure without throwing.
+    // Never acknowledge a different checkpoint than the stable receipt.
+    if(!Arrays.equals(encoded,disk.readFully()))
+      throw new IllegalStateException("Transfer journal did not retain the exact receipt");
   }
   private void persistOrClose(Job job){
     try{persist(job);}catch(Exception e){journalHealthy=false;}
@@ -123,7 +129,14 @@ final class TransferStore {
           !job.publicationUri.isEmpty(),job.finalReceipt!=null);
         jobs.put(id,job);
         if("receive".equals(action)){
-          job.written=job.path.length();persist(job);
+          // A crash between data fsync and receipt publication leaves a
+          // longer file. Only the recorded offset authorizes that prefix.
+          if(job.path.length()!=job.written)
+            try(RandomAccessFile staged=new RandomAccessFile(job.path,"rw")){
+              truncateUncommitted(staged,job.written);
+            }catch(Exception e){
+              flagUncertainAppend(job,"staging_recovery_unverified");throw e;
+            }
         }else if("verify".equals(action)){
           job.commitStarted=true;publisher.submit(()->commitInBackground(job));
         }else if("reconcile".equals(action)){
@@ -300,6 +313,18 @@ final class TransferStore {
       .put("resumed",false).put("stored_location","Downloads/Asterion Control");
   }
 
+  private static void truncateUncommitted(RandomAccessFile staged,long offset)throws Exception{
+    if(staged.length()<offset)throw new IllegalStateException("Committed transfer prefix is missing");
+    staged.setLength(offset);staged.getFD().sync();
+    if(staged.length()!=offset)throw new IllegalStateException("Transfer staging rollback was not verified");
+  }
+  private void flagUncertainAppend(Job job,String reason){
+    journalHealthy=false;
+    job.phase="outcome_unknown";job.failureCode=reason;
+    // Do not write an uncertain in-memory phase over the last durable
+    // receipt. Restart can compare that receipt to actual staging bytes.
+  }
+
   synchronized JSONObject append(String id,long offset,InputStream in,int length)throws Exception {
     if(!journalHealthy)throw new IllegalStateException("Transfer journal requires local review");
     Job job=get(id);
@@ -311,22 +336,38 @@ final class TransferStore {
     byte[] buf=new byte[65536];int remaining=length;
     if(!job.path.isFile()||job.path.length()!=job.written)
       throw new IllegalStateException("Transfer staging length changed");
-    try(FileOutputStream out=new FileOutputStream(job.path,true)){
+    try(RandomAccessFile out=new RandomAccessFile(job.path,"rw")){
+      if(out.length()!=offset)throw new IllegalStateException("Transfer staging length changed");
+      out.seek(offset);
       try{
         while(remaining>0){
           int n=in.read(buf,0,Math.min(buf.length,remaining));
-          if(n<0)throw new IllegalArgumentException("Truncated file chunk");
-          if(n==0)continue;
+          if(n<=0)throw new IllegalArgumentException("Truncated file chunk");
           out.write(buf,0,n);remaining-=n;
         }
-      }finally{
+        if(out.length()!=offset+length)throw new IllegalStateException("Transfer chunk extent changed");
+        out.getFD().sync();
+      }catch(Exception packetFailure){
+        // No journal write was attempted; this suffix is definitely not
+        // committed. Keep the same offset for an exact retry.
         try{
-          out.getFD().sync();
-          job.written=job.path.length();job.created=System.currentTimeMillis();
-          persist(job);
-        }catch(Exception failure){
-          journalHealthy=false;throw failure;
+          truncateUncommitted(out,offset);
+        }catch(Exception rollbackFailure){
+          flagUncertainAppend(job,"staging_rollback_unverified");
+          throw rollbackFailure;
         }
+        throw packetFailure;
+      }
+      long previousCreated=job.created;
+      job.written=offset+length;job.created=System.currentTimeMillis();
+      try{
+        persist(job);
+      }catch(Exception receiptFailure){
+        // Publication may have reached disk even if readback failed. Do
+        // not truncate bytes that the durable receipt may already claim.
+        job.written=offset;job.created=previousCreated;
+        flagUncertainAppend(job,"chunk_checkpoint_outcome_unknown");
+        throw receiptFailure;
       }
     }
     return new JSONObject().put("id",id).put("received",job.written).put("total",job.size);

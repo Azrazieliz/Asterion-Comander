@@ -197,6 +197,30 @@ class ChunkRecoveryAcceptance(unittest.TestCase):
             self.send(handler)
         self.assertEqual(calls,["PUT","GET"])
 
+    def test_explicitly_uncertain_receiver_checkpoint_never_repeats_or_accepts_chunk(self):
+        for offset in (0,4):
+            with self.subTest(offset=offset):
+                calls=[]
+                def handler(req):
+                    calls.append(req.method)
+                    if req.method=="PUT":raise httpx.ReadTimeout("lost ACK")
+                    return httpx.Response(200,json={"id":"stable-id-123","received":offset,
+                        "sha256":EXPECTED,"size":4,"phase":"outcome_unknown"})
+                with self.assertRaisesRegex(RuntimeError,"outcome uncertain: Android checkpoint"):
+                    self.send(handler)
+                self.assertEqual(calls,["PUT","GET"])
+
+    def test_acknowledgment_with_another_identity_is_not_terminal_evidence(self):
+        calls=[]
+        def handler(req):
+            calls.append(req.method)
+            if req.method=="PUT":
+                return httpx.Response(200,json={"id":"different-receipt","received":4,"total":4})
+            return httpx.Response(200,json={"id":"stable-id-123","received":4,
+                "sha256":EXPECTED,"size":4,"phase":"receiving"})
+        self.assertEqual(self.send(handler),4)
+        self.assertEqual(calls,["PUT","GET"])
+
 
 def test_uncertain_worker_releases_queue_slot(tmp_path,monkeypatch):
     from asterion_remote import native_transfer as t
