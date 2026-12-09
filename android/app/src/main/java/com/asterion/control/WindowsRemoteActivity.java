@@ -344,7 +344,7 @@ public final class WindowsRemoteActivity extends Activity {
               ui.post(()->{
                 if(current!=this||!id.equals(pending))return;
                 pending=null;
-                if(applied)note("Input applied · "+monitor.label());
+                if(applied)note("Input acknowledged by Windows · "+monitor.label());
                 else {uncertainInput=true;terminate("Input not confirmed. Restoring the display…");}
               });continue;
             }

@@ -54,3 +54,30 @@ def test_source_has_no_clipboard_replacement():
               "asterion_remote/windows_text_input.py").read_text("utf-8")
     assert "OpenClipboard(" not in source
     assert "SetClipboardData(" not in source
+
+def test_insertion_does_not_dispatch_a_second_batch_to_new_windows_focus():
+    original=(10,101,21,31)
+    next_control=(10,102,21,31) # Same window/process, different focused editor.
+    focus=[original]
+    batches=[]
+    def send(size,events,abi):
+        batches.append([events[index].u.ki.wScan for index in range(0,size,2)])
+        return size
+    def lose_focus(delay):
+        focus[0]=next_control
+    units=native._utf16_units("x"*(native.MAX_BATCH_UNITS-1)+"😀tail")
+    with pytest.raises(RuntimeError,match=r"focus changed after 95"):
+        native._send_units(units,send,lambda:focus[0],pause=lose_focus)
+    assert batches==[[ord("x")]*95]
+
+
+def test_native_focus_must_exist_and_remain_current_through_os_submission():
+    focus=[(10,101,21,31)]
+    submitted=[]
+    def send(size,events,abi):
+        submitted.append(size);focus[0]=None;return size
+    with pytest.raises(RuntimeError,match="outcome unknown"):
+        native._send_units([ord("x")],send,lambda:focus[0])
+    with pytest.raises(RuntimeError,match="nothing submitted"):
+        native._send_units([ord("y")],send,lambda:None)
+    assert submitted==[2]
