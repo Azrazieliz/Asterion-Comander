@@ -268,3 +268,31 @@ def test_json_parser_failure_has_real_location(prepared):
     assert failure.value.diagnostic.startswith("asterion_remote/trial.json:2:")
     assert "Expecting value" in failure.value.diagnostic
     assert not (scratch / "json-diagnostic-01").exists()
+
+
+def test_stale_working_source_never_creates_a_candidate_workspace(prepared):
+    repo,scratch,task,target=prepared
+    target.write_bytes(b"value = 3\n")
+    grounding=json.loads(source_context(repo,task))
+    assert grounding["source"]=="value = 1\n" and grounding["baseline"]==git(repo,"rev-parse","HEAD")
+    executor=CandidateExecutor(repo,scratch)
+    with pytest.raises(ValueError,match="candidate_outdated_source_sha"):
+        executor.run(proposal(task,target),"testcycle01","stale-candidate-01",task)
+    assert not (scratch/"stale-candidate-01").exists()
+    assert target.read_bytes()==b"value = 3\n"
+
+
+def test_candidate_receipt_binds_exact_staged_bytes_even_when_git_normalizes_checkout(prepared):
+    repo,scratch,task,target=prepared
+    (repo/".gitattributes").write_text("*.py text eol=crlf\n")
+    git(repo,"add",".gitattributes")
+    git(repo,"commit","-m","Windows checkout policy fixture")
+    replacement="value = 2\r\n"
+    def gate(path,identity):
+        expected=hashlib.sha256(replacement.encode()).hexdigest()
+        assert hashlib.sha256((path/task["target_path"]).read_bytes()).hexdigest()==expected
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,
+                "tree_sha":git(path,"write-tree")}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    result=executor.run(proposal(task,target,value=replacement),"testcycle01","exact-stage-crlf",task)
+    assert result["proof"]["file_sha256"]==hashlib.sha256(replacement.encode()).hexdigest()

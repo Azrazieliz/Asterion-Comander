@@ -51,15 +51,33 @@ def verified_commit(root, commit=None):
     return commit
 
 
-def _committed_source(root, commit, relative):
-    entry=_git(root,"ls-tree",commit,"--",relative)
-    if not entry.startswith(("100644 blob ","100755 blob ")) or "\n" in entry:
+def _committed_entry(root,commit,relative):
+    value=_git(root,"ls-tree","-z",commit,"--",f":(literal){relative}")
+    if value.count("\0")!=1 or not value.endswith("\0"):
         raise ValueError("source_not_safely_readable")
-    reference=commit+":"+relative
-    if int(_git(root,"cat-file","-s",reference))>200000:
+    metadata,separator,path=value[:-1].partition("\t")
+    fields=metadata.split()
+    if (not separator or path!=relative or len(fields)!=3 or fields[0] not in {"100644","100755"} or
+        fields[1]!="blob" or not _COMMIT.fullmatch(fields[2])):
+        raise ValueError("source_not_safely_readable")
+    return fields[0],fields[2]
+
+
+def _committed_source(root, commit, relative):
+    _,blob=_committed_entry(root,commit,relative)
+    if int(_git(root,"cat-file","-s",blob))>200000:
         raise ValueError("source_exceeds_model_context_budget")
-    return subprocess.run(["git","-C",str(root),"cat-file","blob",reference],
+    return subprocess.run(["git","-C",str(root),"cat-file","blob",blob],
         check=True,capture_output=True,timeout=30).stdout
+
+
+def _stage_exact_source(root,relative,mode,data):
+    # Worktree-specific attributes and autocrlf must not substitute a
+    # transformed candidate for the exact bytes admitted before testing.
+    staged=subprocess.run(["git","-C",str(root),"hash-object","-w","--no-filters","--stdin"],
+        input=data,capture_output=True,check=True,timeout=30).stdout.decode("ascii").strip()
+    if not _COMMIT.fullmatch(staged):raise RuntimeError("candidate_source_blob_unverified")
+    _git(root,"update-index","--cacheinfo",mode,staged,relative)
 
 
 class CandidateRejected(ValueError):
@@ -174,25 +192,26 @@ class CandidateExecutor:
             raise ValueError("invalid_unique_turn_id")
         changes, next_work = self._check_candidate(content, task)
         candidate_dir = self.isolated / request_id
-        if candidate_dir.exists():
+        if candidate_dir.exists() or candidate_dir.is_symlink():
             raise RuntimeError("candidate_worktree_exists_outcome_uncertain")
-        exact_baseline=baseline is not None
         baseline=verified_commit(self.canonical,baseline)
+        modes={}
+        for rel,(replacement,expected) in changes.items():
+            name=rel.as_posix()
+            modes[rel]=_committed_entry(self.canonical,baseline,name)[0]
+            prior=_committed_source(self.canonical,baseline,name)
+            if _sha(prior)!=expected:raise ValueError("candidate_outdated_source_sha")
+            if prior==replacement:raise CandidateRejected("candidate_has_no_changes")
         _candidate_git(self.canonical,self.isolated,"worktree","add","--detach",
                        str(candidate_dir),baseline,timeout=90)
-        for rel, (replacement, expected) in changes.items():
-            target = candidate_dir / rel
+        for rel in changes:
+            target=candidate_dir/rel
             if target.is_symlink() or not target.is_file() or candidate_dir not in target.resolve().parents:
                 raise ValueError("candidate_target_missing_or_unsafe")
-            prior = _committed_source(self.canonical, baseline, rel.as_posix()) if exact_baseline else target.read_bytes()
-            if _sha(prior) != expected:
-                raise ValueError("candidate_outdated_source_sha")
-            if prior == replacement:
-                raise CandidateRejected("candidate_has_no_changes")
-        for rel, (replacement, _) in changes.items():
-            (candidate_dir / rel).write_bytes(replacement)
-        changed_paths = sorted(rel.as_posix() for rel in changes)
-        _git(candidate_dir,"add","--",*changed_paths)
+        for rel,(replacement,_) in changes.items():
+            (candidate_dir/rel).write_bytes(replacement)
+            _stage_exact_source(candidate_dir,rel.as_posix(),modes[rel],replacement)
+        changed_paths=sorted(rel.as_posix() for rel in changes)
         formatting = subprocess.run(
             ["git","-C",str(candidate_dir),"diff","--cached","--check"],
             capture_output=True,text=True,errors="replace",timeout=60,check=False,
@@ -274,19 +293,12 @@ class CandidateExecutor:
 def source_context(canonical_root, task, *, max_chars=20000, baseline=None) -> str:
     """Ground model work in the exact reviewed sources."""
     root = Path(canonical_root).resolve(strict=True)
-    baseline = verified_commit(root, baseline) if baseline is not None else None
-    sources = []
+    baseline=verified_commit(root,baseline)
+    sources=[]
     for relative in _reviewed_paths(task):
-        if baseline is not None:
-            data = _committed_source(root, baseline, relative)
-        else:
-            path = root / relative
-            if (path.is_symlink() or not path.is_file() or root not in path.resolve().parents
-                    or path.stat().st_size > 200000):
-                raise ValueError("source_not_safely_readable")
-            data = path.read_bytes()
-        sources.append({"file": relative, "sha256": _sha(data), "source": data.decode("utf-8")})
+        data=_committed_source(root,baseline,relative)
+        sources.append({"file":relative,"sha256":_sha(data),"source":data.decode("utf-8")})
     if sum(len(item["source"]) for item in sources) > max_chars:
         raise ValueError("source_exceeds_model_context_budget")
-    return json.dumps({"task_id": task["task_id"], "goal": task["goal"],
+    return json.dumps({"task_id": task["task_id"], "goal": task["goal"],"baseline":baseline,
         **({"files": sources} if "target_paths" in task else sources[0])}, ensure_ascii=False)
