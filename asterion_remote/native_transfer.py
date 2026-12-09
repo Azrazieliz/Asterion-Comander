@@ -937,10 +937,15 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                     raise ValueError("Invalid publication recovery receipt")
                 if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
                     raise ValueError("Destination or phone authorization changed")
+                verified_signature=_source_signature(dest.lstat())
                 if _digest_file(dest,size,cancel,file_key=stage_key)!=digest:
                     raise ValueError("Existing destination checksum differs")
                 if cancel.is_set():
                     raise InterruptedError("Cancelled")
+                if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
+                    raise ValueError("Destination or phone authorization changed")
+                if _source_signature(dest.lstat())!=verified_signature:
+                    raise ValueError("Published Windows file changed before recovery acknowledgement")
                 if part.exists() and not part.is_symlink() and part.samefile(dest):
                     part.unlink()
                 _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
@@ -1013,6 +1018,9 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
                     raise ValueError("Destination or phone authorization changed")
                 # Recheck the staged file itself, not just the streamed hash.
+                # Pin the exact metadata epoch across the durable intent write:
+                # file-object identity alone would accept same-inode edits.
+                verified_signature=_source_signature(part.lstat())
                 if _digest_file(part,size,cancel,file_key=stage_key)!=digest:
                     raise ValueError("Staged Windows file checksum mismatch")
                 # Persist verified intent before the only publication step.
@@ -1022,7 +1030,8 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 if cancel.is_set():raise InterruptedError("Cancelled")
                 if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
                     raise ValueError("Destination or phone authorization changed")
-                if _file_object_key(part.lstat())!=stage_key:
+                current=part.lstat()
+                if _file_object_key(current)!=stage_key or _source_signature(current)!=verified_signature:
                     raise ValueError("Staged Windows file changed before publication")
                 _publish_export(part,dest)
                 if _digest_file(dest,size,threading.Event(),file_key=stage_key)!=digest:

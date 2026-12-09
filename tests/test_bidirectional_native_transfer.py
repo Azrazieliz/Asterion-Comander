@@ -455,6 +455,26 @@ def test_repeat_receive_does_not_resume_after_uncertain_reply(receiver,tmp_path,
     assert receive(dest,expected_id=first["id"])["state"]=="completed"
     assert dest.read_bytes()==DATA
 
+def test_same_inode_edit_after_verified_intent_does_not_publish(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"must-stay-unpublished.bin"
+    update=t._update
+    def change_after_intent(key,**values):
+        update(key,**values)
+        if values.get("publication_pending") is True:
+            part=tmp_path/(".asterion-export-"+key+".part")
+            signature=part.stat()
+            with part.open("r+b") as output:
+                output.write(b"altered in place")
+            import os
+            os.utime(part,ns=(signature.st_atime_ns,signature.st_mtime_ns+2_000_000_000))
+            assert part.stat().st_ino==signature.st_ino and part.stat().st_size==signature.st_size
+    monkeypatch.setattr(t,"_update",change_after_intent)
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and row["publication_pending"] is True
+    assert "changed before publication" in row["error"] and not dest.exists()
+
+
 def test_matching_external_file_does_not_establish_publication(receiver,tmp_path,monkeypatch):
     peer,receive=receiver
     dest=tmp_path/"external-file.bin"
