@@ -61,6 +61,12 @@ class DiagnosticSnapshotTests(unittest.TestCase):
                     "remote_transport": {"connected": True, "validated": True},
                     "token": "SENSITIVE-SECRET",
                 })
+            if path=="/diagnostics/vpn":
+                return PhoneReply({"ok":True,"backend":"wireguard_go","active":True,
+                                   "verified_active_tunnel":True,"android_validated_vpn_route":True,
+                                   "peer_reachability_verified":True,"control_coexistence_roundtrip_verified":True,
+                                   "control_coexistence_transport":"native_wss","control_coexistence_age_ms":1200,
+                                   "raw_key":"SENSITIVE-SECRET"})
             if path == "/diagnostics/events":
                 if payload["limit"] == 1:
                     return PhoneReply({
@@ -87,14 +93,30 @@ class DiagnosticSnapshotTests(unittest.TestCase):
              patch("asterion_remote.diagnostic_snapshot.phone_bridge.request",
                    side_effect=fake_request) as called:
             result = snapshot.collect()
-        self.assertEqual(called.call_count, 4)
+        self.assertEqual(called.call_count, 5)
         self.assertTrue(result["android"]["reachable"])
+        vpn=result["android"]["vpn"]
+        self.assertEqual(vpn["phase"],"verified_tunnel_and_control_link")
+        self.assertEqual(vpn["control_transport"],"native_wss")
+        self.assertFalse(vpn["public_egress_verified"])
+        self.assertFalse(vpn["full_device_operations_verified"])
         self.assertEqual(result["android"]["own_process_journal"]["records"][0]["kind"],
                          "transport_error")
         self.assertEqual(result["android"]["own_process_exit_history"]["records"][0]["reason_code"], 4)
         self.assertNotIn("SENSITIVE-SECRET", str(result))
         self.assertFalse(result["cross_app_private_logs_accessible"])
         self.assertTrue(result["pc_incidents"]["ok"])
+
+    def test_vpn_evidence_keeps_transition_and_stale_peer_distinct(self):
+        actual={"ok":True,"backend":"wireguard_go","active":True,"verified_active_tunnel":True,
+                "android_validated_vpn_route":True,"peer_reachability_verified":True,
+                "control_coexistence_roundtrip_verified":True,"control_coexistence_transport":"private_lan",
+                "control_coexistence_age_ms":240000}
+        self.assertEqual(snapshot._vpn_evidence(actual,42)["phase"],"verified_tunnel_control_unproven")
+        moving=dict(actual,transition_in_progress=True)
+        self.assertFalse(snapshot._vpn_evidence(moving,42)["verified_tunnel"])
+        self.assertEqual(snapshot._vpn_evidence(moving,42)["phase"],"changing")
+        self.assertIsNone(core.health()["vpn_enabled"])
 
     def test_phone_failure_retains_pc_evidence_without_false_root_cause(self):
         core.record("http_failure", app="asterion.downloader",

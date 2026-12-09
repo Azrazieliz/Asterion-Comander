@@ -69,6 +69,36 @@ def _pc_resources():
         return {"observed":False,"reason":type(exc).__name__,"findings":[],
                 "root_cause_verified":False}
 
+def _vpn_evidence(raw,observed_ms):
+    if (not isinstance(raw,dict) or raw.get("ok") is not True or
+        raw.get("backend")!="wireguard_go" or type(raw.get("active")) is not bool):
+        raise ValueError("Invalid native VPN observation")
+    active=raw["active"]
+    transition=raw.get("transition_in_progress") is True
+    verified=active and not transition and all(raw.get(key) is True for key in
+        ("verified_active_tunnel","android_validated_vpn_route","peer_reachability_verified"))
+    route=raw.get("control_coexistence_transport")
+    age=raw.get("control_coexistence_age_ms")
+    coexistence=(verified and raw.get("control_coexistence_roundtrip_verified") is True and
+        route in ("native_wss","private_lan") and type(age) is int and 0<=age<240000)
+    if transition:
+        phase,next_evidence="changing","repeat_after_tunnel_transition"
+    elif not active:
+        phase,next_evidence="inactive","measure_only_after_owner_activates_vpn"
+    elif not verified:
+        phase,next_evidence="active_unverified","check_android_route_and_actual_wireguard_peer"
+    elif not coexistence:
+        phase,next_evidence="verified_tunnel_control_unproven","verify_paired_operations_over_current_route"
+    else:
+        phase,next_evidence="verified_tunnel_and_control_link","measure_public_egress_separately_and_verify_live_device_operations"
+    return {"available":True,"observed_utc_ms":observed_ms,"phase":phase,"active":active,
+            "verified_tunnel":verified,"control_roundtrip_verified":coexistence,
+            "control_transport":route if coexistence else None,
+            "control_proof_age_ms":age if coexistence else None,
+            "public_egress_verified":False,"full_device_operations_verified":False,
+            "required_next_evidence":next_evidence}
+
+
 def _phone() -> dict[str, Any]:
     paired = phone_bridge.load()
     if not paired:
@@ -77,6 +107,7 @@ def _phone() -> dict[str, Any]:
     result: dict[str, Any] = {
         "paired": True, "reachable": False, "device": str(paired.get("device", "Android"))[:80],
         "own_process_journal": "unavailable", "own_process_exit_history": "unavailable",
+        "vpn":{"available":False,"reason":"native_health_not_observed"},
     }
     def read(path,method="GET",payload=None,timeout=4):
         return phone_bridge.request(path,method,payload,timeout=timeout,expected_pairing=paired).json()
@@ -117,6 +148,10 @@ def _phone() -> dict[str, Any]:
         # A previously paired device is not proven offline by a single timeout.
         result["reachability_verified"] = False
         return result
+    try:
+        result["vpn"]=_vpn_evidence(read("/diagnostics/vpn"),time.time_ns()//1000000)
+    except Exception as exc:
+        result["vpn"]={"available":False,"reason":type(exc).__name__}
     try:
         # This native endpoint accepts POST but only reads the owner's private
         # bounded SQLite journal; it does not perform a device action.

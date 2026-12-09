@@ -408,7 +408,8 @@ def health() -> dict:
             "event_count":rows[0]["n"],"latest_sequence":rows[0]["latest"],
             "incident_fingerprint_count":issues[0]["n"],
             "global_logcat":False,"arbitrary_app_private_memory":False,
-            "vpn_enabled":False,"security_level":"existing_pairing"}
+            "vpn_enabled":None,"vpn_scope":"pc_journal_does_not_observe_android_tunnel",
+            "security_level":"existing_pairing"}
 
 
 
