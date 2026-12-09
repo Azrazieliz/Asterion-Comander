@@ -460,73 +460,75 @@ final class ControlVpnVerification {
      * proves exact ingress; ipify independently names the bound exit. */
     static JSONObject measureUpload(Context context,boolean baseline,boolean sustained)throws Exception{
         if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
-        try{
-            VpnUploadObservation.Config observer=ControlPrivateVpn.uploadObserver(context);
-            RouteSnapshot before=new RouteSnapshot(context);
-            long handle=before.physicalHandle(context);
-            JSONObject tunnel=ControlPrivateVpn.status(context);
-            boolean active=tunnel.optBoolean("active");
-            if(tunnel.optBoolean("transition_in_progress")||!before.validated||
-                !VpnEvidencePolicy.knownTransport(before.transport)||
-                (baseline?(active||before.vpn):(!active||!before.fullTunnelRoute())))
-                throw new IllegalStateException("Incorrect network or tunnel phase for upload measurement");
-            SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
-            String prefix=sustained?"upload_sustained":"upload";
-            if(baseline&&!prefs.edit().remove(prefix+"_elapsed_ms").commit())
-                throw new IllegalStateException("Previous upload baseline could not be retired");
-            Egress first=readEgress(before.network);
-            if(!first.any())throw new IllegalStateException("Public egress unavailable");
-            java.util.function.BooleanSupplier authority=()->{
-                try{
-                    RouteSnapshot route=new RouteSnapshot(context);
-                    return before.stable(route)&&handle==route.physicalHandle(context)&&
-                        sameTunnel(tunnel,ControlPrivateVpn.status(context),active)&&
-                        ControlPrivateVpn.uploadObserverCurrent(context,observer.revision);
-                }catch(Exception unavailable){return false;}
-            };
-            VpnUploadObservation.Sample sample=sustained?VpnUploadObservation.sustained(before.network,observer,authority):
-                VpnUploadObservation.median(before.network,observer,authority);
-            boolean ipv6=sample.peer.contains(":");
-            String independent=ipv6?first.ipv6:first.ipv4;
-            if(!sample.peer.equals(independent))
-                throw new IllegalStateException("Observer and independent public egress disagree");
-            Egress finalEgress=readEgress(before.network);
-            RouteSnapshot after=new RouteSnapshot(context);
-            JSONObject tunnelAfter=ControlPrivateVpn.status(context);
-            if(!before.stable(after)||handle!=after.physicalHandle(context)||!first.stable(finalEgress)||
-                !sameTunnel(tunnel,tunnelAfter,active)||!ControlPrivateVpn.uploadObserverCurrent(context,observer.revision))
-                throw new IllegalStateException("Observer, route, or egress changed during the upload");
-            String family=ipv6?"IPv6":"IPv4";
-            byte[] fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(
-                (observer.revision+"\n"+sample.peer).getBytes(StandardCharsets.UTF_8));
-            String peer=android.util.Base64.encodeToString(fingerprint,android.util.Base64.NO_WRAP);
-            JSONObject result=new JSONObject().put("ok",true)
-                .put("measurement",sustained?"sustained_acknowledged_upload":"short_acknowledged_upload")
-                .put("acknowledged_bytes",sample.acknowledgedBytes).put("samples",sample.acceptedSamples)
-                .put("complete_window",sample.complete).put("sample_seconds",sample.elapsedNs/1e9)
-                .put("sample_mbps",sample.mbps).put("observed_family",family)
-                .put("physical_transport",before.transport).put("observer_peer_agreement",true)
-                .put("external_dns_leak_test_verified",false).put("sustained_bidirectional_target_verified",false);
-            if(baseline){
-                boolean saved=sample.complete&&handle!=0&&bootCount(context)>=0;
-                if(saved&&!bindBaseline(context,prefs.edit()
-                    .putString(prefix+"_transport",before.transport).putString(prefix+"_family",family)
-                    .putString(prefix+"_receiver_revision",observer.revision).putString(prefix+"_peer",peer)
-                    .putString(prefix+"_mbps",Double.toString(sample.mbps)),prefix,handle).commit())
-                    throw new IllegalStateException("Upload baseline could not be saved");
-                return result.put("baseline_saved",saved);
-            }
-            boolean comparable=comparableBaseline(context,prefs,prefix,before,handle,SUSTAINED_BASELINE_AGE)&&
-                family.equals(prefs.getString(prefix+"_family",""))&&
-                observer.revision.equals(prefs.getString(prefix+"_receiver_revision",""));
-            String previousPeer=prefs.getString(prefix+"_peer","");
-            boolean replaced=comparable&&!previousPeer.isEmpty()&&!peer.equals(previousPeer)&&measuredPeer(tunnel,tunnelAfter);
-            double previous=Double.parseDouble(prefs.getString(prefix+"_mbps","0"));
-            double ratio=VpnEvidencePolicy.ratio(previous,sample.mbps);
-            return result.put("baseline_available",comparable).put("address_replaced_for_measured_family",replaced)
-                .put("upload_ratio",comparable?ratio:JSONObject.NULL)
-                .put("upload_meets_75_percent",sample.complete&&replaced&&ratio>=0.75);
-        }finally{MEASURING.set(false);}
+        try{return measureUploadLocked(context,baseline,sustained);}finally{MEASURING.set(false);}
+    }
+    private static JSONObject measureUploadLocked(Context context,boolean baseline,boolean sustained)throws Exception{
+        VpnUploadObservation.Config observer=ControlPrivateVpn.uploadObserver(context);
+        RouteSnapshot before=new RouteSnapshot(context);
+        long handle=before.physicalHandle(context);
+        JSONObject tunnel=ControlPrivateVpn.status(context);
+        boolean active=tunnel.optBoolean("active");
+        if(tunnel.optBoolean("transition_in_progress")||!before.validated||
+            !VpnEvidencePolicy.knownTransport(before.transport)||
+            (baseline?(active||before.vpn):(!active||!before.fullTunnelRoute())))
+            throw new IllegalStateException("Incorrect network or tunnel phase for upload measurement");
+        SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
+        String prefix=sustained?"upload_sustained":"upload";
+        if(baseline&&!prefs.edit().remove(prefix+"_elapsed_ms").commit())
+            throw new IllegalStateException("Previous upload baseline could not be retired");
+        Egress first=readEgress(before.network);
+        if(!first.any())throw new IllegalStateException("Public egress unavailable");
+        java.util.function.BooleanSupplier authority=()->{
+            try{
+                RouteSnapshot route=new RouteSnapshot(context);
+                return before.stable(route)&&handle==route.physicalHandle(context)&&
+                    sameTunnel(tunnel,ControlPrivateVpn.status(context),active)&&
+                    ControlPrivateVpn.uploadObserverCurrent(context,observer.revision);
+            }catch(Exception unavailable){return false;}
+        };
+        VpnUploadObservation.Sample sample=sustained?VpnUploadObservation.sustained(before.network,observer,authority):
+            VpnUploadObservation.median(before.network,observer,authority);
+        boolean ipv6=sample.peer.contains(":");
+        String independent=ipv6?first.ipv6:first.ipv4;
+        if(!sample.peer.equals(independent))
+            throw new IllegalStateException("Observer and independent public egress disagree");
+        Egress finalEgress=readEgress(before.network);
+        RouteSnapshot after=new RouteSnapshot(context);
+        JSONObject tunnelAfter=ControlPrivateVpn.status(context);
+        if(!before.stable(after)||handle!=after.physicalHandle(context)||!first.stable(finalEgress)||
+            !sameTunnel(tunnel,tunnelAfter,active)||!ControlPrivateVpn.uploadObserverCurrent(context,observer.revision))
+            throw new IllegalStateException("Observer, route, or egress changed during the upload");
+        String family=ipv6?"IPv6":"IPv4";
+        byte[] fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(
+            (observer.revision+"\n"+sample.peer).getBytes(StandardCharsets.UTF_8));
+        String peer=android.util.Base64.encodeToString(fingerprint,android.util.Base64.NO_WRAP);
+        JSONObject result=new JSONObject().put("ok",true)
+            .put("measurement",sustained?"sustained_acknowledged_upload":"short_acknowledged_upload")
+            .put("acknowledged_bytes",sample.acknowledgedBytes).put("samples",sample.acceptedSamples)
+            .put("complete_window",sample.complete).put("sample_seconds",sample.elapsedNs/1e9)
+            .put("sample_mbps",sample.mbps).put("observed_family",family)
+            .put("public_ipv4",first.ipv4).put("public_ipv6",first.ipv6)
+            .put("physical_transport",before.transport).put("observer_peer_agreement",true)
+            .put("external_dns_leak_test_verified",false).put("sustained_bidirectional_target_verified",false);
+        if(baseline){
+            boolean saved=sample.complete&&handle!=0&&bootCount(context)>=0;
+            if(saved&&!bindBaseline(context,prefs.edit()
+                .putString(prefix+"_transport",before.transport).putString(prefix+"_family",family)
+                .putString(prefix+"_receiver_revision",observer.revision).putString(prefix+"_peer",peer)
+                .putString(prefix+"_mbps",Double.toString(sample.mbps)),prefix,handle).commit())
+                throw new IllegalStateException("Upload baseline could not be saved");
+            return result.put("baseline_saved",saved);
+        }
+        boolean comparable=comparableBaseline(context,prefs,prefix,before,handle,SUSTAINED_BASELINE_AGE)&&
+            family.equals(prefs.getString(prefix+"_family",""))&&
+            observer.revision.equals(prefs.getString(prefix+"_receiver_revision",""));
+        String previousPeer=prefs.getString(prefix+"_peer","");
+        boolean replaced=comparable&&!previousPeer.isEmpty()&&!peer.equals(previousPeer)&&measuredPeer(tunnel,tunnelAfter);
+        double previous=Double.parseDouble(prefs.getString(prefix+"_mbps","0"));
+        double ratio=VpnEvidencePolicy.ratio(previous,sample.mbps);
+        return result.put("baseline_available",comparable).put("address_replaced_for_measured_family",replaced)
+            .put("upload_ratio",comparable?ratio:JSONObject.NULL)
+            .put("upload_meets_75_percent",sample.complete&&replaced&&ratio>=0.75);
     }
 
     /** Bound Android DNS with a fresh authoritative challenge. Resolver
@@ -610,104 +612,162 @@ final class ControlVpnVerification {
 
     static JSONObject measureSustained(Context context,boolean baseline)throws Exception{
         if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
-        try{
-            RouteSnapshot initial=new RouteSnapshot(context);
-            JSONObject vpn=ControlPrivateVpn.status(context);
-            boolean active=vpn.optBoolean("active",false);
-            long physicalHandle=initial.physicalHandle(context);
-            if(vpn.optBoolean("transition_in_progress"))throw new IllegalStateException("vpn_transition_in_progress");
-            if(!initial.validated||!VpnEvidencePolicy.knownTransport(initial.transport))
-                throw new IllegalStateException("validated_known_network_required");
-            if(baseline?(active||initial.vpn):(!active||!initial.vpn))
-                throw new IllegalStateException("incorrect_vpn_measurement_phase");
-            if(!baseline&&!initial.fullTunnelRoute())
-                throw new IllegalStateException("full_vpn_route_not_observed");
-            SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
-            if(baseline&&!prefs.edit().remove("long_timestamp_ms").remove("long_elapsed_ms").commit())
-                throw new IllegalStateException("old_baseline_invalidation_failed");
-            Egress first=readEgress(initial.network);
-            if(!first.any())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
-            byte[] buffer=new byte[32768];
-            long began=SystemClock.elapsedRealtimeNanos(),bytes=0;
-            int attempts=0,finished=0;
-            while(SystemClock.elapsedRealtimeNanos()-began<SUSTAINED_NS&&bytes<SUSTAINED_CAP){
-                RouteSnapshot current=new RouteSnapshot(context);
-                if(!initial.stable(current)||physicalHandle!=current.physicalHandle(context)||
-                    !sameTunnel(vpn,ControlPrivateVpn.status(context),active))throw new IllegalStateException("network_or_tunnel_changed");
-                int wanted=(int)Math.min(SUSTAINED_CHUNK,SUSTAINED_CAP-bytes);
-                HttpURLConnection conn=(HttpURLConnection)initial.network.openConnection(new URL(
-                    "https://speed.cloudflare.com/__down?bytes="+wanted+"&asterion_trial="+
-                    Long.toUnsignedString(began)+"-"+attempts++));
-                int received=0;
-                try{
-                    conn.setConnectTimeout(5000);conn.setReadTimeout(5000);
-                    conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);
-                    conn.setRequestProperty("Cache-Control","no-store");
-                    conn.setRequestProperty("Accept-Encoding","identity");
-                    if(conn.getResponseCode()!=200)throw new IllegalStateException("throughput_http_"+conn.getResponseCode());
-                    try(InputStream input=conn.getInputStream()){
-                        while(received<wanted&&SystemClock.elapsedRealtimeNanos()-began<SUSTAINED_NS){
-                            int n=input.read(buffer,0,Math.min(buffer.length,wanted-received));
-                            if(!VpnEvidencePolicy.sampleFitsWindow(SystemClock.elapsedRealtimeNanos()-began,SUSTAINED_NS))break;
-                            if(n<0)break;
-                            if(n==0)throw new IllegalStateException("empty_throughput_read");
-                            received+=n;bytes+=n;
-                        }
+        try{return measureSustainedLocked(context,baseline);}finally{MEASURING.set(false);}
+    }
+    private static JSONObject measureSustainedLocked(Context context,boolean baseline)throws Exception{
+        RouteSnapshot initial=new RouteSnapshot(context);
+        JSONObject vpn=ControlPrivateVpn.status(context);
+        boolean active=vpn.optBoolean("active",false);
+        long physicalHandle=initial.physicalHandle(context);
+        if(vpn.optBoolean("transition_in_progress"))throw new IllegalStateException("vpn_transition_in_progress");
+        if(!initial.validated||!VpnEvidencePolicy.knownTransport(initial.transport))
+            throw new IllegalStateException("validated_known_network_required");
+        if(baseline?(active||initial.vpn):(!active||!initial.vpn))
+            throw new IllegalStateException("incorrect_vpn_measurement_phase");
+        if(!baseline&&!initial.fullTunnelRoute())
+            throw new IllegalStateException("full_vpn_route_not_observed");
+        SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
+        if(baseline&&!prefs.edit().remove("long_timestamp_ms").remove("long_elapsed_ms").commit())
+            throw new IllegalStateException("old_baseline_invalidation_failed");
+        Egress first=readEgress(initial.network);
+        if(!first.any())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
+        byte[] buffer=new byte[32768];
+        long began=SystemClock.elapsedRealtimeNanos(),bytes=0;
+        int attempts=0,finished=0;
+        while(SystemClock.elapsedRealtimeNanos()-began<SUSTAINED_NS&&bytes<SUSTAINED_CAP){
+            RouteSnapshot current=new RouteSnapshot(context);
+            if(!initial.stable(current)||physicalHandle!=current.physicalHandle(context)||
+                !sameTunnel(vpn,ControlPrivateVpn.status(context),active))throw new IllegalStateException("network_or_tunnel_changed");
+            int wanted=(int)Math.min(SUSTAINED_CHUNK,SUSTAINED_CAP-bytes);
+            HttpURLConnection conn=(HttpURLConnection)initial.network.openConnection(new URL(
+                "https://speed.cloudflare.com/__down?bytes="+wanted+"&asterion_trial="+
+                Long.toUnsignedString(began)+"-"+attempts++));
+            int received=0;
+            try{
+                conn.setConnectTimeout(5000);conn.setReadTimeout(5000);
+                conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);
+                conn.setRequestProperty("Cache-Control","no-store");
+                conn.setRequestProperty("Accept-Encoding","identity");
+                if(conn.getResponseCode()!=200)throw new IllegalStateException("throughput_http_"+conn.getResponseCode());
+                try(InputStream input=conn.getInputStream()){
+                    while(received<wanted&&SystemClock.elapsedRealtimeNanos()-began<SUSTAINED_NS){
+                        int n=input.read(buffer,0,Math.min(buffer.length,wanted-received));
+                        if(!VpnEvidencePolicy.sampleFitsWindow(SystemClock.elapsedRealtimeNanos()-began,SUSTAINED_NS))break;
+                        if(n<0)break;
+                        if(n==0)throw new IllegalStateException("empty_throughput_read");
+                        received+=n;bytes+=n;
                     }
-                    if(received==wanted)finished++;
-                    else if(SystemClock.elapsedRealtimeNanos()-began<SUSTAINED_NS)
-                        throw new IllegalStateException("throughput_payload_incomplete");
-                }finally{conn.disconnect();}
-            }
-            long elapsed=SystemClock.elapsedRealtimeNanos()-began;
-            Egress end=readEgress(initial.network);
-            RouteSnapshot finalRoute=new RouteSnapshot(context);
-            JSONObject after=ControlPrivateVpn.status(context);
-            boolean stable=initial.stable(finalRoute)&&first.stable(end)&&physicalHandle==finalRoute.physicalHandle(context)&&
-                sameTunnel(vpn,after,active);
-            boolean peer=measuredPeer(vpn,after);
-            boolean complete=VpnEvidencePolicy.completeWindow(bytes,elapsed,SUSTAINED_NS,SUSTAINED_CAP,finished,stable);
-            double mbps=elapsed>0?bytes*8.0/(elapsed/1e9)/1e6:0;
-            long now=System.currentTimeMillis();
-            JSONObject result=new JSONObject().put("ok",true)
-                .put("test_scope","owner_requested_30_second_bound_https_throughput")
-                .put("throughput_direction","download").put("upload_measured",false)
-                .put("bidirectional_throughput_verified",false)
-                .put("phase",baseline?"untunnelled_sustained_baseline":"tunnel_sustained_check")
-                .put("sample_bytes",bytes).put("sample_seconds",elapsed/1e9)
-                .put("complete_window",complete).put("completed_payloads",finished)
-                .put("public_ipv4",first.ipv4).put("public_ipv6",first.ipv6)
-                .put("route_and_egress_stable",stable).put("route_and_ipv4_stable",stable&&!first.ipv4.isEmpty())
-                .put("measurement_timestamp_ms",now)
-                .put("physical_transport",initial.transport)
-                .put("peer_reachability_verified",peer).put("sample_mbps",mbps)
-                .put("configured_dns_routes_covered",initial.dnsRoutesCovered)
-                .put("external_dns_leak_test_verified",false)
-                .put("ipv6_leak_free_verified",false)
-                .put("provider_country_verified",false)
-                .put("sustained_25_percent_loss_verified",false);
+                }
+                if(received==wanted)finished++;
+                else if(SystemClock.elapsedRealtimeNanos()-began<SUSTAINED_NS)
+                    throw new IllegalStateException("throughput_payload_incomplete");
+            }finally{conn.disconnect();}
+        }
+        long elapsed=SystemClock.elapsedRealtimeNanos()-began;
+        Egress end=readEgress(initial.network);
+        RouteSnapshot finalRoute=new RouteSnapshot(context);
+        JSONObject after=ControlPrivateVpn.status(context);
+        boolean stable=initial.stable(finalRoute)&&first.stable(end)&&physicalHandle==finalRoute.physicalHandle(context)&&
+            sameTunnel(vpn,after,active);
+        boolean peer=measuredPeer(vpn,after);
+        boolean complete=VpnEvidencePolicy.completeWindow(bytes,elapsed,SUSTAINED_NS,SUSTAINED_CAP,finished,stable);
+        double mbps=elapsed>0?bytes*8.0/(elapsed/1e9)/1e6:0;
+        long now=System.currentTimeMillis();
+        JSONObject result=new JSONObject().put("ok",true)
+            .put("test_scope","owner_requested_30_second_bound_https_throughput")
+            .put("throughput_direction","download").put("upload_measured",false)
+            .put("bidirectional_throughput_verified",false)
+            .put("phase",baseline?"untunnelled_sustained_baseline":"tunnel_sustained_check")
+            .put("sample_bytes",bytes).put("sample_seconds",elapsed/1e9)
+            .put("complete_window",complete).put("completed_payloads",finished)
+            .put("public_ipv4",first.ipv4).put("public_ipv6",first.ipv6)
+            .put("route_and_egress_stable",stable).put("route_and_ipv4_stable",stable&&!first.ipv4.isEmpty())
+            .put("measurement_timestamp_ms",now)
+            .put("physical_transport",initial.transport)
+            .put("peer_reachability_verified",peer).put("sample_mbps",mbps)
+            .put("configured_dns_routes_covered",initial.dnsRoutesCovered)
+            .put("external_dns_leak_test_verified",false)
+            .put("ipv6_leak_free_verified",false)
+            .put("provider_country_verified",false)
+            .put("sustained_25_percent_loss_verified",false);
+        if(baseline){
+            boolean saved=complete&&physicalHandle!=0&&bootCount(context)>=0;
+            if(saved&&!bindBaseline(context,prefs.edit().putString("long_transport",initial.transport)
+                .putString("long_ipv4",first.ipv4).putString("long_ipv6",first.ipv6).putString("long_mbps",Double.toString(mbps))
+                .putLong("long_timestamp_ms",now),"long",physicalHandle).commit())throw new IllegalStateException("baseline_persistence_failed");
+            return result.put("baseline_saved",saved);
+        }
+        String previous4=prefs.getString("long_ipv4",""),previous6=prefs.getString("long_ipv6","");
+        double old=Double.parseDouble(prefs.getString("long_mbps","0"));
+        boolean comparable=comparableBaseline(context,prefs,"long",initial,physicalHandle,SUSTAINED_BASELINE_AGE)&&
+            (!previous4.isEmpty()||!previous6.isEmpty())&&Double.isFinite(old)&&old>0;
+        boolean route=stable&&initial.fullTunnelRoute();
+        boolean replaced=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous4,first.ipv4);
+        boolean replaced6=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous6,first.ipv6);
+        double ratio=VpnEvidencePolicy.ratio(old,mbps);
+        String dualStack=VpnEvidencePolicy.dualStackAssessment(comparable,route,peer,
+            previous4,previous6,first.ipv4,first.ipv6);
+        return result.put("baseline_available",comparable).put("ip_replacement_verified",replaced)
+            .put("dual_stack_egress",dualStack)
+            .put("ipv6_replacement_verified",replaced6)
+            .put("speed_ratio",comparable?ratio:JSONObject.NULL)
+            .put("matched_30_second_sample_threshold_met",complete&&comparable&&"both_public_addresses_changed".equals(dualStack)&&ratio>=0.75);
+    }
+
+    /** Pair both directions within one admitted network/egress epoch. A
+     * standalone upload or download baseline can never replace half a pair. */
+    static JSONObject measureBidirectional(Context context,boolean baseline)throws Exception{
+        if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
+        try{
+            VpnUploadObservation.Config observer=ControlPrivateVpn.uploadObserver(context);
+            SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
+            RouteSnapshot before=new RouteSnapshot(context);
+            long handle=before.physicalHandle(context);
+            JSONObject tunnel=ControlPrivateVpn.status(context);
+            boolean active=tunnel.optBoolean("active");
+            if(handle==0||bootCount(context)<0)
+                throw new IllegalStateException("Physical network identity is not unambiguous");
             if(baseline){
-                boolean saved=complete&&physicalHandle!=0&&bootCount(context)>=0;
-                if(saved&&!bindBaseline(context,prefs.edit().putString("long_transport",initial.transport)
-                    .putString("long_ipv4",first.ipv4).putString("long_ipv6",first.ipv6).putString("long_mbps",Double.toString(mbps))
-                    .putLong("long_timestamp_ms",now),"long",physicalHandle).commit())throw new IllegalStateException("baseline_persistence_failed");
-                return result.put("baseline_saved",saved);
+                if(!prefs.edit().remove("pair_download_epoch").remove("pair_upload_epoch").commit())
+                    throw new IllegalStateException("Previous combined baseline could not be retired");
+            }else if(!matchedPair(context,prefs,before,handle,observer.revision)){
+                throw new IllegalStateException("Record a combined direct baseline on this connection first");
             }
-            String previous4=prefs.getString("long_ipv4",""),previous6=prefs.getString("long_ipv6","");
-            double old=Double.parseDouble(prefs.getString("long_mbps","0"));
-            boolean comparable=comparableBaseline(context,prefs,"long",initial,physicalHandle,SUSTAINED_BASELINE_AGE)&&
-                (!previous4.isEmpty()||!previous6.isEmpty())&&Double.isFinite(old)&&old>0;
-            boolean route=stable&&initial.fullTunnelRoute();
-            boolean replaced=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous4,first.ipv4);
-            boolean replaced6=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous6,first.ipv6);
-            double ratio=VpnEvidencePolicy.ratio(old,mbps);
-            String dualStack=VpnEvidencePolicy.dualStackAssessment(comparable,route,peer,
-                previous4,previous6,first.ipv4,first.ipv6);
-            return result.put("baseline_available",comparable).put("ip_replacement_verified",replaced)
-                .put("dual_stack_egress",dualStack)
-                .put("ipv6_replacement_verified",replaced6)
-                .put("speed_ratio",comparable?ratio:JSONObject.NULL)
-                .put("matched_30_second_sample_threshold_met",complete&&comparable&&"both_public_addresses_changed".equals(dualStack)&&ratio>=0.75);
+            JSONObject down=measureSustainedLocked(context,baseline);
+            RouteSnapshot between=new RouteSnapshot(context);
+            if(!before.stable(between)||handle!=between.physicalHandle(context)||
+                !sameTunnel(tunnel,ControlPrivateVpn.status(context),active)||
+                !ControlPrivateVpn.uploadObserverCurrent(context,observer.revision))
+                throw new IllegalStateException("Network or receiver changed between download and upload");
+            JSONObject up=measureUploadLocked(context,baseline,true);
+            RouteSnapshot after=new RouteSnapshot(context);
+            if(!before.stable(after)||handle!=after.physicalHandle(context)||!down.optBoolean("route_and_egress_stable")||
+                !sameTunnel(tunnel,ControlPrivateVpn.status(context),active)||
+                !ControlPrivateVpn.uploadObserverCurrent(context,observer.revision)||
+                !down.optString("public_ipv4").equals(up.optString("public_ipv4"))||
+                !down.optString("public_ipv6").equals(up.optString("public_ipv6")))
+                throw new IllegalStateException("The two directions used different network or egress evidence");
+            JSONObject result=new JSONObject().put("ok",true).put("download",down).put("upload",up)
+                .put("scope","matched_sequential_30_second_download_and_upload")
+                .put("sustained_bidirectional_target_verified",false).put("whole_device_leak_free_verified",false);
+            if(baseline){
+                boolean ready=down.optBoolean("baseline_saved")&&up.optBoolean("baseline_saved");
+                if(ready&&!prefs.edit().putLong("pair_download_epoch",prefs.getLong("long_elapsed_ms",-1))
+                    .putLong("pair_upload_epoch",prefs.getLong("upload_sustained_elapsed_ms",-1)).commit())
+                    throw new IllegalStateException("Combined baseline could not be saved");
+                return result.put("baseline_saved",ready);
+            }
+            boolean qualified=matchedPair(context,prefs,after,handle,observer.revision)&&
+                down.optBoolean("matched_30_second_sample_threshold_met")&&up.optBoolean("upload_meets_75_percent");
+            return result.put("sustained_bidirectional_target_verified",qualified);
         }finally{MEASURING.set(false);}
+    }
+    private static boolean matchedPair(Context context,SharedPreferences prefs,RouteSnapshot route,long handle,String observer){
+        long downEpoch=prefs.getLong("pair_download_epoch",-1),upEpoch=prefs.getLong("pair_upload_epoch",-1);
+        return downEpoch>=0&&upEpoch>=downEpoch&&downEpoch==prefs.getLong("long_elapsed_ms",-1)&&
+            upEpoch==prefs.getLong("upload_sustained_elapsed_ms",-1)&&
+            observer.equals(prefs.getString("upload_sustained_receiver_revision",""))&&
+            comparableBaseline(context,prefs,"long",route,handle,SUSTAINED_BASELINE_AGE)&&
+            comparableBaseline(context,prefs,"upload_sustained",route,handle,SUSTAINED_BASELINE_AGE);
     }
 }

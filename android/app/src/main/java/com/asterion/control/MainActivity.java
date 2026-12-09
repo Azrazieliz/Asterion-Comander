@@ -1023,6 +1023,10 @@ public final class MainActivity extends Activity {
       "30-second sample with a 512 MiB ceiling",()->{
         page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute(),true);
       });
+    if(configured)page.row("activity",activeVpnRoute()?"Compare both VPN directions":"Record combined direct baseline",
+      "Two matched 30-second samples · up to 1 GiB total",()->{
+        page.dialog.dismiss();confirmVpnBidirectional(!activeVpnRoute());
+      });
     if(configured)page.row("globe",activeVpnRoute()?"Observe VPN DNS resolvers":"Record direct DNS resolvers",
       "Fresh challenge in your delegated test zone",()->{
         page.dialog.dismiss();confirmVpnDns(!activeVpnRoute());
@@ -1101,6 +1105,40 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Close",null).show();
           });
         });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Upload measurement unavailable.");}
+      }).show();
+  }
+  private void confirmVpnBidirectional(boolean baseline){
+    new AlertDialog.Builder(this).setTitle(baseline?"Record combined direct baseline":"Compare VPN upload and download")
+      .setMessage("Download and upload in sequence for roughly one minute, at most 1 GiB in total. "+
+        "Cloudflare and your observer see the public address. Use the same physical network and compare within 15 minutes.")
+      .setNegativeButton("Cancel",null).setPositiveButton("Measure both",(dialog,which)->{
+        final android.content.Context app=getApplicationContext();
+        try{vpnObservationIo.execute(()->{
+          String summary;
+          try{
+            JSONObject row=ControlVpnVerification.measureBidirectional(app,baseline);
+            JSONObject down=row.getJSONObject("download"),up=row.getJSONObject("upload");
+            summary=String.format(Locale.ROOT,"Download: %.2f Mbps\nUpload: %.2f Mbps",
+                down.getDouble("sample_mbps"),up.getDouble("sample_mbps"));
+            if(baseline)summary+=row.optBoolean("baseline_saved")?
+                "\nCombined baseline saved on this network.":"\nBoth directions did not complete a qualifying window.";
+            else{
+              if(!down.isNull("speed_ratio")&&!up.isNull("upload_ratio"))summary+=String.format(Locale.ROOT,
+                "\nCompared with direct: %.0f%% down, %.0f%% up.",100*down.getDouble("speed_ratio"),100*up.getDouble("upload_ratio"));
+              summary+=row.optBoolean("sustained_bidirectional_target_verified")?
+                "\nBoth measured directions met the 75% target.":"\nThe two-direction target was not established.";
+            }
+          }catch(Exception unavailable){
+            String reason=unavailable.getMessage();
+            summary=reason!=null&&reason.startsWith("Record a combined direct baseline")?reason:
+                "No matched two-direction result. Check the observer and network, then record a direct baseline first.";
+          }
+          final String message=summary;
+          runOnUiThread(()->{
+            if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("Two-direction VPN evidence")
+                .setMessage(message).setPositiveButton("Close",null).show();
+          });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Measurement unavailable.");}
       }).show();
   }
   private void confirmVpnDns(boolean baseline){
