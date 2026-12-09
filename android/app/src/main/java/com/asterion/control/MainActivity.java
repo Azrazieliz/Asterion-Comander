@@ -1641,9 +1641,7 @@ public final class MainActivity extends Activity {
     LinearLayout voice=card();rowTitle(voice,"Voice","",icon("activity",DesignSystem.TEAL,22));gap(voice,8);
     voiceStartAction=v();button(voiceStartAction,"Enable Asterion wake word","check",true,this::startVoiceQuestions);wide(voice,voiceStartAction);
     LinearLayout voiceTalkAction=v();button(voiceTalkAction,"Talk to Asterion","activity",true,this::startManualTalk);wide(voice,voiceTalkAction);
-    voiceStopAction=v();button(voiceStopAction,"Stop voice session","power",false,()->{
-      try{VoiceDialogueService.stopFromOwnerApi(this);}catch(Exception e){toast("Voice could not stop: "+e.getMessage());}updateHealth();
-    });wide(voice,voiceStopAction);
+    voiceStopAction=v();button(voiceStopAction,"Turn off voice", "power",false,this::requestVoiceStop);wide(voice,voiceStopAction);
     settingRow(voice,"settings","Voice settings","Language, assistant route and speech privacy",this::showVoiceSettingsWorkspace);
     wide(toolsBody,voice);gap(toolsBody,10);
     LinearLayout apps=card();rowTitle(apps,"Applications","",icon("devices",DesignSystem.TEAL,22));gap(apps,8);
@@ -3257,7 +3255,7 @@ public final class MainActivity extends Activity {
     if(voiceStartAction!=null)voiceStartAction.setVisibility(
       !VoiceDialogueService.wakeRequested(this)?View.VISIBLE:View.GONE);
     if(voiceStopAction!=null)voiceStopAction.setVisibility(
-      VoiceDialogueService.active==null?View.GONE:View.VISIBLE);
+      VoiceDialogueService.active==null&&!VoiceDialogueService.wakeRequested(this)?View.GONE:View.VISIBLE);
     if(agentConnection!=null){agentConnection.setText(AgentService.running?(AgentService.listenerReady?"Listener active":"Starting / unavailable"):"Stopped");agentConnection.setTextColor(AgentService.running?DesignSystem.TEAL:DesignSystem.MUTED);}
     // All status surfaces observe the same authorized monotonic frame,
     // not a wall-clock timestamp that can move during clock corrections.
@@ -3639,21 +3637,47 @@ public final class MainActivity extends Activity {
     return timing!=null&&timing.has(field)&&!timing.isNull(field)?timing.optLong(field)+" ms":"Not observed";
   }
   private void showVoiceSettingsWorkspace(){
-    LinearLayout body=v();pad(body,16,12);
-    ScrollView scroll=new ScrollView(this);scroll.addView(body);
-    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Voice settings").setView(scroll).setNegativeButton("Close",null).create();
-    settingRow(body,"activity","Assistant route",VoiceDialogueService.nativeOwnerRoute(this)?"Native assistant":"ChatGPT",()->{dialog.dismiss();showOwnerVoiceRoute();});
-    settingRow(body,"globe","Language",VoiceLanguageSettings.locale(this),()->{dialog.dismiss();VoiceLanguageSettings.show(this,()->showVoiceSettingsWorkspace());});
-    settingRow(body,"shield","Speech privacy",VoiceDialogueService.systemSpeechAllowed(this)?"System speech allowed":"On-device speech only",()->{dialog.dismiss();showVoicePrivacy();});
-    settingRow(body,"activity","Live voice session","Current microphone and speech state",()->{dialog.dismiss();showVoiceAnswerStatus();});
-    if(PendingVoiceStore.hasSaved(this)||PendingVoiceStore.hasNativeClaim(this))
-      settingRow(body,"activity","Review saved voice request","Inspect the retained status or clear it locally",this::reviewRetainedVoiceRequest);
-    boolean wakeRequested=VoiceDialogueService.wakeRequested(this),wakePaused=VoiceDialogueService.wakePaused(this);
-    settingRow(body,"mic",wakeRequested&&!wakePaused?"Pause wake listening":wakePaused?"Resume wake listening":"Enable wake listening",
-      wakeRequested&&!wakePaused?"Keep manual Talk and pending replies available":"Listen for Asterion when no voice turn is active",()->{
-        dialog.dismiss();setWakeListeningFromOwner(wakeRequested&&!wakePaused);
+    OwnerWorkspace page=new OwnerWorkspace(this,"Voice settings");
+    boolean requested=VoiceDialogueService.wakeRequested(this),paused=VoiceDialogueService.wakePaused(this);
+    boolean running=VoiceDialogueService.active!=null;
+    page.heading("Listening and sessions");
+    String wake=!requested?"Wake listening is off.":paused?"Wake listening is paused.":
+      running?"Wake listening is enabled.":"Wake listening is enabled, but the voice service is not running.";
+    page.add(page.body,page.text(wake,15,DesignSystem.TEXT,true));
+    page.gap(9);
+    page.row("mic",requested&&!paused?"Pause wake listening":paused?"Resume wake listening":"Enable wake listening",
+      requested&&!paused?"Manual Talk remains available":"Listen for Asterion when no voice turn is active",()->{
+        page.dialog.dismiss();setWakeListeningFromOwner(requested&&!paused);
       });
-    dialog.show();fitWorkspace(dialog,540);
+    if(running)page.row("activity","Live voice session","Current microphone and speech state",()->{
+      page.dialog.dismiss();showVoiceAnswerStatus();
+    });
+    if(requested||running)page.row("power","Turn off voice","Stop the session and disable wake listening",()->{
+      page.dialog.dismiss();requestVoiceStop();
+    });
+    if(PendingVoiceStore.hasSaved(this)||PendingVoiceStore.hasNativeClaim(this))
+      page.row("activity","Review saved voice request","Inspect the retained status or clear it locally",()->{
+        page.dialog.dismiss();reviewRetainedVoiceRequest();
+      });
+    page.heading("Language and privacy");
+    page.row("activity","Assistant route",VoiceDialogueService.nativeOwnerRoute(this)?"Native assistant":"ChatGPT",()->{page.dialog.dismiss();showOwnerVoiceRoute();});
+    page.row("globe","Language",VoiceLanguageSettings.locale(this),()->{page.dialog.dismiss();VoiceLanguageSettings.show(this,this::showVoiceSettingsWorkspace);});
+    page.row("shield","Speech privacy",VoiceDialogueService.systemSpeechAllowed(this)?"System speech allowed":"On-device speech only",()->{page.dialog.dismiss();showVoicePrivacy();});
+    page.show();
+  }
+  private void requestVoiceStop(){
+    try{
+      synchronized(PendingVoiceStore.class){
+        if(!PendingVoiceStore.hasSaved(this)&&!PendingVoiceStore.hasNativeClaim(this)){
+          VoiceDialogueService.stopFromOwnerApi(this);updateHealth();return;
+        }
+      }
+      new AlertDialog.Builder(this).setTitle("Voice request needs review")
+        .setMessage("Turning off voice must not discard a saved request or an uncertain submission. Review its recorded status first.")
+        .setPositiveButton("Review request",(dialog,which)->reviewRetainedVoiceRequest())
+        .setNeutralButton("Pause wake",(dialog,which)->setWakeListeningFromOwner(true))
+        .setNegativeButton("Keep listening",null).show();
+    }catch(Exception e){toast("Voice could not stop.");}
   }
   private void setWakeListeningFromOwner(boolean pause){
     VoiceDialogueService session=VoiceDialogueService.active;
