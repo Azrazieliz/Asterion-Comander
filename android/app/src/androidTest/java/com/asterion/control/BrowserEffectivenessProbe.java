@@ -127,8 +127,11 @@ final class BrowserEffectivenessProbe {
         require(completed.await(4,TimeUnit.SECONDS),"navigation fixture script did not run");
     }
     private static WebResourceRequest embeddedResource(String referrer){
+        return embeddedResource(referrer,"https://ad-fixture.test/resource");
+    }
+    private static WebResourceRequest embeddedResource(String referrer,String url){
         return new WebResourceRequest(){
-            @Override public android.net.Uri getUrl(){return android.net.Uri.parse("https://ad-fixture.test/resource");}
+            @Override public android.net.Uri getUrl(){return android.net.Uri.parse(url);}
             @Override public boolean isForMainFrame(){return false;}
             @Override public boolean isRedirect(){return false;}
             @Override public boolean hasGesture(){return false;}
@@ -146,6 +149,14 @@ final class BrowserEffectivenessProbe {
         require(shield.intercept(embeddedResource(null),tab)==null,"missing frame context invented a scoped rule match");
         require(shield.intercept(embeddedResource("https://widget-fixture.test/form#local"),tab)==null,"invalid wire referrer entered rule scope");
         require(shield.intercept(embeddedResource("https://widget-fixture.test/allowed"),tab)!=null,"frame referrer granted whole-document allow");
+        String exempt="https://publisher-fixture.test/scoped";
+        String generic="https://generic-fixture.test/asset";
+        require(shield.intercept(embeddedResource(exempt,generic),tab)!=null,
+            "referrer alone cannot disable generic shielding for another top document");
+        require(shield.intercept(embeddedResource(tab,generic),exempt)==null,
+            "exact top-document generic exception was not applied");
+        require(shield.intercept(embeddedResource("https://widget-fixture.test/form"),exempt)!=null,
+            "generic exception incorrectly disabled a frame-specific block");
         shield.allowSite(tab,true);
         try{require(shield.intercept(embeddedResource("https://widget-fixture.test/form"),tab)==null,"owner's top-tab exception lost authority");}
         finally{shield.allowSite(tab,false);}
@@ -173,6 +184,8 @@ final class BrowserEffectivenessProbe {
             list.append(AD).append("\n").append(TRACK).append("\n")
                 .append("||ad-fixture.test/resource$script,domain=widget-fixture.test\n")
                 .append("@@|https://widget-fixture.test/allowed|$document\n")
+                .append("||generic-fixture.test^\n")
+                .append("@@|https://publisher-fixture.test/scoped|$genericblock\n")
                 .append("##.probe-ad\n127.0.0.1#@#.probe-ad.probe-excepted\n");
             // Exceptions must match the selector being removed. Use a distinct
             // targeted hide for the excepted element and an exact exception.
