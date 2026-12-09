@@ -17,6 +17,14 @@ final class VoiceTransportPolicy {
     static boolean canInterrupt(boolean pending,boolean dispatching,boolean nativeBusy,boolean claimed){
         return !pending&&!dispatching&&!nativeBusy&&!claimed;
     }
+    static boolean explicitAudioInterruptible(String phase,boolean ambientCapture,boolean queuedOwnerAudio,boolean protectedRequest){
+        if(ambientCapture||protectedRequest||"answered".equals(phase))return false;
+        return queuedOwnerAudio||"speaking".equals(phase)||"listening".equals(phase)||
+            "processing".equals(phase)||"fallback".equals(phase);
+    }
+    static boolean speakerPlaying(String phase,boolean began,boolean completed){
+        return "speaking".equals(phase)&&began&&!completed;
+    }
     /** Wake capture is a later turn, not an alternative to an active exchange. */
     static boolean wakeMayStart(String phase,boolean answerConsumed,boolean occupied){
         if(occupied||phase==null)return false;

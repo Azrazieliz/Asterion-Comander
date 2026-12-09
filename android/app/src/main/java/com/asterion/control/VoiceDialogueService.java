@@ -122,6 +122,17 @@ public final class VoiceDialogueService extends Service {
   private static final int MAX_OWNER_DISPATCH_RETRIES=20;
   private BroadcastReceiver unlockedReceiver;
   static final String ALWAYS_ON_PREF="voice_always_on_enabled";
+  private static final String OWNER_WAKE_PAUSED_PREF="owner_voice_wake_paused_v1";
+  static boolean wakeRequested(Context context){
+    return context.getSharedPreferences("voice_style",MODE_PRIVATE).getBoolean(ALWAYS_ON_PREF,false);
+  }
+  static boolean wakePaused(Context context){
+    return wakeRequested(context)&&context.getSharedPreferences("voice_style",MODE_PRIVATE).getBoolean(OWNER_WAKE_PAUSED_PREF,false);
+  }
+  static boolean pauseWakeBeforeServiceStart(Context owner){
+    return wakeRequested(owner)&&owner.getSharedPreferences("voice_style",MODE_PRIVATE).edit()
+      .putBoolean(OWNER_WAKE_PAUSED_PREF,true).commit();
+  }
   static final String MUSIC_SAFE_MIGRATION_PREF="voice_music_safe_migrated_v923";
   /**
    * Older builds silently enabled persistent listening on first activity resume.
@@ -153,14 +164,14 @@ public final class VoiceDialogueService extends Service {
   private PowerManager.WakeLock ambientWakeLock;
   private Runnable ambientWakeRefresh;
   private void updateAmbientWake(){
-    if(!ambientEnabled||active!=this)return;
+    if(!ambientEnabled||audioPausedByOwner||active!=this)return;
     PowerManager pm=getSystemService(PowerManager.class);
     if(pm!=null){
       if(ambientWakeLock==null)
         ambientWakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AsterionControl:AmbientVoice");
       if(!ambientWakeLock.isHeld())ambientWakeLock.acquire(180000L);
     }
-    ambientWakeRefresh=()->{if(ambientEnabled&&active==this){
+    ambientWakeRefresh=()->{if(ambientEnabled&&!audioPausedByOwner&&active==this){
       if(ambientWakeLock!=null&&ambientWakeLock.isHeld())ambientWakeLock.release();
       updateAmbientWake();
     }};
@@ -211,6 +222,8 @@ public final class VoiceDialogueService extends Service {
   }
   private synchronized void scheduleAmbient(long delayMs){
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
+    ambientRetry=null;
+    if(!ambientEnabled||audioPausedByOwner||active!=this)return;
     ambientRetry=new Runnable(){@Override public void run(){startAmbient(this);}};
     ui.postDelayed(ambientRetry,delayMs);
   }
@@ -274,8 +287,7 @@ public final class VoiceDialogueService extends Service {
     if(owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
       return;
     if(active!=null)return;
-    if(!owner.getSharedPreferences("voice_style",MODE_PRIVATE).getBoolean(ALWAYS_ON_PREF,false))
-      return;
+    if(!wakeRequested(owner)||wakePaused(owner))return;
     try{owner.startForegroundService(new Intent(owner,VoiceDialogueService.class));}
     catch(RuntimeException e){android.util.Log.w("AsterionVoice","Foreground microphone start denied",e);}
   }
@@ -430,7 +442,7 @@ public final class VoiceDialogueService extends Service {
       .setSmallIcon(android.R.drawable.ic_btn_speak_now)
       .setContentTitle("Asterion voice control")
       .setContentText(pendingOwnerSpeech.isEmpty()
-        ?"Ready for voice questions while other apps are open"
+        ?(wakePaused(this)?"Wake listening paused; use Talk for one request":"Ready for voice questions while other apps are open")
         :(nativeOwnerRoute(this)?"Voice command waiting for native assistant":"Voice command recognized. Open ChatGPT after unlocking to send."))
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .addAction(android.R.drawable.ic_btn_speak_now,"Talk to Asterion",talkAction)
@@ -445,7 +457,7 @@ public final class VoiceDialogueService extends Service {
     }
     if(intent!=null&&"STOP".equals(intent.getAction())){
       getSharedPreferences("voice_style",MODE_PRIVATE).edit()
-        .putBoolean(ALWAYS_ON_PREF,false).apply();
+        .putBoolean(ALWAYS_ON_PREF,false).remove(OWNER_WAKE_PAUSED_PREF).apply();
       ambientEnabled=false;cancelAmbient();stopAmbientWake();
       pendingOwnerSpeech="";pendingRestored=false;PendingVoiceStore.clear(this);
       stopSelf();return START_NOT_STICKY;
@@ -457,11 +469,9 @@ public final class VoiceDialogueService extends Service {
       ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
     active=this;
     if(pendingRestored)ui.postDelayed(this::onChatWindowVisible,600L);
-    ambientEnabled=getSharedPreferences("voice_style",MODE_PRIVATE)
-      .getBoolean(ALWAYS_ON_PREF,false);
-    if(ambientEnabled){
-      getSharedPreferences("voice_style",MODE_PRIVATE).edit()
-        .putBoolean(ALWAYS_ON_PREF,true).apply();
+    ambientEnabled=wakeRequested(this);
+    audioPausedByOwner=wakePaused(this);
+    if(ambientEnabled&&!audioPausedByOwner){
       if(ambientWakeRefresh==null)updateAmbientWake();
       // Wake recognition needs the microphone, NOT a working TTS engine.
       // Previously a missing/unavailable speaker silently disabled hotword.
@@ -505,7 +515,7 @@ public final class VoiceDialogueService extends Service {
     // Previously the UI only started the service; ALWAYS_ON_PREF stayed false,
     // so the advertised hotword was never actually armed.
     if(!owner.getSharedPreferences("voice_style",MODE_PRIVATE).edit()
-         .putBoolean(ALWAYS_ON_PREF,true).commit())
+         .putBoolean(ALWAYS_ON_PREF,true).remove(OWNER_WAKE_PAUSED_PREF).commit())
       throw new IllegalStateException("Wake preference not persisted");
     VoiceDialogueService running=active;
     if(running!=null){
@@ -518,8 +528,8 @@ public final class VoiceDialogueService extends Service {
   }
   private synchronized void enableAmbientFromOwner(){
     if(active!=this)return;
-    audioPausedByOwner=false;
-    ambientEnabled=true;
+    ambientEnabled=wakeRequested(this);
+    audioPausedByOwner=wakePaused(this);
     if(ambientWakeRefresh==null)updateAmbientWake();
     if(wakeMayStart()){
       state("ambient_starting","Listening for Asterion");
@@ -529,7 +539,7 @@ public final class VoiceDialogueService extends Service {
   static JSONObject stopFromOwnerApi(Context owner)throws Exception{
     boolean wasRunning=active!=null;
     owner.getSharedPreferences("voice_style",MODE_PRIVATE).edit()
-      .putBoolean(ALWAYS_ON_PREF,false).apply();
+      .putBoolean(ALWAYS_ON_PREF,false).remove(OWNER_WAKE_PAUSED_PREF).apply();
     PendingVoiceStore.clear(owner);
     owner.stopService(new Intent(owner,VoiceDialogueService.class));
     return new JSONObject().put("ok",true).put("stop_requested",true).put("was_running",wasRunning);
@@ -910,7 +920,6 @@ public final class VoiceDialogueService extends Service {
         ui.post(()->startListening(language,id));
         started=new JSONObject().put("ok",true).put("question_id",id).put("phase","listening_requested");
       }else started=ask(invitation,language,"owner-command-"+UUID.randomUUID());
-      audioPausedByOwner=false;
       lastVoiceDispatch="listening_for_owner";
       return started.put("voice_control",true);
     }catch(Exception e){ownerCommandMode=false;throw e;}
@@ -1189,14 +1198,38 @@ public final class VoiceDialogueService extends Service {
         return "Android speech recognition error "+code;
     }
   }
+  /** Pausing wake affects only ambient recording and survives service loss. */
+  synchronized JSONObject setWakePausedFromOwner(boolean paused)throws Exception{
+    if(Looper.myLooper()!=Looper.getMainLooper()||active!=this||!ambientEnabled)
+      throw new IllegalStateException("Enable wake monitoring before changing its pause setting");
+    if(!paused&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+      throw new IllegalStateException("Allow microphone access before resuming wake listening");
+    if(!getSharedPreferences("voice_style",MODE_PRIVATE).edit().putBoolean(OWNER_WAKE_PAUSED_PREF,paused).commit())
+      throw new IllegalStateException("Wake pause preference could not be saved");
+    audioPausedByOwner=paused;
+    if(paused){
+      ambientAwaitingCommand=false;
+      cancelAmbient();stopAmbientWake();
+    }else{
+      if(ambientWakeRefresh==null)updateAmbientWake();
+      if(wakeMayStart())scheduleAmbient(250L);
+    }
+    refreshVoiceNotification();
+    return report();
+  }
+  private boolean canInterruptCurrentAudio(){
+    boolean blocked=!VoiceTransportPolicy.canInterrupt(!pendingOwnerSpeech.isEmpty(),voiceRequestDispatching.get(),
+        nativeVoiceBusy,PendingVoiceStore.requiresReview(this));
+    return VoiceTransportPolicy.explicitAudioInterruptible(phase,ambientCapture,
+        pendingOwnerTalk||pendingLocalTest||!pendingTestId.isEmpty(),blocked);
+  }
   /** Explicit owner interruption of audio only. No cancellation or replay
    * of an already admitted assistant/remote submission is inferred. */
   synchronized JSONObject interruptAudioFromOwner()throws Exception{
     if(Looper.myLooper()!=Looper.getMainLooper()||active!=this)
       throw new IllegalStateException("Interrupt audio from the active phone interface");
-    if(!VoiceTransportPolicy.canInterrupt(!pendingOwnerSpeech.isEmpty(),voiceRequestDispatching.get(),
-        nativeVoiceBusy,PendingVoiceStore.requiresReview(this)))
-      throw new IllegalStateException("Review the pending or admitted request; audio interruption cannot cancel its execution");
+    if(!canInterruptCurrentAudio())
+      throw new IllegalStateException("No foreground audio to interrupt. Pending answers and requests are retained.");
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
     ambientRetry=null;ambientCapture=false;ambientAwaitingCommand=false;
     clearDeadline();closeRecognizer(true);
@@ -1209,10 +1242,10 @@ public final class VoiceDialogueService extends Service {
     pendingLocalTest=false;pendingTestId="";pendingOwnerTalk=false;microphoneActive=false;
     speakerPlaybackStarted=false;speakerPlaybackCompleted=false;
     appliedVoiceConfirmed=false;localeRecognitionObserved=false;recognizerBackend="none";
-    audioPausedByOwner=true;
     lastVoiceDispatch="audio_interrupted_by_owner";
     releaseAudioFocus();releaseCpuForExchange();
-    state("interrupted","Audio stopped; no assistant execution was cancelled");
+    state("interrupted","Audio stopped; wake preference and dispatched requests were not changed");
+    if(wakeMayStart())scheduleAmbient(800L);
     return report();
   }
   JSONObject report()throws Exception {
@@ -1235,6 +1268,7 @@ public final class VoiceDialogueService extends Service {
       .put("always_listening_enabled",ambientEnabled&&!audioPausedByOwner)
       .put("wake_requested",ambientEnabled)
       .put("wake_paused_by_owner",audioPausedByOwner)
+      .put("audio_interruptible",canInterruptCurrentAudio())
       .put("assistant_dispatch_active",voiceRequestDispatching.get()||nativeVoiceBusy)
       .put("ambient_recognizer_active",ambientCapture)
       .put("wake_word","asterion")
@@ -1248,6 +1282,7 @@ public final class VoiceDialogueService extends Service {
       .put("pending_voice_encrypted",PendingVoiceStore.hasSaved(this))
       .put("speaker_started",speakerPlaybackStarted)
       .put("speaker_finished",speakerPlaybackCompleted)
+      .put("speaker_active",VoiceTransportPolicy.speakerPlaying(phase,speakerPlaybackStarted,speakerPlaybackCompleted))
       .put("answer_pending_ack","answered".equals(phase)&&!consumed)
       .put("error",error).put("updated_at_ms",updatedAt)
       .put("on_device_recognition",Build.VERSION.SDK_INT>=31

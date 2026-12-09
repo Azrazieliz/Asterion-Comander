@@ -83,7 +83,7 @@ public final class MainActivity extends Activity {
     return current==null||current.isFinishing()||current.isDestroyed()?null:current;
   }
   private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124,
-      PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127;
+      PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127,MANUAL_TALK_PERMISSION_REQUEST=128;
   private Uri pendingFolderBundle;
   private String folderMonitorId="";
   private boolean returnToPermissionHubAfterCapture=false;
@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
   private String activeTransferId=null;
   private int transferPollGeneration=0;
   private boolean transferSubmitting=false;
-  private LinearLayout phoneAccessAction,phoneCaptureAction,phoneStopAction,transferCancelAction,voiceStartAction,voiceTalkAction,voiceStopAction;
+  private LinearLayout phoneAccessAction,phoneCaptureAction,phoneStopAction,transferCancelAction,voiceStartAction,voiceStopAction;
   private DesignSystem.Meter batteryMeter,memoryMeter,storageMeter;
   private EditText serverUrl,serverToken,localAddress;
   private WebView web;
@@ -1604,10 +1604,7 @@ public final class MainActivity extends Activity {
     wide(toolsBody,privacyTools);gap(toolsBody,10);
     LinearLayout voice=card();rowTitle(voice,"Voice","",icon("activity",DesignSystem.TEAL,22));gap(voice,8);
     voiceStartAction=v();button(voiceStartAction,"Enable Asterion wake word","check",true,this::startVoiceQuestions);wide(voice,voiceStartAction);
-    voiceTalkAction=v();button(voiceTalkAction,"Talk to Asterion","activity",true,()->{
-      try{VoiceDialogueService v=VoiceDialogueService.active;if(v==null){startVoiceQuestions();return;}v.beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));showVoiceAnswerStatus();}
-      catch(Exception e){toast("Voice: "+e.getMessage());}
-    });wide(voice,voiceTalkAction);
+    LinearLayout voiceTalkAction=v();button(voiceTalkAction,"Talk to Asterion","activity",true,this::startManualTalk);wide(voice,voiceTalkAction);
     voiceStopAction=v();button(voiceStopAction,"Stop voice session","power",false,()->{
       try{VoiceDialogueService.stopFromOwnerApi(this);}catch(Exception e){toast("Voice could not stop: "+e.getMessage());}updateHealth();
     });wide(voice,voiceStopAction);
@@ -3136,10 +3133,8 @@ public final class MainActivity extends Activity {
     if(phoneStopAction!=null)phoneStopAction.setVisibility(
       (AgentService.running||CaptureService.active)?View.VISIBLE:View.GONE);
     if(voiceStartAction!=null)voiceStartAction.setVisibility(
-      VoiceDialogueService.active==null?View.VISIBLE:View.GONE);
+      !VoiceDialogueService.wakeRequested(this)?View.VISIBLE:View.GONE);
     if(voiceStopAction!=null)voiceStopAction.setVisibility(
-      VoiceDialogueService.active==null?View.GONE:View.VISIBLE);
-    if(voiceTalkAction!=null)voiceTalkAction.setVisibility(
       VoiceDialogueService.active==null?View.GONE:View.VISIBLE);
     if(agentConnection!=null){agentConnection.setText(AgentService.running?(AgentService.listenerReady?"Listener active":"Starting / unavailable"):"Stopped");agentConnection.setTextColor(AgentService.running?DesignSystem.TEAL:DesignSystem.MUTED);}
     // All status surfaces observe the same authorized monotonic frame,
@@ -3479,7 +3474,8 @@ public final class MainActivity extends Activity {
             (answer.isEmpty()?"":" — heard: "+answer)+
             (problem.isEmpty()?"":" — "+problem));
           if("answered".equals(phase)||"failed".equals(phase)||
-             "unavailable".equals(phase)||"rejected".equals(phase)||"interrupted".equals(phase))return;
+             "unavailable".equals(phase)||"rejected".equals(phase)||"interrupted".equals(phase)||
+             "permission_required".equals(phase))return;
         }
       }catch(Exception ignored){}
       if(android.os.SystemClock.elapsedRealtime()<until)monitorVoiceTest(id,until);
@@ -3528,7 +3524,27 @@ public final class MainActivity extends Activity {
     settingRow(body,"globe","Language",VoiceLanguageSettings.locale(this),()->{dialog.dismiss();VoiceLanguageSettings.show(this,()->showVoiceSettingsWorkspace());});
     settingRow(body,"shield","Speech privacy",VoiceDialogueService.systemSpeechAllowed(this)?"System speech allowed":"On-device speech only",()->{dialog.dismiss();showVoicePrivacy();});
     settingRow(body,"activity","Live voice session","Current microphone and speech state",()->{dialog.dismiss();showVoiceAnswerStatus();});
+    boolean wakeRequested=VoiceDialogueService.wakeRequested(this),wakePaused=VoiceDialogueService.wakePaused(this);
+    settingRow(body,"mic",wakeRequested&&!wakePaused?"Pause wake listening":wakePaused?"Resume wake listening":"Enable wake listening",
+      wakeRequested&&!wakePaused?"Keep manual Talk and pending replies available":"Listen for Asterion when no voice turn is active",()->{
+        dialog.dismiss();setWakeListeningFromOwner(wakeRequested&&!wakePaused);
+      });
     dialog.show();fitWorkspace(dialog,540);
+  }
+  private void setWakeListeningFromOwner(boolean pause){
+    VoiceDialogueService session=VoiceDialogueService.active;
+    if(session==null){
+      if(!pause){startVoiceQuestions();return;}
+      if(VoiceDialogueService.pauseWakeBeforeServiceStart(this))toast("Wake listening paused. Manual Talk is still available.");
+      else toast("Wake preference could not be saved.");
+      return;
+    }
+    try{
+      if(!VoiceDialogueService.wakeRequested(this)&&!pause){startVoiceQuestions();return;}
+      session.setWakePausedFromOwner(pause);
+      toast(pause?"Wake listening paused. Manual Talk is still available.":"Wake listening will resume when audio is idle.");
+      updateHealth();
+    }catch(Exception unavailable){toast(unavailable.getMessage());}
   }
   private void settingRow(LinearLayout parent,String kind,String title,String subtitle,Runnable action){
     LinearLayout row=h();row.setPadding(dp(10),dp(12),dp(10),dp(12));row.setMinimumHeight(dp(58));
@@ -3566,8 +3582,9 @@ public final class MainActivity extends Activity {
           "\nRecognition engine: "+r.optString("recognizer_backend")+
           "\nOffline recognition available: "+(r.optBoolean("on_device_recognition")?"Engine reported":"Engine unavailable")+
           "\nOffline locale recognized: "+(r.optBoolean("offline_locale_recognition_observed")?"Observed":"Not yet observed")+
+          "\nWake listening: "+(!r.optBoolean("wake_requested")?"Off":r.optBoolean("wake_paused_by_owner")?"Paused":r.optBoolean("ambient_recognizer_active")&&r.optBoolean("microphone_active")?"Listening":"Enabled; not currently listening")+
           "\nWake detections: "+r.optInt("recognized_wake_count")+
-          "\nSpeaker completed: "+(r.optBoolean("speaker_finished")?"Completion callback received":r.optBoolean("speaker_started")?"Playing; completion pending":"Not confirmed")+
+          "\nSpeaker: "+(r.optBoolean("speaker_active")?"Playing":r.optBoolean("speaker_finished")?"Completed":r.optBoolean("speaker_started")?"Stopped before completion":"Not confirmed")+
           "\nVoice: "+(r.optBoolean("applied_voice_confirmed")?r.optString("voice"):"Not confirmed")+
           "\nSystem speech: "+(r.optBoolean("system_speech_explicitly_allowed")?"Allowed":"Not authorized"));
         timings.setText("Actual audio timing\nSpeaker start: "+observedAudioTime(timing,"speaker_start_ms")+
@@ -3578,19 +3595,31 @@ public final class MainActivity extends Activity {
         transcript.setText("Spoken prompt / response\n"+r.optString("question","")+
           "\n\nRecognized transcript\n"+(r.optString("transcript").isEmpty()?"No transcript in this exchange":r.optString("transcript")));
         error.setText(r.optString("error",""));
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(!r.optBoolean("native_submission_claimed")&&
-          !r.optBoolean("voice_request_awaiting_send")&&!r.optBoolean("assistant_dispatch_active"));
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(r.optBoolean("audio_interruptible"));
       }catch(Exception unavailable){error.setText("Live voice status temporarily unavailable");}
       handler.postDelayed(this,500);
     }};
     dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));
     dialog.setOnShowListener(d->{
       dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-        try{session.interruptAudioFromOwner();toast("Audio interrupted. Talk to begin another exchange.");}
+        try{session.interruptAudioFromOwner();toast("Audio interrupted. Wake preference unchanged.");}
         catch(Exception unavailable){toast(unavailable.getMessage());}
       });
       refresh.run();
     });dialog.show();
+  }
+  private void startManualTalk(){
+    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+      requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MANUAL_TALK_PERMISSION_REQUEST);
+      return;
+    }
+    try{
+      VoiceDialogueService service=VoiceDialogueService.active;
+      if(service!=null){service.beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));showVoiceAnswerStatus();return;}
+      startForegroundService(new Intent(this,VoiceDialogueService.class).setAction("TALK"));
+      toast("Manual voice requested. Wake preference unchanged.");
+      handler.postDelayed(this::updateHealth,750);
+    }catch(Exception unavailable){toast("Voice: "+unavailable.getMessage());}
   }
   private void startVoiceQuestions(){
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
@@ -4213,6 +4242,11 @@ public final class MainActivity extends Activity {
       // A permission granted in this hub must NEVER start voice listening
       // or auto-enable a background service.
       handler.post(this::showPermissionsHub);
+      return;
+    }
+    if(request==MANUAL_TALK_PERMISSION_REQUEST){
+      if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startManualTalk();
+      else toast("Manual Talk not started: microphone permission was not granted.");
       return;
     }
     if(request==MICROPHONE_REQUEST){

@@ -21,6 +21,7 @@ public final class VoiceTransportPolicyTest {
         for(int mask=0;mask<16;mask++)
             require(VoiceTransportPolicy.canInterrupt((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0)==(mask==0),"audio stop never cancels admitted dispatch");
         wakeNeverPreemptsVoice();
+        ownerCanStopAudioWithoutLosingAReply();
         playbackTerminalEventsAreSingleUse();
         System.out.println("VoiceTransportPolicy: "+assertions+" assertions passed");
     }
@@ -32,6 +33,16 @@ public final class VoiceTransportPolicyTest {
             require(VoiceTransportPolicy.wakeMayStart(idle,true,false),"wake can rearm after "+idle);
             require(!VoiceTransportPolicy.wakeMayStart(idle,true,true),"admitted work always outranks wake in "+idle);
         }
+    }
+    private static void ownerCanStopAudioWithoutLosingAReply(){
+        require(VoiceTransportPolicy.explicitAudioInterruptible("speaking",false,false,false),"foreground speaker can be stopped");
+        require(VoiceTransportPolicy.explicitAudioInterruptible("initializing",false,true,false),"queued foreground speech can be cancelled");
+        require(!VoiceTransportPolicy.explicitAudioInterruptible("listening",true,false,false),"wake microphone uses separate pause");
+        require(!VoiceTransportPolicy.explicitAudioInterruptible("answered",false,true,false),"retain completed unacknowledged answer");
+        require(!VoiceTransportPolicy.explicitAudioInterruptible("processing",false,false,true),"never cancel protected request through audio control");
+        require(VoiceTransportPolicy.speakerPlaying("speaking",true,false),"current started playback is active");
+        require(!VoiceTransportPolicy.speakerPlaying("failed",true,false),"old speaker start is evidence, not current playback");
+        require(!VoiceTransportPolicy.speakerPlaying("speaking",true,true),"completed playback is not active");
     }
     private static void playbackTerminalEventsAreSingleUse(){
         VoiceTransportPolicy.Playback speech=new VoiceTransportPolicy.Playback();
