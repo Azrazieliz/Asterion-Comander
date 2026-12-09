@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 
+from . import vpn_regional_broker as regional_vpn
+
 WORKER = "http://127.0.0.1:8911"
 MAX_REQUEST = 128 * 1024
 MAX_REPLY = 500_000
@@ -31,6 +33,7 @@ _EXACT = {
     ("POST", "/api/v1/phone/transfer-batches"),
     ("POST", "/api/v1/phone/exports/receive"),
     ("POST", "/api/v1/phone/folder-operations"),
+    ("POST", regional_vpn.API_PATH),
 }
 _SCOPED = {
     "GET": (
@@ -93,6 +96,8 @@ async def dispatch(command: Any, *, authorized) -> dict:
         return receipt(400, "Exact workflow approval and run identity required")
     if method=="POST" and "/partner-status/" in path and body!={}:
         return receipt(400, "Partner status never accepts a mutation body")
+    if path == regional_vpn.API_PATH and not regional_vpn.valid_attempt(body):
+        return receipt(400, "Exact regional VPN attempt and device public key required")
     try:
         if len(json.dumps(command, ensure_ascii=False, allow_nan=False).encode("utf-8")) > MAX_REQUEST:
             return receipt(413, "Windows operation exceeds request budget")

@@ -5,8 +5,9 @@ import hmac
 import time
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from starlette.requests import ClientDisconnect
 from pydantic import AfterValidator, BaseModel, Field
 from .security import configured_token, require_token
 from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
@@ -14,8 +15,58 @@ from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportRece
     start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive)
 from . import native_transfer_batch as batches
 from . import folder_operations as folders
+from . import vpn_regional_broker as regional_vpn
+from .pairing import is_authorized as windows_pairing_authorized
 
 router = APIRouter(prefix='/api/v1', dependencies=[Depends(require_token)])
+
+def _regional_pairing_bearer(header):
+    token=header[7:] if header and header.startswith("Bearer ") else ""
+    if not regional_vpn.valid_bearer(token) or not windows_pairing_authorized(token):
+        raise HTTPException(401,"Current Windows pairing required",headers={"WWW-Authenticate":"Bearer"})
+    return token
+
+
+@router.post('/vpn/default-regional')
+async def regional_vpn_attempt(req:Request,authorization:str|None=Header(default=None)):
+    # The normal router dependency is deliberately not sufficient: its
+    # administrator key is not the phone's current Windows pairing bearer.
+    paired=_regional_pairing_bearer(authorization)
+    if req.headers.get("content-type","").split(";")[0].strip().lower()!="application/json" or (
+            req.headers.get("content-encoding","identity").strip().lower()!="identity"):
+        raise HTTPException(415,"Regional VPN attempt requires JSON")
+    try:
+        raw=bytearray()
+        async for chunk in req.stream():
+            if len(raw)+len(chunk)>regional_vpn.MAX_REQUEST_BYTES:
+                raise HTTPException(413,"Regional VPN attempt exceeds request budget")
+            raw.extend(chunk)
+        attempt=regional_vpn.decode_object(raw)
+    except (ValueError,UnicodeError,RecursionError,ClientDisconnect):
+        raise HTTPException(400,"Invalid regional VPN attempt") from None
+    if not regional_vpn.valid_attempt(attempt):
+        raise HTTPException(400,"Invalid regional VPN attempt")
+    try:
+        config=regional_vpn.configured_broker()
+        # Even a deployment misconfiguration must not forward a Windows
+        # owner/pairing bearer or the currently registered phone credential.
+        phone=load()
+        agent=phone.get("token") if isinstance(phone,dict) else None
+        if (hmac.compare_digest(config.token,paired) or
+                hmac.compare_digest(config.token.encode(),configured_token().encode()) or
+                windows_pairing_authorized(config.token) or isinstance(agent,str) and
+                hmac.compare_digest(config.token.encode(),agent.encode())):
+            raise regional_vpn.BrokerUnavailable("Independent enrollment credential required")
+        lease=await regional_vpn.enroll(config,attempt,authorize=lambda:_regional_pairing_bearer(authorization))
+        _regional_pairing_bearer(authorization)
+        if regional_vpn.configured_broker()!=config:
+            raise regional_vpn.BrokerUnavailable("Regional VPN enrollment authorization changed")
+        return JSONResponse(lease,headers={"Cache-Control":"no-store"})
+    except regional_vpn.BrokerUnavailable:
+        raise HTTPException(503,"Regional VPN enrollment is not available") from None
+    except regional_vpn.BrokerFailure:
+        raise HTTPException(502,"Regional VPN broker did not return a valid bound lease") from None
+
 
 @router.post('/phone/register')
 def register_phone(data:PairPhone): return register(data)
