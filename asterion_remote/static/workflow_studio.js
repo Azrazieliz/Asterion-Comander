@@ -1,11 +1,12 @@
 'use strict';
 // A workbench over the existing deterministic skill and session engines.
 const wf={generation:0,busy:false,record:null,dirty:false,receipt:null,timer:null};
-const wfKinds=['health','wait','capture','input','assert_text','window','assert_window','assert_package','await_package','assert_view'];
+const wfKinds=['health','wait','capture','input','assert_text','window','assert_window','assert_package','await_package','assert_view','partner_invoke','await_partner_operation'];
 const wfTerminal=new Set(['completed','cancelled','failed','timed_out','outcome_unknown']);
 function wfSchedulable(def){
  const steps=def?.steps||[];
  return steps.every((step,i)=>{
+  if(step.kind==='partner_invoke')return false;
   if(step.kind!=='input')return true;
   if(def.stop_on_error===false||(step.device||def.device)!=='phone'||step.payload?.action!=='click_view')return false;
   const target=step.payload,identity=['expected_package','expected_signer','expected_version_code','expected_update_ms'];
@@ -72,8 +73,24 @@ function wfStep(value={}){
  const fields=wfElement('div',undefined,'wf-fields');fields.append(wfField('Operation',kind),wfField('Device',device),
   wfField('Wait (ms)',wait),wfField('Expected package / window / text',expected),wfField('Requires earlier step numbers',depends));
  const payloadLabel=wfField('Explicit input / capture payload (JSON object)',payload);
- row.append(head,fields,payloadLabel);
- const update=()=>{wait.disabled=!['wait','await_package','assert_window'].includes(kind.value);expected.disabled=kind.value==='assert_view'||(!kind.value.startsWith('assert_')&&kind.value!=='await_package');payloadLabel.hidden=!['input','capture','assert_view'].includes(kind.value);};
+ const pkg=wfInput(value.payload?.package||'');pkg.maxLength=180;
+ const action=wfInput(value.payload?.action||'');action.maxLength=80;
+ const receipt=wfInput(value.payload?.request_id||'');receipt.maxLength=100;
+ const prior=wfInput(Number.isInteger(value.payload?.from_step)?value.payload.from_step+1:'','number');prior.min='1';
+ const args=wfElement('textarea');args.rows=3;args.spellcheck=false;args.value=JSON.stringify(value.payload?.arguments||{},null,2);
+ const pkgField=wfField('Approved phone app package',pkg),actionField=wfField('Advertised action',action);
+ const receiptField=wfField('Existing operation ID',receipt),priorField=wfField('Or use an earlier invocation step number',prior);
+ const argsField=wfField('Action arguments',args);
+ row.append(head,fields,payloadLabel,pkgField,actionField,receiptField,priorField,argsField);
+ const update=()=>{
+  const selecting=kind.value==='partner_invoke', observing=kind.value==='await_partner_operation';
+  wait.disabled=!['wait','await_package','assert_window','await_partner_operation'].includes(kind.value);
+  expected.disabled=kind.value==='assert_view'||(!kind.value.startsWith('assert_')&&kind.value!=='await_package');
+  payloadLabel.hidden=!['input','capture','assert_view'].includes(kind.value);
+  pkgField.hidden=!(selecting||observing);actionField.hidden=argsField.hidden=!selecting;
+  receiptField.hidden=priorField.hidden=!observing;
+  if((selecting||observing)&&device.value==='pc')device.value='phone';
+ };
  row.readStep=()=>{
   const dep=depends.value.trim()?depends.value.split(',').map(x=>Number(x.trim())-1):[];
   if(dep.some(x=>!Number.isInteger(x)||x<0))throw Error('Use earlier step numbers for dependencies.');
@@ -87,9 +104,22 @@ function wfStep(value={}){
    if(value===null||typeof value!=='object'||Array.isArray(value))throw Error('Step payload must be a JSON object.');
    result.payload=value;
   }
+  if(kind.value==='partner_invoke'){
+   const parsed=JSON.parse(args.value);
+   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('Use an object for action arguments.');
+   result.payload={package:pkg.value.trim(),action:action.value.trim(),arguments:parsed};
+  }else if(kind.value==='await_partner_operation'){
+   if(prior.value){
+    const fromStep=Number(prior.value)-1;
+    if(!Number.isSafeInteger(fromStep)||fromStep<0||!dep.includes(fromStep))
+     throw Error('Include the invocation in this step’s required earlier steps.');
+    if(pkg.value.trim()||receipt.value.trim())throw Error('Choose an earlier invocation or an existing operation, not both.');
+    result.payload={from_step:fromStep};
+   }else result.payload={package:pkg.value.trim(),request_id:receipt.value.trim()};
+  }
   return result;
  };
- row.depends=depends;row.number=number;
+ row.depends=depends;row.number=number;row.partnerPrior=prior;
  kind.addEventListener('change',update);row.addEventListener('input',wfDirty);row.addEventListener('change',wfDirty);
  remove.addEventListener('click',()=>{
   if(wf.busy)return;
@@ -104,6 +134,8 @@ function wfStep(value={}){
   for(const other of values){
    const list=other.depends.value.trim()?other.depends.value.split(',').map(x=>Number(x.trim())-1):[];
    other.depends.value=list.map(x=>x>index?x:x+1).join(', ');
+   if(other.partnerPrior.value&&Number(other.partnerPrior.value)>index+1)
+    other.partnerPrior.value=Number(other.partnerPrior.value)-1;
   }
   wfNumber();wfDirty();
  });

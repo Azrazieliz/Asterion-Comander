@@ -7,6 +7,8 @@ execution of an explicit plan, not an autonomous screen-reading AI.
 """
 from __future__ import annotations
 import hashlib
+import json
+import re
 import threading
 import time
 import uuid
@@ -19,8 +21,23 @@ from .phone_bridge import PhoneInput, load, require_current_pairing, request as 
 from . import session_journal
 from .diagnostic_core import try_record
 
+_PARTNER_PACKAGE=re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){1,12}")
+_PARTNER_ACTION=re.compile(r"[a-z][a-z0-9_.-]{0,79}")
+_PARTNER_REQUEST=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}")
+_PARTNER_PENDING={"accepted","queued","running","in_progress","paused","ready","cancel_requested"}
+
+
+class PartnerOutcomeUnknown(RuntimeError):
+    """The original operation may have been submitted. Never send it again."""
+
+
+def _valid_partner_package(value):
+    return isinstance(value,str) and len(value)<=180 and _PARTNER_PACKAGE.fullmatch(value) is not None
+
+
 class Step(BaseModel):
-    kind: Literal["input","wait","assert_text","capture","health","window","assert_window","assert_package","await_package","assert_view"]
+    kind: Literal["input","wait","assert_text","capture","health","window","assert_window","assert_package","await_package","assert_view",
+                  "partner_invoke","await_partner_operation"]
     device: Literal["phone","pc"] | None = None
     payload: dict[str,Any] = Field(default_factory=dict)
     wait_ms: int = Field(default=0,ge=0,le=10000)
@@ -37,6 +54,21 @@ class Step(BaseModel):
         elif self.kind=="input" and self.payload.get("action") in ("click_view","observe_view"):
             if self.payload.get("action")!="click_view":raise ValueError("Use assert_view for observation")
             PhoneInput(**self.payload)
+        if self.kind=="partner_invoke":
+            pkg,action,data=(self.payload.get(name) for name in ("package","action","arguments"))
+            if (set(self.payload)!={"package","action","arguments"} or not _valid_partner_package(pkg) or
+                not isinstance(action,str) or not _PARTNER_ACTION.fullmatch(action) or not isinstance(data,dict) or
+                len(json.dumps(data,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode("utf-8"))>4096 or
+                self.wait_ms or self.text is not None):
+                raise ValueError("Exact signed partner action and arguments required")
+        elif self.kind=="await_partner_operation":
+            p=self.payload
+            explicit=(set(p)=={"package","request_id"} and _valid_partner_package(p.get("package")) and
+                      isinstance(p.get("request_id"),str) and _PARTNER_REQUEST.fullmatch(p["request_id"]))
+            dependent=(set(p)=={"from_step"} and type(p["from_step"]) is int and
+                       p["from_step"]>=0 and p["from_step"] in (self.depends_on or []))
+            if not (explicit or dependent) or self.wait_ms<100 or self.text is not None:
+                raise ValueError("Exact operation, declared dependency or bounded wait required")
         if self.kind=="wait" and not self.wait_ms:raise ValueError("Wait duration required")
         return self
 
@@ -57,12 +89,16 @@ class SessionRequest(BaseModel):
             raise ValueError("Step device conflicts with session device")
         for i,step in enumerate(self.steps):
             target=step.device or self.device
-            if (step.kind in ("assert_package","await_package","assert_view") or
+            if (step.kind in ("assert_package","await_package","assert_view","partner_invoke","await_partner_operation") or
                 step.kind=="input" and step.payload.get("action")=="click_view") and target!="phone":
                 raise ValueError("Android package assertion requires phone target")
             dependencies=step.depends_on or []
             if len(set(dependencies))!=len(dependencies) or any(not 0<=index<i for index in dependencies):
                 raise ValueError("Step dependencies must identify distinct preceding steps")
+            if step.kind=="await_partner_operation" and "from_step" in step.payload:
+                launch=self.steps[step.payload["from_step"]]
+                if launch.kind!="partner_invoke" or (launch.device or self.device)!="phone":
+                    raise ValueError("Partner observation must name a preceding phone invocation")
         return self
 
 _guard=threading.RLock()
@@ -200,6 +236,70 @@ def perform(step: Step,device: str,*,expected_pairing=None):
             raise ValueError("Windows screen text assertions are unavailable; use capture comparison")
     raise ValueError("Unsupported step kind")
 
+def _exact_partner_receipt(response,package,operation_id):
+    try:row=response.json()
+    except (ValueError,TypeError) as exc:raise PartnerOutcomeUnknown("Partner returned an unreadable receipt") from exc
+    if not isinstance(row,dict) or row.get("package")!=package or row.get("request_id")!=operation_id:
+        raise PartnerOutcomeUnknown("Partner receipt identity could not be verified")
+    status=row.get("status")
+    if row.get("dispatch_attempted") is False and row.get("retry_safe") is True:
+        raise ValueError("Partner action was not admitted")
+    detail=row.get("result")
+    if (row.get("ok") is not True or not isinstance(detail,dict) or
+        detail.get("request_id")!=operation_id or detail.get("status")!=status):
+        if (isinstance(detail,dict) and detail.get("request_id")==operation_id and
+            detail.get("status")==status and status in ("failed","rejected","cancelled")):
+            raise ValueError("The exact partner operation did not succeed")
+        raise PartnerOutcomeUnknown("Partner did not confirm the exact requested operation")
+    return status
+
+
+def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_check):
+    # Use the current phone bridge and its original AppBridge signer, approval,
+    # package version and capability checks. No shell, Android input, or fallback
+    # intent can stand in for an unsupported partner action.
+    def authorize():
+        if cancel.is_set():raise InterruptedError("Workflow cancelled before partner request")
+        if authority_check is not None:authority_check()
+        if time.monotonic()>=deadline:raise TimeoutError("Partner observation deadline expired")
+    p=step.payload
+    if step.kind=="partner_invoke":
+        package=p["package"]
+        operation_id="ctl-"+key+"-"+str(index+1)
+        authorize()
+        try:
+            response=phone_request("/app-bridge/invoke","POST",{"package":package,
+                "request_id":operation_id,"action":p["action"],"payload":p["arguments"]},
+                timeout=min(11.0,max(.5,deadline-time.monotonic())),expected_pairing=pairing)
+            status=_exact_partner_receipt(response,package,operation_id)
+        except (HTTPException,OSError) as exc:
+            raise PartnerOutcomeUnknown("Partner dispatch acknowledgement unavailable") from exc
+        if status!="completed" and status not in _PARTNER_PENDING:
+            raise PartnerOutcomeUnknown("Partner did not confirm an admitted action")
+        return {"package":package,"request_id":operation_id,"status":status,
+                "completion_verified":status=="completed"}
+    if "from_step" in p:
+        previous=results[p["from_step"]]["observation"]
+        package,operation_id=previous["package"],previous["request_id"]
+    else:package,operation_id=p["package"],p["request_id"]
+    end=min(deadline,time.monotonic()+step.wait_ms/1000)
+    while True:
+        authorize()
+        remaining=end-time.monotonic()
+        if remaining<=0:raise TimeoutError("Exact partner completion was not observed")
+        # This is read-only status, not cancellation or replay of invoke.
+        response=phone_request("/app-bridge/operation","POST",
+            {"package":package,"request_id":operation_id,"cancel":False},
+            timeout=min(6.0,max(.5,remaining)),expected_pairing=pairing)
+        status=_exact_partner_receipt(response,package,operation_id)
+        if cancel.is_set():raise InterruptedError("Workflow cancelled during observation")
+        if time.monotonic()>end:raise TimeoutError("Partner reply arrived after the observation deadline")
+        if status=="completed":
+            return {"package":package,"request_id":operation_id,"status":status,"completion_verified":True}
+        if status not in _PARTNER_PENDING:raise PartnerOutcomeUnknown("Unexpected partner workflow state")
+        cancel.wait(max(0,min(.35,end-time.monotonic())))
+
+
 _PAIRING_NOT_CAPTURED=object()
 
 def needs_phone(request):
@@ -268,7 +368,9 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                         if authority_check is not None and not still_authorized(i):return
                         if cancel.is_set():
                             update(key,state="cancelled",current_step=i);return
-                        if result["device"]=="phone":
+                        if step.kind in ("partner_invoke","await_partner_operation"):
+                            observation=_perform_partner(step,key,i,results,pairing,cancel,deadline,authority_check)
+                        elif result["device"]=="phone":
                             observation=perform(step,"phone",expected_pairing=pairing)
                         else:observation=perform(step,result["device"])
                     result["observation"]=observation
@@ -277,7 +379,8 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                         result["error"]="Step did not verify its expected state"
             except Exception as e:
                 result["error"]=type(e).__name__+": "+str(e)[:200]
-                outcome_unknown=(step.kind=="input" and isinstance(e,HTTPException) and
+                outcome_unknown=isinstance(e,PartnerOutcomeUnknown) or (
+                    step.kind=="input" and isinstance(e,HTTPException) and
                     "outcome unknown" in str(e.detail).lower().replace("_"," "))
             result["elapsed_ms"]=round((time.perf_counter()-step_started)*1000,1)
             results.append(result)

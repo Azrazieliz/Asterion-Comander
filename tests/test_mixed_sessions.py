@@ -85,3 +85,48 @@ class MixedSessionTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+def test_exact_partner_workflow_connects_the_launch_to_its_verified_terminal_receipt(monkeypatch):
+    import threading
+    import time
+    import httpx
+    import asterion_remote.interaction_sessions as sessions
+    package="com.asterion.nexus"
+    pairing={"token":"p"*32,"base_url":"http://192.168.1.10:8973"}
+    plan=SessionRequest(device="mixed",steps=[
+        {"device":"phone","kind":"partner_invoke","payload":{"package":package,
+            "action":"catalog.inspect","arguments":{"asset":"owner-selected"}}},
+        {"device":"phone","kind":"await_partner_operation","wait_ms":600,"depends_on":[0],"payload":{"from_step":0}},
+    ])
+    calls=[]
+    def bridge(path,method,payload,**kwargs):
+        assert kwargs["expected_pairing"]==pairing
+        calls.append((path,method,payload))
+        status="accepted" if path.endswith("invoke") else "completed"
+        return httpx.Response(200,json={"package":package,"request_id":payload["request_id"],
+            "ok":True,"status":status,"result":{"request_id":payload["request_id"],"status":status}})
+    monkeypatch.setattr(sessions,"phone_request",bridge)
+    cancel=threading.Event()
+    started=sessions._perform_partner(plan.steps[0],"f"*32,0,[],pairing,cancel,time.monotonic()+2,None)
+    assert started["status"]=="accepted" and not started["completion_verified"]
+    done=sessions._perform_partner(plan.steps[1],"f"*32,1,[{"observation":started}],pairing,
+                                  cancel,time.monotonic()+2,None)
+    assert done["completion_verified"] and done["request_id"]==started["request_id"]
+    assert calls[0][:2]==("/app-bridge/invoke","POST")
+    assert calls[1]==("/app-bridge/operation","POST",
+                     {"package":package,"request_id":started["request_id"],"cancel":False})
+
+
+def test_partner_launch_without_exact_echo_is_not_retryable(monkeypatch):
+    import threading
+    import time
+    import httpx
+    import asterion_remote.interaction_sessions as sessions
+    stage=Step(kind="partner_invoke",payload={"package":"com.asterion.nexus","action":"catalog.inspect","arguments":{}})
+    def bridge(*args,**kwargs):
+        return httpx.Response(200,json={"ok":True,"package":"com.asterion.nexus",
+            "request_id":args[2]["request_id"],"status":"completed","result":{"status":"completed"}})
+    monkeypatch.setattr(sessions,"phone_request",bridge)
+    with pytest.raises(sessions.PartnerOutcomeUnknown):
+        sessions._perform_partner(stage,"a"*32,0,[],{},threading.Event(),time.monotonic()+2,None)

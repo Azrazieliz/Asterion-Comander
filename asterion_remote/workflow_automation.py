@@ -123,8 +123,8 @@ def _approved(entry,definition):
             entry["version"]==definition["version"] and entry["approved_ms"]==definition["approval_ms"])
 
 
-def _has_mutations(entry):
-    return any(s.get("kind")=="input" for s in entry["definition"]["steps"])
+def _needs_exact_phone_pairing(entry):
+    return any(s.get("kind") in ("input","await_partner_operation") for s in entry["definition"]["steps"])
 
 def _pairing_digest(pairing):
     if not isinstance(pairing,dict) or not isinstance(pairing.get("token"),str) or len(pairing["token"])<32:
@@ -139,7 +139,7 @@ def _workflow_allowed(entry):
     # coordinate fallback. The owner approves the exact ordered definition.
     doc=entry["definition"];steps=doc["steps"]
     read_only=("health","wait","capture","assert_text","window",
-               "assert_window","assert_package","await_package","assert_view")
+               "assert_window","assert_package","await_package","assert_view","await_partner_operation")
     for i,step in enumerate(steps):
         if step.get("kind") in read_only:continue
         if step.get("kind")!="input" or not doc.get("stop_on_error",True):
@@ -216,7 +216,7 @@ def create(data,safe_path):
             if not _approved(entry,definition):raise PermissionError("workflow_approval_changed")
             if not _workflow_allowed(entry):
                 raise PermissionError("unattended_input_requires_dispatch_target_binding")
-            if _has_mutations(entry):
+            if _needs_exact_phone_pairing(entry):
                 digest=_pairing_digest(load_phone_pairing())
                 if digest is None:raise PermissionError("original_phone_pairing_unavailable")
                 definition["phone_pairing_digest"]=digest
@@ -432,7 +432,7 @@ def tick(safe_path,*,now=None):
                     _change(db,row,"revoked",next_ms=0,error="workflow_missing");continue
                 if not _approved(entry,row["definition"]) or not _workflow_allowed(entry):
                     _change(db,row,"revoked",next_ms=0,error="workflow_approval_changed");continue
-                if _has_mutations(entry) and (_pairing_digest(load_phone_pairing())!=row["definition"].get("phone_pairing_digest")
+                if _needs_exact_phone_pairing(entry) and (_pairing_digest(load_phone_pairing())!=row["definition"].get("phone_pairing_digest")
                     or not row["definition"].get("phone_pairing_digest")):
                     _change(db,row,"revoked",next_ms=0,error="original_phone_pairing_changed")
             rows.extend(_row(r) for r in db.execute("""SELECT * FROM workflow_automations
@@ -451,7 +451,7 @@ def tick(safe_path,*,now=None):
                     _change(db,row,"revoked",next_ms=0,error="workflow_missing");continue
                 if not _approved(entry,definition) or not _workflow_allowed(entry):
                     _change(db,row,"revoked",next_ms=0,error="workflow_approval_changed");continue
-                if _has_mutations(entry) and (_pairing_digest(load_phone_pairing())!=definition.get("phone_pairing_digest") or
+                if _needs_exact_phone_pairing(entry) and (_pairing_digest(load_phone_pairing())!=definition.get("phone_pairing_digest") or
                     not definition.get("phone_pairing_digest")):
                     _change(db,row,"revoked",next_ms=0,error="original_phone_pairing_changed");continue
                 prerequisite=_dependency(definition)
@@ -491,7 +491,7 @@ def tick(safe_path,*,now=None):
                         _change(db,row,next_ms=min(row["expires_ms"],current_now+definition["check_seconds"]*1000),**fields)
                         continue
                     execution_binding={}
-                    if _has_mutations(entry):
+                    if _needs_exact_phone_pairing(entry):
                         pairing=load_phone_pairing()
                         if not definition.get("phone_pairing_digest") or _pairing_digest(pairing)!=definition["phone_pairing_digest"]:
                             _change(db,row,"revoked",next_ms=0,error="original_phone_pairing_changed",**fields);continue
@@ -579,7 +579,7 @@ def resume(ident):
                 except KeyError:entry=None
                 if entry is None or not _approved(entry,definition) or not _workflow_allowed(entry):
                     row=_change(db,row,"revoked",next_ms=0,error="workflow_approval_changed")
-                elif _has_mutations(entry) and (not definition.get("phone_pairing_digest") or
+                elif _needs_exact_phone_pairing(entry) and (not definition.get("phone_pairing_digest") or
                     _pairing_digest(load_phone_pairing())!=definition["phone_pairing_digest"]):
                     row=_change(db,row,"revoked",next_ms=0,error="original_phone_pairing_changed")
                 else:
