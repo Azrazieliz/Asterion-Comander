@@ -271,3 +271,18 @@ def test_country_profile_import_leads_to_full_route_but_keeps_scope_consent():
     assert 'choices.check(regional?full:split)' in scope
     assert 'showVpnImportMethod(choices.getCheckedRadioButtonId()==full,regional)' in scope
     assert 'Disconnect' in saved
+
+def test_signed_in_browser_download_is_not_delegated_with_credentials():
+    browser=source("BrowserActivity.java")
+    flow=method(browser,"private void confirmDownload(","private void rememberDownload(")
+    assert 'originTab.navigationEpoch!=epoch' in flow
+    assert 'origin.equals(verifiedActiveHttpsOrigin())' in flow
+    assert 'addRequestHeader("Cookie"' not in flow
+    assert 'BrowserOriginDownload.save(' in flow
+    assert 'BrowserActivity.this::showDownloadProgress' in browser
+    transfer=source("BrowserOriginDownload.java")
+    assert 'connection.setInstanceFollowRedirects(false)' in transfer
+    assert 'BrowserDownloadContract.authenticatedRedirect(' in transfer
+    assert 'network.openConnection(new URL(source),Proxy.NO_PROXY)' in transfer
+    assert transfer.index('IS_PENDING,1') < transfer.index('readDestination(saved,bytes,cancelled)') < transfer.index('IS_PENDING,0')
+    assert 'if(!published){try{files.delete(destination,null,null);' in transfer

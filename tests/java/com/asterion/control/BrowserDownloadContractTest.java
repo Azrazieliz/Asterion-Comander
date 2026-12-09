@@ -44,6 +44,14 @@ public final class BrowserDownloadContractTest {
         catch(java.util.concurrent.CancellationException expected){checks++;}
         BrowserDownloadContract.DestinationEvidence empty=BrowserDownloadContract.readDestination(new java.io.ByteArrayInputStream(new byte[0]),0,()->false);
         expect(empty.bytes==0&&empty.sha256.equals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),true);
+        String origin="https://example.com",original=origin+"/dir/request";
+        expect(origin.equals(BrowserDownloadContract.httpsOriginOf("https://EXAMPLE.COM:443/file")),true);
+        expect((origin+"/dir/file").equals(BrowserDownloadContract.authenticatedRedirect(original,"file",origin)),true);
+        expect((origin+":443/file").equals(BrowserDownloadContract.authenticatedRedirect(original,"https://example.com:443/file",origin)),true);
+        for(String target:new String[]{"//cdn.example.com/file","https://example.com:8443/file","http://example.com/file",
+            "https://example.com@evil.example/file","https://evil.example/?example.com","data:text/plain,file","\\evil.example",""}){
+            expect(BrowserDownloadContract.authenticatedRedirect(original,target,origin)==null,true);
+        }
         System.out.println("BrowserDownloadContract: "+checks+" assertions passed");
     }
 }

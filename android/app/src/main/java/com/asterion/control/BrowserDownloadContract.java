@@ -25,6 +25,20 @@ final class BrowserDownloadContract {
     static boolean canDispatch(String pkg,String intent,String url,String id){
         return NEXUS.equals(pkg)&&"download".equals(intent)&&requestId(id)&&supportedUrl(url);
     }
+    static String authenticatedRedirect(String requested,String location,String ownerOrigin){
+        if(!supportedUrl(requested)||location==null||location.isBlank()||location.length()>3500)return null;
+        try{
+            String next=java.net.URI.create(requested).resolve(location).toASCIIString();
+            if(!supportedUrl(next)||!ownerOrigin.equals(httpsOriginOf(next)))return null;
+            return next;
+        }catch(IllegalArgumentException invalid){return null;}
+    }
+    static String httpsOriginOf(String url){
+        if(!supportedUrl(url))return "";
+        java.net.URI parsed=java.net.URI.create(url);
+        int port=parsed.getPort();
+        return "https://"+parsed.getHost().toLowerCase(java.util.Locale.ROOT)+(port>0&&port!=443?":"+port:"");
+    }
     static final class DestinationEvidence {
         final long bytes;
         final String sha256;

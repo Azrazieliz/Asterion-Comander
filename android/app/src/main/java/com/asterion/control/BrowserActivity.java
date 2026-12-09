@@ -1021,43 +1021,92 @@ public final class BrowserActivity extends Activity {
         page.gap(7);
     }
 
+    private static String browserDownloadName(String url,String disposition,String mime){
+        String name=android.webkit.URLUtil.guessFileName(url,disposition,mime).replaceAll("[^\\p{L}\\p{N}._ -]","_");
+        if(name.isBlank()||name.equals(".")||name.equals(".."))name="download";
+        return name.length()>120?name.substring(name.length()-120):name;
+    }
+    private static boolean hasBrowserDownloadSession(String url){
+        try{String cookie=CookieManager.getInstance().getCookie(url);return cookie!=null&&!cookie.isBlank();}
+        catch(RuntimeException unavailable){return false;}
+    }
     private void confirmDownload(String url, String agent, String disposition, String mime, long length,boolean privateDownload) {
-        Uri uri;
-        try {
-            uri=Uri.parse(url);
-            if(!BrowserNavigationPolicy.isWeb(url))
-                throw new IllegalArgumentException("Unsupported download URI");
-        } catch(Exception bad) { notice("Download URL is not supported"); return; }
+        if(!BrowserNavigationPolicy.isWeb(url)){notice("Download URL is not supported");return;}
+        Uri uri=Uri.parse(url);
         String host=uri.getHost()==null?"website":uri.getHost();
-        String size=length>0?(" • "+(length/1024)+" KB"):"";
+        String filename=browserDownloadName(url,disposition,mime);
+        String size=length>=0?(" · "+(length/1024)+" KB"):"";
+        BrowserTab originTab=current();
+        long epoch=originTab==null?-1:originTab.navigationEpoch;
+        String origin=privateDownload?"":BrowserDownloadContract.httpsOriginOf(url);
+        boolean signedIn=!origin.isEmpty()&&origin.equals(verifiedActiveHttpsOrigin())&&
+            originTab!=null&&hasBrowserDownloadSession(url);
         AlertDialog.Builder downloadDialog=new AlertDialog.Builder(this)
             .setTitle("Save download?")
-            .setMessage(host+" • "+(mime==null?"unknown type":mime)+size+
-                "\n\nAndroid Download Manager will save this file."+(privateDownload?" This file and its download record remain outside the private profile; no private cookies are transferred.":""))
+            .setMessage(filename+"\n"+host+size+"\n\n"+(signedIn?
+                "Save using this site’s signed-in session. The session won’t be forwarded to another site.":
+                "Save with Android Downloads without sharing Browser sign-in.")+
+                (privateDownload?" The file and its Android download record remain outside private browsing.":""))
             .setPositiveButton("Save", (dialog,which)->{
+                if(signedIn){
+                    if(originTab!=current()||originTab.navigationEpoch!=epoch||!origin.equals(verifiedActiveHttpsOrigin())){
+                        notice("The site changed. Start the download again from its page.");return;
+                    }
+                    saveSignedInDownload(url,origin,filename,agent,mime);return;
+                }
                 try {
                     DownloadManager.Request req=new DownloadManager.Request(uri);
-                    String filename=android.webkit.URLUtil.guessFileName(url,disposition,mime).replaceAll("[^\\p{L}\\p{N}._ -]","_");
-                    if(filename.isBlank()||filename.equals(".")||filename.equals(".."))filename="download";
-                    if(filename.length()>120)filename=filename.substring(filename.length()-120);
                     req.setTitle(filename);
                     req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,filename);
-                    req.setNotificationVisibility(
-                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                     if(mime!=null&&!mime.isBlank()) req.setMimeType(mime);
                     if(agent!=null&&!agent.isBlank())req.addRequestHeader("User-Agent",agent);
-                    String cookie=privateDownload?null:CookieManager.getInstance().getCookie(url);
-                    if(cookie!=null&&!cookie.isBlank())req.addRequestHeader("Cookie",cookie);
                     DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
                     if(manager==null)throw new IllegalStateException("Android download service unavailable");
                     long downloadId=manager.enqueue(req);
                     if(!privateDownload)rememberDownload(downloadId,host);
                     notice("Download queued in Android Downloads");
-                }catch(Exception e){notice("Download failed: "+e.getClass().getSimpleName());}
+                }catch(Exception e){notice("Download could not be queued.");}
             }).setNegativeButton("Cancel", null);
         if(!privateDownload&&BrowserDownloadContract.supportedUrl(url))downloadDialog.setNeutralButton("Send to Nexus",
             (dialog,which)->new BrowserDownloadPanel(this).choose(url));
         downloadDialog.show();
+    }
+    private void saveSignedInDownload(String url,String origin,String filename,String agent,String mime){
+        if(!downloadReadbackInFlight.compareAndSet(false,true)){notice("Another Browser save or file check is in progress.");return;}
+        java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle("Saving "+filename)
+            .setMessage("Downloading from the signed-in site and checking the saved bytes…")
+            .setNegativeButton("Cancel",(d,w)->cancelled.set(true)).create();
+        progress.setOnDismissListener(d->cancelled.set(true));
+        progress.show();
+        try{downloadReadbackIo.execute(()->{
+            BrowserOriginDownload.Saved saved=null;
+            String problem="The site or destination could not complete the download.";
+            try{saved=BrowserOriginDownload.save(getApplicationContext(),url,origin,filename,agent,mime,cancelled::get);}
+            catch(java.util.concurrent.CancellationException stopped){return;}
+            catch(BrowserOriginDownload.SaveFailure failure){problem=failure.getMessage();}
+            catch(Exception unavailable){}
+            finally{downloadReadbackInFlight.set(false);}
+            final BrowserOriginDownload.Saved receipt=saved;
+            final String failure=problem;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||!progress.isShowing())return;
+                progress.dismiss();
+                if(receipt==null){notice(failure);return;}
+                new AlertDialog.Builder(this).setTitle("Saved to Downloads")
+                    .setMessage(filename+"\n"+receipt.bytes()+" bytes matched the saved file before publication.")
+                    .setNeutralButton("Open",(d,w)->{
+                        try{
+                            Intent view=new Intent(Intent.ACTION_VIEW);
+                            view.setDataAndType(receipt.uri(),mime==null||mime.isBlank()?"application/octet-stream":mime);
+                            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(view);
+                        }catch(Exception unavailable){notice("No app can open this file. It remains in Downloads.");}
+                    }).setPositiveButton("Done",null).show();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){
+            downloadReadbackInFlight.set(false);progress.dismiss();notice("The download could not start.");
+        }
     }
     private void rememberDownload(long id,String host){
         try{
@@ -1078,7 +1127,10 @@ public final class BrowserActivity extends Activity {
         LinearLayout pane=DesignSystem.vertical(this);
         pane.setPadding(dp(18),dp(16),dp(18),dp(14));
         TextView info=label("Checking Android Downloads...",12,DesignSystem.TEXT,false);
-        add(pane,info);
+        ScrollView receipts=new ScrollView(this);
+        receipts.addView(info);
+        add(pane,receipts);
+        receipts.getLayoutParams().height=Math.min(dp(325),getResources().getDisplayMetrics().heightPixels/3);
         List<SavedBrowserDownload> completed=new ArrayList<>();
         TextView verify=control("Verify a saved file",()->chooseDownloadReadback(manager,completed));
         verify.setEnabled(false);add(pane,verify);
@@ -1508,6 +1560,7 @@ public final class BrowserActivity extends Activity {
                 run("shield","New private tab",null,BrowserActivity.this::newPrivateTab);
                 run("storage","Bookmarks",null,BrowserActivity.this::showSavedPages);
                 run("activity","History",null,()->showEntryList("history","Recent history"));
+                run("storage","Downloads","Status and saved-file verification",BrowserActivity.this::showDownloadProgress);
             }
             actionHeading(panel,"Privacy and settings");
             run("shield","Shields",protection.isEnabled()?
