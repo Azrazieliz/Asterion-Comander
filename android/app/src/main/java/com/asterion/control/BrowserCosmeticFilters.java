@@ -123,6 +123,9 @@ final class BrowserCosmeticFilters {
         private Book(List<Rule> rules){this.rules=rules;}
         int count(){return rules.size();}
         List<String> cssBatchesForHost(String rawHost){
+            return cssBatchesForHost(rawHost,true,true);
+        }
+        List<String> cssBatchesForHost(String rawHost,boolean genericEnabled,boolean targetedEnabled){
             if(rawHost==null)return Collections.emptyList();
             String host=rawHost.toLowerCase(Locale.ROOT);
             if(!domainValid(host))return Collections.emptyList();
@@ -130,8 +133,8 @@ final class BrowserCosmeticFilters {
             for(Rule rule:rules){
                 if(!rule.applies(host))continue;
                 if(rule.exception)exceptions.add(rule.selector);
-                else if(rule.domains.length>0)targeted.add(rule.selector);
-                else generic.add(rule.selector);
+                else if(rule.domains.length>0){if(targetedEnabled)targeted.add(rule.selector);}
+                else if(genericEnabled)generic.add(rule.selector);
             }
             // Apply all matching exceptions before producing any chunk.
             // Domain-specific rules are delivered first. The prior single

@@ -99,9 +99,12 @@ final class BrowserProtection {
         Rules build(){return new Rules(true,network.build(),cosmetics.build());}
     }
     BrowserProtection(Context ctx){
-        Context app=ctx.getApplicationContext();
-        pref=app.getSharedPreferences(PREF,Context.MODE_PRIVATE);
-        folder=new File(app.getFilesDir(),"browser-subscriptions");
+        this(ctx.getApplicationContext().getSharedPreferences(PREF,Context.MODE_PRIVATE),
+            new File(ctx.getApplicationContext().getFilesDir(),"browser-subscriptions"));
+    }
+    BrowserProtection(SharedPreferences preferences,File cacheFolder){
+        pref=Objects.requireNonNull(preferences);
+        folder=Objects.requireNonNull(cacheFolder);
         enabled=pref.getBoolean("enabled",true);
         loadCached();
     }
@@ -201,8 +204,11 @@ final class BrowserProtection {
         long generation=++visualSequence;
         visualGenerations.put(view,new VisualJob(generation,page,observed,apply));
         VISUAL.execute(()->{
-            List<String> batches=apply?observed.cosmetic.cssBatchesForHost(site):Collections.emptyList();
-            view.post(()->{
+            int exceptions=observed.network.hideExceptions(page);
+            List<String> batches=apply?observed.cosmetic.cssBatchesForHost(site,
+                (exceptions&BrowserNetworkRules.GENERIC_HIDE)==0,
+                (exceptions&BrowserNetworkRules.SPECIFIC_HIDE)==0):Collections.emptyList();
+            new Handler(Looper.getMainLooper()).post(()->{
                 if(!visualCurrent(view,page,generation,observed))return;
                 // Replace a complete previous generation, even when the new
                 // result is empty or shielding is disabled. Never leave an

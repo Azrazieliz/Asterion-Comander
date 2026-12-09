@@ -119,6 +119,22 @@ public final class BrowserNetworkRulesTest {
         expect(q,"https://future.test/ad","https://publisher.test","",false,0);
         expect(q,"https://ordinary.test/ad","https://publisher.test","",false,1);
         check(q.count()==3,"disabled rules not counted as active");
+        BrowserNetworkRules.Builder policies=new BrowserNetworkRules.Builder();
+        check(policies.accept("@@||publisher.test^$generichide"),"generic hide policy");
+        check(policies.accept("@@||publisher.test/private$specifichide"),"specific hide policy");
+        check(policies.accept("@@||other.test^$elemhide"),"all hide policy");
+        check(policies.accept("||publisher.test/ad.js"),"independent network block");
+        check(policies.accept("@@||publisher.test/ad.js$script"),"typed allow");
+        check(!policies.accept("||publisher.test^$generichide"),"blocking cosmetic modifier rejected");
+        BrowserNetworkRules.Book policy=policies.build();
+        check(policy.hideExceptions("https://publisher.test/home")==BrowserNetworkRules.GENERIC_HIDE,"generic only");
+        check(policy.hideExceptions("https://publisher.test/private")==3,"combined exact document policy");
+        check(policy.hideExceptions("https://other.test/")==3,"all hide");
+        check(policy.hideExceptions("https://else.test/")==0,"no exception");
+        check(!policy.documentAllowed("https://publisher.test/"),"hide exception is not network allow");
+        expect(policy,"https://publisher.test/ad.js","https://publisher.test/","image",false,1);
+        expect(policy,"https://publisher.test/ad.js","https://publisher.test/","script",false,-1);
+        expect(policy,"https://publisher.test/ad.js","https://publisher.test/","",false,-1);
         System.out.println("BROWSER_NETWORK_RULES_PASS "+checks+" assertions");
     }
 }

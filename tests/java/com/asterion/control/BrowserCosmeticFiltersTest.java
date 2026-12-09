@@ -85,6 +85,14 @@ public final class BrowserCosmeticFiltersTest {
     check(book.count()>=7,"parsed supported hide rules");
     for(String batch:book.cssBatchesForHost("example.com"))check(batch.length()<=96000,"bounded CSS delivery");
     check(book.cssForHost("example.com").indexOf(".targeted-ad{")==book.cssForHost("example.com").lastIndexOf(".targeted-ad{"),"duplicate accepted selector emitted once");
+    String targetedOnly=String.join("",complete.cssBatchesForHost("publisher.test",false,true));
+    has(targetedOnly,".site-critical-ad{display:none","specific hiding retained");
+    lacks(targetedOnly,".generic-fixture-","generic hiding suppressed");
+    String genericOnly=String.join("",complete.cssBatchesForHost("publisher.test",true,false));
+    lacks(genericOnly,".site-critical-ad","specific hiding suppressed");
+    has(genericOnly,".generic-fixture-5999-long-selector","generic hiding retained");
+    lacks(genericOnly,".generic-fixture-5998-long-selector{display:none","exceptions still applied");
+    check(complete.cssBatchesForHost("publisher.test",false,false).isEmpty(),"all hiding suppressed");
     System.out.println("BROWSER_COSMETIC_PASS "+checks+" assertions");
   }
 }
