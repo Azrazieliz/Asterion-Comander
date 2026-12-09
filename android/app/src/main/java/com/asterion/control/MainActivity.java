@@ -812,7 +812,7 @@ public final class MainActivity extends Activity {
             "Those services will see your public IP, and about 3 MiB "+
             "of test data will be downloaded. No WireGuard keys or "+
             "Asterion files are shared.\n\n"+
-            "It checks the selected Android route, actual egress addresses, DNS resolution and short throughput samples. It does not certify external DNS leaks, provider trust, rotation or sustained performance.")
+            "It checks the selected Android route, actual egress addresses, DNS resolution and short downloads. Upload is not measured. This does not certify external DNS leaks, provider trust, rotation or sustained performance.")
           .setPositiveButton("Run on this phone",(d,w)->{
             io.execute(()->{
               String report;
@@ -845,7 +845,7 @@ public final class MainActivity extends Activity {
                       "YES for this measurement":"NO")
                     .append("\nPublic IPv6 replacement verified: ")
                     .append(evidence.optBoolean("ipv6_replacement_verified",false)?"YES for this measurement":"NO")
-                    .append("\nShort speed sample vs baseline: ");
+                    .append("\nShort download vs baseline: ");
                   if(known)builder.append(Math.round(
                     evidence.optDouble("short_sample_speed_ratio",0)*100))
                     .append("%, 25% loss sample threshold: ")
@@ -954,7 +954,7 @@ public final class MainActivity extends Activity {
       holder[0].dismiss();showVpnShortMeasurement(!activeVpnRoute());
     });
     gap(speeds,7);
-    button(speeds,"30-second throughput test","activity",false,()->{
+    button(speeds,"30-second download test","activity",false,()->{
       if(running[0]){toast("Current IP measurement is still running");return;}
       holder[0].dismiss();showVpnSustainedMeasurement(!activeVpnRoute());
     });
@@ -1000,7 +1000,7 @@ public final class MainActivity extends Activity {
         try{
           JSONObject evidence=ControlVpnVerification.measureSustained(getApplicationContext(),baseline);
           StringBuilder out=new StringBuilder();
-          out.append("Observed throughput: ").append(String.format(java.util.Locale.ROOT,"%.2f",evidence.optDouble("sample_mbps"))).append(" Mbps")
+          out.append("Observed download throughput: ").append(String.format(java.util.Locale.ROOT,"%.2f",evidence.optDouble("sample_mbps"))).append(" Mbps")
             .append("\nDuration: ").append(String.format(java.util.Locale.ROOT,"%.1f",evidence.optDouble("sample_seconds"))).append(" s")
             .append("\nDownloaded: ").append(evidence.optLong("sample_bytes")/(1024*1024)).append(" MiB")
             .append("\nComplete stable window: ").append(evidence.optBoolean("complete_window")?"yes":"no");
@@ -1010,9 +1010,9 @@ public final class MainActivity extends Activity {
             out.append("\nMeasured ratio: ").append(Math.round(evidence.optDouble("speed_ratio")*100)).append("%")
               .append("\nPublic IPv4 replacement: ").append(evidence.optBoolean("ip_replacement_verified")?"observed":"not verified")
               .append("\nPublic IPv6 replacement: ").append(evidence.optBoolean("ipv6_replacement_verified")?"observed":"not verified")
-              .append("\nMatched sample meets 75% target: ").append(evidence.optBoolean("matched_30_second_sample_threshold_met")?"yes":"not established");
+              .append("\nMatched download meets 75% target: ").append(evidence.optBoolean("matched_30_second_sample_threshold_met")?"yes":"not established");
           }else out.append("\nNo comparable recent baseline.");
-          report=out+"\n\nThis is scoped 30-second evidence, not proof of indefinite performance or leak-free routing.";
+          report=out+"\n\nUpload was not measured. This download sample does not verify the bidirectional speed target or leak-free routing.";
         }catch(Exception failure){report="Longer throughput check did not establish a result. "+failure.getClass().getSimpleName();}
         String result=report;runOnUiThread(()->{
           if(!destroyed)new AlertDialog.Builder(this).setTitle("Longer VPN test evidence").setMessage(result).setPositiveButton("Close",null).show();

@@ -364,6 +364,8 @@ final class ControlVpnVerification {
         JSONObject result=new JSONObject()
             .put("ok",true)
             .put("test_scope","owner_requested_bound_network_ipv4_ipv6_route_and_short_https_throughput")
+            .put("throughput_direction","download").put("upload_measured",false)
+            .put("bidirectional_throughput_verified",false)
             .put("public_ipv4",ip).put("public_ipv6",ipv6).put("ipv6_probe",ipv6State)
             .put("physical_transport",beforeRoute.transport)
             .put("android_vpn_route_observed",beforeRoute.vpn)
@@ -498,6 +500,8 @@ final class ControlVpnVerification {
             long now=System.currentTimeMillis();
             JSONObject result=new JSONObject().put("ok",true)
                 .put("test_scope","owner_requested_30_second_bound_https_throughput")
+                .put("throughput_direction","download").put("upload_measured",false)
+                .put("bidirectional_throughput_verified",false)
                 .put("phase",baseline?"untunnelled_sustained_baseline":"tunnel_sustained_check")
                 .put("sample_bytes",bytes).put("sample_seconds",elapsed/1e9)
                 .put("complete_window",complete).put("completed_payloads",finished)
