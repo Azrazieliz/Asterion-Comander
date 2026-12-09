@@ -443,21 +443,54 @@ final class ControlAssistantMemory {
             }finally{helper.close();}
         }
     }
-    static JSONArray conversations(Context context)throws Exception{return conversations(context,0,100);}
-    static JSONArray conversations(Context context,int offset,int limit)throws Exception{
-        if(offset<0||limit<1||limit>101)throw new IllegalArgumentException("Invalid history page");
-        synchronized(LOCK){
-            ArrayList<String> ids=new ArrayList<>();
-            Database helper=new Database(context.getApplicationContext());
-            try(SQLiteDatabase db=helper.getReadableDatabase();Cursor c=db.rawQuery(
-                "SELECT id FROM conversation ORDER BY updated_ms DESC,id LIMIT ? OFFSET ?",new String[]{Integer.toString(limit),Integer.toString(offset)})){
-                while(c.moveToNext())ids.add(c.getString(0));
-            }finally{helper.close();}
-            JSONArray result=new JSONArray();
-            for(String id:ids){AssistantConversation c=loadConversation(context,id);
-                result.put(new JSONObject().put("id",id).put("title",c.title).put("project",c.project).put("has_draft",!c.draft().isEmpty()));}
-            return result;
-        }
+    record HistoryCursor(long updatedMs,String id){}
+    record HistoryPage(JSONArray rows,HistoryCursor nextCursor,int unreadable){}
+    /** Search encrypted titles and projects without persisting plaintext or
+     * reconstructing the conversation. Return a continuation even when the
+     * bounded scan saw no matching rows. */
+    static HistoryPage searchHistory(Context context,String query,HistoryCursor after)throws Exception{
+        if(query.length()>256)
+            throw new IllegalArgumentException("Invalid history page");
+        String term=query.strip().toLowerCase(java.util.Locale.ROOT);
+        int examined=0,unreadable=0;
+        long bytes=0;
+        HistoryCursor last=null;
+        JSONArray result=new JSONArray();
+        Database helper=new Database(context.getApplicationContext());
+        String projection="SELECT id,updated_ms,length(payload),"+
+            "CASE WHEN length(nonce)=12 THEN nonce END,"+
+            "CASE WHEN length(payload) BETWEEN 16 AND 1000016 THEN payload END FROM conversation ";
+        String where=after==null?"":"WHERE updated_ms<? OR (updated_ms=? AND id>?) ";
+        String[] params=after==null?null:new String[]{
+            Long.toString(after.updatedMs()),Long.toString(after.updatedMs()),after.id()};
+        try(SQLiteDatabase db=helper.getReadableDatabase();Cursor c=db.rawQuery(
+            projection+where+"ORDER BY updated_ms DESC,id LIMIT 257",params)){
+            while(c.moveToNext()){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+                int size=c.getInt(2);
+                if(result.length()>=50||examined>=256||(examined>0&&size>0&&bytes+size>16_000_000))
+                    return new HistoryPage(result,last,unreadable);
+                examined++;
+                String id=c.getString(0);
+                last=new HistoryCursor(c.getLong(1),id);
+                if(size<16||size>1_000_016||c.isNull(3)){unreadable++;continue;}
+                bytes+=size;
+                try{
+                    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                    cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,c.getBlob(3)));
+                    cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
+                    byte[] plain=cipher.doFinal(c.getBlob(4));
+                    try{
+                        JSONObject saved=new JSONObject(new String(plain,StandardCharsets.UTF_8));
+                        String title=saved.getString("title"),project=saved.getString("project");
+                        if(term.isEmpty()||(title+" "+project).toLowerCase(java.util.Locale.ROOT).contains(term))
+                            result.put(new JSONObject().put("id",id).put("title",title).put("project",project)
+                                .put("updated_ms",c.getLong(1)).put("has_draft",!saved.optString("draft","").isEmpty()));
+                    }finally{java.util.Arrays.fill(plain,(byte)0);}
+                }catch(java.security.GeneralSecurityException|org.json.JSONException damaged){unreadable++;}
+            }
+        }finally{helper.close();}
+        return new HistoryPage(result,null,unreadable);
     }
     /** Existing encrypted history, scoped to the current project. Old answers
      * are historical records only, never current authorization or verified results.

@@ -109,12 +109,12 @@ def test_assistant_layout_preserves_encrypted_conversation_and_send():
     assert 'iconControl("menu","Conversation history",this::history)' in a
     assert 'actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1))' in a
     assert 'session.send(this,prompt)' in a
-    drawer=method(a,"private void historyPage(int offset){","private void deleteConversation(){")
+    drawer=method(a,"private void historyPage(String query,","private void deleteConversation(){")
     assert "window.setGravity(Gravity.START|Gravity.TOP)" in drawer
-    assert "ControlAssistantMemory.conversations(this,offset,51)" in drawer
+    assert "ControlAssistantMemory.searchHistory(this,query,after)" in drawer
     assert "ControlAssistantMemory.loadConversation(this,id)" in drawer
     assert "preserveBeforeSwitch()" in drawer and "confirmDraftChange(" in drawer
-    assert "historyPage(offset+50)" in drawer
+    assert "historyPage(query,nextCursor[0]," in drawer
 
 def test_vpn_reauth_rechecks_real_worker_return_and_expires_evidence():
     vpn=source("ControlPrivateVpn.java")

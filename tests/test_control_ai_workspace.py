@@ -103,8 +103,8 @@ def test_history_retrieval_is_project_scoped_source_linked_and_local_only():
     assert 'scan coverage: ' in memory and 'bounded/partial' in memory
     assert 'if(listener!=null&&ControlAssistantPreferences.reuseHistory(context)&&researchEvidence==null)' in llm
     assert 'return saveHistory(ctx)&&prefs(ctx).getBoolean(REUSE_HISTORY,true)' in prefs
-    assert 'LIMIT ? OFFSET ?' in memory
-    assert 'historyPage(offset+50)' in (JAVA/'AssistantActivity.java').read_text(encoding='utf-8')
+    assert 'updated_ms<? OR (updated_ms=? AND id>?)' in memory
+    assert 'historyPage(query,nextCursor[0],' in (JAVA/'AssistantActivity.java').read_text(encoding='utf-8')
 
 
 def test_native_assistant_uses_current_allowlisted_device_observations():
@@ -251,3 +251,18 @@ def test_native_image_mode_uses_actual_pixels_signed_weights_and_same_inference_
     assert 'response.visual=image!=null' in session
     assert '!message.visual' in session
     assert 'visual.evidence' in session
+
+def test_history_title_search_keeps_query_and_exact_older_cursor():
+    memory=(JAVA/'ControlAssistantMemory.java').read_text(encoding='utf-8')
+    history=memory.split('static HistoryPage searchHistory(',1)[1].split('static String conversationContext(',1)[0]
+    assert 'ORDER BY updated_ms DESC,id LIMIT 257' in history
+    assert 'return new HistoryPage(result,last,unreadable)' in history
+    assert history.index('return new HistoryPage(result,last,unreadable)') < history.index('last=new HistoryCursor(')
+    assert 'Thread.currentThread().isInterrupted()' in history
+    assert 'cipher.updateAAD(id.getBytes' in history
+    assert 'saved.optString("draft","").isEmpty()' in history
+    assert 'loadConversation(' not in history
+    assistant=(JAVA/'AssistantActivity.java').read_text(encoding='utf-8')
+    assert 'historyPage(query,previous.get(last),previous.subList(0,last))' in assistant
+    assert 'historyLoad.cancel(true)' in assistant
+    assert 'No matches here. Older conversations are available.' in assistant

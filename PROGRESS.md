@@ -9,6 +9,11 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Current code-only checkpoint: searchable Assistant history
+
+- Conversation history searches encrypted titles and projects beyond the visible page, retains the query when navigating older results, and shows saved update dates. Bounded scans use a stable timestamp/ID boundary and expose additional pages even if the latest window has no matches. Closing the drawer cancels the read; ordinary conversation switching still protects the active draft. No history is sent off-device or indexed in plaintext.
+- Source fixtures are authored but not executed. Physical Assistant layout and the rest of the owner-facing UI remain open.
+
 ### Current code-only checkpoint: requested region, observed exit and Browser entry
 
 - Importing a full-route WireGuard profile or selecting a saved profile now leads to explicit country selection. The goal stays distinct from a previous observed country and is restored only with its saved profile. Replacing the profile clears the old target. Control Browser links directly from device-location settings to the public-exit controls without closing the tab.

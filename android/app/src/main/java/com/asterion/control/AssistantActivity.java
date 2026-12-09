@@ -526,8 +526,9 @@ public final class AssistantActivity extends Activity {
             }catch(RuntimeException failure){notice("This conversation has no response to regenerate.");}
         });
     }
-    private void history(){historyPage(0);}
-    private void historyPage(int offset){
+    private void history(){historyPage("",null,java.util.List.of());}
+    private void historyPage(String query,ControlAssistantMemory.HistoryCursor after,
+                             java.util.List<ControlAssistantMemory.HistoryCursor> previous){
         if(!idle())return;
         AssistantConversation original=session.conversation;
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
@@ -543,15 +544,38 @@ public final class AssistantActivity extends Activity {
         LinearLayout top=DesignSystem.horizontal(this);TextView heading=label("Conversations",23,text,true);
         top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));top.addView(control("Close",drawer::dismiss));shell.addView(top);
         TextView create=control("+ New conversation",()->{drawer.dismiss();newConversation();});create.setTextColor(accent);shell.addView(create);
-        EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(14);search.setTextColor(text);search.setHintTextColor(muted);search.setHint("Filter shown conversations");
-        search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(DesignSystem.shape(this,panel,edge,14));shell.addView(search);
+        LinearLayout searchRow=DesignSystem.horizontal(this);
+        EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(14);search.setTextColor(text);search.setHintTextColor(muted);search.setHint("Search titles and projects");
+        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
+        search.setText(query);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(DesignSystem.shape(this,panel,edge,14));
+        searchRow.addView(search,new LinearLayout.LayoutParams(0,-2,1));
+        Runnable submitSearch=()->{
+            String term=search.getText().toString().strip();
+            drawer.dismiss();historyPage(term,null,java.util.List.of());
+        };
+        searchRow.addView(control("Search",submitSearch));
+        search.setOnEditorActionListener((view,action,event)->{
+            if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)return false;
+            submitSearch.run();return true;
+        });shell.addView(searchRow);
         TextView result=label("Opening encrypted history…",12,muted,false);result.setPadding(0,dp(10),0,dp(10));shell.addView(result);
         ScrollView scroll=new ScrollView(this);LinearLayout listView=DesignSystem.vertical(this);scroll.addView(listView);
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout bottom=DesignSystem.horizontal(this);
-        TextView prev=control("Previous",()->{drawer.dismiss();historyPage(Math.max(0,offset-50));});
-        TextView next=control("Next",()->{drawer.dismiss();historyPage(offset+50);});
-        prev.setEnabled(offset>0);next.setEnabled(false);bottom.addView(prev,new LinearLayout.LayoutParams(0,-2,1));bottom.addView(next,new LinearLayout.LayoutParams(0,-2,1));shell.addView(bottom);
+        ControlAssistantMemory.HistoryCursor[] nextCursor={null};
+        TextView prev=control("Previous",()->{
+            if(previous.isEmpty())return;
+            int last=previous.size()-1;
+            drawer.dismiss();historyPage(query,previous.get(last),previous.subList(0,last));
+        });
+        TextView next=control("Older",()->{
+            if(nextCursor[0]==null)return;
+            java.util.ArrayList<ControlAssistantMemory.HistoryCursor> visited=new java.util.ArrayList<>(previous);
+            visited.add(after);drawer.dismiss();historyPage(query,nextCursor[0],
+                java.util.Collections.unmodifiableList(visited));
+        });
+        prev.setEnabled(!previous.isEmpty());next.setEnabled(false);bottom.addView(prev,new LinearLayout.LayoutParams(0,-2,1));bottom.addView(next,new LinearLayout.LayoutParams(0,-2,1));shell.addView(bottom);
         shell.addView(control("Manage current conversation",()->{
             drawer.dismiss();if(!idle())return;
             OwnerWorkspace options=new OwnerWorkspace(this,"Conversation settings");
@@ -566,18 +590,20 @@ public final class AssistantActivity extends Activity {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         }
         shell.requestApplyInsets();
-        session.work.execute(()->{
-            try{JSONArray list=ControlAssistantMemory.conversations(this,offset,51);runOnUiThread(()->{
-                if(!alive||session.busy()||session.conversation!=original||!drawer.isShowing())return;
-                int count=Math.min(50,list.length());next.setEnabled(list.length()>count);
-                Runnable renderList=()->{
-                    listView.removeAllViews();String query=search.getText().toString().strip().toLowerCase(Locale.ROOT);int visible=0;
-                    for(int i=0;i<count;i++){
+        java.util.concurrent.Future<?> historyLoad=session.work.submit(()->{
+            try{
+                ControlAssistantMemory.HistoryPage matches=ControlAssistantMemory.searchHistory(this,query,after);
+                runOnUiThread(()->{
+                    if(!alive||session.busy()||session.conversation!=original||!drawer.isShowing())return;
+                    JSONArray list=matches.rows();
+                    nextCursor[0]=matches.nextCursor();next.setEnabled(nextCursor[0]!=null);
+                    java.text.DateFormat dates=android.text.format.DateFormat.getMediumDateFormat(this);
+                    for(int i=0;i<list.length();i++){
                         JSONObject item=list.optJSONObject(i);if(item==null)continue;
                         String id=item.optString("id"),name=item.optString("title"),category=item.optString("project");
-                        String description=category+(item.optBoolean("has_draft")?" · Draft":"");
-                        if(!query.isEmpty()&&!(name+" "+category).toLowerCase(Locale.ROOT).contains(query))continue;
-                        visible++;
+                        long updated=item.optLong("updated_ms");
+                        String description=category+(updated>0?" · "+dates.format(new java.util.Date(updated)):"")+
+                            (item.optBoolean("has_draft")?" · Draft":"");
                         LinearLayout row=DesignSystem.vertical(this);row.setPadding(dp(12),dp(12),dp(10),dp(12));row.setMinimumHeight(dp(58));
                         DesignSystem.clickable(row,this,id.equals(original.id)?panel:bg,id.equals(original.id)?edge:0,12);
                         TextView label=label(name,15,text,true);label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);row.addView(label);
@@ -592,15 +618,16 @@ public final class AssistantActivity extends Activity {
                             });
                         });listView.addView(row,new LinearLayout.LayoutParams(-1,-2));
                     }
-                    result.setText(count==0?"No saved conversations":visible+" shown · "+(offset+1)+"–"+(offset+count)+(query.isEmpty()?"":" · current page filter"));
-                };
-                search.addTextChangedListener(new android.text.TextWatcher(){
-                    public void beforeTextChanged(CharSequence value,int start,int count,int after){}
-                    public void onTextChanged(CharSequence value,int start,int before,int count){renderList.run();}
-                    public void afterTextChanged(android.text.Editable value){}
-                });renderList.run();
-            });}catch(Exception e){runOnUiThread(()->{if(drawer.isShowing())result.setText("Encrypted history could not be opened.");});}
+                    String summary=list.length()==0?(nextCursor[0]!=null?"No matches here. Older conversations are available.":
+                        after==null&&query.isEmpty()&&matches.unreadable()==0?"No saved conversations":"No further readable matching conversations"):
+                        list.length()+(query.isEmpty()?" conversations":" matches")+(nextCursor[0]!=null?" · Older available":"");
+                    if(matches.unreadable()>0)summary+=" · Unreadable: "+matches.unreadable();
+                    result.setText(summary);
+                });
+            }catch(InterruptedException cancelled){Thread.currentThread().interrupt();}
+            catch(Exception e){runOnUiThread(()->{if(alive&&drawer.isShowing())result.setText("Encrypted history could not be opened.");});}
         });
+        drawer.setOnDismissListener(dialog->historyLoad.cancel(true));
     }
     private void deleteConversation(){if(!idle())return;AssistantConversation original=session.conversation;new AlertDialog.Builder(this).setTitle("Delete this conversation?").setMessage("This conversation and its unsent draft will be removed. Saved memories remain under Memory controls.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{if(!idle()||session.conversation!=original)return;ControlAssistantMemory.deleteConversation(this,session.conversation.id);showConversation(new AssistantConversation());}).show();}
     private void modelSettings(){
