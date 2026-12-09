@@ -1271,6 +1271,10 @@ public final class MainActivity extends Activity {
       exitEvidence.setVisibility(View.GONE);wide(privacy,exitEvidence);
       gap(privacy,9);
       wide(privacy,t("Control picks an eligible connection automatically and checks whether both public IPs appear in a different country.",13,DesignSystem.MUTED,false));
+      if(regionalAvailable){
+        gap(privacy,6);
+        wide(privacy,t("Connect checks your addresses with ipify and Cloudflare before and after connecting. No GPS is accessed.",12,DesignSystem.MUTED,false));
+      }
       if(!changing){
         gap(privacy,12);
         if(active||systemVpn)button(privacy,"Check location","globe",true,()->{page.dialog.dismiss();showVpnVerification();});
@@ -1305,7 +1309,7 @@ public final class MainActivity extends Activity {
         });
       }
       page.heading("More");
-      if(systemVpn)page.row("settings","Android VPN settings","Change the provider in Android; Control will not replace it",()->{
+      if(systemVpn)page.row("settings","Android VPN settings","Inspect Android’s existing connection; Control will not replace it",()->{
         try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}
         catch(Exception unavailable){toast("Android VPN settings unavailable.");}
       });
@@ -1380,34 +1384,30 @@ public final class MainActivity extends Activity {
       if(!ControlPrivateVpn.regionalDefaultAvailable(this)){
         toast("No regional connection is set up. Nothing was started.");showVpnDetails();return;
       }
-      new AlertDialog.Builder(this).setTitle("Connect privately?")
-        .setMessage("Control will check your current public IPs, pick an eligible connection, then verify the new country. ipify and Cloudflare see the addresses used for these checks. No GPS is accessed.")
-        .setNegativeButton("Cancel",(d,w)->showVpnDetails()).setPositiveButton("Connect",(dialog,which)->{
-          OwnerWorkspace progress=new OwnerWorkspace(this,"Checking location");
-          progress.add(progress.body,progress.text("Checking your direct public addresses…",16,DesignSystem.TEXT,true));
-          progress.show();
-          try{vpnObservationIo.execute(()->{
-            JSONObject observed=null;
-            try{observed=ControlVpnVerification.observeExit(getApplicationContext());}catch(Exception unavailable){}
-            final JSONObject direct=observed;
-            runOnUiThread(()->{
-              if(destroyed||!progress.dialog.isShowing())return;
-              progress.dialog.dismiss();
-              try{
-                if(direct==null||!"normal_baseline".equals(direct.optString("exit_comparison"))||
-                    direct.optLong("direct_evidence_epoch",-1)<0||
-                    !"IPv4 and IPv6".equals(direct.optString("country_observed_address_family"))){
-                  toast("Could not verify your current country on both IP addresses. Nothing was started.");showVpnDetails();return;
-                }
-                ControlPrivateVpn.DefaultRegionalConnection plan=ControlPrivateVpn.prepareRegionalDefault(this,direct.getString("observed_country_code"));
-                if(plan==null){toast("No eligible foreign exit was found. Nothing was started.");showVpnDetails();return;}
-                pendingExitProfile=plan.profile();pendingExitCountry=plan.country();
-                pendingDirectExitEpoch=direct.getLong("direct_evidence_epoch");
-                requestVpnConsentAndConnect();
-              }catch(Exception unavailable){clearPendingExitCheck();toast("The private connection could not start.");showVpnDetails();}
-            });
-          });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Location check unavailable.");}
-        }).show();
+      OwnerWorkspace progress=new OwnerWorkspace(this,"Checking location");
+      progress.add(progress.body,progress.text("Checking your direct public addresses…",16,DesignSystem.TEXT,true));
+      progress.show();
+      try{vpnObservationIo.execute(()->{
+        JSONObject observed=null;
+        try{observed=ControlVpnVerification.observeExit(getApplicationContext());}catch(Exception unavailable){}
+        final JSONObject direct=observed;
+        runOnUiThread(()->{
+          if(destroyed||!progress.dialog.isShowing())return;
+          progress.dialog.dismiss();
+          try{
+            if(direct==null||!"normal_baseline".equals(direct.optString("exit_comparison"))||
+                direct.optLong("direct_evidence_epoch",-1)<0||
+                !"IPv4 and IPv6".equals(direct.optString("country_observed_address_family"))){
+              toast("Could not verify your current country on both IP addresses. Nothing was started.");showVpnDetails();return;
+            }
+            ControlPrivateVpn.DefaultRegionalConnection plan=ControlPrivateVpn.prepareRegionalDefault(this,direct.getString("observed_country_code"));
+            if(plan==null){toast("No eligible foreign exit was found. Nothing was started.");showVpnDetails();return;}
+            pendingExitProfile=plan.profile();pendingExitCountry=plan.country();
+            pendingDirectExitEpoch=direct.getLong("direct_evidence_epoch");
+            requestVpnConsentAndConnect();
+          }catch(Exception unavailable){clearPendingExitCheck();toast("The private connection could not start.");showVpnDetails();}
+        });
+      });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Location check unavailable.");}
     }catch(Exception unavailable){toast("Private connection unavailable.");}
   }
   private void clearPendingExitCheck(){
@@ -1461,11 +1461,7 @@ public final class MainActivity extends Activity {
       pendingVpnKeepLan=true;
       Intent permission=ControlPrivateVpn.consentIntent(this);
       if(permission!=null){
-        new AlertDialog.Builder(this).setTitle("Connect VPN")
-          .setMessage("Allow Asterion's VPN in Android. Control checks the existing Windows connection before and after activation.")
-          .setNegativeButton("Cancel",(d,w)->clearPendingExitCheck())
-          .setOnCancelListener(d->clearPendingExitCheck())
-          .setPositiveButton("Continue",(d,w)->startActivityForResult(permission,VPN_REQUEST)).show();
+        startActivityForResult(permission,VPN_REQUEST);
       }else connectPreservedVpn();
     }catch(Exception e){clearPendingExitCheck();toast("Unable to start VPN: "+e.getClass().getSimpleName());}
   }

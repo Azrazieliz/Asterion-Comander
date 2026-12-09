@@ -273,6 +273,7 @@ def test_default_location_has_no_profile_chooser_or_silent_setup_when_missing():
     pane=method(main,"private void showVpnDetails(){","private void showVpnConnectionEvidence(")
     assert 'No regional connection is set up on this device.' in pane
     assert 'else if(regionalAvailable)button(privacy,"Connect"' in pane
+    assert 'ipify and Cloudflare before and after connecting' in pane
     flow=method(main,"private void beginDefaultRegionalExit(","private void clearPendingExitCheck(")
     assert flow.index("!ControlPrivateVpn.regionalDefaultAvailable(this)")<flow.index("ControlVpnVerification.observeExit(")
     assert flow.index("prepareRegionalDefault(")<flow.index("requestVpnConsentAndConnect();")
@@ -355,7 +356,7 @@ def test_other_android_vpn_can_measure_country_without_adopting_control_authorit
     main=source("MainActivity.java")
     assert 'boolean systemVpn=!active&&activeVpnRoute()' in main
     assert 'if(active||systemVpn)' in main
-    assert 'Change the provider in Android; Control will not replace it' in main
+    assert 'Inspect Android’s existing connection; Control will not replace it' in main
     assert 'Public observations only. Control did not verify this provider’s privacy, GPS or Windows link.' in main
 
 def test_stop_screen_sharing_is_bound_to_the_actual_capture_session():

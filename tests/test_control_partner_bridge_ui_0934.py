@@ -50,8 +50,8 @@ class PartnerOwnerUiTests(unittest.TestCase):
         s=self.main
         snippet=s.split('private void beginDefaultRegionalExit()',1)[1].split(
             'private void clearPendingExitCheck()',1)[0]
-        self.assertIn('Cloudflare',snippet)
-        self.assertIn('.setPositiveButton("Connect"',snippet)
+        self.assertIn('ipify and Cloudflare before and after connecting',s)
+        self.assertNotIn('.setPositiveButton(',snippet)
         self.assertIn('ControlPrivateVpn.prepareRegionalDefault',snippet)
         self.assertNotIn('ControlFreeVpnProvisioner.enroll',s)
         consent=s.split('private void requestVpnConsentAndConnect()',1)[1].split('private TextView serviceLine',1)[0]
