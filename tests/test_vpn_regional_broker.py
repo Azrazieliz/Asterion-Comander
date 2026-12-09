@@ -213,3 +213,38 @@ def test_invalid_body_is_rejected_at_direct_and_reverse_boundaries(env, monkeypa
     assert reverse.allowed("POST", broker.API_PATH) and not reverse.allowed("GET", broker.API_PATH)
     assert not reverse.allowed("POST", broker.API_PATH + "?host=untrusted")
     assert asyncio.run(reverse.dispatch(command, authorized=lambda: False))["status"] == 401
+
+
+def test_reverse_forwards_terminal_receipt_only_for_exact_admitted_attempt(env, monkeypatch):
+    app, _ = env
+    terminal = {**ATTEMPT, "state": "enrollment_ended"}
+    responses = [response(terminal, 410),
+                 response({**terminal, "public_key": PEER}, 410),
+                 response({"detail": "proxy route retired"}, 410)]
+    calls = []
+
+    async def upstream(request):
+        calls.append(json.loads(await request.aread()))
+        return responses.pop(0)
+
+    mock_broker(monkeypatch, upstream)
+    with TestClient(app) as client:
+        ended = post(client)
+        assert ended.status_code == 410 and ended.json() == terminal
+        assert ended.headers["cache-control"] == "no-store"
+        assert post(client).status_code == 502
+        assert post(client).status_code == 502
+    assert calls == [{**ATTEMPT, "country": COUNTRY}] * 3
+
+
+def test_terminal_receipt_with_revoked_pairing_is_withheld(env, monkeypatch):
+    app, ledger = env
+
+    async def upstream(_request):
+        ledger.write_text("[]", encoding="utf-8")
+        return response({**ATTEMPT, "state": "enrollment_ended"}, 410)
+
+    mock_broker(monkeypatch, upstream)
+    with TestClient(app) as client:
+        result = post(client)
+    assert result.status_code == 401 and "public_key" not in result.json()

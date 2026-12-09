@@ -1419,15 +1419,22 @@ public final class MainActivity extends Activity {
     try{vpnObservationIo.execute(()->{
       ManagedRegionalProvisioner.Lease lease=null;
       String error="The paired regional service did not return a usable connection.";
+      boolean ended=false;
       try{lease=ManagedRegionalProvisioner.request(getApplicationContext(),attempt,country);}
+      catch(ManagedRegionalProvisioner.EnrollmentEnded retired){ended=true;error=retired.getMessage();}
       catch(ManagedRegionalProvisioner.Rejected unavailable){error=unavailable.getMessage();}
       catch(Exception unavailable){}
       final ManagedRegionalProvisioner.Lease admitted=lease;
       final String issue=error;
+      final boolean retired=ended;
       runOnUiThread(()->{
         if(destroyed||!progress.dialog.isShowing())return;
         progress.dialog.dismiss();
-        if(admitted==null){toast(issue);showVpnDetails();return;}
+        if(admitted==null){
+          if(retired)try{ControlPrivateVpn.forgetEndedRegionalAttempt(this,attempt);}
+          catch(Exception unavailable){toast("The retired request could not be cleared.");showVpnDetails();return;}
+          toast(issue);showVpnDetails();return;
+        }
         try{continueDefaultRegionalExit(ControlPrivateVpn.acceptManagedDefault(this,attempt,admitted,country,epoch),country,epoch);}
         catch(Exception unavailable){toast("The regional connection could not be prepared. No tunnel was started.");showVpnDetails();}
       });

@@ -120,6 +120,10 @@ class BrokerConfig:
                 str(self.ipv6_pool.network_address+slot+2)+"/128")
 
 
+class EnrollmentEnded(RuntimeError):
+    """The exact attempt and public key can never be admitted again."""
+
+
 class PeerFailure(RuntimeError):
     """No public operation is confirmed by an unverified wg reply."""
 
@@ -270,7 +274,7 @@ class EnrollmentBroker:
                     if row["public_key"]!=public:
                         raise HTTPException(409,"Attempt ID already belongs to a different client")
                     if row["state"] not in ("reserved","active") or row["expires_at_ms"]<=self.clock():
-                        raise HTTPException(410,"Enrollment is no longer active")
+                        raise EnrollmentEnded("Enrollment is no longer active")
                     lease=dict(row)
                 else:
                     if db.execute("SELECT 1 FROM enrollment WHERE public_key=? AND state IN ('reserved','active','retiring')",
@@ -290,7 +294,7 @@ class EnrollmentBroker:
             self.peers.install(public,addresses)
             if lease["expires_at_ms"]<=self.clock():
                 self._retire(dict(lease,attempt_id=attempt,public_key=public),"expired")
-                raise HTTPException(410,"Enrollment expired before peer confirmation")
+                raise EnrollmentEnded("Enrollment expired before peer confirmation")
             self._set(attempt,"active")
             return {"attempt_id":attempt,"public_key":public,"country":config.country,
                 "peer_public_key":config.peer_public_key,"endpoint":config.endpoint,
@@ -383,7 +387,12 @@ def create_app(broker):
             raise HTTPException(422,"Invalid enrollment coordinates")
         try:public=_key(body["public_key"])
         except ValueError as exc:raise HTTPException(422,"Invalid client public key") from exc
-        return await operation(broker.enroll,body["attempt_id"],public,body["country"])
+        try:
+            return await operation(broker.enroll,body["attempt_id"],public,body["country"])
+        except EnrollmentEnded:
+            return JSONResponse({"attempt_id":body["attempt_id"],"public_key":public,
+                                 "state":"enrollment_ended"},status_code=410,
+                                headers={"Cache-Control":"no-store"})
 
     @app.post("/v1/revoke")
     async def revoke(request:Request):

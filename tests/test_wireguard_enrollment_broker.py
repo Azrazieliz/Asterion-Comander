@@ -118,7 +118,11 @@ def test_expiry_failure_holds_slot_and_revocation_recycles_only_after_removal(tm
         assert client.post("/v1/revoke",json={"public_key":CLIENT_A},headers=_headers(REVOKE_TOKEN)).status_code==503
         wg.fail_remove=False
         assert broker.sweep()==(1,0) and CLIENT_A not in wg.peers
-        assert client.post("/v1/enroll",json=_request(),headers=_headers()).status_code==410
+        ended=client.post("/v1/enroll",json=_request(),headers=_headers())
+        assert ended.status_code==410
+        request=_request()
+        assert ended.json()=={"attempt_id":request["attempt_id"],"public_key":request["public_key"],
+                              "state":"enrollment_ended"}
         fresh=client.post("/v1/enroll",json=_request(SECOND,CLIENT_B),headers=_headers())
         assert fresh.status_code==200 and fresh.json()["client_ipv4"]=="10.12.0.2/32"
         assert client.post("/v1/revoke",json={"public_key":CLIENT_B},headers=_headers(REVOKE_TOKEN)).json()=={

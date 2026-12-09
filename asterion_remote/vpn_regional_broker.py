@@ -43,6 +43,10 @@ class BrokerUnavailable(RuntimeError):
     """Deployment disabled, invalid, or temporarily at its capacity."""
 
 
+class BrokerEnrollmentEnded(RuntimeError):
+    """Authenticated terminal receipt for the exact submitted key and attempt."""
+
+
 class BrokerFailure(RuntimeError):
     """The broker did not return a usable bound lease."""
 
@@ -191,7 +195,7 @@ async def enroll(config, request, *, authorize):
                                     timeout=httpx.Timeout(6.0, connect=3.0)) as client:
             authorize()
             async with client.stream("POST", config.url, headers=headers, json=outbound) as response:
-                if response.status_code != 200 or response.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                if response.status_code not in (200, 410) or response.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
                     raise ValueError("unexpected broker response")
                 if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
                     raise ValueError("unexpected broker response encoding")
@@ -200,7 +204,12 @@ async def enroll(config, request, *, authorize):
                     if len(raw) + len(chunk) > MAX_REPLY_BYTES:
                         raise ValueError("broker response exceeds budget")
                     raw.extend(chunk)
-                return _validate_reply(decode_object(raw), request, config.country, time.time_ns() // 1_000_000)
+                payload = decode_object(raw)
+                if response.status_code == 410:
+                    if payload != {**request, "state": "enrollment_ended"}:
+                        raise ValueError("unbound terminal enrollment receipt")
+                    raise BrokerEnrollmentEnded("Regional VPN enrollment ended")
+                return _validate_reply(payload, request, config.country, time.time_ns() // 1_000_000)
     try:
         return await asyncio.wait_for(perform(), timeout=8.0)
     except (httpx.HTTPError, asyncio.TimeoutError, ValueError, UnicodeError, RecursionError):

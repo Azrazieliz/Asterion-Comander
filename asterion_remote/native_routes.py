@@ -57,11 +57,16 @@ async def regional_vpn_attempt(req:Request,authorization:str|None=Header(default
                 windows_pairing_authorized(config.token) or isinstance(agent,str) and
                 hmac.compare_digest(config.token.encode(),agent.encode())):
             raise regional_vpn.BrokerUnavailable("Independent enrollment credential required")
-        lease=await regional_vpn.enroll(config,attempt,authorize=lambda:_regional_pairing_bearer(authorization))
+        status=200
+        try:
+            lease=await regional_vpn.enroll(config,attempt,authorize=lambda:_regional_pairing_bearer(authorization))
+        except regional_vpn.BrokerEnrollmentEnded:
+            lease={**attempt,"state":"enrollment_ended"}
+            status=410
         _regional_pairing_bearer(authorization)
         if regional_vpn.configured_broker()!=config:
             raise regional_vpn.BrokerUnavailable("Regional VPN enrollment authorization changed")
-        return JSONResponse(lease,headers={"Cache-Control":"no-store"})
+        return JSONResponse(lease,status_code=status,headers={"Cache-Control":"no-store"})
     except regional_vpn.BrokerUnavailable:
         raise HTTPException(503,"Regional VPN enrollment is not available") from None
     except regional_vpn.BrokerFailure:

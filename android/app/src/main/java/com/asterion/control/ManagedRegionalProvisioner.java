@@ -29,6 +29,9 @@ final class ManagedRegionalProvisioner {
     static final class Rejected extends IOException{
         Rejected(String error){super(error);}
     }
+    static final class EnrollmentEnded extends IOException {
+        EnrollmentEnded(){super("The previous regional request expired or was retired. Tap Connect to try again.");}
+    }
     private ManagedRegionalProvisioner(){}
 
     static boolean available(){
@@ -37,10 +40,16 @@ final class ManagedRegionalProvisioner {
     }
 
     static Lease request(Context c,Pending pending,String directCountry)throws Exception{
-        String token=c.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","");
+        String token=ControlPrivateVpn.regionalEnrollmentBearer(c,pending);
         JSONObject result=WindowsReverseRpc.requestWindows(c,"POST",ROUTE,token,
             new JSONObject().put("attempt_id",pending.id()).put("public_key",pending.publicKey()));
         int status=result.optInt("status",-1);
+        if(status==410){
+            JSONObject ended=result.getJSONObject("body");
+            if(ended.length()==3&&pending.id().equals(ended.opt("attempt_id"))&&
+                pending.publicKey().equals(ended.opt("public_key"))&&
+                "enrollment_ended".equals(ended.opt("state")))throw new EnrollmentEnded();
+        }
         if(status!=200)throw new Rejected(status==503?
             "The regional service is not configured on the connected Windows worker.":
             "The paired regional service did not issue a verified connection.");

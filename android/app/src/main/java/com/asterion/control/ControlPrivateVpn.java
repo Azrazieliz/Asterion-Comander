@@ -663,7 +663,7 @@ final class ControlPrivateVpn {
     if(!sealed.isEmpty()){
       JSONObject previous=new JSONObject(decryptConfiguration(sealed));
       long age=System.currentTimeMillis()-previous.optLong("created",0L);
-      if(age>=0&&age<15*60*1000L&&prior.equals(previous.optString("prior"))&&paired.equals(previous.optString("pairing")))
+      if(age>=0&&age<=24L*60*60*1000+60_000L&&prior.equals(previous.optString("prior"))&&paired.equals(previous.optString("pairing")))
         return new ManagedRegionalProvisioner.Pending(previous.getString("id"),previous.getString("public"),
             previous.getString("private"),prior,paired);
     }
@@ -676,6 +676,22 @@ final class ControlPrivateVpn {
     if(!settings.edit().putString(MANAGED_PENDING,encrypt(record.toString())).commit())
       throw new java.io.IOException("Could not preserve the regional enrollment attempt.");
     return pending;
+  }
+  static String regionalEnrollmentBearer(Context context,ManagedRegionalProvisioner.Pending pending)throws Exception{
+    String bearer=context.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","");
+    if(!pending.pairing().equals(pairingIdentity(context,bearer)))
+      throw new ManagedRegionalProvisioner.Rejected("The Windows pairing changed. Tap Connect to start again.");
+    return bearer;
+  }
+  static synchronized void forgetEndedRegionalAttempt(Activity owner,ManagedRegionalProvisioner.Pending pending)throws Exception{
+    requireLocal(owner);
+    SharedPreferences settings=pref(owner);
+    String sealed=settings.getString(MANAGED_PENDING,"");
+    if(sealed.isEmpty()||!pending.pairing().equals(currentPairingIdentity(owner)))return;
+    JSONObject saved=new JSONObject(decryptConfiguration(sealed));
+    if(pending.id().equals(saved.getString("id"))&&pending.publicKey().equals(saved.getString("public"))&&
+        pending.pairing().equals(saved.getString("pairing"))&&!settings.edit().remove(MANAGED_PENDING).commit())
+      throw new java.io.IOException("Could not clear the retired regional enrollment.");
   }
   static synchronized DefaultRegionalConnection acceptManagedDefault(Activity owner,ManagedRegionalProvisioner.Pending pending,
       ManagedRegionalProvisioner.Lease lease,String directCountry,long directEpoch)throws Exception{
