@@ -122,15 +122,16 @@ final class TransferIdentityProbe {
         private final boolean corrupt;
         private final ByteArrayOutputStream stored=new ByteArrayOutputStream();
         private boolean pending=true,removed=false;
-        int pendingReads,visibleReads,releases,deletes;
+        int inserts,writes,pendingReads,visibleReads,releases,deletes;
+        boolean loseReleaseReply;
         PendingMedia(String owner,boolean corrupt){this.owner=owner;this.corrupt=corrupt;}
         private void exact(Uri target){require(uri.getPath().equals(target.getPath())&&
             uri.getAuthority().equals(target.getAuthority()),"only the original provider row is observed");}
         @Override public Uri insert(ContentValues values){
             require(values.getAsInteger(MediaStore.MediaColumns.IS_PENDING)==1,"initially hidden row");
-            return uri;
+            inserts++;return uri;
         }
-        @Override public OutputStream write(Uri target){exact(target);return stored;}
+        @Override public OutputStream write(Uri target){exact(target);writes++;return stored;}
         @Override public InputStream read(Uri target){
             exact(target);byte[] bytes=stored.toByteArray();
             if(pending){
@@ -166,7 +167,9 @@ final class TransferIdentityProbe {
             exactGuard(target,where,arguments);
             require(pendingReads==1&&values.getAsInteger(MediaStore.MediaColumns.IS_PENDING)==0,
                 "visibility is changed only after one pending byte readback");
-            pending=false;releases++;return 1;
+            pending=false;releases++;
+            if(loseReleaseReply)throw new IllegalStateException("fixture lost release reply");
+            return 1;
         }
         @Override public int delete(Uri target,String where,String[] arguments){
             exactGuard(target,where,arguments);
@@ -191,6 +194,58 @@ final class TransferIdentityProbe {
                 pending.visibleReads==1&&pending.deletes==0&&
                 finalStatus.getJSONObject("result").getBoolean("verified_before_release"),
                 "valid bytes are checked before and after the single release");
+        }
+    }
+    private static Context nestedTransferContext(Context parent,String name){
+        File j=new File(parent.getNoBackupFilesDir(),name),c=new File(parent.getCacheDir(),name);
+        require(j.mkdir()&&c.mkdir(),"isolated restart fixture directories");
+        return new ContextWrapper(parent){
+            @Override public Context getApplicationContext(){return this;}
+            @Override public File getNoBackupFilesDir(){return j;}
+            @Override public File getCacheDir(){return c;}
+        };
+    }
+    private static void checkRestartPublication(Context parent,String mode)throws Exception{
+        Context c=nestedTransferContext(parent,"restart-"+mode);
+        byte[] source={91,92,93};
+        PendingMedia provider=new PendingMedia(c.getPackageName(),false);
+        String id=identity();
+        TransferStore initial=new TransferStore(c,Runnable::run,provider);
+        initial.start(request(id,source));initial.append(id,0,new ByteArrayInputStream(source),source.length);
+        // Model termination after the pending row ID reached disk, with all
+        // or some provider bytes, at an exact point relative to release.
+        AtomicFile receipt=new AtomicFile(new File(c.getNoBackupFilesDir(),"transfer-receipts-v1/"+id+".json"));
+        JSONObject saved=new JSONObject(new String(receipt.readFully(),StandardCharsets.UTF_8));
+        saved.put("phase","publishing").put("publication_uri",provider.uri.toString());
+        if("legacy".equals(mode))saved.remove("release_started");
+        if("post-barrier".equals(mode)||"already-visible".equals(mode))
+            saved.put("release_started",true).put("pending_verified",true);
+        if("already-visible".equals(mode)){
+            provider.pending=false;provider.releases=1;
+        }
+        if("cancelled".equals(mode))saved.put("cancel_requested",true);
+        FileOutputStream stream=receipt.startWrite();
+        try{stream.write(saved.toString().getBytes(StandardCharsets.UTF_8));receipt.finishWrite(stream);}
+        catch(Exception failure){receipt.failWrite(stream);throw failure;}
+        provider.stored.write(source,0,"partial".equals(mode)?source.length-1:source.length);
+        provider.loseReleaseReply="lost-release-reply".equals(mode);
+        TransferStore restarted=new TransferStore(c,Runnable::run,provider);
+        JSONObject result=restarted.status(id);
+        require(provider.inserts==0&&provider.writes==0,"recovery never inserts or overwrites provider bytes");
+        if("cancelled".equals(mode)){
+            require("cancelled".equals(result.getString("phase"))&&provider.deletes==1&&provider.releases==0,
+                "durable cancellation takes precedence over full verified data");
+        }else if("complete".equals(mode)||"lost-release-reply".equals(mode)||"already-visible".equals(mode)){
+            require("completed".equals(result.getString("phase"))&&provider.releases==1&&
+                provider.visibleReads==1&&provider.deletes==0&&
+                result.getJSONObject("result").getBoolean("verified_before_release"),
+                "exact publication is proven and never replayed after possible release");
+            require("completed".equals(new TransferStore(c,Runnable::run,provider).finish(id).getString("phase"))&&
+                provider.releases==1&&provider.visibleReads==1,"repeat restart retains the exact terminal receipt");
+        }else{
+            require("outcome_unknown".equals(result.getString("phase"))&&provider.pending&&
+                provider.releases==0&&provider.deletes==0&&provider.visibleReads==0,
+                "partial, legacy and post-barrier pending rows stay private and are not replayed");
         }
     }
     static void run(Context context)throws Exception{
@@ -292,6 +347,8 @@ final class TransferIdentityProbe {
             checkPrivateExportRanges(isolated);
             checkPublicationReadback(isolated,true);
             checkPublicationReadback(isolated,false);
+            for(String mode:new String[]{"complete","lost-release-reply","already-visible","partial",
+                "cancelled","legacy","post-barrier"})checkRestartPublication(isolated,mode);
         }finally{
             context.deleteSharedPreferences(root.getName()+"-agent");
             removeFixture(root);

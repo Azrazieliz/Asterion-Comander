@@ -187,11 +187,15 @@ final class TransferStore {
         }else if("verify".equals(action)){
           job.commitStarted=true;publisher.execute(()->commitInBackground(job));
         }else if("reconcile".equals(action)){
+          boolean originalReleaseStillPending="publishing".equals(job.phase)&&
+            Boolean.FALSE.equals(saved.opt("release_started"))&&job.written==job.size;
           job.phase="publishing";job.commitStarted=true;
-          // A persisted cancellation may clean only its original, still
-          // pending row. Every other recovery is read-only.
+          // Only an exact, explicitly pre-release publication may finish
+          // after restart. Legacy and possibly released rows are read-only.
           if(job.cancelRequested&&!job.releaseStarted)
             publisher.execute(()->recoverCancelledPublication(job));
+          else if(originalReleaseStillPending)
+            publisher.execute(()->resumePendingPublication(job));
           else publisher.execute(()->recoverPublication(job));
         }else if("unknown".equals(action)){
           job.phase="outcome_unknown";job.failureCode="publication_outcome_unknown_after_restart";
@@ -295,20 +299,64 @@ final class TransferStore {
   private static void checkCancellation(Job job)throws InterruptedException{
     if(job.cancelRequested)throw new InterruptedException("Transfer cancellation requested");
   }
+  private synchronized void recordVerifiedPublication(Job job,JSONObject receipt)throws Exception{
+    job.finalReceipt=receipt;job.phase="completed";job.failureCode="";
+    job.completedAt=System.currentTimeMillis();job.created=job.completedAt;
+    try{persist(job);}catch(Exception e){job.finalReceipt=null;throw e;}
+  }
+  private synchronized void beginVerifiedRelease(Job job)throws Exception{
+    checkCancellation(job);
+    // Persist the replay barrier before the provider call. If its result
+    // becomes ambiguous, only independent readback is permitted.
+    job.pendingVerified=true;
+    job.releaseStarted=true;
+    persist(job);
+  }
+  private void releasePendingRow(Uri scoped,PublicationIdentity pending)throws Exception{
+    ContentValues release=new ContentValues();
+    release.put(MediaStore.MediaColumns.IS_PENDING,0);
+    if(media.update(scoped,release,PENDING_SELECTION,pending.pendingArguments())!=1)
+      throw new IllegalStateException("MediaStore did not confirm release");
+  }
+  private synchronized void unknownPublication(Job job,String reason){
+    job.finalReceipt=null;job.phase="outcome_unknown";job.commitStarted=false;
+    job.failureCode=reason;persistOrClose(job);
+  }
+  private void resumePendingPublication(Job job){
+    Uri uri=Uri.parse(job.publicationUri),scoped=MediaStore.setIncludePending(uri);
+    boolean releaseAuthorized=false;
+    try{
+      PublicationIdentity pending=verifiedBytes(job,scoped,true);
+      // The exact full destination is already hidden in the provider.
+      // Do not insert again and do not overwrite even a partial row.
+      beginVerifiedRelease(job);
+      releaseAuthorized=true;
+      releasePendingRow(scoped,pending);
+    }catch(Exception e){
+      if(!releaseAuthorized){
+        synchronized(this){
+          if(job.releaseStarted||!job.cancelRequested){
+            unknownPublication(job,job.releaseStarted?
+              "publication_release_receipt_unverified":"pending_destination_not_verified_after_restart");
+            return;
+          }
+        }
+        recoverCancelledPublication(job);
+        return;
+      }
+      // An acknowledged update is not needed to read the result, but we
+      // must never update it twice (including on a later restart).
+    }
+    recoverPublication(job);
+  }
   private void recoverPublication(Job job){
     try{
       JSONObject receipt=verifiedPublication(job,Uri.parse(job.publicationUri));
-      synchronized(this){
-        job.finalReceipt=receipt;job.phase="completed";job.failureCode="";
-        job.completedAt=System.currentTimeMillis();job.created=job.completedAt;
-        persist(job);job.commitStarted=false;
-      }
+      recordVerifiedPublication(job,receipt);
+      synchronized(this){job.commitStarted=false;}
       if(job.path.exists())job.path.delete();
     }catch(Exception e){
-      synchronized(this){
-        job.finalReceipt=null;job.phase="outcome_unknown";job.commitStarted=false;
-        job.failureCode="publication_outcome_unknown_after_restart";persistOrClose(job);
-      }
+      unknownPublication(job,"publication_outcome_unknown_after_restart");
     }
   }
   private static String hex(byte[] buf){
@@ -613,30 +661,15 @@ final class TransferStore {
         failure="pending_destination_not_verified";
         return;
       }
-      ContentValues release=new ContentValues();
-      release.put(MediaStore.MediaColumns.IS_PENDING,0);
-      synchronized(this){
-        checkCancellation(job);
-        // Serialize the last cancellable check with the durable release
-        // gate. A lost provider reply after this point cannot prove abort.
-        job.pendingVerified=true;
-        job.releaseStarted=true;
-        persist(job);
-        releaseAttempted=true;
+      beginVerifiedRelease(job);
+      releaseAttempted=true;
+      try{releasePendingRow(scoped,pending);}catch(Exception unconfirmed){
+        // A provider exception may be a lost reply after release. Resolve
+        // it from the actual row, never by repeating the update.
       }
-      if(media.update(scoped,release,PENDING_SELECTION,pending.pendingArguments())!=1){
-        failure="downloads_commit_denied";
-        return;
-      }
+      JSONObject visible=verifiedPublication(job,uri);
       published=true;
-      JSONObject receipt=verifiedPublication(job,uri);
-      synchronized(this){
-        job.finalReceipt=receipt;
-        job.phase="completed";
-        job.completedAt=System.currentTimeMillis();
-        job.created=job.completedAt;
-        try{persist(job);}catch(Exception e){job.finalReceipt=null;throw e;}
-      }
+      recordVerifiedPublication(job,visible);
       // Only after final Android MediaStore ACK is private staging deleted.
       job.path.delete();
     }catch(Exception problem){
@@ -647,8 +680,8 @@ final class TransferStore {
       // After an attempted release, deletion could destroy a successfully
       // published file. Reconcile read-only; never delete or republish it.
       boolean uncertain=(insertionAttempted&&uri==null)||
-        (releaseAttempted&&(!published||job.finalReceipt==null));
-      if(!releaseAttempted&&uri!=null){
+        (job.releaseStarted&&(!published||job.finalReceipt==null));
+      if(!job.releaseStarted&&uri!=null){
         try{if(!deleteStillPending(uri))uncertain=true;}
         catch(Exception ignored){uncertain=true;}
       }
