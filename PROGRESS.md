@@ -9,6 +9,13 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Current code-only checkpoint: owner interface and remote viewer
+
+- Browser now uses a contextual action sheet with separate page, tab, privacy and research actions. Page mutations recheck the selected tab, navigation epoch and committed URL. Site permissions distinguish specific page consent from Android grants; closing a site is bound to the reviewed page.
+- The Assistant keeps common message actions inline and secondary actions in a compact menu, with consequential approval still visible. Send is available only for the active draft; streaming updates do not move input focus. The Windows pairing form retains failed attempts for correction and closes only after the new pairing has been saved.
+- Android’s embedded remote viewer and the web dashboard retire private pixels and pending input authority on hide. Returning binds a fresh stream; queued input is not replayed. Older paired dashboards without the visibility hook are unloaded when hidden.
+- Source and regression fixtures only. Exact-head build, accessibility, visual and physical qualification were not run; CTL-041, CTL-046, CTL-084 and all other original physical findings remain open.
+
 ### Current code-only checkpoint: VPN, partner workflows and transfer cancellation
 
 - Android VPN checks now use longest-prefix route precedence for IPv4/IPv6 and confirm that configured DNS addresses have effective in-tunnel routes. An unchanged or unobserved public address family cannot qualify the matched download threshold. A sustained sample does not count bytes returned after its capture window. Local route evidence and observed address changes are not an external DNS/IPv6 leak test, an upload measurement or proof of rotation.
