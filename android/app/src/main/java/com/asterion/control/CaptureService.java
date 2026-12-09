@@ -219,8 +219,8 @@ public final class CaptureService extends Service {
     validateRaster(frameW,frameH);
     // Keep the VirtualDisplay at actual captured content size. Scaling
     // occurs only when generating the low-bandwidth live JPEG preview.
-    final int previewW=Math.min(900,frameW);
-    final int previewH=Math.max(1,(int)Math.round((double)frameH*previewW/frameW));
+    final int[] previewSize=PhoneDisplayPolicy.previewSize(frameW,frameH);
+    final int previewW=previewSize[0],previewH=previewSize[1];
     ImageReader next=ImageReader.newInstance(frameW,frameH,PixelFormat.RGBA_8888,2);
     next.setOnImageAvailableListener(r->{
       Image im=null;Bitmap raw=null,preview=null;

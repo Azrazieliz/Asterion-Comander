@@ -1,6 +1,10 @@
 package com.asterion.control;
 public final class PhoneDisplayPolicyTest{
   public static void main(String[] args){
+    if(!java.util.Arrays.equals(PhoneDisplayPolicy.previewSize(1440,3200),new int[]{900,2000})||
+       !java.util.Arrays.equals(PhoneDisplayPolicy.previewSize(1200,4000),new int[]{614,2048})||
+       !java.util.Arrays.equals(PhoneDisplayPolicy.previewSize(800,600),new int[]{800,600}))
+      throw new AssertionError("bounded previews preserve aspect without upscaling native captures");
     byte[] demand={'f','r','a','m','e'};
     if(!PhoneDisplayPolicy.frameDemand(1,demand)||PhoneDisplayPolicy.frameDemand(2,demand)||
        PhoneDisplayPolicy.frameDemand(1,new byte[]{'f'}))throw new AssertionError("literal pull only");
