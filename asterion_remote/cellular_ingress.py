@@ -1,4 +1,4 @@
-"""Owner-provisioned IPv6 TLS ingress for the original native phone relay."""
+"""Owner-provisioned address-bound TLS ingress for the native phone relay."""
 from __future__ import annotations
 
 import argparse
@@ -20,6 +20,7 @@ from .phone_bridge import STATE as PAIRING, load as load_registered_phone
 
 PORT = 8996
 LIMIT = 16384
+MAX_LISTEN_ADDRESSES = 8
 IDENTITY = PAIRING.parent / "cellular-tls"
 UPSTREAM = ("127.0.0.1", 8995)
 ALLOWED = {
@@ -33,6 +34,20 @@ def global_v6(value: str) -> str:
     if not ip.is_global or ip not in ipaddress.IPv6Network("2000::/3") or "%" in value:
         raise ValueError("A globally routable owner IPv6 address is required")
     return ip.compressed
+
+
+def global_v4(value: str) -> str:
+    ip=ipaddress.IPv4Address(value)
+    if not ip.is_global or ip.is_multicast or ip.is_reserved:
+        raise ValueError("A globally routable owner IPv4 address is required")
+    return ip.compressed
+
+
+def allow_ipv4(config: dict) -> bool:
+    enabled=config.get("allow_ipv4",False)
+    if type(enabled) is not bool or (enabled and config.get("version")!=2):
+        raise ValueError("IPv4 requires an explicitly enabled owner DNS identity")
+    return enabled
 
 
 def pairing_token() -> str:
@@ -55,6 +70,7 @@ def owner_name(value: str) -> str:
 def configured_host(config: dict) -> str:
     if config["port"] != PORT:
         raise ValueError("Invalid cellular port")
+    allow_ipv4(config)
     if config["version"] == 1:
         return global_v6(config["ipv6"])
     if config["version"] == 2:
@@ -201,7 +217,9 @@ def write_config(path: Path, config: dict) -> None:
             pending.unlink(missing_ok=True)
 
 
-def provision(locator, asset, *, hostname=False):
+def provision(locator, asset, *, hostname=False, ipv4=None):
+    if ipv4 is not None and (type(ipv4) is not bool or not hostname):
+        raise ValueError("IPv4 requires an owner DNS identity")
     host = owner_name(locator) if hostname else global_v6(locator)
     asset = Path(asset)
     if asset.name != "control-cellular-endpoint.json":
@@ -216,6 +234,9 @@ def provision(locator, asset, *, hostname=False):
         if not hmac.compare_digest(base64.b64encode(public_der).decode("ascii"),
                                    config["certificate_der_b64"]):
             raise RuntimeError("Pinned cellular certificate differs from the stored certificate")
+        if ipv4 is not None and ipv4!=allow_ipv4(config):
+            config["allow_ipv4"]=ipv4
+            write_config(IDENTITY/"endpoint.json",config)
     else:
         with tempfile.TemporaryDirectory(dir=IDENTITY.parent, prefix=".cellular-provision-") as work:
             pending = Path(work) / "identity"
@@ -236,6 +257,7 @@ def provision(locator, asset, *, hostname=False):
             config = {"version": 2 if hostname else 1, "port": PORT,
                       "hostname" if hostname else "ipv6": host,
                       "certificate_der_b64": base64.b64encode(public_der).decode("ascii")}
+            if ipv4 is not None:config["allow_ipv4"]=ipv4
             write_config(pending / "endpoint.json", config)
             pending.rename(IDENTITY)
     asset.parent.mkdir(parents=True, exist_ok=True)
@@ -243,18 +265,25 @@ def provision(locator, asset, *, hostname=False):
     print("OWNER_CELLULAR_IDENTITY_PROVISIONED")
 
 
-async def resolve_addresses(host: str) -> tuple[str, ...]:
+async def resolve_addresses(host: str, *, ipv4=False) -> tuple[str, ...]:
     if ":" in host:
-        return (host,)
+        return (global_v6(host),)
     rows = await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(
-        host, PORT, family=socket.AF_INET6, type=socket.SOCK_STREAM), 5)
+        host, PORT, family=socket.AF_UNSPEC if ipv4 else socket.AF_INET6, type=socket.SOCK_STREAM), 5)
     addresses = {}
-    for row in rows:
+    for family,_,_,_,sockaddr in rows:
         try:
-            addresses[global_v6(row[4][0])] = None
+            if family==socket.AF_INET6:
+                addresses[global_v6(sockaddr[0])] = None
+            elif family==socket.AF_INET and ipv4:
+                addresses[global_v4(sockaddr[0])] = None
         except ValueError:
             continue
     return tuple(addresses)
+
+
+def _address_family(address):
+    return socket.AF_INET6 if ":" in address else socket.AF_INET
 
 
 def _identity_revision():
@@ -271,7 +300,7 @@ def _read_listener_identity():
     pin=config.get("certificate_der_b64")
     if not isinstance(pin,str) or not hmac.compare_digest(base64.b64encode(certificate).decode("ascii"),pin):
         raise ValueError("stored_cellular_pin_mismatch")
-    return host,tls_context(IDENTITY)
+    return host,tls_context(IDENTITY),allow_ipv4(config)
 
 
 def _address_assigned(address: str) -> bool:
@@ -279,25 +308,44 @@ def _address_assigned(address: str) -> bool:
     # owns the address, even when DNS and an old asyncio.Server remain green.
     # No extra ingress, routing change or packet is sent by this probe.
     try:
-        with socket.socket(socket.AF_INET6,socket.SOCK_STREAM) as probe:
-            probe.bind((address,0,0,0))
+        with socket.socket(_address_family(address),socket.SOCK_STREAM) as probe:
+            probe.bind((address,0))
         return True
     except OSError:
         return False
 
 
 async def maintain_listener(state: dict) -> None:
-    server,current=None,None
+    servers={}
+    sessions={}
     revision=None
     host,context,handler=None,None,None
+    ipv4=False
 
-    async def close_listener():
-        nonlocal server,current
-        previous=server
-        server,current=None,None
-        if previous is not None:
-            previous.close()
-            await previous.wait_closed()
+    def connection_callback(address,selected_handler):
+        async def route(reader,writer):
+            cohort=sessions.get(address)
+            if cohort is None:
+                await close(writer)
+                return
+            task=asyncio.current_task()
+            cohort.add(task)
+            try:await selected_handler(reader,writer)
+            finally:cohort.discard(task)
+        return route
+
+    async def close_listeners(addresses):
+        retired=[servers.pop(address) for address in addresses if address in servers]
+        tasks=[task for address in addresses for task in sessions.pop(address,())]
+        for server in retired:server.close()
+        for task in tasks:task.cancel()
+        if retired or tasks:
+            await asyncio.gather(*(s.wait_closed() for s in retired),*tasks,return_exceptions=True)
+
+    def retired_addresses(addresses=None):
+        return [address for address,server in servers.items()
+                if not server.is_serving() or not _address_assigned(address)
+                or (addresses is not None and address not in addresses)]
 
     try:
         while True:
@@ -306,54 +354,53 @@ async def maintain_listener(state: dict) -> None:
                 # recoverable state, not permanent termination of the supervisor.
                 observed=await asyncio.to_thread(_identity_revision)
                 if observed!=revision:
-                    next_host,next_context=await asyncio.to_thread(_read_listener_identity)
+                    next_host,next_context,next_ipv4=await asyncio.to_thread(_read_listener_identity)
                     if await asyncio.to_thread(_identity_revision)!=observed:
                         raise ValueError("cellular_identity_changed_during_read")
-                    await close_listener()
-                    host,context=next_host,next_context
+                    await close_listeners(tuple(servers))
+                    host,context,ipv4=next_host,next_context,next_ipv4
                     handler=make_handler(host)
                     revision=observed
             except FileNotFoundError:
-                await close_listener()
+                await close_listeners(tuple(servers))
                 revision=None
                 state.update(state="unprovisioned" if not IDENTITY.exists() else "identity_invalid",
                              listener_active=False)
                 await asyncio.sleep(10)
                 continue
             except (OSError,KeyError,ValueError,TypeError):
-                await close_listener()
+                await close_listeners(tuple(servers))
                 revision=None
                 state.update(state="identity_invalid",listener_active=False)
                 await asyncio.sleep(10)
                 continue
             try:
-                addresses=await resolve_addresses(host)
+                addresses=await (resolve_addresses(host,ipv4=True) if ipv4 else resolve_addresses(host))
             except (OSError,TimeoutError):
-                if server is not None and (not server.is_serving() or not _address_assigned(current)):
-                    await close_listener()
-                state.update(state="listening_dns_unverified" if server else "lookup_failed",
-                             listener_active=server is not None)
+                await close_listeners(retired_addresses())
+                state.update(state="listening_dns_unverified" if servers else "lookup_failed",
+                             listener_active=bool(servers))
             else:
-                if server is not None and (not server.is_serving() or
-                        not _address_assigned(current) or current not in addresses):
-                    await close_listener()
-                if server is None:
-                    for address in addresses:
-                        if not _address_assigned(address):
-                            continue
-                        try:
-                            server=await asyncio.start_server(
-                                handler,host=address,port=PORT,family=socket.AF_INET6,
-                                ssl=context,ssl_handshake_timeout=5,limit=LIMIT,backlog=16)
-                        except OSError:
-                            continue
-                        current=address
-                        break
-                state.update(state="listening" if server else "bind_unavailable",
-                             listener_active=server is not None)
+                await close_listeners(retired_addresses(addresses))
+                # Retain healthy bindings across address changes. There is
+                # never a wildcard listener or an address absent from owner DNS.
+                # All listeners share the same handshake admission budget.
+                for address in addresses:
+                    if len(servers)>=MAX_LISTEN_ADDRESSES:break
+                    if address in servers or not _address_assigned(address):continue
+                    sessions[address]=set()
+                    try:
+                        servers[address]=await asyncio.start_server(
+                            connection_callback(address,handler),host=address,port=PORT,family=_address_family(address),
+                            ssl=context,ssl_handshake_timeout=5,limit=LIMIT,backlog=16)
+                    except OSError:
+                        await close_listeners((address,))
+                        continue
+                state.update(state="listening" if servers else "bind_unavailable",
+                             listener_active=bool(servers))
             await asyncio.sleep(10)
     finally:
-        await close_listener()
+        await close_listeners(tuple(sessions))
         state.update(state="stopped",listener_active=False)
 
 
@@ -364,9 +411,14 @@ def main():
     locator.add_argument("--address")
     locator.add_argument("--hostname")
     parser.add_argument("--asset", required=True)
+    family=parser.add_mutually_exclusive_group()
+    family.add_argument("--allow-ipv4",dest="ipv4",action="store_true")
+    family.add_argument("--ipv6-only",dest="ipv4",action="store_false")
+    parser.set_defaults(ipv4=None)
     args = parser.parse_args()
     try:
-        provision(args.hostname or args.address, args.asset, hostname=args.hostname is not None)
+        provision(args.hostname or args.address, args.asset,
+                  hostname=args.hostname is not None,ipv4=args.ipv4)
     except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Cellular provisioning failed ({type(exc).__name__})\n")
 

@@ -25,7 +25,7 @@ def test_supervisor_recovers_provisioning_dns_and_address_loss(monkeypatch, tmp_
     def read_identity():
         if step == 5:
             raise ValueError("stored_cellular_pin_mismatch")
-        return "owner.example", object()
+        return "owner.example", object(), False
 
     async def resolve(host):
         assert host == "owner.example"
@@ -105,3 +105,71 @@ def test_identity_pin_failure_prevents_opening_listener(monkeypatch, tmp_path):
     monkeypatch.setattr(ingress, "tls_context", forbidden)
     with pytest.raises(ValueError, match="stored_cellular_pin_mismatch"):
         ingress._read_listener_identity()
+
+
+def test_opt_in_v4_and_v6_keep_independent_exact_listener_lifetimes(monkeypatch):
+    import socket
+
+    state={}
+    routes=[]
+    closed=[]
+    addresses=("2001:4860::1234","1.1.1.1")
+    step=0
+    assigned=set(addresses)
+    open_routes=set()
+    tasks=[]
+    monkeypatch.setattr(ingress,"_identity_revision",lambda:("same",))
+    monkeypatch.setattr(ingress,"_read_listener_identity",lambda:("owner.example",object(),True))
+    monkeypatch.setattr(ingress,"_address_assigned",lambda address:address in assigned)
+
+    async def resolve(host,*,ipv4=False):
+        assert host=="owner.example" and ipv4
+        return addresses
+
+    async def handler(address,_writer):
+        open_routes.add(address)
+        try:await asyncio.Event().wait()
+        finally:open_routes.remove(address)
+
+    class Server:
+        def __init__(self,address):self.address=address
+        def is_serving(self):return self.address not in closed
+        def close(self):closed.append(self.address)
+        async def wait_closed(self):return
+
+    async def start(callback,*,host,family,**kwargs):
+        assert kwargs["ssl"] is not None
+        routes.append((host,family))
+        tasks.append(asyncio.create_task(callback(host,None)))
+        return Server(host)
+
+    async def tick(_):
+        nonlocal step
+        step+=1
+        await asyncio.get_running_loop().run_in_executor(None,lambda:None)
+        if step==1:
+            assert open_routes==set(addresses)
+            assigned.remove(addresses[1])
+        else:
+            assert open_routes=={addresses[0]}
+            assert state=={"state":"listening","listener_active":True}
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(ingress,"resolve_addresses",resolve)
+    monkeypatch.setattr(ingress,"make_handler",lambda _:handler)
+    monkeypatch.setattr(ingress.asyncio,"start_server",start)
+    monkeypatch.setattr(ingress.asyncio,"sleep",tick)
+    with pytest.raises(asyncio.CancelledError):asyncio.run(ingress.maintain_listener(state))
+    assert routes==[(addresses[0],socket.AF_INET6),(addresses[1],socket.AF_INET)]
+    assert closed==[addresses[1],addresses[0]]
+    assert all(t.cancelled() for t in tasks)
+
+
+def test_ipv4_cannot_expand_a_legacy_literal_or_accept_private_targets():
+    with pytest.raises(ValueError):
+        ingress.configured_host({"version":1,"port":ingress.PORT,"ipv6":"2001:4860::1","allow_ipv4":True})
+    with pytest.raises(ValueError):
+        ingress.configured_host({"version":2,"port":ingress.PORT,"hostname":"owner.example","allow_ipv4":"true"})
+    for wrong in ("127.0.0.1","192.168.1.20","100.64.1.50","224.2.3.4","192.0.2.10"):
+        with pytest.raises(ValueError):ingress.global_v4(wrong)
+    assert ingress.global_v4("1.1.1.1")=="1.1.1.1"
