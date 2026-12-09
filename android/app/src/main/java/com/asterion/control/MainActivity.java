@@ -91,6 +91,14 @@ public final class MainActivity extends Activity {
   private boolean pendingVpnKeepLan=false;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
+  // The one-time claim must finish or fail on its original request
+  // even when Android recreates the Connections screen.
+  private static final java.util.concurrent.atomic.AtomicBoolean PAIRING_REQUEST_ACTIVE=
+      new java.util.concurrent.atomic.AtomicBoolean();
+  private static final ExecutorService PAIRING_IO=Executors.newSingleThreadExecutor(r->{
+    Thread thread=new Thread(r,"asterion-owner-pairing");thread.setDaemon(true);return thread;
+  });
+
   // Read-only health observations must not queue behind owner transfers, VPN
   // measurements or other slow user operations.
   private final ExecutorService healthIo=Executors.newSingleThreadExecutor();
@@ -3010,11 +3018,15 @@ public final class MainActivity extends Activity {
       pairingFormFeedback("Connect to your computer’s private network.",true);
       toast("Connect to your computer’s private network");return false;
     }
+    if(!PAIRING_REQUEST_ACTIVE.compareAndSet(false,true)){
+      pairingFormFeedback("Wait for the existing pairing request.",true);
+      toast("A pairing request is already in progress");return false;
+    }
     pairingInProgress=true;
     if(serverUrl!=null)serverUrl.setEnabled(false);
     if(serverToken!=null)serverToken.setEnabled(false);
     pairingFormFeedback("Checking the pairing code…",false);
-    try{io.execute(()->{
+    try{PAIRING_IO.execute(()->{
       HttpURLConnection conn=null;
       try{
         conn=(HttpURLConnection)authorizedNetwork.openConnection(new URL(address+"/api/v1/pair"),java.net.Proxy.NO_PROXY);
@@ -3058,9 +3070,11 @@ public final class MainActivity extends Activity {
           if(result!=null)result.accept(message);
         });
       }
-      finally{if(conn!=null)conn.disconnect();}
+      finally{
+        try{if(conn!=null)conn.disconnect();}finally{PAIRING_REQUEST_ACTIVE.set(false);}
+      }
     });}catch(java.util.concurrent.RejectedExecutionException stopped){
-      pairingInProgress=false;
+      PAIRING_REQUEST_ACTIVE.set(false);pairingInProgress=false;
       if(serverUrl!=null)serverUrl.setEnabled(true);
       if(serverToken!=null)serverToken.setEnabled(true);
       pairingFormFeedback("Pairing is unavailable. Reopen Connections to try again.",true);

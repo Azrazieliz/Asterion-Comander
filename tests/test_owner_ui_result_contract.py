@@ -155,6 +155,8 @@ def test_pairing_form_remains_editable_after_rejection_and_waits_for_durable_suc
     assert 'code.setEnabled(true);code.setError(failure)' in prompt
     submit=method(main,"private boolean completePairing(","private void setPairingFeedback(")
     assert "if(pairingInProgress)" in submit
+    assert "PAIRING_REQUEST_ACTIVE.compareAndSet(false,true)" in submit
+    assert "PAIRING_IO.execute(" in submit and "PAIRING_REQUEST_ACTIVE.set(false)" in submit
     assert "configurePairingCode(serverToken)" in main
     assert "TYPE_NUMBER_VARIATION_PASSWORD" in main
     assert submit.index('.putString("token",token).commit()') < submit.index("if(result!=null)result.accept(null)")
