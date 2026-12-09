@@ -16,6 +16,8 @@ Next: prove and extend physical VPN/Android/Windows continuity and native relay 
 
 ### Current code-only checkpoint: requested region, observed exit and Browser entry
 
+- Public IP and location now shows the most recent owner-initiated observation on the same live profile, target, tunnel generation and installed route, for at most five minutes. It clears on route changes or a new explicit check, keeps no public IPs in the display cache, distinguishes missing baseline from a demonstrated country change, and never starts a probe by reopening the settings screen.
+
 - Importing a full-route WireGuard profile or selecting a saved profile now leads to explicit country selection. The goal stays distinct from a previous observed country and is restored only with its saved profile. Replacing the profile clears the old target. Control Browser links directly from device-location settings to the public-exit controls without closing the tab.
 - The quick and post-connect checks share the same strict outcome rule. Wrong, unchanged, missing or unverified countries are not success, including when both IPs otherwise changed. A foreign-exit success is evidence from the measured observer, not confirmation of another site's geo database, a countryless connection, system-wide leak protection or content access.
 - Regional provider credentials/profile, observed location on the paired phone, target-site access and physical UI acceptance remain open. No build, test, site probe or device operation ran.

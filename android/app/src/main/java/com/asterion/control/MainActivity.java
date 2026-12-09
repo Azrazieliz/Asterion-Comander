@@ -1244,7 +1244,9 @@ public final class MainActivity extends Activity {
       gap(privacy,12);
       String current=active?(full?"VPN connected. Public exit not checked.":"Private routes only. Public location is not protected."):
         "VPN off. Sites can see your direct IP.";
-      wide(privacy,t(current,19,DesignSystem.TEXT,true));
+      TextView publicStatus=t(current,19,DesignSystem.TEXT,true);wide(privacy,publicStatus);
+      TextView exitEvidence=t("",13,DesignSystem.MUTED,false);
+      exitEvidence.setVisibility(View.GONE);wide(privacy,exitEvidence);
       gap(privacy,9);
       wide(privacy,t("Sites can infer a country from the public IP. Control Browser blocks device location by default; that does not change the IP country.",13,DesignSystem.MUTED,false));
       if(!target.isEmpty()){
@@ -1283,7 +1285,45 @@ public final class MainActivity extends Activity {
       page.row("settings","Import WireGuard profile","Add a provider or country you already have access to",()->{page.dialog.dismiss();showVpnImportType();});
       page.row("shield","Tor network",null,()->{page.dialog.dismiss();ControlTorRoute.panel(this);});
       page.show();
+      Runnable showLatest=new Runnable(){
+        @Override public void run(){
+          if(destroyed||!page.dialog.isShowing())return;
+          if(remoteHostResumed){
+            applyExitSummary(publicStatus,exitEvidence,current,active,full);
+          }else{
+            publicStatus.setText(current);publicStatus.setTextColor(DesignSystem.TEXT);
+            exitEvidence.setVisibility(View.GONE);
+          }
+          // Revalidate local route and freshness only. Never send another probe from here.
+          handler.postDelayed(this,2500);
+        }
+      };
+      page.dialog.setOnDismissListener(dialog->handler.removeCallbacks(showLatest));
+      showLatest.run();
     }catch(Exception e){toast("VPN status unavailable.");}
+  }
+  private void applyExitSummary(TextView status,TextView detail,String initial,boolean wasActive,boolean full){
+    ControlVpnVerification.ExitSummary summary=ControlVpnVerification.currentExitSummary(this);
+    if(summary==null){
+      String current=initial;
+      if(wasActive&&full&&!activeVpnRoute())current="VPN route unavailable. Public exit not verified.";
+      status.setText(current);status.setTextColor(DesignSystem.TEXT);
+      detail.setText("");detail.setVisibility(View.GONE);
+      return;
+    }
+    boolean foreign="foreign_exit_observed".equals(summary.outcome());
+    String where=VpnEvidencePolicy.validExitCountry(summary.country())?exitCountryName(summary.country()):"Not established";
+    status.setText(switch(summary.outcome()){
+      case "foreign_exit_observed"->"Foreign exit observed: "+where;
+      case "wrong_country"->"Requested country not reached";
+      case "same_country"->"Public country stayed the same";
+      case "address_replacement_unverified"->"Foreign exit observed · IP replacement incomplete";
+      default->"Country change not established";
+    });
+    status.setTextColor(foreign?DesignSystem.TEAL:DesignSystem.WARNING);
+    detail.setText("Last check on this connection: "+where+(summary.family().isEmpty()?"":" ("+summary.family()+")")+
+      ". This does not verify how a particular site sees your location.");
+    detail.setVisibility(View.VISIBLE);
   }
   private void showVpnConnectionEvidence(JSONObject tunnel){
     OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection details");

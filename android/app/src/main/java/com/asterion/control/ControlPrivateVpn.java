@@ -200,7 +200,7 @@ final class ControlPrivateVpn {
     return false;
   }
 
-  private static boolean currentExitSampleAuthority(Context c,String profile,long generation,long underlay)throws Exception{
+  static boolean currentExitSampleAuthority(Context c,String profile,long generation,long underlay)throws Exception{
     return !TRANSITION.get()&&tunnelUp()&&generation==TUNNEL_GENERATION.get()&&underlay==underlayGeneration()&&
         VpnEvidencePolicy.sameExitProfile(profile,exitProfileIdentity(c));
   }

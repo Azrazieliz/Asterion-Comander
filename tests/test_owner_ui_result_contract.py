@@ -243,3 +243,21 @@ def test_requested_exit_is_not_inferred_from_historical_countries_or_vpn_connect
     assert 'VpnEvidencePolicy.locationGoal(target,country,comparison' in observer
     assert 'confirmed="foreign_exit_observed".equals(goal)' in main
     assert 'putExtra("open_public_ip_settings",true)' in source("BrowserActivity.java")
+
+def test_exit_status_reuse_is_local_and_bound_to_live_route_profile_and_target():
+    verification=source("ControlVpnVerification.java")
+    retained=method(verification,"static ExitSummary currentExitSummary(","private static JSONObject summarizeExit(")
+    assert 'SystemClock.elapsedRealtime()-saved.elapsed()' in retained
+    assert 'age>=EXIT_SUMMARY_AGE_MS' in retained
+    assert 'saved.route().stable(new RouteSnapshot(c))' in retained
+    assert 'saved.profile(),saved.generation(),saved.route().underlay' in retained
+    assert 'saved.summary().target().equals(ControlPrivateVpn.requestedExitCountry(c))' in retained
+    assert 'latestExit!=saved' in retained and 'observeExit(' not in retained
+    summary=method(verification,"record ExitSummary(","private static volatile ExitObservation latestExit")
+    assert '"public_ipv4"' not in summary and '"public_ipv6"' not in summary
+    main=source("MainActivity.java")
+    screen=method(main,"private void showVpnDetails(){","private void showVpnConnectionEvidence(")
+    assert "currentExitSummary(this)" in screen
+    assert "handler.removeCallbacks(showLatest)" in screen
+    assert "observeExit(" not in screen
+    assert "This does not verify how a particular site sees your location." in screen

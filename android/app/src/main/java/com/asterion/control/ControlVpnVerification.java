@@ -32,6 +32,41 @@ final class ControlVpnVerification {
     private static final int SPEED_BYTES=1_048_576;
     private ControlVpnVerification(){}
 
+    // Deliberately process-local: a previous boot or newly connected tunnel
+    // must not inherit a positive status. No public addresses are retained here.
+    private static final long EXIT_SUMMARY_AGE_MS=5*60*1000L;
+    record ExitSummary(String country,String family,String target,String outcome){}
+    private record ExitObservation(ExitSummary summary,RouteSnapshot route,String profile,
+                                   long generation,long elapsed){}
+    private static volatile ExitObservation latestExit;
+
+    static ExitSummary currentExitSummary(Context c){
+        ExitObservation saved=latestExit;
+        if(saved==null)return null;
+        long age=SystemClock.elapsedRealtime()-saved.elapsed();
+        if(age<0||age>=EXIT_SUMMARY_AGE_MS)return null;
+        try{
+            if(!saved.route().stable(new RouteSnapshot(c))||
+               !saved.summary().target().equals(ControlPrivateVpn.requestedExitCountry(c))||
+               !ControlPrivateVpn.currentExitSampleAuthority(c,saved.profile(),saved.generation(),saved.route().underlay)||
+               latestExit!=saved)return null;
+            return saved.summary();
+        }catch(Exception unavailable){return null;}
+    }
+
+    private static JSONObject summarizeExit(Context c,JSONObject receipt,RouteSnapshot route,String profile,
+                                            long generation,long elapsed,String target,String comparison)throws Exception{
+        String country=receipt.optString("observed_country_code","");
+        String outcome=VpnEvidencePolicy.locationGoal(target,country,comparison,receipt.optString("dual_stack_egress"));
+        receipt.put("exit_comparison",comparison).put("location_goal",outcome);
+        if(ControlPrivateVpn.currentExitSampleAuthority(c,profile,generation,route.underlay)){
+            ExitSummary summary=new ExitSummary(country,receipt.optString("country_observed_address_family",""),target,outcome);
+            latestExit=new ExitObservation(summary,route,profile,generation,elapsed);
+        }
+        return receipt;
+    }
+
+
     private static String fetchPublicIp(Network network,boolean ipv6) throws Exception {
         HttpURLConnection conn=null;
         try {
@@ -80,6 +115,7 @@ final class ControlVpnVerification {
     static JSONObject observeExit(Context context)throws Exception{
         if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
         try{
+            latestExit=null;
             RouteSnapshot before=new RouteSnapshot(context);
             long firstPhysicalHandle=before.physicalHandle(context);
             JSONObject tunnelBefore=ControlPrivateVpn.status(context);
@@ -176,8 +212,11 @@ final class ControlVpnVerification {
                 receipt.put("profile_country_observation_saved",retained);
             }
             String previous=prefs.getString("exit_normal_country","");
-            if(!comparable||!ourTunnel||!fullRoute)
+            if(!ourTunnel||!fullRoute)
                 return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
+            long exactGeneration=tunnelAfter.optLong("tunnel_generation",-1);
+            if(!comparable)
+                return summarizeExit(context,receipt,after,profile,exactGeneration,now,target,"no_comparable_baseline_or_tunnel");
             receipt.put("baseline_country_code",previous).put("direct_evidence_epoch",prefs.getLong("exit_normal_time",-1));
             String oldIpv4=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv4",""),false);
             String oldIpv6=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv6",""),true);
@@ -188,8 +227,7 @@ final class ControlVpnVerification {
             String oldFamily=prefs.getString("exit_normal_family","");
             String comparison=VpnEvidencePolicy.countryChange(previous,country,oldFamily,countryFamily,
                 oldIpv4,oldIpv6,ipv4,ipv6);
-            return receipt.put("exit_comparison",comparison).put("location_goal",
-                VpnEvidencePolicy.locationGoal(target,country,comparison,receipt.getString("dual_stack_egress")));
+            return summarizeExit(context,receipt,after,profile,exactGeneration,now,target,comparison);
         }finally{MEASURING.set(false);}
     }
 
