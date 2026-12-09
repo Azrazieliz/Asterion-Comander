@@ -125,6 +125,56 @@ test('Android route recovery retires old frame decoding on the same socket',asyn
 });
 
 
+test('only the decoded Android preview owns its ticket and route changes retire it',async()=>{
+ const f=fixture();f.state.page='android';f.state.device='native';
+ const img=f.$('#android-image');
+ f.ui.startLive();const socket=f.sockets[0];
+ socket.onmessage({data:JSON.stringify({type:'stream_transport',transport:'authenticated_snapshot_rpc',continuous:false})});
+ socket.onmessage({data:JSON.stringify({type:'stream_frame',frame_id:21})});
+ socket.onmessage({data:f.blob(640,480,{hold:true})});
+ assert.equal(img.dataset.frameId,undefined);
+ f.deferred.shift()();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(img.dataset.frameId,'21');
+ socket.onmessage({data:JSON.stringify({type:'stream_transport',transport:'authenticated_snapshot_rpc',continuous:false})});
+ assert.equal(img.dataset.frameId,undefined);
+ socket.onmessage({data:f.blob(640,480)});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(img.dataset.frameId,undefined);
+ assert.equal(f.ui.freshFrame(img),true); // an unbound fallback image is read-only
+ socket.onmessage({data:JSON.stringify({type:'stream_frame',frame_id:21})});
+ socket.onmessage({data:f.blob(640,480)});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(img.dataset.frameId,undefined); // a duplicated ticket is never re-admitted
+ socket.onmessage({data:JSON.stringify({type:'stream_frame',frame_id:22})});
+ socket.onmessage({data:f.blob(480,640)});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(img.dataset.frameId,'22');
+ assert.equal(img.naturalHeight,640);
+});
+
+
+test('a gesture sends the captured ticket once and never falls back to REST',async()=>{
+ const code=source.slice(source.indexOf('async function controlInput('),source.indexOf('function friendlyError('));
+ const requests=[],sent=[],pending=new Map();
+ const scope=vm.createContext({state:{page:'android'},screenVisible:()=>true,live:null,
+  liveTarget:'phone',liveRequestId:0,livePending:pending,WebSocket:{OPEN:1},
+  performance:{now:()=>1000},setTimeout:()=>1,clearTimeout:()=>{},
+  request:(...args)=>{requests.push(args);return {ok:true};}});
+ vm.runInContext(code+'globalThis.dispatch=controlInput;',scope);
+ const action={action:'tap',x:3,y:4};
+ await assert.rejects(scope.dispatch('phone',action,17),/No input was sent/);
+ scope.live={readyState:1,send:body=>sent.push(JSON.parse(body))};
+ await assert.rejects(scope.dispatch('phone',action),/No input was sent/);
+ assert.equal(requests.length,0);
+ const result=scope.dispatch('phone',action,17);
+ assert.deepEqual(sent,[{type:'input',id:'1',payload:action,frame_id:17}]);
+ pending.get('1').resolve({ok:true});
+ assert.equal((await result).ok,true);
+ assert.equal(requests.length,0);
+});
+
+
 test('a paired but temporarily unreachable phone remains eligible for display recovery',()=>{
  const context=vm.createContext({});
  const selection=source.slice(source.indexOf('function retainedPhoneSelection('),source.indexOf('function showPage('));

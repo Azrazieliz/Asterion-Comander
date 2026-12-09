@@ -14,12 +14,16 @@ function clearPendingInputs(error){
   for(const [id,entry] of livePending){clearTimeout(entry.timeout);entry.reject(error);}
   livePending.clear();
 }
-async function controlInput(source,payload){
+async function controlInput(source,payload,frameId=null){
   if(!screenVisible()||state.page!==(source==='desktop'?'desktop':'android'))
     throw new Error('Remote screen is not active. No input was sent.');
-  // A single live authenticated LAN socket carries frames and input acknowledgements.
-  // Fall back to the existing authorized local REST route if WebSocket is unavailable.
-  if(!live||live.readyState!==WebSocket.OPEN||liveTarget!==source){
+  const boundPhoneGesture=source==='phone'&&['tap','swipe','long_press'].includes(payload.action);
+  const targetSocket=live&&live.readyState===WebSocket.OPEN&&liveTarget===source?live:null;
+  if(boundPhoneGesture&&(!targetSocket||!Number.isSafeInteger(frameId)||frameId<1))
+    throw new Error('Wait for a live Android preview before touching it. No input was sent.');
+  // A coordinate gesture cannot fall back to a REST route without the
+  // socket that authenticated the exact displayed frame.
+  if(!targetSocket){
     return request(source==='desktop'?'/input':'/phone/input',{method:'POST',body:payload});
   }
   const id=String(++liveRequestId);
@@ -29,7 +33,7 @@ async function controlInput(source,payload){
       livePending.delete(id);reject(new Error('Live input outcome unknown; inspect the device before retrying'));
     },source==='phone'?14000:5000);
     livePending.set(id,{resolve,reject,timeout,started});
-    try{live.send(JSON.stringify({type:'input',id,payload}));}
+    try{targetSocket.send(JSON.stringify({type:'input',id,payload,...(boundPhoneGesture?{frame_id:frameId}:{})}));}
     catch(e){clearTimeout(timeout);livePending.delete(id);reject(e);}
   });
 }
@@ -115,7 +119,7 @@ function invalidateFrame(img,placeholder,key,message){
  const q=frameQueue(img);q.generation++;q.lastAt=-1;
  if(q.pending){q.pending.resolve(false);q.pending=null;}
  if(q.displayed){URL.revokeObjectURL(q.displayed);q.displayed=null;}
- img.dataset.frameAt='';delete img.dataset.objectUrl;
+ img.dataset.frameAt='';delete img.dataset.objectUrl;delete img.dataset.frameId;
  img.classList.remove('shown');img.removeAttribute('src');state[key]=null;
  const empty=$(placeholder);empty.style.display='flex';
  if(message){const label=empty.querySelector('span');if(label)label.textContent=message;}
@@ -152,7 +156,7 @@ async function drainFrameQueue(img,q){
        performance.now()-task.at>FRAME_MAX_AGE||!decoder.naturalWidth||!decoder.naturalHeight){
      task.resolve(false);continue;
     }
-    img.dataset.frameAt=''; // never use the previous frame's timestamp for new geometry
+    img.dataset.frameAt='';delete img.dataset.frameId; // neither old timing nor its ticket authorizes new pixels
     img.src=object;await decodeWithinBudget(img);
     if(q.generation!==task.generation||!task.current()||performance.now()-task.at>FRAME_MAX_AGE||
        !img.naturalWidth||!img.naturalHeight||img.src!==object){
@@ -162,6 +166,7 @@ async function drainFrameQueue(img,q){
     const previous=q.displayed;q.displayed=object;object=null;q.lastAt=task.at;
     if(previous&&previous!==q.displayed)URL.revokeObjectURL(previous);
     state[task.key]=q.displayed;img.dataset.objectUrl=q.displayed;img.dataset.frameAt=String(task.at);
+    if(task.frameId!==null)img.dataset.frameId=String(task.frameId);
     img.classList.add('shown');$(task.placeholder).style.display='none';task.resolve(true);
    }catch(error){
     if(object&&img.src===object){
@@ -173,14 +178,14 @@ async function drainFrameQueue(img,q){
   }
  }finally{q.active=false;}
 }
-function showDecodedFrame(img,blob,placeholder,key,current,at=performance.now()){
+function showDecodedFrame(img,blob,placeholder,key,current,at=performance.now(),frameId=null){
  if(!current()||!Number.isFinite(at)||at<0||at>performance.now()||!blob||typeof blob.size!=='number'||blob.size<4||blob.size>4_000_000||
     (blob.type&&blob.type!=='image/jpeg'&&blob.type!=='image/png'))return Promise.resolve(false);
  const q=frameQueue(img);
  if(at<q.lastAt||q.pending&&at<q.pending.at)return Promise.resolve(false);
  return new Promise(resolve=>{
   if(q.pending)q.pending.resolve(false);
-  q.pending={blob,placeholder,key,current,at,generation:q.generation,resolve};
+  q.pending={blob,placeholder,key,current,at,frameId,generation:q.generation,resolve};
   drainFrameQueue(img,q);
  });
 }
@@ -695,8 +700,9 @@ function startLive(){
  const ws=new WebSocket(protocol+'//'+location.host+'/api/v1/stream/'+target);
  live=ws;liveTarget=target;liveStarted=performance.now();ws.binaryType='blob';
  const ctx=screenContext(target),current=()=>live===ws&&contextCurrent(ctx);
- ws.onopen=()=>{if(current())ws.send(JSON.stringify({token:ctx.token,monitor:Number($('#desktop-monitor').value),fps:Number($('#desktop-fps').value)}));};
- let continuous=true,frameTransport=null;
+ ws.onopen=()=>{if(current())ws.send(JSON.stringify({token:ctx.token,monitor:Number($('#desktop-monitor').value),
+   fps:Number($('#desktop-fps').value),...(target==='phone'?{frame_input_v1:true}:{})}));};
+ let continuous=true,pendingFrameId=null,lastFrameId=0;
  ws.onmessage=e=>{
    if(!current())return;
    if(typeof e.data==='string'){
@@ -714,15 +720,20 @@ function startLive(){
              entry.resolve({ok:true,rtt_ms:rtt,device_ms:data.device_ms});
            }else entry.reject(new Error(data.error||'Input refused'));
          }
+       }else if(data.type==='stream_frame'&&target==='phone'){
+         pendingFrameId=null;
+         if(Number.isSafeInteger(data.frame_id)&&data.frame_id>lastFrameId)
+           pendingFrameId=lastFrameId=data.frame_id;
        }else if(data.type==='stream_transport'){
-         if(target==='phone'&&data.transport!==frameTransport){
-           frameTransport=data.transport;
+         if(target==='phone'){
+           pendingFrameId=null;
            // Preserve the live socket and pending input receipts, but no
            // old decoded or in-flight pixels may authorize a new gesture.
            invalidateFrame($('#android-image'),'#android-empty','phoneUrl','Phone screen route changed. Waiting for verified fresh pixels.');
          }
          continuous=data.continuous===true;
        }else if(data.type==='error'){
+         pendingFrameId=null;
          invalidateFrame(target==='desktop'?$('#desktop-image'):$('#android-image'),
            target==='desktop'?'#desktop-empty':'#android-empty',target==='desktop'?'imageUrl':'phoneUrl','Display unavailable. Waiting for verified fresh pixels.');
          if(target==='phone')phoneStatus(friendlyError(data.error||'Live phone stream unavailable'));
@@ -733,8 +744,9 @@ function startLive(){
    }
    if(state.page!==(target==='desktop'?'desktop':'android'))return;
    const img=target==='desktop'?$('#desktop-image'):$('#android-image');
+   const frameId=pendingFrameId;pendingFrameId=null;
    showDecodedFrame(img,e.data,target==='desktop'?'#desktop-empty':'#android-empty',
-     target==='desktop'?'imageUrl':'phoneUrl',current,performance.now()).then(shown=>{
+     target==='desktop'?'imageUrl':'phoneUrl',current,performance.now(),frameId).then(shown=>{
        if(shown&&current()){
          liveStarted=performance.now();
          if(target==='phone')phoneStatus(continuous?'Phone connected · Continuous screen sharing':'Phone connected · Authenticated screen updates','good');
@@ -776,7 +788,9 @@ function bindPointer(img,mode){
  img.addEventListener('pointerdown',ev=>{
    const point=screenCoords(img,ev);
    if(!point||!fresh()||!ev.isPrimary){pressed=null;return;}
-   pressed={...point,time:performance.now(),epoch:screenEpoch,frameGeneration:frameQueue(img).generation,
+   const frameId=Number(img.dataset.frameId);
+   if(mode!=='desktop'&&state.device==='native'&&(!Number.isSafeInteger(frameId)||frameId<1)){pressed=null;return;}
+   pressed={...point,time:performance.now(),epoch:screenEpoch,frameGeneration:frameQueue(img).generation,frameId,
      pointer:ev.pointerId,w:img.naturalWidth,h:img.naturalHeight,
      monitor:Number($('#desktop-monitor').value),device:state.device,page:state.page};
    img.setPointerCapture(ev.pointerId);
@@ -805,7 +819,7 @@ function bindPointer(img,mode){
             state.page!==begin.page||state.device!==begin.device||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||!fresh())return;
          state.phoneInfo=info;
        }
-       await androidAction(previewGesture(action,begin,end,elapsed,begin.w,begin.h,info));
+       await androidAction(previewGesture(action,begin,end,elapsed,begin.w,begin.h,info),begin.frameId);
      }
      if(!live)setTimeout(screen,250);
    }catch(e){toast(e.message);}
@@ -889,12 +903,12 @@ async function submitRemoteText(source){
  }finally{button.disabled=false;}
 }
 // END acknowledged remote text submission
-async function androidAction(action){
+async function androidAction(action,frameId=null){
  if(state.device!=='native')throw Error('Android agent not paired');
  const a={...action};
  if(a.action==='key'){const map={KEYCODE_BACK:'back',KEYCODE_HOME:'home',KEYCODE_APP_SWITCH:'recents'};if(!map[a.key])throw Error('Unsupported key');a.action=map[a.key];delete a.key;}
  if(a.action==='text')a.action='type';
- await controlInput('phone',a);
+ await controlInput('phone',a,frameId);
 }
 function human(n){if(n==null)return '—';const a=['B','KB','MB','GB','TB'];let i=0;while(n>1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+a[i]}
 async function files(){const path=$('#path').value.trim()||'.';const data=await request('/files'+qp({path}));const list=$('#file-list');list.replaceChildren();for(const f of data.items){const b=document.createElement('button');b.className='fileitem';const lhs=document.createElement('span');lhs.textContent=(f.directory?'▣ ':'▤ ')+f.name;const rhs=document.createElement('span');rhs.className='muted';rhs.textContent=f.directory?'Folder':human(f.size);b.append(lhs,rhs);b.addEventListener('click',async()=>{if(f.directory){$('#path').value=f.path;await files();}else{state.selectedFile=f.path;$('#file-title').textContent=f.path;try{const data=await request('/files/read'+qp({path:f.path}));$('#file-content').value=data.content;}catch(e){$('#file-content').value='';toast(e.message)}}});list.append(b);}if(!data.items.length)list.textContent='Directory is empty.';}

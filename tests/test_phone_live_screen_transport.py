@@ -132,6 +132,62 @@ def test_phone_gestures_require_recent_admitted_pixels_and_are_never_replayed(mo
         assert [c for c in calls if c[:2]==("rpc","/input")]==[("rpc","/input","POST",payload)]
 
 
+def test_phone_ticket_only_authorizes_the_exact_recent_frame_on_this_socket(monkeypatch):
+    app,pixels,calls,_=setup(monkeypatch,None)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10,"frame_input_v1":True})
+        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
+        ticket=ws.receive_json()
+        assert ticket["type"]=="stream_frame" and type(ticket["frame_id"]) is int
+        assert ws.receive_bytes()==pixels
+        payload={"action":"tap","x":4,"y":7,"preview_width":20,"preview_height":30}
+        ws.send_json({"type":"input","id":"wrong-frame","payload":payload,"frame_id":ticket["frame_id"]+1000})
+        denial=receive_ack(ws,"wrong-frame")
+        assert not denial["ok"] and "fresh Android screen pixels" in denial["error"]
+        assert not any(c[:2]==("rpc","/input") for c in calls)
+        time.sleep(.035)
+        ws.send_json({"type":"input","id":"exact-frame","payload":payload,"frame_id":ticket["frame_id"]})
+        assert receive_ack(ws,"exact-frame")["ok"]
+        assert [c for c in calls if c[:2]==("rpc","/input")]==[("rpc","/input","POST",payload)]
+
+
+def test_phone_ticket_cannot_cross_authenticated_display_handover(monkeypatch):
+    import asyncio
+    import json
+    pixels=jpeg()
+    recovered=threading.Event()
+    class Camera(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield (b"--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+
+                   str(len(pixels)).encode()+b"\r\n\r\n"+pixels+b"\r\n")
+            await asyncio.sleep(10)
+    def lan(request):
+        if not recovered.is_set():raise httpx.ConnectError("LAN not attached",request=request)
+        return httpx.Response(200,headers={"content-type":"multipart/x-mixed-replace; boundary=asterionframe"},
+                              stream=Camera())
+    app,_,calls,_=setup(monkeypatch,lan)
+    monkeypatch.setattr(live,"PHONE_LAN_RETRY_SECONDS",.05)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10,"frame_input_v1":True})
+        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
+        retired=ws.receive_json()["frame_id"]
+        ws.receive_bytes()
+        recovered.set()
+        for _ in range(10):
+            message=ws.receive()
+            if "text" in message and json.loads(message["text"]).get("transport")=="private_lan_mjpeg":break
+        else:pytest.fail("The authenticated LAN route did not recover")
+        active=ws.receive_json()["frame_id"]
+        assert active>retired and ws.receive_bytes()==pixels
+        payload={"action":"tap","x":4,"y":7,"preview_width":20,"preview_height":30}
+        ws.send_json({"type":"input","id":"retired","payload":payload,"frame_id":retired})
+        assert not receive_ack(ws,"retired")["ok"]
+        time.sleep(.035)
+        ws.send_json({"type":"input","id":"active","payload":payload,"frame_id":active})
+        assert receive_ack(ws,"active")["ok"]
+        assert [c for c in calls if c[:2]==("rpc","/input")]==[("rpc","/input","POST",payload)]
+
+
 def test_uncertain_phone_dispatch_retires_socket_and_does_not_run_queued_input(monkeypatch):
     app,pixels,calls,_=setup(monkeypatch,None)
     original=live.phone_request

@@ -102,6 +102,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
             with contextlib.suppress(Exception): await websocket.close(code=1008)
             return
 
+        phone_frame_input=source=='phone' and initial.get('frame_input_v1') is True
         binding=initial.get('monitor_binding')
         if binding is not None:
             if (source!='desktop' or desktop_monitors is None or
@@ -129,26 +130,43 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
         frame_sequence=0
         phone_route_epoch=0
         phone_frame_stamp=None
+        phone_frame_tickets={}
+        next_phone_frame_id=0
 
         def retire_phone_pixels():
             nonlocal phone_route_epoch,phone_frame_stamp
             phone_route_epoch+=1
             phone_frame_stamp=None
+            phone_frame_tickets.clear()
 
-        def require_phone_pixels(epoch):
-            stamp=phone_frame_stamp
+        def require_phone_pixels(epoch,frame_id):
+            stamp=(phone_frame_tickets.get(frame_id) if type(frame_id) is int else None) if phone_frame_input else phone_frame_stamp
             if (stamp is None or stamp[0]!=epoch or epoch!=phone_route_epoch or
                     not _frame_current(stamp[1])):
                 raise HTTPException(409,'Wait for fresh Android screen pixels before touching the preview')
 
         async def send_phone_frame(frame,captured):
-            nonlocal phone_frame_stamp
+            nonlocal phone_frame_stamp,next_phone_frame_id
             epoch=phone_route_epoch
+            frame_id=None
+            if phone_frame_input:
+                next_phone_frame_id+=1
+                frame_id=next_phone_frame_id
+                # These consecutive messages are serialized with route
+                # changes and input acknowledgements by the outgoing lock.
+                await websocket.send_json({'type':'stream_frame','frame_id':frame_id})
             await websocket.send_bytes(frame)
             # If a route retired while this write awaited the socket, its
             # old image can never establish a fresh input window again.
             if epoch==phone_route_epoch and _frame_current(captured):
-                phone_frame_stamp=(epoch,captured)
+                stamp=(epoch,captured)
+                phone_frame_stamp=stamp
+                if frame_id is not None:
+                    for expired,(_,at) in list(phone_frame_tickets.items()):
+                        if not _frame_current(at):phone_frame_tickets.pop(expired,None)
+                    if len(phone_frame_tickets)>=64:
+                        phone_frame_tickets.pop(next(iter(phone_frame_tickets)))
+                    phone_frame_tickets[frame_id]=stamp
 
         def verify_session():
             if closed.is_set():
@@ -413,13 +431,14 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                         from .phone_bridge import PhoneInput
                         action=PhoneInput(**payload)
                         epoch=phone_route_epoch
+                        frame_id=request.get('frame_id')
                         if action.action in PHONE_COORDINATE_ACTIONS:
-                            require_phone_pixels(epoch)
+                            require_phone_pixels(epoch,frame_id)
                         def dispatch_phone_input():
                             nonlocal phone_dispatched
                             verify_session()
                             if action.action in PHONE_COORDINATE_ACTIONS:
-                                require_phone_pixels(epoch)
+                                require_phone_pixels(epoch,frame_id)
                             phone_dispatched=True
                             return phone_request('/input','POST',action.model_dump(exclude_none=True),9,
                                                  expected_pairing=phone)
