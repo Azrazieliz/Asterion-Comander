@@ -21,6 +21,15 @@ from .phone_bridge import (load as load_phone_pairing, request as phone_request,
 from fastapi import HTTPException
 
 
+_monotonic=time.monotonic
+BOUND_FRAME_MAX_AGE=2.5
+
+
+def _frame_current(captured):
+    age=_monotonic()-captured
+    return 0<=age<=BOUND_FRAME_MAX_AGE
+
+
 def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
     """Return a complete fresh JPEG from one native authenticated MJPEG stream."""
     import re
@@ -187,6 +196,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None):
                 verify_session()
                 start=time.perf_counter()
                 await verify_monitor()
+                captured=_monotonic()
                 frame=await asyncio.to_thread(desktop_capture,monitor)
                 await verify_monitor()
                 verify_session()
@@ -196,12 +206,14 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None):
                     if binding is None:
                         await websocket.send_bytes(frame)
                     else:
-                        frame_sequence+=1
-                        now=time.monotonic()
-                        recent_frames[frame_sequence]=now
+                        # Freshness starts at capture admission, not after
+                        # encoding, monitor revalidation, or socket queuing.
                         for key_ in list(recent_frames):
-                            if now-recent_frames[key_]>2.5:recent_frames.pop(key_)
-                        await websocket.send_bytes(struct.pack('>Q',frame_sequence)+frame)
+                            if not _frame_current(recent_frames[key_]):recent_frames.pop(key_)
+                        if _frame_current(captured):
+                            frame_sequence+=1
+                            recent_frames[frame_sequence]=captured
+                            await websocket.send_bytes(struct.pack('>Q',frame_sequence)+frame)
                 await asyncio.sleep(max(.005,interval-(time.perf_counter()-start)))
 
         async def pull_actions():
@@ -236,12 +248,20 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None):
                         if binding is not None:
                             frame_id=request.get('frame_id')
                             if (type(frame_id) is not int or frame_id not in recent_frames or
-                                    time.monotonic()-recent_frames[frame_id]>2.5 or
+                                    not _frame_current(recent_frames[frame_id]) or
                                     payload.get('monitor')!=monitor or payload.get('action') in ('mouse_down','mouse_up')):
                                 raise HTTPException(409,'Fresh displayed frame and selected monitor required')
+                            captured=recent_frames[frame_id]
                             await verify_monitor()
                             payload=dict(payload,expected_monitor=binding)
-                        result=await asyncio.to_thread(desktop_input,payload)
+                            def dispatch_bound():
+                                verify_session()
+                                if not _frame_current(captured):
+                                    raise HTTPException(409,'Displayed frame expired before input dispatch')
+                                return desktop_input(payload)
+                            result=await asyncio.to_thread(dispatch_bound)
+                        else:
+                            result=await asyncio.to_thread(desktop_input,payload)
                     else:
                         from .phone_bridge import PhoneInput
                         action=PhoneInput(**payload)

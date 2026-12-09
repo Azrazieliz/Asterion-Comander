@@ -125,3 +125,40 @@ public class ReconnectCheck {
 }""",encoding="utf-8")
     subprocess.run(["javac","-d",str(tmp_path),str(source),str(harness)],check=True,timeout=30)
     subprocess.run(["java","-cp",str(tmp_path),"com.asterion.control.ReconnectCheck"],check=True,timeout=15)
+
+
+def test_bound_frame_age_is_capture_age_and_rechecked_after_monitor_validation(monkeypatch):
+    monkeypatch.setattr(live_stream,"configured_token",lambda:KEY)
+    monkeypatch.setattr(live_stream,"is_authorized",lambda _:False)
+    clock=[100.0]
+    monkeypatch.setattr(live_stream,"_monotonic",lambda:clock[0])
+    image=io.BytesIO()
+    Image.new("RGB",(32,24),(12,34,56)).save(image,format="JPEG")
+    sent=[];captures=[0];invalidate=threading.Event()
+    def capture(monitor):
+        captures[0]+=1
+        if captures[0]==1:clock[0]+=3.0
+        return image.getvalue()
+    def monitors():
+        if invalidate.is_set():
+            clock[0]+=3.0
+        return {"items":[dict(BINDING)]}
+    app=FastAPI()
+    live_stream.install_stream(app,capture,lambda payload:(sent.append(payload) or {"ok":True}),monitors)
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/v1/stream/desktop") as ws:
+            ws.send_json({"token":KEY,"monitor":1,"fps":5,"monitor_binding":BINDING})
+            assert ws.receive_json()["type"]=="stream_binding"
+            frame=ws.receive_bytes()
+            # First capture was already stale on admission to the wire.
+            assert captures[0]>=2 and struct.unpack(">Q",frame[:8])[0]==1
+            invalidate.set()
+            ws.send_json({"type":"input","id":"expired","frame_id":1,
+                          "payload":{"action":"click","monitor":1,"x":10,"y":10}})
+            while True:
+                event=ws.receive()
+                if "text" in event:
+                    import json
+                    ack=json.loads(event["text"])
+                    if ack.get("type")=="input_ack":break
+            assert not ack["ok"] and not sent
