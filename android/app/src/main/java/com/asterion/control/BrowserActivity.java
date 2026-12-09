@@ -1368,50 +1368,138 @@ public final class BrowserActivity extends Activity {
         notice(t.desktop?"Desktop viewport enabled":"Mobile viewport enabled");
         if(!START.equals(t.pageUrl))reloadCurrentPage();
     }
+    private enum BrowserActionSection { MAIN, SETTINGS, RESEARCH }
     private void showBrowserMenu(){
-        BrowserTab tab=current();boolean priv=tab!=null&&tab.privateProfile!=null;
-        LinearLayout panel=browserActionPanel();
-        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Browser")
-            .setView(scroll).setNegativeButton("Close",null).create();
-        if(!priv){
-            menuAction(panel,dialog,"storage","Bookmarks & history",null,this::showSavedPages);
-            menuAction(panel,dialog,"storage","Save current bookmark",null,this::bookmarkCurrent);
-        }
-        if(tab!=null&&tab.web.canGoForward())menuAction(panel,dialog,"arrow","Forward",null,()->{BrowserTab now=current();if(now!=null&&now.web.canGoForward())traverseHistory(now,1);});
-        menuAction(panel,dialog,"copy","Copy current link",null,this::copyCurrentPageLink);
-        menuAction(panel,dialog,"shield","New private tab",null,this::newPrivateTab);
-        menuAction(panel,dialog,"shield","Shields",protection.isEnabled()?(protection.subscriptionsLoaded()?"On":"Limited · filters not loaded"):"Off",this::showProtectionDetails);
-        menuAction(panel,dialog,"activity","Research tools",null,this::showBrowserResearchMenu);
-        menuAction(panel,dialog,"settings","Browser settings",null,this::showBrowserSettingsMenu);
-        dialog.show();
+        if(!isFinishing()&&!isDestroyed())new BrowserActions().show();
     }
-    private void showBrowserSettingsMenu(){
-        BrowserTab tab=current();
-        LinearLayout panel=browserActionPanel();ScrollView scroll=new ScrollView(this);scroll.addView(panel);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Browser settings")
-            .setView(scroll).setNegativeButton("Back",(d,w)->showBrowserMenu()).create();
-        menuAction(panel,dialog,"globe","Search engine",providerName(),this::chooseSearchProvider);
-        if(tab==null||tab.privateProfile==null)menuAction(panel,dialog,"settings","Start page appearance",homeWallpaper==null?"Default background":"Custom background",this::showHomeAppearance);
-        menuAction(panel,dialog,"monitor",tab!=null&&tab.desktop?"Mobile site":"Desktop site",
-            tab!=null&&tab.desktop?"Desktop layout active":"Mobile layout active",this::toggleDesktopSite);
-        menuAction(panel,dialog,"settings","Site permissions",null,this::showSitePermissions);
-        menuAction(panel,dialog,"shield","Encrypted vault",null,this::showVault);
-        menuAction(panel,dialog,"globe","Tor network",null,this::showTorOptions);
-        dialog.show();
-    }
-    private void showBrowserResearchMenu(){
-        BrowserTab tab=current();boolean priv=tab!=null&&tab.privateProfile!=null;
-        LinearLayout panel=browserActionPanel();ScrollView scroll=new ScrollView(this);scroll.addView(panel);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Research tools")
-            .setView(scroll).setNegativeButton("Back",(d,w)->showBrowserMenu()).create();
-        menuAction(panel,dialog,"copy","Extract visible page",null,this::extractVisiblePage);
-        if(!priv){
-            menuAction(panel,dialog,"storage","Pin research source",null,this::pinResearchPage);
-            menuAction(panel,dialog,"activity","Research board",null,()->startActivity(new Intent(this,BrowserResearchActivity.class)));
+
+    /** One contextual menu with real operations. Settings and research are
+     * views of the same sheet rather than a stack of flat alert dialogs. */
+    private final class BrowserActions{
+        final android.app.Dialog dialog=new android.app.Dialog(BrowserActivity.this);
+        final LinearLayout sheet=DesignSystem.vertical(BrowserActivity.this);
+        final LinearLayout panel=browserActionPanel();
+        final ScrollView scroll=new ScrollView(BrowserActivity.this);
+        final LinearLayout header=DesignSystem.horizontal(BrowserActivity.this);
+        final BrowserTab tab=current();
+        final boolean privateTab=tab!=null&&tab.privateProfile!=null;
+        BrowserActions(){
+            dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+            dialog.setCanceledOnTouchOutside(true);
+            sheet.setBackground(DesignSystem.shape(BrowserActivity.this,DesignSystem.SURFACE,DesignSystem.EDGE,20));
+            header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(16),dp(7),dp(8),dp(2));
+            add(sheet,header);scroll.addView(panel);scroll.setFillViewport(false);
+            sheet.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+            dialog.setContentView(sheet);
         }
-        menuAction(panel,dialog,"activity","Assistant",null,()->startActivity(new Intent(this,AssistantActivity.class)));
-        dialog.show();
+        void show(){
+            render(BrowserActionSection.MAIN);
+            dialog.show();
+            android.view.Window window=dialog.getWindow();
+            if(window==null)return;
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,dp(560)),-2);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(.36f);
+            fitContents();
+        }
+        void fitContents(){
+            scroll.getLayoutParams().height=-2;
+            scroll.requestLayout();
+            scroll.post(()->{if(dialog.isShowing()){
+                int cap=Math.max(dp(96),Math.min(dp(540),getResources().getDisplayMetrics().heightPixels*2/3));
+                scroll.getLayoutParams().height=Math.min(panel.getMeasuredHeight(),cap);
+                scroll.requestLayout();
+            }});
+        }
+        TextView headerAction(String title,Runnable run){
+            TextView target=control(title,run);
+            target.setMinimumHeight(dp(48));target.setMinimumWidth(dp(48));target.setFocusable(true);
+            return target;
+        }
+        void render(BrowserActionSection section){
+            panel.removeAllViews();header.removeAllViews();
+            String title=section==BrowserActionSection.SETTINGS?"Browser settings":
+                section==BrowserActionSection.RESEARCH?"Research":"Browser actions";
+            if(section!=BrowserActionSection.MAIN)header.addView(headerAction("Back",()->render(BrowserActionSection.MAIN)));
+            TextView heading=label(title,20,DesignSystem.TEXT,true);
+            heading.setAccessibilityHeading(true);heading.setPadding(dp(8),0,dp(8),0);
+            header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+            header.addView(headerAction("Done",dialog::dismiss));
+            String url=currentCommittedPageLink();
+            if(current()!=tab)url=null;
+            if(section==BrowserActionSection.MAIN)main(url);
+            else if(section==BrowserActionSection.SETTINGS)settings(url);
+            else research(url);
+            scroll.scrollTo(0,0);
+            if(dialog.isShowing())fitContents();
+        }
+        void run(String icon,String name,String detail,Runnable action){
+            addAction(panel,icon,name,detail,()->{dialog.dismiss();action.run();});
+        }
+        void page(String icon,String name,String detail,String url,Runnable action){
+            long epoch=tab.navigationEpoch;
+            run(icon,name,detail,()->{
+                if(current()!=tab||tab.navigationEpoch!=epoch||!url.equals(currentCommittedPageLink())){
+                    notice("The page changed. Open the menu again.");return;
+                }
+                action.run();
+            });
+        }
+        void main(String url){
+            if(url!=null){
+                String site=Uri.parse(url).getHost();
+                actionHeading(panel,privateTab?"Private page":"This page");
+                page("copy","Copy link",site,url,BrowserActivity.this::copyCurrentPageLink);
+                if(!privateTab)page("storage","Save bookmark",null,url,BrowserActivity.this::bookmarkCurrent);
+            }
+            if(tab!=null&&tab.web.canGoForward()){
+                long epoch=tab.navigationEpoch;
+                run("arrow","Forward",null,()->{
+                    if(current()==tab&&tab.navigationEpoch==epoch&&tab.web.canGoForward())traverseHistory(tab,1);
+                });
+            }
+            actionHeading(panel,"Tabs and library");
+            run(privateTab?"shield":"globe",privateTab?"New private tab":"New tab",null,
+                privateTab?BrowserActivity.this::newPrivateTab:BrowserActivity.this::newTab);
+            if(!privateTab){
+                run("shield","New private tab",null,BrowserActivity.this::newPrivateTab);
+                run("storage","Bookmarks",null,BrowserActivity.this::showSavedPages);
+                run("activity","History",null,()->showEntryList("history","Recent history"));
+            }
+            actionHeading(panel,"Privacy and settings");
+            run("shield","Shields",protection.isEnabled()?
+                (protection.subscriptionsLoaded()?"On":"Limited · filters not loaded"):"Off",
+                BrowserActivity.this::showProtectionDetails);
+            addAction(panel,"activity","Research",url==null?null:"Use this page as a source",()->render(BrowserActionSection.RESEARCH));
+            addAction(panel,"settings","Browser settings",null,()->render(BrowserActionSection.SETTINGS));
+        }
+        void settings(String url){
+            actionHeading(panel,"Browsing");
+            run("globe","Search engine",providerName(),BrowserActivity.this::chooseSearchProvider);
+            if(!privateTab)
+                run("settings","Start page appearance",homeWallpaper==null?"Default background":"Custom background",
+                    BrowserActivity.this::showHomeAppearance);
+            if(url!=null)page("monitor",tab.desktop?"Use mobile layout":"Use desktop layout",null,url,
+                BrowserActivity.this::toggleDesktopSite);
+            actionHeading(panel,"Privacy");
+            if(url!=null)page("settings","Site permissions",Uri.parse(url).getHost(),url,
+                BrowserActivity.this::showSitePermissions);
+            if(url!=null&&!privateTab&&verifiedActiveHttpsOrigin()!=null)
+                page("shield","Encrypted vault",null,url,BrowserActivity.this::showVault);
+            run("globe","Tor network",null,BrowserActivity.this::showTorOptions);
+        }
+        void research(String url){
+            if(url!=null){
+                actionHeading(panel,"This page");
+                page("copy","Extract visible page",null,url,BrowserActivity.this::extractVisiblePage);
+                if(!privateTab)page("storage","Pin research source",null,url,BrowserActivity.this::pinResearchPage);
+            }
+            actionHeading(panel,"Workspace");
+            if(!privateTab)run("activity","Research board",null,()->startActivity(new Intent(BrowserActivity.this,BrowserResearchActivity.class)));
+            run("activity","Assistant",null,()->startActivity(new Intent(BrowserActivity.this,AssistantActivity.class)));
+        }
     }
     private void focusSearch(){
         address.requestFocus();
@@ -1638,7 +1726,7 @@ public final class BrowserActivity extends Activity {
     }
     private String currentCommittedPageLink(){
         BrowserTab tab=current();
-        if(tab==null||tab.web.getParent()!=viewport||
+        if(tab==null||tab.failure!=null||tab.web.getParent()!=viewport||
             !BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return null;
         return tab.committedUrl;
     }
