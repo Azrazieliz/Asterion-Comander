@@ -20,6 +20,7 @@ ALLOWED={
  'pc_intelligence_cycles':('GET','/api/v1/intelligence/cycles'),
  'pc_v2_models':('GET','/api/v1/v2/models'),
  'pc_v2_model_candidates':('GET','/api/v1/v2/models/candidates'),
+ 'pc_repository_context':('POST','/api/v1/v2/engineering/repository/context'),
  'pc_artifact_inspect':('POST','/api/v1/v2/laboratory/artifacts/inspect'),
  'pc_artifact_disassemble':('POST','/api/v1/v2/laboratory/artifacts/disassemble'),
  'pc_static_file_scan':('POST','/api/v1/v2/security/scan'),
@@ -405,6 +406,15 @@ def run(request,key):
         return phone_native(path,method,args if method=='POST' else None)
     if op not in ALLOWED:raise ValueError('Unsupported operation')
     method,path=ALLOWED[op]
+    if op=='pc_repository_context':
+        required={'root','project','revision','scopes','operation'}
+        optional={'branch','path','first_line','last_line','symbol','after','category','limit'}
+        if not required<=set(args) or set(args)-required-optional:
+            raise ValueError('Exact repository context arguments required')
+        if not isinstance(args['revision'],str) or not re.fullmatch(r'[a-f0-9]{40}',args['revision']):
+            raise ValueError('Exact committed revision required')
+        if args['operation'] not in ('catalog','read','symbols','find_symbol'):
+            raise ValueError('Unsupported repository context operation')
     if op=='pc_artifact_inspect':
         if set(args)!={'path','expected_sha256'} or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
             raise ValueError('Exact authorized artifact path and digest required')

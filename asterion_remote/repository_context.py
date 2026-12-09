@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import io
+import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -61,7 +62,32 @@ class RepositoryContext:
     def _git(self, *args):
         return subprocess.run(["git", "-C", str(self.root), *args],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              check=True, timeout=40).stdout
+                              check=True, timeout=40,env={**os.environ,"GIT_TERMINAL_PROMPT":"0","GIT_OPTIONAL_LOCKS":"0"}).stdout
+
+    def verify_branch(self,branch):
+        if not isinstance(branch,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-/]{0,159}",branch):
+            raise ValueError("invalid_exact_branch")
+        ref="refs/heads/"+branch
+        try:
+            self._git("check-ref-format",ref)
+            actual=self._git("rev-parse","--verify",ref).decode("ascii").strip()
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("branch_unavailable") from exc
+        if actual!=self.commit:raise ValueError("branch_revision_changed")
+        return ref
+
+    def catalog_page(self,after="",limit=100,category=None):
+        if type(limit) is not int or not 1<=limit<=200:raise ValueError("invalid_catalog_page_limit")
+        if after:_reference(after)
+        if category not in (None,"source","documentation","build","other"):
+            raise ValueError("invalid_catalog_category")
+        matching=[path for path,entry in sorted(self._files.items())
+                  if path>after and (category is None or entry["category"]==category)]
+        paths=matching[:limit]
+        return {"project":self.project,"commit":self.commit,
+                "items":[{"path":path,**self._files[path]} for path in paths],
+                "next_cursor":paths[-1] if len(matching)>limit else None,
+                "scope_file_count":len(self._files)}
 
     def _entry(self, path):
         path = _reference(path).as_posix()

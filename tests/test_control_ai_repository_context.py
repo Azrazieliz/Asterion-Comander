@@ -32,3 +32,54 @@ def test_repository_scope_and_source_survive_later_worktree_edits(tmp_path):
         reopened.read("other", 1, 1)
     with pytest.raises(ValueError, match="invalid_repository_reference"):
         reopened.read("src/../other", 1, 1)
+
+
+def test_machine_callable_exact_repository_revision_and_branch(tmp_path,monkeypatch):
+    from fastapi import FastAPI,HTTPException
+    from fastapi.testclient import TestClient
+    from asterion_remote import control_v2_routes,github_bridge
+    monkeypatch.setenv("ASTERION_API_TOKEN","R"*40)
+    def git(*args):
+        return subprocess.check_output(["git","-C",str(tmp_path),*args],text=True).strip()
+    git("init","-q");git("symbolic-ref","HEAD","refs/heads/reviewed")
+    (tmp_path/"src").mkdir();(tmp_path/"docs").mkdir()
+    (tmp_path/"src/service.py").write_text("def service():\n    return 42\n")
+    (tmp_path/"src/other.py").write_text("def other():\n    return 1\n")
+    (tmp_path/"docs/reference.md").write_text("Approved decision\n")
+    (tmp_path/"private.txt").write_text("not in scope\n")
+    git("add",".");git("-c","user.name=Test","-c","user.email=test@localhost","commit","-qm","reviewed")
+    revision=git("rev-parse","HEAD")
+    (tmp_path/"src/service.py").write_text("dirty worktree\n")
+    def authorized(path):
+        if path!=str(tmp_path):raise HTTPException(403,"outside approved root")
+        return tmp_path
+    monkeypatch.setattr(control_v2_routes,"_authorized_path",authorized)
+    app=FastAPI();app.include_router(control_v2_routes.router)
+    endpoint="/api/v1/v2/engineering/repository/context"
+    auth={"Authorization":"Bearer "+"R"*40}
+    body={"root":str(tmp_path),"project":"Fixture","revision":revision,"branch":"reviewed",
+          "scopes":["src","docs"],"operation":"catalog","limit":1}
+    with TestClient(app) as client:
+        assert client.post(endpoint,json=body).status_code==401
+        def call(**updates):
+            return client.post(endpoint,headers=auth,json={**body,**updates})
+        assert call(root="outside").status_code==403
+        first=call().json()
+        assert first["commit"]==revision and first["branch_ref"]=="refs/heads/reviewed"
+        assert first["items"][0]["path"]=="docs/reference.md"
+        second=call(after=first["next_cursor"]).json()
+        assert second["items"][0]["path"]=="src/other.py"
+        third=call(after=second["next_cursor"]).json()
+        assert third["items"][0]["path"]=="src/service.py" and third["next_cursor"] is None
+        result=call(operation="read",path="src/service.py",first_line=1,last_line=2).json()
+        assert result["content"]=="def service():\n    return 42\n"
+        assert call(operation="read",path="private.txt",first_line=1,last_line=1).status_code==422
+        assert call(operation="find_symbol",symbol="service").json()["items"][0]["path"]=="src/service.py"
+        monkeypatch.setattr(github_bridge,"pc",lambda route,key,method="GET",body=None,binary=False:
+            client.request(method,route,headers=auth,json=body).json())
+        assert github_bridge.run({"op":"pc_repository_context","params":body},"R"*40)["commit"]==revision
+        git("add","src/service.py")
+        git("-c","user.name=Test","-c","user.email=test@localhost","commit","-qm","new revision")
+        assert call().status_code==422
+        assert call(branch=None).json()["commit"]==revision
+    assert (tmp_path/"src/service.py").read_text()=="dirty worktree\n"

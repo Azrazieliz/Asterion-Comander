@@ -9,9 +9,11 @@ from __future__ import annotations
 import hmac
 import os
 from pathlib import Path
+from typing import Literal
+import subprocess
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, ConfigDict, model_validator
 
 from .security import require_token
 from . import security_scanner,model_lab,skill_studio,workflow_automation,artifact_inspection
@@ -128,6 +130,63 @@ def disassemble_external_artifact(body:ArtifactDisassemblyRequest):
         raise HTTPException(422,str(exc)[:120]) from exc
     except OSError as exc:
         raise HTTPException(422,type(exc).__name__) from exc
+
+
+class RepositoryContextRequest(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    root:str=Field(min_length=1,max_length=2048)
+    project:str=Field(min_length=1,max_length=120)
+    revision:str=Field(pattern=r"^[a-f0-9]{40}$")
+    branch:str|None=Field(default=None,min_length=1,max_length=160)
+    scopes:list[str]=Field(min_length=1,max_length=32)
+    operation:Literal["catalog","read","symbols","find_symbol"]
+    path:str|None=Field(default=None,max_length=1024)
+    first_line:StrictInt|None=Field(default=None,ge=1)
+    last_line:StrictInt|None=Field(default=None,ge=1)
+    symbol:str|None=Field(default=None,max_length=120)
+    after:str=Field(default="",max_length=1024)
+    category:Literal["source","documentation","build","other"]|None=None
+    limit:StrictInt=Field(default=50,ge=1,le=100)
+
+    @model_validator(mode="after")
+    def exact_operation(self):
+        if any(not isinstance(p,str) or not 1<=len(p)<=1024 for p in self.scopes):
+            raise ValueError("invalid_repository_scope")
+        if (self.path is not None)!=(self.operation in ("read","symbols")):
+            raise ValueError("exact_source_path_required")
+        if (self.first_line is not None)!=(self.operation=="read") or (self.last_line is not None)!=(self.operation=="read"):
+            raise ValueError("exact_source_page_required")
+        if (self.symbol is not None)!=(self.operation=="find_symbol"):
+            raise ValueError("exact_symbol_required")
+        if self.operation!="catalog" and (self.after or self.category is not None):
+            raise ValueError("catalog_parameters_not_applicable")
+        return self
+
+
+@router.post("/engineering/repository/context")
+def engineering_repository_context(body:RepositoryContextRequest):
+    # Reuse the same authorized filesystem roots; no checkout, credentials,
+    # arbitrary Git arguments, uncommitted source, or remote repository access.
+    from .repository_context import RepositoryContext
+    root=_authorized_path(body.root)
+    try:
+        if not root.is_dir() or not (root/".git").exists():
+            raise ValueError("authorized_repository_root_required")
+        context=RepositoryContext(root,body.project,body.revision,body.scopes)
+        ref=context.verify_branch(body.branch) if body.branch else None
+        if body.operation=="catalog":
+            result=context.catalog_page(body.after,body.limit,body.category)
+        elif body.operation=="read":
+            result=context.read(body.path,body.first_line,body.last_line)
+        elif body.operation=="symbols":
+            result={"items":context.symbols(body.path)[:body.limit]}
+        else:result={"items":context.find_symbol(body.symbol,body.limit)}
+        if body.branch:context.verify_branch(body.branch)
+        return {**result,"project":body.project,"commit":context.commit,"branch_ref":ref,
+                "operation":body.operation,"working_tree_modified":False}
+    except ValueError as exc:raise HTTPException(422,str(exc)[:160]) from exc
+    except (OSError,RuntimeError,subprocess.SubprocessError) as exc:
+        raise HTTPException(409,"Exact committed repository context unavailable") from exc
 
 
 class ModelWatch(BaseModel):
