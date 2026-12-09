@@ -22,6 +22,14 @@ final class AssistantConversation {
     }
     final String id;
     String title="New conversation",project="General";
+    boolean titleCustomized;
+    /** Exact in-memory state observed by a management or draft-discard dialog. */
+    record Review(AssistantConversation owner,long revision,long draftVersion) {
+        boolean matches(AssistantConversation current) {
+            return owner==current&&revision==current.revision&&draftVersion==current.draftVersion();
+        }
+    }
+    Review review(){return new Review(this,revision,draftVersion);}
     String pendingSourceId="",pendingSourceName="";
     AssistantResearchSelection researchSelection;
     void selectSource(String id,String name){
@@ -35,7 +43,7 @@ final class AssistantConversation {
     String draft(){return draft;}
     long draftVersion(){return draftVersion;}
     boolean unsavedDraftChange(){return draftDirty;}
-    boolean recoverable(){return !messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null;}
+    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null;}
     void replaceDraft(String value){
         if(value==null||value.length()>MAX_DRAFT_CHARS)throw new IllegalArgumentException("draft_size");
         if(!value.equals(draft)){draft=value;draftVersion++;draftDirty=true;}
@@ -56,7 +64,7 @@ final class AssistantConversation {
     long begin(String text){
         if(text==null||text.isBlank())throw new IllegalArgumentException("empty_message");
         if(running())throw new IllegalStateException("conversation_busy");
-        if(messages.isEmpty())title=text.strip().replace('\n',' ').substring(0,Math.min(64,text.strip().replace('\n',' ').length()));
+        if(messages.isEmpty()&&!titleCustomized)title=text.strip().replace('\n',' ').substring(0,Math.min(64,text.strip().replace('\n',' ').length()));
         Message question=new Message(UUID.randomUUID().toString(),"user",text,"completed");
         question.sourceId=pendingSourceId;question.sourceName=pendingSourceName;
         question.sourceProject=pendingSourceId.isEmpty()?"":project;

@@ -103,9 +103,11 @@ public final class AssistantActivity extends Activity {
     private void confirmDraftChange(Runnable change){
         if(!idle())return;
         if(ControlAssistantPreferences.saveHistory(this)||composer.length()==0){change.run();return;}
+        AssistantConversation.Review review=session.conversation.review();
         new AlertDialog.Builder(this).setTitle("Discard unsent draft?")
             .setMessage("Encrypted history is off. This draft cannot be retained when you leave this conversation.")
-            .setPositiveButton("Discard draft",(d,w)->{if(idle())change.run();}).setNegativeButton("Stay here",null).show();
+            .setPositiveButton("Discard draft",(d,w)->{if(managementCurrent(review))change.run();})
+            .setNegativeButton("Stay here",null).show();
     }
     private void rememberConversation(AssistantConversation current){
         android.content.SharedPreferences.Editor last=getSharedPreferences("control",MODE_PRIVATE).edit();
@@ -210,7 +212,7 @@ public final class AssistantActivity extends Activity {
         composer.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence value,int start,int count,int after){}
             public void onTextChanged(CharSequence value,int start,int before,int count){
-                if(!replacingComposer&&composerOwner!=null&&composerOwner==session.conversation)
+                if(!replacingComposer&&!session.deletingConversation()&&composerOwner!=null&&composerOwner==session.conversation)
                     composerOwner.replaceDraft(value.toString());
                 refreshSendAction();
             }
@@ -301,7 +303,7 @@ public final class AssistantActivity extends Activity {
     }
     private void persistDraftOnLeave(){
         AssistantConversation current=session.conversation;
-        if(!ControlAssistantPreferences.saveHistory(this)||!current.unsavedDraftChange())return;
+        if(session.deletingConversation()||!ControlAssistantPreferences.saveHistory(this)||!current.unsavedDraftChange())return;
         session.save(this);
         if(session.persistenceIssue.isEmpty())rememberConversation(current);
     }
@@ -342,7 +344,8 @@ public final class AssistantActivity extends Activity {
         AssistantDictation.Attempt capture=dictationAttempt.active();
         if(capture!=null&&(!capture.belongsTo(c,c.revision,c.draftVersion(),VoiceLanguageSettings.locale(this))||session.busy()))stopDictation();
         syncComposer(c);
-        if(ControlAssistantPreferences.saveHistory(this)&&c.recoverable()&&!c.unsavedDraftChange())rememberConversation(c);
+        composer.setEnabled(!session.deletingConversation());
+        if(!session.deletingConversation()&&ControlAssistantPreferences.saveHistory(this)&&c.recoverable()&&!c.unsavedDraftChange())rememberConversation(c);
         title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
         selectedDocument.setText(c.pendingSourceName+"   ×");
         selectedDocument.setContentDescription("Remove attached document "+c.pendingSourceName);
@@ -471,7 +474,21 @@ public final class AssistantActivity extends Activity {
     private void notice(String value){updateStatus(value);}
     private boolean idle(){if(session.busy()){notice("Finish or stop the active response or receipt check first.");return false;}return true;}
     private void newConversation(){confirmDraftChange(()->{if(preserveBeforeSwitch())showConversation(new AssistantConversation());});}
-    private void rename(){if(!idle())return;input("Conversation title",session.conversation.title,value->{session.conversation.title=value;session.save(this);render();});}
+    private boolean managementCurrent(AssistantConversation.Review review){
+        if(!alive||!idle())return false;
+        if(review.matches(session.conversation))return true;
+        notice("The conversation changed. Open this control again.");
+        return false;
+    }
+    private void rename(){
+        if(!idle())return;
+        AssistantConversation.Review review=session.conversation.review();
+        input("Conversation title",review.owner().title,value->{
+            if(!managementCurrent(review))return;
+            if(!session.updateConversationMetadata(this,review,value,null))
+                notice("The title could not be saved. The original title was kept.");
+        });
+    }
     private void reviewSelectedResearch(AssistantConversation owner){
         if(!idle()||session.conversation!=owner||owner.researchSelection==null)return;
         AssistantResearchSelection selection=owner.researchSelection;
@@ -489,12 +506,20 @@ public final class AssistantActivity extends Activity {
     }
     private void changeProject(){
         if(!idle())return;
-        input("Project context",session.conversation.project,value->{
+        AssistantConversation.Review review=session.conversation.review();
+        AssistantConversation owner=review.owner();
+        input("Project context",owner.project,value->{
+            if(!managementCurrent(review)||value.equals(owner.project))return;
             if(!value.matches("[A-Za-z0-9_. -]{1,80}")){notice("Use a project name of up to 80 letters, numbers, spaces or . _ -");return;}
-            if(!value.equals(session.conversation.project)){
-                cancelTextAttachment();session.conversation.researchSelection=null;session.conversation.selectSource("","");
-            }
-            session.conversation.project=value;session.conversation.revision++;session.save(this);render();
+            Runnable move=()->{
+                if(!managementCurrent(review))return;
+                if(!session.updateConversationMetadata(this,review,null,value))
+                    notice("The project could not be saved. The conversation stayed in its original project.");
+            };
+            if(owner.pendingSourceId.isEmpty()&&owner.researchSelection==null){move.run();return;}
+            new AlertDialog.Builder(this).setTitle("Move conversation to "+value+"?")
+                .setMessage("Attachments selected for the next answer will be cleared. Imported files and past source references stay in their original project.")
+                .setNegativeButton("Stay here",null).setPositiveButton("Move",(d,w)->move.run()).show();
         });
     }
     private interface Value{void accept(String value);}
@@ -578,11 +603,12 @@ public final class AssistantActivity extends Activity {
         });
         prev.setEnabled(!previous.isEmpty());next.setEnabled(false);bottom.addView(prev,new LinearLayout.LayoutParams(0,-2,1));bottom.addView(next,new LinearLayout.LayoutParams(0,-2,1));shell.addView(bottom);
         shell.addView(control("Manage current conversation",()->{
-            drawer.dismiss();if(!idle())return;
+            drawer.dismiss();if(!alive||!idle()||session.conversation!=original)return;
+            AssistantConversation.Review review=original.review();
             OwnerWorkspace options=new OwnerWorkspace(this,"Conversation settings");
-            options.row("edit","Rename",session.conversation.title,()->{options.dialog.dismiss();rename();});
-            options.row("storage","Project",session.conversation.project,()->{options.dialog.dismiss();changeProject();});
-            options.row("settings","Delete conversation","Remove only this conversation",()->{options.dialog.dismiss();deleteConversation();});options.show();
+            options.row("edit","Rename",session.conversation.title,()->{options.dialog.dismiss();if(managementCurrent(review))rename();});
+            options.row("storage","Project",session.conversation.project,()->{options.dialog.dismiss();if(managementCurrent(review))changeProject();});
+            options.row("settings","Delete conversation","Remove only this conversation",()->{options.dialog.dismiss();if(managementCurrent(review))deleteConversation();});options.show();
         }));
         drawer.setContentView(shell);shell.setFocusableInTouchMode(true);shell.requestFocus();drawer.show();
         if(drawer.getWindow()!=null){android.view.Window window=drawer.getWindow();window.setGravity(Gravity.START|Gravity.TOP);
@@ -630,7 +656,18 @@ public final class AssistantActivity extends Activity {
         });
         drawer.setOnDismissListener(dialog->historyLoad.cancel(true));
     }
-    private void deleteConversation(){if(!idle())return;AssistantConversation original=session.conversation;new AlertDialog.Builder(this).setTitle("Delete this conversation?").setMessage("This conversation and its unsent draft will be removed. Saved memories remain under Memory controls.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{if(!idle()||session.conversation!=original)return;ControlAssistantMemory.deleteConversation(this,session.conversation.id);showConversation(new AssistantConversation());}).show();}
+    private void deleteConversation(){
+        if(!idle())return;
+        AssistantConversation.Review review=session.conversation.review();
+        new AlertDialog.Builder(this).setTitle("Delete this conversation?")
+            .setMessage("This conversation and its unsent draft will be removed. Saved memories and imported project files are kept.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
+                if(!managementCurrent(review))return;
+                if(session.deleteReviewedConversation(this,review)){
+                    cancelTextAttachment();sourceIntake.close();stopDictation();stopAnswerSpeech();
+                }
+            }).show();
+    }
     private void modelSettings(){
         OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
         page.heading("Reasoning");
@@ -1143,11 +1180,12 @@ public final class AssistantActivity extends Activity {
     }
     private void showProjectSources(String scope){
         AssistantConversation owner=session.conversation;
+        AssistantConversation.Review review=owner.review();
         session.work.execute(()->{
             try{
                 JSONArray sources=ControlAssistantMemory.projectSources(this,scope);
                 runOnUiThread(()->{
-                    if(!alive||owner!=session.conversation||!scope.equals(owner.project))return;
+                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
                     String[] labels=new String[sources.length()];
                     for(int i=0;i<labels.length;i++){
                         JSONObject row=sources.optJSONObject(i);
@@ -1155,24 +1193,46 @@ public final class AssistantActivity extends Activity {
                     }
                     if(labels.length==0){new AlertDialog.Builder(this).setTitle("Project sources").setMessage("No imported text in this project.").setPositiveButton("Close",null).show();return;}
                     new AlertDialog.Builder(this).setTitle("Project sources · "+scope).setItems(labels,(d,index)->{
+                        if(!managementCurrent(review)||!scope.equals(owner.project))return;
                         JSONObject selected=sources.optJSONObject(index);
+                        if(selected==null)return;
                         new AlertDialog.Builder(this).setTitle(selected.optString("name"))
                             .setMessage("SHA-256: "+selected.optString("sha256")+"\nSource characters: "+selected.optLong("chars")+
                                 "\nSelect this source for one answer or manage its imported copy.")
                             .setNeutralButton("Use for next answer",(x,y)->{
-                                if(!idle()||owner!=session.conversation||!scope.equals(owner.project))return;
+                                if(!managementCurrent(review)||!scope.equals(owner.project))return;
                                 if(owner.researchSelection!=null){notice("Open a regular conversation to use a project document.");return;}
                                 owner.selectSource(selected.optString("id"),selected.optString("name"));session.save(this);render();
                             })
-                            .setPositiveButton("Delete imported source",(x,y)->session.work.execute(()->{
-                                try{
-                                    boolean removed=ControlAssistantMemory.deleteProjectSource(this,scope,selected.optString("id"));
-                                    runOnUiThread(()->{if(alive){notice(removed?"Imported copy deleted.":"Source not found.");showProjectSources(scope);}});
-                                }catch(Exception failure){runOnUiThread(()->{if(alive)notice("Source deletion not confirmed.");});}
-                            })).setNegativeButton("Keep",null).show();
+                            .setPositiveButton("Delete imported source",(x,y)->{
+                                if(!managementCurrent(review)||!scope.equals(owner.project))return;
+                                deleteReviewedProjectSource(review,scope,selected.optString("id"),selected.optString("sha256"));
+                            }).setNegativeButton("Keep",null).show();
                     }).setNegativeButton("Close",null).show();
                 });
-            }catch(Exception failure){runOnUiThread(()->{if(alive)notice("Encrypted sources unavailable.");});}
+            }catch(Exception failure){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Encrypted sources unavailable.");});}
+        });
+    }
+    private void deleteReviewedProjectSource(AssistantConversation.Review review,String scope,String id,String digest){
+        if(id.isBlank()||!digest.matches("[0-9a-f]{64}"))return;
+        android.content.Context app=getApplicationContext();
+        session.work.execute(()->{
+            try{
+                boolean removed=ControlAssistantMemory.deleteProjectSource(app,scope,id,digest);
+                runOnUiThread(()->{
+                    AssistantConversation current=session.conversation;
+                    if(!alive||session.busy()||current!=review.owner()||!scope.equals(current.project))return;
+                    if(removed&&id.equals(current.pendingSourceId)){
+                        current.selectSource("","");session.save(app);render();
+                    }
+                    notice(removed?"Imported copy deleted.":"That reviewed copy no longer exists. Nothing else was deleted.");
+                    showProjectSources(scope);
+                });
+            }catch(Exception failure){
+                runOnUiThread(()->{
+                    if(alive&&review.matches(session.conversation))notice("Source deletion not confirmed.");
+                });
+            }
         });
     }
     private void cancelTextAttachment(){

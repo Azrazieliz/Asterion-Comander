@@ -65,6 +65,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             verifyPrivateArtifactExportBinding();
             verifyPrivateSourceIntakeBinding();
             verifyEncryptedDraftRecovery(context);
+            verifyGuardedConversationManagement(context);
             VoiceSessionTraceProbe.run();
             VoiceSessionTraceProbe.verifyDispatchClaims(context);
             VoiceSessionTraceProbe.verifyExactOwnerReview(context);
@@ -170,6 +171,62 @@ public final class AssistantInterfaceProbe extends Instrumentation {
                 "accepted prompt and cleared draft recover from one record");
             require(interrupted.messages.get(1).state.equals("interrupted"),"recover without replaying unfinished answer");
         }finally{ControlAssistantMemory.deleteConversation(context,notebook.id);}
+    }
+
+    private void verifyGuardedConversationManagement(Context context)throws Exception{
+        AssistantSession scoped=new AssistantSession();
+        AssistantConversation original=scoped.conversation,neighbor=new AssistantConversation();
+        String project="Private Management "+java.util.UUID.randomUUID();
+        String body="Private source not removed with conversation history.";
+        ProjectSourceText source=new ProjectSourceText("reviewed.txt",body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String sourceId=ControlAssistantMemory.importProjectSource(context,project,source);
+        try{
+            AssistantConversation.Review beforeDraft=original.review();
+            original.replaceDraft("Private unsent text");
+            require(!scoped.updateConversationMetadata(context,beforeDraft,"wrong title",null)&&
+                !scoped.deleteReviewedConversation(context,beforeDraft),"stale draft review cannot change or remove local history");
+            require(!scoped.updateConversationMetadata(context,neighbor.review(),"wrong conversation",null),
+                "different conversation in the same project cannot use a review");
+            require(scoped.updateConversationMetadata(context,original.review(),"Owner chosen title",project),
+                "owner title and project can be stored before first send");
+            original.selectSource(sourceId,"reviewed.txt");
+            require(scoped.updateConversationMetadata(context,original.review(),null,"Other private project"),
+                "reviewed project move should save");
+            AssistantConversation loaded=ControlAssistantMemory.loadConversation(context,original.id);
+            require(loaded.title.equals("Owner chosen title")&&loaded.project.equals("Other private project")&&
+                loaded.draft().equals("Private unsent text")&&loaded.pendingSourceId.isEmpty(),
+                "reopen exact private title, project and draft without moving the pending source");
+            loaded.begin("First question");
+            require(loaded.title.equals("Owner chosen title"),"first send preserves explicit title");
+            neighbor.replaceDraft("Neighbor is retained");
+            ControlAssistantMemory.saveConversation(context,neighbor);
+            require(!ControlAssistantMemory.deleteProjectSource(context,project,sourceId,"0".repeat(64)),
+                "wrong reviewed digest cannot delete matching source id");
+            java.util.concurrent.CountDownLatch completed=new java.util.concurrent.CountDownLatch(1);
+            scoped.listeners.add(()->{if(!scoped.deletingConversation())completed.countDown();});
+            boolean[] admitted={false},repeated={false};
+            runOnMainSync(()->{
+                AssistantConversation.Review exact=original.review();
+                admitted[0]=scoped.deleteReviewedConversation(context,exact);
+                repeated[0]=scoped.deleteReviewedConversation(context,exact);
+                scoped.save(context); // A pause/rotation during deletion must not recreate the row.
+            });
+            require(admitted[0]&&!repeated[0]&&completed.await(10,java.util.concurrent.TimeUnit.SECONDS),
+                "one exact removal completes asynchronously even if the view detaches");
+            require(scoped.conversation!=original&&scoped.status.equals("Conversation removed."),
+                "switch away only after durable removal");
+            try{ControlAssistantMemory.loadConversation(context,original.id);throw new AssertionError("deleted row survives");}
+            catch(IllegalArgumentException expected){require("conversation_missing".equals(expected.getMessage()),"exact absence verified");}
+            require(ControlAssistantMemory.loadConversation(context,neighbor.id).draft().equals("Neighbor is retained")&&
+                ControlAssistantMemory.readProjectSource(context,project,sourceId).equals(body),
+                "removal leaves other conversations and independently imported files untouched");
+            require(ControlAssistantMemory.deleteProjectSource(context,project,sourceId,source.digest),"exact reviewed source digest allows removal");
+        }finally{
+            scoped.work.shutdownNow();scoped.artifactExportWork.shutdownNow();
+            ControlAssistantMemory.deleteConversation(context,original.id);
+            ControlAssistantMemory.deleteConversation(context,neighbor.id);
+            ControlAssistantMemory.deleteProjectSource(context,project,sourceId);
+        }
     }
 
     private static void verifyIncidentSnapshot(Context context)throws Exception{

@@ -184,12 +184,16 @@ final class ControlAssistantMemory {
         }
     }
     static boolean deleteProjectSource(Context c,String project,String id){
+        return deleteProjectSource(c,project,id,null);
+    }
+    static boolean deleteProjectSource(Context c,String project,String id,String reviewedDigest){
         synchronized(LOCK){
             Database helper=new Database(c.getApplicationContext());
             try(SQLiteDatabase db=helper.getWritableDatabase()){
                 db.beginTransaction();
                 try{
-                    if(db.delete("project_source","id=? AND project=?",new String[]{id,project})!=1)return false;
+                    if(db.delete("project_source",reviewedDigest==null?"id=? AND project=?":"id=? AND project=? AND sha256=?",
+                        reviewedDigest==null?new String[]{id,project}:new String[]{id,project,reviewedDigest})!=1)return false;
                     db.delete("project_source_passage","source_id=?",new String[]{id});
                     db.delete("project_source_index","source_id=?",new String[]{id});
                     db.setTransactionSuccessful();return true;
@@ -366,7 +370,7 @@ final class ControlAssistantMemory {
                 messages.put(entry);
             }
             long draftVersion=conversation.draftVersion();
-            JSONObject record=new JSONObject().put("title",conversation.title).put("project",conversation.project)
+            JSONObject record=new JSONObject().put("title",conversation.title).put("title_customized",conversation.titleCustomized).put("project",conversation.project)
                 .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
                 .put("draft",conversation.draft()).put("messages",messages);
             if(conversation.researchSelection!=null&&BrowserResearchText.PROJECT.equals(conversation.project)){
@@ -407,6 +411,7 @@ final class ControlAssistantMemory {
                 finally{java.util.Arrays.fill(plain,(byte)0);}
                 AssistantConversation out=new AssistantConversation(id);
                 out.title=saved.getString("title");out.project=saved.getString("project");
+                out.titleCustomized=saved.optBoolean("title_customized",!"New conversation".equals(out.title)&&saved.getJSONArray("messages").length()==0);
                 out.restoreDraft(saved.optString("draft",""));
                 out.pendingSourceId=saved.optString("pending_source");out.pendingSourceName=saved.optString("pending_source_name");
                 JSONObject selection=saved.optJSONObject("research_selection");

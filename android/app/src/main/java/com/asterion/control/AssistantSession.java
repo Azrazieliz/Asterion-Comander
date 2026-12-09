@@ -23,11 +23,66 @@ final class AssistantSession {
     private InferenceGate.Request modelImportRequest;
     final AssistantArtifactExport artifactExport=new AssistantArtifactExport();
     final ExecutorService artifactExportWork=Executors.newSingleThreadExecutor();
+    private AssistantConversation deletingConversation;
+    boolean deletingConversation(){return deletingConversation!=null;}
+    /** Persist the observed metadata as one history update, or leave all original data intact. */
+    boolean updateConversationMetadata(Context context,AssistantConversation.Review review,
+                                       String title,String project){
+        if(busy()||!review.matches(conversation))return false;
+        AssistantConversation owner=review.owner();
+        String previousTitle=owner.title,previousProject=owner.project;
+        String previousSource=owner.pendingSourceId,previousName=owner.pendingSourceName;
+        boolean previousCustomized=owner.titleCustomized;
+        AssistantResearchSelection previousSelection=owner.researchSelection;
+        if(title!=null){owner.title=title;owner.titleCustomized=true;}
+        if(project!=null&&!project.equals(previousProject)){
+            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;
+        }
+        try{ControlAssistantMemory.saveConversation(context,owner);}
+        catch(Exception failure){
+            owner.title=previousTitle;owner.titleCustomized=previousCustomized;owner.project=previousProject;
+            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;
+            return false;
+        }
+        owner.revision++;persistenceIssue="";status="";changed();
+        return true;
+    }
+    boolean deleteReviewedConversation(Context context,AssistantConversation.Review review){
+        if(busy()||!review.matches(conversation))return false;
+        Context app=context.getApplicationContext();
+        AssistantConversation owner=review.owner();
+        deletingConversation=owner;status="Removing this conversation…";changed();
+        work.execute(()->{
+            try{
+                // false means the transaction found no saved row, e.g. history off.
+                // Absence is success; SQL/storage exceptions are not.
+                ControlAssistantMemory.deleteConversation(app,owner.id);
+                main.post(()->completeConversationDeletion(app,owner,true));
+            }catch(Exception failure){main.post(()->completeConversationDeletion(app,owner,false));}
+        });
+        return true;
+    }
+    private void completeConversationDeletion(Context app,AssistantConversation owner,boolean confirmed){
+        if(deletingConversation!=owner)return;
+        deletingConversation=null;
+        if(conversation==owner){
+            if(confirmed){
+                conversation=new AssistantConversation();
+                android.content.SharedPreferences prefs=app.getSharedPreferences("control",Context.MODE_PRIVATE);
+                if(owner.id.equals(prefs.getString("assistant_last_conversation","")))
+                    prefs.edit().remove("assistant_last_conversation").apply();
+                persistenceIssue="";
+            }
+            status=confirmed?"Conversation removed.":"Conversation could not be removed. It was kept open.";
+        }
+        changed();
+    }
     boolean importingModel(){return modelImportRequest!=null;}
-    boolean busy(){return actionBusy||conversation.running()||importingModel();}
+    boolean busy(){return actionBusy||deletingConversation()||conversation.running()||importingModel();}
     private long lastNotification;
     void changed(){for(Runnable listener:listeners)listener.run();}
     void save(Context c){
+        if(deletingConversation())return;
         try{ControlAssistantMemory.saveConversation(c,conversation);persistenceIssue="";}
         catch(Exception failure){persistenceIssue="History could not be saved. Keep this conversation open.";}
     }
