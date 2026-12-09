@@ -1622,9 +1622,7 @@ public final class MainActivity extends Activity {
     rowTitle(quick,"Workspace","",icon("activity",DesignSystem.PURPLE,24));gap(quick,8);
     settingRow(quick,"activity","Open assistant","Conversation and local knowledge",this::showPhoneAiChat);
     settingRow(quick,"globe","Asterion Browser","Web, bookmarks and downloads",()->startActivity(new Intent(this,BrowserActivity.class)));
-    settingRow(quick,"activity","Scheduled tasks","Manage reminders and approved workflows",()->AssistantScheduleUi.show(this));
-    settingRow(quick,"activity","Workflows","Review, author, schedule and run workflows",this::showWorkflowWorkspace);
-    settingRow(quick,"activity","Development cycles","Manage existing continuation and cycle state",this::showCycleStatus);
+    settingRow(quick,"activity","Tasks & approvals","Run approved workflows and manage schedules",this::showWorkflowWorkspace);
     wide(toolsBody,quick);gap(toolsBody,10);
     LinearLayout privacyTools=card();rowTitle(privacyTools,"Network & privacy","",icon("shield",DesignSystem.TEAL,23));gap(privacyTools,8);
     settingRow(privacyTools,"shield","VPN","Connect or manage your private tunnel",this::showVpnDetails);
@@ -1653,10 +1651,13 @@ public final class MainActivity extends Activity {
     return scroll(toolsBody);
   }
   private void showWorkflowWorkspace(){
-    OwnerWorkspace page=new OwnerWorkspace(this,"Workflows");
-    page.row("activity","Run approved workflows","Review exact steps and execution receipts",()->{page.dialog.dismiss();WorkflowRunnerUi.show(this);});
-    page.row("monitor","Workflow studio","Author, version, approve and schedule on the secure Windows workbench",()->{page.dialog.dismiss();showRemoteSection("workflows");});
+    OwnerWorkspace page=new OwnerWorkspace(this,"Tasks & approvals");
+    page.heading("Review and run");
+    page.row("activity","Approved workflows","Review exact steps and execution results",()->{page.dialog.dismiss();WorkflowRunnerUi.show(this);});
     page.row("activity","Scheduled tasks","Local reminders and approved workflow schedules",()->{page.dialog.dismiss();AssistantScheduleUi.show(this);});
+    page.heading("Manage workflows");
+    page.row("monitor","Workflow studio","Edit or authorize saved workflows on paired Windows",()->{page.dialog.dismiss();showRemoteSection("workflows");});
+    page.row("activity","Development cycles","Review and manage an existing development task",()->{page.dialog.dismiss();showCycleStatus();});
     page.show();
   }
   private void showRemoteWorkspaces(){

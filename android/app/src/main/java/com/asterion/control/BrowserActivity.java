@@ -930,7 +930,13 @@ public final class BrowserActivity extends Activity {
             if(request.media!=null){
                 if(allowed)request.media.grant(request.webResources);else request.media.deny();
             }else if(request.location!=null)request.location.invoke(request.origin,allowed,false);
-            if(allowed)request.tab.siteGrants.add(request.description);
+            if(allowed){
+                if(request.location!=null)request.tab.siteGrants.add("Location");
+                else for(String resource:request.webResources){
+                    if(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))request.tab.siteGrants.add("Microphone");
+                    else if(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))request.tab.siteGrants.add("Camera");
+                }
+            }
         }catch(Exception invalid){notice("Site permission request expired");}
     }
     private void beginSiteRequest(SiteRequest request){
@@ -977,10 +983,7 @@ public final class BrowserActivity extends Activity {
         if(tab.siteGrants.isEmpty())
             page.add(page.body,page.text("No access granted to this page.",14,DesignSystem.MUTED,false));
         else for(String grant:tab.siteGrants){
-            String name=grant.equals(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE)?"Microphone":
-                grant.equals(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE)?"Camera":
-                grant.equals("location")?"Location":grant;
-            page.add(page.body,page.text(name+" · Allowed for this page",14,DesignSystem.TEXT,true));
+            page.add(page.body,page.text(grant+" · Granted for this page",14,DesignSystem.TEXT,true));
             page.gap(8);
         }
         page.heading("Android permissions");

@@ -160,3 +160,24 @@ def test_pairing_form_remains_editable_after_rejection_and_waits_for_durable_suc
     assert submit.index('.putString("token",token).commit()') < submit.index("if(result!=null)result.accept(null)")
     assert submit.count("toggleAdvancedSetup()")==1
     assert "if(result!=null)result.accept(message)" in submit
+
+
+def test_assistant_keeps_owner_approval_visible_and_never_sends_from_pending_context():
+    assistant=source("AssistantActivity.java")
+    primary=method(assistant,"private void refreshSendAction()","private void updateStatus(")
+    assert "composerOwner==session.conversation" in primary
+    assert "!textAttachment.pending()" in primary and "dictationAttempt.active()==null" in primary
+    assert 'send.setEnabled(stopping||ready)' in primary
+    assert 'control("Review proposed action"' in assistant and 'control("Review schedule"' in assistant
+    overflow=method(assistant,"private void addMessageOverflow(","private void copyMessage(")
+    assert "session.conversation==owner&&owner.messages.contains(message)" in overflow
+    assert "transcript.fullScroll(View.FOCUS_DOWN)" not in assistant
+
+
+def test_browser_separates_page_consent_from_device_grants():
+    browser=source("BrowserActivity.java")
+    permissions=method(browser,"private void showSitePermissions(){","private void confirmDownload")
+    assert '"Access granted to this page"' in permissions
+    assert '"Android permissions"' in permissions and '"Off in private tabs"' in permissions
+    assert "tab.navigationEpoch!=epoch" in permissions and "url.equals(currentCommittedPageLink())" in permissions
+    assert "closeTab(tabs.indexOf(tab))" in permissions
