@@ -312,7 +312,7 @@ def disassemble(path:Path,expected_sha256:str,section:int,offset:int,length:int)
         machine=header["machine"]
         arch={(0x14c,32):"x86",(0x8664,64):"x86_64",(0xaa64,64):"aarch64"}.get((machine,header["bits"]))
         endian="little";address_kind="pe_rva"
-    elif data.startswith(b"\\x7fELF"):
+    elif data.startswith(b"\x7fELF"):
         kind,header,sections=_elf(data)
         machine=header["machine"]
         arch={(3,32):"x86",(62,64):"x86_64",(183,64):"aarch64"}.get((machine,header["bits"]))

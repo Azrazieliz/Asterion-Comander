@@ -120,7 +120,7 @@ def test_elf_declared_interfaces(tmp_path):
 def test_actual_native_decoder_and_exact_window(tmp_path):
     from asterion_remote.artifact_inspection import disassemble
     data=bytearray(512);data[:2]=b"MZ";struct.pack_into("<I",data,60,64)
-    struct.pack_into("<4sHHIIIHH",data,64,b"PE\\0\\0",0x8664,1,0,0,0,112,0)
+    struct.pack_into("<4sHHIIIHH",data,64,b"PE\0\0",0x8664,1,0,0,0,112,0)
     struct.pack_into("<H",data,88,0x20b)
     struct.pack_into("<IIII",data,208,64,4096,32,256)
     struct.pack_into("<I",data,200+36,0x20000000)
@@ -145,7 +145,7 @@ def test_actual_native_decoder_and_exact_window(tmp_path):
 
 def test_aarch64_executable_section_decode(tmp_path):
     from asterion_remote.artifact_inspection import disassemble
-    data=bytearray(512);data[:6]=b"\\x7fELF\\x02\\x01"
+    data=bytearray(512);data[:6]=b"\x7fELF\x02\x01"
     struct.pack_into("<HHIQQQIHHHHHH",data,16,3,183,1,0,0,64,0,64,0,0,64,2,0)
     struct.pack_into("<IIQQQQIIQQ",data,128,0,1,6,0x1000,256,8,0,0,4,0)
     data[256:264]=bytes.fromhex("1f2003d5c0035fd6")
