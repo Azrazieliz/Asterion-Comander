@@ -88,7 +88,7 @@ if __name__=="__main__":
     unittest.main()
 
 
-def test_exact_partner_workflow_connects_the_launch_to_its_verified_terminal_receipt(monkeypatch):
+def test_exact_partner_workflow_connects_the_launch_to_its_verified_terminal_receipt(monkeypatch,tmp_path):
     import threading
     import time
     import httpx
@@ -109,17 +109,22 @@ def test_exact_partner_workflow_connects_the_launch_to_its_verified_terminal_rec
             "ok":True,"status":status,"result":{"request_id":payload["request_id"],"status":status}})
     monkeypatch.setattr(sessions,"phone_request",bridge)
     cancel=threading.Event()
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    sessions.session_journal.reserve("f"*32,"mixed",2)
+    sessions.session_journal.progress("f"*32,state="running")
     started=sessions._perform_partner(plan.steps[0],"f"*32,0,[],pairing,cancel,time.monotonic()+2,None)
     assert started["status"]=="accepted" and not started["completion_verified"]
     done=sessions._perform_partner(plan.steps[1],"f"*32,1,[{"observation":started}],pairing,
                                   cancel,time.monotonic()+2,None)
     assert done["completion_verified"] and done["request_id"]==started["request_id"]
+    reference=sessions.status("f"*32)["partner_operations"][0]
+    assert reference["state"]=="completed" and reference["request_id"]==done["request_id"]
     assert calls[0][:2]==("/app-bridge/invoke","POST")
     assert calls[1]==("/app-bridge/operation","POST",
                      {"package":package,"request_id":started["request_id"],"cancel":False})
 
 
-def test_partner_launch_without_exact_echo_is_not_retryable(monkeypatch):
+def test_partner_launch_without_exact_echo_is_not_retryable(monkeypatch,tmp_path):
     import threading
     import time
     import httpx
@@ -129,8 +134,12 @@ def test_partner_launch_without_exact_echo_is_not_retryable(monkeypatch):
         return httpx.Response(200,json={"ok":True,"package":"com.asterion.nexus",
             "request_id":args[2]["request_id"],"status":"completed","result":{"status":"completed"}})
     monkeypatch.setattr(sessions,"phone_request",bridge)
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    sessions.session_journal.reserve("a"*32,"phone",1)
+    sessions.session_journal.progress("a"*32,state="running")
     with pytest.raises(sessions.PartnerOutcomeUnknown):
         sessions._perform_partner(stage,"a"*32,0,[],{},threading.Event(),time.monotonic()+2,None)
+    assert sessions.status("a"*32)["partner_operations"][0]["state"]=="outcome_unknown"
 
 
 def test_partner_launch_cannot_make_a_workflow_successful_without_its_own_completion_check():

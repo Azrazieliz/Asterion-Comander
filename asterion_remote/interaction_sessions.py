@@ -271,15 +271,25 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
         package=p["package"]
         operation_id="ctl-"+key+"-"+str(index+1)
         authorize()
+        session_journal.record_partner_reference(key,index,package,operation_id,"reserved")
+        # A stop after admission and before dispatch is a definite local
+        # non-dispatch. A process loss after admission can never be replayed.
+        try:authorize()
+        except Exception:
+            session_journal.record_partner_reference(key,index,package,operation_id,"not_dispatched")
+            raise
         try:
             response=phone_request("/app-bridge/invoke","POST",{"package":package,
                 "request_id":operation_id,"action":p["action"],"payload":p["arguments"]},
                 timeout=min(11.0,max(.5,deadline-time.monotonic())),expected_pairing=pairing)
             status=_exact_partner_receipt(response,package,operation_id)
-        except (HTTPException,OSError) as exc:
+            if status!="completed" and status not in _PARTNER_PENDING:
+                raise PartnerOutcomeUnknown("Partner did not confirm an admitted action")
+            session_journal.record_partner_reference(key,index,package,operation_id,status)
+        except (HTTPException,OSError,PartnerOutcomeUnknown) as exc:
+            try:session_journal.record_partner_reference(key,index,package,operation_id,"outcome_unknown")
+            except Exception:pass  # The earlier durable claim remains.
             raise PartnerOutcomeUnknown("Partner dispatch acknowledgement unavailable") from exc
-        if status!="completed" and status not in _PARTNER_PENDING:
-            raise PartnerOutcomeUnknown("Partner did not confirm an admitted action")
         return {"package":package,"request_id":operation_id,"status":status,
                 "completion_verified":status=="completed"}
     if "from_step" in p:
@@ -299,6 +309,8 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
         if cancel.is_set():raise InterruptedError("Workflow cancelled during observation")
         if time.monotonic()>end:raise TimeoutError("Partner reply arrived after the observation deadline")
         if status=="completed":
+            if "from_step" in p:
+                session_journal.record_partner_reference(key,p["from_step"],package,operation_id,status)
             return {"package":package,"request_id":operation_id,"status":status,"completion_verified":True}
         if status not in _PARTNER_PENDING:raise PartnerOutcomeUnknown("Unexpected partner workflow state")
         cancel.wait(max(0,min(.35,end-time.monotonic())))
@@ -469,12 +481,14 @@ def start(data:SessionRequest,*,expected_phone_pairing=None,authority_check=None
 def status(key:str):
     with _guard:
         if key in _jobs:
-            return _jobs[key].copy()
+            result=_jobs[key].copy()
+            result["partner_operations"]=session_journal.partner_references(key)
+            return result
     persisted=session_journal.get(key)
     if persisted is not None:
         # Previous worker crashed or restarted. Its actions may have executed.
         # Never falsely present the old status as a live, re-runnable job.
-        return persisted
+        return {**persisted,"partner_operations":session_journal.partner_references(key)}
     raise HTTPException(404,"Unknown control session")
 
 def cancel(key:str):

@@ -55,6 +55,12 @@ def _connection():
         plan_mac TEXT NOT NULL,
         FOREIGN KEY(session_id) REFERENCES sessions(id)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS session_partner_operations(
+        session_id TEXT NOT NULL,step_index INTEGER NOT NULL,
+        package TEXT NOT NULL,request_id TEXT NOT NULL,state TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL,PRIMARY KEY(session_id,step_index),
+        FOREIGN KEY(session_id) REFERENCES sessions(id)
+    )""")
     return db
 
 
@@ -164,6 +170,53 @@ def progress(ident: str, *, state: str, current_step: int = 0,
             return result
         finally:
             db.close()
+
+
+def record_partner_reference(ident,index,package,operation_id,state):
+    admitted={"reserved","accepted","queued","running","in_progress","paused","ready",
+              "cancel_requested","completed","outcome_unknown","not_dispatched"}
+    if (not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80 or
+        not isinstance(package,str) or len(package)>180 or
+        not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){1,12}",package) or
+        operation_id!="ctl-"+ident+"-"+str(index+1) or state not in admitted):
+        raise ValueError("Invalid signed workflow operation reference")
+    with _GUARD:
+        db=_connection()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            existing=db.execute("SELECT package,request_id,state FROM session_partner_operations WHERE session_id=? AND step_index=?",
+                                (ident,index)).fetchone()
+            now=time.time_ns()//1000000
+            if state=="reserved":
+                # Never reacquire a previously published claim from another
+                # worker epoch or a repeated native callback.
+                if existing or not db.execute("SELECT 1 FROM sessions WHERE id=? AND worker_epoch=? AND state='running'",
+                                               (ident,_EPOCH)).fetchone():
+                    raise ValueError("Partner operation already reserved or session no longer running")
+                db.execute("INSERT INTO session_partner_operations VALUES(?,?,?,?,?,?)",
+                           (ident,index,package,operation_id,state,now))
+            else:
+                if not existing or existing[:2]!=(package,operation_id):
+                    raise ValueError("Original partner operation does not match")
+                if existing[2] not in ("completed","not_dispatched"):
+                    db.execute("UPDATE session_partner_operations SET state=?,updated_at_ms=? WHERE session_id=? AND step_index=?",
+                               (state,now,ident,index))
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:db.close()
+
+
+def partner_references(ident):
+    if not _SAFE.fullmatch(ident):return []
+    with _GUARD:
+        db=_connection()
+        try:
+            db.row_factory=sqlite3.Row
+            return [dict(row) for row in db.execute("""SELECT step_index,package,request_id,state,updated_at_ms
+                FROM session_partner_operations WHERE session_id=? ORDER BY step_index""",(ident,))]
+        finally:db.close()
 
 
 def get(ident: str) -> dict | None:
