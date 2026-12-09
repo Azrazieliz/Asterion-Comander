@@ -163,6 +163,7 @@ def test_native_read_timeout_recovers_lan_but_writes_and_denials_do_not(monkeypa
 
 @pytest.mark.parametrize("status",[401,403])
 def test_control_screen_denial_stays_authorization_failure_on_native_and_direct_routes(monkeypatch,status):
+    import httpx
     from fastapi import HTTPException
     from asterion_remote import phone_bridge
 
