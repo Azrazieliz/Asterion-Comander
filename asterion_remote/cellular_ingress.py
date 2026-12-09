@@ -72,12 +72,13 @@ def check_authority(authority: str, host: str) -> bool:
 
 
 def allowed_upgrade(raw: bytes, token: str, host: str) -> bytes:
-    """Reconstruct only the two exact authenticated native WebSocket upgrades."""
+    """Reconstruct only the exact authenticated native WebSocket upgrades."""
     if len(raw) > LIMIT or not raw.endswith(b"\r\n\r\n"):
         raise ValueError("Invalid upgrade")
     lines = raw[:-4].decode("ascii").split("\r\n")
     request_line=lines.pop(0)
-    if request_line not in ("GET /phone/live HTTP/1.1", "GET /phone/desktop HTTP/1.1"):
+    if request_line not in ("GET /phone/live HTTP/1.1", "GET /phone/desktop HTTP/1.1",
+                            "GET /phone/display HTTP/1.1"):
         raise ValueError("Only native Control upgrades are allowed")
     headers = {}
     for line in lines:

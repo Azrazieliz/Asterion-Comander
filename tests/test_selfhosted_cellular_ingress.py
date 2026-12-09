@@ -32,6 +32,13 @@ class Validation(unittest.TestCase):
         self.assertIn(b"Host: 127.0.0.1:8995\r\n", actual)
         self.assertIn(b"Authorization: Bearer " + TOKEN.encode(), actual)
 
+    def test_exact_phone_display_upgrade_not_public_feed(self):
+        actual=ingress.allowed_upgrade(request("/phone/display"),TOKEN,HOST)
+        self.assertIn(b"GET /phone/display HTTP/1.1\r\n",actual)
+        for path in ("/phone/display/feed","/phone/display/","/phone/display?mode=push"):
+            with self.subTest(path=path),self.assertRaises(ValueError):
+                ingress.allowed_upgrade(request(path),TOKEN,HOST)
+
     def test_no_public_rpc_or_general_proxy(self):
         for path in ["/phone/rpc", "/healthz", "/docs", "/phone/live?foo=bar", "/phone/live/"]:
             with self.subTest(path=path), self.assertRaises(ValueError):
@@ -146,6 +153,23 @@ class Tunnel(unittest.IsolatedAsyncioTestCase):
             await writer.drain()
             self.assertEqual(await asyncio.wait_for(reader.readexactly(4), 5), b"dcba")
             self.assertEqual(len(self.upstream_calls), 1)
+        finally:
+            await ingress.close(writer)
+
+    async def test_paired_phone_display_passes_private_upgrade_but_never_public_feed(self):
+        forbidden, rejected=await self.connect(request(path="/phone/display/feed"))
+        try:
+            self.assertEqual(await asyncio.wait_for(forbidden.read(),5),b"")
+            self.assertEqual(self.upstream_calls,[])
+        finally:
+            await ingress.close(rejected)
+        reader,writer=await self.connect(request(path="/phone/display"))
+        try:
+            self.assertTrue((await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"),5)).startswith(b"HTTP/1.1 101 "))
+            self.assertIn(b"GET /phone/display HTTP/1.1\r\n",self.upstream_calls[0])
+            writer.write(b"abcd")
+            await writer.drain()
+            self.assertEqual(await asyncio.wait_for(reader.readexactly(4),5),b"dcba")
         finally:
             await ingress.close(writer)
 
