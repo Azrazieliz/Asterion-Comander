@@ -205,7 +205,8 @@ _PAIRING_NOT_CAPTURED=object()
 def needs_phone(request):
     return request.device=="phone" or any(step.device=="phone" for step in request.steps)
 
-def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pairing=_PAIRING_NOT_CAPTURED):
+def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pairing=_PAIRING_NOT_CAPTURED,
+           authority_check=None):
     started=time.monotonic()
     deadline=started+request.timeout_s
     try:
@@ -224,6 +225,15 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                 update(key,state="failed",error="Phone pairing changed before execution");return
         results=[]
         first_error=None
+
+        def still_authorized(index):
+            if authority_check is None:return True
+            try:authority_check()
+            except (PermissionError,TimeoutError) as refused:
+                update(key,state="failed",current_step=index,error=str(refused));return False
+            except Exception:
+                update(key,state="failed",current_step=index,error="WorkflowAuthorityUnavailable");return False
+            return True
         for i,step in enumerate(request.steps):
             if cancel.is_set():
                 update(key,state="cancelled",current_step=i)
@@ -231,6 +241,7 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
             if time.monotonic()>=deadline:
                 update(key,state="timed_out",error="Session time budget exhausted")
                 return
+            if not still_authorized(i):return
             step_started=time.perf_counter()
             result={"index":i,"kind":step.kind,"device":step.device or request.device,"ok":False}
             outcome_unknown=False
@@ -241,13 +252,22 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                 else:
                     if step.kind=="wait":
                         wake_at=time.monotonic()+step.wait_ms/1000
-                        if cancel.wait(max(0,min(wake_at,deadline)-time.monotonic())):
-                            update(key,state="cancelled",current_step=i);return
+                        while time.monotonic()<min(wake_at,deadline):
+                            remaining=max(0,min(wake_at,deadline)-time.monotonic())
+                            if cancel.wait(remaining if authority_check is None else min(.25,remaining)):
+                                update(key,state="cancelled",current_step=i);return
+                            if not still_authorized(i):return
                         if wake_at>deadline:
                             update(key,state="timed_out",current_step=i,error="Session time budget exhausted")
                             return
                         observation={"wait_ms":step.wait_ms}
                     else:
+                        # Recheck at the dispatch boundary after dependency
+                        # and workflow bookkeeping. Do not recall or replay a
+                        # mutation once it actually crosses that boundary.
+                        if authority_check is not None and not still_authorized(i):return
+                        if cancel.is_set():
+                            update(key,state="cancelled",current_step=i);return
                         if result["device"]=="phone":
                             observation=perform(step,"phone",expected_pairing=pairing)
                         else:observation=perform(step,result["device"])
@@ -282,7 +302,7 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
         with _guard:
             _cancels.pop(key,None)
 
-def start(data:SessionRequest,*,expected_phone_pairing=None):
+def start(data:SessionRequest,*,expected_phone_pairing=None,authority_check=None):
     try:
         previous=session_journal.reserve_if_new(data.request_id)
     except ValueError as exc:
@@ -321,7 +341,7 @@ def start(data:SessionRequest,*,expected_phone_pairing=None):
         cancel=threading.Event()
         _cancels[ident]=cancel
     try:
-        _pool.submit(worker,ident,data,cancel,pairing)
+        _pool.submit(worker,ident,data,cancel,pairing,authority_check)
     except RuntimeError as exc:
         # The reserved command was never submitted. Do not retain an
         # apparently queued job or try to submit it a second time.

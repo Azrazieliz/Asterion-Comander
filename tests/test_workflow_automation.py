@@ -504,3 +504,29 @@ def test_presence_condition_at_authorized_root_does_not_read_external_parent(env
     finally:db.close()
     assert "condition_anchor" not in admitted["definition"]
     assert auto._observation(bound,safe)=="true" and checked==[root,root]
+
+
+def test_revoking_saved_approval_stops_remaining_steps_without_replaying_the_first(env,monkeypatch):
+    _,safe,skill,request=env
+    entry=skill(steps=[{"kind":"health"},{"kind":"health"}])
+    plan=request(entry)
+    admitted=auto.create(plan,safe)
+    began=threading.Event()
+    release=threading.Event()
+    calls=[]
+    def real_boundary(step,device,**_):
+        calls.append((step.kind,device))
+        began.set()
+        assert release.wait(5)
+        return {"ok":True}
+    monkeypatch.setattr(sessions,"perform",real_boundary)
+    auto.tick(safe,now=admitted["next_ms"])
+    try:
+        assert began.wait(2)
+        studio.revoke(entry["id"])
+    finally:release.set()
+    record=finish(plan.id,safe)
+    assert record["state"]=="failed"
+    receipt=record["receipt"]["session"]
+    assert receipt["completed_steps"]==1 and receipt["failure_class"]=="WorkflowApprovalChanged"
+    assert calls==[("health","pc")]

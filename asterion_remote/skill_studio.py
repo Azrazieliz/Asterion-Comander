@@ -257,7 +257,8 @@ def execution_receipt(skill_id:str,expected_sha256:str,request_id:str)->dict|Non
 
 
 def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:int|None=None,
-            expected_approval_ms:int|None=None,expected_phone_pairing:dict|None=None)->dict:
+            expected_approval_ms:int|None=None,expected_phone_pairing:dict|None=None,
+            authority_expires_ms:int|None=None)->dict:
     """Reserve one exact approved version before submitting its native session.
 
     An uncertain admission is retained, not replayed. A repeated request for a
@@ -267,7 +268,8 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
     if not _SHA.fullmatch(expected_sha256):raise ValueError("invalid_sha256")
     if not isinstance(request_id,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}",request_id):
         raise ValueError("invalid_request_id")
-    if request_id.startswith("automation-") and (expected_version is None or expected_approval_ms is None):
+    if request_id.startswith("automation-") and (expected_version is None or expected_approval_ms is None or
+            type(authority_expires_ms) is not int):
         raise PermissionError("reserved_automation_identity")
     from .interaction_sessions import start
     from . import session_journal
@@ -292,6 +294,21 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
             request=entry["definition"]
             if hashlib.sha256(_canonical(request).encode("utf8")).hexdigest()!=expected_sha256:
                 raise PermissionError("skill_definition_integrity_failed")
+            pinned_version,pinned_approval=entry["version"],entry["approved_ms"]
+
+            def authorize_step():
+                if authority_expires_ms is not None and time.time_ns()//1000000>=authority_expires_ms:
+                    raise TimeoutError("WorkflowAuthorizationExpired")
+                # Defer to the same authority as initial admission. A reapprove
+                # of the same content is a different approval, not a renewal.
+                current=details(skill_id)
+                if (current["state"]!="approved" or current["version"]!=pinned_version or
+                    current["sha256"]!=expected_sha256 or current["approved_ms"]!=pinned_approval):
+                    raise PermissionError("WorkflowApprovalChanged")
+                if authority_expires_ms is not None and time.time_ns()//1000000>=authority_expires_ms:
+                    raise TimeoutError("WorkflowAuthorizationExpired")
+
+            authorize_step()
             internal="skill-"+uuid.uuid4().hex
             # Do not silently repeat legacy runs that used unscoped request IDs.
             if session_journal.reserve_if_new(request_id) or session_journal.reserve_if_new(internal):
@@ -303,7 +320,7 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
                 (request_id,skill_id,expected_sha256,entry["version"],internal,None,time.time_ns()//1000000,entry["approved_ms"]))
             # The durable admission precedes execution. Approval, edit, revoke
             # and dispatch are serialized under the existing skill lock.
-            result=start(session) if expected_phone_pairing is None else start(session,expected_phone_pairing=expected_phone_pairing)
+            result=start(session,expected_phone_pairing=expected_phone_pairing,authority_check=authorize_step)
             db.execute("UPDATE skill_runs SET session_id=? WHERE request_id=?",(result["id"],request_id))
             if not result.get("reused",False):
                 db.execute("UPDATE skills SET executions=executions+1 WHERE id=?",(skill_id,))

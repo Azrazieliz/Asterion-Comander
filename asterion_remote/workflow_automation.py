@@ -501,7 +501,8 @@ def tick(safe_path,*,now=None):
                     try:
                         result=skill_studio.execute(definition["skill_id"],definition["sha256"],
                             claimed["receipt"]["execution_request_id"],expected_version=definition["version"],
-                            expected_approval_ms=definition["approval_ms"],**execution_binding)
+                            expected_approval_ms=definition["approval_ms"],
+                            authority_expires_ms=claimed["expires_ms"],**execution_binding)
                         # Admission is not final execution proof. Reconcile
                         # only the actual durable session receipt on next tick.
                         _change(db,claimed,"running",next_ms=0,session=result["session"])
