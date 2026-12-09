@@ -26,6 +26,8 @@ final class VpnUploadObservation {
         });
     static final int BYTES=4*1024*1024;
     static final int SAMPLES=3;
+    static final long WINDOW_NS=30_000_000_000L;
+    static final long WINDOW_LIMIT=512L*1024*1024;
     private VpnUploadObservation(){}
 
     static URI endpoint(String supplied){
@@ -53,7 +55,14 @@ final class VpnUploadObservation {
     static final class Sample{
         final double mbps;
         final String peer;
-        Sample(double mbps,String peer){this.mbps=mbps;this.peer=peer;}
+        final long acknowledgedBytes,elapsedNs;
+        final int acceptedSamples;
+        final boolean complete;
+        Sample(double mbps,String peer){this(mbps,peer,BYTES,0L,1,true);}
+        Sample(double mbps,String peer,long acknowledgedBytes,long elapsedNs,int acceptedSamples,boolean complete){
+            this.mbps=mbps;this.peer=peer;this.acknowledgedBytes=acknowledgedBytes;
+            this.elapsedNs=elapsedNs;this.acceptedSamples=acceptedSamples;this.complete=complete;
+        }
     }
 
     private static String hex(byte[] bytes){
@@ -117,6 +126,29 @@ final class VpnUploadObservation {
             }
         }finally{Arrays.fill(body,(byte)0);}
         Arrays.sort(speeds);
-        return new Sample(speeds[SAMPLES/2],peer);
+        return new Sample(speeds[SAMPLES/2],peer,(long)BYTES*SAMPLES,0L,SAMPLES,true);
+    }
+
+    static Sample sustained(Network network,Config config,java.util.function.BooleanSupplier authority)throws Exception{
+        SecureRandom random=new SecureRandom();
+        byte[] body=new byte[BYTES];
+        long start=SystemClock.elapsedRealtimeNanos(),accepted=0,lastAck=0;
+        int completed=0;
+        String peer="";
+        try{
+            while(accepted<WINDOW_LIMIT&&SystemClock.elapsedRealtimeNanos()-start<WINDOW_NS){
+                Sample received=upload(network,config,body,random,authority);
+                if(!peer.isEmpty()&&!peer.equals(received.peer))throw new IllegalStateException("Observer saw the egress change");
+                peer=received.peer;
+                long elapsed=SystemClock.elapsedRealtimeNanos()-start;
+                if(!VpnEvidencePolicy.sampleFitsWindow(elapsed,WINDOW_NS))break;
+                accepted+=BYTES;completed++;lastAck=elapsed;
+            }
+        }finally{Arrays.fill(body,(byte)0);}
+        long elapsed=SystemClock.elapsedRealtimeNanos()-start;
+        if(completed==0||elapsed<=0)throw new IllegalStateException("No upload chunk was acknowledged within the measurement window");
+        boolean complete=VpnEvidencePolicy.completeWindow(accepted,elapsed,WINDOW_NS,WINDOW_LIMIT,completed,true)&&
+            lastAck>=WINDOW_NS-6_000_000_000L;
+        return new Sample(accepted*8000.0/elapsed,peer,accepted,elapsed,completed,complete);
     }
 }

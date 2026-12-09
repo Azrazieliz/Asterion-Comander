@@ -449,7 +449,7 @@ final class ControlVpnVerification {
 
     /** Deliberate upload of generated measurement bytes only. The observer
      * proves exact ingress; ipify independently names the bound exit. */
-    static JSONObject measureUpload(Context context,boolean baseline)throws Exception{
+    static JSONObject measureUpload(Context context,boolean baseline,boolean sustained)throws Exception{
         if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
         try{
             VpnUploadObservation.Config observer=ControlPrivateVpn.uploadObserver(context);
@@ -462,18 +462,21 @@ final class ControlVpnVerification {
                 (baseline?(active||before.vpn):(!active||!before.fullTunnelRoute())))
                 throw new IllegalStateException("Incorrect network or tunnel phase for upload measurement");
             SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
-            if(baseline&&!prefs.edit().remove("upload_elapsed_ms").commit())
+            String prefix=sustained?"upload_sustained":"upload";
+            if(baseline&&!prefs.edit().remove(prefix+"_elapsed_ms").commit())
                 throw new IllegalStateException("Previous upload baseline could not be retired");
             Egress first=readEgress(before.network);
             if(!first.any())throw new IllegalStateException("Public egress unavailable");
-            VpnUploadObservation.Sample sample=VpnUploadObservation.median(before.network,observer,()->{
+            java.util.function.BooleanSupplier authority=()->{
                 try{
                     RouteSnapshot route=new RouteSnapshot(context);
                     return before.stable(route)&&handle==route.physicalHandle(context)&&
                         sameTunnel(tunnel,ControlPrivateVpn.status(context),active)&&
                         ControlPrivateVpn.uploadObserverCurrent(context,observer.revision);
                 }catch(Exception unavailable){return false;}
-            });
+            };
+            VpnUploadObservation.Sample sample=sustained?VpnUploadObservation.sustained(before.network,observer,authority):
+                VpnUploadObservation.median(before.network,observer,authority);
             boolean ipv6=sample.peer.contains(":");
             String independent=ipv6?first.ipv6:first.ipv4;
             if(!sample.peer.equals(independent))
@@ -488,30 +491,32 @@ final class ControlVpnVerification {
             byte[] fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(
                 (observer.revision+"\n"+sample.peer).getBytes(StandardCharsets.UTF_8));
             String peer=android.util.Base64.encodeToString(fingerprint,android.util.Base64.NO_WRAP);
-            JSONObject result=new JSONObject().put("ok",true).put("measurement","short_acknowledged_upload")
-                .put("sample_bytes",VpnUploadObservation.BYTES).put("samples",VpnUploadObservation.SAMPLES)
-                .put("median_sample_mbps",sample.mbps).put("observed_family",family)
+            JSONObject result=new JSONObject().put("ok",true)
+                .put("measurement",sustained?"sustained_acknowledged_upload":"short_acknowledged_upload")
+                .put("acknowledged_bytes",sample.acknowledgedBytes).put("samples",sample.acceptedSamples)
+                .put("complete_window",sample.complete).put("sample_seconds",sample.elapsedNs/1e9)
+                .put("sample_mbps",sample.mbps).put("observed_family",family)
                 .put("physical_transport",before.transport).put("observer_peer_agreement",true)
                 .put("external_dns_leak_test_verified",false).put("sustained_bidirectional_target_verified",false);
             if(baseline){
-                boolean saved=handle!=0&&bootCount(context)>=0;
+                boolean saved=sample.complete&&handle!=0&&bootCount(context)>=0;
                 if(saved&&!bindBaseline(context,prefs.edit()
-                    .putString("upload_transport",before.transport).putString("upload_family",family)
-                    .putString("upload_receiver_revision",observer.revision).putString("upload_peer",peer)
-                    .putString("upload_mbps",Double.toString(sample.mbps)),"upload",handle).commit())
+                    .putString(prefix+"_transport",before.transport).putString(prefix+"_family",family)
+                    .putString(prefix+"_receiver_revision",observer.revision).putString(prefix+"_peer",peer)
+                    .putString(prefix+"_mbps",Double.toString(sample.mbps)),prefix,handle).commit())
                     throw new IllegalStateException("Upload baseline could not be saved");
                 return result.put("baseline_saved",saved);
             }
-            boolean comparable=comparableBaseline(context,prefs,"upload",before,handle,SUSTAINED_BASELINE_AGE)&&
-                family.equals(prefs.getString("upload_family",""))&&
-                observer.revision.equals(prefs.getString("upload_receiver_revision",""));
-            String previousPeer=prefs.getString("upload_peer","");
+            boolean comparable=comparableBaseline(context,prefs,prefix,before,handle,SUSTAINED_BASELINE_AGE)&&
+                family.equals(prefs.getString(prefix+"_family",""))&&
+                observer.revision.equals(prefs.getString(prefix+"_receiver_revision",""));
+            String previousPeer=prefs.getString(prefix+"_peer","");
             boolean replaced=comparable&&!previousPeer.isEmpty()&&!peer.equals(previousPeer)&&measuredPeer(tunnel,tunnelAfter);
-            double previous=Double.parseDouble(prefs.getString("upload_mbps","0"));
+            double previous=Double.parseDouble(prefs.getString(prefix+"_mbps","0"));
             double ratio=VpnEvidencePolicy.ratio(previous,sample.mbps);
             return result.put("baseline_available",comparable).put("address_replaced_for_measured_family",replaced)
-                .put("short_upload_ratio",comparable?ratio:JSONObject.NULL)
-                .put("short_upload_meets_75_percent",replaced&&ratio>=0.75);
+                .put("upload_ratio",comparable?ratio:JSONObject.NULL)
+                .put("upload_meets_75_percent",sample.complete&&replaced&&ratio>=0.75);
         }finally{MEASURING.set(false);}
     }
 

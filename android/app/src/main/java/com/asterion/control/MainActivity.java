@@ -1017,7 +1017,11 @@ public final class MainActivity extends Activity {
     page.heading("Measurement");
     if(configured)page.row("activity",activeVpnRoute()?"Compare VPN upload":"Record direct upload baseline",
       "Three 4 MiB samples on this connection",()->{
-        page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute());
+        page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute(),false);
+      });
+    if(configured)page.row("activity",activeVpnRoute()?"Compare sustained VPN upload":"Record sustained direct upload",
+      "30-second sample with a 512 MiB ceiling",()->{
+        page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute(),true);
       });
     if(configured)page.row("globe",activeVpnRoute()?"Observe VPN DNS resolvers":"Record direct DNS resolvers",
       "Fresh challenge in your delegated test zone",()->{
@@ -1064,25 +1068,29 @@ public final class MainActivity extends Activity {
     });
     page.show();
   }
-  private void confirmVpnUpload(boolean baseline){
+  private void confirmVpnUpload(boolean baseline,boolean sustained){
     new AlertDialog.Builder(this).setTitle(baseline?"Record direct upload baseline":"Compare VPN upload")
-      .setMessage("Send 12 MiB of generated data to the configured HTTPS receiver. It sees your public address. "+
+      .setMessage((sustained?"Send generated data for about 30 seconds, up to 512 MiB.":
+          "Send 12 MiB of generated data.")+" The configured HTTPS receiver sees your public address. "+
         "Use the same physical network for both checks and compare within 15 minutes. "+
-        "This is a short upload diagnostic, not sustained speed or a DNS leak test.")
+        "This measures upload only; it is not a DNS leak test.")
       .setNegativeButton("Cancel",null).setPositiveButton("Measure upload",(dialog,which)->{
         final android.content.Context app=getApplicationContext();
         try{vpnObservationIo.execute(()->{
           String summary;
           try{
-            JSONObject row=ControlVpnVerification.measureUpload(app,baseline);
-            summary=String.format(Locale.ROOT,"Median acknowledged upload: %.2f Mbps · %s",row.getDouble("median_sample_mbps"),
-                row.getString("observed_family"));
+            JSONObject row=ControlVpnVerification.measureUpload(app,baseline,sustained);
+            summary=String.format(Locale.ROOT,"%s acknowledged upload: %.2f Mbps · %s",sustained?"Sustained":"Median short",
+                row.getDouble("sample_mbps"),row.getString("observed_family"));
+            if(sustained)summary+=String.format(Locale.ROOT,"\n%.1f s · %d MiB independently received%s",
+                row.getDouble("sample_seconds"),row.getLong("acknowledged_bytes")/(1024*1024),
+                row.optBoolean("complete_window")?"":" · incomplete comparison window");
             if(baseline)summary+=row.optBoolean("baseline_saved")?
-                "\nDirect baseline saved for this network and boot.":"\nPhysical network identity unavailable; baseline not saved.";
+                "\nDirect baseline saved for this network and boot.":"\nMeasurement or physical network identity did not qualify; baseline not saved.";
             else if(row.optBoolean("baseline_available")){
-              summary+=String.format(Locale.ROOT,"\n%.0f%% of direct upload.",100*row.getDouble("short_upload_ratio"));
-              summary+=row.optBoolean("short_upload_meets_75_percent")?
-                "\nThe short upload met the 75% target.":"\nThe short upload target was not established.";
+              summary+=String.format(Locale.ROOT,"\n%.0f%% of direct upload.",100*row.getDouble("upload_ratio"));
+              summary+=row.optBoolean("upload_meets_75_percent")?
+                "\nThe measured upload met the 75% target.":"\nThe upload target was not established.";
             }else summary+="\nNo matched direct baseline for this observer, network and address family.";
           }catch(Exception unavailable){
             summary="No acknowledged upload comparison. Check that the receiver, observed egress and network are stable.";
