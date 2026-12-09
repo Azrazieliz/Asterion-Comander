@@ -930,6 +930,20 @@ public final class MainActivity extends Activity {
             "No comparable exit-country baseline")+(row.has("ipv4_changed")?
             "\nIPv4 address "+(row.optBoolean("ipv4_changed")?"changed":"unchanged"):"")+(row.has("ipv6_changed")?
             "\nIPv6 address "+(row.optBoolean("ipv6_changed")?"changed":"unchanged"):""));
+          String transition=row.optString("vpn_exit_transition","");
+          switch(transition){
+            case "both_families_changed_between_30_and_60_minute_observations":
+              compare.append("\nBoth VPN addresses changed between checks 30–60 minutes apart. Automatic rotation not verified.");break;
+            case "both_families_changed":
+              compare.append("\nBoth VPN addresses changed since the previous comparable check.");break;
+            case "one_address_family_changed":
+              compare.append("\nOnly one VPN address changed since the previous comparable check.");break;
+            case "single_measured_family_changed":
+              compare.append("\nThe observed VPN address changed. The other address family could not be compared.");break;
+            case "observed_addresses_unchanged":
+              compare.append("\nNo observed VPN address changed since the previous comparable check.");break;
+            default:break;
+          }
           state.setText("Measured just now");state.setTextColor(DesignSystem.TEAL);
           holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!ip.isEmpty()||!v6.isEmpty());
         });

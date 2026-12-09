@@ -120,6 +120,17 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.sameBaseline(4,4,-1,-1,3,100));
         expect(false,VpnEvidencePolicy.sameBaseline(4,4,8,8,-2,100));
         expect(false,VpnEvidencePolicy.sameBaseline(4,4,8,8,100,100));
+        String old6="2606:4700:4700::1111",new6="2606:4700:4700::1001";
+        expect("both_families_changed_between_30_and_60_minute_observations",
+            VpnEvidencePolicy.observedExitTransition(true,1800000,"1.1.1.1",old6,"8.8.8.8",new6));
+        expect("both_families_changed",
+            VpnEvidencePolicy.observedExitTransition(true,1800001/2,"1.1.1.1",old6,"8.8.8.8",new6));
+        expect("one_address_family_changed",
+            VpnEvidencePolicy.observedExitTransition(true,2400000,"1.1.1.1",old6,"8.8.8.8",old6));
+        expect("single_measured_family_changed",
+            VpnEvidencePolicy.observedExitTransition(true,2400000,"1.1.1.1","","8.8.8.8",new6));
+        expect("no_comparable_previous_exit",
+            VpnEvidencePolicy.observedExitTransition(false,2400000,"1.1.1.1",old6,"8.8.8.8",new6));
         expect(0.75,VpnEvidencePolicy.ratio(100,75));
         expect(0.0,VpnEvidencePolicy.ratio(0,75));
         expect(0.0,VpnEvidencePolicy.ratio(Double.NaN,75));

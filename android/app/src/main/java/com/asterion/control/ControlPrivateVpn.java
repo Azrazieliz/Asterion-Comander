@@ -126,6 +126,41 @@ final class ControlPrivateVpn {
       clear.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
     return iv+":"+ciphertext;
   }
+  private static final String EXIT_SAMPLE_KEY="last_verified_exit_sample_v1";
+  private static final byte[] EXIT_SAMPLE_AAD="Asterion Control verified VPN exit sample v1".getBytes(StandardCharsets.UTF_8);
+
+  static synchronized JSONObject previousExitSample(Context c)throws Exception{
+    String[] envelope=pref(c).getString(EXIT_SAMPLE_KEY,"").split(":",-1);
+    if(envelope.length!=2||envelope[0].isEmpty()||envelope[1].length()>4096)return null;
+    byte[] iv=Base64.decode(envelope[0],Base64.DEFAULT);
+    if(iv.length!=12)return null;
+    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+    cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,iv));
+    cipher.updateAAD(EXIT_SAMPLE_AAD);
+    return new JSONObject(new String(cipher.doFinal(Base64.decode(envelope[1],Base64.DEFAULT)),
+        StandardCharsets.UTF_8));
+  }
+
+  static synchronized boolean recordExitSample(Context c,String observedProfile,long generation,long underlay,
+       JSONObject sample)throws Exception{
+    if(!currentExitSampleAuthority(c,observedProfile,generation,underlay))return false;
+    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+    cipher.init(Cipher.ENCRYPT_MODE,key());
+    cipher.updateAAD(EXIT_SAMPLE_AAD);
+    String sealed=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+":"+
+        Base64.encodeToString(cipher.doFinal(sample.toString().getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+    if(!currentExitSampleAuthority(c,observedProfile,generation,underlay))return false;
+    SharedPreferences settings=pref(c);
+    if(!settings.edit().putString(EXIT_SAMPLE_KEY,sealed).commit())return false;
+    if(currentExitSampleAuthority(c,observedProfile,generation,underlay))return true;
+    if(sealed.equals(settings.getString(EXIT_SAMPLE_KEY,"")))settings.edit().remove(EXIT_SAMPLE_KEY).commit();
+    return false;
+  }
+
+  private static boolean currentExitSampleAuthority(Context c,String profile,long generation,long underlay)throws Exception{
+    return !TRANSITION.get()&&tunnelUp()&&generation==TUNNEL_GENERATION.get()&&underlay==underlayGeneration()&&
+        VpnEvidencePolicy.sameExitProfile(profile,exitProfileIdentity(c));
+  }
   private static String decrypt(Context c)throws Exception{
     String encoded=pref(c).getString("encrypted_configuration","");
     String[] fields=encoded.split(":",-1);

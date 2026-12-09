@@ -151,6 +151,19 @@ final class VpnEvidencePolicy {
         if(original.isEmpty()||observed.isEmpty())return "inconclusive_ipv6_unavailable";
         return original.equals(observed)?"unchanged_ipv6_possible_leak":"ipv6_address_changed";
     }
+    static String observedExitTransition(boolean sameRoute,long age,String old4,String old6,String new4,String new6){
+        if(!sameRoute||age<=0||age>24L*60*60*1000)return "no_comparable_previous_exit";
+        String a4=observedPublicAddress(old4,false),b4=observedPublicAddress(new4,false);
+        String a6=observedPublicAddress(old6,true),b6=observedPublicAddress(new6,true);
+        boolean valid4=!a4.isEmpty()&&!b4.isEmpty(),valid6=!a6.isEmpty()&&!b6.isEmpty();
+        if(!valid4&&!valid6)return "no_comparable_previous_exit";
+        boolean changed4=valid4&&!a4.equals(b4),changed6=valid6&&!a6.equals(b6);
+        if(!changed4&&!changed6)return "observed_addresses_unchanged";
+        if(valid4&&valid6&&changed4!=changed6)return "one_address_family_changed";
+        if(!valid4||!valid6)return "single_measured_family_changed";
+        return age>=30L*60*1000&&age<=60L*60*1000?
+            "both_families_changed_between_30_and_60_minute_observations":"both_families_changed";
+    }
     static double ratio(double baseline,double measured){
         return Double.isFinite(baseline)&&Double.isFinite(measured)&&baseline>0&&measured>=0?measured/baseline:0;
     }

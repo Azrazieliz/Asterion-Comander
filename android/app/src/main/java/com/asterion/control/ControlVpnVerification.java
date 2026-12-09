@@ -140,6 +140,27 @@ final class ControlVpnVerification {
             boolean ourTunnel=measuredPeer(tunnelBefore,tunnelAfter);
             receipt.put("tunnel_traffic_observed_during_measurement",ourTunnel);
             boolean fullRoute=VpnEvidencePolicy.fullRoute(before.vpn,before.validated,before.covered4,before.covered6,before.dns);
+            if(!profile.isEmpty()&&ourTunnel&&fullRoute&&matches&&handle!=0&&boot>=0){
+                long generation=tunnelAfter.optLong("tunnel_generation",-1);
+                JSONObject previousSample=null;
+                try{previousSample=ControlPrivateVpn.previousExitSample(context);}catch(Exception unavailable){}
+                boolean retained=false;
+                try{
+                    JSONObject sample=new JSONObject().put("boot",boot).put("network",handle).put("elapsed",now)
+                        .put("ipv4",ipv4).put("ipv6",ipv6);
+                    retained=ControlPrivateVpn.recordExitSample(context,profile,generation,before.underlay,sample);
+                }catch(Exception unavailable){}
+                receipt.put("verified_exit_sample_saved",retained).put("automatic_rotation_verified",false);
+                if(retained&&previousSample!=null){
+                    long elapsed=now-previousSample.optLong("elapsed",now);
+                    String transition=VpnEvidencePolicy.observedExitTransition(
+                        previousSample.optInt("boot",-1)==boot&&previousSample.optLong("network",0)==handle,elapsed,
+                        previousSample.optString("ipv4",""),previousSample.optString("ipv6",""),ipv4,ipv6);
+                    receipt.put("vpn_exit_transition",transition);
+                    if(!"no_comparable_previous_exit".equals(transition))
+                        receipt.put("vpn_exit_observation_interval_ms",elapsed);
+                }
+            }
             if(!profile.isEmpty()&&ourTunnel&&fullRoute&&!country.isEmpty()){
                 boolean retained=false;
                 try{retained=ControlPrivateVpn.recordExitObservation(context,profile,tunnelAfter.optLong("tunnel_generation",-1),
