@@ -118,6 +118,7 @@ final class ControlVpnVerification {
                 .put("country_source",country.isEmpty()?JSONObject.NULL:"Cloudflare trace")
                 .put("vpn_route_observed",before.vpn)
                 .put("public_route_coverage",before.covered4&&before.covered6)
+                .put("configured_dns_routes_covered",before.dnsRoutesCovered)
                 .put("physical_transport",before.transport).put("measurement_timestamp_ms",System.currentTimeMillis())
                 .put("provider_country_verified",false).put("gps_location_measured",false);
             SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
@@ -139,7 +140,7 @@ final class ControlVpnVerification {
                 boot,prefs.getInt("exit_normal_boot",-1),age,BASELINE_MAX_AGE_MS);
             boolean ourTunnel=measuredPeer(tunnelBefore,tunnelAfter);
             receipt.put("tunnel_traffic_observed_during_measurement",ourTunnel);
-            boolean fullRoute=VpnEvidencePolicy.fullRoute(before.vpn,before.validated,before.covered4,before.covered6,before.dns);
+            boolean fullRoute=before.fullTunnelRoute();
             if(!profile.isEmpty()&&ourTunnel&&fullRoute&&matches&&handle!=0&&boot>=0){
                 long generation=tunnelAfter.optLong("tunnel_generation",-1);
                 JSONObject previousSample=null;
@@ -251,7 +252,7 @@ final class ControlVpnVerification {
     }
 
     private static final class RouteSnapshot{
-        final Network network;final long underlay;final boolean vpn,validated,default4,default6,covered4,covered6,privateDns;
+        final Network network;final long underlay;final boolean vpn,validated,default4,default6,covered4,covered6,privateDns,dnsRoutesCovered;
         final String transport,privateDnsServer;final int dns;final byte[] pairedException;
         final java.util.List<String> routeIdentity,dnsIdentity;
         long physicalHandle(Context context){
@@ -300,10 +301,10 @@ final class ControlVpnVerification {
             boolean v4=false,v6=false;
             java.util.List<VpnRouteScope.Prefix> routes=new java.util.ArrayList<>();
             for(RouteInfo route:link.getRoutes()){
-                if(android.os.Build.VERSION.SDK_INT>=33&&route.getType()!=RouteInfo.RTN_UNICAST)continue;
+                boolean unicast=android.os.Build.VERSION.SDK_INT<33||route.getType()==RouteInfo.RTN_UNICAST;
                 android.net.IpPrefix destination=route.getDestination();
-                routes.add(new VpnRouteScope.Prefix(destination.getAddress().getAddress(),destination.getPrefixLength()));
-                if(route.isDefaultRoute()){
+                routes.add(new VpnRouteScope.Prefix(destination.getAddress().getAddress(),destination.getPrefixLength(),unicast));
+                if(unicast&&route.isDefaultRoute()){
                     if(destination.getAddress() instanceof Inet6Address)v6=true;else v4=true;
                 }
             }
@@ -311,17 +312,24 @@ final class ControlVpnVerification {
             covered4=VpnRouteScope.coversExcept(routes,4,pairedException!=null&&pairedException.length==4?pairedException:null);
             covered6=VpnRouteScope.coversExcept(routes,16,pairedException!=null&&pairedException.length==16?pairedException:null);
             dns=link.getDnsServers().size();privateDns=link.isPrivateDnsActive();
+            boolean resolversCovered=dns>0;
+            for(InetAddress addr:link.getDnsServers())
+                resolversCovered&=VpnRouteScope.unicastTo(routes,addr.getAddress());
+            dnsRoutesCovered=resolversCovered;
             privateDnsServer=link.getPrivateDnsServerName();
             routeIdentity=new java.util.ArrayList<>();for(RouteInfo r:link.getRoutes())routeIdentity.add(r.toString());
             java.util.Collections.sort(routeIdentity);
             dnsIdentity=new java.util.ArrayList<>();for(InetAddress addr:link.getDnsServers())dnsIdentity.add(addr.getHostAddress());
+        }
+        boolean fullTunnelRoute(){
+            return dnsRoutesCovered&&VpnEvidencePolicy.fullRoute(vpn,validated,covered4,covered6,dns);
         }
         boolean stable(RouteSnapshot other){return VpnEvidencePolicy.sameUnderlay(underlay,other.underlay)&&
             VpnEvidencePolicy.sameUnderlay(underlay,ControlPrivateVpn.underlayGeneration())&&
             network.equals(other.network)&&vpn==other.vpn&&validated==other.validated&&
             transport.equals(other.transport)&&default4==other.default4&&default6==other.default6&&
             covered4==other.covered4&&covered6==other.covered6&&Arrays.equals(pairedException,other.pairedException)&&
-            dns==other.dns&&privateDns==other.privateDns&&java.util.Objects.equals(privateDnsServer,other.privateDnsServer)&&routeIdentity.equals(other.routeIdentity)&&dnsIdentity.equals(other.dnsIdentity);}
+            dns==other.dns&&dnsRoutesCovered==other.dnsRoutesCovered&&privateDns==other.privateDns&&java.util.Objects.equals(privateDnsServer,other.privateDnsServer)&&routeIdentity.equals(other.routeIdentity)&&dnsIdentity.equals(other.dnsIdentity);}
     }
 
     /** Must run off UI thread and only after an explicit owner button press. */
@@ -339,8 +347,7 @@ final class ControlVpnVerification {
         if(!baseline&&(!active||!beforeRoute.vpn))throw new IllegalStateException("No active Asterion WireGuard network route");
         if(!beforeRoute.validated||!VpnEvidencePolicy.knownTransport(beforeRoute.transport))
             throw new IllegalStateException("validated_known_network_required");
-        if(!baseline&&!VpnEvidencePolicy.fullRoute(beforeRoute.vpn,beforeRoute.validated,
-            beforeRoute.covered4,beforeRoute.covered6,beforeRoute.dns))
+        if(!baseline&&!beforeRoute.fullTunnelRoute())
             throw new IllegalStateException("full_vpn_route_not_observed");
         SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
         if(baseline&&!prefs.edit().remove("baseline_timestamp_ms").remove("baseline_elapsed_ms").commit())
@@ -376,6 +383,7 @@ final class ControlVpnVerification {
             .put("public_ipv6_route_coverage",beforeRoute.covered6)
             .put("paired_private_host_exception",beforeRoute.pairedException!=null)
             .put("configured_dns_server_count",beforeRoute.dns)
+            .put("configured_dns_routes_covered",beforeRoute.dnsRoutesCovered)
             .put("android_private_dns_active",beforeRoute.privateDns)
             .put("dns_resolution_through_selected_network",dnsResolved)
             .put("external_dns_leak_test_verified",false)
@@ -406,8 +414,7 @@ final class ControlVpnVerification {
         String oldIpv6=prefs.getString("untunnelled_ipv6","");
         boolean valid=(!oldIp.isEmpty()||!oldIpv6.isEmpty())&&
             comparableBaseline(context,prefs,"baseline",beforeRoute,physicalHandle,BASELINE_MAX_AGE_MS);
-        boolean route=VpnEvidencePolicy.fullRoute(beforeRoute.vpn,beforeRoute.validated,
-            beforeRoute.covered4,beforeRoute.covered6,beforeRoute.dns);
+        boolean route=beforeRoute.fullTunnelRoute();
         boolean different=VpnEvidencePolicy.exitReplaced(valid,route,peer,oldIp,ip);
         boolean different6=VpnEvidencePolicy.exitReplaced(valid,route,peer,oldIpv6,ipv6);
         result.put("phase","tunnel_check").put("baseline_available",valid)
@@ -449,8 +456,7 @@ final class ControlVpnVerification {
                 throw new IllegalStateException("validated_known_network_required");
             if(baseline?(active||initial.vpn):(!active||!initial.vpn))
                 throw new IllegalStateException("incorrect_vpn_measurement_phase");
-            if(!baseline&&!VpnEvidencePolicy.fullRoute(initial.vpn,initial.validated,
-                initial.covered4,initial.covered6,initial.dns))
+            if(!baseline&&!initial.fullTunnelRoute())
                 throw new IllegalStateException("full_vpn_route_not_observed");
             SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
             if(baseline&&!prefs.edit().remove("long_timestamp_ms").remove("long_elapsed_ms").commit())
@@ -510,6 +516,7 @@ final class ControlVpnVerification {
                 .put("measurement_timestamp_ms",now)
                 .put("physical_transport",initial.transport)
                 .put("peer_reachability_verified",peer).put("sample_mbps",mbps)
+                .put("configured_dns_routes_covered",initial.dnsRoutesCovered)
                 .put("external_dns_leak_test_verified",false)
                 .put("ipv6_leak_free_verified",false)
                 .put("provider_country_verified",false)
@@ -525,7 +532,7 @@ final class ControlVpnVerification {
             double old=Double.parseDouble(prefs.getString("long_mbps","0"));
             boolean comparable=comparableBaseline(context,prefs,"long",initial,physicalHandle,SUSTAINED_BASELINE_AGE)&&
                 (!previous4.isEmpty()||!previous6.isEmpty())&&Double.isFinite(old)&&old>0;
-            boolean route=stable&&VpnEvidencePolicy.fullRoute(initial.vpn,initial.validated,initial.covered4,initial.covered6,initial.dns);
+            boolean route=stable&&initial.fullTunnelRoute();
             boolean replaced=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous4,first.ipv4);
             boolean replaced6=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous6,first.ipv6);
             double ratio=VpnEvidencePolicy.ratio(old,mbps);

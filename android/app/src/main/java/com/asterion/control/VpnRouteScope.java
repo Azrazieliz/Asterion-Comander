@@ -1,8 +1,6 @@
 package com.asterion.control;
 
-import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /** Verify complete containment of a split subnet in an approved private range. */
@@ -22,10 +20,12 @@ final class VpnRouteScope {
     static final class Prefix {
         final byte[] address;
         final int bits;
-        Prefix(byte[] address,int bits){
+        final boolean unicast;
+        Prefix(byte[] address,int bits){this(address,bits,true);}
+        Prefix(byte[] address,int bits,boolean unicast){
             if(address==null||(address.length!=4&&address.length!=16)||bits<0||bits>address.length*8)
                 throw new IllegalArgumentException("Invalid route");
-            this.address=address.clone();this.bits=bits;
+            this.address=address.clone();this.bits=bits;this.unicast=unicast;
             for(int i=bits;i<address.length*8;i++)
                 this.address[i/8]&=(byte)~(0x80>>(i%8));
         }
@@ -52,35 +52,65 @@ final class VpnRouteScope {
         for(int bit=route.bits;bit<host.length*8;bit++){
             byte[] sibling=host.clone();
             sibling[bit/8]^=(byte)(0x80>>(bit%8));
-            result.add(new Prefix(sibling,bit+1));
+            result.add(new Prefix(sibling,bit+1,route.unicast));
         }
         return result;
     }
 
-    /** Verify the actual union of installed unicast routes. No assumption
-     * that a backend UP flag or two /1 route labels imply full coverage. */
+    private static int bit(byte[] address,int depth){
+        return (address[depth/8]>>>(7-depth%8))&1;
+    }
+
+    /** Effective longest-prefix result. Equal-length conflicting entries are
+     * ambiguous, so never use them as positive evidence. */
+    static boolean unicastTo(List<Prefix> routes,byte[] address){
+        int best=-1;
+        boolean unicast=false;
+        for(Prefix route:routes){
+            if(route.bits<best||!route.contains(address))continue;
+            unicast=route.bits==best?unicast&&route.unicast:route.unicast;
+            best=route.bits;
+        }
+        return unicast;
+    }
+
+    private static final class Node{
+        Node left,right;
+        boolean includes,blocks,exception;
+        Node insert(byte[] address,int bits){
+            Node node=this;
+            for(int depth=0;depth<bits;depth++){
+                if(bit(address,depth)==0){
+                    if(node.left==null)node.left=new Node();
+                    node=node.left;
+                }else{
+                    if(node.right==null)node.right=new Node();
+                    node=node.right;
+                }
+            }
+            return node;
+        }
+        static boolean covered(Node node,boolean inherited){
+            if(node==null)return inherited;
+            boolean unicast=node.blocks?false:node.includes||inherited;
+            if(node.exception)return !unicast;
+            return covered(node.left,unicast)&&covered(node.right,unicast);
+        }
+    }
+
+    /** Verify the effective VPN coverage, not the union of unicast entries:
+     * a more specific throw/unreachable entry can shadow a default route.
+     * Only the one exact, independently paired private host may be omitted. */
     static boolean coversExcept(List<Prefix> routes,int bytes,byte[] exception){
         if(bytes!=4&&bytes!=16)return false;
         if(exception!=null&&(!pairedPrivateHost(exception)||exception.length!=bytes))return false;
-        BigInteger limit=BigInteger.ONE.shiftLeft(bytes*8);
-        BigInteger excluded=exception==null?null:new BigInteger(1,exception);
-        List<BigInteger[]> intervals=new ArrayList<>();
+        Node root=new Node();
         for(Prefix route:routes){
             if(route.address.length!=bytes)continue;
-            BigInteger start=new BigInteger(1,route.address);
-            BigInteger end=start.add(BigInteger.ONE.shiftLeft(bytes*8-route.bits));
-            if(excluded!=null&&start.compareTo(excluded)<=0&&end.compareTo(excluded)>0)
-                return false;
-            intervals.add(new BigInteger[]{start,end});
+            Node leaf=root.insert(route.address,route.bits);
+            if(route.unicast)leaf.includes=true;else leaf.blocks=true;
         }
-        intervals.sort((a,b)->a[0].compareTo(b[0]));
-        BigInteger next=BigInteger.ZERO;
-        for(BigInteger[] interval:intervals){
-            if(excluded!=null&&next.equals(excluded))next=next.add(BigInteger.ONE);
-            if(interval[0].compareTo(next)>0)return false;
-            if(interval[1].compareTo(next)>0)next=interval[1];
-        }
-        if(excluded!=null&&next.equals(excluded))next=next.add(BigInteger.ONE);
-        return next.equals(limit);
+        if(exception!=null)root.insert(exception,bytes*8).exception=true;
+        return Node.covered(root,false);
     }
 }

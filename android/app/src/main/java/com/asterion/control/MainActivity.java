@@ -922,7 +922,9 @@ public final class MainActivity extends Activity {
           ipv6.setText(v6.isEmpty()?"Unavailable":v6);
           country.setText(code.isEmpty()?countryName:countryName+" ("+code+")");
           route.setText((row.optBoolean("vpn_route_observed")?"VPN":"Direct")+" · "+row.optString("physical_transport","unknown")+
-            (row.optBoolean("vpn_route_observed")?(row.optBoolean("public_route_coverage")?" · IPv4/IPv6 routes covered":" · Partial/unverified public routes"):""));
+            (row.optBoolean("vpn_route_observed")?(row.optBoolean("public_route_coverage")?" · IPv4/IPv6 routes covered":" · Partial/unverified public routes"):"")+
+            (row.optBoolean("vpn_route_observed")&&!row.optBoolean("configured_dns_routes_covered")?
+              " · Configured DNS routing not confirmed":""));
           String outcome=row.optString("exit_comparison"),previous=row.optString("baseline_country_code","");
           compare.setText(("normal_baseline".equals(outcome)?"Direct-network baseline saved":
             "different_country".equals(outcome)?"Observed country changed from "+previous+" to "+code:

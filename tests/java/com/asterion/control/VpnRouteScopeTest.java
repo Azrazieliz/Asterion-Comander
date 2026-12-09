@@ -24,6 +24,30 @@ public final class VpnRouteScopeTest {
     var incomplete=new java.util.ArrayList<>(routes);incomplete.remove(0);
     check(!VpnRouteScope.coversExcept(incomplete,pc.length,pc),"Missing public route must fail");
   }
+  private static void effectiveRoutes(String zero,String hole,String halfA,String halfB,String resolver,int mask)throws Exception{
+    byte[] host=ip(resolver);
+    var routes=new java.util.ArrayList<VpnRouteScope.Prefix>();
+    routes.add(new VpnRouteScope.Prefix(ip(zero),0));
+    routes.add(new VpnRouteScope.Prefix(ip(hole),mask,false));
+    check(!VpnRouteScope.coversExcept(routes,host.length,null),"Specific exclusion overrides default");
+    check(!VpnRouteScope.unicastTo(routes,host),"Excluded DNS address does not inherit default");
+    routes.add(new VpnRouteScope.Prefix(ip(hole),mask));
+    check(!VpnRouteScope.coversExcept(routes,host.length,null),"Ambiguous equal-length route cannot qualify");
+    routes.add(new VpnRouteScope.Prefix(ip(halfA),mask+1));
+    check(!VpnRouteScope.coversExcept(routes,host.length,null),"Restoring only half leaves a hole");
+    routes.add(new VpnRouteScope.Prefix(ip(halfB),mask+1));
+    check(VpnRouteScope.coversExcept(routes,host.length,null),"Both more specific routes restore coverage");
+    check(VpnRouteScope.unicastTo(routes,host),"Restored DNS address has effective coverage");
+  }
+  private static void explicitPairedThrow(String host)throws Exception{
+    byte[] address=ip(host);
+    var all=new VpnRouteScope.Prefix(new byte[address.length],0);
+    var exclude=new VpnRouteScope.Prefix(address,address.length*8,false);
+    var routes=java.util.List.of(all,exclude);
+    check(VpnRouteScope.coversExcept(routes,address.length,address),"Exact active private exclusion");
+    check(!VpnRouteScope.coversExcept(routes,address.length,null),"No exception without verified pairing");
+    check(!VpnRouteScope.unicastTo(routes,address),"DNS at the paired exception is not routed through VPN");
+  }
   public static void main(String[] args)throws Exception{
     test("10.0.0.0",8,true);test("10.0.0.0",7,false);
     test("172.16.0.0",12,true);test("172.16.0.0",11,false);
@@ -40,6 +64,10 @@ public final class VpnRouteScopeTest {
       try{VpnRouteScope.minusHost(new VpnRouteScope.Prefix(new byte[a.length],0),a);throw new AssertionError("Non-LAN exception accepted");}
       catch(IllegalArgumentException expected){}
     }
-    System.out.println("14 VPN scope cases and exact IPv4/IPv6 host complement checks passed");
+    effectiveRoutes("0.0.0.0","203.0.113.0","203.0.113.0","203.0.113.128","203.0.113.8",24);
+    effectiveRoutes("::","2001:db8::","2001:db8::","2001:db8:8000::","2001:db8:ffff::1",32);
+    explicitPairedThrow("192.168.1.42");
+    explicitPairedThrow("fd00::42");
+    System.out.println("VPN scope, exact host complements and effective IPv4/IPv6 coverage cases passed");
   }
 }
