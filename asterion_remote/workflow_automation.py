@@ -124,7 +124,7 @@ def _approved(entry,definition):
 
 
 def _needs_exact_phone_pairing(entry):
-    return any(s.get("kind") in ("input","await_partner_operation") for s in entry["definition"]["steps"])
+    return any(s.get("kind") in ("input","await_partner_operation","assert_partner_capability") for s in entry["definition"]["steps"])
 
 def _pairing_digest(pairing):
     if not isinstance(pairing,dict) or not isinstance(pairing.get("token"),str) or len(pairing["token"])<32:
@@ -139,7 +139,7 @@ def _workflow_allowed(entry):
     # coordinate fallback. The owner approves the exact ordered definition.
     doc=entry["definition"];steps=doc["steps"]
     read_only=("health","wait","capture","assert_text","window",
-               "assert_window","assert_package","await_package","assert_view","await_partner_operation")
+               "assert_window","assert_package","await_package","assert_view","await_partner_operation","assert_partner_capability")
     for i,step in enumerate(steps):
         if step.get("kind") in read_only:continue
         if step.get("kind")!="input" or not doc.get("stop_on_error",True):

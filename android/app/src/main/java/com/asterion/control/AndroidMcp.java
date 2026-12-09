@@ -81,6 +81,9 @@ final class AndroidMcp {
     tools.put(tool("control_phone_app_invoke","Invoke an owner-approved partner action once with a durable idempotency key",
       args("package","string","action","string","request_id","string","payload","object"),
       "package","action","request_id"));
+    tools.put(tool("control_phone_app_invoke_pinned","Invoke one approved signed partner action under an exact reviewed authority revision",
+      args("package","string","action","string","request_id","string","payload","object","expected_authority_revision","string"),
+      "package","action","request_id","payload","expected_authority_revision"));
     tools.put(tool("control_phone_app_operation","Read status or request cancellation of an already-submitted app operation",
       args("package","string","request_id","string","cancel","boolean"),"package","request_id"));
     tools.put(tool("control_phone_app_launch","Request app launch when Control is foreground",
@@ -221,6 +224,7 @@ final class AndroidMcp {
       case "control_phone_app_capabilities":return textContent(AppBridge.capabilities(owner,args.getString("package")));
       case "control_phone_intent_dispatch":return textContent(AppIntentFastPath.route(owner,args));
       case "control_phone_app_invoke":return textContent(AppBridge.invoke(owner,args));
+      case "control_phone_app_invoke_pinned":return textContent(AppBridge.invokePinned(owner,args));
       case "control_phone_app_operation":return textContent(AppBridge.operation(owner,
         args.getString("package"),args.getString("request_id"),args.optBoolean("cancel",false)));
       case "control_phone_app_launch":return textContent(AppCatalog.requestLaunch(owner,args.getString("package")));

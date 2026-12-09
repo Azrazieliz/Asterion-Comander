@@ -31,7 +31,7 @@ final class RemoteCapabilityPolicy {
     if("/diagnostics/events".equals(path))return STATUS; // bounded read, not a mutation
     if("/input".equals(path))return INPUT;
     if("/apps/launch".equals(path))return LAUNCH;
-    if(Set.of("/app-bridge/operation","/app-bridge/capabilities","/app-bridge/invoke","/intent/dispatch").contains(path))return PARTNER;
+    if(Set.of("/app-bridge/operation","/app-bridge/capabilities","/app-bridge/invoke","/app-bridge/invoke-pinned","/intent/dispatch").contains(path))return PARTNER;
     if(Set.of("/transfer/start","/transfer/export/list","/transfer/export/chunk").contains(path)||
        transferId(path,"/transfer/finish/")||transferId(path,"/transfer/cancel/"))return TRANSFER;
     if(Set.of("/cycles/start","/cycles/pause","/cycles/resume","/cycles/stop","/cycles/tick",
@@ -54,7 +54,7 @@ final class RemoteCapabilityPolicy {
       case "own_logcat":return DIAGNOSTICS;
       case "input":return INPUT;
       case "app_launch":return LAUNCH;
-      case "app_capabilities":case "intent_dispatch":case "app_invoke":case "app_operation":return PARTNER;
+      case "app_capabilities":case "intent_dispatch":case "app_invoke":case "app_invoke_pinned":case "app_operation":return PARTNER;
       case "transfer_start":case "transfer_chunk":case "transfer_finish":case "transfer_cancel":
       case "transfer_export_list":case "transfer_export_chunk":return TRANSFER;
       case "chat_direct":case "chat_new":case "continuation_queue":case "continuation_dispatch":

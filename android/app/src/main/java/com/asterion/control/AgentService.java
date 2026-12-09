@@ -461,6 +461,11 @@ public final class AgentService extends Service {
       catch(SecurityException e){json(out,403,error(e.getMessage()));}
       catch(Exception e){json(out,400,error(e.getMessage()));}return;
     }
+    if(method.equals("POST")&&path.equals("/app-bridge/invoke-pinned")){
+      try{json(out,200,AppBridge.invokePinned(this,body));}
+      catch(SecurityException e){json(out,403,error(e.getMessage()));}
+      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+    }
     if(method.equals("POST")&&path.equals("/app-bridge/invoke")){
       try{json(out,200,AppBridge.invoke(this,body));}
       catch(SecurityException e){json(out,403,error(e.getMessage()));}

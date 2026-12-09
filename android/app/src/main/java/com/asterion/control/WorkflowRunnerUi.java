@@ -402,6 +402,7 @@ final class WorkflowRunnerUi {
             case "assert_window"->"Check active Windows window";
             case "assert_package","await_package"->"Check foreground app";
             case "assert_view"->"Check a visible app control";
+            case "assert_partner_capability"->"Verify approved app capability";
             case "partner_invoke"->"Request approved app action";
             case "await_partner_operation"->"Check app action result";
             default->"Unknown operation";

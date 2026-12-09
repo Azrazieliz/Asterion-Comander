@@ -44,7 +44,7 @@ def _valid_partner_package(value):
 
 class Step(BaseModel):
     kind: Literal["input","wait","assert_text","capture","health","window","assert_window","assert_package","await_package","assert_view",
-                  "partner_invoke","await_partner_operation"]
+                  "partner_invoke","await_partner_operation","assert_partner_capability"]
     device: Literal["phone","pc"] | None = None
     payload: dict[str,Any] = Field(default_factory=dict)
     wait_ms: int = Field(default=0,ge=0,le=10000)
@@ -63,11 +63,24 @@ class Step(BaseModel):
             PhoneInput(**self.payload)
         if self.kind=="partner_invoke":
             pkg,action,data=(self.payload.get(name) for name in ("package","action","arguments"))
-            if (set(self.payload)!={"package","action","arguments"} or not _valid_partner_package(pkg) or
+            preflight=self.payload.get("capability_step")
+            supported_keys=({"package","action","arguments"},{"package","action","arguments","capability_step"})
+            if (set(self.payload) not in supported_keys or not _valid_partner_package(pkg) or
+                ("capability_step" in self.payload and
+                 (type(preflight) is not int or preflight<0 or preflight not in (self.depends_on or []))) or
                 not isinstance(action,str) or not _PARTNER_ACTION.fullmatch(action) or not isinstance(data,dict) or
                 len(json.dumps(data,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode("utf-8"))>4096 or
                 self.wait_ms or self.text is not None):
                 raise ValueError("Exact signed partner action and arguments required")
+        elif self.kind=="assert_partner_capability":
+            p=self.payload
+            if (set(p)!={"package","action","intent","module","authority_revision"} or
+                not _valid_partner_package(p.get("package")) or
+                any(not isinstance(p.get(k),str) or not _PARTNER_ACTION.fullmatch(p[k]) for k in ("action","intent")) or
+                not isinstance(p.get("module"),str) or (p["module"] and not _PARTNER_ACTION.fullmatch(p["module"])) or
+                not isinstance(p.get("authority_revision"),str) or not re.fullmatch(r"[a-f0-9]{64}",p["authority_revision"]) or
+                self.wait_ms or self.text is not None):
+                raise ValueError("Exact reviewed partner capability and authority revision required")
         elif self.kind=="await_partner_operation":
             p=self.payload
             explicit=(set(p)=={"package","request_id"} and _valid_partner_package(p.get("package")) and
@@ -96,12 +109,17 @@ class SessionRequest(BaseModel):
             raise ValueError("Step device conflicts with session device")
         for i,step in enumerate(self.steps):
             target=step.device or self.device
-            if (step.kind in ("assert_package","await_package","assert_view","partner_invoke","await_partner_operation") or
+            if (step.kind in ("assert_package","await_package","assert_view","partner_invoke","await_partner_operation","assert_partner_capability") or
                 step.kind=="input" and step.payload.get("action")=="click_view") and target!="phone":
                 raise ValueError("Android package assertion requires phone target")
             dependencies=step.depends_on or []
             if len(set(dependencies))!=len(dependencies) or any(not 0<=index<i for index in dependencies):
                 raise ValueError("Step dependencies must identify distinct preceding steps")
+            if step.kind=="partner_invoke" and "capability_step" in step.payload:
+                check=self.steps[step.payload["capability_step"]]
+                if (check.kind!="assert_partner_capability" or
+                    any(step.payload[name]!=check.payload[name] for name in ("package","action"))):
+                    raise ValueError("Partner invocation must depend on its own capability assertion")
             if step.kind=="await_partner_operation" and "from_step" in step.payload:
                 launch=self.steps[step.payload["from_step"]]
                 if launch.kind!="partner_invoke" or (launch.device or self.device)!="phone":
@@ -315,6 +333,24 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
         if authority_check is not None:authority_check()
         if time.monotonic()>=deadline:raise TimeoutError("Partner observation deadline expired")
     p=step.payload
+    if step.kind=="assert_partner_capability":
+        authorize()
+        reply=phone_request("/app-bridge/capabilities","POST",{"package":p["package"]},
+            timeout=min(8.0,max(.5,deadline-time.monotonic())),expected_pairing=pairing).json()
+        authorize()
+        if (not isinstance(reply,dict) or reply.get("package")!=p["package"] or reply.get("protocol")!="asterion.v1" or
+                reply.get("ok") is not True or reply.get("owner_approved") is not True or
+                reply.get("capabilities_available") is not True or
+                reply.get("authority_revision")!=p["authority_revision"]):
+            raise PermissionError("Reviewed partner authority changed or is unavailable")
+        actions=reply.get("actions")
+        if not isinstance(actions,list) or len(actions)>80:
+            raise PermissionError("Partner capability manifest is invalid")
+        found=[item for item in actions if isinstance(item,dict) and item.get("name")==p["action"]]
+        if len(found)!=1 or found[0].get("intent")!=p["intent"] or found[0].get("module","")!=p["module"]:
+            raise PermissionError("Reviewed partner action is absent or ambiguous")
+        return {"package":p["package"],"action":p["action"],"authority_revision":p["authority_revision"],
+                "verified":True}
     if step.kind=="partner_invoke":
         package=p["package"]
         operation_id="ctl-"+key+"-"+str(index+1)
@@ -329,8 +365,13 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
             session_journal.record_partner_reference(key,index,package,operation_id,"not_dispatched")
             raise
         try:
-            response=phone_request("/app-bridge/invoke","POST",{"package":package,
-                "request_id":operation_id,"action":p["action"],"payload":p["arguments"]},
+            payload={"package":package,"request_id":operation_id,"action":p["action"],"payload":p["arguments"]}
+            if "capability_step" in p:
+                payload["expected_authority_revision"]=results[p["capability_step"]]["observation"]["authority_revision"]
+            # A dedicated route cannot be interpreted as an unpinned
+            # invocation by an older installed phone agent.
+            route="/app-bridge/invoke-pinned" if "capability_step" in p else "/app-bridge/invoke"
+            response=phone_request(route,"POST",payload,
                 timeout=min(11.0,max(.5,deadline-time.monotonic())),expected_pairing=pairing)
             status=_exact_partner_receipt(response,package,operation_id)
             if status!="completed" and status not in _PARTNER_PENDING:
@@ -450,7 +491,7 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                         if authority_check is not None and not still_authorized(i):return
                         if cancel.is_set():
                             update(key,state="cancelled",current_step=i);return
-                        if step.kind in ("partner_invoke","await_partner_operation"):
+                        if step.kind in ("partner_invoke","await_partner_operation","assert_partner_capability"):
                             observation=_perform_partner(step,key,i,results,pairing,cancel,deadline,authority_check)
                         elif result["device"]=="phone":
                             observation=perform(step,"phone",expected_pairing=pairing)

@@ -254,8 +254,19 @@ final class AppBridge {
       for(int i=0;i<knowledge.length();i++)if(category.equals(knowledge.getJSONObject(i).getString("category"))){found=true;break;}
       if(!found)missing.put(category);
     }
+    // Give dependent workflows an opaque revision, not the local
+    // approval epoch or any credential. A replacement or reapproval
+    // cannot satisfy a previous revision even if the labels match.
+    JSONArray authorityFrame=new JSONArray().put("asterion_partner_capability_v1").put(pkg)
+        .put(expected.signer).put(expected.epoch).put(expected.version).put(expected.lastUpdate)
+        .put(version).put(vetted);
+    byte[] authorityDigest=MessageDigest.getInstance("SHA-256").digest(
+        authorityFrame.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    StringBuilder revision=new StringBuilder(64);
+    for(byte part:authorityDigest)revision.append(Character.forDigit((part&255)>>>4,16)).append(Character.forDigit(part&15,16));
     return new JSONObject().put("ok",true).put("package",pkg)
         .put("protocol","asterion.v1")
+        .put("authority_revision",revision.toString())
         .put("capabilities_available",true)
         .put("owner_approved",true)
         .put("pack_version",version)
@@ -282,6 +293,12 @@ final class AppBridge {
     return new JSONObject().put("package",pkg).put("approved",approve)
       .put("protocol","asterion.v1");
   }
+  static JSONObject invokePinned(Context ctx,JSONObject input)throws Exception{
+    if(input.length()!=5||!(input.opt("expected_authority_revision") instanceof String)||
+       !input.optString("expected_authority_revision").matches("[a-f0-9]{64}")||!input.has("payload"))
+      throw new IllegalArgumentException("Exact partner authority and payload required");
+    return invoke(ctx,input);
+  }
   static JSONObject invoke(Context ctx,JSONObject input)throws Exception{
     return invoke(ctx,input,null,null,0);
   }
@@ -294,6 +311,9 @@ final class AppBridge {
       throw new IllegalArgumentException("Invalid app action or idempotency request ID");
     if(input.has("payload")&&!(input.opt("payload") instanceof JSONObject))
       throw new IllegalArgumentException("Partner payload must be a JSON object");
+    String expectedRevision=input.optString("expected_authority_revision","");
+    if(input.has("expected_authority_revision")&&(!(input.opt("expected_authority_revision") instanceof String)||
+       !expectedRevision.matches("[a-f0-9]{64}")))throw new IllegalArgumentException("Invalid partner authority revision");
     JSONObject data=input.optJSONObject("payload");
     if(data==null)data=new JSONObject();
     String payload=data.toString();
@@ -326,7 +346,8 @@ final class AppBridge {
     int routesWithAction=0;
     JSONArray actions=pack.optJSONArray("actions");
     boolean available=pack.optBoolean("ok",false)&&pack.optBoolean("capabilities_available",false)&&actions!=null;
-    boolean currentContract=selectedIntent==null||pack.optInt("pack_version",0)==selectedPack;
+    boolean currentContract=(selectedIntent==null||pack.optInt("pack_version",0)==selectedPack)&&
+        (expectedRevision.isEmpty()||expectedRevision.equals(pack.optString("authority_revision","")));
     if(available)
       for(int i=0;i<actions.length();i++){
         JSONObject offered=actions.optJSONObject(i);

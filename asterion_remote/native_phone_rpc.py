@@ -47,6 +47,7 @@ ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/ai/jobs/status"): "control_phone_ai_job",
     ("POST", "/ai/jobs/cancel"): "control_phone_ai_cancel",
     ("POST", "/app-bridge/invoke"): "control_phone_app_invoke",
+    ("POST", "/app-bridge/invoke-pinned"): "control_phone_app_invoke_pinned",
     ("POST", "/app-bridge/operation"): "control_phone_app_operation",
     ("GET", "/diagnostics/logcat"): "control_phone_own_logcat",
     ("GET", "/diagnostics/exit-history"): "control_phone_exit_history",

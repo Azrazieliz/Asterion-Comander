@@ -115,6 +115,10 @@ def _read_only_phone_operation(path,method,payload):
     # The existing Binder status endpoint uses POST to carry an exact ID.
     # Only the literal non-cancelling contract is a re-routable observation.
     if method=="GET":return True
+    if method=="POST" and path=="/app-bridge/capabilities":
+        pkg=payload.get("package") if isinstance(payload,dict) and set(payload)=={"package"} else None
+        return isinstance(pkg,str) and len(pkg)<=180 and re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){1,12}",pkg) is not None
     if (method!="POST" or path!="/app-bridge/operation" or not isinstance(payload,dict) or
         set(payload)!={"package","request_id","cancel"} or payload["cancel"] is not False):
         return False
@@ -256,7 +260,7 @@ def require_current_pairing(expected:dict) -> dict:
 
 def request(path: str, method: str='GET', payload: dict | None=None, timeout: float=5.0,
             *,expected_pairing:dict|None=None) -> httpx.Response:
-    if path not in {'/health', '/ui', '/input', '/screen', '/stream/status', '/continuation/status', '/continuation/queue', '/continuation/dispatch', '/observation/status', '/observation/events', '/observation/frame', '/voice/status', '/voice/question', '/voice/ack', '/voice/enable', '/voice/stop', '/voice/settings', '/cycles/status', '/cycles/start', '/cycles/pause', '/cycles/resume', '/cycles/stop', '/cycles/confirm-new-chat', '/network/status', '/github-bridge/status', '/performance/status', '/performance/mode', '/performance/optimize', '/diagnostics/logcat', '/diagnostics/exit-history', '/diagnostics/events', '/diagnostics/security', '/diagnostics/permissions', '/diagnostics/vpn', '/apps', '/apps/launch', '/app-bridge/apps', '/app-bridge/invoke', '/app-bridge/operation', '/app-bridge/capabilities', '/intent/dispatch', '/ai/model/status', '/ai/jobs/submit', '/ai/jobs/status', '/ai/jobs/cancel', '/continuation/ack', '/continuation/cancel', '/chat/new' } and not re.fullmatch(r'/observation/frame/frame-[0-9]{10,15}\.jpg',path) and not re.fullmatch(r'/screen/detail/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}',path):
+    if path not in {'/health', '/ui', '/input', '/screen', '/stream/status', '/continuation/status', '/continuation/queue', '/continuation/dispatch', '/observation/status', '/observation/events', '/observation/frame', '/voice/status', '/voice/question', '/voice/ack', '/voice/enable', '/voice/stop', '/voice/settings', '/cycles/status', '/cycles/start', '/cycles/pause', '/cycles/resume', '/cycles/stop', '/cycles/confirm-new-chat', '/network/status', '/github-bridge/status', '/performance/status', '/performance/mode', '/performance/optimize', '/diagnostics/logcat', '/diagnostics/exit-history', '/diagnostics/events', '/diagnostics/security', '/diagnostics/permissions', '/diagnostics/vpn', '/apps', '/apps/launch', '/app-bridge/apps', '/app-bridge/invoke', '/app-bridge/invoke-pinned', '/app-bridge/operation', '/app-bridge/capabilities', '/intent/dispatch', '/ai/model/status', '/ai/jobs/submit', '/ai/jobs/status', '/ai/jobs/cancel', '/continuation/ack', '/continuation/cancel', '/chat/new' } and not re.fullmatch(r'/observation/frame/frame-[0-9]{10,15}\.jpg',path) and not re.fullmatch(r'/screen/detail/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}',path):
         raise HTTPException(400, 'Unsupported phone API call')
     if method not in ('GET','POST'):
         raise HTTPException(400, 'Unsupported method')

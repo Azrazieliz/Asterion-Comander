@@ -234,3 +234,54 @@ def test_reconciliation_does_not_report_conflicting_exact_receipt_as_verified(mo
     assert evidence["last_retained_state"]=="failed"
     assert evidence["verification"]=="conflicting_partner_terminal_receipt" and "observed_state" not in evidence
     assert evidence["workflow_resumed"] is False
+
+
+def test_exact_partner_capability_is_read_only_and_pins_later_manual_invocation(monkeypatch,tmp_path):
+    import threading
+    import time
+    import asterion_remote.interaction_sessions as sessions
+    from asterion_remote import workflow_automation as automation, phone_bridge
+    pkg="com.asterion.nexus";revision="a"*64;key="d"*32
+    capability={"package":pkg,"action":"catalog.inspect","intent":"catalog.read","module":"","authority_revision":revision}
+    preflight={"kind":"assert_partner_capability","payload":capability}
+    operation={"kind":"partner_invoke","depends_on":[0],
+        "payload":{"package":pkg,"action":"catalog.inspect","arguments":{},"capability_step":0}}
+    wait={"kind":"await_partner_operation","wait_ms":600,"depends_on":[1],"payload":{"from_step":1}}
+    plan=SessionRequest(device="phone",steps=[preflight,operation,wait])
+    assert automation._workflow_allowed({"definition":{"device":"phone","steps":[preflight]}})
+    assert not automation._workflow_allowed({"definition":plan.model_dump()})
+    assert automation._needs_exact_phone_pairing({"definition":plan.model_dump()})
+    assert phone_bridge._read_only_phone_operation("/app-bridge/capabilities","POST",{"package":pkg})
+    assert not phone_bridge._read_only_phone_operation("/app-bridge/capabilities","POST",{"package":pkg,"action":"write"})
+    assert not phone_bridge._read_only_phone_operation("/app-bridge/invoke-pinned","POST",{})
+    with pytest.raises(ValidationError,match="own capability assertion"):
+        SessionRequest(device="phone",steps=[preflight,{**operation,
+            "payload":{**operation["payload"],"action":"catalog.other"}},wait])
+    calls=[]
+    changed=False
+    def bridge(path,method,payload,**_):
+        calls.append((path,method,payload))
+        if path=="/app-bridge/capabilities":
+            return httpx.Response(200,json={"package":pkg,"protocol":"asterion.v1",
+                "ok":True,"owner_approved":True,"capabilities_available":True,
+                "authority_revision":"b"*64 if changed else revision,
+                "actions":[{"name":"catalog.inspect","intent":"catalog.read"}]})
+        assert path=="/app-bridge/invoke-pinned"
+        assert payload["expected_authority_revision"]==revision
+        op=payload["request_id"]
+        return httpx.Response(200,json={"package":pkg,"request_id":op,"status":"completed","ok":True,
+            "result":{"request_id":op,"status":"completed"}})
+    monkeypatch.setattr(sessions,"phone_request",bridge)
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    sessions.session_journal.reserve(key,"phone",3)
+    sessions.session_journal.progress(key,state="running")
+    cancel=threading.Event()
+    pair={"token":"p"*32}
+    deadline=time.monotonic()+3
+    observation=sessions._perform_partner(plan.steps[0],key,0,[],pair,cancel,deadline,None)
+    assert observation["verified"] and observation["authority_revision"]==revision
+    assert sessions._perform_partner(plan.steps[1],key,1,[{"observation":observation}],pair,cancel,deadline,None)["completion_verified"]
+    changed=True
+    with pytest.raises(PermissionError,match="authority changed"):
+        sessions._perform_partner(plan.steps[0],key,0,[],pair,cancel,deadline,None)
+    assert [row[0] for row in calls]==["/app-bridge/capabilities","/app-bridge/invoke-pinned","/app-bridge/capabilities"]

@@ -1,7 +1,7 @@
 'use strict';
 // A workbench over the existing deterministic skill and session engines.
 const wf={generation:0,busy:false,record:null,dirty:false,receipt:null,timer:null};
-const wfKinds=['health','wait','capture','input','assert_text','window','assert_window','assert_package','await_package','assert_view','partner_invoke','await_partner_operation'];
+const wfKinds=['health','wait','capture','input','assert_text','window','assert_window','assert_package','await_package','assert_view','partner_invoke','await_partner_operation','assert_partner_capability'];
 const wfTerminal=new Set(['completed','cancelled','failed','timed_out','outcome_unknown']);
 function wfSchedulable(def){
  const steps=def?.steps||[];
@@ -81,15 +81,39 @@ function wfStep(value={}){
  const pkgField=wfField('Approved phone app package',pkg),actionField=wfField('Advertised action',action);
  const receiptField=wfField('Existing operation ID',receipt),priorField=wfField('Or use an earlier invocation step number',prior);
  const argsField=wfField('Action arguments',args);
- row.append(head,fields,payloadLabel,pkgField,actionField,receiptField,priorField,argsField);
+ const pin=wfInput(Number.isInteger(value.payload?.capability_step)?value.payload.capability_step+1:'','number');pin.min='1';
+ const pinField=wfField('Require a capability check from earlier step',pin);
+ const revision=wfInput(value.payload?.authority_revision||'');revision.readOnly=true;
+ const intent=wfInput(value.payload?.intent||'');intent.readOnly=true;
+ const module=wfInput(value.payload?.module||'');module.readOnly=true;
+ const contract=wfElement('div',undefined,'wf-fields');
+ const bindAction=wfElement('button','Read approved action from phone');bindAction.type='button';
+ contract.append(wfField('Reviewed authority',revision),wfField('Partner intent',intent),wfField('Partner module',module),bindAction);
+ bindAction.addEventListener('click',()=>wfOperation(async(g,t)=>{
+  const packageName=pkg.value.trim(),actionName=action.value.trim();
+  if(!packageName||!actionName)throw Error('Choose the exact app package and advertised action first.');
+  const result=await request('/phone/app-bridge/capabilities',{method:'POST',body:{package:packageName}});
+  if(!wfLive(g,t)||!row.isConnected||kind.value!=='assert_partner_capability'||
+     pkg.value.trim()!==packageName||action.value.trim()!==actionName)return;
+  const matches=Array.isArray(result.actions)?result.actions.filter(item=>item&&item.name===actionName):[];
+  if(result.ok!==true||result.package!==packageName||result.protocol!=='asterion.v1'||result.owner_approved!==true||
+     !/^[a-f0-9]{64}$/.test(result.authority_revision||'')||matches.length!==1)
+    throw Error('The app did not return one approved action under a supported authority.');
+  revision.value=result.authority_revision;intent.value=matches[0].intent;module.value=matches[0].module||'';
+  wfDirty();wfMessage('Approved action read from the paired phone. Save and review the workflow before approval.');
+ }));
+ for(const el of [pkg,action])el.addEventListener('input',()=>{revision.value='';intent.value='';module.value='';});
+ row.append(head,fields,payloadLabel,pkgField,actionField,receiptField,priorField,argsField,pinField,contract);
  const update=()=>{
-  const selecting=kind.value==='partner_invoke', observing=kind.value==='await_partner_operation';
+  const selecting=kind.value==='partner_invoke', observing=kind.value==='await_partner_operation',
+        checking=kind.value==='assert_partner_capability';
   wait.disabled=!['wait','await_package','assert_window','await_partner_operation'].includes(kind.value);
-  expected.disabled=kind.value==='assert_view'||(!kind.value.startsWith('assert_')&&kind.value!=='await_package');
+  expected.disabled=checking||kind.value==='assert_view'||(!kind.value.startsWith('assert_')&&kind.value!=='await_package');
   payloadLabel.hidden=!['input','capture','assert_view'].includes(kind.value);
-  pkgField.hidden=!(selecting||observing);actionField.hidden=argsField.hidden=!selecting;
+  pkgField.hidden=!(selecting||observing||checking);actionField.hidden=!(selecting||checking);
+  argsField.hidden=pinField.hidden=!selecting;contract.hidden=!checking;
   receiptField.hidden=priorField.hidden=!observing;
-  if((selecting||observing)&&device.value==='pc')device.value='phone';
+  if((selecting||observing||checking)&&device.value==='pc')device.value='phone';
  };
  row.readStep=()=>{
   const dep=depends.value.trim()?depends.value.split(',').map(x=>Number(x.trim())-1):[];
@@ -108,6 +132,16 @@ function wfStep(value={}){
    const parsed=JSON.parse(args.value);
    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('Use an object for action arguments.');
    result.payload={package:pkg.value.trim(),action:action.value.trim(),arguments:parsed};
+   if(pin.value){
+    const preflight=Number(pin.value)-1;
+    if(!Number.isSafeInteger(preflight)||preflight<0||!dep.includes(preflight))
+     throw Error('Include the capability check in this step’s required earlier steps.');
+    result.payload.capability_step=preflight;
+   }
+  }else if(kind.value==='assert_partner_capability'){
+   if(!/^[a-f0-9]{64}$/.test(revision.value)||!intent.value)throw Error('Read the approved capability from the paired phone.');
+   result.payload={package:pkg.value.trim(),action:action.value.trim(),authority_revision:revision.value,
+    intent:intent.value,module:module.value};
   }else if(kind.value==='await_partner_operation'){
    if(prior.value){
     const fromStep=Number(prior.value)-1;
@@ -119,7 +153,7 @@ function wfStep(value={}){
   }
   return result;
  };
- row.depends=depends;row.number=number;row.partnerPrior=prior;
+ row.depends=depends;row.number=number;row.partnerPrior=prior;row.capabilityPin=pin;
  kind.addEventListener('change',update);row.addEventListener('input',wfDirty);row.addEventListener('change',wfDirty);
  remove.addEventListener('click',()=>{
   if(wf.busy)return;
@@ -136,6 +170,8 @@ function wfStep(value={}){
    other.depends.value=list.map(x=>x>index?x:x+1).join(', ');
    if(other.partnerPrior.value&&Number(other.partnerPrior.value)>index+1)
     other.partnerPrior.value=Number(other.partnerPrior.value)-1;
+   if(other.capabilityPin.value&&Number(other.capabilityPin.value)>index+1)
+    other.capabilityPin.value=Number(other.capabilityPin.value)-1;
   }
   wfNumber();wfDirty();
  });
