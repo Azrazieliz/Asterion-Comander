@@ -62,6 +62,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             WorkflowRunnerProbe.run();
             result.putString("workflow_runner","exact_approval_receipt_passed");
             verifyDraftAttachmentBinding();
+            verifyEncryptedDraftRecovery(context);
             VoiceSessionTraceProbe.run();
             VoiceSessionTraceProbe.verifyDispatchClaims(context);
             result.putString("voice_audio_trace","exchange_bound_trace_passed");
@@ -102,6 +103,23 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             AssistantTextAttachment.Finish.DISCARDED,"changed conversation cannot receive completed attachment");
         require(attachment.complete(ticket,original,original.revision,original.project,false)==
             AssistantTextAttachment.Finish.STALE,"late result cannot append after returning to original conversation");
+    }
+
+    private static void verifyEncryptedDraftRecovery(Context context)throws Exception{
+        AssistantConversation notebook=new AssistantConversation();
+        String draft="  Private pending text — français 日本語  ";
+        try{
+            notebook.replaceDraft(draft);
+            ControlAssistantMemory.saveConversation(context,notebook);
+            AssistantConversation reopened=ControlAssistantMemory.loadConversation(context,notebook.id);
+            require(reopened.messages.isEmpty()&&reopened.draft().equals(draft),"recover encrypted draft-only conversation");
+            reopened.beginDraft(draft);
+            ControlAssistantMemory.saveConversation(context,reopened);
+            AssistantConversation interrupted=ControlAssistantMemory.loadConversation(context,notebook.id);
+            require(interrupted.draft().isEmpty()&&interrupted.messages.get(0).text.equals(draft.trim()),
+                "accepted prompt and cleared draft recover from one record");
+            require(interrupted.messages.get(1).state.equals("interrupted"),"recover without replaying unfinished answer");
+        }finally{ControlAssistantMemory.deleteConversation(context,notebook.id);}
     }
 
     private static void verifyIncidentSnapshot(Context context)throws Exception{

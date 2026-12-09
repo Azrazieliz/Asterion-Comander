@@ -12,6 +12,7 @@ import java.util.concurrent.Executors;
 /** One process-owned session. Rotation detaches views, never starts a second generation. */
 final class AssistantSession {
     static final AssistantSession INSTANCE=new AssistantSession();
+    final String processInstance=UUID.randomUUID().toString();
     final ExecutorService work=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     final CopyOnWriteArrayList<Runnable> listeners=new CopyOnWriteArrayList<>();
@@ -29,17 +30,24 @@ final class AssistantSession {
         try{ControlAssistantMemory.saveConversation(c,conversation);persistenceIssue="";}
         catch(Exception failure){persistenceIssue="History could not be saved. Keep this conversation open.";}
     }
-    boolean send(Context context,String prompt){return send(context,prompt,"",null);}
-    void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null);}
+    boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
+    boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
+        if(conversation!=owner||!owner.draft().equals(exactDraft))return false;
+        return send(context,exactDraft,"",null,true);
+    }
+    void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null,false);}
     void sendImage(Context context,String prompt,android.net.Uri uri){
         if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
-        send(context,prompt,"",uri);
+        send(context,prompt,"",uri,false);
     }
-    private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image){
+    private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft){
         if(busy())return false;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
-        long generation=target.begin(prompt);
+        // The accepted message and empty composer are written in one
+        // encrypted history row; voice and tool turns keep the draft.
+        long generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);
+        if(generation<0)return false;
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
         InferenceGate.Request request=new InferenceGate.Request();

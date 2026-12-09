@@ -365,27 +365,31 @@ final class ControlAssistantMemory {
                     .put("submission",record.submission).put("observation",record.observation).put("data",record.data));
                 messages.put(entry);
             }
+            long draftVersion=conversation.draftVersion();
             JSONObject record=new JSONObject().put("title",conversation.title).put("project",conversation.project)
                 .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
-                .put("messages",messages);
+                .put("draft",conversation.draft()).put("messages",messages);
             if(conversation.researchSelection!=null&&BrowserResearchText.PROJECT.equals(conversation.project)){
                 AssistantResearchSelection selection=conversation.researchSelection;
                 record.put("research_selection",new JSONObject().put("term",selection.term)
                     .put("ids",new JSONArray(selection.ids)).put("digests",new JSONArray(selection.digests)));
             }
             byte[] plain=record.toString().getBytes(StandardCharsets.UTF_8);
-            if(plain.length>1_000_000)throw new IllegalStateException("conversation_storage_budget_exceeded");
-            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE,key());
-            cipher.updateAAD(conversation.id.getBytes(StandardCharsets.UTF_8));
-            ContentValues row=new ContentValues();row.put("id",conversation.id);
-            row.put("nonce",cipher.getIV());row.put("payload",cipher.doFinal(plain));
-            row.put("updated_ms",System.currentTimeMillis());
-            Database helper=new Database(context.getApplicationContext());
-            try(SQLiteDatabase db=helper.getWritableDatabase()){
-                if(db.insertWithOnConflict("conversation",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
-                    throw new IllegalStateException("conversation_not_saved");
-            }finally{helper.close();}
+            try{
+                if(plain.length>1_000_000)throw new IllegalStateException("conversation_storage_budget_exceeded");
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE,key());
+                cipher.updateAAD(conversation.id.getBytes(StandardCharsets.UTF_8));
+                ContentValues row=new ContentValues();row.put("id",conversation.id);
+                row.put("nonce",cipher.getIV());row.put("payload",cipher.doFinal(plain));
+                row.put("updated_ms",System.currentTimeMillis());
+                Database helper=new Database(context.getApplicationContext());
+                try(SQLiteDatabase db=helper.getWritableDatabase()){
+                    if(db.insertWithOnConflict("conversation",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
+                        throw new IllegalStateException("conversation_not_saved");
+                    conversation.markDraftSaved(draftVersion);
+                }finally{helper.close();}
+            }finally{java.util.Arrays.fill(plain,(byte)0);}
         }
     }
     static AssistantConversation loadConversation(Context context,String id)throws Exception{
@@ -397,9 +401,13 @@ final class ControlAssistantMemory {
                 Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,cursor.getBlob(0)));
                 cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
-                JSONObject saved=new JSONObject(new String(cipher.doFinal(cursor.getBlob(1)),StandardCharsets.UTF_8));
+                byte[] plain=cipher.doFinal(cursor.getBlob(1));
+                JSONObject saved;
+                try{saved=new JSONObject(new String(plain,StandardCharsets.UTF_8));}
+                finally{java.util.Arrays.fill(plain,(byte)0);}
                 AssistantConversation out=new AssistantConversation(id);
                 out.title=saved.getString("title");out.project=saved.getString("project");
+                out.restoreDraft(saved.optString("draft",""));
                 out.pendingSourceId=saved.optString("pending_source");out.pendingSourceName=saved.optString("pending_source_name");
                 JSONObject selection=saved.optJSONObject("research_selection");
                 if(selection!=null&&BrowserResearchText.PROJECT.equals(out.project)){
@@ -447,7 +455,7 @@ final class ControlAssistantMemory {
             }finally{helper.close();}
             JSONArray result=new JSONArray();
             for(String id:ids){AssistantConversation c=loadConversation(context,id);
-                result.put(new JSONObject().put("id",id).put("title",c.title).put("project",c.project));}
+                result.put(new JSONObject().put("id",id).put("title",c.title).put("project",c.project).put("has_draft",!c.draft().isEmpty()));}
             return result;
         }
     }

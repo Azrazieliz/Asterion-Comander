@@ -28,6 +28,23 @@ final class AssistantConversation {
         if(running())throw new IllegalStateException("conversation_busy");
         pendingSourceId=id;pendingSourceName=name;revision++;
     }
+    static final int MAX_DRAFT_CHARS=98_304; // Maximum admitted signed profile input, not a model change.
+    private String draft="";
+    private long draftVersion=0;
+    private boolean draftDirty=false;
+    String draft(){return draft;}
+    long draftVersion(){return draftVersion;}
+    boolean unsavedDraftChange(){return draftDirty;}
+    boolean recoverable(){return !messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null;}
+    void replaceDraft(String value){
+        if(value==null||value.length()>MAX_DRAFT_CHARS)throw new IllegalArgumentException("draft_size");
+        if(!value.equals(draft)){draft=value;draftVersion++;draftDirty=true;}
+    }
+    void restoreDraft(String value){replaceDraft(value);draftDirty=false;}
+    void markDraftSaved(long persistedVersion){if(draftVersion==persistedVersion)draftDirty=false;}
+    boolean stillEmptyForRestore(long observedRevision,long observedDraftVersion){
+        return revision==observedRevision&&draftVersion==observedDraftVersion&&!recoverable();
+    }
     private void restoreSource(Message message){
         if(!message.sourceId.isEmpty()&&!project.equals(message.sourceProject))throw new IllegalStateException("selected_document_scope");
         selectSource(message.sourceId,message.sourceName);
@@ -47,6 +64,12 @@ final class AssistantConversation {
         messages.add(question);
         messages.add(new Message(UUID.randomUUID().toString(),"assistant","","running"));
         return ++revision;
+    }
+    long beginDraft(String exact){
+        if(!draft.equals(exact)||exact.trim().isEmpty())return -1;
+        long generation=begin(exact.trim());
+        replaceDraft("");
+        return generation;
     }
     AssistantConversation fork(){
         AssistantConversation copy=new AssistantConversation();
