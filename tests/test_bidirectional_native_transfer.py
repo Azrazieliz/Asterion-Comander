@@ -34,6 +34,8 @@ class Peer:
         self.offsets=[]
         self.routes=[]
         self.fail_at=None
+        self.transient_attempts={}
+        self.after_transient=None
         self.corrupt=False
         self.revoked=False
         self.no_wss=False
@@ -56,6 +58,12 @@ class Peer:
             offset,length=args["offset"],args["length"]
             self.offsets.append(offset)
             if self.fail_at==offset:raise httpx.ReadTimeout("test interruption",request=req)
+            remaining=self.transient_attempts.get(offset,0)
+            if remaining:
+                self.transient_attempts[offset]=remaining-1
+                if self.after_transient:self.after_transient(offset,native)
+                if native:return httpx.Response(503,json={"detail":{"state":"no_session"}})
+                raise httpx.ConnectError("test route unavailable",request=req)
             chunk=DATA[offset:offset+length]
             assert len(chunk)==length
             value={**META,"offset":offset,"length":length,
@@ -74,6 +82,7 @@ def receiver(monkeypatch,tmp_path):
     monkeypatch.setattr(t,"_cancels",{})
     monkeypatch.setattr(t,"_active_sources",{})
     monkeypatch.setattr(t,"_workers",Immediate())
+    monkeypatch.setattr(t,"_EXPORT_RECOVERY_DELAYS",(0,0,0))
     # Use the actual durable SQLite transfer ledger in a disposable directory.
     monkeypatch.setattr(journal,"_connection",_isolated_connection(tmp_path/"journal.db"))
     def safe(value):
@@ -127,6 +136,50 @@ def test_reverse_resume_after_worker_restart(receiver,tmp_path,monkeypatch):
     assert second["recovered_bytes"]==512*1024
     assert peer.offsets==[512*1024,1024*1024]
     assert dest.read_bytes()==DATA
+
+def test_receive_continues_exact_checkpoint_after_both_paired_routes_interrupt(receiver,tmp_path):
+    peer,receive=receiver
+    peer.transient_attempts[2*t.CHUNK]=2
+    dest=tmp_path/"reconnected.bin"
+    row=receive(dest)
+    assert row["state"]=="completed" and row["result"]["verified"] is True
+    assert row["bytes_sent"]==len(DATA) and dest.read_bytes()==DATA
+    # The preceding durable bytes were not redownloaded and no alternate
+    # identity or byte offset was ever requested.
+    assert peer.offsets==[0,t.CHUNK,2*t.CHUNK,2*t.CHUNK,2*t.CHUNK]
+    assert [native for native,path in peer.routes[-3:]]==[True,False,True]
+
+
+def test_receive_stops_at_exact_checkpoint_when_owner_cancels_during_route_loss(receiver,tmp_path):
+    peer,receive=receiver
+    peer.transient_attempts[t.CHUNK]=3
+    dest=tmp_path/"owner-stopped.bin"
+    key=t.export_receive_id(ID,dest)
+    def cancel_during_failed_request(offset,native):
+        assert offset==t.CHUNK and native
+        assert t.cancel_transfer(key)["state"]=="cancelling"
+    peer.after_transient=cancel_during_failed_request
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and "Cancelled" in row["error"]
+    assert row["bytes_sent"]==t.CHUNK and peer.offsets==[0,t.CHUNK]
+    assert not dest.exists()
+    assert next(tmp_path.glob(".asterion-export-*.part")).read_bytes()==DATA[:t.CHUNK]
+
+
+def test_receive_does_not_follow_replaced_pairing_during_recovery(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    pair=dict(PAIR)
+    monkeypatch.setattr(t,"phone_pairing",lambda:dict(pair))
+    peer.transient_attempts[t.CHUNK]=2
+    def replace_before_fallback(offset,native):
+        assert offset==t.CHUNK and native
+        pair["token"]="replacement-token"
+    peer.after_transient=replace_before_fallback
+    dest=tmp_path/"pair-changed.bin"
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and "authorization changed" in row["error"]
+    assert row["bytes_sent"]==t.CHUNK and peer.offsets==[0,t.CHUNK] and not dest.exists()
+
 
 def test_lan_fallback_reads_only_the_same_export(receiver,tmp_path):
     peer,receive=receiver

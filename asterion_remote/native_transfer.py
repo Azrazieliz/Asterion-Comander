@@ -29,6 +29,10 @@ from .native_phone_rpc import MAX_TRANSFER_BYTES as TRANSFER_LIMIT
 
 MAX_PHONE_EXPORTS = 64
 CHUNK = 512 * 1024
+# Each round tries the current and alternate paired routes. Pause only after
+# both fail transiently, allowing the phone's authenticated relay to reconnect.
+_EXPORT_RECOVERY_DELAYS = (0, 0.35, 1.2)
+_EXPORT_TRANSIENT_HTTP = {502, 503, 504}
 _workers = ThreadPoolExecutor(max_workers=2,thread_name_prefix="asterion-wifi-file")
 _guard = threading.RLock()
 _jobs: dict[str,dict] = {}
@@ -85,9 +89,10 @@ class _TransferTransport:
     Only read operations may switch paths automatically. After an ambiguous write
     the chunk state machine reads the committed offset before another write.
     """
-    def __init__(self,client,base,token, pairing_lookup=None):
+    def __init__(self,client,base,token, pairing_lookup=None,*,export_cancel=None):
         self.client,self.base,self.token=client,base,token
         self.pairing_lookup=pairing_lookup
+        self.export_cancel=export_cancel
         self.route="private-wifi"
 
     def _check_pairing(self,*,after_dispatch=False):
@@ -146,24 +151,43 @@ class _TransferTransport:
         if rsp.is_success:self.route=alternate
         return rsp
 
+    def _check_export_cancel(self):
+        if self.export_cancel is not None and self.export_cancel.is_set():
+            raise InterruptedError("Cancelled")
+
     def export_read(self,path,payload):
         # Both endpoints are strictly read-only; POST merely preserves the
-        # Android file-transfer policy. Unlike a write, a lost reply is safe
-        # to retry using the same immutable export identity and exact range.
+        # Android file-transfer policy. Never apply this to mutations.
         if path not in ("/transfer/export/list","/transfer/export/chunk"):
             raise ValueError("Unsupported export read")
         url=self.base+path
         preferred=self.route
         alternate="native-wss" if preferred=="private-wifi" else "private-wifi"
         kwargs={"json":payload,"headers":{"Authorization":"Bearer "+self.token}}
-        try:
-            rsp=self._via(preferred,"POST",url,**kwargs)
-            if rsp.status_code not in (502,503,504):return rsp
-        except httpx.TransportError:
-            pass
-        rsp=self._via(alternate,"POST",url,**kwargs)
-        if rsp.is_success:self.route=alternate
-        return rsp
+        terminal_response=terminal_failure=None
+        # Discovery outside an admitted receive retains the short two-route
+        # budget. Inside the worker, no journal offset advances while waiting.
+        delays=_EXPORT_RECOVERY_DELAYS if self.export_cancel is not None else (0,)
+        for delay in delays:
+            self._check_export_cancel()
+            if delay and self.export_cancel.wait(delay):
+                raise InterruptedError("Cancelled")
+            for candidate in (preferred,alternate):
+                self._check_export_cancel()
+                try:
+                    rsp=self._via(candidate,"POST",url,**kwargs)
+                except httpx.TransportError as exc:
+                    terminal_response,terminal_failure=None,exc
+                    continue
+                self._check_export_cancel()
+                if rsp.status_code not in _EXPORT_TRANSIENT_HTTP:
+                    # In particular, denial, revocation and invalid requests
+                    # are authoritative: never switch route or retry them.
+                    if rsp.is_success:self.route=candidate
+                    return rsp
+                terminal_response,terminal_failure=rsp,None
+        if terminal_failure is not None:raise terminal_failure
+        return terminal_response
 
     def post(self,url,**kwargs):
         return self._via(self.route,"POST",url,**kwargs)
@@ -915,7 +939,8 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
     part=dest.parent/(".asterion-export-"+key+".part")
     try:
         with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),trust_env=False,follow_redirects=False) as http:
-            route=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing)
+            route=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing,
+                                     export_cancel=cancel)
             route.route="native-wss"
             row=dict(_jobs[key])
             if "expected_export_sha256" in row:
