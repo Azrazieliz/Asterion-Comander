@@ -131,3 +131,32 @@ def test_vpn_reauth_rechecks_real_worker_return_and_expires_evidence():
     assert 'control_coexistence_age_ms' in vpn
     main=source("MainActivity.java")
     assert 'tunnel.optBoolean("control_coexistence_roundtrip_verified",false)' in main
+
+
+def test_browser_action_sheet_keeps_page_actions_bound_to_the_visible_document():
+    browser=source("BrowserActivity.java")
+    menu=method(browser,"private final class BrowserActions{","private void focusSearch()")
+    assert "privateTab?BrowserActivity.this::newPrivateTab" in menu
+    assert "void page(" in menu and "tab.navigationEpoch!=epoch" in menu
+    assert "url.equals(currentCommittedPageLink())" in menu
+    assert 'if(!privateTab)page("storage","Save bookmark"' in menu
+    assert 'showEntryList("history","Recent history")' in menu
+    assert 'render(BrowserActionSection.SETTINGS)' in menu
+    assert 'render(BrowserActionSection.RESEARCH)' in menu
+    assert 'setMinimumHeight(dp(48))' in menu
+    assert 'getDisplayMetrics().heightPixels*2/3' in menu
+
+
+def test_pairing_form_remains_editable_after_rejection_and_waits_for_durable_success():
+    main=source("MainActivity.java")
+    prompt=method(main,"private void showPairingPrompt(","private void pairingFormFeedback(")
+    assert 'setPositiveButton("Connect",null).create()' in prompt
+    assert 'if(failure==null){dialog.dismiss();return;}' in prompt
+    assert 'code.setEnabled(true);code.setError(failure)' in prompt
+    submit=method(main,"private boolean completePairing(","private void setPairingFeedback(")
+    assert "if(pairingInProgress)" in submit
+    assert "configurePairingCode(serverToken)" in main
+    assert "TYPE_NUMBER_VARIATION_PASSWORD" in main
+    assert submit.index('.putString("token",token).commit()') < submit.index("if(result!=null)result.accept(null)")
+    assert submit.count("toggleAdvancedSetup()")==1
+    assert "if(result!=null)result.accept(message)" in submit

@@ -113,7 +113,8 @@ public final class MainActivity extends Activity {
   private EditText serverUrl,serverToken,localAddress;
   private WebView web;
   private LinearLayout emptyRemote;
-  private boolean advancedSetupVisible=false;
+  private boolean advancedSetupVisible=false,pairingInProgress=false;
+  private TextView pairingFormState;
   private LinearLayout advancedSetup;
   private TextView privacyStatus;
   private TextView securitySummary,vpnSummary;
@@ -260,8 +261,9 @@ public final class MainActivity extends Activity {
     for(int i=0;i<pages.length;i++){final int index=i;LinearLayout slot=v();slot.setGravity(Gravity.CENTER);slot.setPadding(dp(1),dp(7),dp(1),dp(6));
       DesignSystem.Icon ic=icon(images[i],DesignSystem.MUTED,22);slot.addView(ic);
       TextView label=t(names[i],10.6f,DesignSystem.MUTED,false);label.setGravity(Gravity.CENTER);margin(slot,label,5);
-      slot.setOnClickListener(w->show(index));slot.setContentDescription("Open "+names[i]);
-      navbar.addView(slot,new LinearLayout.LayoutParams(0,dp(57),1));tabButtons[i]=slot;tabIcons[i]=ic;tabLabels[i]=label;
+      slot.setFocusable(true);slot.setMinimumHeight(dp(57));
+      slot.setOnClickListener(w->show(index));slot.setContentDescription(names[i]);
+      navbar.addView(slot,new LinearLayout.LayoutParams(0,-2,1));tabButtons[i]=slot;tabIcons[i]=ic;tabLabels[i]=label;
     }
     wide(root,navbar);
   }
@@ -1597,11 +1599,12 @@ public final class MainActivity extends Activity {
     wide(advancedSetup,eyebrow("COMPUTER ADDRESS"));gap(advancedSetup,8);
     serverUrl=input(prefs.getString("url",""),false,"Windows computer · private network address");wide(advancedSetup,serverUrl);
     gap(advancedSetup,13);wide(advancedSetup,eyebrow("ONE-TIME PAIRING CODE"));gap(advancedSetup,8);
-    serverToken=input("",false,"8-digit code shown by Windows");wide(advancedSetup,serverToken);
-    gap(advancedSetup,13);button(advancedSetup,"Pair this computer","check",true,()->{
-      completePairing(serverUrl.getText().toString().trim(),serverToken.getText().toString().trim());
-      toggleAdvancedSetup();
-    });
+    serverToken=input("",true,"8-digit code shown by Windows");configurePairingCode(serverToken);wide(advancedSetup,serverToken);
+    pairingFormState=t("",13,DesignSystem.MUTED,false);
+    pairingFormState.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    pairingFormState.setVisibility(View.GONE);wide(advancedSetup,pairingFormState);
+    gap(advancedSetup,13);button(advancedSetup,"Pair this computer","check",true,()->
+      completePairing(serverUrl.getText().toString().trim(),serverToken.getText().toString().trim(),null));
     gap(advancedSetup,13);TextView notice=t("Advanced pairing details stay hidden in everyday use. For connections outside your local network, use your private encrypted VPN; never expose the current HTTP service to the public internet.",11,DesignSystem.MUTED,false);wide(advancedSetup,notice);
     wide(devicesBody,advancedSetup);
     // Retained internally for registration; never displayed as a plain-text access credential.
@@ -2956,20 +2959,60 @@ public final class MainActivity extends Activity {
     finally{scan.shutdownNow();}
     return found;
   }
-  private void showPairingPrompt(String address,String name){
-    EditText code=input("",false,"8-digit code on your Windows computer");
-    code.setInputType(InputType.TYPE_CLASS_NUMBER);
+  private void configurePairingCode(EditText code){
+    code.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
     code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(8)});
-    new AlertDialog.Builder(this).setTitle("Connect to "+name)
-      .setMessage("Enter the one-time code shown by the Asterion Control Windows agent. Future connections use saved device authorization.")
-      .setView(code).setNegativeButton("Cancel",null)
-      .setPositiveButton("Connect",(d,w)->completePairing(address,code.getText().toString().trim())).show();
+    code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
   }
-  private void completePairing(String address,String code){
-    if(!code.matches("[0-9]{8}")){toast("Enter the eight-digit code");return;}
-    Network authorizedNetwork=getSystemService(ConnectivityManager.class).getActiveNetwork();
-    if(authorizedNetwork==null){toast("Connect to your computer’s private network");return;}
-    io.execute(()->{
+  private void showPairingPrompt(String address,String name){
+    if(destroyed||isFinishing()||pairingInProgress)return;
+    EditText code=input("",true,"8-digit code on your Windows computer");configurePairingCode(code);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Connect to "+name)
+      .setMessage("Enter the one-time code shown by Asterion Control on Windows.")
+      .setView(code).setNegativeButton("Cancel",null).setPositiveButton("Connect",null).create();
+    dialog.show();
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+      if(!code.getText().toString().matches("[0-9]{8}")){code.setError("Enter the eight-digit code");return;}
+      if(completePairing(address,code.getText().toString(),failure->{
+        if(!dialog.isShowing())return;
+        if(failure==null){dialog.dismiss();return;}
+        code.setEnabled(true);code.setError(failure);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("Connect");
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+        dialog.setCancelable(true);dialog.setCanceledOnTouchOutside(true);
+      })){
+        code.setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("Checking…");
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        dialog.setCancelable(false);
+      }
+    });
+  }
+  private void pairingFormFeedback(String text,boolean error){
+    if(pairingFormState==null)return;
+    pairingFormState.setVisibility(View.VISIBLE);
+    pairingFormState.setText(text);pairingFormState.setTextColor(error?DesignSystem.WARNING:DesignSystem.MUTED);
+  }
+  private boolean completePairing(String address,String code,java.util.function.Consumer<String> result){
+    if(pairingInProgress){toast("A pairing request is already in progress");return false;}
+    if(!code.matches("[0-9]{8}")){
+      pairingFormFeedback("Enter the eight-digit code.",true);
+      if(serverToken!=null)serverToken.requestFocus();
+      return false;
+    }
+    ConnectivityManager manager=getSystemService(ConnectivityManager.class);
+    Network authorizedNetwork=manager==null?null:manager.getActiveNetwork();
+    if(authorizedNetwork==null){
+      pairingFormFeedback("Connect to your computer’s private network.",true);
+      toast("Connect to your computer’s private network");return false;
+    }
+    pairingInProgress=true;
+    if(serverUrl!=null)serverUrl.setEnabled(false);
+    if(serverToken!=null)serverToken.setEnabled(false);
+    pairingFormFeedback("Checking the pairing code…",false);
+    try{io.execute(()->{
       HttpURLConnection conn=null;
       try{
         conn=(HttpURLConnection)authorizedNetwork.openConnection(new URL(address+"/api/v1/pair"),java.net.Proxy.NO_PROXY);
@@ -2986,10 +3029,16 @@ public final class MainActivity extends Activity {
         JSONObject response=new JSONObject(new String(conn.getInputStream().readNBytes(16384),StandardCharsets.UTF_8));
         String token=response.getString("token");
         if(token.length()<32)throw new IllegalArgumentException("Invalid token");
+        if(!prefs.edit().putString("url",address).putString("token",token).commit())
+          throw new IllegalStateException("Could not save Windows authorization on this phone");
         runOnUiThread(()->{
-          prefs.edit().putString("url",address).putString("token",token).apply();
-          if(serverUrl!=null)serverUrl.setText(address);
-          if(serverToken!=null)serverToken.setText("");
+          pairingInProgress=false;
+          if(destroyed)return;
+          if(serverUrl!=null){serverUrl.setEnabled(true);serverUrl.setText(address);}
+          if(serverToken!=null){serverToken.setEnabled(true);serverToken.setText("");}
+          if(pairingFormState!=null)pairingFormState.setVisibility(View.GONE);
+          if(advancedSetupVisible)toggleAdvancedSetup();
+          if(result!=null)result.accept(null);
           setPairingFeedback("Windows paired. Starting phone control and registering this device…");
           checkHost();toast("Windows paired; checking device registration");show(3);
           startAgent();
@@ -2998,12 +3047,24 @@ public final class MainActivity extends Activity {
       }catch(Exception e){
         String message=e instanceof java.net.SocketTimeoutException?"Windows connection timed out":e instanceof java.net.ConnectException?"Cannot reach Windows on this network":e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
         runOnUiThread(()->{
+          pairingInProgress=false;
+          if(destroyed)return;
+          if(serverUrl!=null)serverUrl.setEnabled(true);
+          if(serverToken!=null)serverToken.setEnabled(true);
+          pairingFormFeedback(message,true);
           setPairingFeedback("Pairing failed: "+message);
-          toast("Pairing failed: "+message);
+          if(result!=null)result.accept(message);
         });
       }
       finally{if(conn!=null)conn.disconnect();}
-    });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){
+      pairingInProgress=false;
+      if(serverUrl!=null)serverUrl.setEnabled(true);
+      if(serverToken!=null)serverToken.setEnabled(true);
+      pairingFormFeedback("Pairing is unavailable. Reopen Connections to try again.",true);
+      return false;
+    }
+    return true;
   }
   private void setPairingFeedback(String message){
     if(pairingFeedback!=null)pairingFeedback.setText(message);
@@ -3032,6 +3093,7 @@ public final class MainActivity extends Activity {
     if(secret)field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);return field;}
   private void show(int page){currentTab=page;for(int i=0;i<pages.length;i++){
       pages[i].setVisibility(i==page?View.VISIBLE:View.GONE);boolean selected=i==page;
+      tabButtons[i].setSelected(selected);
       tabLabels[i].setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);tabIcons[i].tint(selected?DesignSystem.PURPLE:DesignSystem.MUTED);
       if(selected)tabButtons[i].setBackground(DesignSystem.shape(this,0xFF292743,0,15));else tabButtons[i].setBackgroundColor(Color.TRANSPARENT);
     }
