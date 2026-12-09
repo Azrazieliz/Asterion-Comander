@@ -43,6 +43,16 @@ public final class VpnEvidencePolicyTest {
         for(int i=0;i<8;i++)expect(i==7,VpnEvidencePolicy.freshReturnReceipt((i&1)!=0,(i&2)!=0,"native_wss",(i&4)!=0));
         expect(false,VpnEvidencePolicy.freshReturnReceipt(true,true,"unknown",true));
         expect(true,VpnEvidencePolicy.freshReturnReceipt(true,true,"private_lan",true));
+        for(String mode:java.util.List.of("wifi","ethernet","cellular","vpn")){
+            for(int mask=0;mask<64;mask++)expect(mask==63,VpnEvidencePolicy.nativeReturnReceipt(
+                200,(mask&1)!=0,(mask&2)!=0,(mask&4)!=0,"native_wss",mode,mode,"self_hosted_"+mode,
+                (mask&8)!=0,(mask&16)!=0,(mask&32)!=0));
+        }
+        expect(false,VpnEvidencePolicy.nativeReturnReceipt(401,true,true,true,"native_wss","vpn","vpn","self_hosted_vpn",true,true,true));
+        expect(false,VpnEvidencePolicy.nativeReturnReceipt(200,true,true,true,"private_lan","vpn","vpn","self_hosted_vpn",true,true,true));
+        expect(false,VpnEvidencePolicy.nativeReturnReceipt(200,true,true,true,"native_wss","vpn","cellular","self_hosted_cellular",true,true,true));
+        expect(false,VpnEvidencePolicy.nativeReturnReceipt(200,true,true,true,"native_wss","vpn","vpn","self_hosted_wifi",true,true,true));
+        expect(false,VpnEvidencePolicy.nativeReturnReceipt(200,true,true,true,"native_wss","unknown","unknown","self_hosted_unknown",true,true,true));
         byte[] host=java.net.InetAddress.getByName("192.168.1.42").getAddress();
         VpnRouteScope.Prefix network=new VpnRouteScope.Prefix(java.net.InetAddress.getByName("192.168.1.0").getAddress(),24);
         java.util.List<VpnRouteScope.Prefix> split=VpnRouteScope.minusHost(network,host);

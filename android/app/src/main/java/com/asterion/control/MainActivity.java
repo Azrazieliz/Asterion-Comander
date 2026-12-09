@@ -1072,7 +1072,7 @@ public final class MainActivity extends Activity {
       String controlLink=!active?"Windows coexistence · not measured while VPN is off":
           controlVerified?"Windows link · both directions verified":
           tunnel.optBoolean("paired_lan_exception_current")?"Windows link · verifying return connection":
-          "Windows link · waiting for the original paired LAN";
+          "Windows link · waiting for authenticated native return connection";
       wide(proof,t(controlLink,13,controlVerified?DesignSystem.TEAL:active?DesignSystem.WARNING:DesignSystem.MUTED,true));
       if(controlVerified){
         gap(proof,5);
@@ -3002,7 +3002,7 @@ public final class MainActivity extends Activity {
   private boolean remoteBindingCurrent(){
     return !remoteLoadedOrigin.isEmpty()&&!remoteLoadedToken.isEmpty()&&
       remoteLoadedOrigin.equals(prefs.getString("url","").replaceAll("/+$",""))&&
-      remoteLoadedToken.equals(prefs.getString("token",""))&&ControlPrivateVpn.pairedLanStillValid(this);
+      remoteLoadedToken.equals(prefs.getString("token",""))&&ControlPrivateVpn.pairedLanStillValid(this)&&!useReverseWindowsRoute();
   }
   private void remoteUnavailable(String heading,String detail){
     webStarted=false;remoteReady=false;lastRemoteStatusObservation=0;remoteLoadedOrigin="";remoteLoadedToken="";
@@ -3013,6 +3013,10 @@ public final class MainActivity extends Activity {
     if(screenConnection!=null)screenConnection.setText(heading);
   }
   void suspendChangedPairedLan(){
+    if(useReverseWindowsRoute()){
+      if(webStarted||remoteReady)remoteUnavailable("Secure native connection","Open PC for the native Windows display.");
+      return;
+    }
     if(ControlPrivateVpn.pairedLanStillValid(this)){
       if(webStarted&&!remoteBindingCurrent())
         remoteUnavailable("Pairing changed","Reload the dashboard for the current authorized Windows computer.");
@@ -3025,6 +3029,7 @@ public final class MainActivity extends Activity {
   private void connectRemote(boolean force){
     String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
     if(useReverseWindowsRoute()&&!url.isEmpty()&&!token.isEmpty()){
+      remoteLastAttempt=android.os.SystemClock.elapsedRealtime();
       remoteUnavailable("Secure remote connection","Open PC for the native live Windows display. Other dashboard workspaces still require the private LAN.");return;
     }
     if(!ControlPrivateVpn.pairedLanStillValid(this)){
@@ -3225,7 +3230,7 @@ public final class MainActivity extends Activity {
   private boolean useReverseWindowsRoute(){
     try{
       String mode=TransportConnectivity.report(this).optString("network","");
-      return "cellular".equals(mode)||!ControlPrivateVpn.pairedLanStillValid(this);
+      return "cellular".equals(mode)||ControlPrivateVpn.requiresNativeWindowsRoute()||!ControlPrivateVpn.pairedLanStillValid(this);
     }catch(Exception unavailable){return false;}
   }
   private JSONObject windowsHealthRequest(String url,String token,String path,boolean reverse,int connectMs,int readMs,int limit)throws Exception{
@@ -4348,7 +4353,7 @@ public final class MainActivity extends Activity {
   /** Select the phone address Windows can actually reach, not an arbitrary VPN/cellular interface. */
   private String localIpForPeer(String host){
     try{
-      if(!ControlPrivateVpn.pairedLanStillValid(this))return "Unavailable";
+      if(ControlPrivateVpn.requiresNativeWindowsRoute()||!ControlPrivateVpn.pairedLanStillValid(this))return "Unavailable";
       URL u=new URL(host);
       int port=u.getPort()<0?u.getDefaultPort():u.getPort();
       try(Socket sock=new Socket()){

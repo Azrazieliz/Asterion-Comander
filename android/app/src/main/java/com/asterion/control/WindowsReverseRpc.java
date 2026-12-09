@@ -23,6 +23,10 @@ final class WindowsReverseRpc {
     if(active==session)active=null;
     session.close();
   }
+  static Session currentSession(){
+    Session session=active;
+    return session!=null&&session.current()?session:null;
+  }
   // A phone-originated Windows operation uses the same pinned TLS connection.
   // Never send the Windows bearer to a public or arbitrary HTTP origin.
   static boolean supportsWindowsOperation(String method,String path){

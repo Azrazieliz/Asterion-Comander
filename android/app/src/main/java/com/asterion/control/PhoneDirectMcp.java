@@ -106,6 +106,11 @@ final class PhoneDirectMcp {
     Thread thread=worker;
     if(thread!=null)thread.interrupt();
   }
+  static boolean boundToNetwork(Context context,Network expected,String route){
+    ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
+    return !stop&&connected&&expected!=null&&expected.equals(socketNetwork)&&route.equals(socketRoute)&&
+        manager!=null&&expected.equals(manager.getActiveNetwork())&&route.equals(eligibleRoute(manager,expected));
+  }
   static JSONObject status()throws Exception{
     long age=android.os.SystemClock.elapsedRealtime()-lastWireElapsed;
     boolean fresh=connected&&lastWireResponseMs>0&&
