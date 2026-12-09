@@ -63,6 +63,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             result.putString("workflow_runner","exact_approval_receipt_passed");
             verifyDraftAttachmentBinding();
             verifyPrivateArtifactExportBinding();
+            verifyPrivateSourceIntakeBinding();
             verifyEncryptedDraftRecovery(context);
             VoiceSessionTraceProbe.run();
             VoiceSessionTraceProbe.verifyDispatchClaims(context);
@@ -130,6 +131,28 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         require(export.confirmOutcome(admitted,AssistantArtifactExport.Outcome.VERIFIED)&&!export.active()&&
             export.receiptFor(different).isEmpty()&&export.receiptFor(original).contains("read-back verified"),
             "verified result is visible only in its owning conversation");
+    }
+
+    private static void verifyPrivateSourceIntakeBinding(){
+        AssistantConversation original=new AssistantConversation(),sameProject=new AssistantConversation();
+        AssistantSourceIntake intake=new AssistantSourceIntake();
+        AssistantSourceIntake.Attempt text=intake.open(original,AssistantSourceIntake.Kind.TEXT);
+        require(intake.pendingPicker(text.requestCode)==text&&!text.takeAdmission(AssistantSourceIntake.Kind.TEXT,original),
+            "file picker receipt alone cannot start importing");
+        require(!intake.enterReview(text,sameProject,true),"same project is not the selected conversation");
+        AssistantSourceIntake.Attempt pdf=intake.open(original,AssistantSourceIntake.Kind.PDF);
+        require(intake.pendingPicker(text.requestCode)==null,"late Android text picker cannot select a newer PDF");
+        require(intake.enterReview(pdf,original,true)&&!intake.admit(pdf,original,false),"revoked document grant prevents approval");
+        AssistantSourceIntake.Attempt image=intake.open(original,AssistantSourceIntake.Kind.IMAGE);
+        require(intake.enterReview(image,original,true),"exact current image is reviewable");
+        original.replaceDraft("new draft after the picker returned");
+        require(!intake.admit(image,original,true)&&original.draft().equals("new draft after the picker returned"),
+            "image review cannot consume a changed draft");
+        AssistantSourceIntake.Attempt admitted=intake.open(original,AssistantSourceIntake.Kind.TEXT);
+        require(intake.enterReview(admitted,original,true)&&intake.admit(admitted,original,true),"explicit current review admits exact source");
+        require(!admitted.takeAdmission(AssistantSourceIntake.Kind.PDF,original)&&
+            admitted.takeAdmission(AssistantSourceIntake.Kind.TEXT,original)&&
+            !admitted.takeAdmission(AssistantSourceIntake.Kind.TEXT,original),"approved source kind can be used once");
     }
 
     private static void verifyEncryptedDraftRecovery(Context context)throws Exception{

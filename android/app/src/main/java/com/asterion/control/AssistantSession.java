@@ -37,9 +37,13 @@ final class AssistantSession {
         return send(context,exactDraft,"",null,true);
     }
     void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null,false);}
-    void sendImage(Context context,String prompt,android.net.Uri uri){
+    boolean sendImage(Context context,AssistantSourceIntake.Attempt admitted,String prompt,android.net.Uri uri){
         if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
-        send(context,prompt,"",uri,false);
+        if(admitted==null||busy()||conversation.researchSelection!=null||!conversation.pendingSourceId.isEmpty()||
+           !admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
+        String draft=admitted.owner.draft();
+        boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
+        return send(context,consume?draft:prompt,"",uri,consume);
     }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft){
         if(busy())return false;
@@ -49,6 +53,7 @@ final class AssistantSession {
         // encrypted history row; voice and tool turns keep the draft.
         long generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);
         if(generation<0)return false;
+        String admittedPrompt=consumeDraft?prompt.trim():prompt;
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
         InferenceGate.Request request=new InferenceGate.Request();
@@ -76,7 +81,7 @@ final class AssistantSession {
                         main.post(()->{if(target.update(generation,text,"running"))changed();});
                     }
                 };
-                OnDeviceLlm.VisualAnswer visual=image==null?null:OnDeviceLlm.generateImage(app,image,prompt,listener,request);
+                OnDeviceLlm.VisualAnswer visual=image==null?null:OnDeviceLlm.generateImage(app,image,admittedPrompt,listener,request);
                 String answer=image==null?OnDeviceLlm.generate(app,project,messages,listener,request,research,responseLocale):visual.text;
                 main.post(()->{
                     if(activeRequest!=request)return;
@@ -169,33 +174,62 @@ final class AssistantSession {
             save(app);changed();
         });
     }
-    void importPdf(Context context,android.net.Uri uri,String project,int first,int last){
-        if(busy()||!project.equals(conversation.project))return;
+    boolean importProjectText(Context context,AssistantSourceIntake.Attempt admitted,android.net.Uri uri){
+        return importProjectDocument(context,admitted,AssistantSourceIntake.Kind.TEXT,uri,0,0);
+    }
+    boolean importPdf(Context context,AssistantSourceIntake.Attempt admitted,android.net.Uri uri,int first,int last){
+        return importProjectDocument(context,admitted,AssistantSourceIntake.Kind.PDF,uri,first,last);
+    }
+    private boolean importProjectDocument(Context context,AssistantSourceIntake.Attempt admitted,AssistantSourceIntake.Kind expected,
+                                          android.net.Uri uri,int first,int last){
+        if(admitted==null||uri==null||!"content".equals(uri.getScheme())||busy()||!admitted.takeAdmission(expected,conversation))return false;
+        boolean pdf=expected==AssistantSourceIntake.Kind.PDF;
         Context app=context.getApplicationContext();
-        AssistantConversation owner=conversation;
-        actionBusy=true;status="Extracting selected PDF pages locally";changed();
+        AssistantConversation owner=admitted.owner;String scope=admitted.project;
+        actionBusy=true;status=pdf?"Extracting selected PDF pages locally":"Importing an encrypted project source";changed();
         work.execute(()->{
             String outcome,sourceId="",sourceName="";
             try{
-                ProjectSourceText source=AssistantPdfImport.extract(app,uri,first,last);
-                sourceId=ControlAssistantMemory.importProjectSource(app,project,source);sourceName=source.name;
-                outcome="Encrypted PDF text available: "+source.name+
-                    ". Only extracted text is searchable; images and diagrams have not been analyzed.";
+                ProjectSourceText source=pdf?AssistantPdfImport.extract(app,uri,first,last):readProjectText(app,uri);
+                sourceId=ControlAssistantMemory.importProjectSource(app,scope,source);sourceName=source.name;
+                outcome=pdf?"Encrypted PDF text available: "+source.name+
+                    ". Only extracted text is searchable; images and diagrams have not been analyzed.":"Encrypted source available: "+source.name+".";
             }catch(Exception failure){
                 String reason=failure.getMessage();
-                if("no_extractable_text".equals(reason))outcome="No extractable text on the selected pages. Image-only pages require a vision or OCR engine.";
-                else if("pdf_text_budget".equals(reason))outcome="Selected text exceeds the import budget. Choose a smaller page range.";
-                else outcome="PDF not imported. Check document size, encryption, page range and local storage.";
+                if(pdf&&"no_extractable_text".equals(reason))outcome="No extractable text on the selected pages. Image-only pages require a vision or OCR engine.";
+                else if(pdf&&"pdf_text_budget".equals(reason))outcome="Selected text exceeds the import budget. Choose a smaller page range.";
+                else outcome=pdf?"PDF not imported. Check document size, encryption, page range and local storage.":
+                    "Source not imported. Check UTF-8 encoding, size and local storage.";
             }
             String report=outcome,id=sourceId,name=sourceName;
             main.post(()->{
                 actionBusy=false;
-                if(owner==conversation&&project.equals(owner.project)&&!id.isEmpty()&&owner.researchSelection==null){
-                    owner.selectSource(id,name);save(app);
+                if(admitted.belongsTo(conversation)){
+                    if(!id.isEmpty()&&owner.researchSelection==null){owner.selectSource(id,name);save(app);}
+                    status=report;
                 }
-                status=report;changed();
+                changed();
             });
         });
+        return true;
+    }
+    private static ProjectSourceText readProjectText(Context app,android.net.Uri uri)throws Exception{
+        android.content.ContentResolver provider=app.getContentResolver();
+        String name="Imported text";
+        try(android.database.Cursor cursor=provider.query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(cursor!=null&&cursor.moveToFirst()){
+                String observed=cursor.getString(0);
+                if(observed!=null&&!observed.isBlank()&&observed.length()<=160&&
+                   observed.codePoints().noneMatch(Character::isISOControl))name=observed;
+            }
+        }
+        byte[] raw;
+        try(java.io.InputStream in=provider.openInputStream(uri)){
+            if(in==null)throw new java.io.IOException("no_source_stream");
+            raw=in.readNBytes(ProjectSourceText.MAX_BYTES+1);
+        }
+        try{return new ProjectSourceText(name,raw);}
+        finally{java.util.Arrays.fill(raw,(byte)0);}
     }
     void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter){importModel(context,documents,adapter,false,0);}
     void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter,int tierIndex){importModel(context,documents,adapter,false,tierIndex);}

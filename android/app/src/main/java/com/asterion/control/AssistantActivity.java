@@ -11,8 +11,6 @@ import android.net.ConnectivityManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.OpenableColumns;
-import android.database.Cursor;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
@@ -60,7 +58,7 @@ public final class AssistantActivity extends Activity {
     private LinearLayout liveAnswer;
     private String liveText="";
     private boolean alive=true;
-    private String pendingSourceProject;
+    private final AssistantSourceIntake sourceIntake=new AssistantSourceIntake();
     private boolean artifactOutcomeLost;
     private final AssistantTextAttachment textAttachment=new AssistantTextAttachment();
     private final java.util.concurrent.ThreadPoolExecutor attachmentReader=new java.util.concurrent.ThreadPoolExecutor(
@@ -165,6 +163,7 @@ public final class AssistantActivity extends Activity {
             AssistantTextAttachment.restoreRequestFloor(state.getInt("draft_attachment_request_floor",0));
             AssistantDictation.restoreRequestFloor(state.getInt("dictation_request_floor",0));
             AssistantArtifactExport.restoreRequestFloor(state.getInt("artifact_request_floor",0));
+            AssistantSourceIntake.restoreRequestFloor(state.getInt("source_intake_request_floor",0));
         }
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         bg=dark?0xFF0D1015:0xFFF7F8FA;panel=dark?0xFF191D25:Color.WHITE;
@@ -296,6 +295,7 @@ public final class AssistantActivity extends Activity {
         state.putInt("draft_attachment_request_floor",AssistantTextAttachment.requestFloor());
         state.putInt("dictation_request_floor",AssistantDictation.requestFloor());
         state.putInt("artifact_request_floor",AssistantArtifactExport.requestFloor());
+        state.putInt("source_intake_request_floor",AssistantSourceIntake.requestFloor());
         state.putBoolean("artifact_export_in_progress",artifactOutcomeLost||session.artifactExport.active());
         super.onSaveInstanceState(state);
     }
@@ -311,7 +311,7 @@ public final class AssistantActivity extends Activity {
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        alive=false;cancelTextAttachment();attachmentReader.shutdownNow();
+        alive=false;sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
@@ -336,6 +336,7 @@ public final class AssistantActivity extends Activity {
     private void render(){
         if(!alive)return;
         AssistantConversation c=session.conversation;
+        sourceIntake.retireIfMoved(c);
         if(textAttachment.pending()&&!textAttachment.owns(c,c.revision,c.project))cancelTextAttachment();
         if(answerSpeech.active()&&!answerSpeech.belongsTo(c,c.revision))stopAnswerSpeech();
         AssistantDictation.Attempt capture=dictationAttempt.active();
@@ -1089,10 +1090,20 @@ public final class AssistantActivity extends Activity {
             if(session.conversation.researchSelection!=null){
                 notice("Open a new conversation for visual analysis; selected browser captures are not read by the visual model.");return;
             }
-            pendingSourceProject=session.conversation.id;
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
-                .addCategory(Intent.CATEGORY_OPENABLE),219);
-        }catch(Exception unavailable){pendingSourceProject=null;notice("Signed visual profile or image picker unavailable.");}
+            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE));
+        }catch(Exception unavailable){notice("Signed visual profile or image picker unavailable.");}
+    }
+    private void openSourcePicker(AssistantSourceIntake.Kind kind,Intent picker){
+        if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
+        AssistantSourceIntake.Attempt attempt=null;
+        try{
+            attempt=sourceIntake.open(session.conversation,kind);
+            startActivityForResult(picker,attempt.requestCode);
+        }catch(RuntimeException unavailable){
+            if(attempt!=null)sourceIntake.cancel(attempt);
+            notice("No document provider available for this source.");
+        }
     }
     private void attach(){
         if(textAttachment.pending()){
@@ -1103,6 +1114,7 @@ public final class AssistantActivity extends Activity {
             return;
         }
         if(!idle())return;
+        if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
             .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally"},(dialog,which)->{
@@ -1111,10 +1123,8 @@ public final class AssistantActivity extends Activity {
                 if(which==4){chooseImage();return;}
                 if(which==3){
                     if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
-                    pendingSourceProject=session.conversation.project;
-                    try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf")
-                        .addCategory(Intent.CATEGORY_OPENABLE),214);}
-                    catch(Exception unavailable){pendingSourceProject=null;notice("PDF picker unavailable.");}
+                    openSourcePicker(AssistantSourceIntake.Kind.PDF,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf")
+                        .addCategory(Intent.CATEGORY_OPENABLE));
                     return;
                 }
                 Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
@@ -1128,9 +1138,7 @@ public final class AssistantActivity extends Activity {
                     catch(RuntimeException failure){cancelTextAttachment();notice("Document picker unavailable.");}
                     return;
                 }
-                pendingSourceProject=original.project;
-                try{startActivityForResult(picker,213);}
-                catch(Exception unavailable){pendingSourceProject=null;notice("Document picker unavailable.");}
+                openSourcePicker(AssistantSourceIntake.Kind.TEXT,picker);
             }).setNegativeButton("Cancel",null).show();
     }
     private void showProjectSources(String scope){
@@ -1213,30 +1221,86 @@ public final class AssistantActivity extends Activity {
         composer.append(addition);
         notice("Text attached to this draft. Nothing sent.");
     }
+    private boolean hasSourceDocumentGrant(android.net.Uri uri){
+        try{
+            return uri!=null&&"content".equals(uri.getScheme())&&android.provider.DocumentsContract.isDocumentUri(this,uri)&&
+                checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private void acceptSelectedSource(int code,int result,Intent data){
+        AssistantSourceIntake.Attempt attempt=sourceIntake.pendingPicker(code);
+        if(attempt==null){if(result==RESULT_OK)notice("Source selection expired. Nothing was imported or sent.");return;}
+        if(result!=RESULT_OK||data==null||data.getData()==null){sourceIntake.cancel(attempt);return;}
+        android.net.Uri uri=data.getData();
+        if(!sourceIntake.enterReview(attempt,session.conversation,alive&&!session.busy()&&hasSourceDocumentGrant(uri))){
+            notice("Source not opened. The original conversation or document grant changed.");return;
+        }
+        switch(attempt.kind){
+            case IMAGE: reviewImageSource(attempt,uri);break;
+            case PDF: reviewPdfSource(attempt,uri);break;
+            case TEXT: reviewProjectTextSource(attempt,uri);break;
+        }
+    }
+    private boolean admitSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
+        if(sourceIntake.admit(attempt,session.conversation,alive&&!session.busy()&&hasSourceDocumentGrant(uri)))return true;
+        notice("Source was not used. Reopen it from the intended conversation.");return false;
+    }
+    private void reviewImageSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
+        EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
+        if(question.length()==0)question.setText("Describe the image and answer what can be determined from it.");
+        LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
+        fields.addView(label("Actual decoded image pixels will be analyzed on this phone by the signed visual model. The image is resized to its budget; no pixel copy is kept in chat history. Model observations may be wrong.",14,muted,false));
+        fields.addView(question);
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
+            .setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
+        review.setOnDismissListener(d->sourceIntake.cancel(attempt));
+        review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String prompt=question.getText().toString().strip();
+            if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}
+            String originalDraft=attempt.owner.draft();
+            if(admitSource(attempt,uri)){
+                if(!session.sendImage(this,attempt,prompt,uri))notice("Image analysis was not admitted. No draft was cleared.");
+                else if(composerOwner==attempt.owner&&attempt.owner.draft().isEmpty()&&
+                        composer.getText().toString().equals(originalDraft))composer.setText("");
+            }
+            review.dismiss();
+        }));
+        review.show();
+    }
+    private void reviewPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
+        LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
+        fields.addView(label("Extract searchable text only. Maximum 50 selected pages, 64 MiB input. Scans and diagrams are not analyzed.",14,muted,false));
+        EditText first=new EditText(this),last=new EditText(this);
+        first.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);last.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        first.setHint("First page");last.setHint("Last page");first.setText("1");last.setText("20");fields.addView(first);fields.addView(last);
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("Import PDF text into "+attempt.project).setView(fields)
+            .setPositiveButton("Extract and save",null).setNegativeButton("Cancel",null).create();
+        review.setOnDismissListener(d->sourceIntake.cancel(attempt));
+        review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int a,z;
+            try{
+                a=Integer.parseInt(first.getText().toString());z=Integer.parseInt(last.getText().toString());
+                if(a<1||z<a||z-a>=AssistantPdfExtractionService.MAX_PAGES||z>100000)throw new IllegalArgumentException("page_range");
+            }catch(IllegalArgumentException invalid){last.setError("Choose a valid range of 1–50 pages");return;}
+            if(admitSource(attempt,uri)&&!session.importPdf(this,attempt,uri,a,z))notice("PDF import was not admitted.");
+            review.dismiss();
+        }));
+        review.show();
+    }
+    private void reviewProjectTextSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("Import searchable project text")
+            .setMessage("Store a private encrypted copy in "+attempt.project+"? Only UTF-8 text up to 2 MiB is accepted. It is retrieved in local chat as reference data, not executed or uploaded.")
+            .setPositiveButton("Import",(d,w)->{
+                if(admitSource(attempt,uri)&&!session.importProjectText(this,attempt,uri))notice("Text import was not admitted.");
+            })
+            .setNegativeButton("Cancel",null).create();
+        review.setOnDismissListener(d->sourceIntake.cancel(attempt));review.show();
+    }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(AssistantTextAttachment.isPickerRequest(request)){onDraftTextSelection(request,result,data);return;}
         if(AssistantArtifactExport.isPickerRequest(request)){onExportDestination(request,result,data);return;}
-        if(request==219){
-            String conversationId=pendingSourceProject;pendingSourceProject=null;
-            if(result!=RESULT_OK||data==null||data.getData()==null||!idle()||
-                conversationId==null||!conversationId.equals(session.conversation.id))return;
-            android.net.Uri uri=data.getData();
-            if(!"content".equals(uri.getScheme())){notice("Document provider required.");return;}
-            EditText question=new EditText(this);question.setText(composer.getText().toString().strip());
-            if(question.length()==0)question.setText("Describe the image and answer what can be determined from it.");
-            LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-            fields.addView(label("Actual decoded image pixels will be analyzed on this phone by the signed visual model. The image is resized to its budget; no pixel copy is kept in chat history. Model observations may be wrong.",14,muted,false));
-            fields.addView(question);
-            new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
-                .setPositiveButton("Analyze locally",(d,w)->{
-                    String prompt=question.getText().toString().strip();
-                    if(!idle()||!conversationId.equals(session.conversation.id))return;
-                    if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){notice("Enter a question up to 8192 UTF-8 bytes.");return;}
-                    if(composer.getText().toString().strip().equals(prompt))composer.setText("");
-                    session.sendImage(this,prompt,uri);
-                }).setNegativeButton("Cancel",null).show();
-            return;
-        }
+        if(AssistantSourceIntake.isPickerRequest(request)){acceptSelectedSource(request,result,data);return;}
         if(request==215||request==216||request==217||request==218||
                 request>=231&&request<=233||request>=241&&request<=243){
             if(result!=RESULT_OK||data==null||!idle())return;
@@ -1256,68 +1320,6 @@ public final class AssistantActivity extends Activity {
                     else session.importModel(this,documents,adapter,tierIndex);
                 }})
                 .setNegativeButton("Cancel",null).show();
-            return;
-        }
-        if(request==214){
-            String scope=pendingSourceProject;pendingSourceProject=null;
-            if(result!=RESULT_OK||data==null||data.getData()==null||!idle())return;
-            if(scope==null||!scope.equals(session.conversation.project)){notice("Project changed; PDF not imported.");return;}
-            android.net.Uri uri=data.getData();
-            LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(8),dp(20),dp(8));
-            fields.addView(label("Extract searchable text only. Maximum 50 selected pages, 64 MiB input. Scans and diagrams are not analyzed.",14,muted,false));
-            EditText first=new EditText(this),last=new EditText(this);
-            first.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);last.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            first.setHint("First page");last.setHint("Last page");first.setText("1");last.setText("20");
-            fields.addView(first);fields.addView(last);
-            new AlertDialog.Builder(this).setTitle("Import PDF text into "+scope).setView(fields)
-                .setPositiveButton("Extract and save",(d,w)->{
-                    if(!idle()||!scope.equals(session.conversation.project))return;
-                    try{
-                        int a=Integer.parseInt(first.getText().toString()),z=Integer.parseInt(last.getText().toString());
-                        if(a<1||z<a||z-a>=AssistantPdfExtractionService.MAX_PAGES||z>100000)
-                            throw new IllegalArgumentException("page_range");
-                        session.importPdf(this,uri,scope,a,z);
-                    }catch(IllegalArgumentException invalid){notice("Choose a valid range of 1–50 pages.");}
-                }).setNegativeButton("Cancel",null).show();
-            return;
-        }
-        if(request==213){
-            String scope=pendingSourceProject;pendingSourceProject=null;
-            if(result!=RESULT_OK||data==null||data.getData()==null)return;
-            if(scope==null||!scope.equals(session.conversation.project)){notice("Project changed; no source imported.");return;}
-            android.net.Uri uri=data.getData();
-            if(!"content".equals(uri.getScheme())){notice("Document provider required.");return;}
-            new AlertDialog.Builder(this).setTitle("Import searchable project text")
-                .setMessage("Store a private encrypted copy in "+scope+"? Only UTF-8 text up to 2 MiB is accepted. It is retrieved in local chat as reference data, not executed or uploaded.")
-                .setPositiveButton("Import",(d,w)->{
-                    if(!idle()||!scope.equals(session.conversation.project))return;
-                    AssistantConversation owner=session.conversation;
-                    notice("Importing encrypted project source");
-                    session.work.execute(()->{
-                        try{
-                            String name="Imported text";
-                            try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
-                                if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
-                            }
-                            byte[] bytes;
-                            try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
-                                if(in==null)throw new java.io.IOException("no_source_stream");
-                                bytes=in.readNBytes(ProjectSourceText.MAX_BYTES+1);
-                            }
-                            ProjectSourceText source;
-                            try{source=new ProjectSourceText(name,bytes);}
-                            finally{java.util.Arrays.fill(bytes,(byte)0);}
-                            String id=ControlAssistantMemory.importProjectSource(this,scope,source);
-                            runOnUiThread(()->{
-                                if(!alive||owner!=session.conversation||!scope.equals(owner.project))return;
-                                if(!session.busy()&&owner.researchSelection==null){
-                                    owner.selectSource(id,source.name);session.save(this);render();
-                                }
-                                notice("Encrypted source available in "+scope+".");
-                            });
-                        }catch(Exception failure){runOnUiThread(()->{if(alive)notice("Source not imported. Check UTF-8 encoding, size and local storage.");});}
-                    });
-                }).setNegativeButton("Cancel",null).show();
             return;
         }
         if(AssistantDictation.isPickerRequest(request)){
