@@ -59,6 +59,10 @@ final class ControlPrivateVpn {
   private static final java.util.concurrent.atomic.AtomicBoolean TRANSITION=new java.util.concurrent.atomic.AtomicBoolean(false);
   private static volatile String connectionState="off";
   private static final java.util.concurrent.atomic.AtomicLong TUNNEL_GENERATION=new java.util.concurrent.atomic.AtomicLong();
+  // The VPN Network handle can survive a Wi-Fi/Ethernet/cellular handover.
+  // Never reuse a relay receipt observed before that physical route changed.
+  private static final java.util.concurrent.atomic.AtomicLong UNDERLAY_GENERATION=new java.util.concurrent.atomic.AtomicLong();
+  private static final java.util.concurrent.atomic.AtomicBoolean UNDERLAY_PROBE_PENDING=new java.util.concurrent.atomic.AtomicBoolean();
   private static volatile String lastErrorCode="";
   private static final Object LAN_LOCK=new Object();
   private static volatile LanException activeLan;
@@ -600,9 +604,9 @@ final class ControlPrivateVpn {
    * on the same registered native session. No heartbeat or LAN fallback can
    * establish this proof. Only the exact active Android Network is admitted. */
   private static final class NativeRoute{
-    final Network network;final String mode,identity;final WindowsReverseRpc.Session session;
-    NativeRoute(Network network,String mode,String identity,WindowsReverseRpc.Session session){
-      this.network=network;this.mode=mode;this.identity=identity;this.session=session;
+    final Network network;final String mode,identity;final WindowsReverseRpc.Session session;final long underlayGeneration;
+    NativeRoute(Network network,String mode,String identity,WindowsReverseRpc.Session session,long underlayGeneration){
+      this.network=network;this.mode=mode;this.identity=identity;this.session=session;this.underlayGeneration=underlayGeneration;
     }
   }
   private static String currentPairingIdentity(Context c)throws Exception{
@@ -612,12 +616,14 @@ final class ControlPrivateVpn {
     if(route==null)return false;
     try{
       return route.session.current()&&PhoneDirectMcp.boundToNetwork(c,route.network,"self_hosted_"+route.mode)&&
-          route.identity.equals(currentPairingIdentity(c));
+          route.identity.equals(currentPairingIdentity(c))&&
+          VpnEvidencePolicy.sameUnderlay(route.underlayGeneration,underlayGeneration());
     }catch(Exception unavailable){return false;}
   }
   private static NativeRoute probeNativeReturn(Context c,boolean vpn,String identity){
     try{
       if(identity.isEmpty()||!identity.equals(currentPairingIdentity(c)))return null;
+      long underlay=UNDERLAY_GENERATION.get();
       ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
       Network network=cm==null?null:cm.getActiveNetwork();
       NetworkCapabilities caps=network==null?null:cm.getNetworkCapabilities(network);
@@ -627,7 +633,7 @@ final class ControlPrivateVpn {
           caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?"cellular":"";
       WindowsReverseRpc.Session session=WindowsReverseRpc.currentSession();
       if(session==null||mode.isEmpty())return null;
-      NativeRoute route=new NativeRoute(network,mode,identity,session);
+      NativeRoute route=new NativeRoute(network,mode,identity,session,underlay);
       if(!nativeRouteCurrent(c,route))return null;
       String bearer=c.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","");
       JSONObject receipt=WindowsReverseRpc.requestWindows(c,"GET","/api/v1/phone",bearer,null);
@@ -660,34 +666,53 @@ final class ControlPrivateVpn {
         !identity.isEmpty()&&identity.equals(currentPairingIdentity(c));}
     catch(Exception unavailable){return false;}
   }
+  private static boolean refreshNativeProof(Context c,long generation,String identity){
+    if(TRANSITION.get()||!refreshEpoch(c,generation,identity))return false;
+    PhoneDirectMcp.networkChanged();
+    // Even a tunnel admitted through LAN can recover through authenticated WSS.
+    NativeRoute proof=probeNativeReturn(c,true,identity);
+    synchronized(LAN_LOCK){
+      if(TRANSITION.get()||!refreshEpoch(c,generation,identity))return false;
+      if(nativeRouteCurrent(c,proof)){
+        coexistenceProof=new CoexistenceProof(activeLan,proof,generation);return true;
+      }
+      CoexistenceProof previous=coexistenceProof;
+      long age=previous==null?-1L:android.os.SystemClock.elapsedRealtime()-previous.observedElapsed;
+      boolean preserve=previous!=null&&previous.nativeRoute==null&&previous.lan!=null&&
+          VpnEvidencePolicy.currentCoexistenceProof(true,false,previous.generation,generation,
+              activeLan==previous.lan,pairedLanStillValid(c),age,COEXISTENCE_MAX_AGE_MS);
+      if(!preserve)coexistenceProof=null;
+      return preserve;
+    }
+  }
   private static void scheduleNativeRefresh(Context c,long generation,String identity,long delay){
     PROOF_WORKER.schedule(()->{
       if(!refreshEpoch(c,generation,identity))return;
-      if(TRANSITION.get()){scheduleNativeRefresh(c,generation,identity,2L);return;}
-      PhoneDirectMcp.networkChanged();
-      // Even a tunnel initially admitted through the authenticated LAN can
-      // recover via WSS after a Wi-Fi/Ethernet -> cellular transition.
-      // No new route exclusion, saved credential, or callback is admitted.
-      NativeRoute proof=probeNativeReturn(c,true,identity);
-      boolean valid=false;
-      synchronized(LAN_LOCK){
-        if(!refreshEpoch(c,generation,identity))return;
-        if(!TRANSITION.get()){
-          if(nativeRouteCurrent(c,proof)){
-            coexistenceProof=new CoexistenceProof(activeLan,proof,generation);valid=true;
-          }else{
-            CoexistenceProof previous=coexistenceProof;
-            long age=previous==null?-1L:android.os.SystemClock.elapsedRealtime()-previous.observedElapsed;
-            boolean preserve=previous!=null&&previous.nativeRoute==null&&previous.lan!=null&&
-                VpnEvidencePolicy.currentCoexistenceProof(true,false,previous.generation,generation,
-                    activeLan==previous.lan,pairedLanStillValid(c),age,COEXISTENCE_MAX_AGE_MS);
-            if(!preserve)coexistenceProof=null;
-            valid=preserve;
-          }
-        }
-      }
+      boolean valid=refreshNativeProof(c,generation,identity);
       scheduleNativeRefresh(c,generation,identity,TRANSITION.get()?2L:valid?20L:5L);
     },delay,java.util.concurrent.TimeUnit.SECONDS);
+  }
+  // Connectivity callbacks are observations only: no route exclusions,
+  // credential changes, VPN restarts or public traffic are performed here.
+  static long underlayGeneration(){return UNDERLAY_GENERATION.get();}
+  static void observedPhysicalRouteChange(Context owner){
+    UNDERLAY_GENERATION.incrementAndGet();
+    if(backend!=null)queueUnderlayProbe(owner.getApplicationContext());
+  }
+  private static void queueUnderlayProbe(Context c){
+    if(!UNDERLAY_PROBE_PENDING.compareAndSet(false,true))return;
+    PROOF_WORKER.schedule(()->{
+      long observed=UNDERLAY_GENERATION.get();
+      try{
+        if(!TRANSITION.get()&&tunnelUp())
+          refreshNativeProof(c,TUNNEL_GENERATION.get(),currentPairingIdentity(c));
+      }catch(Exception unavailable){
+        // No physical-route receipt is inferred from this failed probe.
+      }finally{
+        UNDERLAY_PROBE_PENDING.set(false);
+        if(UNDERLAY_GENERATION.get()!=observed)queueUnderlayProbe(c);
+      }
+    },350L,java.util.concurrent.TimeUnit.MILLISECONDS);
   }
   /** A VPN established without a LAN exception must not send saved HTTP
    * credentials to an unverified private address through the tunnel. */

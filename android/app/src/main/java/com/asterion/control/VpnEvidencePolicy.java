@@ -61,6 +61,9 @@ final class VpnEvidencePolicy {
     static boolean freshNativeWire(long observedUnix,long age,long maxAge){
         return observedUnix>0&&age>=0&&age<=maxAge;
     }
+    static boolean sameUnderlay(long observed,long current){
+        return observed>=0&&observed==current;
+    }
     static boolean currentCoexistenceProof(boolean up,boolean transition,long admitted,long generation,
                                             boolean sameLan,boolean routeValid,long age,long maxAge){
         return up&&!transition&&admitted>=0&&admitted==generation&&sameLan&&routeValid&&age>=0&&age<maxAge;

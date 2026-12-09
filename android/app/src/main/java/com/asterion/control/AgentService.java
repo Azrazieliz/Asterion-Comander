@@ -121,27 +121,35 @@ public final class AgentService extends Service {
       };
       networkManager.registerDefaultNetworkCallback(networkCallback);
       // A VPN can remain the default Network while its underlying Wi-Fi
-      // disappears or returns. Observe existing physical LANs separately;
+      // disappears or returns. Observe existing physical routes separately;
       // registerNetworkCallback never requests or establishes a new network.
       physicalLanCallback=new android.net.ConnectivityManager.NetworkCallback(){
+        private final java.util.Map<android.net.Network,Boolean> validated=new java.util.HashMap<>();
         @Override public void onAvailable(android.net.Network network){
+          ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
           if(lanRefresh!=null)lanRefresh.networkChanged();
         }
         @Override public void onLost(android.net.Network network){
+          validated.remove(network);
           ControlPrivateVpn.observedPhysicalLanLoss(network);
+          ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
           if(lanRefresh!=null)lanRefresh.networkChanged();
         }
         @Override public void onLinkPropertiesChanged(android.net.Network network,android.net.LinkProperties properties){
           if(lanRefresh!=null)lanRefresh.networkChanged();
         }
         @Override public void onCapabilitiesChanged(android.net.Network network,android.net.NetworkCapabilities caps){
+          boolean next=caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+          Boolean prior=validated.put(network,next);
+          if(prior!=null&&prior!=next)ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
           if(lanRefresh!=null)lanRefresh.networkChanged();
         }
       };
       networkManager.registerNetworkCallback(new android.net.NetworkRequest.Builder()
         .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
         .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
-        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET).build(),physicalLanCallback);
+        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_CELLULAR).build(),physicalLanCallback);
     }catch(Exception e){
       android.util.Log.w("AsterionAgent","Network callback unavailable; scheduled polling remains",e);
     }

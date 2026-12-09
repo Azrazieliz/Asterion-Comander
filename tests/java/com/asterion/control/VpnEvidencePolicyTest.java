@@ -64,6 +64,10 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.excludesPairedHost(split,host,true));
         expect(false,VpnEvidencePolicy.excludesPairedHost(java.util.List.of(network),host,false));
         expect(false,VpnEvidencePolicy.excludesPairedHost(java.util.List.of(),host,false));
+        expect(true,VpnEvidencePolicy.sameUnderlay(0,0));
+        expect(false,VpnEvidencePolicy.sameUnderlay(0,1));
+        expect(false,VpnEvidencePolicy.sameUnderlay(0,2)); // A -> B -> A cannot reuse A's original receipt
+        expect(false,VpnEvidencePolicy.sameUnderlay(-1,-1));
         for(int mask=0;mask<16;mask++)
             expect(mask==13,VpnEvidencePolicy.currentCoexistenceProof((mask&1)!=0,(mask&2)!=0,4,4,
                 (mask&4)!=0,(mask&8)!=0,10,240000));

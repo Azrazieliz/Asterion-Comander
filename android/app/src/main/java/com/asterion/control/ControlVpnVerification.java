@@ -242,7 +242,7 @@ final class ControlVpnVerification {
     }
 
     private static final class RouteSnapshot{
-        final Network network;final boolean vpn,validated,default4,default6,covered4,covered6,privateDns;
+        final Network network;final long underlay;final boolean vpn,validated,default4,default6,covered4,covered6,privateDns;
         final String transport;final int dns;final byte[] pairedException;
         final java.util.List<String> routeIdentity,dnsIdentity;
         long physicalHandle(Context context){
@@ -259,6 +259,7 @@ final class ControlVpnVerification {
             return candidate;
         }
         RouteSnapshot(Context context)throws Exception{
+            underlay=ControlPrivateVpn.underlayGeneration();
             ConnectivityManager cm=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
             if(cm==null||(network=cm.getActiveNetwork())==null)throw new IllegalStateException("No active Android network");
             NetworkCapabilities caps=cm.getNetworkCapabilities(network);
@@ -305,7 +306,9 @@ final class ControlVpnVerification {
             java.util.Collections.sort(routeIdentity);
             dnsIdentity=new java.util.ArrayList<>();for(InetAddress addr:link.getDnsServers())dnsIdentity.add(addr.getHostAddress());
         }
-        boolean stable(RouteSnapshot other){return network.equals(other.network)&&vpn==other.vpn&&validated==other.validated&&
+        boolean stable(RouteSnapshot other){return VpnEvidencePolicy.sameUnderlay(underlay,other.underlay)&&
+            VpnEvidencePolicy.sameUnderlay(underlay,ControlPrivateVpn.underlayGeneration())&&
+            network.equals(other.network)&&vpn==other.vpn&&validated==other.validated&&
             transport.equals(other.transport)&&default4==other.default4&&default6==other.default6&&
             covered4==other.covered4&&covered6==other.covered6&&Arrays.equals(pairedException,other.pairedException)&&
             dns==other.dns&&privateDns==other.privateDns&&routeIdentity.equals(other.routeIdentity)&&dnsIdentity.equals(other.dnsIdentity);}
