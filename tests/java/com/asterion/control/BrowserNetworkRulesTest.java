@@ -135,6 +135,36 @@ public final class BrowserNetworkRulesTest {
         expect(policy,"https://publisher.test/ad.js","https://publisher.test/","image",false,1);
         expect(policy,"https://publisher.test/ad.js","https://publisher.test/","script",false,-1);
         expect(policy,"https://publisher.test/ad.js","https://publisher.test/","",false,-1);
+        BrowserNetworkRules.Builder webView=new BrowserNetworkRules.Builder();
+        check(webView.accept("||delivery.publisher.test/shared^"),"representative shared host blocker");
+        check(webView.accept("@@||delivery.publisher.test/shared/member.js$script"),"legitimate typed script exception");
+        check(webView.accept("||delivery.publisher.test/private^$image"),"positively typed image rule");
+        check(webView.accept("@@|https://publisher.test/checkout?place=A%23B|$document"),"exact document allow");
+        check(webView.accept("/redirect-ad-marker"),"literal network resource block");
+        BrowserNetworkRules.Book viewed=webView.build();
+        String page="https://publisher.test/";
+        String member="https://delivery.publisher.test/shared/member.js";
+        String banner="https://delivery.publisher.test/private/banner";
+        Map<String,String> contradictory=Map.of("Sec-Fetch-Dest","script","sec-fetch-dest","image");
+        check("".equals(BrowserNetworkRules.requestType(contradictory)),"conflicting duplicate destinations are unknown");
+        check("script".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest"," Script ","sec-fetch-dest","script"))),"matching duplicate destinations retain evidence");
+        expect(viewed,member,page,BrowserNetworkRules.requestType(contradictory),false,-1);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(contradictory),false,0);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","image")),false,1);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Accept","image/png;q=0.000, */*;q=1")),false,0);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Accept","text/css;q=0, image/png;q=0.001")),false,1);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Accept","image/png;q=0.9, text/css;q=0.1")),false,0);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Accept","image/png;q=0.0001")),false,0);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Accept","image/png;q=1.000;q=0")),false,0);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Accept","image/png","accept","text/css")),false,0);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Accept","image/png","accept","text/css","sec-fetch-dest","image")),false,1);
+        expect(viewed,banner,page,BrowserNetworkRules.requestType(Map.of("Accept","image/png","Sec-Fetch-Mode","navigate")),false,0);
+        check("".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","empty","Sec-Fetch-Mode","cors","sec-fetch-mode","no-cors"))),"conflicting fetch modes are unknown");
+        check(viewed.documentAllowed("https://publisher.test/checkout?place=A%23B"),"exact base document allowed");
+        check(viewed.documentAllowed("https://publisher.test/checkout?place=A%23B#step2"),"exact document exception survives a local hash route");
+        check(!viewed.documentAllowed("https://publisher.test/checkout?place=A%23C#step2"),"query remains exact even with fragment");
+        expect(viewed,"https://publisher.test/widgets#/redirect-ad-marker",page,"image",false,0);
+        expect(viewed,"https://publisher.test/widgets?redirect=/redirect-ad-marker#local",page,"image",false,1);
         System.out.println("BROWSER_NETWORK_RULES_PASS "+checks+" assertions");
     }
 }

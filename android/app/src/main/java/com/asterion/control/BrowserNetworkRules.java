@@ -13,6 +13,8 @@ final class BrowserNetworkRules {
     static final int GENERIC_HIDE=1,SPECIFIC_HIDE=2;
     private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument","xmlhttprequest","document","object","ping","websocket","other");
     private static final String[] MULTIPART={"co","com","org","net","ac","gov","edu"};
+    private static final java.util.regex.Pattern QUALITY=java.util.regex.Pattern.compile(
+        "0(?:\\.[0-9]{0,3})?|1(?:\\.0{0,3})?");
     private BrowserNetworkRules(){}
 
     private static String lower(String s){return s.toLowerCase(Locale.ROOT);}
@@ -36,22 +38,48 @@ final class BrowserNetworkRules {
             if(value.length()>MAX_URL||u.getHost()==null||u.getRawUserInfo()!=null||
                !("http".equalsIgnoreCase(u.getScheme())||"https".equalsIgnoreCase(u.getScheme())))
                 throw new IllegalArgumentException("Invalid web address");
-            raw=value; folded=lower(value);host=lower(u.getHost());
+            // Fragments are not sent to the origin. A local anchor change
+            // must not lose an exact document exception or start matching an
+            // unanchored network rule whose needle appears only after '#'.
+            String fragment=u.getRawFragment();
+            raw=fragment==null?value:value.substring(0,value.length()-fragment.length()-1);
+            folded=lower(raw);host=lower(u.getHost());
             String path=u.getRawPath();
             tail=(u.getPort()<0?"":":"+u.getPort())+(path==null?"":path)+
                 (u.getRawQuery()==null?"":"?"+u.getRawQuery());
         }
     }
-    /** Use explicit destination metadata, or a single unambiguous Accept category.\n     * Never infer a script, XHR or beacon from a filename or generic MIME header. */
+    /** Use explicit destination metadata, or a single unambiguous Accept category.
+     * Never infer a script, XHR or beacon from a filename or generic MIME header. */
     static String requestType(Map<String,String> headers){
         if(headers==null)return "";
-        String dest="",mode="",accept="";
+        String dest=null,mode=null,accept=null;
+        boolean acceptValid=true;
         for(Map.Entry<String,String> e:headers.entrySet()){
-            if(e.getKey()==null||e.getValue()==null)continue;
-            if("sec-fetch-dest".equalsIgnoreCase(e.getKey()))dest=lower(e.getValue().trim());
-            if("sec-fetch-mode".equalsIgnoreCase(e.getKey()))mode=lower(e.getValue().trim());
-            if("accept".equalsIgnoreCase(e.getKey()))accept=lower(e.getValue().trim());
+            String name=e.getKey(),value=e.getValue();
+            if(name==null)continue;
+            boolean accepts="accept".equalsIgnoreCase(name);
+            if(!accepts&&!"sec-fetch-dest".equalsIgnoreCase(name)&&!"sec-fetch-mode".equalsIgnoreCase(name))continue;
+            if(value==null||value.length()>(accepts?4096:64)||value.isBlank()){
+                if(!accepts)return "";
+                acceptValid=false;continue;
+            }
+            value=lower(value.trim());
+            // HTTP field names are case-insensitive. A Map can still contain
+            // two spellings; never make a security/content decision depend on
+            // which spelling happens to iterate last.
+            if("sec-fetch-dest".equalsIgnoreCase(name)){
+                if(dest!=null&&!dest.equals(value))return "";
+                dest=value;
+            }else if("sec-fetch-mode".equalsIgnoreCase(name)){
+                if(mode!=null&&!mode.equals(value))return "";
+                mode=value;
+            }else{
+                if(accept!=null&&!accept.equals(value))acceptValid=false;
+                accept=value;
+            }
         }
+        if(dest==null)return !acceptValid||"navigate".equals(mode)?"":acceptType(accept);
         switch(dest){
             case "script":case "worker":case "sharedworker":case "serviceworker":return "script";
             case "image":return "image";
@@ -65,15 +93,28 @@ final class BrowserNetworkRules {
             // literal "empty" destination. No-cors empty also covers beacons
             // and ping requests; do not guess a type there.
             case "empty":return "cors".equals(mode)||"same-origin".equals(mode)?"xmlhttprequest":"";
-            default:return dest.isEmpty()?acceptType(accept):"";
+            default:return "";
         }
     }
     private static String acceptType(String accept){
-        if(accept.isEmpty())return "";
+        if(accept==null||accept.length()>4096)return "";
         String found="";
-        for(String entry:accept.split(",")){
-            String mime=entry.split(";",2)[0].trim();
-            if(mime.equals("*/*"))continue;
+        for(String entry:accept.split(",",-1)){
+            String[] fields=entry.split(";",-1);
+            String mime=fields[0].trim();
+            boolean hasQuality=false,excluded=false;
+            for(int i=1;i<fields.length;i++){
+                String[] param=fields[i].trim().split("=",2);
+                if(!"q".equals(param[0].trim()))continue;
+                if(hasQuality||param.length!=2)return "";
+                String q=param[1].trim();
+                // Reject malformed weights. Keep multiple non-zero types
+                // ambiguous regardless of which one is preferred.
+                if(!QUALITY.matcher(q).matches())return "";
+                hasQuality=true;
+                excluded=q.charAt(0)=='0'&&q.substring(1).chars().noneMatch(c->c>='1'&&c<='9');
+            }
+            if(excluded||mime.equals("*/*"))continue;
             String candidate=mime.startsWith("image/")?"image":
                 mime.equals("text/css")?"stylesheet":
                 Set.of("application/javascript","text/javascript","application/ecmascript","text/ecmascript","application/x-javascript").contains(mime)?"script":
