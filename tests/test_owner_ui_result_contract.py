@@ -97,6 +97,11 @@ def test_control_preserving_vpn_is_the_only_owner_connect_flow():
     connect=method(vpn,"static void connect(Activity owner,","static void disconnect(Activity owner,")
     assert "if(!keepPairedLan)" in connect
     assert "proveControlAfterActivation(context,lan)" in connect
+    fallback=method(connect,"if(lan==null){\n          nativeAfter=awaitNativeReturn","if(!verified){")
+    assert "nativeAfter=probeNativeReturn(context,true,identity)" in fallback
+    assert "if(!pairedLanStillValid(context)||activeLan!=lan)break" in fallback
+    assert 'nativeAfter!=null?!nativeRouteCurrent(context,nativeAfter):lan==null' in connect
+    assert "usedNativeReturn=nativeAfter!=null" in connect
     assert "instance.setState(TUNNEL,Tunnel.State.DOWN,null)" in connect
     proof=method(vpn,"private static boolean proveControlAfterActivation(","static void connect(Activity owner,")
     assert 'proof.matches(receipt.getString("proof"),"accepted"' in proof

@@ -931,28 +931,36 @@ final class ControlPrivateVpn {
         synchronized(LAN_LOCK){activeLan=lan;}
         boolean verified=false;
         NativeRoute nativeAfter=null;
+        connectionState="verifying_control";
         if(lan==null){
-          connectionState="verifying_control";
           nativeAfter=awaitNativeReturn(context,true,identity,45000L);
           verified=nativeAfter!=null;
         }else{
-          // Wait for the new OS VPN network to become the default before
-          // verifying the preserved route. No bypass or process rebinding.
-          connectionState="verifying_control";
-          long deadline=android.os.SystemClock.elapsedRealtime()+30000L;
+          // The exact paired LAN can authorize initial activation, yet its
+          // return proof may fail while the authenticated WSS route is
+          // reconnecting through the VPN. Either real post-activation proof
+          // is acceptable, but only while the declared host exception stays valid.
+          long deadline=android.os.SystemClock.elapsedRealtime()+45000L;
+          long nextLanProbe=0;
           int attempts=0;
           ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
           while(android.os.SystemClock.elapsedRealtime()<deadline){
+            if(!pairedLanStillValid(context)||activeLan!=lan)break;
             Network current=cm==null?null:cm.getActiveNetwork();
             NetworkCapabilities caps=current==null?null:cm.getNetworkCapabilities(current);
             if(caps!=null&&caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)){
-              if(!pairedLanStillValid(context)||activeLan!=lan)break;
-              attempts++;
-              try{verified=proveControlAfterActivation(context,lan);}catch(Exception unavailable){}
-              if(verified||attempts>=3||android.os.SystemClock.elapsedRealtime()>=deadline)break;
-              Thread.sleep(800L);
+              PhoneDirectMcp.networkChanged();
+              nativeAfter=probeNativeReturn(context,true,identity);
+              if(nativeAfter!=null){verified=true;break;}
+              long now=android.os.SystemClock.elapsedRealtime();
+              if(attempts<3&&now>=nextLanProbe){
+                attempts++;
+                try{verified=proveControlAfterActivation(context,lan);}catch(Exception unavailable){}
+                if(verified)break;
+                nextLanProbe=android.os.SystemClock.elapsedRealtime()+800L;
+              }
             }
-            Thread.sleep(200L);
+            Thread.sleep(700L);
           }
         }
         if(!verified){
@@ -977,8 +985,9 @@ final class ControlPrivateVpn {
         }
         final long generation;
         synchronized(LAN_LOCK){
-          if(activeLan!=lan||instance.getState(TUNNEL)!=Tunnel.State.UP||
-              (lan==null?!nativeRouteCurrent(context,nativeAfter):!pairedLanStillValid(context)))
+          if(activeLan!=lan||instance.getState(TUNNEL)!=Tunnel.State.UP||!identity.equals(currentPairingIdentity(context))||
+              (lan!=null&&!pairedLanStillValid(context))||
+              (nativeAfter!=null?!nativeRouteCurrent(context,nativeAfter):lan==null))
             throw new IllegalStateException("Control route changed after verification");
           generation=TUNNEL_GENERATION.get();
           coexistenceProof=new CoexistenceProof(lan,nativeAfter,generation);
@@ -986,10 +995,11 @@ final class ControlPrivateVpn {
         }
         acceptedActivation=true;
         scheduleNativeRefresh(context,generation,identity,5L);
+        boolean usedNativeReturn=nativeAfter!=null;
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
-          "connected",lan==null?"native_wss_control_roundtrip_verified":"paired_control_roundtrip_verified",android.os.SystemClock.elapsedRealtime()-started);
+          "connected",usedNativeReturn?"native_wss_control_roundtrip_verified":"paired_control_roundtrip_verified",android.os.SystemClock.elapsedRealtime()-started);
         MAIN.post(()->{AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
-          report.accept("VPN active · Windows link verified in both directions.");});
+          report.accept("VPN active · Windows link verified in both directions via "+(usedNativeReturn?"authenticated relay.":"paired LAN."));});
       }catch(Exception|LinkageError e){
         String error="installed_full_tunnel_routes_unverified".equals(e.getMessage())?
             "installed_full_tunnel_routes_unverified":e.getClass().getSimpleName();
