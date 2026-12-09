@@ -3,6 +3,10 @@ public final class VpnEvidencePolicyTest {
     private static int n;
     static void expect(Object expected,Object actual){n++;if(!expected.equals(actual))throw new AssertionError("case "+n);}
     public static void main(String[] args)throws Exception{
+        expect(true,VpnEvidencePolicy.freshNativeWire(1L,65000L,65000L));
+        expect(false,VpnEvidencePolicy.freshNativeWire(1L,65001L,65000L));
+        expect(false,VpnEvidencePolicy.freshNativeWire(0L,0L,65000L));
+        expect(false,VpnEvidencePolicy.freshNativeWire(1L,-1L,65000L));
         String windows="w".repeat(43),phone="p".repeat(43);
         String identity=VpnEvidencePolicy.pairingIdentity(windows,phone);
         expect(64,identity.length());

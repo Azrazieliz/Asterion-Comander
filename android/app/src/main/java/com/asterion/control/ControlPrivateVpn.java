@@ -51,7 +51,9 @@ import javax.crypto.spec.GCMParameterSpec;
 final class ControlPrivateVpn {
   private static final String PREF="owner_private_vpn_v1";
   private static final String KEY_ALIAS="asterion_control_wg_config_v1";
-  private static final java.util.concurrent.ScheduledExecutorService WORKER=Executors.newSingleThreadScheduledExecutor();
+  private static final java.util.concurrent.ExecutorService WORKER=Executors.newSingleThreadExecutor();
+  // Proof retries must never delay an owner-requested disconnect.
+  private static final java.util.concurrent.ScheduledExecutorService PROOF_WORKER=Executors.newSingleThreadScheduledExecutor();
   private static final Handler MAIN=new Handler(Looper.getMainLooper());
   private static volatile GoBackend backend;
   private static final java.util.concurrent.atomic.AtomicBoolean TRANSITION=new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -357,7 +359,12 @@ final class ControlPrivateVpn {
   static void observedPhysicalLanLoss(Network network){
     synchronized(LAN_LOCK){
       LanException lan=activeLan;
-      if(lan!=null&&lan.network.equals(network)){lan.invalidated=true;coexistenceProof=null;}
+      if(lan!=null&&lan.network.equals(network)){
+        lan.invalidated=true;
+        // A physical LAN loss must retire its proof, not an independently
+        // authenticated VPN-bound WSS operation receipt.
+        if(coexistenceProof!=null&&coexistenceProof.nativeRoute==null)coexistenceProof=null;
+      }
     }
   }
   static boolean renewalRouteCurrent(Context c,RenewalRoute route){
@@ -579,7 +586,8 @@ final class ControlPrivateVpn {
     synchronized(LAN_LOCK){
       if(!renewalProofCurrent(c,route,lan))return false;
       if(verified)coexistenceProof=new CoexistenceProof(lan,route.generation);
-      else coexistenceProof=null;
+      else if(coexistenceProof==null||coexistenceProof.nativeRoute==null||
+          !nativeRouteCurrent(c,coexistenceProof.nativeRoute))coexistenceProof=null;
       return verified;
     }
   }
@@ -647,21 +655,38 @@ final class ControlPrivateVpn {
     }while(true);
     return null;
   }
-  private static boolean nativeRefreshCurrent(Context c,long generation,String identity){
-    try{return !TRANSITION.get()&&activeLan==null&&generation==TUNNEL_GENERATION.get()&&
-        tunnelUp()&&identity.equals(currentPairingIdentity(c));}
+  private static boolean refreshEpoch(Context c,long generation,String identity){
+    try{return generation==TUNNEL_GENERATION.get()&&tunnelUp()&&
+        !identity.isEmpty()&&identity.equals(currentPairingIdentity(c));}
     catch(Exception unavailable){return false;}
   }
   private static void scheduleNativeRefresh(Context c,long generation,String identity,long delay){
-    WORKER.schedule(()->{
-      if(!nativeRefreshCurrent(c,generation,identity))return;
+    PROOF_WORKER.schedule(()->{
+      if(!refreshEpoch(c,generation,identity))return;
+      if(TRANSITION.get()){scheduleNativeRefresh(c,generation,identity,2L);return;}
       PhoneDirectMcp.networkChanged();
+      // Even a tunnel initially admitted through the authenticated LAN can
+      // recover via WSS after a Wi-Fi/Ethernet -> cellular transition.
+      // No new route exclusion, saved credential, or callback is admitted.
       NativeRoute proof=probeNativeReturn(c,true,identity);
+      boolean valid=false;
       synchronized(LAN_LOCK){
-        if(!nativeRefreshCurrent(c,generation,identity))return;
-        coexistenceProof=nativeRouteCurrent(c,proof)?new CoexistenceProof(null,proof,generation):null;
+        if(!refreshEpoch(c,generation,identity))return;
+        if(!TRANSITION.get()){
+          if(nativeRouteCurrent(c,proof)){
+            coexistenceProof=new CoexistenceProof(activeLan,proof,generation);valid=true;
+          }else{
+            CoexistenceProof previous=coexistenceProof;
+            long age=previous==null?-1L:android.os.SystemClock.elapsedRealtime()-previous.observedElapsed;
+            boolean preserve=previous!=null&&previous.nativeRoute==null&&previous.lan!=null&&
+                VpnEvidencePolicy.currentCoexistenceProof(true,false,previous.generation,generation,
+                    activeLan==previous.lan,pairedLanStillValid(c),age,COEXISTENCE_MAX_AGE_MS);
+            if(!preserve)coexistenceProof=null;
+            valid=preserve;
+          }
+        }
       }
-      scheduleNativeRefresh(c,generation,identity,proof==null?8L:45L);
+      scheduleNativeRefresh(c,generation,identity,TRANSITION.get()?2L:valid?20L:5L);
     },delay,java.util.concurrent.TimeUnit.SECONDS);
   }
   /** A VPN established without a LAN exception must not send saved HTTP
@@ -710,6 +735,7 @@ final class ControlPrivateVpn {
             nativeBefore=awaitNativeReturn(context,false,identity,25000L);
             if(nativeBefore==null){
               connectionState="off";lastErrorCode="authenticated_control_route_unverified";
+              ControlEventJournal.write(context,"vpn_tunnel","wireguard","blocked",failure,0);
               ControlEventJournal.write(context,"vpn_tunnel","wireguard","blocked",lastErrorCode,0);
               MAIN.post(()->report.accept("VPN not started — neither the authenticated Windows relay nor the paired LAN returned a verified operation."));
               return;
@@ -778,7 +804,7 @@ final class ControlPrivateVpn {
           connectionState="tunnel_up";lastErrorCode="";
         }
         acceptedActivation=true;
-        if(lan==null)scheduleNativeRefresh(context,generation,identity,45L);
+        scheduleNativeRefresh(context,generation,identity,5L);
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "connected",lan==null?"native_wss_control_roundtrip_verified":"paired_control_roundtrip_verified",android.os.SystemClock.elapsedRealtime()-started);
         MAIN.post(()->{AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();

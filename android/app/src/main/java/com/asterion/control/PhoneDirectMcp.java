@@ -108,7 +108,9 @@ final class PhoneDirectMcp {
   }
   static boolean boundToNetwork(Context context,Network expected,String route){
     ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
-    return !stop&&connected&&expected!=null&&expected.equals(socketNetwork)&&route.equals(socketRoute)&&
+    long age=android.os.SystemClock.elapsedRealtime()-lastWireElapsed;
+    return !stop&&connected&&VpnEvidencePolicy.freshNativeWire(lastWireResponseMs,age,HEALTHY_WSS_WINDOW_MS)&&
+        expected!=null&&expected.equals(socketNetwork)&&route.equals(socketRoute)&&
         manager!=null&&expected.equals(manager.getActiveNetwork())&&route.equals(eligibleRoute(manager,expected));
   }
   static JSONObject status()throws Exception{

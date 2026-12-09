@@ -58,6 +58,9 @@ final class VpnEvidencePolicy {
             ("vpn".equals(expectedMode)||knownTransport(expectedMode))&&expectedMode.equals(actualMode)&&
             ("self_hosted_"+expectedMode).equals(directRoute)&&connected&&directConnected&&exactDevice;
     }
+    static boolean freshNativeWire(long observedUnix,long age,long maxAge){
+        return observedUnix>0&&age>=0&&age<=maxAge;
+    }
     static boolean currentCoexistenceProof(boolean up,boolean transition,long admitted,long generation,
                                             boolean sameLan,boolean routeValid,long age,long maxAge){
         return up&&!transition&&admitted>=0&&admitted==generation&&sameLan&&routeValid&&age>=0&&age<maxAge;
