@@ -9,6 +9,12 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Current code-only checkpoint: VPN, partner workflows and transfer cancellation
+
+- Android VPN checks now use longest-prefix route precedence for IPv4/IPv6 and confirm that configured DNS addresses have effective in-tunnel routes. An unchanged or unobserved public address family cannot qualify the matched download threshold. A sustained sample does not count bytes returned after its capture window. Local route evidence and observed address changes are not an external DNS/IPv6 leak test, an upload measurement or proof of rotation.
+- Signed partner workflows preserve an exact terminal reply for inspection after cancellation or authorization expiry, without permitting subsequent steps. Conflicting terminal observations do not replace the retained receipt. Multi-file transfer cancellation is rechecked after saving each child admission and before dispatch, in both directions.
+- Regression source was added but not executed. Open work includes independent DNS and upload observations and actual exit rotation, unattended partner transitions, and handset/Windows continuity and acceptance. All 85 physical findings remain open.
+
 ### Follow-up: authenticated Android display and drafts
 
 - Android now publishes only fresh, owner-consented MediaProjection JPEG frames on the existing pinned TLS ingress's dedicated /phone/display WebSocket. The exact paired receiver requests frames only for an authenticated loopback viewer; there is no remote public viewing endpoint and the display socket cannot dispatch input. The Windows dashboard prefers private LAN, then this continuous relay, with authenticated snapshots only when neither live route is available. Tests run an actual paired WebSocket sender through the loopback HTTP feed and verify the resulting dashboard pixel bytes. Cellular, VPN, and Samsung end-to-end operational trials remain open.
