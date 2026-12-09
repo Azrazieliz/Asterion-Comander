@@ -485,3 +485,22 @@ def test_status_is_accessible_while_condition_worker_is_stalled(env,monkeypatch)
         release.set()
         worker.join(2)
         if reader.ident is not None:reader.join(2)
+
+
+def test_presence_condition_at_authorized_root_does_not_read_external_parent(env,monkeypatch):
+    root,safe,skill,request=env
+    entry=skill()
+    checked=[]
+    actual=auto._directory_identity
+    def observe(path):
+        checked.append(path)
+        assert path==root
+        return actual(path)
+    monkeypatch.setattr(auto,"_directory_identity",observe)
+    plan=request(entry,condition="path_present",path=str(root))
+    admitted=auto.create(plan,safe)
+    db=auto._db()
+    try:bound=auto._get(db,plan.id)["definition"]
+    finally:db.close()
+    assert "condition_anchor" not in admitted["definition"]
+    assert auto._observation(bound,safe)=="true" and checked==[root,root]

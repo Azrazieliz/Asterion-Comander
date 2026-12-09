@@ -98,7 +98,7 @@ def _row(raw):
 
 def _public(row):
     result={k:v for k,v in row.items() if k not in ("fingerprint","revision")}
-    result["definition"]={k:v for k,v in row["definition"].items() if k!="phone_pairing_digest"}
+    result["definition"]={k:v for k,v in row["definition"].items() if k not in ("phone_pairing_digest","condition_anchor")}
     return result
 
 
@@ -179,6 +179,13 @@ def _condition_anchor(path,kind,safe_path):
     # The leaf of a presence check can be created or removed. Bind the
     # nearest existing authorized directory, not the current leaf inode.
     start=path if kind=="disk_free_at_or_below" else path.parent
+    if start!=path:
+        try:
+            if _bound_path(str(start),safe_path)!=str(start):start=path
+        except Exception:
+            # The target can itself be an allowed mount root, but do not
+            # read its parent outside the configured Control roots.
+            start=path
     for candidate in (start,*start.parents):
         if _bound_path(str(candidate),safe_path)!=str(candidate):
             break
@@ -289,7 +296,12 @@ def _observation(definition,safe_path):
             outcome=shutil.disk_usage(path).free<=definition["free_bytes"]
             if _directory_identity(path)!=directory:return "unknown"
             device=directory[0]
+        elif anchor_path==path:
+            # An admitted root is itself the object being watched. Its
+            # disappearance/replacement is unknown, never proof of absence.
+            return "true" if kind=="path_present" else "false"
         else:
+            if _bound_path(str(path.parent),safe_path)!=str(path.parent):return "unknown"
             parent=_directory_identity(path.parent)
             if parent is None:return "unknown"
             try:
