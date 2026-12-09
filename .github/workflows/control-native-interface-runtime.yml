@@ -15,6 +15,8 @@ jobs:
   verify-interface:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      RUN_PUBLIC_BROWSER_BENCHMARK: ${{ inputs.public_browser_benchmark == true || (github.event_name == 'push' && github.ref == 'refs/heads/work/control-owner-audit-corrections-20261204' && contains(github.event.head_commit.message, '[turtlecute]')) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,11 +42,12 @@ jobs:
           test -s "$SDK/platforms/android-37.0/android.jar"
       - name: Build isolated debug packages
         working-directory: android
-        run: bash ../scripts/run_gradle_with_maven_retry.sh :app:assembleDebug :app:assembleDebugAndroidTest
+        run: |
+          bash ../scripts/run_gradle_with_maven_retry.sh \
+            -PcontrolPublicBrowserBenchmark="$RUN_PUBLIC_BROWSER_BENCHMARK" \
+            :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify Android native interface or opt-in public browser benchmark
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          RUN_PUBLIC_BROWSER_BENCHMARK: ${{ inputs.public_browser_benchmark == true || (github.event_name == 'push' && github.ref == 'refs/heads/work/control-owner-audit-corrections-20261204' && contains(github.event.head_commit.message, '[turtlecute]')) }}
         with:
           api-level: 36
           target: google_apis

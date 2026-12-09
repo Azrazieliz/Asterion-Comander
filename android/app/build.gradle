@@ -17,6 +17,10 @@ if (ownerVersionCode != null && (!(ownerVersionCode ==~ /[0-9]{1,9}/) ||
     ownerVersionCode.toInteger() <= 941 || !(ownerVersionName ==~ /[0-9]+\.[0-9]+\.[0-9]+/))) {
   throw new GradleException('Owner candidate needs a new, explicit upgrade version')
 }
+// AGP generates one test instrumentation runner and overrides the manifest
+// name. Select the benchmark at build time instead of adding a second entry
+// that the test manifest merger overwrites with the default runner.
+def publicBrowserBenchmark = providers.gradleProperty('controlPublicBrowserBenchmark').orElse('false').get() == 'true'
 android {
   namespace 'com.asterion.control'
   compileSdk 37
@@ -30,7 +34,10 @@ android {
       versionCode ownerVersionCode.toInteger()
       versionName ownerVersionName
     }
-    testInstrumentationRunner 'com.asterion.control.AssistantInterfaceProbe'
+    testInstrumentationRunner(publicBrowserBenchmark ? 'com.asterion.control.BrowserPublicBenchmarkProbe' : 'com.asterion.control.AssistantInterfaceProbe')
+  }
+  if (publicBrowserBenchmark) {
+    sourceSets.androidTest.manifest.srcFile 'src/androidTest/AndroidManifest.public-benchmark.xml'
   }
   if (aiDelivery != null) {
     // Replace the entire main asset tree, not an overlay that leaves behind
