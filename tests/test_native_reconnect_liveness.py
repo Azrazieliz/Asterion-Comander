@@ -188,3 +188,29 @@ def test_control_screen_denial_stays_authorization_failure_on_native_and_direct_
     with pytest.raises(HTTPException) as direct:
         phone_bridge.request("/screen")
     assert direct.value.status_code==status and transport.direct_reads==1
+
+
+def test_exact_partner_status_can_change_routes_but_cancellation_never_replays(monkeypatch):
+    from fastapi import HTTPException
+    import httpx
+    from asterion_remote import phone_bridge
+    calls=[]
+    result={"response":httpx.Response(504,json={"detail":{"state":"outcome_unknown","dispatched":True}})}
+    class Relay:
+        def post(self,*a,**kw):
+            calls.append(kw["json"]["payload"])
+            return result["response"]
+    monkeypatch.setattr(phone_bridge,"_phone_http",Relay())
+    path="/app-bridge/operation"
+    observation={"package":"com.asterion.nexus","request_id":"operation-001","cancel":False}
+    assert phone_bridge._request_via_outbound_wss(path,"POST",observation,2,TOKEN) is None
+    with pytest.raises(HTTPException,match="outcome unknown"):
+        phone_bridge._request_via_outbound_wss(path,"POST",{**observation,"cancel":True},2,TOKEN)
+    for malformed in ({**observation,"cancel":0},{**observation,"irrelevant":1},
+                      {"package":observation["package"],"request_id":observation["request_id"]}):
+        with pytest.raises(HTTPException,match="outcome unknown"):
+            phone_bridge._request_via_outbound_wss(path,"POST",malformed,2,TOKEN)
+    result["response"]=httpx.Response(403,json={"detail":{"dispatched":False,"state":"unauthorized"}})
+    with pytest.raises(HTTPException) as denied:
+        phone_bridge._request_via_outbound_wss(path,"POST",observation,2,TOKEN)
+    assert denied.value.status_code==403 and len(calls)==6

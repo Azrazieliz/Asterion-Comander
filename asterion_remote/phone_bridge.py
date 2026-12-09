@@ -111,6 +111,19 @@ def load() -> dict | None:
             return p if len(p.get('token','')) >= 32 else None
         except (ValueError, OSError, KeyError, HTTPException): return None
 
+def _read_only_phone_operation(path,method,payload):
+    # The existing Binder status endpoint uses POST to carry an exact ID.
+    # Only the literal non-cancelling contract is a re-routable observation.
+    if method=="GET":return True
+    if (method!="POST" or path!="/app-bridge/operation" or not isinstance(payload,dict) or
+        set(payload)!={"package","request_id","cancel"} or payload["cancel"] is not False):
+        return False
+    package,request_id=payload["package"],payload["request_id"]
+    return (isinstance(package,str) and len(package)<=180 and
+            re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){1,12}",package) is not None and
+            isinstance(request_id,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}",request_id) is not None)
+
+
 # The phone maintains an existing outbound authenticated WSS connection on
 # both Wi-Fi and cellular. Prefer it for normal RPC; use private LAN only when
 # the loopback WSS relay has verifiably NOT dispatched a command.
@@ -118,6 +131,7 @@ def load() -> dict | None:
 def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
                                timeout: float, token: str) -> httpx.Response | None:
     import base64
+    read_only=_read_only_phone_operation(path,method,payload)
     envelope = {'path': path, 'method': method, 'payload': payload,
                 'timeout_seconds': min(22.0, max(0.5, timeout))}
     try:
@@ -127,7 +141,7 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
     except httpx.ConnectError:
         return None  # No local relay: the phone action was not dispatched.
     except httpx.HTTPError as exc:
-        if method == 'GET': return None  # Idempotent reads may use direct LAN.
+        if read_only: return None  # Idempotent reads may use direct LAN.
         raise HTTPException(503, 'Phone command outcome unknown over native WSS: '
                             + type(exc).__name__) from exc
     if resp.status_code in (404, 503, 504):
@@ -141,11 +155,11 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
             # A read-only native query may also recover via LAN when the
             # old socket timed out AFTER dispatch. Never replay a mutation,
             # authorization failure, or genuine Android tool error.
-            if (method == 'GET' and resp.status_code in (503,504) and
+            if (read_only and resp.status_code in (503,504) and
                     detail.get('dispatched') is True and
                     detail.get('state') in ('outcome_unknown','relay_error')):
                 return None
-    if method=="GET" and resp.status_code in (401,403):
+    if read_only and resp.status_code in (401,403):
         # The authenticated relay explicitly refused this read. Do not mask
         # denial as route unavailability or try the same read on another path.
         raise HTTPException(resp.status_code,"Phone read authorization denied")
@@ -156,7 +170,7 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
         # A dispatched tool error, malformed receipt, or relay failure may
         # follow an actual side effect. Never report a proven rejection or
         # allow a subsequent mutation after this ambiguous result.
-        if method=='POST' and (not isinstance(detail,dict) or detail.get('dispatched') is not False):
+        if not read_only and (not isinstance(detail,dict) or detail.get('dispatched') is not False):
             raise HTTPException(503,'Phone command outcome unknown over native WSS: '+str(reason))
         raise HTTPException(503, 'Native phone RPC ' + str(reason))
     try:
@@ -171,9 +185,9 @@ def _request_via_outbound_wss(path: str, method: str, payload: dict | None,
                 raise ValueError('Image exceeds limit')
             return httpx.Response(200, content=raw, headers={'content-type':expected})
     except (ValueError, KeyError, TypeError) as exc:
-        if method=='POST':raise HTTPException(503,'Phone command outcome unknown: invalid native receipt') from exc
+        if not read_only:raise HTTPException(503,'Phone command outcome unknown: invalid native receipt') from exc
         raise HTTPException(502, 'Invalid authenticated native phone RPC response') from exc
-    if method=='POST':raise HTTPException(503,'Phone command outcome unknown: unsupported native receipt')
+    if not read_only:raise HTTPException(503,'Phone command outcome unknown: unsupported native receipt')
     raise HTTPException(502, 'Unsupported native phone response')
 
 
@@ -253,22 +267,22 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
         screen_detail_path(*map(int,path.split('/')[3:]))
     p=require_current_pairing(expected_pairing) if expected_pairing is not None else load()
     if not p: raise HTTPException(503, 'Phone agent not registered')
+    read_only=_read_only_phone_operation(path,method,payload)
     started=time.perf_counter()
     headers={'Authorization':'Bearer '+p['token']}
     native = _request_via_outbound_wss(path, method, payload, timeout, p['token'])
     if native is not None:
         try:require_current_pairing(p)
         except HTTPException as exc:
-            if method=='POST':raise HTTPException(503,'Phone command outcome unknown: pairing changed after dispatch') from exc
+            if not read_only:raise HTTPException(503,'Phone command outcome unknown: pairing changed after dispatch') from exc
             raise
         native.extensions["asterion_transport"] = "native_wss"
         return native
     # Never carry a former pairing's bearer to a callback that was replaced
     # while the outbound relay was being tried.
     require_current_pairing(p)
-    # Retrying a GET is safe; POST may already have executed on the phone.
-    # A transport-level failure of a POST is an UNKNOWN OUTCOME, not permission
-    # to repeat a tap, install, delete, or ChatGPT Send.
+    # Retry only an authenticated read. A transport-level failure of a mutation
+    # is an unknown outcome, not permission to issue the request again.
     try:
         r=_phone_http.request(method,p['base_url']+path,json=payload,
                               headers=headers,timeout=timeout)
@@ -277,13 +291,14 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
                    state="failed",attributes={"stage":"first_attempt",
                        "error_class":type(exc).__name__,
                        "endpoint_kind":path.split('/')[1] if '/' in path[1:] else "phone"})
-        if method!="GET":
+        if not read_only:
             raise HTTPException(503, "Phone command outcome unknown: "+type(exc).__name__) from exc
         try:
             # Fresh socket rather than replaying over a stale pooled connection.
             require_current_pairing(p)
             with httpx.Client(timeout=timeout,trust_env=False,follow_redirects=False) as retry:
-                r=retry.get(p['base_url']+path,headers=headers)
+                if method=='GET':r=retry.get(p['base_url']+path,headers=headers)
+                else:r=retry.request(method,p['base_url']+path,json=payload,headers=headers)
         except httpx.HTTPError as retry_exc:
             try_record("transport_error",component="native_phone_http",severity="error",
                        state="failed",attributes={"stage":"fresh_connection",
@@ -292,7 +307,7 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
     if r.status_code in (401,403):
         try_record("security_failure",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"pairing_rejected"})
-        raise HTTPException(r.status_code if method=='GET' else 502, 'Phone rejected pairing token')
+        raise HTTPException(r.status_code if read_only else 502, 'Phone rejected pairing token')
     if not 200<=r.status_code<300:
         try_record("transport_error",component="native_phone_http",severity="error",
                    state="failed",attributes={"status_code":r.status_code,"reason":"phone_http_error"})
@@ -304,7 +319,7 @@ def request(path: str, method: str='GET', payload: dict | None=None, timeout: fl
         raise HTTPException(503, f'Phone returned {r.status_code}: '+r.text[:300])
     try:require_current_pairing(p)
     except HTTPException as exc:
-        if method=='POST':raise HTTPException(503,'Phone command outcome unknown: pairing changed after dispatch') from exc
+        if not read_only:raise HTTPException(503,'Phone command outcome unknown: pairing changed after dispatch') from exc
         raise
     r.extensions["asterion_transport"] = "private_lan"
     elapsed=round((time.perf_counter()-started)*1000,1)
