@@ -36,7 +36,7 @@ final class ControlVpnVerification {
         HttpURLConnection conn=null;
         try {
             conn=(HttpURLConnection)network.openConnection(new URL(
-                ipv6?"https://api6.ipify.org?format=json":"https://api.ipify.org?format=json"));
+                ipv6?"https://api6.ipify.org?format=json":"https://api.ipify.org?format=json"),java.net.Proxy.NO_PROXY);
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(7000);
             conn.setInstanceFollowRedirects(false);
@@ -92,7 +92,7 @@ final class ControlVpnVerification {
             String country="",traceIp="";
             HttpURLConnection connection=null;
             try{
-                connection=(HttpURLConnection)before.network.openConnection(new URL("https://www.cloudflare.com/cdn-cgi/trace"));
+                connection=(HttpURLConnection)before.network.openConnection(new URL("https://www.cloudflare.com/cdn-cgi/trace"),java.net.Proxy.NO_PROXY);
                 connection.setConnectTimeout(5000);connection.setReadTimeout(6000);
                 connection.setInstanceFollowRedirects(false);connection.setUseCaches(false);
                 if(connection.getResponseCode()==200){

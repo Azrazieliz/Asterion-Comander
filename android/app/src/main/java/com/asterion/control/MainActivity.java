@@ -1256,7 +1256,7 @@ public final class MainActivity extends Activity {
         if(full)button(privacy,"Connect and verify exit","shield",true,()->{page.dialog.dismiss();beginVerifiedVpnExit("");});
         else button(privacy,"Connect private routes","shield",true,()->{page.dialog.dismiss();requestVpnConsentAndConnect();});
       }else{
-        gap(privacy,12);button(privacy,"Set up free VPN","shield",true,()->{page.dialog.dismiss();showFreeVpnConfigSetup();});
+        gap(privacy,12);button(privacy,"Choose a country profile","globe",true,()->{page.dialog.dismiss();showSavedVpnExits();});
       }
       page.add(page.body,privacy);
       page.heading("Exit and connection");
@@ -1268,6 +1268,12 @@ public final class MainActivity extends Activity {
         });
       });
       page.heading("More");
+      if(!active)page.row("shield","Free VPN for IP privacy","WARP replaces your direct IP but is designed to keep your approximate location.",
+        ()->{page.dialog.dismiss();showFreeVpnConfigSetup();});
+      page.row("settings","Android location settings","Manage actual location access separately from the VPN",()->{
+        try{startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));}
+        catch(Exception unavailable){toast("Android location settings unavailable.");}
+      });
       page.row("activity","Connection details","Windows link, route and tunnel evidence",()->{page.dialog.dismiss();showVpnConnectionEvidence(tunnel);});
       page.row("settings","Import WireGuard profile","Add a provider or country you already have access to",()->{page.dialog.dismiss();showVpnImportType();});
       page.row("shield","Tor network",null,()->{page.dialog.dismiss();ControlTorRoute.panel(this);});
@@ -1378,7 +1384,7 @@ public final class MainActivity extends Activity {
     new AlertDialog.Builder(this)
       .setTitle("Activate Asterion Free VPN")
       .setMessage("Asterion will automatically generate a private WireGuard key on your phone, register a free Cloudflare WARP tunnel, and securely store the configuration in Android Keystore. No account creation, profile download or manual setup is required.\n\n"+
-        "Cloudflare is an external provider. By tapping Agree & configure, you accept Cloudflare's terms for the free service. The connection is subject to provider availability and there is no guaranteed country, IP rotation or speed.\n\n"+
+        "Cloudflare is an external provider. By tapping Agree & configure, you accept Cloudflare's terms for the free service. WARP is designed to keep your approximate public location. It is not a way to select another country.\n\n"+
         "Android may still ask you to approve the VPN connection. The saved pairing and data are preserved, but connectivity must be checked after activation. If a previous registration was unconfirmed, a new attempt may create another provider registration.")
       .setPositiveButton("Agree & configure",(dialog,which)->
         ControlFreeVpnProvisioner.enroll(this,this::toast,

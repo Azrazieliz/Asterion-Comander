@@ -155,6 +155,16 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.completeUploadWindow(8L<<20,31_000_000_000L,30_000_000_000L,512L<<20,2,20_000_000_000L));
         expect(false,VpnEvidencePolicy.completeUploadWindow(8L<<20,31_000_000_000L,30_000_000_000L,512L<<20,2,30_000_000_000L));
         expect(false,VpnEvidencePolicy.completeUploadWindow(512L<<20,19_000_000_000L,30_000_000_000L,512L<<20,128,18_000_000_000L));
+        expect("different_country",VpnEvidencePolicy.countryChange("FR","JP","IPv4","IPv4",
+            "1.1.1.1","","8.8.8.8",""));
+        expect("same_country",VpnEvidencePolicy.countryChange("FR","FR","IPv4","IPv4",
+            "1.1.1.1","","8.8.8.8",""));
+        expect("country_address_family_mismatch",VpnEvidencePolicy.countryChange("FR","JP","IPv4","IPv6",
+            "1.1.1.1","","8.8.8.8","2606:4700:4700::1111"));
+        expect("country_changed_without_address_replacement",VpnEvidencePolicy.countryChange("FR","JP","IPv4","IPv4",
+            "1.1.1.1","","1.1.1.1",""));
+        expect("country_unavailable",VpnEvidencePolicy.countryChange("","JP","IPv4","IPv4",
+            "1.1.1.1","","8.8.8.8",""));
         System.out.println("VpnEvidencePolicy: "+n+" assertions passed");
     }
 }

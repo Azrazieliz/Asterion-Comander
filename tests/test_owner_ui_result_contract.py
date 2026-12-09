@@ -194,3 +194,19 @@ def test_voice_stop_ui_requests_a_real_stop_and_keeps_review_evidence():
     stop_api=method(voice,"private static boolean prepareOwnerStop(","synchronized JSONObject ask(")
     assert "holdForOwnerStop(owner)" in stop_api
     assert "owner.stopService" in stop_api and "PendingVoiceStore.clear(" not in stop_api
+
+
+def test_vpn_privacy_leads_with_observed_public_location_and_distinguishes_warp():
+    main=source("MainActivity.java")
+    screen=method(main,"private void showVpnDetails(){","private void showVpnConnectionEvidence(")
+    assert 'rowTitle(privacy,"Public IP and location"' in screen
+    assert 'button(privacy,"Connect and verify exit"' in screen
+    assert 'Choose a country profile' in screen and 'Free VPN for IP privacy' in screen
+    assert 'Settings.ACTION_LOCATION_SOURCE_SETTINGS' in screen
+    attempt=method(main,"private void beginVerifiedVpnExit(","private void clearPendingExitCheck(")
+    assert 'ControlVpnVerification.observeExit(getApplicationContext())' in attempt
+    assert '"normal_baseline".equals(direct.optString("exit_comparison"))' in attempt
+    finish=method(main,"private void finishVpnExitCheck(","private TextView serviceLine(")
+    assert 'observed.optLong("direct_evidence_epoch",-1)!=directEpoch' in finish
+    assert 'state.optLong("tunnel_generation",-1)!=generation' in finish
+    assert 'Requested country not reached' in finish and 'GPS was not changed or hidden' in finish
