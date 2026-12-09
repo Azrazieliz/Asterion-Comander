@@ -46,6 +46,7 @@ public final class VoiceDialogueService extends Service {
   public static volatile VoiceDialogueService active;
   private final Handler ui=new Handler(Looper.getMainLooper());
   private TextToSpeech speaker;
+  private final VoiceTransportPolicy.Playback playback=new VoiceTransportPolicy.Playback();
   private AudioManager speechAudioManager;
   private AudioFocusRequest speechAudioRequest;
   private volatile boolean exclusiveSpeechAudio=false;
@@ -191,7 +192,7 @@ public final class VoiceDialogueService extends Service {
     return listener==source&&VoiceReplyPolicy.currentExchange(active==this,id,questionId,
         generation,recognitionGeneration);
   }
-  private void cancelAmbient(){
+  private synchronized void cancelAmbient(){
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
     ambientRetry=null;
     if(ambientCapture){
@@ -202,34 +203,40 @@ public final class VoiceDialogueService extends Service {
       state("ready","");
     }
   }
-  private void scheduleAmbient(long delayMs){
+  private boolean wakeMayStart(){
+    return active==this&&ambientEnabled&&!audioPausedByOwner&&
+      VoiceTransportPolicy.wakeMayStart(phase,consumed,ambientCapture||listener!=null||ownerCommandMode||
+        pendingOwnerTalk||pendingLocalTest||!pendingTestId.isEmpty()||!pendingOwnerSpeech.isEmpty()||
+        nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.hasNativeClaim(this));
+  }
+  private synchronized void scheduleAmbient(long delayMs){
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
-    ambientRetry=()->{
-      ambientRetry=null;
-      if(active!=this||!ambientEnabled||audioPausedByOwner||!pendingOwnerSpeech.isEmpty()||nativeVoiceBusy||PendingVoiceStore.hasNativeClaim(this)||
-        ownerCommandMode||"speaking".equals(phase)||"processing".equals(phase)||
-        ambientCapture||("answered".equals(phase)&&!consumed))return;
-      if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-        state("failed","Android microphone permission revoked");return;
-      }
-      if(!recognitionAvailable()){
-        state("ambient_retry","No authorized speech recognizer. Install an offline pack or explicitly allow Android system speech.");
-        scheduleAmbient(30000L);
-        return;
-      }
-      String id="ambient-"+System.currentTimeMillis();
-      questionId=id;question="";transcript="";consumed=true;
-      ambientCapture=true;
-      boolean offline=onDeviceAvailable()&&(!preferSystemRecognizer||!systemRecognitionAllowed());
-      try{beginRecognition(VoiceLanguageSettings.locale(this),id,offline);}
-      catch(Exception e){
-        ambientCapture=false;
-        ambientErrors++;
-        state("ambient_retry","Recognition unavailable: "+e.getClass().getSimpleName());
-        scheduleAmbient(Math.min(30000L,1000L*(1L<<Math.min(5,ambientErrors))));
-      }
-    };
+    ambientRetry=new Runnable(){@Override public void run(){startAmbient(this);}};
     ui.postDelayed(ambientRetry,delayMs);
+  }
+  private synchronized void startAmbient(Runnable retry){
+    if(ambientRetry!=retry)return;
+    ambientRetry=null;
+    if(!wakeMayStart())return;
+    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+      state("permission_required","Android microphone permission revoked");return;
+    }
+    if(!recognitionAvailable()){
+      state("ambient_retry","No authorized speech recognizer. Install an offline pack or explicitly allow Android system speech.");
+      scheduleAmbient(30000L);
+      return;
+    }
+    String id="ambient-"+UUID.randomUUID();
+    questionId=id;question="";transcript="";consumed=true;
+    ambientCapture=true;
+    boolean offline=onDeviceAvailable()&&(!preferSystemRecognizer||!systemRecognitionAllowed());
+    try{beginRecognition(VoiceLanguageSettings.locale(this),id,offline);}
+    catch(Exception e){
+      ambientCapture=false;
+      ambientErrors=Math.min(6,ambientErrors+1);
+      state("ambient_retry","Recognition unavailable: "+e.getClass().getSimpleName());
+      scheduleAmbient(Math.min(30000L,1000L*(1L<<Math.min(5,ambientErrors))));
+    }
   }
   private void onAmbientTranscript(String heard){
     final long now=android.os.SystemClock.elapsedRealtime();
@@ -278,7 +285,7 @@ public final class VoiceDialogueService extends Service {
   private void releaseCpuForExchange(){
     if(speechWakeLock!=null&&speechWakeLock.isHeld())speechWakeLock.release();
   }
-  private void localVoiceTest(){
+  private synchronized void localVoiceTest(){
     if(active!=this)return;
     final String id=pendingTestId;
     if(id.isEmpty()||!id.equals(testRequestId))return;
@@ -313,30 +320,33 @@ public final class VoiceDialogueService extends Service {
     }
   }
   private Runnable deadline;
-  private void clearDeadline(){
+  private synchronized void clearDeadline(){
     if(deadline!=null){ui.removeCallbacks(deadline);deadline=null;}
   }
-  private void scheduleDeadline(String id,long delay){
+  private synchronized void scheduleDeadline(String id,long delay){
     clearDeadline();
-    deadline=()->{
-      if(active!=this||!id.equals(questionId))return;
-      if("answered".equals(phase)||"acknowledged".equals(phase))return;
-      closeRecognizer(true);
-      microphoneActive=false;
-      if(ambientCapture&&ambientEnabled){
-        ambientCapture=false;
-        ambientErrors=Math.min(6,ambientErrors+1);
-        state("ambient_retry","Recognition session timed out");
-        scheduleAmbient(Math.min(20000L,1000L*(1L<<Math.min(4,ambientErrors))));
-      }else{
-        if("speaking".equals(phase)&&speaker!=null)speaker.stop();
-        ownerCommandMode=false;speakOnly=false;
-        state("failed","Speech answer timed out; microphone closed");
-        if(ambientEnabled&&pendingOwnerSpeech.isEmpty())
-          scheduleAmbient(800L);
-      }
-    };
+    deadline=new Runnable(){@Override public void run(){expireTurn(id,this);}};
     ui.postDelayed(deadline,delay);
+  }
+  private synchronized void expireTurn(String id,Runnable expired){
+    if(deadline!=expired||active!=this||!id.equals(questionId))return;
+    deadline=null;
+    if("answered".equals(phase)||"acknowledged".equals(phase))return;
+    closeRecognizer(true);
+    if(ambientCapture&&ambientEnabled){
+      ambientCapture=false;
+      ambientErrors=Math.min(6,ambientErrors+1);
+      state("ambient_retry","Recognition session timed out");
+      scheduleAmbient(Math.min(20000L,1000L*(1L<<Math.min(4,ambientErrors))));
+    }else{
+      if("speaking".equals(phase))stopPlayback();
+      ownerCommandMode=false;speakOnly=false;
+      state("failed","Speech exchange timed out; microphone closed");
+    }
+  }
+  private void stopPlayback(){
+    playback.invalidate();
+    if(speaker!=null){try{speaker.stop();}catch(RuntimeException ignored){}}
   }
   private void acquireAudioFocus() {
     // Never request audio focus: preserve music/media playback during voice control.
@@ -350,16 +360,18 @@ public final class VoiceDialogueService extends Service {
       speechAudioManager.abandonAudioFocusRequest(speechAudioRequest);
     speechAudioRequest=null;
   }
-  private void state(String value,String message){
+  private synchronized void state(String value,String message){
     audioTrace.admit(questionId,android.os.SystemClock.elapsedRealtime());
     phase=value;error=message;updatedAt=System.currentTimeMillis();
     if(questionId.equals(testRequestId)&&!testRequestId.isEmpty())testReceipt(questionId,value,message);
     if("answered".equals(value)||"failed".equals(value)||"acknowledged".equals(value)
         ||"ready".equals(value)||"delivered".equals(value)
-        ||"awaiting_device".equals(value)||"ambient_ready".equals(value)) {
+        ||"awaiting_device".equals(value)||"ambient_ready".equals(value)||"permission_required".equals(value)) {
       releaseAudioFocus();
       releaseCpuForExchange();
     }
+    if(("ready".equals(value)||"failed".equals(value)||"acknowledged".equals(value)||
+        ("answered".equals(value)&&consumed))&&wakeMayStart())scheduleAmbient(800L);
   }
   @Override public void onCreate(){
     SharedPreferences saved=getSharedPreferences(VOICE_PREFS,MODE_PRIVATE);
@@ -383,21 +395,16 @@ public final class VoiceDialogueService extends Service {
     else registerReceiver(unlockedReceiver,resume);
     speaker=new TextToSpeech(this,status->{
       speakerReady=status==TextToSpeech.SUCCESS;speakerInitializationFinished=true;
-      state(speakerReady?"ready":"unavailable",
-        speakerReady?"":"Android text-to-speech engine unavailable");
+      if("stopped".equals(phase)||"initializing".equals(phase))
+        state(speakerReady?"ready":"unavailable",
+          speakerReady?"":"Android text-to-speech engine unavailable");
       if(pendingLocalTest&&active==this){
         pendingLocalTest=false;
         if(speakerReady)ui.post(this::localVoiceTest);
-        else testReceipt(testRequestId,"failed","Android text-to-speech engine unavailable");
+        else{pendingTestId="";testReceipt(testRequestId,"failed","Android text-to-speech engine unavailable");}
       }
       if(ambientEnabled&&active==this)scheduleAmbient(500L);
-      if(speakerReady&&pendingOwnerTalk&&active==this){
-        pendingOwnerTalk=false;
-        ui.post(()->{
-          try{beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));}
-          catch(Exception e){state("failed","Could not start voice control: "+e.getMessage());}
-        });
-      }
+      if(pendingOwnerTalk&&active==this)ui.post(this::startPendingOwnerTalk);
     });
   }
   private Notification notification(){
@@ -453,13 +460,7 @@ public final class VoiceDialogueService extends Service {
     }
     if(intent!=null&&"TALK".equals(intent.getAction())){
       pendingOwnerTalk=true;
-      if(speakerReady){
-        pendingOwnerTalk=false;
-        ui.post(()->{
-          try{beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));}
-          catch(Exception e){state("failed","Voice start failed: "+e.getMessage());}
-        });
-      }else state("initializing","Waiting for speaker");
+      if(speakerInitializationFinished)ui.post(this::startPendingOwnerTalk);
     }else if(intent!=null&&"TEST".equals(intent.getAction())){
       String requested=intent.getStringExtra("test_id");
       if(requested==null||!requested.matches("selftest-[a-f0-9-]{36}"))requested="selftest-"+UUID.randomUUID();
@@ -467,12 +468,23 @@ public final class VoiceDialogueService extends Service {
         testRequestId=requested;pendingTestId=requested;testReceipt(requested,"initializing","");
         pendingLocalTest=true;
         if(speakerReady){pendingLocalTest=false;ui.post(this::localVoiceTest);}
-        else if(speakerInitializationFinished){pendingLocalTest=false;
+        else if(speakerInitializationFinished){pendingLocalTest=false;pendingTestId="";
           testReceipt(requested,"failed","Android text-to-speech engine unavailable");
         }
       }
-    }else if(!speakerReady)state("initializing","");
+    }else if(!speakerInitializationFinished&&"stopped".equals(phase))state("initializing","");
     return START_STICKY;
+  }
+  private synchronized void startPendingOwnerTalk(){
+    if(active!=this||!pendingOwnerTalk)return;
+    pendingOwnerTalk=false;
+    // Reject a repeated notification tap without changing the state of the
+    // microphone, speaker, outstanding answer or already admitted request.
+    if(!ambientCapture&&!VoiceTransportPolicy.wakeMayStart(phase,consumed,
+        listener!=null||ownerCommandMode||nativeVoiceBusy||voiceRequestDispatching.get()||
+        !pendingOwnerSpeech.isEmpty()||PendingVoiceStore.hasNativeClaim(this)))return;
+    try{beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));}
+    catch(Exception e){state("failed","Voice start failed: "+e.getMessage());}
   }
   // Owner-only native API, with Android microphone consent and foreground rules.
   static JSONObject enableFromOwnerApi(Context owner)throws Exception{
@@ -489,19 +501,21 @@ public final class VoiceDialogueService extends Service {
     VoiceDialogueService running=active;
     if(running!=null){
       running.enableAmbientFromOwner();
-      return running.report().put("already_listening",true);
+      return running.report().put("already_listening",running.ambientCapture&&running.microphoneActive);
     }
     owner.startForegroundService(new Intent(owner,VoiceDialogueService.class));
     return new JSONObject().put("ok",true).put("start_requested",true)
       .put("wake_word","asterion").put("phase","initializing");
   }
-  private void enableAmbientFromOwner(){
+  private synchronized void enableAmbientFromOwner(){
     if(active!=this)return;
     audioPausedByOwner=false;
     ambientEnabled=true;
     if(ambientWakeRefresh==null)updateAmbientWake();
-    state("ambient_starting","Listening for Asterion");
-    scheduleAmbient(250L);
+    if(wakeMayStart()){
+      state("ambient_starting","Listening for Asterion");
+      scheduleAmbient(250L);
+    }
   }
   static JSONObject stopFromOwnerApi(Context owner)throws Exception{
     boolean wasRunning=active!=null;
@@ -527,9 +541,10 @@ public final class VoiceDialogueService extends Service {
       if(!text.equals(question)||!languageTag.equals(listeningLocale))throw new IllegalStateException("Question ID was already used");
       return report();  // Safe retry: never speak a question twice.
     }
+    if(!pendingOwnerSpeech.isEmpty()||nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.hasNativeClaim(this))
+      throw new IllegalStateException("Review or finish the admitted voice request first");
     if(ambientCapture)cancelAmbient();
-    if("fallback".equals(phase)||"speaking".equals(phase)||("listening".equals(phase)&&!ambientCapture)||
-       ("processing".equals(phase)&&!ambientCapture))
+    if("fallback".equals(phase)||"speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase))
       throw new IllegalStateException("Another voice exchange is active");
     if("answered".equals(phase)&&!consumed)
       throw new IllegalStateException("Previous voice answer has not been acknowledged");
@@ -537,6 +552,7 @@ public final class VoiceDialogueService extends Service {
       throw new IllegalStateException("No authorized speech recognizer; check offline pack or system speech consent");
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
       throw new IllegalStateException("Android microphone consent is missing");
+    cancelAmbient();
     acquireAudioFocus(); // Preserve music; do not request exclusive audio focus.
     try{keepCpuForExchange();}catch(Exception e){releaseAudioFocus();throw e;}
     speakOnly=false;
@@ -547,11 +563,7 @@ public final class VoiceDialogueService extends Service {
     listeningLocale=languageTag;
     state("speaking","");
     final String id=questionId;
-    ui.post(()->{
-      if(active!=this||!id.equals(questionId)||!"speaking".equals(phase))return;
-      scheduleDeadline(id,SPEAKER_TIMEOUT_MS);
-      speakNow(text,languageTag,id);
-    });
+    queuePlayback(text,languageTag,id);
     return new JSONObject().put("ok",true).put("question_id",id).put("phase","speaking");
   }
   synchronized JSONObject acknowledge(String id)throws Exception {
@@ -615,62 +627,88 @@ public final class VoiceDialogueService extends Service {
     if(speaker!=null){speaker.setSpeechRate(naturalRate);speaker.setPitch(naturalPitch);}
     return voiceSettings();
   }
+  private void queuePlayback(String text,String locale,String id){
+    String token=playback.admit();
+    ui.post(()->speakAdmitted(text,locale,id,token));
+  }
   private void speakNow(String text,String locale,String id){
-    if(active!=this||!id.equals(questionId)||!"speaking".equals(phase))return;
-    Locale language=Locale.forLanguageTag(locale);
-    speaker.setAudioAttributes(new android.media.AudioAttributes.Builder()
-      .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
-      .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
-    int languageResult=speaker.setLanguage(language);
-    if(languageResult==TextToSpeech.LANG_MISSING_DATA || languageResult==TextToSpeech.LANG_NOT_SUPPORTED){
-      clearDeadline();ownerCommandMode=false;speakOnly=false;state("failed","Requested speech voice data is unavailable");return;
+    // Local speaker self-test is already on the main thread.
+    speakAdmitted(text,locale,id,playback.admit());
+  }
+  private boolean currentPlayback(String id,String token){
+    return active==this&&id.equals(questionId)&&"speaking".equals(phase)&&playback.current(token);
+  }
+  private synchronized void speechStarted(String id,String token){
+    if(currentPlayback(id,token)&&playback.started(token)){
+      speakerPlaybackStarted=true;
+      audioEvent(id,"speaker_started");
     }
-    appliedVoiceConfirmed=false;
-    applyNaturalVoice(language);
-    if(!appliedVoiceConfirmed){
-      clearDeadline();ownerCommandMode=false;speakOnly=false;
-      state("failed","Exact installed voice unavailable or network speech not authorized");
+  }
+  private synchronized void speechEnded(String id,String locale,String token,VoiceTransportPolicy.Playback.Event event,String reason){
+    if(!currentPlayback(id,token))return;
+    VoiceTransportPolicy.Playback.End outcome=playback.finish(token,event);
+    if(outcome==VoiceTransportPolicy.Playback.End.STALE)return;
+    clearDeadline();
+    if(outcome!=VoiceTransportPolicy.Playback.End.COMPLETED){
+      ownerCommandMode=false;speakOnly=false;
+      state("failed",outcome==VoiceTransportPolicy.Playback.End.UNCONFIRMED?
+        "Speaker completion arrived without a start callback":reason);
       return;
     }
-    speaker.setOnUtteranceProgressListener(new UtteranceProgressListener(){
-      @Override public void onStart(String utteranceId){
-        if(id.equals(utteranceId))ui.post(()->{
-          if(active==VoiceDialogueService.this&&id.equals(questionId)&&"speaking".equals(phase)){
-            speakerPlaybackStarted=true;audioEvent(id,"speaker_started");
-          }
-        });
-      }
-      @Override public void onDone(String utteranceId){
-        if(id.equals(utteranceId)){
-          ui.post(()->{
-            if(active!=VoiceDialogueService.this||!id.equals(questionId)||!"speaking".equals(phase))return;
-            if(!speakerPlaybackStarted){
-              clearDeadline();ownerCommandMode=false;speakOnly=false;
-              state("failed","Speaker completion arrived without a start callback");return;
-            }
-            speakerPlaybackCompleted=true;
-            audioEvent(id,"speaker_finished");
-            releaseAudioFocus();
-            if(speakOnly){
-              clearDeadline();speakOnly=false;state("ready","");
-              if(ambientEnabled)scheduleAmbient(450L);
-            }else startListening(locale,id);
-          });
-        }
-      }
-      @Override public void onError(String utteranceId){
-        if(id.equals(utteranceId))ui.post(()->{
-          if(active!=VoiceDialogueService.this||!id.equals(questionId)||!"speaking".equals(phase))return;
-          clearDeadline();ownerCommandMode=false;speakOnly=false;
-          state("failed","Android speech playback failed");
-        });
-      }
-    });
-    int response=speaker.speak(text,TextToSpeech.QUEUE_FLUSH,null,id);
-    if(response!=TextToSpeech.SUCCESS){clearDeadline();ownerCommandMode=false;speakOnly=false;state("failed","Could not start speaker");}
+    speakerPlaybackCompleted=true;
+    audioEvent(id,"speaker_finished");
+    releaseAudioFocus();
+    if(speakOnly){speakOnly=false;state("ready","");}
+    else startListening(locale,id);
   }
-  private void startListening(String locale,String id){
+  private synchronized void speakAdmitted(String text,String locale,String id,String token){
+    if(!currentPlayback(id,token))return;
+    scheduleDeadline(id,SPEAKER_TIMEOUT_MS);
+    Locale language=Locale.forLanguageTag(locale);
+    try{
+      speaker.setAudioAttributes(new android.media.AudioAttributes.Builder()
+        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+      int languageResult=speaker.setLanguage(language);
+      if(languageResult==TextToSpeech.LANG_MISSING_DATA || languageResult==TextToSpeech.LANG_NOT_SUPPORTED){
+        speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Requested speech voice data is unavailable");return;
+      }
+      appliedVoiceConfirmed=false;
+      applyNaturalVoice(language);
+      if(!appliedVoiceConfirmed){
+        speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Exact installed voice unavailable or network speech not authorized");return;
+      }
+      int callbackResult=speaker.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+        @Override public void onStart(String utteranceId){
+          if(token.equals(utteranceId))ui.post(()->speechStarted(id,token));
+        }
+        @Override public void onDone(String utteranceId){
+          if(token.equals(utteranceId))ui.post(()->speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.DONE,""));
+        }
+        @Override public void onStop(String utteranceId,boolean played){
+          if(token.equals(utteranceId))ui.post(()->speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.STOP,"Android stopped speech playback; microphone stayed closed"));
+        }
+        @Override public void onError(String utteranceId){
+          if(token.equals(utteranceId))ui.post(()->speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Android speech playback failed"));
+        }
+        @Override public void onError(String utteranceId,int code){onError(utteranceId);}
+      });
+      if(callbackResult!=TextToSpeech.SUCCESS){
+        speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Could not observe Android speech playback");return;
+      }
+      int response=speaker.speak(text,TextToSpeech.QUEUE_FLUSH,null,token);
+      if(response!=TextToSpeech.SUCCESS)
+        speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Could not start speaker");
+    }catch(RuntimeException unavailable){
+      speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Android speech playback is unavailable");
+    }
+  }
+  private synchronized void startListening(String locale,String id){
     if(active!=this||!id.equals(questionId))return;
+    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+      clearDeadline();closeRecognizer(true);ownerCommandMode=false;
+      state("permission_required","Android microphone permission revoked");return;
+    }
     boolean offline=onDeviceAvailable();
     boolean standard=systemRecognitionAllowed();
     if(!offline&&!standard){
@@ -699,6 +737,8 @@ public final class VoiceDialogueService extends Service {
     if(active!=this||!id.equals(questionId))return;
     if(Looper.myLooper()!=Looper.getMainLooper())
       throw new IllegalStateException("Recognition must start on Android main thread");
+    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+      throw new SecurityException("Android microphone permission is required");
     if(!offline&&!systemRecognitionAllowed())
       throw new SecurityException("Android system speech has not been explicitly authorized");
     closeRecognizer(true);
@@ -714,97 +754,100 @@ public final class VoiceDialogueService extends Service {
     scheduleDeadline(id,ambientCapture?20000L:ANSWER_TIMEOUT_MS);
     source.setRecognitionListener(new RecognitionListener(){
       @Override public void onReadyForSpeech(Bundle extras){
-        if(currentRecognizer(id,generation,source)){
-          microphoneActive=true;audioEvent(id,"microphone_ready");state("listening","");
+        synchronized(VoiceDialogueService.this){
+          if(currentRecognizer(id,generation,source)){
+            microphoneActive=true;audioEvent(id,"microphone_ready");state("listening","");
+          }
         }
       }
       @Override public void onBeginningOfSpeech(){
-        if(currentRecognizer(id,generation,source))audioEvent(id,"speech_started");
+        synchronized(VoiceDialogueService.this){
+          if(currentRecognizer(id,generation,source))audioEvent(id,"speech_started");
+        }
       }
       @Override public void onRmsChanged(float rmsdB){}
       @Override public void onBufferReceived(byte[] data){}
       @Override public void onEndOfSpeech(){
-        if(currentRecognizer(id,generation,source)){
-          microphoneActive=false;audioEvent(id,"speech_ended");state("processing","");
+        synchronized(VoiceDialogueService.this){
+          if(currentRecognizer(id,generation,source)){
+            microphoneActive=false;audioEvent(id,"speech_ended");state("processing","");
+          }
         }
       }
       @Override public void onError(int code){
-        if(!currentRecognizer(id,generation,source))return;
-        long closedGeneration=closeRecognizer(false);
-        if(offline && (code==SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
-            || code==SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
-            || code==SpeechRecognizer.ERROR_CLIENT)
-            && systemRecognitionAllowed()){
-          preferSystemRecognizer=true;
-          state("fallback","Offline recognizer unavailable (error "+code+"); trying Android system speech");
-          ui.post(()->{
-            if(!VoiceReplyPolicy.currentExchange(active==VoiceDialogueService.this,id,questionId,
-                closedGeneration,recognitionGeneration)||!"fallback".equals(phase))return;
-            try{beginRecognition(locale,id,false);}
-            catch(Exception failure){
-              clearDeadline();closeRecognizer(true);ownerCommandMode=false;ambientCapture=false;
-              state("failed","Android system speech fallback unavailable: "+
-                failure.getClass().getSimpleName());
-            }
-          });
-          return;
+        synchronized(VoiceDialogueService.this){
+          if(!currentRecognizer(id,generation,source))return;
+          long closedGeneration=closeRecognizer(false);
+          if(offline && (code==SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+              || code==SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+              || code==SpeechRecognizer.ERROR_CLIENT)
+              && systemRecognitionAllowed()){
+            preferSystemRecognizer=true;
+            state("fallback","Offline recognizer unavailable (error "+code+"); trying Android system speech");
+            ui.post(()->resumeSystemRecognition(id,locale,closedGeneration));
+            return;
+          }
+          clearDeadline();
+          boolean ambient=ambientCapture;
+          ambientCapture=false;
+          if(ambient&&ambientEnabled){
+            ambientErrors=code==SpeechRecognizer.ERROR_NO_MATCH||
+              code==SpeechRecognizer.ERROR_SPEECH_TIMEOUT?0:Math.min(6,ambientErrors+1);
+            state("ambient_retry",speechError(code));
+            scheduleAmbient(ambientErrors==0?400L:
+              Math.min(30000L,600L*(1L<<Math.min(5,ambientErrors))));
+          }else{ownerCommandMode=false;state("failed",speechError(code));}
         }
-        clearDeadline();
-        boolean ambient=ambientCapture;
-        ambientCapture=false;
-        if(ambient&&ambientEnabled){
-          ambientErrors=code==SpeechRecognizer.ERROR_NO_MATCH||
-            code==SpeechRecognizer.ERROR_SPEECH_TIMEOUT?0:Math.min(6,ambientErrors+1);
-          state("ambient_retry",speechError(code));
-          scheduleAmbient(ambientErrors==0?400L:
-            Math.min(30000L,600L*(1L<<Math.min(5,ambientErrors))));
-        }else{ownerCommandMode=false;state("failed",speechError(code));}
       }
       @Override public void onResults(Bundle results){
-        if(!currentRecognizer(id,generation,source))return;
-        closeRecognizer(false);clearDeadline();
-        ArrayList<String> phrases=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        transcript=phrases==null||phrases.isEmpty()?"":phrases.get(0);
-        if(transcript==null)transcript="";
-        if(!transcript.isBlank()){
-          localeRecognitionObserved=true;audioEvent(id,"recognized");
-        }
-        if(ambientCapture){
-          ambientCapture=false;ambientErrors=0;
-          String detected=transcript;
-          transcript="";
-          state("ambient_ready","");
-            onAmbientTranscript(detected);
-          return;
-        }
-        boolean command=ownerCommandMode;
-        ownerCommandMode=false;
-        if(id.equals(testRequestId)){consumed=true;command=false;}
-        state(transcript.isEmpty()?"failed":command?"processing":"answered",
-          transcript.isEmpty()?"No recognized speech":"");
-        if(id.equals(testRequestId)&&ambientEnabled)scheduleAmbient(1500L);
-        if(command&&!transcript.isEmpty()){
-          releaseAudioFocus();
-          releaseCpuForExchange();
-          pendingSpeechLocale=listeningLocale;
-          pendingOwnerSpeech=transcript;
-          try{PendingVoiceStore.save(VoiceDialogueService.this,transcript,pendingSpeechLocale);}
-          catch(Exception failure){
-            state("awaiting_device","Voice command not persisted; device storage unavailable");
+        synchronized(VoiceDialogueService.this){
+          if(!currentRecognizer(id,generation,source))return;
+          closeRecognizer(false);clearDeadline();
+          ArrayList<String> phrases=results==null?null:results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+          transcript=phrases==null||phrases.isEmpty()?"":phrases.get(0);
+          if(transcript==null)transcript="";
+          if(!transcript.isBlank()){
+            localeRecognitionObserved=true;audioEvent(id,"recognized");
           }
-          lastVoiceDispatch="recognized";
-          onChatWindowVisible();
+          if(ambientCapture){
+            ambientCapture=false;ambientErrors=0;
+            String detected=transcript;
+            transcript="";
+            state("ambient_ready","");
+            onAmbientTranscript(detected);
+            return;
+          }
+          boolean command=ownerCommandMode;
+          ownerCommandMode=false;
+          if(id.equals(testRequestId)){consumed=true;command=false;}
+          state(transcript.isEmpty()?"failed":command?"processing":"answered",
+            transcript.isEmpty()?"No recognized speech":"");
+          if(id.equals(testRequestId)&&ambientEnabled)scheduleAmbient(1500L);
+          if(command&&!transcript.isEmpty()){
+            releaseAudioFocus();
+            releaseCpuForExchange();
+            pendingSpeechLocale=listeningLocale;
+            pendingOwnerSpeech=transcript;
+            try{PendingVoiceStore.save(VoiceDialogueService.this,transcript,pendingSpeechLocale);}
+            catch(Exception failure){
+              state("awaiting_device","Voice command not persisted; device storage unavailable");
+            }
+            lastVoiceDispatch="recognized";
+            onChatWindowVisible();
+          }
         }
       }
       @Override public void onPartialResults(Bundle results){
-        if(!ambientCapture||!currentRecognizer(id,generation,source))return;
-        ArrayList<String> partial=results.getStringArrayList(
-          SpeechRecognizer.RESULTS_RECOGNITION);
-        if(partial==null||partial.isEmpty())return;
-        // Preview only. Dispatch exclusively from final recognition to avoid
-        // sending duplicate or incomplete owner instructions.
-        if(VoiceWakeWords.matchesWake(partial.get(0)))
-          state("ambient_listening","Asterion wake phrase heard; awaiting final recognition");
+        synchronized(VoiceDialogueService.this){
+          if(results==null||!ambientCapture||!currentRecognizer(id,generation,source))return;
+          ArrayList<String> partial=results.getStringArrayList(
+            SpeechRecognizer.RESULTS_RECOGNITION);
+          if(partial==null||partial.isEmpty())return;
+          // Preview only. Dispatch exclusively from final recognition to avoid
+          // sending duplicate or incomplete owner instructions.
+          if(VoiceWakeWords.matchesWake(partial.get(0)))
+            state("ambient_listening","Asterion wake phrase heard; awaiting final recognition");
+        }
       }
       @Override public void onEvent(int type,Bundle params){}
     });
@@ -822,6 +865,15 @@ public final class VoiceDialogueService extends Service {
       throw failure;
     }
   }
+  private synchronized void resumeSystemRecognition(String id,String locale,long closedGeneration){
+    if(!VoiceReplyPolicy.currentExchange(active==this,id,questionId,closedGeneration,recognitionGeneration)||
+       !"fallback".equals(phase))return;
+    try{beginRecognition(locale,id,false);}
+    catch(Exception failure){
+      clearDeadline();closeRecognizer(true);ownerCommandMode=false;ambientCapture=false;
+      state("failed","Android system speech fallback unavailable: "+failure.getClass().getSimpleName());
+    }
+  }
   /** One explicit owner-initiated voice turn. The recognizer transcribes what the
    * owner says, then Control submits to the selected owner voice route.
    * This never creates a queue or fabricates an AI response.
@@ -837,21 +889,24 @@ public final class VoiceDialogueService extends Service {
       String language=VoiceReplyPolicy.canonicalLocale(locale);
       String invitation=VoiceReplyPolicy.invitation(language);
       JSONObject started;
-      if(invitation.isEmpty()){
-        if(ambientCapture)cancelAmbient();
+      if(invitation.isEmpty()||!speakerReady){
+        cancelAmbient();
         if("speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase)||"fallback".equals(phase)||
            ("answered".equals(phase)&&!consumed))throw new IllegalStateException("Another voice exchange is active");
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
           throw new IllegalStateException("Android microphone consent is missing");
+        if(!recognitionAvailable())throw new IllegalStateException("No authorized speech recognizer; check offline pack or system speech consent");
         acquireAudioFocus();
         try{keepCpuForExchange();}catch(Exception failure){releaseAudioFocus();throw failure;}
         speakOnly=false;question="";transcript="";consumed=false;
-        questionId="owner-command-"+System.currentTimeMillis();listeningLocale=language;
+        speakerPlaybackStarted=false;speakerPlaybackCompleted=false;
+        appliedVoiceConfirmed=false;localeRecognitionObserved=false;recognizerBackend="none";
+        questionId="owner-command-"+UUID.randomUUID();listeningLocale=language;
         final String id=questionId;
         state("listening","");
         ui.post(()->startListening(language,id));
         started=new JSONObject().put("ok",true).put("question_id",id).put("phase","listening_requested");
-      }else started=ask(invitation,language,"owner-command-"+System.currentTimeMillis());
+      }else started=ask(invitation,language,"owner-command-"+UUID.randomUUID());
       audioPausedByOwner=false;
       lastVoiceDispatch="listening_for_owner";
       return started.put("voice_control",true);
@@ -866,8 +921,10 @@ public final class VoiceDialogueService extends Service {
       throw new IllegalArgumentException("Invalid spoken reply");
     final String languageTag=VoiceReplyPolicy.canonicalLocale(locale);
     if(ambientCapture)cancelAmbient();
-    if("fallback".equals(phase)||"listening".equals(phase)||"processing".equals(phase)||"speaking".equals(phase))
-      throw new IllegalStateException("Voice conversation is busy");
+    if("fallback".equals(phase)||"listening".equals(phase)||"processing".equals(phase)||"speaking".equals(phase)||
+       ("answered".equals(phase)&&!consumed))
+      throw new IllegalStateException("Voice conversation is busy or an answer awaits acknowledgment");
+    cancelAmbient();
     acquireAudioFocus();
     try{keepCpuForExchange();}catch(Exception e){releaseAudioFocus();throw e;}
     speakOnly=true;ownerCommandMode=false;consumed=true;
@@ -876,10 +933,7 @@ public final class VoiceDialogueService extends Service {
     String id="spoken-reply-"+UUID.randomUUID();
     questionId=id;question=text;transcript="";listeningLocale=languageTag;
     state("speaking","");
-    ui.post(()->{
-      if(active!=this||!id.equals(questionId)||!"speaking".equals(phase))return;
-      scheduleDeadline(id,SPEAKER_TIMEOUT_MS);speakNow(text,languageTag,id);
-    });
+    queuePlayback(text,languageTag,id);
     return new JSONObject().put("ok",true).put("phase","speaking").put("speech_id",id);
   }
   /** Called when ChatGPT becomes visible or Android reports an unlocked device.
@@ -1126,7 +1180,7 @@ public final class VoiceDialogueService extends Service {
     // stopping playback, which itself can produce asynchronous callbacks.
     if(questionId.equals(testRequestId))testReceipt(questionId,"interrupted","Audio stopped by owner");
     questionId="interrupted-"+UUID.randomUUID();
-    if(speaker!=null)speaker.stop();
+    stopPlayback();
     question="";transcript="";consumed=true;ownerCommandMode=false;speakOnly=false;
     pendingLocalTest=false;pendingTestId="";pendingOwnerTalk=false;microphoneActive=false;
     speakerPlaybackStarted=false;speakerPlaybackCompleted=false;
@@ -1198,7 +1252,8 @@ public final class VoiceDialogueService extends Service {
     ui.post(()->{
       clearDeadline();microphoneActive=false;
       closeRecognizer(true);
-      if(speaker!=null){speaker.stop();speaker.shutdown();}
+      stopPlayback();
+      if(speaker!=null)speaker.shutdown();
       releaseAudioFocus();
       releaseCpuForExchange();
     });

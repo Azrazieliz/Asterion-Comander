@@ -20,6 +20,42 @@ public final class VoiceTransportPolicyTest {
         require(!VoiceTransportPolicy.voiceAllowed(null,"ja-JP",false,false,true),"unknown requested locale rejected");
         for(int mask=0;mask<16;mask++)
             require(VoiceTransportPolicy.canInterrupt((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0)==(mask==0),"audio stop never cancels admitted dispatch");
+        wakeNeverPreemptsVoice();
+        playbackTerminalEventsAreSingleUse();
         System.out.println("VoiceTransportPolicy: "+assertions+" assertions passed");
+    }
+    private static void wakeNeverPreemptsVoice(){
+        for(String busy:new String[]{"speaking","listening","processing","fallback","native_generating","awaiting_device","unknown"})
+            require(!VoiceTransportPolicy.wakeMayStart(busy,true,false),"wake must not preempt "+busy);
+        require(!VoiceTransportPolicy.wakeMayStart("answered",false,false),"unacknowledged answer retained");
+        for(String idle:new String[]{"ready","acknowledged","failed","answered","ambient_retry","interrupted","permission_required"}){
+            require(VoiceTransportPolicy.wakeMayStart(idle,true,false),"wake can rearm after "+idle);
+            require(!VoiceTransportPolicy.wakeMayStart(idle,true,true),"admitted work always outranks wake in "+idle);
+        }
+    }
+    private static void playbackTerminalEventsAreSingleUse(){
+        VoiceTransportPolicy.Playback speech=new VoiceTransportPolicy.Playback();
+        var done=VoiceTransportPolicy.Playback.Event.DONE;
+        var stop=VoiceTransportPolicy.Playback.Event.STOP;
+        var error=VoiceTransportPolicy.Playback.Event.ERROR;
+        String first=speech.admit();
+        require(speech.started(first),"confirm first utterance");
+        require(!speech.started(first),"duplicate start ignored");
+        require(speech.finish(first,stop)==VoiceTransportPolicy.Playback.End.STOPPED,"engine stop is terminal immediately");
+        require(speech.finish(first,done)==VoiceTransportPolicy.Playback.End.STALE,"done after stop cannot open microphone");
+        String second=speech.admit();
+        require(!first.equals(second),"new engine token even if owner repeats the question ID");
+        require(speech.finish(first,done)==VoiceTransportPolicy.Playback.End.STALE,"late first result cannot complete second utterance");
+        require(speech.finish(second,done)==VoiceTransportPolicy.Playback.End.UNCONFIRMED,"done without start cannot open mic");
+        String third=speech.admit();
+        require(speech.started(third),"fresh start accepted after failure");
+        require(speech.finish(third,done)==VoiceTransportPolicy.Playback.End.COMPLETED,"started playback can open mic once");
+        require(speech.finish(third,done)==VoiceTransportPolicy.Playback.End.STALE,"duplicate done ignored");
+        String fourth=speech.admit();
+        require(speech.finish(fourth,error)==VoiceTransportPolicy.Playback.End.FAILED,"engine error releases exchange");
+        String fifth=speech.admit();
+        speech.invalidate();
+        require(!speech.started(fifth),"owner interruption or timeout invalidates pending start");
+        require(speech.finish(fifth,done)==VoiceTransportPolicy.Playback.End.STALE,"owner interruption or timeout invalidates completion");
     }
 }
