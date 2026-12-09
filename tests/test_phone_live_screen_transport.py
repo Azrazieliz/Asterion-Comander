@@ -108,6 +108,17 @@ def test_parser_rejects_bad_frame_terminator():
     with pytest.raises(ValueError,match="Malformed JPEG"):
         live._take_mjpeg_frame(buffer)
 
+@pytest.mark.parametrize("headers",[
+    b"Content-Type: image/jpeg\r\nX-Content-Length: 4",
+    b"Content-Type: image/jpeg\r\nContent-Length: 4\r\ncontent-length: 4",
+    b"Content-Type: image/png\r\nContent-Length: 4",
+    b"Content-Type: image/jpeg\r\nContent-Length: 4\x00",
+])
+def test_parser_never_admits_mislabeled_or_ambiguous_frames(headers):
+    with pytest.raises(ValueError):
+        live._take_mjpeg_frame(bytearray(b"--asterionframe\r\n"+headers+b"\r\n\r\n\xff\xd8\xff\xd9\r\n"))
+
+
 def test_live_lan_frames_resume_on_the_same_authenticated_phone_websocket(monkeypatch):
     data=jpeg()
     recovered=threading.Event()

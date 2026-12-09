@@ -49,9 +49,19 @@ def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
     if end<0:
         if len(buffer)>4096:raise ValueError('Invalid MJPEG frame headers')
         return None
-    match=re.search(rb'(?i)content-length:\s*(\d+)',bytes(buffer[len(marker):end]))
-    if not match:raise ValueError('Missing MJPEG frame length')
-    length=int(match.group(1))
+    if end-len(marker)>4096:raise ValueError('Native MJPEG frame headers exceed limit')
+    headers={}
+    for line in bytes(buffer[len(marker):end]).split(b'\r\n'):
+        name,colon,value=line.partition(b':')
+        name=name.lower()
+        if (not colon or not re.fullmatch(rb'[a-z0-9-]+',name) or name in headers or
+            any(c<32 and c!=9 or c>126 for c in value)):
+            raise ValueError('Ambiguous native MJPEG frame header')
+        headers[name]=value.strip(b' \t')
+    extent=headers.get(b'content-length',b'')
+    if headers.get(b'content-type',b'').lower()!=b'image/jpeg' or not re.fullmatch(rb'[0-9]{1,7}',extent):
+        raise ValueError('Invalid native MJPEG frame media type or extent')
+    length=int(extent)
     if not 4<=length<=4_000_000:raise ValueError('MJPEG frame size exceeded')
     done=end+4+length+2
     if len(buffer)<done:return None
@@ -207,8 +217,10 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                                     await set_transport(name,True)
                                                     await websocket.send_bytes(frame)
                                                 last_push=now
-                    except httpx.TransportError:
-                        # Not a license to retry explicit authorization denial.
+                    except (httpx.TransportError,ValueError):
+                        # A broken display transport does not terminate other
+                        # independently authorized routes. Explicit denial is
+                        # HTTPException and intentionally not caught here.
                         if name==lan:lan_admitted_or_unreachable.set()
                     finally:
                         if video_live and transport==name:
