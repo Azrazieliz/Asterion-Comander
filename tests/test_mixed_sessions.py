@@ -178,3 +178,59 @@ def test_reconciliation_observes_original_partner_without_resuming_the_session(m
     assert calls==[("/app-bridge/operation","POST",{"package":package,"request_id":operation,"cancel":False})]
     assert journal.get(key)["state"]=="outcome_unknown"
     assert "pairing_digest" not in journal.partner_references(key)[0]
+
+
+@pytest.mark.parametrize("stop",["cancel","revoke","conflicting_terminal"])
+def test_partner_completion_cannot_advance_a_stopped_or_conflicting_workflow(monkeypatch,tmp_path,stop):
+    import threading
+    import time
+    import asterion_remote.interaction_sessions as sessions
+    journal=sessions.session_journal
+    key="b"*32;operation="ctl-"+key+"-1";package="com.asterion.nexus"
+    pairing={"token":"p"*32}
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    journal.reserve(key,"phone",2);journal.progress(key,state="running")
+    journal.record_partner_reference(key,0,package,operation,"reserved",pairing_digest=sessions._partner_pairing_digest(pairing))
+    journal.record_partner_reference(key,0,package,operation,"running")
+    cancel=threading.Event()
+    revoked=False
+    def authorize():
+        if revoked:raise PermissionError("Workflow authority revoked")
+    def bridge(path,method,payload,**_):
+        nonlocal revoked
+        assert path=="/app-bridge/operation" and method=="POST"
+        assert payload=={"package":package,"request_id":operation,"cancel":False}
+        if stop=="cancel":cancel.set()
+        if stop=="revoke":revoked=True
+        if stop=="conflicting_terminal":
+            journal.record_partner_reference(key,0,package,operation,"failed")
+        return httpx.Response(200,json={"package":package,"request_id":operation,"status":"completed",
+            "ok":True,"result":{"request_id":operation,"status":"completed"}})
+    monkeypatch.setattr(sessions,"phone_request",bridge)
+    observation=Step(kind="await_partner_operation",wait_ms=600,depends_on=[0],payload={"from_step":0})
+    error={"cancel":InterruptedError,"revoke":PermissionError,"conflicting_terminal":sessions.PartnerOutcomeUnknown}[stop]
+    with pytest.raises(error):
+        sessions._perform_partner(observation,key,1,[{"observation":{"package":package,"request_id":operation}}],
+            pairing,cancel,time.monotonic()+2,authorize)
+    assert journal.partner_reference_authority(key,0)["state"]==("failed" if stop=="conflicting_terminal" else "completed")
+    assert journal.get(key)["state"]=="running"
+
+
+def test_reconciliation_does_not_report_conflicting_exact_receipt_as_verified(monkeypatch,tmp_path):
+    import asterion_remote.interaction_sessions as sessions
+    journal=sessions.session_journal
+    key="c"*32;operation="ctl-"+key+"-1";package="com.asterion.nexus"
+    pairing={"token":"p"*32}
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    journal.reserve(key,"phone",2);journal.progress(key,state="running")
+    journal.record_partner_reference(key,0,package,operation,"reserved",pairing_digest=sessions._partner_pairing_digest(pairing))
+    monkeypatch.setattr(sessions,"load",lambda:pairing)
+    def bridge(*args,**kwargs):
+        journal.record_partner_reference(key,0,package,operation,"failed")
+        return httpx.Response(200,json={"ok":True,"package":package,"request_id":operation,"status":"completed",
+            "result":{"request_id":operation,"status":"completed"}})
+    monkeypatch.setattr(sessions,"phone_request",bridge)
+    evidence=sessions.reconcile_partner_reference(key,0)
+    assert evidence["last_retained_state"]=="failed"
+    assert evidence["verification"]=="conflicting_partner_terminal_receipt" and "observed_state" not in evidence
+    assert evidence["workflow_resumed"] is False

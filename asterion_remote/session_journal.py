@@ -193,6 +193,7 @@ def record_partner_reference(ident,index,package,operation_id,state,*,pairing_di
             existing=db.execute("SELECT package,request_id,state FROM session_partner_operations WHERE session_id=? AND step_index=?",
                                 (ident,index)).fetchone()
             now=time.time_ns()//1000000
+            retained=state
             if state=="reserved":
                 # Never reacquire a previously published claim from another
                 # worker epoch or a repeated native callback.
@@ -205,10 +206,13 @@ def record_partner_reference(ident,index,package,operation_id,state,*,pairing_di
             else:
                 if not existing or existing[:2]!=(package,operation_id):
                     raise ValueError("Original partner operation does not match")
-                if existing[2] not in ("completed","failed","rejected","cancelled","not_dispatched"):
+                if existing[2] in ("completed","failed","rejected","cancelled","not_dispatched"):
+                    retained=existing[2]
+                elif existing[2]!=state:
                     db.execute("UPDATE session_partner_operations SET state=?,updated_at_ms=? WHERE session_id=? AND step_index=?",
                                (state,now,ident,index))
             db.commit()
+            return retained
         except BaseException:
             db.rollback()
             raise

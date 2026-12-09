@@ -234,7 +234,9 @@ function wfShowReceipt(receipt){
     await wfReadReceipt(g,t);
     if(wfLive(g,t))wfMessage(evidence.verification==='exact_partner_observation'?
       'App reported '+wfText(evidence.last_retained_state)+'. The workflow was not resumed.':
-      'No new verified result for this app operation. It was not retried.');
+      evidence.verification==='conflicting_partner_terminal_receipt'?
+       'The app returned a conflicting result. The original receipt was preserved and the workflow was not resumed.':
+       'No new verified result for this app operation. It was not retried.');
    }));
    row.append(observe);
   }

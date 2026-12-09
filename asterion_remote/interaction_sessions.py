@@ -256,11 +256,11 @@ def _exact_partner_receipt(response,package,operation_id):
     if row.get("dispatch_attempted") is False and row.get("retry_safe") is True:
         raise PartnerDisposition("not_dispatched")
     detail=row.get("result")
-    if (row.get("ok") is not True or not isinstance(detail,dict) or
-        detail.get("request_id")!=operation_id or detail.get("status")!=status):
-        if (isinstance(detail,dict) and detail.get("request_id")==operation_id and
-            detail.get("status")==status and status in ("failed","rejected","cancelled")):
-            raise PartnerDisposition(status)
+    if not isinstance(status,str) or not isinstance(detail,dict) or detail.get("request_id")!=operation_id or detail.get("status")!=status:
+        raise PartnerOutcomeUnknown("Partner did not confirm the exact requested operation")
+    if status in ("failed","rejected","cancelled"):
+        raise PartnerDisposition(status)
+    if row.get("ok") is not True:
         raise PartnerOutcomeUnknown("Partner did not confirm the exact requested operation")
     return status
 
@@ -293,13 +293,16 @@ def reconcile_partner_reference(ident,index):
             state=exc.state
         if state not in _PARTNER_PENDING|{"completed","failed","rejected","cancelled"}:
             return result
-        session_journal.record_partner_reference(ident,index,reference["package"],reference["request_id"],state)
+        retained=session_journal.record_partner_reference(ident,index,reference["package"],reference["request_id"],state)
     except PartnerOutcomeUnknown:
         return result
     # Observe only the exact existing operation. Never resume the session,
     # even if this lookup establishes that the partner has completed.
-    latest=session_journal.partner_reference_authority(ident,index)
-    return {**result,"last_retained_state":latest["state"],"observed_state":state,
+    if retained!=state:
+        return {**result,"last_retained_state":retained,
+                "verification":"conflicting_partner_terminal_receipt" if state not in _PARTNER_PENDING
+                else "retained_step_receipt_only"}
+    return {**result,"last_retained_state":retained,"observed_state":state,
             "verification":"exact_partner_observation"}
 
 
@@ -332,9 +335,12 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
             status=_exact_partner_receipt(response,package,operation_id)
             if status!="completed" and status not in _PARTNER_PENDING:
                 raise PartnerOutcomeUnknown("Partner did not confirm an admitted action")
-            session_journal.record_partner_reference(key,index,package,operation_id,status)
+            retained=session_journal.record_partner_reference(key,index,package,operation_id,status)
+            if retained!=status:raise PartnerOutcomeUnknown("Partner acknowledgement disagrees with the retained receipt")
         except PartnerDisposition as exc:
-            try:session_journal.record_partner_reference(key,index,package,operation_id,exc.state)
+            try:
+                retained=session_journal.record_partner_reference(key,index,package,operation_id,exc.state)
+                if retained!=exc.state:raise ValueError("Conflicting original partner disposition")
             except Exception as journal_error:
                 raise PartnerOutcomeUnknown("Partner disposition could not be made durable") from journal_error
             raise
@@ -360,13 +366,17 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
         try:status=_exact_partner_receipt(response,package,operation_id)
         except PartnerDisposition as exc:
             if "from_step" in p and exc.state!="not_dispatched":
-                session_journal.record_partner_reference(key,p["from_step"],package,operation_id,exc.state)
+                retained=session_journal.record_partner_reference(key,p["from_step"],package,operation_id,exc.state)
+                if retained!=exc.state:raise PartnerOutcomeUnknown("Partner failure disagrees with the retained receipt") from exc
             raise
-        if cancel.is_set():raise InterruptedError("Workflow cancelled during observation")
-        if time.monotonic()>end:raise TimeoutError("Partner reply arrived after the observation deadline")
+        if status=="completed" and "from_step" in p:
+            # Keep the actual terminal outcome even when a late reply cannot
+            # authorize the workflow to take another step or complete.
+            retained=session_journal.record_partner_reference(key,p["from_step"],package,operation_id,status)
+            if retained!=status:raise PartnerOutcomeUnknown("Partner completion disagrees with the retained receipt")
+        authorize()
+        if time.monotonic()>=end:raise TimeoutError("Partner reply arrived after the observation deadline")
         if status=="completed":
-            if "from_step" in p:
-                session_journal.record_partner_reference(key,p["from_step"],package,operation_id,status)
             return {"package":package,"request_id":operation_id,"status":status,"completion_verified":True}
         if status not in _PARTNER_PENDING:raise PartnerOutcomeUnknown("Unexpected partner workflow state")
         cancel.wait(max(0,min(.35,end-time.monotonic())))
@@ -471,6 +481,9 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                     update(key,state="failed",error=first_error);return
             if time.monotonic()>deadline:
                 update(key,state="timed_out",error="Session time budget exhausted");return
+        if not still_authorized(len(request.steps)):return
+        if cancel.is_set():
+            update(key,state="cancelled",elapsed_ms=round((time.monotonic()-started)*1000,1));return
         update(key,state="failed" if first_error else "completed",error=first_error,
                elapsed_ms=round((time.monotonic()-started)*1000,1))
     finally:
