@@ -126,6 +126,49 @@ final class ControlPrivateVpn {
       clear.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
     return iv+":"+ciphertext;
   }
+  private static final String UPLOAD_OBSERVER_KEY="vpn_upload_observer_v1";
+  private static final byte[] UPLOAD_OBSERVER_AAD="Asterion Control upload observer v1".getBytes(StandardCharsets.UTF_8);
+  static synchronized void configureUploadObserver(Activity owner,String url,String observerKey)throws Exception{
+    requireLocal(owner);
+    VpnUploadObservation.Config value=new VpnUploadObservation.Config(url,observerKey,"");
+    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+    cipher.init(Cipher.ENCRYPT_MODE,key());cipher.updateAAD(UPLOAD_OBSERVER_AAD);
+    JSONObject contents=new JSONObject().put("url",value.uri.toString()).put("key",value.key);
+    String sealed=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+":"+
+        Base64.encodeToString(cipher.doFinal(contents.toString().getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+    if(!pref(owner).edit().putString(UPLOAD_OBSERVER_KEY,sealed).commit())
+      throw new IllegalStateException("Could not save the upload observer");
+  }
+  static synchronized void removeUploadObserver(Activity owner)throws Exception{
+    requireLocal(owner);
+    if(!pref(owner).edit().remove(UPLOAD_OBSERVER_KEY).commit())
+      throw new IllegalStateException("Could not remove the upload observer");
+  }
+  static boolean hasUploadObserver(Context context){
+    return !pref(context).getString(UPLOAD_OBSERVER_KEY,"").isEmpty();
+  }
+  static synchronized VpnUploadObservation.Config uploadObserver(Context context)throws Exception{
+    String sealed=pref(context).getString(UPLOAD_OBSERVER_KEY,"");
+    String[] envelope=sealed.split(":",-1);
+    if(envelope.length!=2||envelope[0].isEmpty()||envelope[1].length()>2048)
+      throw new IllegalStateException("Configure the upload observer first");
+    byte[] iv=Base64.decode(envelope[0],Base64.DEFAULT);
+    if(iv.length!=12)throw new IllegalStateException("Invalid observer configuration");
+    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+    cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,iv));cipher.updateAAD(UPLOAD_OBSERVER_AAD);
+    JSONObject contents=new JSONObject(new String(cipher.doFinal(Base64.decode(envelope[1],Base64.DEFAULT)),StandardCharsets.UTF_8));
+    return new VpnUploadObservation.Config(contents.getString("url"),contents.getString("key"),uploadObserverRevision(sealed));
+  }
+  private static String uploadObserverRevision(String sealed)throws Exception{
+    if(sealed.isEmpty())return "";
+    byte[] identity=java.security.MessageDigest.getInstance("SHA-256").digest(sealed.getBytes(StandardCharsets.UTF_8));
+    return Base64.encodeToString(identity,Base64.NO_WRAP|Base64.URL_SAFE);
+  }
+  static boolean uploadObserverCurrent(Context context,String revision){
+    try{return !revision.isEmpty()&&revision.equals(uploadObserverRevision(pref(context).getString(UPLOAD_OBSERVER_KEY,"")));}
+    catch(Exception unavailable){return false;}
+  }
+
   private static final String EXIT_SAMPLE_KEY="last_verified_exit_sample_v1";
   private static final byte[] EXIT_SAMPLE_AAD="Asterion Control verified VPN exit sample v1".getBytes(StandardCharsets.UTF_8);
 

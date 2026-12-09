@@ -972,6 +972,11 @@ public final class MainActivity extends Activity {
       if(running[0]){toast("Current IP measurement is still running");return;}
       holder[0].dismiss();showVpnSustainedMeasurement(!activeVpnRoute());
     });
+    gap(speeds,7);
+    button(speeds,"Acknowledged upload test","activity",false,()->{
+      if(running[0]){toast("Current IP measurement is still running");return;}
+      holder[0].dismiss();showVpnUploadActions();
+    });
     wide(page,speeds);
     ScrollView scroll=new ScrollView(this);scroll.addView(page);
     holder[0]=new AlertDialog.Builder(this).setView(scroll).setNegativeButton("Close",null)
@@ -1002,6 +1007,82 @@ public final class MainActivity extends Activity {
       Math.min(metrics.heightPixels-dp(64),dp(maxHeight)));
     dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
       android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+  }
+  private void showVpnUploadActions(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"VPN upload measurement");
+    boolean configured=ControlPrivateVpn.hasUploadObserver(this);
+    page.add(page.body,page.text(configured?"Independent receiver configured.":"An independent HTTPS receiver is required.",15,DesignSystem.TEXT,true));
+    page.gap(8);
+    page.add(page.body,page.text("The receiver confirms the exact bytes it gets. No files or Control pairing credentials are uploaded.",13,DesignSystem.MUTED,false));
+    page.heading("Measurement");
+    if(configured)page.row("activity",activeVpnRoute()?"Compare VPN upload":"Record direct upload baseline",
+      "Three 4 MiB samples on this connection",()->{
+        page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute());
+      });
+    page.heading("Receiver");
+    page.row("settings",configured?"Replace receiver":"Configure receiver","Use an independent HTTPS observer you trust",()->{
+      page.dialog.dismiss();showVpnUploadObserverConfig();
+    });
+    if(configured)page.row("shield","Remove receiver","Stop new uploads to this receiver",()->{
+      try{ControlPrivateVpn.removeUploadObserver(this);page.dialog.dismiss();showVpnUploadActions();}
+      catch(Exception error){toast("Receiver could not be removed");}
+    });
+    page.show();
+  }
+  private void showVpnUploadObserverConfig(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Upload receiver");
+    page.heading("Independent HTTPS service");
+    EditText endpoint=input("",false,"https://receiver.example/vpn-upload/v1");
+    endpoint.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+    page.add(page.body,endpoint);
+    page.gap(9);page.heading("Observer key");
+    EditText credential=input("",true,"Separate observer key");
+    credential.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+    credential.setSaveEnabled(false);
+    page.add(page.body,credential);page.gap(9);
+    TextView feedback=page.text("Do not enter your pairing token or WireGuard private key.",13,DesignSystem.MUTED,false);
+    feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    page.add(page.body,feedback);
+    page.bottomAction("Save receiver",()->{
+      try{
+        ControlPrivateVpn.configureUploadObserver(this,endpoint.getText().toString().strip(),credential.getText().toString().strip());
+        credential.setText("");page.dialog.dismiss();showVpnUploadActions();
+      }catch(IllegalArgumentException invalid){
+        feedback.setText("Enter the HTTPS receiver URL ending in /vpn-upload/v1 and its separate observer key.");
+      }catch(Exception unavailable){feedback.setText("Could not save the receiver securely.");}
+    });
+    page.show();
+  }
+  private void confirmVpnUpload(boolean baseline){
+    new AlertDialog.Builder(this).setTitle(baseline?"Record direct upload baseline":"Compare VPN upload")
+      .setMessage("Send 12 MiB of generated data to the configured HTTPS receiver. It sees your public address. "+
+        "Use the same physical network for both checks and compare within 15 minutes. "+
+        "This is a short upload diagnostic, not sustained speed or a DNS leak test.")
+      .setNegativeButton("Cancel",null).setPositiveButton("Measure upload",(dialog,which)->{
+        final android.content.Context app=getApplicationContext();
+        try{vpnObservationIo.execute(()->{
+          String summary;
+          try{
+            JSONObject row=ControlVpnVerification.measureUpload(app,baseline);
+            summary=String.format(Locale.ROOT,"Median acknowledged upload: %.2f Mbps · %s",row.getDouble("median_sample_mbps"),
+                row.getString("observed_family"));
+            if(baseline)summary+=row.optBoolean("baseline_saved")?
+                "\nDirect baseline saved for this network and boot.":"\nPhysical network identity unavailable; baseline not saved.";
+            else if(row.optBoolean("baseline_available")){
+              summary+=String.format(Locale.ROOT,"\n%.0f%% of direct upload.",100*row.getDouble("short_upload_ratio"));
+              summary+=row.optBoolean("short_upload_meets_75_percent")?
+                "\nThe short upload met the 75% target.":"\nThe short upload target was not established.";
+            }else summary+="\nNo matched direct baseline for this observer, network and address family.";
+          }catch(Exception unavailable){
+            summary="No acknowledged upload comparison. Check that the receiver, observed egress and network are stable.";
+          }
+          final String message=summary;
+          runOnUiThread(()->{
+            if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("Upload evidence").setMessage(message)
+                .setPositiveButton("Close",null).show();
+          });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Upload measurement unavailable.");}
+      }).show();
   }
   private static String vpnAddressComparison(JSONObject evidence){
     switch(evidence.optString("dual_stack_egress")){
