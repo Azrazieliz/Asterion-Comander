@@ -119,6 +119,11 @@ public final class BrowserActivity extends Activity {
     private ProgressBar progress;
     private int active = -1;
     private BrowserProtection protection;
+    private final Runnable shieldObserver=()->{
+        if(isFinishing()||isDestroyed()||status==null)return;
+        refreshOpenTabShields();
+        refreshToolbar();
+    };
     private SharedPreferences browserPrefs;
 
     private int dp(int value) { return DesignSystem.dp(this, value); }
@@ -173,15 +178,11 @@ public final class BrowserActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);DesignSystem.configure(this);
-        protection=new BrowserProtection(this);
+        protection=BrowserProtection.forBrowserProcess(this);
+        protection.addObserver(shieldObserver);
         workerShield=new BrowserWorkerShield(protection);
         browserPrefs=getSharedPreferences("asterion_browser_session_v1",Context.MODE_PRIVATE);
-        protection.refresh(false,(updated,reason)->{
-            if(!isFinishing()&&!isDestroyed()&&status!=null){
-                if(updated)refreshOpenTabShields();
-                refreshToolbar();
-            }
-        });
+        protection.refresh(false,null);
         // The WebView suffix is process-global; recreating this Activity must not reset it.
         if(!webDirectoryConfigured){WebView.setDataDirectorySuffix("asterion_browser");webDirectoryConfigured=true;}
         BrowserPrivateProfiles.cleanPreviousProcess();
@@ -1885,8 +1886,8 @@ public final class BrowserActivity extends Activity {
     }
     private void showProtectionDetails(){
         BrowserTab tab=current();
-        String url=tab==null?START:tab.web.getUrl();
-        final String currentUrl=url==null?START:url;
+        final String currentUrl=tab!=null&&tab.committedUrl!=null&&tab.committedUrl.equals(tab.web.getUrl())?
+            tab.committedUrl:START;
         final boolean privateSite=tab!=null&&tab.privateProfile!=null;
         OwnerWorkspace page=new OwnerWorkspace(this,"Browser shields");
         Runnable render=()->{
@@ -1907,23 +1908,27 @@ public final class BrowserActivity extends Activity {
             if(!protection.updateError().isEmpty())page.add(page.body,page.text(protection.updateError(),12,DesignSystem.WARNING,false));
             page.heading("Controls");
             page.row("shield",on?"Turn shield off":"Turn shield on","Changes apply to open and future documents",()->{
-                protection.setEnabled(!on);refreshOpenTabShields();refreshToolbar();page.dialog.dismiss();showProtectionDetails();
+                protection.setEnabled(!protection.isEnabled());
             });
             if(!privateSite&&BrowserNavigationPolicy.isWeb(currentUrl))page.row("globe",allowed?"Protect this site":"Allow this site","Only this exact site",()->{
-                try{protection.allowSite(currentUrl,!allowed);refreshOpenTabShields();refreshToolbar();page.dialog.dismiss();showProtectionDetails();}
+                if(current()!=tab||!currentUrl.equals(tab.committedUrl)||!currentUrl.equals(tab.web.getUrl())){
+                    page.dialog.dismiss();notice("The page changed. Open Shields again for the current site.");return;
+                }
+                try{protection.allowSite(currentUrl,!protection.isAllowedSite(currentUrl));}
                 catch(Exception error){notice("Site exception unavailable");}
             });
+            if(protection.isUpdating())
+                page.add(page.body,page.text("Refreshing original filter lists…",13,DesignSystem.PURPLE,true));
             page.gap(10);page.add(page.body,page.text("Counts are intercepted requests, not a measured blocking percentage. Worker requests without exact document context, unsupported rule syntax and in-stream ads may remain.",12,DesignSystem.MUTED,false));
         };
         page.topAction("Update",()->{
             if(protection.isUpdating()){notice("Filter update in progress");return;}
-            protection.refresh(true,(ok,msg)->{
-                if(isDestroyed())return;if(ok)refreshOpenTabShields();refreshToolbar();
-                if(page.dialog.isShowing())render.run();notice(msg);
-            });
-            page.add(page.body,page.text("Refreshing original filter lists…",13,DesignSystem.PURPLE,true));
+            protection.refresh(true,(ok,msg)->{if(!isFinishing()&&!isDestroyed())notice(msg);});
         });
+        Runnable pageObserver=()->{if(page.dialog.isShowing()&&!isFinishing()&&!isDestroyed())render.run();};
+        page.dialog.setOnDismissListener(ignored->protection.removeObserver(pageObserver));
         render.run();page.show();
+        if(page.dialog.isShowing())protection.addObserver(pageObserver);
     }
 
     /** Password vault is a purely local native screen, never AI or JavaScript. */
@@ -2223,6 +2228,7 @@ public final class BrowserActivity extends Activity {
         out.putInt("current",normalActiveIndex());
     }
     @Override protected void onDestroy() {
+        protection.removeObserver(shieldObserver);
         finishSiteRequest(false);
         for(BrowserTab tab:tabs) {
             if(tab.web.getParent()!=null)

@@ -103,6 +103,10 @@ final class BrowserEffectivenessProbe {
     private static JSONObject observe(Instrumentation instrument,WebView view,String url,
                                       boolean hidden)throws Exception{
         instrument.runOnMainSync(()->view.loadUrl(url));
+        return observeCurrent(instrument,view,hidden);
+    }
+    private static JSONObject observeCurrent(Instrumentation instrument,WebView view,
+                                             boolean hidden)throws Exception{
         long deadline=android.os.SystemClock.elapsedRealtime()+25000;
         while(android.os.SystemClock.elapsedRealtime()<deadline){
             JSONObject state=snapshot(instrument,view);
@@ -154,7 +158,9 @@ final class BrowserEffectivenessProbe {
         File root=Files.createTempDirectory(context.getCacheDir().toPath(),"shield-probe-").toFile();
         String prefName="shield-probe-"+java.util.UUID.randomUUID();
         SharedPreferences preferences=context.getSharedPreferences(prefName,Context.MODE_PRIVATE);
-        final WebView[] view={null};
+        final WebView[] view={null},second={null};
+        final Runnable[] observers={null,null};
+        final AtomicReference<BrowserProtection> fixtureShield=new AtomicReference<>();
         final AtomicReference<String> savedAddress=new AtomicReference<>();
         final AtomicReference<BrowserNavigationPolicy.NavigationFailure> lastFailure=new AtomicReference<>();
         final CountDownLatch failureSeen=new CountDownLatch(1);
@@ -175,6 +181,9 @@ final class BrowserEffectivenessProbe {
             Files.write(new File(stage,LISTS[1]).toPath(),("! Fixture\n||unused-privacy.test^\n").getBytes(StandardCharsets.UTF_8));
             BrowserFilterCacheStore.commit(root,stage,LISTS,10L*1024*1024);
             BrowserProtection shield=new BrowserProtection(preferences,root);
+            fixtureShield.set(shield);
+            require(BrowserProtection.forBrowserProcess(context)==BrowserProtection.forBrowserProcess(
+                new android.content.ContextWrapper(context)),"browser contexts loaded separate production rulebooks");
             require(shield.subscriptionsLoaded(),"verified subscription cache did not load");
             String page=origin.url();
             shield.setEnabled(false);
@@ -249,7 +258,27 @@ final class BrowserEffectivenessProbe {
                 after.getInt("data")==200&&after.getBoolean("content")&&!after.getBoolean("excepted"),"protected browser DOM/network behavior");
             require(origin.count(AD)==adHits&&origin.count(TRACK)==trackerHits,"blocked resources reached the independent origin");
             require(origin.count(APP)>appHits&&origin.count(DATA)>dataHits,"legitimate origin traffic interrupted");
+            instrument.runOnMainSync(()->{
+                second[0]=new WebView(context);
+                second[0].getSettings().setJavaScriptEnabled(true);
+                second[0].setWebViewClient(new WebViewClient(){
+                    @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+                        return shield.intercept(r,page);
+                    }
+                    @Override public void onPageFinished(WebView w,String url){shield.applyCosmetic(w,url);}
+                });
+                observers[0]=()->shield.applyCosmetic(view[0],view[0].getUrl());
+                observers[1]=()->shield.applyCosmetic(second[0],second[0].getUrl());
+                shield.addObserver(observers[0]);shield.addObserver(observers[1]);
+            });
+            observe(instrument,second[0],page+"?q=other-context",true);
+            int beforeAllowDocuments=origin.count("/page");
             shield.allowSite(page,true);
+            JSONObject firstLive=observeCurrent(instrument,view[0],false);
+            JSONObject secondLive=observeCurrent(instrument,second[0],false);
+            require(origin.count("/page")==beforeAllowDocuments&&
+                firstLive.getInt("tracker")==403&&secondLive.getInt("tracker")==403,
+                "live rule change replaced a document rather than removing obsolete styles");
             JSONObject allowed=observe(instrument,view[0],page+"?q=exception",false);
             require(allowed.getBoolean("ad")&&allowed.getInt("tracker")==200&&allowed.getBoolean("app")&&
                 allowed.getBoolean("content")&&origin.count(AD)>adHits&&origin.count(TRACK)>trackerHits,"owner exception failed");
@@ -287,7 +316,14 @@ final class BrowserEffectivenessProbe {
                 .put("cosmetic_exception_checks",1).put("owner_site_exception_restored",true)
                 .put("production_effectiveness_claim",false);
         }finally{
-            if(view[0]!=null)instrument.runOnMainSync(()->{view[0].stopLoading();view[0].destroy();});
+            instrument.runOnMainSync(()->{
+                BrowserProtection shield=fixtureShield.get();
+                if(shield!=null)for(Runnable observer:observers)if(observer!=null)shield.removeObserver(observer);
+                for(WebView item:new WebView[]{view[0],second[0]})if(item!=null){
+                    if(shield!=null)shield.invalidateCosmetic(item);
+                    item.stopLoading();item.destroy();
+                }
+            });
             context.deleteSharedPreferences(prefName);delete(root);
         }
     }

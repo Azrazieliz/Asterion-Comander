@@ -56,7 +56,11 @@ final class BrowserProtection {
     });
     private final SharedPreferences pref;
     private final File folder;
+    private static BrowserProtection processPolicy;
     private static BrowserSiteBoundary bundledSites;
+    // Main-looper registrations, with explicit removal when a view owner closes.
+    private final Set<Runnable> observers=Collections.newSetFromMap(new WeakHashMap<>());
+    private boolean observationQueued;
     private final BrowserSiteBoundary sites;
     private final AtomicReference<Rules> active;
     private volatile boolean enabled;
@@ -99,9 +103,31 @@ final class BrowserProtection {
         }
         Rules build(){return new Rules(true,network.build(),cosmetics.build());}
     }
-    BrowserProtection(Context ctx){
-        this(ctx.getApplicationContext().getSharedPreferences(PREF,Context.MODE_PRIVATE),
-            new File(ctx.getApplicationContext().getFilesDir(),"browser-subscriptions"),loadBundledSites(ctx));
+    /** All tabs and Activity instances in the browser process use the same
+     * verified rule generation, owner settings and subscription refresh slot.
+     * Keep only application storage/asset references, never the first Activity. */
+    static synchronized BrowserProtection forBrowserProcess(Context context){
+        if(processPolicy==null){
+            Context application=context.getApplicationContext();
+            processPolicy=new BrowserProtection(application.getSharedPreferences(PREF,Context.MODE_PRIVATE),
+                new File(application.getFilesDir(),"browser-subscriptions"),loadBundledSites(application));
+        }
+        return processPolicy;
+    }
+    void addObserver(Runnable observer){observers.add(observer);}
+    void removeObserver(Runnable observer){observers.remove(observer);}
+    private void stateChanged(){
+        if(Looper.myLooper()!=Looper.getMainLooper()){
+            new Handler(Looper.getMainLooper()).post(this::stateChanged);
+            return;
+        }
+        if(observationQueued)return;
+        observationQueued=true;
+        new Handler(Looper.getMainLooper()).post(()->{
+            observationQueued=false;
+            for(Runnable observer:new ArrayList<>(observers))
+                if(observers.contains(observer))observer.run();
+        });
     }
     private static synchronized BrowserSiteBoundary loadBundledSites(Context context){
         if(bundledSites==null){
@@ -125,8 +151,10 @@ final class BrowserProtection {
     }
     boolean isEnabled(){return enabled;}
     void setEnabled(boolean newValue){
+        if(enabled==newValue)return;
         enabled=newValue;
         pref.edit().putBoolean("enabled",newValue).apply();
+        stateChanged();
     }
     boolean isUpdating(){return updating;}
     boolean subscriptionsLoaded(){return active.get().loaded;}
@@ -165,7 +193,9 @@ final class BrowserProtection {
     void allowSite(String page,boolean value){
         String h=host(page);
         if(h.isEmpty()||h.length()>180)throw new IllegalArgumentException("No valid site");
+        if(pref.getBoolean("allow:"+h,false)==value)return;
         pref.edit().putBoolean("allow:"+h,value).apply();
+        stateChanged();
     }
     private boolean blocks(String resource,String rulePage,String tabPage,String type,boolean navigation){
         // An owner exception for the visited site remains authoritative for
@@ -217,7 +247,7 @@ final class BrowserProtection {
         visualGenerations.remove(view);
     }
     void applyCosmetic(WebView view,String page){
-        if(view==null||page==null)return;
+        if(view==null||page==null||!page.equals(view.getUrl()))return;
         Rules observed=active.get();
         String site=host(page);
         boolean apply=enabled&&!isAllowedSite(page)&&!site.isEmpty()&&
@@ -232,7 +262,10 @@ final class BrowserProtection {
                 (exceptions&BrowserNetworkRules.GENERIC_HIDE)==0,
                 (exceptions&BrowserNetworkRules.SPECIFIC_HIDE)==0):Collections.emptyList();
             new Handler(Looper.getMainLooper()).post(()->{
-                if(!visualCurrent(view,page,generation,observed))return;
+                if(!visualCurrent(view,page,generation,observed)){
+                    forgetUnfinishedCss(view,generation);
+                    return;
+                }
                 // Replace a complete previous generation, even when the new
                 // result is empty or shielding is disabled. Never leave an
                 // observer restoring obsolete styles after a site allow.
@@ -249,10 +282,18 @@ final class BrowserProtection {
     }
     private boolean visualCurrent(WebView view,String page,long generation,Rules observed){
         VisualJob current=visualGenerations.get(view);
-        return current!=null&&current.id==generation&&active.get()==observed&&page.equals(view.getUrl());
+        return current!=null&&current.id==generation&&active.get()==observed&&page.equals(view.getUrl())&&
+            current.enabled==(enabled&&!isAllowedSite(page)&&!host(page).isEmpty()&&!observed.network.documentAllowed(page));
+    }
+    private void forgetUnfinishedCss(WebView view,long generation){
+        VisualJob current=visualGenerations.get(view);
+        if(current!=null&&current.id==generation)invalidateCosmetic(view);
     }
     private void deliverCss(WebView view,String page,long generation,Rules observed,List<String> batches,int index){
-        if(!visualCurrent(view,page,generation,observed))return;
+        if(!visualCurrent(view,page,generation,observed)){
+            forgetUnfinishedCss(view,generation);
+            return;
+        }
         if(!enabled||isAllowedSite(page)||observed.network.documentAllowed(page)||index>=batches.size())return;
         // A single sequential IPC chain avoids filling the renderer queue.
         // Every callback is tied to both document and rulebook generation.
@@ -319,6 +360,7 @@ final class BrowserProtection {
             }
             updating=true;
         }
+        stateChanged();
         WORK.execute(()->{
             String reason="Filter update unavailable";
             boolean success=false;
@@ -390,6 +432,7 @@ final class BrowserProtection {
                 BrowserFilterCacheStore.discardStaging(folder,stageDirectory,CACHE);
                 synchronized(this){updating=false;}
             }
+            stateChanged();
             final boolean completed=success;
             final String message=reason;
             if(callback!=null)new Handler(Looper.getMainLooper()).post(

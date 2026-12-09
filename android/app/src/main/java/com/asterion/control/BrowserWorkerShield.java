@@ -69,8 +69,8 @@ final class BrowserWorkerShield {
         Page policyOwner=null;
         for(Page page:scope.pages.values())if(context.include(page,page.url.get())){
             if(policyOwner==null)policyOwner=page;
-            // Activities may have independently observed policy snapshots.
-            // Never choose one activity's setting for an ambiguous request.
+            // Browser Activities share their browser-process policy. Reject
+            // any foreign policy attached to the same apparent context.
             else if(policyOwner.policy!=page.policy)return null;
         }
         String document=context.document();
