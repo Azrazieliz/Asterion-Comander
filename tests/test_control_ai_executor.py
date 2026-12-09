@@ -97,6 +97,40 @@ def test_real_candidate_commit_with_synthetic_test_gate(prepared):
     assert (scratch/"testcycle01-turn-4"/"asterion_remote/trial.py").read_text()=="value = 2\n"
 
 
+def test_candidate_rejects_receipt_after_staged_tree_changes_during_test(prepared):
+    repo,scratch,task,target=prepared
+    def changed_after_snapshot(path,identity):
+        checked=git(path,"write-tree")
+        (path/task["target_path"]).write_text("value = 7\n",encoding="utf-8")
+        git(path,"add",task["target_path"])
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,"tree_sha":checked}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=changed_after_snapshot)
+    baseline=git(repo,"rev-parse","HEAD")
+    with pytest.raises(RuntimeError,match="test_tree_not_bound"):
+        executor.run(proposal(task,target),"testcycle01","tree-changed-during-test",task)
+    assert git(scratch/"tree-changed-during-test","rev-parse","HEAD")==baseline
+    assert git(repo,"rev-parse","HEAD")==baseline
+
+def test_candidate_worktree_cannot_invoke_canonical_checkout_or_commit_hooks(prepared):
+    repo,scratch,task,target=prepared
+    hooks=repo/".git"/"control-test-hooks"
+    hooks.mkdir()
+    git(repo,"config","core.hooksPath",str(hooks))
+    for which in ("post-checkout","pre-commit"):
+        hook=hooks/which
+        hook.write_bytes(b"#!/bin/sh\nprintf ran > host-hook-ran\nexit 1\n")
+        hook.chmod(0o755)
+    def gate(path,identity):
+        assert not (path/"host-hook-ran").exists()
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,
+                "tree_sha":git(path,"write-tree")}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    result=executor.run(proposal(task,target),"testcycle01","isolated-hook-policy",task)
+    assert not (scratch/"isolated-hook-policy"/"host-hook-ran").exists()
+    assert not (repo/"host-hook-ran").exists()
+    assert not list(scratch.glob(".candidate-hooks-*"))
+    assert result["proof"]["production_promoted"] is False
+
 def test_grounded_context_contains_exact_sha(prepared):
     repo,scratch,task,target=prepared
     payload=json.loads(source_context(repo,task))

@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 from typing import Callable
 
 _HASH = re.compile(r"^[0-9a-f]{64}$")
@@ -35,6 +36,12 @@ def _git(root: Path, *args: str, timeout: int = 60) -> str:
     if result.returncode:
         raise RuntimeError("git_" + args[0] + "_failed: " + result.stderr[-400:])
     return result.stdout.strip()
+
+
+def _candidate_git(root: Path, isolated: Path, *args: str, timeout: int) -> str:
+    """Candidate worktrees share canonical Git config; never run its hooks."""
+    with tempfile.TemporaryDirectory(prefix=".candidate-hooks-",dir=isolated) as empty_hooks:
+        return _git(root,"-c","core.hooksPath="+Path(empty_hooks).as_posix(),*args,timeout=timeout)
 
 
 def verified_commit(root, commit=None):
@@ -171,8 +178,8 @@ class CandidateExecutor:
             raise RuntimeError("candidate_worktree_exists_outcome_uncertain")
         exact_baseline=baseline is not None
         baseline=verified_commit(self.canonical,baseline)
-        _git(self.canonical,"worktree","add","--detach",
-             str(candidate_dir),baseline,timeout=90)
+        _candidate_git(self.canonical,self.isolated,"worktree","add","--detach",
+                       str(candidate_dir),baseline,timeout=90)
         for rel, (replacement, expected) in changes.items():
             target = candidate_dir / rel
             if target.is_symlink() or not target.is_file() or candidate_dir not in target.resolve().parents:
@@ -196,22 +203,26 @@ class CandidateExecutor:
             raise RuntimeError("candidate_git_diff_check_failed:"+formatting.stderr[-400:])
         if self.sandbox_test is None:
             raise RuntimeError("independent_test_sandbox_not_verified")
+        queued_tree=_git(candidate_dir,"write-tree")
         test = self.sandbox_test(candidate_dir,task["task_id"])
-        if (not isinstance(test,dict) or
+        if (not isinstance(test,dict) or type(test.get("exit_code")) is not int or
             not _HASH.fullmatch(str(test.get("receipt_sha256",""))) or
             test.get("runner_kind") not in {"isolated_container","isolated_vm"}):
             raise RuntimeError("candidate_functional_tests_not_verified")
+        if (_git(candidate_dir,"write-tree")!=queued_tree or
+                test.get("tree_sha",None if "target_paths" in task else queued_tree)!=queued_tree):
+            raise RuntimeError("candidate_test_tree_not_bound_to_staged_source")
         if test.get("exit_code")==1:
             raise CandidateRejected("candidate_functional_tests_failed",test)
         if test.get("exit_code")!=0:
             raise RuntimeError("candidate_test_runner_did_not_complete")
-        _git(candidate_dir,"-c","user.name=Asterion Control Candidate",
-             "-c","user.email=control-candidate@localhost.invalid",
-             "commit","-m","AI candidate: "+task["task_id"],timeout=70)
+        _candidate_git(candidate_dir,self.isolated,"-c","user.name=Asterion Control Candidate",
+                       "-c","user.email=control-candidate@localhost.invalid",
+                       "commit","-m","AI candidate: "+task["task_id"],timeout=70)
         commit=_git(candidate_dir,"rev-parse","HEAD")
         verified_commit(candidate_dir,commit)
         tree=_git(candidate_dir,"rev-parse",commit+"^{tree}")
-        if test.get("tree_sha", None if "target_paths" in task else tree)!=tree:
+        if tree!=queued_tree:
             raise RuntimeError("candidate_commit_differs_from_tested_tree")
         sources = [{"path": name, "file_sha256": _sha(_committed_source(candidate_dir, commit, name))}
                    for name in changed_paths]
