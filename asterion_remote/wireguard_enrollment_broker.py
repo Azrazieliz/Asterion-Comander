@@ -23,7 +23,6 @@ _ATTEMPT = re.compile(r"(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{
 _COUNTRY = re.compile(r"[A-Z]{2}")
 _IFACE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,160}")
-_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 _V4_PRIVATE = tuple(ipaddress.ip_network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
 _ULA = ipaddress.ip_network("fc00::/7")
 _CONFIG_FIELDS = {"interface","peer_public_key","endpoint","country","ipv4_pool","ipv6_pool",
@@ -40,22 +39,23 @@ def _key(value):
     return value
 
 
+def _public(addr):
+    if not addr.is_global or addr.is_reserved or addr.is_multicast or addr.is_loopback or addr.is_link_local:
+        return False
+    return addr.version==4 or (
+        addr in ipaddress.ip_network("2000::/3") and addr not in ipaddress.ip_network("2002::/16") and
+        addr.teredo is None and addr.ipv4_mapped is None
+    )
+
+
 def _endpoint(value):
-    if not isinstance(value,str) or len(value)>259:raise ValueError("Invalid endpoint")
-    host,separator,port=value.rpartition(":")
-    if not separator or not re.fullmatch(r"[1-9][0-9]{0,4}",port) or not 1<=int(port)<=65535:
-        raise ValueError("Invalid endpoint port")
-    if host.startswith("[") and host.endswith("]") and "%" not in host:
-        literal=ipaddress.IPv6Address(host[1:-1])
-        if literal.is_unspecified or literal.is_multicast or literal.is_loopback or literal.is_link_local:
-            raise ValueError("Invalid endpoint address")
-    else:
-        if len(host)>253 or not all(_HOST.fullmatch(label) for label in host.split(".")):
-            raise ValueError("Invalid endpoint hostname")
-        if all(c.isdigit() or c=="." for c in host):
-            literal=ipaddress.IPv4Address(host)
-            if literal.is_unspecified or literal.is_multicast or literal.is_loopback or literal.is_link_local:
-                raise ValueError("Invalid endpoint address")
+    if not isinstance(value,str) or len(value)>54:raise ValueError("Invalid literal endpoint")
+    matched=re.fullmatch(r"(?:\[([a-f0-9:]+)\]|([0-9.]+)):([1-9][0-9]{0,4})",value)
+    if matched is None:raise ValueError("A canonical public IP literal is required")
+    host=matched[1] or matched[2]
+    literal=ipaddress.ip_address(host)
+    if str(literal)!=host or literal.version!=(6 if matched[1] else 4) or not _public(literal) or int(matched[3])>65535:
+        raise ValueError("Invalid public endpoint")
     return value
 
 
@@ -91,7 +91,7 @@ class BrokerConfig:
         ipv6=row["ipv6_pool"]=ipaddress.IPv6Network(raw["ipv6_pool"],strict=True)
         if ipv4.num_addresses>4096 or not any(ipv4.subnet_of(n) for n in _V4_PRIVATE) or not ipv6.subnet_of(_ULA):
             raise ValueError("Use a bounded RFC1918 IPv4 and a ULA IPv6 pool")
-        for field,minimum,maximum in (("capacity",1,4093),("lease_seconds",60,86400*30),
+        for field,minimum,maximum in (("capacity",1,4093),("lease_seconds",180,86400),
                                       ("record_limit",1,1_000_000)):
             n=raw[field]
             if type(n) is not int or not minimum<=n<=maximum:raise ValueError("Invalid "+field)
@@ -105,7 +105,7 @@ class BrokerConfig:
             if not isinstance(value,str) or "%" in value:raise ValueError("Invalid DNS address")
             addr=ipaddress.ip_address(value)
             if (addr.is_multicast or addr.is_reserved or addr.is_unspecified or addr.is_loopback or addr.is_link_local or
-                not (addr.is_global or (addr in ipv4 and int(addr)-int(ipv4.network_address)==1) or
+                not (_public(addr) or (addr in ipv4 and int(addr)-int(ipv4.network_address)==1) or
                      (addr in ipv6 and int(addr)-int(ipv6.network_address)==1))):
                 raise ValueError("DNS must be global or the relay's reserved overlay address")
             if str(addr) in dns:raise ValueError("Duplicate DNS address")

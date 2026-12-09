@@ -52,9 +52,9 @@ class WireGuardFixture:
 def _environment(tmp_path,*,capacity=2):
     wg=WireGuardFixture()
     config=BrokerConfig.from_mapping({"interface":"asterion0","peer_public_key":SERVER,
-        "endpoint":"vpn.example.test:51820","country":"FR","ipv4_pool":"10.12.0.0/29",
+        "endpoint":"8.8.8.8:51820","country":"FR","ipv4_pool":"10.12.0.0/29",
         "ipv6_pool":"fd42:10::/64","dns":["10.12.0.1","fd42:10::1"],"capacity":capacity,
-        "lease_seconds":60,"record_limit":16,"enrollment_token":ENROLL_TOKEN,"revocation_token":REVOKE_TOKEN})
+        "lease_seconds":180,"record_limit":16,"enrollment_token":ENROLL_TOKEN,"revocation_token":REVOKE_TOKEN})
     now=[1000]
     db=tmp_path/"leases.sqlite3"
     def reopen():
@@ -81,9 +81,11 @@ def test_https_bearer_exact_fields_and_independent_peer_registration(tmp_path):
         assert wg.commands==[]
         response=client.post("/v1/enroll",json=_request(),headers=_headers())
         assert response.status_code==200 and response.headers["cache-control"]=="no-store"
-        assert response.json()=={**_request(),"peer_public_key":SERVER,"endpoint":"vpn.example.test:51820",
+        assert response.json()=={**_request(),"peer_public_key":SERVER,"endpoint":"8.8.8.8:51820",
             "client_ipv4":"10.12.0.2/32","client_ipv6":"fd42:10::2/128","dns":["10.12.0.1","fd42:10::1"],
-            "expires_at_ms":61000}
+            "expires_at_ms":181000}
+        from asterion_remote.vpn_regional_broker import _validate_reply
+        assert _validate_reply(response.json(),{"attempt_id":FIRST,"public_key":CLIENT_A},"FR",1000)==response.json()
         assert wg.peers=={CLIENT_A:("10.12.0.2/32","fd42:10::2/128")}
         assert sum(argv[1]=="set" for argv in wg.commands)==1
 
@@ -98,7 +100,7 @@ def test_lost_command_reply_reconciles_exact_attempt_after_restart(tmp_path):
         assert con.execute("SELECT state FROM enrollment WHERE attempt_id=?",(FIRST,)).fetchone()==("reserved",)
     with TestClient(create_app(reopen())) as client:
         response=client.post("/v1/enroll",json=_request(),headers=_headers())
-        assert response.status_code==200 and response.json()["expires_at_ms"]==61000
+        assert response.status_code==200 and response.json()["expires_at_ms"]==181000
         assert client.post("/v1/enroll",json=_request(public=CLIENT_B),headers=_headers()).status_code==409
         assert client.post("/v1/enroll",json=_request(attempt=SECOND),headers=_headers()).status_code==409
     assert sum(argv[1]=="set" for argv in wg.commands)==1
@@ -109,7 +111,7 @@ def test_expiry_failure_holds_slot_and_revocation_recycles_only_after_removal(tm
     broker=reopen()
     with TestClient(create_app(broker)) as client:
         assert client.post("/v1/enroll",json=_request(),headers=_headers()).status_code==200
-        now[0]=61000
+        now[0]=181000
         wg.fail_remove=True
         assert broker.sweep()==(1,1)
         assert client.post("/v1/enroll",json=_request(SECOND,CLIENT_B),headers=_headers()).status_code==503
