@@ -4,14 +4,15 @@
 // Small originals retain independent browser digest verification. Large
 // originals use a private, grant-bound HTTP range stream, not a full-size Blob.
 const NEXUS_BROWSER_BLOB_BUDGET=268435456;
+const NEXUS_SAVE_CHUNK=2097152;
 const nexusUi={generation:0,busy:false,roots:[],cursor:null,root:null,folder:'',retryUntil:0,
- record:null,stageItem:null,url:null,mode:'',expiry:null,retryTimer:null};
+ record:null,stageItem:null,url:null,mode:'',expiry:null,retryTimer:null,verifiedSave:null};
 function nexusMessage(text){$('#nexus-state').textContent=text;}
 function nexusCurrent(generation,token){return state.page==='nexus'&&generation===nexusUi.generation&&token===state.token;}
-async function nexusRequest(path,body,token){
+async function nexusRequest(path,body,token,signal){
  const response=await fetch(api+'/nexus-inspection/'+path,{method:'POST',
   headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-  body:JSON.stringify(body),cache:'no-store',credentials:'same-origin'});
+  body:JSON.stringify(body),cache:'no-store',credentials:'same-origin',signal});
  if(!response.ok){
   let reason='HTTP '+response.status;
   try{const row=await response.json();if(typeof row.detail==='string')reason=row.detail;}catch{}
@@ -50,6 +51,7 @@ async function nexusRelease(id,token){
 function nexusLeave(){
  const old=nexusUi.record,token=state.token;
  nexusUi.generation++;nexusUi.busy=false;
+ nexusUi.verifiedSave?.controller.abort();nexusUi.verifiedSave=null;
  clearTimeout(nexusUi.retryTimer);nexusUi.retryTimer=null;nexusUi.retryUntil=0;
  nexusClearRecord();nexusUi.roots=[];nexusUi.cursor=null;nexusUi.root=null;nexusUi.folder='';
  $('#nexus-root').replaceChildren();$('#nexus-folder').value='';$('#nexus-items').replaceChildren();
@@ -65,7 +67,9 @@ function nexusControls(){
  $('#nexus-list').disabled=!ready||!nexusUi.root||waiting;
  $('#nexus-up').disabled=!ready||!nexusUi.root||waiting||nexusUi.folder===nexusUi.root.path;
  $('#nexus-next').disabled=!ready||!nexusUi.cursor||waiting;
- $('#nexus-close').disabled=!ready||!nexusUi.record;
+ const canCancel=nexusUi.verifiedSave?.cancellable===true;
+ $('#nexus-close').disabled=!canCancel&&(!ready||!nexusUi.record);
+ $('#nexus-close').textContent=canCancel?'Cancel save':'Close original';
  const raster=nexusUi.record?.preview_kind==='raster';
  const browserMaterializable=Number.isSafeInteger(nexusUi.record?.bytes)&&nexusUi.record.bytes>0&&
   (nexusUi.record.bytes<=NEXUS_BROWSER_BLOB_BUDGET||nexusUi.record.delivery_mode==='bounded_ranges');
@@ -247,13 +251,7 @@ async function nexusOpen(item,name,large=false){
   $('#nexus-width').value=String(raster?Math.min(512,record.width):512);$('#nexus-height').value=String(raster?Math.min(512,record.height):512);
   $('#nexus-frame').value='0';
   nexusKnowledge(record);
-  const ttl=Math.min(staged?600:180,Number(record.expires_in_seconds)||180);
-  nexusUi.expiry=setTimeout(()=>{
-   if(nexusUi.record?.inspection_id!==record.inspection_id)return;
-   nexusUi.generation++;nexusUi.busy=false;nexusClearRecord();
-   nexusMessage('Private original expired; choose it again to retrieve its current pinned revision.');nexusControls();
-   nexusRelease(record.inspection_id,token);
-  },ttl*1000);
+  nexusArmExpiry(record,token,Math.min(staged?600:180,Number(record.expires_in_seconds)||180));
   if(raster)await nexusRender(generation,token,'overview');
   else{
    $('#nexus-empty').textContent=metadata?(nexusUi.stageItem?'Choose Prepare large original to explicitly stage and verify this file in a private temporary handle.':'Metadata and authorized knowledge only; original exceeds the local inspection budget.'):
@@ -264,6 +262,16 @@ async function nexusOpen(item,name,large=false){
    nexusMessage(metadata?'Metadata read from the pinned asset. Original not retrieved.':'Pinned original retrieved privately; no file published.');
   }
  });
+}
+function nexusArmExpiry(record,token,seconds){
+ clearTimeout(nexusUi.expiry);
+ nexusUi.expiry=setTimeout(()=>{
+  if(nexusUi.record?.inspection_id!==record.inspection_id)return;
+  nexusUi.verifiedSave?.controller.abort();nexusUi.verifiedSave=null;
+  nexusUi.generation++;nexusUi.busy=false;nexusClearRecord();
+  nexusMessage('Private original expired; choose it again to retrieve its current pinned revision.');nexusControls();
+  nexusRelease(record.inspection_id,token);
+ },seconds*1000);
 }
 async function nexusRender(generation,token,mode){
  const record=nexusUi.record;if(!record||record.preview_kind!=='raster')return;
@@ -318,7 +326,7 @@ async function nexusStream(record,generation,token,save,media){
  const url=receipt.url;
  if(save){
   const link=document.createElement('a');link.href=url;
-  link.download=($('#nexus-title').textContent||'original').replace(/[\\/\x00-\x1f]/g,'_').slice(0,180);
+  link.download=nexusDownloadName();
   link.referrerPolicy='no-referrer';document.body.append(link);link.click();link.remove();
   nexusMessage('Verified host original handed to the private download manager. Keep this workspace open until the download completes; destination checksum is not yet verified.');
   return;
@@ -340,6 +348,149 @@ async function nexusStream(record,generation,token,save,media){
  nexusMessage('Opening the private range stream…');
 }
 
+// SubtleCrypto hashes only whole buffers. A large private original must
+// never become a whole-file browser allocation merely to check SHA-256.
+const NEXUS_SHA256_ROUND=new Uint32Array([
+ 0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+ 0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+ 0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+ 0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+ 0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+ 0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+ 0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+ 0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+]);
+function nexusRotate32(value,bits){return (value>>>bits)|(value<<(32-bits));}
+class NexusSha256{
+ constructor(){
+  this.state=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+  this.schedule=new Uint32Array(64);this.pending=new Uint8Array(64);
+  this.pendingView=new DataView(this.pending.buffer);this.used=0;this.bytes=0;this.finished=false;
+ }
+ block(view,start){
+  const w=this.schedule,s=this.state,r=nexusRotate32;
+  for(let i=0;i<16;i++)w[i]=view.getUint32(start+4*i);
+  for(let i=16;i<64;i++){
+   const x=w[i-15],y=w[i-2];
+   w[i]=w[i-16]+(r(x,7)^r(x,18)^(x>>>3))+w[i-7]+(r(y,17)^r(y,19)^(y>>>10));
+  }
+  let a=s[0],b=s[1],c=s[2],d=s[3],e=s[4],f=s[5],g=s[6],h=s[7];
+  for(let i=0;i<64;i++){
+   const t1=(h+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+NEXUS_SHA256_ROUND[i]+w[i])|0;
+   const t2=((r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c)))|0;
+   h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;
+  }
+  s[0]+=a;s[1]+=b;s[2]+=c;s[3]+=d;s[4]+=e;s[5]+=f;s[6]+=g;s[7]+=h;
+ }
+ update(bytes){
+  if(this.finished||!Number.isSafeInteger(this.bytes+bytes.byteLength))throw Error('Invalid checksum input extent');
+  this.bytes+=bytes.byteLength;
+  let i=0;
+  if(this.used){
+   const copied=Math.min(64-this.used,bytes.length);
+   this.pending.set(bytes.subarray(0,copied),this.used);this.used+=copied;i=copied;
+   if(this.used!==64)return;
+   this.block(this.pendingView,0);this.used=0;
+  }
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  for(;i+64<=bytes.length;i+=64)this.block(view,i);
+  this.used=bytes.length-i;this.pending.set(bytes.subarray(i),0);
+ }
+ hex(){
+  if(this.finished)throw Error('Checksum already finalized');
+  this.finished=true;
+  this.pending.fill(0,this.used);this.pending[this.used]=0x80;
+  if(this.used>=56){this.block(this.pendingView,0);this.pending.fill(0);}
+  this.pendingView.setUint32(56,Math.floor(this.bytes/536870912));
+  this.pendingView.setUint32(60,(this.bytes*8)>>>0);
+  this.block(this.pendingView,0);
+  return Array.from(this.state,v=>v.toString(16).padStart(8,'0')).join('');
+ }
+}
+async function nexusDigest(data){
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),
+  b=>b.toString(16).padStart(2,'0')).join('');
+}
+function nexusOriginalHeaders(response,record,length){
+ const headers=response.headers;
+ return headers.get('X-Nexus-Inspection')===record.inspection_id&&headers.get('X-Nexus-SHA256')===record.sha256&&
+  headers.get('Content-Length')===String(length)&&
+  (headers.get('Content-Type')||'').split(';')[0]==='application/octet-stream';
+}
+function nexusDownloadName(){
+ return ($('#nexus-title').textContent||'original').replace(/[\\/\x00-\x1f]/g,'_').slice(0,180);
+}
+async function nexusVerifiedSave(record,generation,token,staged){
+ const session={controller:new AbortController(),cancellable:true};
+ const signal=session.controller.signal;
+ const current=()=>nexusCurrent(generation,token)&&nexusUi.record?.inspection_id===record.inspection_id;
+ const assertLive=()=>{
+  if(!current()||signal.aborted){const error=Error('Save cancelled');error.name='AbortError';throw error;}
+ };
+ let output=null,committed=false,commitStarted=false;
+ nexusUi.verifiedSave=session;nexusControls();
+ try{
+  // Call synchronously from the owner's click, before the first network
+  // await, so the browser retains the actual user gesture.
+  const handle=await globalThis.showSaveFilePicker({suggestedName:nexusDownloadName()});
+  assertLive();
+  output=await handle.createWritable({keepExistingData:false});
+  assertLive();
+  const full=new NexusSha256();
+  for(let offset=0;offset<record.bytes;){
+   assertLive();
+   const length=staged?Math.min(NEXUS_SAVE_CHUNK,record.bytes-offset):record.bytes;
+   const request={inspection_id:record.inspection_id};
+   if(staged){request.offset=offset;request.length=length;}
+   const response=await nexusRequest(staged?'original-range':'original',request,token,signal);
+   assertLive();
+   if(!nexusOriginalHeaders(response,record,length))throw Error('Original save received a different identity or extent.');
+   const digest=response.headers.get('X-Nexus-Range-SHA256');
+   if(staged&&(response.headers.get('X-Nexus-Range-Offset')!==String(offset)||!/^[a-f0-9]{64}$/.test(digest||'')))
+    throw Error('Original save received an invalid range receipt.');
+   if(staged)nexusArmExpiry(record,token,600);
+   const part=await response.arrayBuffer();
+   assertLive();
+   if(part.byteLength!==length||await nexusDigest(part)!==(staged?digest:record.sha256))
+    throw Error('Original save extent or checksum mismatch.');
+   assertLive();
+   if(staged)full.update(new Uint8Array(part));
+   await output.write(part);
+   offset+=length;
+   assertLive();
+   nexusMessage('Checking and saving private original: '+Math.round(100*offset/record.bytes)+'%');
+  }
+  if(staged&&full.hex()!==record.sha256)throw Error('Original save whole checksum mismatch.');
+  assertLive();
+  session.cancellable=false;nexusControls();commitStarted=true;
+  // Browser commits the selected file on close; before this all writes
+  // are temporary and can be aborted without replacing its prior data.
+  await output.close();committed=true;
+  if(!current())return;
+  nexusMessage('Saved; checking the selected destination…');
+  const destination=await handle.getFile(),readback=new NexusSha256();
+  if(destination.size!==record.bytes)throw Error('Saved destination extent differs from original.');
+  for(let offset=0;offset<destination.size;){
+   if(!current())return;
+   const end=Math.min(destination.size,offset+NEXUS_SAVE_CHUNK);
+   const bytes=new Uint8Array(await destination.slice(offset,end).arrayBuffer());
+   if(bytes.byteLength!==end-offset)throw Error('Saved destination changed during verification.');
+   readback.update(bytes);offset=end;
+  }
+  if(readback.hex()!==record.sha256)throw Error('Saved destination checksum differs from original.');
+  if(current())nexusMessage('Saved and independently verified the selected destination (SHA-256).');
+ }catch(error){
+  if(output&&!committed){try{await output.abort();}catch{}}
+  if(!current())return;
+  if(committed)throw Error('The selected file was saved, but destination verification failed: '+error.message);
+  if(commitStarted)throw Error('Save outcome is uncertain; destination verification did not complete.');
+  if(error.name==='AbortError'||signal.aborted){nexusMessage('Save cancelled before publication.');return;}
+  throw error;
+ }finally{
+  if(nexusUi.verifiedSave===session){nexusUi.verifiedSave=null;nexusControls();}
+ }
+}
+
 async function nexusOriginal(generation,token,save){
  const record=nexusUi.record;
  if(!record||record.original_ready!==true)return;
@@ -350,17 +501,14 @@ async function nexusOriginal(generation,token,save){
  const kind=record.preview_kind;
  const media=!save&&['audio','video'].includes(kind)?$('#nexus-'+kind):null;
  if(!save&&(!media||!media.canPlayType(record.mime)))throw Error('Local browser does not support this media type; the original can still be saved.');
+ if(save&&typeof globalThis.showSaveFilePicker==='function'&&globalThis.crypto?.subtle){
+  await nexusVerifiedSave(record,generation,token,staged);return;
+ }
  if(staged&&record.bytes>NEXUS_BROWSER_BLOB_BUDGET){
   await nexusStream(record,generation,token,save,media);return;
  }
  if(!globalThis.crypto?.subtle)throw Error('Secure local browser required for original checksum validation.');
  let bytes;
- const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),
-  b=>b.toString(16).padStart(2,'0')).join('');
- const common=(response,length)=>response.headers.get('X-Nexus-Inspection')===record.inspection_id&&
-    response.headers.get('X-Nexus-SHA256')===record.sha256&&
-    response.headers.get('Content-Length')===String(length)&&
-    (response.headers.get('Content-Type')||'').split(';')[0]==='application/octet-stream';
  if(staged){
   const destination=new Uint8Array(record.bytes);
   for(let offset=0;offset<record.bytes;){
@@ -369,11 +517,11 @@ async function nexusOriginal(generation,token,save){
    const response=await nexusRequest('original-range',{inspection_id:record.inspection_id,offset,length},token);
    if(!live())return;
    const digest=response.headers.get('X-Nexus-Range-SHA256');
-   if(!common(response,length)||response.headers.get('X-Nexus-Range-Offset')!==String(offset)||!/^[a-f0-9]{64}$/.test(digest||''))
+   if(!nexusOriginalHeaders(response,record,length)||response.headers.get('X-Nexus-Range-Offset')!==String(offset)||!/^[a-f0-9]{64}$/.test(digest||''))
     throw Error('Staged range identity differs from inspection receipt.');
    const part=await response.arrayBuffer();
    if(!live())return;
-   if(part.byteLength!==length||await hash(part)!==digest)throw Error('Staged range extent or checksum mismatch.');
+   if(part.byteLength!==length||await nexusDigest(part)!==digest)throw Error('Staged range extent or checksum mismatch.');
    if(!live())return;
    destination.set(new Uint8Array(part),offset);offset+=length;
    nexusMessage('Verified private ranges: '+Math.round(100*offset/record.bytes)+'%');
@@ -382,20 +530,20 @@ async function nexusOriginal(generation,token,save){
  }else{
   const response=await nexusRequest('original',{inspection_id:record.inspection_id},token);
   if(!live())return;
-  if(!common(response,record.bytes))throw Error('Original delivery identity differs from inspection receipt.');
+  if(!nexusOriginalHeaders(response,record,record.bytes))throw Error('Original delivery identity differs from inspection receipt.');
   bytes=await response.arrayBuffer();
  }
  if(!live())return;
  if(bytes.byteLength!==record.bytes)throw Error('Original delivery extent differs from inspection receipt.');
- const digest=await hash(bytes);
+ const digest=await nexusDigest(bytes);
  if(!live())return;
  if(digest!==record.sha256)throw Error('Original delivery checksum mismatch.');
  if(save){
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
   const link=document.createElement('a');link.href=url;
-  link.download=($('#nexus-title').textContent||'original').replace(/[\\/\x00-\x1f]/g,'_').slice(0,180);
+  link.download=nexusDownloadName();
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  nexusMessage('Locally checksum-verified retrieved bytes handed to the browser download manager; saving is controlled by the owner.');
+  nexusMessage('Checksum-verified original handed to the browser download manager. The saved destination has not been verified.');
   return;
  }
  nexusClearRaster();
@@ -433,6 +581,9 @@ $('#nexus-up').addEventListener('click',()=>{
 $('#nexus-overview').addEventListener('click',()=>nexusOperation((g,t)=>nexusRender(g,t,'overview')));
 $('#nexus-detail').addEventListener('click',()=>nexusOperation((g,t)=>nexusRender(g,t,'detail')));
 $('#nexus-close').addEventListener('click',()=>{
+ if(nexusUi.verifiedSave?.cancellable===true){
+  nexusUi.verifiedSave.cancellable=false;nexusUi.verifiedSave.controller.abort();nexusControls();return;
+ }
  if(nexusUi.busy||!nexusUi.record)return;
  const id=nexusUi.record.inspection_id;const token=state.token;
  nexusUi.generation++;nexusClearRecord();nexusControls();nexusRelease(id,token);

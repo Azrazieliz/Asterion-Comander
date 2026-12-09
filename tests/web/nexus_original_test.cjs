@@ -5,6 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
+const os=require('node:os');
 const {webcrypto,createHash}=require('node:crypto');
 const source=fs.readFileSync(path.join(__dirname,'../../asterion_remote/static/nexus_inspection.js'),'utf8');
 function fixture(bytes=Buffer.from('fixture source bytes')){
@@ -16,12 +17,12 @@ function fixture(bytes=Buffer.from('fixture source bytes')){
  let seq=0,reply=bytes,declared=bytes.length,headerId=record.inspection_id,onRead=null,streamUrl='/api/v1/nexus-inspection/stream/'+'b'.repeat(32);
  function node(){
   return {hidden:false,value:'',dataset:{},children:[],src:'',textContent:'movie.mp4',
-   addEventListener(){},replaceChildren(){this.children=[];},append(x){this.children.push(x);},
+   addEventListener(event,fn){this[event+'Handler']=fn;},replaceChildren(){this.children=[];},append(x){this.children.push(x);},
    remove(){},removeAttribute(n){delete this[n];},pause(){this.paused=true;},load(){},
    canPlayType(){return 'maybe';},click(){downloads.push({href:this.href,name:this.download});}};
  }
  const $=key=>{if(!nodes.has(key))nodes.set(key,node());return nodes.get(key);};
- const context=vm.createContext({$,state,api:'/api/v1',crypto:webcrypto,Uint8Array,Blob,
+ const context=vm.createContext({$,state,api:'/api/v1',crypto:webcrypto,Uint8Array,Blob,AbortController,
   URL:{createObjectURL:blob=>{const url='blob:'+(++seq);urls.set(url,blob);return url;},
        revokeObjectURL:url=>{revoked.push(url);urls.delete(url);}},
   document:{addEventListener(){},createElement:()=>node(),body:node()},
@@ -47,10 +48,11 @@ function fixture(bytes=Buffer.from('fixture source bytes')){
     return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
    }};
   }});
- vm.runInContext(source+'\n;globalThis.testUi={nexusUi,nexusOriginal,nexusClearRecord,nexusRootSelection};',context);
+ vm.runInContext(source+'\n;globalThis.testUi={nexusUi,nexusOriginal,nexusClearRecord,nexusRootSelection,NexusSha256};',context);
  context.testUi.nexusUi.record=record;
  return {$,record,state,urls,downloads,revoked,requests,ui:context.testUi,
   deliver:save=>context.testUi.nexusOriginal(context.testUi.nexusUi.generation,state.token,save),
+  picker:fn=>{context.showSaveFilePicker=fn;},
   changeBytes:x=>{reply=Buffer.from(x);},changeHeaderId:x=>{headerId=x;},
   changeExtent:x=>{declared=x;},onRead:f=>{onRead=f;},streamUrl:x=>{streamUrl=x;}};
 }
@@ -67,6 +69,111 @@ test('exact verified original bytes are admitted to private local media element'
  assert.equal(f.urls.size,0);
  assert.equal(f.$('#nexus-video').hidden,true);
  assert.equal(f.$('#nexus-video').paused,true);
+});
+
+async function localSaveFixture(t,f,{corruptAfterCommit=false}={}){
+ const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'asterion-nexus-save-'));
+ t.after(()=>fs.promises.rm(dir,{recursive:true,force:true}));
+ const target=path.join(dir,'owner-selection.bin'),temp=target+'.partial';
+ const counters={picked:0,writes:[],reads:[],aborted:false,committed:false};
+ await fs.promises.writeFile(target,'existing owner target');
+ f.picker(async({suggestedName})=>{
+  counters.picked++;assert.equal(suggestedName,'movie.mp4');assert.equal(f.requests.length,0);
+  return {
+   async createWritable(options){
+    assert.equal(options.keepExistingData,false);
+    const fd=await fs.promises.open(temp,'wx');
+    return {
+     async write(bytes){counters.writes.push(bytes.byteLength);await fd.writeFile(Buffer.from(bytes));},
+     async close(){
+      await fd.close();await fs.promises.rename(temp,target);counters.committed=true;
+      if(corruptAfterCommit){
+       const changed=await fs.promises.open(target,'r+');
+       try{await changed.write(Buffer.from([0]),0,1,0);}finally{await changed.close();}
+      }
+     },
+     async abort(){counters.aborted=true;await fd.close();await fs.promises.unlink(temp);}
+    };
+   },
+   async getFile(){
+    assert.equal(counters.committed,true);
+    return {size:(await fs.promises.stat(target)).size,slice:(start,end)=>({arrayBuffer:async()=>{
+     counters.reads.push([start,end]);
+     const fd=await fs.promises.open(target,'r');
+     try{
+      const buffer=new Uint8Array(end-start),{bytesRead}=await fd.read(buffer,0,buffer.length,start);
+      return buffer.buffer.slice(0,bytesRead);
+     }finally{await fd.close();}
+    }})};
+   }
+  };
+ });
+ return {target,temp,counters};
+}
+
+test('bounded SHA-256 agrees with Node and SubtleCrypto across splits and padding boundaries',async()=>{
+ const {NexusSha256}=fixture().ui;
+ for(const length of [0,1,55,56,63,64,65,127,128,4099]){
+  const data=Buffer.from(Array.from({length},(_,i)=>(i*221+89)%256));
+  const expected=createHash('sha256').update(data).digest('hex');
+  for(const window of [1,17,64,123]){
+   const digest=new NexusSha256();
+   for(let i=0;i<length;i+=window)digest.update(data.subarray(i,i+window));
+   assert.equal(digest.hex(),expected);
+  }
+  assert.equal(Buffer.from(await webcrypto.subtle.digest('SHA-256',data)).toString('hex'),expected);
+ }
+});
+
+test('owner-selected destination uses bounded authenticated writes and independently reads back the file',async t=>{
+ const window=2097152,data=Buffer.alloc(window+37,87);
+ const f=fixture(data);f.record.delivery_mode='bounded_ranges';
+ const {target,counters}=await localSaveFixture(t,f);
+ await f.$('#nexus-save').clickHandler();
+ assert.deepEqual(f.requests.map(r=>JSON.parse(r.options.body).offset),[0,window]);
+ assert.ok(f.requests.every(r=>r.options.headers.Authorization==='Bearer owner-fixture'&&r.options.cache==='no-store'));
+ assert.deepEqual(counters.writes,[window,37]);
+ assert.deepEqual(counters.reads,[[0,window],[window,window+37]]);
+ assert.equal((await fs.promises.readFile(target)).equals(data),true);
+ assert.match(f.$('#nexus-state').textContent,/independently verified the selected destination/);
+ assert.equal(f.urls.size+f.downloads.length,0);
+});
+
+test('per-range matching hashes never allow incorrect whole staged bytes to replace the owner file',async t=>{
+ const f=fixture(Buffer.alloc(2097152+1,19));f.record.delivery_mode='bounded_ranges';
+ const {target,temp,counters}=await localSaveFixture(t,f);
+ f.changeBytes(Buffer.alloc(f.record.bytes,28));
+ await assert.rejects(f.deliver(true),/whole checksum mismatch/);
+ assert.equal(counters.aborted,true);assert.equal(counters.committed,false);
+ assert.equal(await fs.promises.readFile(target,'utf8'),'existing owner target');
+ await assert.rejects(fs.promises.stat(temp),{code:'ENOENT'});
+});
+
+test('post-close readback mismatch does not claim destination verified',async t=>{
+ const f=fixture();
+ const {counters}=await localSaveFixture(t,f,{corruptAfterCommit:true});
+ await assert.rejects(f.deliver(true),/was saved, but destination verification failed/);
+ assert.equal(counters.committed,true);
+ assert.ok(counters.reads.length>0);
+ assert.doesNotMatch(f.$('#nexus-state').textContent,/independently verified/);
+});
+
+test('picker dismissal never fetches original or hands it to a download manager',async()=>{
+ const f=fixture();f.picker(async()=>{const e=Error('dismissed');e.name='AbortError';throw e;});
+ await f.deliver(true);
+ assert.equal(f.requests.length+f.downloads.length,0);
+ assert.match(f.$('#nexus-state').textContent,/cancelled before publication/);
+});
+
+test('owner cancel during authenticated range read aborts temporary file and preserves existing destination',async t=>{
+ const f=fixture(Buffer.alloc(2097152+1,19));f.record.delivery_mode='bounded_ranges';
+ const {target,temp,counters}=await localSaveFixture(t,f);
+ f.onRead(()=>f.$('#nexus-close').clickHandler());
+ await f.deliver(true);
+ assert.equal(counters.aborted,true);assert.equal(counters.committed,false);
+ assert.equal(await fs.promises.readFile(target,'utf8'),'existing owner target');
+ assert.match(f.$('#nexus-state').textContent,/cancelled before publication/);
+ await assert.rejects(fs.promises.stat(temp),{code:'ENOENT'});
 });
 test('wrong identity, extent or payload cannot create browser media or download',async()=>{
  for(const kind of ['identity','extent','payload']){
@@ -90,6 +197,7 @@ test('explicit download uses inert blob even when provider type is active conten
  const blob=f.urls.get(f.downloads[0].href);
  assert.equal(blob.type,'application/octet-stream');
  assert.equal(Buffer.from(await blob.arrayBuffer()).toString(),'fixture source bytes');
+ assert.match(f.$('#nexus-state').textContent,/destination has not been verified/);
 });
 test('folder root switch revokes prior media and requests release of exact original',async()=>{
  const f=fixture();await f.deliver(false);
