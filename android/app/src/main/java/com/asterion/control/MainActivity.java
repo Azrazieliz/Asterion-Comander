@@ -1292,6 +1292,7 @@ public final class MainActivity extends Activity {
           page.row("shield","Set up protected switching","Open Android’s Always-on VPN and block-without-VPN controls",()->{
             page.dialog.dismiss();showProtectedSwitchSetup();
           });
+        else page.add(page.body,page.text("Protected switching needs a verified Windows relay with no paired LAN exception. Your current connection has not changed.",13,DesignSystem.WARNING,false));
       }
       if(!active&&!systemVpn&&!tunnel.optBoolean("transition_in_progress"))
         page.row("globe","Connect by country","Pick the destination; Control selects a recently checked saved profile",()->{
@@ -1303,11 +1304,23 @@ public final class MainActivity extends Activity {
         });
       page.row("globe","Choose VPN exit","Use a saved provider profile. The free automatic profile does not let you choose a country.",
         ()->{page.dialog.dismiss();showSavedVpnExits();});
-      if(active)page.row("power","Disconnect","Return to your direct connection",()->{
-        page.dialog.dismiss();ControlPrivateVpn.disconnect(this,message->{
-          if(!destroyed){toast(message);showVpnDetails();}
+      if(active){
+        boolean blocks=tunnel.optBoolean("android_blocks_traffic_without_vpn");
+        page.row("power","Disconnect",blocks?"Android will still block access without a VPN":"Return to your direct connection",()->{
+          Runnable stop=()->{
+            page.dialog.dismiss();ControlPrivateVpn.disconnect(this,message->{
+              if(!destroyed){toast(message);showVpnDetails();}
+            });
+          };
+          try{
+            if(ControlPrivateVpn.status(this).optBoolean("android_blocks_traffic_without_vpn"))
+              new AlertDialog.Builder(this).setTitle("Disconnect the VPN?")
+                .setMessage("Android will continue blocking internet traffic without a VPN. This also clears Control’s saved approval to restart this profile.")
+                .setNegativeButton("Keep VPN",null).setPositiveButton("Disconnect",(d,w)->stop.run()).show();
+            else stop.run();
+          }catch(Exception unavailable){toast("VPN protection state unavailable. No disconnect was requested.");}
         });
-      });
+      }
       page.heading("More");
       if(systemVpn)page.row("settings","Android VPN settings","Change the provider in Android; Control will not replace it",()->{
         try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}

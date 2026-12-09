@@ -405,3 +405,5 @@ def test_in_place_vpn_switch_requires_os_lockdown_and_rechecks_before_publicatio
     assert 'registerAndroidAlwaysOn(this)' in source("ControlApplication.java")
     main=source("MainActivity.java")
     assert 'Switch and verify' in main and 'ControlPrivateVpn.switchProtected(this,choice' in main
+    assert 'Android will still block access without a VPN' in main
+    assert 'Protected switching needs a verified Windows relay with no paired LAN exception' in main
