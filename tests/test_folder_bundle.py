@@ -263,6 +263,72 @@ def test_worker_restart_never_replays_reserved_folder_operation(job_env,monkeypa
     assert queued.pending==[] and list(staging.iterdir())==[]
 
 
+def test_prepared_publication_receipt_recovers_after_restart_from_exact_archive(job_env,monkeypatch):
+    source,staging,destination,safe,request=job_env
+    queued=Deferred()
+    monkeypatch.setattr(ops,"_worker",queued)
+    update=ops._update
+    def interrupt_completion(row,revision):
+        if row["state"]=="completed":
+            raise OSError("worker lost before recording completion")
+        return update(row,revision)
+    monkeypatch.setattr(ops,"_update",interrupt_completion)
+    assert ops.start(request(),safe)["state"]=="queued"
+    queued.run()
+    prior=ops._get(ID)[1]
+    archive=Path(prior["publication_intent"]["bundle_path"])
+    assert prior["state"]=="outcome_unknown" and prior["result"] is None
+    assert archive.is_file()
+    digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+    monkeypatch.setattr(ops.journal,"_EPOCH","restarted-folder-fixture")
+    monkeypatch.setattr(b,"prepare",lambda *a,**kw:pytest.fail("Status must never replay folder preparation"))
+    row=ops.status(ID,safe)
+    assert row["state"]=="completed" and not row["worker_active"]
+    assert row["result"]["reconciled_local"] and row["result"]["bundle_sha256"]==digest
+    assert "publication_intent" not in row and "bundle_signature" not in row["result"]
+    assert ops._get(ID)[1]["publication_intent"] is None
+    assert ops.start(request(),safe)["result"]==row["result"]
+    assert queued.pending==[]
+
+
+def test_prepublication_failure_does_not_accept_independently_created_identical_archive(job_env,monkeypatch):
+    source,staging,destination,safe,request=job_env
+    queued=Deferred()
+    monkeypatch.setattr(ops,"_worker",queued)
+    independent=destination/"same-bytes.zip"
+    def interrupt_before_publication(stage,target):
+        assert ops._get(ID)[1]["publication_intent"]["bundle_path"]==str(target)
+        independent.write_bytes(stage.read_bytes())  # different object, same contents
+        raise OSError("lost after intent but before no-clobber publication")
+    monkeypatch.setattr(b,"_publish_prepared",interrupt_before_publication)
+    assert ops.start(request(),safe)["state"]=="queued"
+    queued.run()
+    intent=ops._get(ID)[1]["publication_intent"]
+    archive=Path(intent["bundle_path"])
+    assert not archive.exists() and independent.is_file()
+    independent.replace(archive)
+    digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert digest==intent["bundle_sha256"]
+    row=ops.status(ID,safe)
+    assert row["state"]=="outcome_unknown" and row["result"] is None
+    assert hashlib.sha256(archive.read_bytes()).hexdigest()==digest
+    assert queued.pending==[]
+
+
+def test_prepared_publication_requires_durable_intent_before_any_destination_write(job_env,monkeypatch):
+    source,staging,destination,safe,request=job_env
+    update=ops._update
+    def fail_intent(row,revision):
+        if row.get("publication_intent") is not None:
+            raise OSError("cannot commit verified intent")
+        return update(row,revision)
+    monkeypatch.setattr(ops,"_update",fail_intent)
+    row=ops.start(request(),safe)
+    assert row["state"]=="failed" and row["result"] is None
+    assert not list(staging.iterdir())
+    assert ops._get(ID)[1].get("publication_intent") is None
+
+
 @pytest.mark.parametrize("substitute",["in_place","replacement","redirect"])
 def test_stale_prepared_bundle_cannot_advertise_verified_source_or_dispatch(job_env,monkeypatch,substitute):
     source,staging,destination,safe,request=job_env

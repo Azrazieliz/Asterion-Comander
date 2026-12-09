@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +23,7 @@ from . import folder_bundle as bundle, session_journal as journal
 
 _guard = threading.RLock()
 _active = {}
+_recovering = set()
 _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="asterion-folder-operation")
 _TERMINAL = {"completed", "failed", "cancelled", "outcome_unknown"}
 _PREPARED_NAME=re.compile(r"Control-([a-f0-9]{32})\.control-folder\.zip",re.IGNORECASE)
@@ -98,6 +100,21 @@ def _update(row, revision):
             db.close()
 
 
+def _adopt_verified_publication(row,revision):
+    # Unlike a writer update, readback can follow a previous worker epoch.
+    # Compare the exact receipt revision and never replace a newer outcome.
+    with journal._GUARD:
+        db=journal._connection()
+        try:
+            _table(db)
+            changed=db.execute("UPDATE folder_operations SET receipt=?,worker_epoch=?,revision=revision+1 "
+                               "WHERE id=? AND revision=?",
+                               (_encoded(row),journal._EPOCH,row["id"],revision))
+            return changed.rowcount==1
+        finally:
+            db.close()
+
+
 def _verified_prepared_source(evidence,source):
     digest=evidence.get("bundle_sha256")
     signature=evidence.get("bundle_signature")
@@ -153,7 +170,8 @@ def prepared_bundle_binding(source,requested=None,safe_path=None,admitted_signat
 
 
 def _public(row, active, safe_path):
-    result = {k: v for k, v in row.items() if k not in ("fingerprint","prepared_bundle_path")}
+    internal=("fingerprint","prepared_bundle_path","publication_intent")
+    result = {k: v for k, v in row.items() if k not in internal}
     result["worker_active"] = active
     result["replay_allowed"] = False
     if not active and result["state"] not in _TERMINAL:
@@ -182,7 +200,27 @@ def status(ident, safe_path):
         old = _get(ident)
         if old is None:
             raise HTTPException(404, "Unknown folder operation")
-        return _public(old[1], ident in _active, safe_path)
+        revision,row=old
+        intent=row.get("publication_intent")
+        active=ident in _active
+        if (active or _recovering or row["action"]!="prepare" or row["state"] not in ("verifying","outcome_unknown")
+            or not isinstance(intent,dict) or intent.get("bundle_path")!=row.get("prepared_bundle_path")):
+            return _public(row,active,safe_path)
+        _recovering.add(ident)
+    try:
+        result=bundle.recover_prepared(intent,safe_path)
+        completed=dict(row,state="completed",phase_bytes=result["bytes"],result=result,error=None,
+                       publication_intent=None,updated_at=time.time())
+        with _guard:
+            if ident not in _active and _adopt_verified_publication(completed,revision):
+                return _public(completed,False,safe_path)
+            current=_get(ident)
+            return _public(current[1] if current is not None else row,ident in _active,safe_path)
+    except (OSError,ValueError,TypeError,KeyError,HTTPException,sqlite3.Error):
+        return _public(row,False,safe_path)
+    finally:
+        with _guard:
+            _recovering.discard(ident)
 
 
 def cancel(ident, safe_path):
@@ -261,8 +299,9 @@ def _run(row, revision, source, parent, target, source_signature, parent_identit
     last = -1.0
     def persist(**changes):
         nonlocal revision
-        row.update(changes, updated_at=time.time())
-        revision = _update(row, revision)
+        candidate=dict(row,**changes,updated_at=time.time())
+        revision = _update(candidate, revision)
+        row.update(candidate)
     def progress(phase, amount):
         nonlocal last
         now = time.monotonic()
@@ -277,19 +316,24 @@ def _run(row, revision, source, parent, target, source_signature, parent_identit
             raise bundle.FolderError("Original source or destination changed before execution")
         if row["action"] == "prepare":
             persist(state="packing")
-            result = bundle.prepare(source, target, safe_path, event, progress)
+            result = bundle.prepare(source,target,safe_path,event,progress,
+                publication_intent=lambda proof:persist(state="verifying",publication_intent=proof))
         else:
             persist(state="verifying")
             result = bundle.restore(source, parent, safe_path, event, progress)
-        persist(state="completed", phase_bytes=result["bytes"], result=result, error=None)
+        persist(state="completed", phase_bytes=result["bytes"],result=result,error=None,publication_intent=None)
     except InterruptedError:
         try:
-            persist(state="cancelled", error="Cancelled. Inspect any newly created destination; no automatic deletion or replay.")
+            persist(state="cancelled",publication_intent=None,
+                    error="Cancelled. Inspect any newly created destination; no automatic deletion or replay.")
         except Exception:
             pass
     except Exception:
         try:
-            persist(state="failed", error="Folder operation refused or incomplete. Inspect the selected destination; original data is retained.")
+            if row.get("publication_intent") is not None:
+                persist(state="outcome_unknown",error="Folder publication not confirmed; check its original receipt. No operation was replayed.")
+            else:
+                persist(state="failed",error="Folder operation refused or incomplete. Inspect the selected destination; original data is retained.")
         except Exception:
             pass
     finally:

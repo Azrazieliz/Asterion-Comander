@@ -366,7 +366,61 @@ def _container_digest(path, signature, cancel):
     return digest.hexdigest()
 
 
-def prepare(source, target, safe_path, cancel=None, progress=None):
+def _publish_prepared(temp,target):
+    if os.name=="nt":
+        os.rename(temp,target)  # Windows refuses an existing destination.
+    else:
+        os.link(temp,target)    # Atomic no-clobber publication.
+
+
+def _sync_prepared_parent(parent,identity):
+    if os.name=="nt":
+        return
+    flags=os.O_RDONLY|getattr(os,"O_DIRECTORY",0)|getattr(os,"O_NOFOLLOW",0)
+    fd=os.open(parent,flags)
+    try:
+        if _identity(os.fstat(fd))!=identity:
+            raise FolderError("Prepared archive destination directory changed")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def recover_prepared(intent,safe_path):
+    """Verify an already-published archive without starting or repeating a write."""
+    target=Path(intent["bundle_path"])
+    size,digest=intent["bundle_bytes"],intent["bundle_sha256"]
+    stage,parent=intent["staged_signature"],intent["parent_identity"]
+    summary=intent["summary"]
+    if (type(size) is not int or not 1<=size<=MAX_BYTES or not isinstance(digest,str)
+        or not re.fullmatch(r"[a-f0-9]{64}",digest)
+        or not isinstance(stage,list) or len(stage)!=6 or any(type(v) is not int for v in stage)
+        or stage[1]<=0 or stage[3]!=size or not isinstance(parent,list) or len(parent)!=2
+        or any(type(v) is not int for v in parent) or parent[1]<=0
+        or not isinstance(summary,dict) or set(summary)!={"root","files","directories","bytes"}):
+        raise FolderError("Invalid prepared archive publication evidence")
+    segment(summary["root"])
+    files,dirs,bytes_=(summary[k] for k in ("files","directories","bytes"))
+    if (any(type(v) is not int for v in (files,dirs,bytes_)) or files<0 or dirs<1
+        or files+dirs>MAX_ENTRIES+1 or not 0<=bytes_<=MAX_BYTES):
+        raise FolderError("Invalid prepared archive summary evidence")
+    _resolved(target,safe_path)
+    if _identity(_safe_info(target.parent,True))!=tuple(parent):
+        raise FolderError("Prepared archive destination directory changed")
+    current=_signature(_safe_info(target,False))
+    # Publication may change ctime, but no independently created file with
+    # the same bytes can prove that the originally staged archive arrived.
+    if current[:5]!=tuple(stage[:5]) or _container_digest(target,current,None)!=digest:
+        raise FolderError("Published archive does not match the originally verified stage")
+    _resolved(target,safe_path)
+    if (_identity(_safe_info(target.parent,True))!=tuple(parent)
+        or _signature(_safe_info(target,False))!=current):
+        raise FolderError("Prepared archive changed during recovery verification")
+    return dict(summary,bundle_bytes=size,bundle_path=str(target),bundle_sha256=digest,
+                bundle_signature=list(current),verified=True,reconciled_local=True)
+
+
+def prepare(source, target, safe_path, cancel=None, progress=None, publication_intent=None):
     """Build and verify a new archive outside its source, never overwrite."""
     source = Path(source)
     target = Path(target)
@@ -437,13 +491,19 @@ def prepare(source, target, safe_path, cancel=None, progress=None):
         if (_identity(_safe_info(parent, True)) != parent_identity or
             _signature(_safe_info(temp, False)) != verified_signature):
             raise FolderError("Bundle or destination changed before publication")
-        if os.name == "nt":
-            os.rename(temp, target)  # Windows refuses existing destination.
-            published = True
-        else:
-            os.link(temp, target)  # Atomic no-clobber publication.
-            published = True
+        if publication_intent is not None:
+            publication_intent({"summary":summary,"bundle_path":str(target),"bundle_bytes":verified_signature[3],
+                "bundle_sha256":digest,"staged_signature":list(verified_signature),"parent_identity":list(parent_identity)})
+            _checkpoint(cancel)
+            _resolved(target,safe_path)
+            if (_identity(_safe_info(parent,True))!=parent_identity or
+                _signature(_safe_info(temp,False))!=verified_signature):
+                raise FolderError("Bundle or destination changed after verified publication intent")
+        _publish_prepared(temp,target)
+        published=True
+        if os.name!="nt":
             temp.unlink()
+        _sync_prepared_parent(parent,parent_identity)
         published_signature=_signature(_safe_info(target,False))
         # Link/rename may update ctime, but the verified inode and bytes
         # must be the same object. Capture its final post-publication state.
