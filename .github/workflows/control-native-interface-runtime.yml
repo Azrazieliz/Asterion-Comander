@@ -3,6 +3,12 @@ on:
   push:
     branches: [ai-candidate/native-interfaces-20261130, work/control-owner-audit-corrections-20261204]
   workflow_dispatch:
+    inputs:
+      public_browser_benchmark:
+        description: Run only the opt-in Asterion Browser Shield off/on Turtlecute public benchmark
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -35,8 +41,10 @@ jobs:
       - name: Build isolated debug packages
         working-directory: android
         run: bash ../scripts/run_gradle_with_maven_retry.sh :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Verify rendered values, encrypted restoration and explicit review on Android
+      - name: Verify Android native interface or opt-in public browser benchmark
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          RUN_PUBLIC_BROWSER_BENCHMARK: ${{ inputs.public_browser_benchmark == true || (github.event_name == 'push' && github.ref == 'refs/heads/work/control-owner-audit-corrections-20261204' && contains(github.event.head_commit.message, '[turtlecute]')) }}
         with:
           api-level: 36
           target: google_apis
@@ -45,6 +53,10 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
+            if [ "$RUN_PUBLIC_BROWSER_BENCHMARK" = 'true' ]; then
+              bash scripts/run_control_browser_benchmark.sh
+              exit $?
+            fi
             mkdir -p evidence
             adb install android/app/build/outputs/apk/debug/app-debug.apk
             adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
