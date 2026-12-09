@@ -198,3 +198,63 @@ def test_continuous_native_wss_video_on_cellular_without_private_lan(monkeypatch
         assert receive_ack(ws,"owner")["ok"]
         assert sum(c[:2]==("rpc","/input") for c in calls)==1
         assert len([c for c in calls if c[0]=="relay"])==1
+
+
+def test_dashboard_consumes_actual_loopback_relay_from_paired_phone_sender(monkeypatch):
+    import asyncio
+    import json
+    import struct
+    from test_native_phone_display import TOKEN as PHONE_TOKEN, server
+
+    async def case():
+        async with server() as (open_phone,client,_,_):
+            real_client=httpx.AsyncClient
+            feed=str(client.base_url).rstrip("/")+"/phone/display/feed"
+            app=FastAPI()
+            monkeypatch.setattr(live,"configured_token",lambda:TOKEN)
+            monkeypatch.setattr(live,"is_authorized",lambda _:False)
+            monkeypatch.setattr(live,"PHONE_DISPLAY_FEED",feed)
+            pairing={**PAIR,"token":PHONE_TOKEN}
+            monkeypatch.setattr(live,"load_phone_pairing",lambda:dict(pairing))
+            monkeypatch.setattr(phone_bridge,"load",lambda:dict(pairing))
+            def offline(request):
+                raise httpx.ConnectError("Private LAN unavailable",request=request)
+            class RoutingTransport(httpx.AsyncBaseTransport):
+                def __init__(self):self.direct=httpx.AsyncHTTPTransport()
+                async def handle_async_request(self,request):
+                    if str(request.url)!=feed:return offline(request)
+                    request.headers["Host"]="127.0.0.1:8995"
+                    return await self.direct.handle_async_request(request)
+                async def aclose(self):await self.direct.aclose()
+            monkeypatch.setattr(live.httpx,"AsyncClient",lambda **kw:
+                                real_client(transport=RoutingTransport(),**kw))
+            snapshot=jpeg()
+            monkeypatch.setattr(live,"phone_request",lambda *a,**kw:httpx.Response(
+                200,content=snapshot,headers={"content-type":"image/jpeg"}))
+            live.install_stream(app,lambda _:pytest.fail("Unexpected desktop capture"),
+                                lambda _:pytest.fail("Unexpected desktop input"))
+            expected=io.BytesIO()
+            Image.new("RGB",(22,33),(200,43,78)).save(expected,format="JPEG")
+            actual=expected.getvalue()
+            def browser_dashboard():
+                with TestClient(app) as dashboard, dashboard.websocket_connect("/api/v1/stream/phone") as ws:
+                    ws.send_json({"token":TOKEN,"fps":10})
+                    for _ in range(6):
+                        item=ws.receive()
+                        if "text" not in item:continue
+                        row=json.loads(item["text"])
+                        assert row.get("type")!="error"
+                        if row.get("transport")=="native_wss_mjpeg":
+                            assert row["continuous"]
+                            assert ws.receive_bytes()==actual
+                            return
+                    pytest.fail("No actual paired relay pixels on the dashboard")
+            async with open_phone() as publisher:
+                request=asyncio.create_task(asyncio.to_thread(browser_dashboard))
+                try:
+                    assert await asyncio.wait_for(publisher.recv(),3)=="frame"
+                    await publisher.send(struct.pack(">Q",1200)+actual)
+                    await asyncio.wait_for(request,4)
+                finally:
+                    if not request.done():request.cancel()
+    asyncio.run(case())
