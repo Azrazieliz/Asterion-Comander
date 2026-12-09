@@ -385,6 +385,39 @@ def test_legacy_partial_checks_original_prefix_before_upgrading_receipt(receiver
     saved=journal.get_transfer_receipt(row["id"])
     assert saved["staging_file_key"] and saved["prefix_sha256"]==SHA
 
+
+@pytest.mark.parametrize("valid_tail",[False,True])
+def test_unbound_legacy_tail_must_match_original_before_any_truncation(receiver,tmp_path,monkeypatch,valid_tail):
+    peer,receive=receiver
+    dest=tmp_path/"legacy-uncommitted-tail.bin"
+    peer.fail_at=0
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and row["bytes_sent"]==0
+    part=next(tmp_path.glob(".asterion-export-*.part"))
+    tail=DATA[:37] if valid_tail else b"unrelated private staging bytes"
+    part.write_bytes(tail)
+    db=journal._connection()
+    try:
+        encoded=db.execute("SELECT receipt FROM transfer_receipts WHERE id=?",(row["id"],)).fetchone()[0]
+        old=json.loads(encoded)
+        old.pop("staging_file_key");old.pop("prefix_sha256")
+        db.execute("UPDATE transfer_receipts SET receipt=? WHERE id=?",(json.dumps(old),row["id"]))
+        db.commit()
+    finally:
+        db.close()
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.fail_at=None
+    peer.offsets.clear()
+    resumed=receive(dest,expected_id=row["id"])
+    if valid_tail:
+        assert resumed["state"]=="completed" and resumed["recovered_bytes"]==0
+        assert peer.offsets==[0,0,512*1024,1024*1024]
+        assert dest.read_bytes()==DATA and not part.exists()
+    else:
+        assert resumed["state"]=="outcome_unknown" and "no repair attempted" in resumed["error"]
+        assert peer.offsets==[0] and part.read_bytes()==tail and not dest.exists()
+        assert journal.get_transfer_receipt(row["id"]).get("staging_file_key") is None
+
 def test_repeat_receive_does_not_resume_after_uncertain_reply(receiver,tmp_path,monkeypatch):
     peer,receive=receiver
     dest=tmp_path/"interrupted.bin"

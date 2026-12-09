@@ -793,7 +793,7 @@ def _digest_file(path,expected_size,cancel,*,file_key=None):
         raise ValueError("Destination changed during verification")
     return digest.hexdigest()
 
-def _resume_export_prefix(output,route,meta,row,offset,stage_key,cancel):
+def _resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel):
     """Hash the durable prefix; repair damage in our own staged object only."""
     expected,retained_key=row.get("prefix_sha256"),row.get("staging_file_key")
     if (retained_key is not None or expected is not None) and (
@@ -801,21 +801,34 @@ def _resume_export_prefix(output,route,meta,row,offset,stage_key,cancel):
         or not re.fullmatch(r"[a-f0-9]{64}",expected)):
         raise ValueError("Invalid retained staging receipt")
     checksum=hashlib.sha256()
+    if expected is None:
+        # A legacy receipt has no durable filesystem-object proof. Before
+        # adopting this path, validate all existing bytes, including any
+        # suffix beyond the committed offset that will later be discarded.
+        for start in range(0,opened.st_size,meta["chunk_max"]):
+            if cancel.is_set():raise InterruptedError("Cancelled")
+            length=min(meta["chunk_max"],opened.st_size-start)
+            chunk=_read_export_chunk(route,meta,start,length)
+            if cancel.is_set():raise InterruptedError("Cancelled")
+            output.seek(start)
+            if output.read(length)!=chunk:
+                raise ValueError("Legacy partial differs from the original; no repair attempted")
+            if start<offset:
+                checksum.update(chunk[:offset-start])
+        _require_source_unchanged(output,_source_signature(opened))
+        return checksum
     remaining=offset
     while remaining:
         if cancel.is_set():raise InterruptedError("Cancelled")
         chunk=output.read(min(1024*1024,remaining))
         if not chunk:raise ValueError("Partial file truncated")
         checksum.update(chunk);remaining-=len(chunk)
-    if expected is not None and checksum.hexdigest()==expected:
+    if checksum.hexdigest()==expected:
         return checksum
     if offset==0:
-        if expected is not None:raise ValueError("Invalid empty-prefix checksum")
-        return checksum
+        raise ValueError("Invalid empty-prefix checksum")
 
-    # Older receipts did not record a prefix digest. Check every retained
-    # byte directly against the original before adopting that staged file.
-    # For new, already-bound objects, repair corrupt chunks in place.
+    # Only an already-bound object may be repaired in place.
     repaired=False
     checksum=hashlib.sha256()
     for start in range(0,offset,meta["chunk_max"]):
@@ -825,13 +838,11 @@ def _resume_export_prefix(output,route,meta,row,offset,stage_key,cancel):
         if cancel.is_set():raise InterruptedError("Cancelled")
         output.seek(start)
         if output.read(length)!=chunk:
-            if expected is None:
-                raise ValueError("Legacy partial differs from the original; no repair attempted")
             output.seek(start)
             output.write(chunk)
             repaired=True
         checksum.update(chunk)
-    if expected is not None and checksum.hexdigest()!=expected:
+    if checksum.hexdigest()!=expected:
         raise ValueError("Recovered prefix differs from its durable original checksum")
     if repaired:
         output.flush();os.fsync(output.fileno())
@@ -926,7 +937,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                         raise ValueError("Retained partial offset changed")
                     if size-opened.st_size>shutil.disk_usage(dest.parent).free:
                         raise OSError("Insufficient Windows storage to finish receiving this file")
-                    checksum=_resume_export_prefix(output,route,meta,row,offset,stage_key,cancel)
+                    checksum=_resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel)
                     _update(key,bytes_sent=offset,recovered_bytes=offset,transport=route.route,
                             staging_file_key=stage_key,prefix_sha256=checksum.hexdigest())
                     # Bytes past the retained checkpoint were not committed
