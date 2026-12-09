@@ -46,15 +46,14 @@ class PartnerOwnerUiTests(unittest.TestCase):
         self.assertIn('AppCatalog.requestLaunch(this,pkg)',s)
         self.assertIn('this::showAppBridgeApprovals',s)
 
-    def test_free_vpn_setup_is_explicit_and_nonautomatic(self):
+    def test_location_default_never_enrolls_a_provider_and_retains_android_consent(self):
         s=self.main
-        snippet=s.split('private void showFreeVpnConfigSetup()',1)[1].split(
-            'private void showVpnImportType()',1)[0]
+        snippet=s.split('private void beginDefaultRegionalExit()',1)[1].split(
+            'private void clearPendingExitCheck()',1)[0]
         self.assertIn('Cloudflare',snippet)
-        self.assertIn('.setPositiveButton("Agree & configure"',snippet)
-        self.assertIn('ControlFreeVpnProvisioner.enroll',snippet)
-        self.assertIn('this::requestVpnConsentAndConnect',snippet)
-        self.assertIn('Android may still ask you to approve the VPN connection',snippet)
+        self.assertIn('.setPositiveButton("Connect"',snippet)
+        self.assertIn('ControlPrivateVpn.prepareRegionalDefault',snippet)
+        self.assertNotIn('ControlFreeVpnProvisioner.enroll',s)
         consent=s.split('private void requestVpnConsentAndConnect()',1)[1].split('private TextView serviceLine',1)[0]
         self.assertIn('ControlPrivateVpn.consentIntent(this)',consent)
         self.assertIn('startActivityForResult(permission,VPN_REQUEST)',consent)

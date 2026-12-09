@@ -634,6 +634,50 @@ final class ControlPrivateVpn {
     }
     return List.copyOf(recent.values());
   }
+  record DefaultRegionalConnection(String profile,String country){}
+  private static boolean currentManualFull(SharedPreferences settings){
+    return settings.getBoolean("allow_full_tunnel",false)&&
+      "manual_profile".equals(settings.getString("provider_enrollment_state",""))&&
+      !settings.getString("encrypted_configuration","").isEmpty();
+  }
+  static synchronized boolean regionalDefaultAvailable(Context c)throws Exception{
+    return currentManualFull(pref(c))||!regionCandidates(c).isEmpty();
+  }
+  static synchronized DefaultRegionalConnection prepareRegionalDefault(Activity owner,String directCountry)throws Exception{
+    requireLocal(owner);
+    if(!VpnEvidencePolicy.validExitCountry(directCountry)||TRANSITION.get()||tunnelUp())return null;
+    SharedPreferences settings=pref(owner);
+    String target=requestedExitCountry(owner);
+    RegionalExit best=null;
+    for(RegionalExit candidate:regionCandidates(owner)){
+      if(VpnEvidencePolicy.betterDefaultRegion(directCountry,target,candidate.country(),candidate.observedMillis(),
+          best==null?"":best.country(),best==null?-1:best.observedMillis()))best=candidate;
+    }
+    if(best!=null){
+      selectRegionalExit(owner,best);
+      return new DefaultRegionalConnection(best.profile(),best.country());
+    }
+    if(!currentManualFull(settings))return null;
+    String profile=exitProfileIdentity(owner);
+    JSONObject seen=new JSONObject(settings.getString("saved_exit_observations_v1","{}")).optJSONObject(profile);
+    if(seen!=null&&(seen.optBoolean("family_conflict")||directCountry.equals(seen.optString("country"))))return null;
+    // The existing owner-loaded connection may be checked once even
+    // without historical results. Never try a same-country target.
+    if(directCountry.equals(target))target="";
+    if(!target.equals(requestedExitCountry(owner)))setRequestedExitCountry(owner,profile,target);
+    return new DefaultRegionalConnection(profile,target);
+  }
+  static synchronized RegionalExit defaultProtectedAlternative(Context c)throws Exception{
+    String current=exitProfileIdentity(c);
+    JSONObject currentEvidence=new JSONObject(pref(c).getString("saved_exit_observations_v1","{}")).optJSONObject(current);
+    String country=currentEvidence==null?"":currentEvidence.optString("country","");
+    RegionalExit best=null;
+    for(RegionalExit candidate:regionCandidates(c)){
+      if(!candidate.profile().equals(current)&&!candidate.country().equals(country)&&
+         (best==null||candidate.observedMillis()>best.observedMillis()))best=candidate;
+    }
+    return best;
+  }
   static synchronized void selectRegionalExit(Activity owner,RegionalExit expected)throws Exception{
     requireLocal(owner);
     if(TRANSITION.get()||tunnelUp())throw new IllegalStateException("Disconnect before switching exits");
@@ -752,7 +796,7 @@ final class ControlPrivateVpn {
         ControlVpnVerification.RotationSample after=ControlVpnVerification.rotationSample(c,nextGeneration);
         synchronized(LAN_LOCK){
           if(!androidBlocksOutsideVpn(instance)||TUNNEL_GENERATION.get()!=nextGeneration||!nativeRouteCurrent(c,fresh)||
-              !VpnEvidencePolicy.verifiedRegionalSwitch(choice.country(),before.country(),after.country(),
+              before.country().equals(after.country())||!VpnEvidencePolicy.verifiedRegionalSwitch(choice.country(),before.country(),after.country(),
                 before.physical(),after.physical(),before.underlay(),after.underlay(),
                 before.ipv4(),before.ipv6(),after.ipv4(),after.ipv6()))
             throw new IllegalStateException("switch_country_or_windows_unverified");
@@ -1067,6 +1111,9 @@ final class ControlPrivateVpn {
     connect(owner,keepPairedLan,"",report);
   }
   static void connect(Activity owner,boolean keepPairedLan,String expectedProfile,Consumer<String> report){
+    connect(owner,keepPairedLan,expectedProfile,ignored->{},report);
+  }
+  static void connect(Activity owner,boolean keepPairedLan,String expectedProfile,Consumer<Long> admitted,Consumer<String> report){
     requireLocal(owner);
     final Context context=owner.getApplicationContext();
     // Control's owner-facing VPN must not intentionally sever Control.
@@ -1090,6 +1137,8 @@ final class ControlPrivateVpn {
     WORKER.submit(()->{
       long started=android.os.SystemClock.elapsedRealtime();
       boolean attemptedActivation=false,acceptedActivation=false;
+      long admittedGeneration=-1;
+      String successMessage="";
       try{
         boolean full=pref(context).getBoolean("allow_full_tunnel",false);
         if(!expectedProfile.isEmpty()&&(!full||!expectedProfile.equals(exitProfileIdentity(context))))
@@ -1198,8 +1247,8 @@ final class ControlPrivateVpn {
         boolean usedNativeReturn=nativeAfter!=null;
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "connected",usedNativeReturn?"native_wss_control_roundtrip_verified":"paired_control_roundtrip_verified",android.os.SystemClock.elapsedRealtime()-started);
-        MAIN.post(()->{AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
-          report.accept("VPN active · Windows link verified in both directions via "+(usedNativeReturn?"authenticated relay.":"paired LAN."));});
+        admittedGeneration=generation;
+        successMessage="VPN started. Windows link verified via "+(usedNativeReturn?"authenticated relay.":"paired LAN.");
       }catch(Exception|LinkageError e){
         String error="installed_full_tunnel_routes_unverified".equals(e.getMessage())?
             "installed_full_tunnel_routes_unverified":e.getClass().getSimpleName();
@@ -1221,7 +1270,45 @@ final class ControlPrivateVpn {
       }finally{
         TRANSITION.set(false);
         AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
+        if(admittedGeneration>=0){
+          final long exactGeneration=admittedGeneration;
+          final String confirmed=successMessage;
+          MAIN.post(()->{admitted.accept(exactGeneration);report.accept(confirmed);});
+        }
       }
+    });
+  }
+
+  static void rejectUnverifiedDefault(Context context,String expectedProfile,long generation,Consumer<String> result){
+    Context c=context.getApplicationContext();
+    if(expectedProfile.isEmpty()||generation<0||!TRANSITION.compareAndSet(false,true)){
+      MAIN.post(()->result.accept("No automatic disconnect was confirmed."));return;
+    }
+    WORKER.execute(()->{
+      String message;
+      try{
+        if(generation!=TUNNEL_GENERATION.get()||!expectedProfile.equals(exitProfileIdentity(c))||!tunnelUp()){
+          message="The connection changed. The new connection was left alone.";
+        }else{
+          GoBackend instance=backend;
+          boolean blocked=androidBlocksOutsideVpn(instance);
+          SharedPreferences settings=pref(c);
+          if(expectedProfile.equals(settings.getString(LOCKDOWN_PROFILE,""))&&
+              !settings.edit().remove(LOCKDOWN_PROFILE).commit())
+            throw new java.io.IOException("Could not clear the rejected automatic connection");
+          if(instance.setState(TUNNEL,Tunnel.State.DOWN,null)!=Tunnel.State.DOWN)
+            throw new IllegalStateException("Rejected connection did not reach DOWN");
+          message=blocked?"The unverified connection was stopped. Android still blocks internet without a VPN.":
+              "The unverified connection was stopped. Android can use your normal connection again.";
+        }
+      }catch(Exception|LinkageError unavailable){
+        lastErrorCode="default_exit_disconnect_unverified";
+        message="Could not confirm the unverified connection stopped.";
+      }finally{
+        TRANSITION.set(false);AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
+      }
+      final String outcome=message;
+      MAIN.post(()->result.accept(outcome));
     });
   }
   static void disconnect(Activity owner,Consumer<String> report){

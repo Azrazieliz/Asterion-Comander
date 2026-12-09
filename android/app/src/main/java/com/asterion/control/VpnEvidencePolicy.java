@@ -195,6 +195,14 @@ final class VpnEvidencePolicy {
             return "country_changed_without_address_replacement";
         return "different_country";
     }
+    static boolean betterDefaultRegion(String local,String preferred,String candidate,long measured,
+                                       String incumbent,long incumbentMeasured){
+        if(!validExitCountry(local)||!validExitCountry(candidate)||local.equals(candidate))return false;
+        if(!validExitCountry(incumbent))return true;
+        boolean requested=validExitCountry(preferred)&&candidate.equals(preferred);
+        boolean priorRequested=validExitCountry(preferred)&&incumbent.equals(preferred);
+        return requested!=priorRequested?requested:measured>incumbentMeasured;
+    }
     static boolean eligibleRegionalExit(String requested,String observed,boolean dualFamily,long measured,long now){
         return dualFamily&&validExitCountry(requested)&&requested.equals(observed)&&measured>0&&now>=measured&&
             now-measured<=24L*60*60*1000;

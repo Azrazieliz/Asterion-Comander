@@ -208,6 +208,11 @@ public final class VpnEvidencePolicyTest {
             "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2606:4700:4700::1111"));
         expect(false,VpnEvidencePolicy.verifiedRegionalSwitch("JP","FR","JP",18,18,4,4,
             "1.1.1.1","2606:4700:4700::1111","8.8.8.8",""));
+        expect(false,VpnEvidencePolicy.betterDefaultRegion("FR","JP","FR",2000,"",0));
+        expect(false,VpnEvidencePolicy.betterDefaultRegion("","JP","JP",2000,"",0));
+        expect(true,VpnEvidencePolicy.betterDefaultRegion("FR","JP","JP",1000,"NL",2000));
+        expect(false,VpnEvidencePolicy.betterDefaultRegion("FR","JP","NL",3000,"JP",2000));
+        expect(true,VpnEvidencePolicy.betterDefaultRegion("FR","","NL",3000,"JP",2000));
         System.out.println("VpnEvidencePolicy: "+n+" assertions passed");
     }
 }

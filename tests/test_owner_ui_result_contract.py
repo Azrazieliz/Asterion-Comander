@@ -36,9 +36,9 @@ def test_exit_country_label_is_historical_and_bound_to_the_actual_profile():
     assert "tunnelGeneration!=TUNNEL_GENERATION.get()" in profile and "observedUnderlay!=underlayGeneration()" in profile
     assert 'new JSONObject().put("country",country).put("observed_ms",observedMillis)' in profile
     assert '"public_ipv4"' not in profile and '"public_ipv6"' not in profile
-    picker=method(source("MainActivity.java"),"private void showSavedVpnExits()","private void showFreeVpnConfigSetup()")
-    assert "savedExitObservation(this,name)" in picker and "Exit country not measured" in picker
-    assert "selectExit(this,name)" in picker
+    select=method(source("ControlPrivateVpn.java"),"static synchronized DefaultRegionalConnection prepareRegionalDefault(","static synchronized RegionalExit defaultProtectedAlternative(")
+    assert 'regionCandidates(owner)' in select and 'selectRegionalExit(owner,best)' in select
+    assert 'directCountry.equals(seen.optString("country"))' in select
 
 
 def test_sustained_observation_never_treats_an_unstable_address_family_as_replacement():
@@ -205,10 +205,10 @@ def test_vpn_privacy_leads_with_observed_public_location_and_distinguishes_warp(
     main=source("MainActivity.java")
     screen=method(main,"private void showVpnDetails(){","private void showVpnConnectionEvidence(")
     assert 'rowTitle(privacy,"Public IP and location"' in screen
-    assert 'button(privacy,"Connect and verify exit"' in screen
-    assert 'Choose a country profile' in screen and 'Free VPN for IP privacy' in screen
+    assert 'button(privacy,"Connect"' in screen
+    assert 'Choose a country profile' not in screen and 'Free VPN for IP privacy' not in screen
     assert 'Settings.ACTION_LOCATION_SOURCE_SETTINGS' in screen
-    attempt=method(main,"private void beginVerifiedVpnExit(","private void clearPendingExitCheck(")
+    attempt=method(main,"private void beginDefaultRegionalExit(","private void clearPendingExitCheck(")
     assert 'ControlVpnVerification.observeExit(getApplicationContext())' in attempt
     assert '"normal_baseline".equals(direct.optString("exit_comparison"))' in attempt
     finish=method(main,"private void finishVpnExitCheck(","private TextView serviceLine(")
@@ -237,9 +237,9 @@ def test_control_home_keeps_main_tools_and_uses_native_remote_routing():
 
 def test_requested_exit_is_not_inferred_from_historical_countries_or_vpn_connection():
     main=source("MainActivity.java")
-    saved=method(main,"private void showSavedVpnExits()","private void showFreeVpnConfigSetup()")
-    assert "savedExitTarget(this,name)" in saved and "savedExitObservation(this,name)" in saved
-    assert "showVpnCountryTarget(true)" in saved and "beginVerifiedVpnExit(country)" not in saved
+    attempt=method(main,"private void beginDefaultRegionalExit(","private void clearPendingExitCheck(")
+    assert 'pendingExitProfile=plan.profile();pendingExitCountry=plan.country()' in attempt
+    assert 'prepareRegionalDefault(this,direct.getString("observed_country_code"))' in attempt
     policy=source("ControlPrivateVpn.java")
     assert '.remove("requested_exit_country")' in policy
     assert '.putString("requested_exit_country",savedExitTarget(owner,name))' in policy
@@ -267,15 +267,16 @@ def test_exit_status_reuse_is_local_and_bound_to_live_route_profile_and_target()
     assert "observeExit(" not in screen
     assert "This does not verify how a particular site sees your location." in screen
 
-def test_country_profile_import_leads_to_full_route_but_keeps_scope_consent():
+def test_default_location_has_no_profile_chooser_or_silent_setup_when_missing():
     main=source("MainActivity.java")
-    saved=method(main,"private void showSavedVpnExits(){","private void showFreeVpnConfigSetup(")
-    assert 'if(!active)page.row("settings","Import a country profile"' in saved
-    assert "showVpnImportType(true)" in saved
-    scope=method(main,"private void showVpnImportType(boolean regional)","private android.widget.RadioButton scopeOption(")
-    assert 'choices.check(regional?full:split)' in scope
-    assert 'showVpnImportMethod(choices.getCheckedRadioButtonId()==full,regional)' in scope
-    assert 'Disconnect' in saved
+    assert "showVpnImportType" not in main and "showSavedVpnExits" not in main and "showFreeVpnConfigSetup" not in main
+    pane=method(main,"private void showVpnDetails(){","private void showVpnConnectionEvidence(")
+    assert 'No regional connection is set up on this device.' in pane
+    assert 'else if(regionalAvailable)button(privacy,"Connect"' in pane
+    flow=method(main,"private void beginDefaultRegionalExit(","private void clearPendingExitCheck(")
+    assert flow.index("!ControlPrivateVpn.regionalDefaultAvailable(this)")<flow.index("ControlVpnVerification.observeExit(")
+    assert flow.index("prepareRegionalDefault(")<flow.index("requestVpnConsentAndConnect();")
+
 
 def test_signed_in_browser_download_is_not_delegated_with_credentials():
     browser=source("BrowserActivity.java")
@@ -384,10 +385,10 @@ def test_regional_profile_picker_uses_recent_authenticated_dual_family_history_o
     assert '.putString("requested_exit_country",expected.country())' in action
     assert "connect(" not in action
     page=source("MainActivity.java")
-    workflow=method(page,"private void showRegionalExits(){","private void showSavedVpnExits(){")
-    assert 'ControlPrivateVpn.selectRegionalExit(this,choice)' in workflow
-    assert 'beginVerifiedVpnExit(choice.country())' in workflow
-    assert 'No country will be guessed.' in workflow
+    workflow=method(page,"private void switchDefaultRegion(){","private android.widget.RadioButton scopeOption(")
+    assert 'ControlPrivateVpn.defaultProtectedAlternative(this)' in workflow
+    assert 'ControlPrivateVpn.switchProtected(this,choice' in workflow
+    assert 'setItems(' not in workflow
 
 def test_in_place_vpn_switch_requires_os_lockdown_and_rechecks_before_publication():
     vpn=source("ControlPrivateVpn.java")
@@ -404,6 +405,18 @@ def test_in_place_vpn_switch_requires_os_lockdown_and_rechecks_before_publicatio
     assert 'if(!androidBlocksOutsideVpn(instance))return' in always_on
     assert 'registerAndroidAlwaysOn(this)' in source("ControlApplication.java")
     main=source("MainActivity.java")
-    assert 'Switch and verify' in main and 'ControlPrivateVpn.switchProtected(this,choice' in main
+    assert 'Change location' in main and 'ControlPrivateVpn.switchProtected(this,choice' in main
     assert 'Android will still block access without a VPN' in main
-    assert 'Protected switching needs a verified Windows relay with no paired LAN exception' in main
+    assert 'ControlPrivateVpn.canSwitchProtected(this)' in main
+
+def test_admitted_default_verification_continues_after_screen_closes_and_stops_only_its_tunnel():
+    main=source("MainActivity.java")
+    flow=method(main,"private void connectPreservedVpn(){","private TextView serviceLine(")
+    assert 'regionalVerificationIo.execute(()->finishVpnExitCheck' in flow
+    assert 'ControlPrivateVpn.connect(this,true,expectedProfile,verifyAdmitted,connectionResult)' in flow
+    assert 'else ControlPrivateVpn.rejectUnverifiedDefault(getApplicationContext(),profile,generation,display)' in flow
+    vpn=source("ControlPrivateVpn.java")
+    rollback=method(vpn,"static void rejectUnverifiedDefault(","static void disconnect(Activity")
+    assert 'generation!=TUNNEL_GENERATION.get()||!expectedProfile.equals(exitProfileIdentity(c))' in rollback
+    assert 'instance.setState(TUNNEL,Tunnel.State.DOWN,null)' in rollback
+    assert 'The new connection was left alone.' in rollback

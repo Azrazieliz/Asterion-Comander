@@ -99,12 +99,12 @@ class PhoneHeadTests(unittest.TestCase):
             "android/app/src/main/java/com/asterion/control/ControlPrivateVpn.java"
             ).read_text("utf8"))
 
-    def test_vpn_file_picker_stays_owner_consent_only(self):
-        self.assertIn("Intent.ACTION_OPEN_DOCUMENT",MAIN)
-        self.assertIn("VPN_IMPORT_REQUEST",MAIN)
-        self.assertIn("seen>16000",MAIN)
-        self.assertIn("ControlPrivateVpn.importLocally(this,cleartext,fullTunnel)",MAIN)
-        self.assertIn("Android VPN permission is still required",MAIN)
+    def test_vpn_defaults_are_owner_consent_only_with_no_profile_picker(self):
+        self.assertNotIn("VPN_IMPORT_REQUEST",MAIN)
+        self.assertNotIn("showVpnImportType",MAIN)
+        self.assertIn("ControlPrivateVpn.prepareRegionalDefault(this,",MAIN)
+        self.assertIn("ControlPrivateVpn.consentIntent(this)",MAIN)
+        self.assertIn("startActivityForResult(permission,VPN_REQUEST)",MAIN)
 
     def test_phone_ai_can_cancel_expensive_decode(self):
         self.assertIn("session.cancel()",WORKSPACE)
