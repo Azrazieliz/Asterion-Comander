@@ -1,7 +1,7 @@
 name: Control composable Android interface acceptance
 on:
   push:
-    branches: [ai-candidate/native-interfaces-20261130]
+    branches: [ai-candidate/native-interfaces-20261130, work/control-owner-audit-corrections-20261204]
   workflow_dispatch:
 permissions:
   contents: read

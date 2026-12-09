@@ -2,6 +2,7 @@ name: Control complete regression inventory (no release)
 on:
   push:
     branches:
+      - work/control-owner-audit-corrections-20261204
       - work/control-native-ai-reconstruction-20261126
       - 'work/control-non-ai-transfer-resume-*'
       - 'work/control-six-domain-hardening-*'
