@@ -21,6 +21,7 @@ final class PendingVoiceStore {
   private PendingVoiceStore(){}
   private static final String PREF="pending_voice_owner_v1";
   private static final String ALIAS="AsterionControlPendingSpeechV1";
+  private static final String OWNER_STOP_HOLD="owner_stop_review_hold";
   private static final long MAX_AGE_MS=2L*60L*60L*1000L;
   private static final int MAX_TEXT=2000;
   private static SharedPreferences prefs(Context c){
@@ -71,7 +72,7 @@ final class PendingVoiceStore {
   static synchronized String restore(Context context){
     SharedPreferences p=prefs(context);
     // An uncertain send is review evidence, not an expiring pending job.
-    if(p.getBoolean("dispatch_claimed",false))return "";
+    if(p.getBoolean("dispatch_claimed",false)||p.getBoolean(OWNER_STOP_HOLD,false))return "";
     String raw=p.getString("ciphertext","");
     if(raw.isEmpty())return "";
     // Old encrypted records did not authenticate any recipient. Never infer
@@ -133,7 +134,14 @@ final class PendingVoiceStore {
     return prefs(context).getBoolean("dispatch_claimed",false);
   }
   static synchronized boolean requiresReview(Context context){
-    return hasNativeClaim(context)||(hasSaved(context)&&prefs(context).getInt("format",1)!=ROUTE_BOUND_FORMAT);
+    SharedPreferences p=prefs(context);
+    return hasNativeClaim(context)||(hasSaved(context)&&(p.getBoolean(OWNER_STOP_HOLD,false)||
+      p.getInt("format",1)!=ROUTE_BOUND_FORMAT));
+  }
+  /** Stop is not consent to erase or dispatch a stored owner request. */
+  static synchronized boolean holdForOwnerStop(Context owner){
+    if(!hasSaved(owner)&&!hasNativeClaim(owner))return true;
+    return prefs(owner).edit().putBoolean(OWNER_STOP_HOLD,true).commit();
   }
   static synchronized boolean hasSaved(Context context){
     return !prefs(context).getString("ciphertext","").isEmpty();
@@ -141,7 +149,7 @@ final class PendingVoiceStore {
   /** Local review only. The opaque snapshot prevents a confirmation from
    * deleting a different command or an intervening dispatch claim. */
   static final class ReviewSnapshot {
-    enum Kind {UNSENT, UNBOUND, CLAIMED}
+    enum Kind {UNSENT, UNBOUND, HELD, CLAIMED}
     private final java.util.Map<String,?> exact;
     final Kind kind;
     final String route;
@@ -153,6 +161,7 @@ final class PendingVoiceStore {
   static synchronized ReviewSnapshot reviewSnapshot(Context owner){
     if(!hasSaved(owner)&&!hasNativeClaim(owner))return null;
     ReviewSnapshot.Kind kind=hasNativeClaim(owner)?ReviewSnapshot.Kind.CLAIMED:
+        prefs(owner).getBoolean(OWNER_STOP_HOLD,false)?ReviewSnapshot.Kind.HELD:
         requiresReview(owner)?ReviewSnapshot.Kind.UNBOUND:ReviewSnapshot.Kind.UNSENT;
     String route=kind==ReviewSnapshot.Kind.CLAIMED?claimRoute(owner):restoreRoute(owner);
     return new ReviewSnapshot(new java.util.HashMap<>(prefs(owner).getAll()),kind,route);
@@ -163,7 +172,7 @@ final class PendingVoiceStore {
   }
   private static boolean clearRecord(Context context){
     return prefs(context).edit().remove("ciphertext").remove("created").remove("dispatch_claimed")
-      .remove("claim_id").remove("claim_route").remove("locale").remove("saved_route").remove("format").commit();
+      .remove("claim_id").remove("claim_route").remove(OWNER_STOP_HOLD).remove("locale").remove("saved_route").remove("format").commit();
   }
   static synchronized void clear(Context context){clearRecord(context);}
 }

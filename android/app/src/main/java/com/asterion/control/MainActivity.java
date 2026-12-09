@@ -3667,19 +3667,12 @@ public final class MainActivity extends Activity {
   }
   private void requestVoiceStop(){
     try{
-      boolean stopRequested;
-      synchronized(PendingVoiceStore.class){
-        stopRequested=!PendingVoiceStore.hasSaved(this)&&!PendingVoiceStore.hasNativeClaim(this);
-        if(stopRequested)VoiceDialogueService.stopFromOwnerApi(this);
-      }
-      if(stopRequested){updateHealth();return;}
-      AlertDialog.Builder choice=new AlertDialog.Builder(this).setTitle("Voice request needs review")
-        .setMessage("Turning off voice must not discard a saved request or an uncertain submission. Review its recorded status first.")
-        .setPositiveButton("Review request",(dialog,which)->reviewRetainedVoiceRequest())
-        .setNegativeButton("Close",null);
-      if(VoiceDialogueService.wakeRequested(this)&&!VoiceDialogueService.wakePaused(this))
-        choice.setNeutralButton("Pause wake",(dialog,which)->setWakeListeningFromOwner(true));
-      choice.show();
+      JSONObject result=VoiceDialogueService.stopFromOwnerApi(this);
+      if(!result.optBoolean("ok"))toast("Stop requested, but the voice preferences or review hold could not be saved.");
+      else if(result.optBoolean("retained_voice_requires_review"))
+        toast("Voice stop requested. Saved request kept for review.");
+      else toast("Voice stop requested.");
+      updateHealth();
     }catch(Exception e){toast("Voice could not stop.");}
   }
   private void setWakeListeningFromOwner(boolean pause){
@@ -3717,6 +3710,8 @@ public final class MainActivity extends Activity {
       case CLAIMED:
         detail="Submission outcome is uncertain. Check the original conversation before repeating the instruction. "+
           "Removing this local record does not cancel anything that may already have been submitted.";break;
+      case HELD:
+        detail="Voice was turned off before this request was sent. It will not be sent automatically.";break;
       case UNBOUND:
         detail="This older voice request has no verified destination. It will not be sent automatically.";break;
       default:

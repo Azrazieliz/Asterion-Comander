@@ -74,6 +74,26 @@ final class VoiceSessionTraceProbe {
             PendingVoiceStore.save(context,"later unsent fixture","en-US","native");
             require(PendingVoiceStore.removeReviewedRecord(context,uncertain)==PendingVoiceStore.ReviewRemoval.REPLACED&&
                 "later unsent fixture".equals(PendingVoiceStore.restore(context)),"old review cannot clear a replacement record");
+            PendingVoiceStore.ReviewSnapshot beforeStop=PendingVoiceStore.reviewSnapshot(context);
+            require(PendingVoiceStore.holdForOwnerStop(context),"owner stop persisted the review hold");
+            PendingVoiceStore.ReviewSnapshot held=PendingVoiceStore.reviewSnapshot(context);
+            require(held!=null&&held.kind==PendingVoiceStore.ReviewSnapshot.Kind.HELD&&held.route.equals("native"),
+                "stop preserves the exact original destination for review");
+            require(PendingVoiceStore.restore(context).isEmpty()&&PendingVoiceStore.requiresReview(context),
+                "service restart cannot restore and send the stopped command");
+            require(PendingVoiceStore.claimForDispatch(context,"later unsent fixture","en-US","native").isEmpty(),
+                "a held request cannot cross the dispatch boundary");
+            require(PendingVoiceStore.removeReviewedRecord(context,beforeStop)==PendingVoiceStore.ReviewRemoval.REPLACED,
+                "review confirmation taken before stop cannot remove the held record");
+            require(PendingVoiceStore.removeReviewedRecord(context,held)==PendingVoiceStore.ReviewRemoval.REMOVED,
+                "the owner may remove an exact held record");
+            PendingVoiceStore.save(context,"pending claim fixture","en-US","native");
+            String inFlight=PendingVoiceStore.claimForDispatch(context,"pending claim fixture","en-US","native");
+            require(!inFlight.isEmpty()&&PendingVoiceStore.holdForOwnerStop(context)&&
+                PendingVoiceStore.claimCurrent(context,inFlight),"stop preserves an uncertain exact claim");
+            require(PendingVoiceStore.releaseClaim(context,inFlight)&&PendingVoiceStore.restore(context).isEmpty(),
+                "even a later confirmed non-dispatch cannot automatically requeue after stop");
+
         }finally{PendingVoiceStore.clear(context);}
     }
     private static void verifyAnswerReadbackBinding(){

@@ -185,11 +185,12 @@ def test_browser_separates_page_consent_from_device_grants():
     assert "closeTab(tabs.indexOf(tab))" in permissions
 
 
-def test_voice_stop_ui_does_not_discard_a_retained_request():
+def test_voice_stop_ui_requests_a_real_stop_and_keeps_review_evidence():
     main=source("MainActivity.java")
     stop=method(main,"private void requestVoiceStop(){","private void setWakeListeningFromOwner(")
-    assert "synchronized(PendingVoiceStore.class)" in stop
-    assert "stopRequested=!PendingVoiceStore.hasSaved(this)&&!PendingVoiceStore.hasNativeClaim(this)" in stop
-    assert "if(stopRequested)VoiceDialogueService.stopFromOwnerApi(this)" in stop
-    assert 'setPositiveButton("Review request"' in stop
-    assert 'setNeutralButton("Pause wake"' in stop
+    assert "VoiceDialogueService.stopFromOwnerApi(this)" in stop
+    assert "retained_voice_requires_review" in stop
+    voice=source("VoiceDialogueService.java")
+    stop_api=method(voice,"private static boolean prepareOwnerStop(","synchronized JSONObject ask(")
+    assert "holdForOwnerStop(owner)" in stop_api
+    assert "owner.stopService" in stop_api and "PendingVoiceStore.clear(" not in stop_api
