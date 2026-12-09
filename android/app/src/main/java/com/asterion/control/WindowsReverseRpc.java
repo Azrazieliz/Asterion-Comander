@@ -44,7 +44,8 @@ final class WindowsReverseRpc {
       path.matches("/api/v1/phone/exports/[a-f0-9]{32}/resume")||
       path.matches("/api/v1/phone/folder-operations/[a-f0-9]{32}/cancel")||
       path.matches("/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/run")||
-      path.matches("/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/runs/phone-workflow-[a-f0-9]{32}/cancel");
+      path.matches("/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/runs/phone-workflow-[a-f0-9]{32}/cancel")||
+      path.matches("/api/v1/sessions/[a-f0-9]{32}/partner-status/(?:[0-9]|[1-7][0-9])");
   }
   static JSONObject requestWindows(Context context,String method,String path,String bearer,JSONObject body)throws Exception{
     if(!supportsWindowsOperation(method,path))throw new IOException("Unsupported paired Windows operation");

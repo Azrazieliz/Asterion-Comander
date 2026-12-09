@@ -345,6 +345,49 @@ final class WorkflowRunnerUi {
             inspected=observed;notice="";
         });
     }
+    private static boolean exactPartnerReference(String session,JSONObject row){
+        if(!nativeId(session)||row==null)return false;
+        long index=integer(row,"step_index");
+        String pkg=row.optString("package","");
+        return index>=0&&index<80&&pkg.length()<=180&&pkg.matches("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*){1,12}")&&
+            row.optString("request_id").equals("ctl-"+session+"-"+(index+1));
+    }
+    private void inspectPartner(String ident,JSONObject reference){
+        if(!exactPartnerReference(ident,reference))return;
+        work(()->{
+            long step=integer(reference,"step_index");
+            JSONObject observed=request("/sessions/"+ident+"/partner-status/"+step,new JSONObject());
+            if(!exactPartnerReference(ident,observed)||integer(observed,"step_index")!=step||
+                !reference.optString("package").equals(observed.optString("package"))||
+                !Boolean.FALSE.equals(observed.opt("workflow_resumed"))||
+                !Boolean.FALSE.equals(observed.opt("replay_allowed")))
+                throw new IOException("App receipt did not match the retained operation");
+            JSONObject refreshed=request("/sessions/"+ident,null);
+            if(!ident.equals(refreshed.optString("id")))throw new IOException("Session identity mismatch");
+            inspected=refreshed;
+            String verification=observed.optString("verification","");
+            notice="exact_partner_observation".equals(verification)?
+                "App reported: "+phaseLabel(observed.optString("last_retained_state"))+". No action was repeated.":
+                "conflicting_partner_terminal_receipt".equals(verification)?
+                    "The app returned a conflicting result. The original receipt was preserved.":
+                    "No new verified app result. No action was repeated.";
+        });
+    }
+    private void partnerResults(JSONObject receipt){
+        String id=receipt.optString("id");
+        JSONArray appRuns=receipt.optJSONArray("partner_operations");
+        if(!nativeId(id)||appRuns==null||appRuns.length()>80)return;
+        boolean heading=false;
+        for(int i=0;i<appRuns.length();i++){
+            JSONObject row=appRuns.optJSONObject(i);
+            if(!exactPartnerReference(id,row))continue;
+            if(!heading){text("App operation receipts",true);heading=true;}
+            String phase=row.optString("state","");
+            text("Step "+(integer(row,"step_index")+1)+" · "+row.optString("package")+" · "+phaseLabel(phase),false);
+            if(!java.util.Set.of("completed","failed","rejected","cancelled","not_dispatched").contains(phase))
+                button("Check app result",!busy,()->inspectPartner(id,row));
+        }
+    }
     private void open(){
         OwnerWorkspace page=new OwnerWorkspace(owner,"Approved workflows");
         dialog=page.dialog;scroll=page.scroll;
@@ -380,7 +423,12 @@ final class WorkflowRunnerUi {
             case "cancelled"->"Stopped";
             case "failed"->"Failed";
             case "timed_out"->"Timed out";
-            case "outcome_unknown"->"Outcome not confirmed";
+            case "outcome_unknown","reserved"->"Outcome not confirmed";
+            case "rejected","not_dispatched"->"Not started";
+            case "accepted","ready"->"Accepted by app";
+            case "in_progress"->"Running";
+            case "cancel_requested"->"Stop requested";
+            case "paused"->"Paused";
             case "approved"->"Approved";
             case "draft"->"Draft";
             case "revoked"->"Approval revoked";
@@ -461,6 +509,7 @@ final class WorkflowRunnerUi {
                 }
                 if(result.has("error"))text(result.optString("error"),false);
             }
+            partnerResults(inspected);
             button("Close session evidence",!busy,()->{inspected=null;render();});
         }
         JSONObject reviewed=definition;

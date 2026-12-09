@@ -46,6 +46,7 @@ _SCOPED = {
         r"/api/v1/phone/folder-operations/[a-f0-9]{32}/cancel",
         r"/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/run",
         r"/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/runs/phone-workflow-[a-f0-9]{32}/cancel",
+        r"/api/v1/sessions/[a-f0-9]{32}/partner-status/(?:[0-9]|[1-7][0-9])",
     ),
 }
 
@@ -90,6 +91,8 @@ async def dispatch(command: Any, *, authorized) -> dict:
         return receipt(400, "Invalid Windows operation body")
     if method=="POST" and path.startswith("/api/v1/v2/skills/") and not _bound_workflow_mutation(path,body):
         return receipt(400, "Exact workflow approval and run identity required")
+    if method=="POST" and "/partner-status/" in path and body!={}:
+        return receipt(400, "Partner status never accepts a mutation body")
     try:
         if len(json.dumps(command, ensure_ascii=False, allow_nan=False).encode("utf-8")) > MAX_REQUEST:
             return receipt(413, "Windows operation exceeds request budget")
