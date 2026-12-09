@@ -29,31 +29,7 @@ for png in control-browser-shield-off.png control-browser-shield-on.png; do
   fi
 done
 if [[ -s "$receipt" ]]; then
-  python - "$receipt" <<'PY'
-import json, sys
-from pathlib import Path
-p = Path(sys.argv[1])
-receipt = json.loads(p.read_bytes())
-print('Public browser benchmark:', receipt.get('status'))
-for key in ('shield_off', 'shield_on'):
-    side = receipt.get(key) or {}
-    site = side.get('site') or {}
-    filters = side.get('filters_at_end') or {}
-    tab = side.get('tab') or {}
-    print(key, json.dumps({
-        'status': side.get('status'),
-        'site_version': site.get('version'),
-        'metrics': site.get('metrics'),
-        'cosmetic': site.get('cosmetic'),
-        'scripts': site.get('scripts'),
-        'hosts': [{k: group[k] for k in ('label', 'blocked', 'not_blocked', 'unknown')} for group in site.get('categories', [])],
-        'intercepted_requests': tab.get('intercepted_requests'),
-        'main_frame_failure': tab.get('main_frame_failure'),
-        'full_subscriptions': filters.get('subscriptions_loaded'),
-        'filters_sha256': filters.get('sha256'),
-        'filter_update_error': filters.get('update_error'),
-    }, ensure_ascii=True))
-PY
+  python scripts/analyze_control_browser_benchmark.py "$receipt"
 fi
 (( instrument == 0 ))
 test -s "$receipt"
