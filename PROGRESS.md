@@ -9,6 +9,12 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Follow-up: authenticated Android display and drafts
+
+- Android now publishes only fresh, owner-consented MediaProjection JPEG frames on the existing pinned TLS ingress's dedicated /phone/display WebSocket. The exact paired receiver requests frames only for an authenticated loopback viewer; there is no remote public viewing endpoint and the display socket cannot dispatch input. The Windows dashboard prefers private LAN, then this continuous relay, with authenticated snapshots only when neither live route is available. Tests run an actual paired WebSocket sender through the loopback HTTP feed and verify the resulting dashboard pixel bytes. Cellular, VPN, and Samsung end-to-end operational trials remain open.
+- Assistant drafts now retain encrypted state by exact conversation and do not persist plaintext in Android restoration state or save draft content when history is disabled. Switching or forking never rebinds another conversation's draft. Prior drafts and revisions have dedicated JVM and Android qualification coverage.
+- The owner-requested Turtlecute benchmark uses actual isolated Android Control BrowserActivity with the regular filter subscriptions, comparing Shield off and on. It is an opt-in CI job, not a public-device deployment. Network/DNS/timeouts and unclassified cases must be distinguished from actual browser interceptions. No site-specific production exceptions or filtering rules were added for the benchmark.
+
 ---
 
 # 2026-12-07 — Recovery qualification, dispatch freshness and private multi-media original access
