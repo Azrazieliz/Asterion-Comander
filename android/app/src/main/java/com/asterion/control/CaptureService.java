@@ -81,6 +81,18 @@ public final class CaptureService extends Service {
   private static ByteBuffer spareAlignment;
   private static CaptureService captureOwner;
   private static long captureGeneration;
+  private static long captureSession;
+  private static final String STOP_SESSION="capture_stop_session";
+  static long activeSession(){
+    synchronized(FRAME_LOCK){return active?captureSession:0L;}
+  }
+  static Intent stopIntent(android.content.Context context,long session){
+    if(session<=0)throw new IllegalArgumentException("Invalid sharing session");
+    return new Intent(context,CaptureService.class).setAction("STOP")
+      .setData(android.net.Uri.parse("asterion-control://capture/stop/"+session)).putExtra(STOP_SESSION,session);
+  }
+  static boolean sameStopSession(long requested,long active){return requested>0&&requested==active;}
+
   private static void clearFrameLocked(){
     published=null;latest=null;latestAtMs=0L;width=0;height=0;
     if(nativePixels!=null){nativePixels.recycle();nativePixels=null;}
@@ -147,16 +159,25 @@ public final class CaptureService extends Service {
   private volatile long lastFrame;
   private int densityDpi;
   private int rasterW,rasterH;
-  private Notification notification(){
+  private Notification notification(long session){
     NotificationManager mgr=getSystemService(NotificationManager.class);
     mgr.createNotificationChannel(new NotificationChannel("asterion_capture","Asterion screen sharing",NotificationManager.IMPORTANCE_LOW));
+    android.app.PendingIntent stop=android.app.PendingIntent.getService(this,0,stopIntent(this,session),
+        android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_ONE_SHOT);
     return new Notification.Builder(this,"asterion_capture").setSmallIcon(android.R.drawable.ic_menu_camera)
-      .setContentTitle("Asterion Control").setContentText("Screen sharing active — stop in Asterion Control").setOngoing(true).build();
+      .setContentTitle("Asterion Control").setContentText("Screen sharing active").setOngoing(true)
+      .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_close_clear_cancel),"Stop sharing",stop).build()).build();
   }
   @Override public int onStartCommand(Intent intent,int flags,int startId){
     if(intent==null){stopSelf();return START_NOT_STICKY;}
-    if("STOP".equals(intent.getAction())){stopCapture();stopSelf();return START_NOT_STICKY;}
-    startForeground(2102,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+    if("STOP".equals(intent.getAction())){
+      long current=activeSession();
+      if(sameStopSession(intent.getLongExtra(STOP_SESSION,0L),current)){stopCapture();stopSelf();}
+      else if(current==0)stopSelf();
+      return START_NOT_STICKY;
+    }
+    long requestedSession=java.util.concurrent.ThreadLocalRandom.current().nextLong(1,Long.MAX_VALUE);
+    startForeground(2102,notification(requestedSession),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
     try {
       if(projection!=null||reader!=null||display!=null)stopCapture();
       Intent result;
@@ -191,7 +212,7 @@ public final class CaptureService extends Service {
       // Set the owner before the first image can arrive. Readiness still
       // requires a real fresh publication, not just an active permission.
       synchronized(FRAME_LOCK){
-        clearFrameLocked();captureOwner=this;active=true;lastFrame=0;
+        clearFrameLocked();captureOwner=this;captureSession=requestedSession;active=true;lastFrame=0;
       }
       display=projection.createVirtualDisplay("AsterionScreen",rasterW,rasterH,densityDpi,
         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,initial.getSurface(),null,new Handler(thread.getLooper()));
@@ -344,7 +365,7 @@ public final class CaptureService extends Service {
       old=projection;projection=null;
       oldReader=reader;reader=null;
       if(captureOwner==this){
-        captureOwner=null;active=false;clearFrameLocked();stoppedCurrent=true;
+        captureOwner=null;captureSession=0L;active=false;clearFrameLocked();stoppedCurrent=true;
       }
     }
     if(stoppedCurrent)AgentService.retirePhoneDisplayCapture();

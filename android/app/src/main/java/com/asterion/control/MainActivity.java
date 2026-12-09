@@ -712,7 +712,9 @@ public final class MainActivity extends Activity {
     if(isFinishing()||isDestroyed())return;
     try{
       JSONObject state=ControlPermissionMatrix.status(this);
-      boolean accessibility=state.optBoolean("accessibility_running"),capture=state.optBoolean("media_projection_active");
+      boolean accessibility=state.optBoolean("accessibility_running");
+      long shareSession=CaptureService.activeSession();
+      boolean capture=shareSession>0;
       boolean notifications=state.optBoolean("notifications_enabled")&&state.optBoolean("notifications_granted");
       boolean usage=state.optBoolean("usage_stats_granted"),mic=state.optBoolean("microphone_granted");
       boolean installs=state.optBoolean("package_install_allowed"),battery=state.optBoolean("battery_optimization_exempt");
@@ -721,7 +723,7 @@ public final class MainActivity extends Activity {
       page.add(page.body,page.text("Checked "+java.text.DateFormat.getTimeInstance().format(new java.util.Date(state.optLong("observed_at_ms"))),12,DesignSystem.MUTED,false));
       page.heading("Remote control");
       permissionRow(page,0,"Remote touch",accessibility?"Service running":permissionState(state,"accessibility_service_granted","Granted · service stopped","Not granted"),accessibility);
-      permissionRow(page,1,"Screen sharing",capture?(state.optBoolean("media_projection_frame_ready")?"Live frames":"Active · waiting for pixels"):"Not sharing",capture&&state.optBoolean("media_projection_frame_ready"));
+      permissionRow(page,1,"Screen sharing",capture?(state.optBoolean("media_projection_frame_ready")?"Live frames":"Active · waiting for pixels"):"Not sharing",capture&&state.optBoolean("media_projection_frame_ready"),shareSession);
       page.heading("App permissions");
       permissionRow(page,2,"Notifications",notifications?"Allowed":permissionState(state,"notifications_granted","Blocked or unavailable","Not granted"),notifications);
       permissionRow(page,3,"Microphone",permissionState(state,"microphone_granted","Granted","Denied")+" · "+(state.optBoolean("voice_service_running")?"Voice active":"Voice stopped"),mic);
@@ -738,25 +740,33 @@ public final class MainActivity extends Activity {
     }catch(Exception e){toast("Permission status unavailable: "+e.getClass().getSimpleName());}
   }
   private void permissionRow(OwnerWorkspace page,int index,String title,String status,boolean granted){
+    permissionRow(page,index,title,status,granted,0L);
+  }
+  private void permissionRow(OwnerWorkspace page,int index,String title,String status,boolean granted,long shareSession){
     LinearLayout row=h();row.setPadding(dp(9),dp(11),dp(9),dp(11));row.setMinimumHeight(dp(58));
     DesignSystem.clickable(row,this,DesignSystem.SURFACE,0,12);
     row.addView(icon(index==1?"share":index==7?"globe":index==5?"battery":"shield",DesignSystem.MUTED,22));
     LinearLayout words=v();words.setPadding(dp(12),0,dp(8),0);wide(words,t(title,15,DesignSystem.TEXT,true));
     margin(words,t(status,12,granted?DesignSystem.TEAL:DesignSystem.MUTED,false),5);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-    String action=index==1?(CaptureService.active?"Stop":"Start"):index==7?"Manage":index==3&&!granted?"Allow":"Settings";
+    String action=index==1?(shareSession>0?"Stop":"Start"):index==7?"Manage":index==3&&!granted?"Allow":"Settings";
     TextView target=t(action,12,DesignSystem.PURPLE,true);target.setGravity(Gravity.CENTER);target.setMinWidth(dp(48));row.addView(target,new LinearLayout.LayoutParams(-2,-2));
     row.setContentDescription(title+", "+status+", "+action);row.setFocusable(true);
-    row.setOnClickListener(w->{page.dialog.dismiss();openPermissionStep(index);});page.add(page.body,row);page.gap(3);
+    row.setOnClickListener(w->{page.dialog.dismiss();openPermissionStep(index,shareSession);});page.add(page.body,row);page.gap(3);
   }
-  private void openPermissionStep(int selected){
+  private void openPermissionStep(int selected){openPermissionStep(selected,0L);}
+  private void openPermissionStep(int selected,long expectedShareSession){
     try{
       switch(selected){
         case 0:
           openHubSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
           break;
         case 1:
-          if(CaptureService.active){
-            startService(new Intent(this,CaptureService.class).setAction("STOP"));
+          long currentShare=CaptureService.activeSession();
+          if(currentShare!=expectedShareSession){
+            toast("Screen sharing changed. Review the current session.");showPermissionsHub();break;
+          }
+          if(expectedShareSession>0){
+            startService(CaptureService.stopIntent(this,expectedShareSession));
             handler.postDelayed(this::showPermissionsHub,450);
           }else{
             returnToPermissionHubAfterCapture=true;beginCapture();

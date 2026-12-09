@@ -356,3 +356,17 @@ def test_other_android_vpn_can_measure_country_without_adopting_control_authorit
     assert 'if(active||systemVpn)' in main
     assert 'Change the provider in Android; Control will not replace it' in main
     assert 'Public observations only. Control did not verify this provider’s privacy, GPS or Windows link.' in main
+
+def test_stop_screen_sharing_is_bound_to_the_actual_capture_session():
+    capture=source("CaptureService.java")
+    assert 'PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_ONE_SHOT' in capture
+    assert 'asterion-control://capture/stop/"+session' in capture
+    assert 'sameStopSession(intent.getLongExtra(STOP_SESSION,0L),current)' in capture
+    assert 'requested>0&&requested==active' in capture
+    assert 'captureSession=requestedSession;active=true' in capture
+    assert 'captureSession=0L;active=false' in capture
+    resize=method(capture,"private void resizeCapture(","private void stopCapture(")
+    assert 'captureSession=' not in resize
+    hub=source("MainActivity.java")
+    assert 'currentShare!=expectedShareSession' in hub
+    assert 'CaptureService.stopIntent(this,expectedShareSession)' in hub
