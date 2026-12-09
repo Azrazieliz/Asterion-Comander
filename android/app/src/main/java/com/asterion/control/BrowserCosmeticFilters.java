@@ -1,10 +1,11 @@
 package com.asterion.control;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Set;
 
@@ -40,37 +41,64 @@ final class BrowserCosmeticFilters {
     private static boolean domainMatches(String host,String domain){
         return host.equals(domain)||host.endsWith("."+domain);
     }
+    private static final java.util.regex.Pattern ROOT_SELECTOR=java.util.regex.Pattern.compile(
+        "^(?:html|body|:root|\\*)(?:$|[\\s.#:,>+~\\[])");
     private static boolean safeSelector(String selector){
         if(selector.isEmpty()||selector.length()>MAX_SELECTOR_CHARS)return false;
         String lower=selector.toLowerCase(Locale.ROOT);
-        if(Arrays.asList("*","body","html",":root").contains(lower)||
-           // Never hide a root document element through a selector list or
-           // compound root qualifier. Root-prefixed descendant expressions
-           // are skipped conservatively, rather than risk blanking a page.
-           java.util.regex.Pattern.compile("(?:^|,)\\s*(?:html|body|:root|\\*)(?:$|[\\s.#:,>+~\\[])")
-               .matcher(lower).find()||
+        if(lower.contains("/*")||lower.contains("*/")||
            lower.contains(":-abp-")||lower.contains(":has-text(")||
            lower.contains(":matches-css(")||lower.contains(":xpath(")||
            lower.contains(":remove(")||lower.contains("url(")||
            lower.contains("expression("))return false;
-        boolean identifying=false;
-        for(int n=0;n<selector.length();n++){
-            char ch=selector.charAt(n);
+        boolean identifying=false,positiveOutside=false,positiveHas=false;
+        int bracket=0,paren=0,branchStart=0;
+        char quote=0;
+        for(int n=0;n<=selector.length();n++){
+            char ch=n==selector.length()?',':selector.charAt(n);
             if(ch<32||ch>126||ch=='{'||ch=='}'||ch==';'||ch=='\\'||
-               ch=='@'||ch=='\u0060')return false;
-            if(ch=='.'||ch=='#'||ch=='[')identifying=true;
+               ch=='@'||ch==96)return false;
+            if(quote!=0){if(ch==quote)quote=0;continue;}
+            if(ch=='"'||ch==39){if(bracket==0)return false;quote=ch;continue;}
+            if(ch=='['){
+                if(bracket!=0)return false;
+                bracket=1;identifying=true;
+                if(paren==0)positiveOutside=true;
+                continue;
+            }
+            if(ch==']'){if(bracket!=1)return false;bracket=0;continue;}
+            if(bracket!=0)continue;
+            if(ch==':'&&paren==0&&lower.startsWith(":has(",n))positiveHas=true;
+            if(ch=='('){paren++;continue;}
+            if(ch==')'){if(paren==0)return false;paren--;continue;}
+            if(ch=='.'||ch=='#'){
+                identifying=true;
+                if(paren==0)positiveOutside=true;
+            }
+            if(paren==0&&ch==','){
+                String branch=lower.substring(branchStart,n).trim();
+                if(branch.isEmpty()||ROOT_SELECTOR.matcher(branch).find())return false;
+                // A bare functional pseudo can make every node or the
+                // document root match, e.g. :not(.ad) or :is(html,.ad).
+                // Explicit element selectors using ordinary CSS :has()
+                // are still meaningful when the remainder is specific.
+                boolean explicitElement=branch.charAt(0)>='a'&&branch.charAt(0)<='z';
+                if(!identifying||(!positiveOutside&&(!explicitElement||!positiveHas||branch.contains(":not("))))return false;
+                identifying=false;positiveOutside=false;positiveHas=false;branchStart=n+1;
+            }
         }
-        return identifying;
+        return paren==0&&bracket==0&&quote==0&&branchStart==selector.length()+1;
     }
 
     private static final class Rule {
         final String selector;
         final boolean exception;
+        final int index;
         final String[] domains;
         final String[] excluded;
-        Rule(String selector,boolean exception,List<String> domains,List<String> excluded){
+        Rule(String selector,boolean exception,List<String> domains,List<String> excluded,int index){
             this.selector=selector;
-            this.exception=exception;
+            this.exception=exception;this.index=index;
             this.domains=domains.toArray(new String[0]);
             this.excluded=excluded.toArray(new String[0]);
         }
@@ -109,7 +137,7 @@ final class BrowserCosmeticFilters {
                     else includes.add(token);
                 }
             }
-            rules.add(new Rule(selector,exception,includes,excludes));
+            rules.add(new Rule(selector,exception,includes,excludes,rules.size()));
             seen.add(line);
             parsed++;
         }
@@ -119,9 +147,17 @@ final class BrowserCosmeticFilters {
     }
 
     static final class Book {
-        private final List<Rule> rules;
-        private Book(List<Rule> rules){this.rules=rules;}
-        int count(){return rules.size();}
+        private final List<Rule> genericRules=new ArrayList<>();
+        private final Map<String,List<Rule>> byDomain=new HashMap<>();
+        private final int total;
+        private Book(List<Rule> rules){
+            total=rules.size();
+            for(Rule rule:rules){
+                if(rule.domains.length==0)genericRules.add(rule);
+                else for(String domain:rule.domains)byDomain.computeIfAbsent(domain,k->new ArrayList<>()).add(rule);
+            }
+        }
+        int count(){return total;}
         List<String> cssBatchesForHost(String rawHost){
             return cssBatchesForHost(rawHost,true,true);
         }
@@ -130,10 +166,24 @@ final class BrowserCosmeticFilters {
             String host=rawHost.toLowerCase(Locale.ROOT);
             if(!domainValid(host))return Collections.emptyList();
             Set<String> targeted=new LinkedHashSet<>(),generic=new LinkedHashSet<>(),exceptions=new LinkedHashSet<>();
-            for(Rule rule:rules){
+            Set<Rule> scoped=new LinkedHashSet<>();
+            for(String suffix=host;;){
+                List<Rule> bucket=byDomain.get(suffix);
+                if(bucket!=null)scoped.addAll(bucket);
+                int dot=suffix.indexOf('.');
+                if(dot<0)break;
+                suffix=suffix.substring(dot+1);
+            }
+            List<Rule> selected=new ArrayList<>(scoped);
+            selected.sort(java.util.Comparator.comparingInt(rule->rule.index));
+            for(Rule rule:selected){
                 if(!rule.applies(host))continue;
                 if(rule.exception)exceptions.add(rule.selector);
-                else if(rule.domains.length>0){if(targetedEnabled)targeted.add(rule.selector);}
+                else if(targetedEnabled)targeted.add(rule.selector);
+            }
+            for(Rule rule:genericRules){
+                if(!rule.applies(host))continue;
+                if(rule.exception)exceptions.add(rule.selector);
                 else if(genericEnabled)generic.add(rule.selector);
             }
             // Apply all matching exceptions before producing any chunk.
