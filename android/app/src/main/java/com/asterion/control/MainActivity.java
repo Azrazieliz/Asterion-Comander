@@ -851,9 +851,10 @@ public final class MainActivity extends Activity {
                     .append("%, 25% loss sample threshold: ")
                     .append(evidence.optBoolean(
                       "short_sample_within_25_percent_loss",false)?
-                      "met":"not met");
+                      "met":"not established");
                   else builder.append("cannot compare");
                   builder.append("\nMeasured tunnel traffic and peer evidence: ").append(evidence.optBoolean("tunnel_traffic_observed_during_measurement")?"Observed":"Not established");
+                  builder.append("\n").append(vpnAddressComparison(evidence));
                   builder.append("\nIPv6 assessment: ").append(evidence.optString("ipv6_assessment","inconclusive").replace('_',' '));
                 }
                 builder.append("\n\nExternal DNS leakage, leak-free IPv6 routing, provider trust, exit country, IP rotation and sustained throughput are NOT certified.");
@@ -991,6 +992,14 @@ public final class MainActivity extends Activity {
     dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
       android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
   }
+  private static String vpnAddressComparison(JSONObject evidence){
+    switch(evidence.optString("dual_stack_egress")){
+      case "both_public_addresses_changed":return "Both public addresses changed.";
+      case "unchanged_public_address_detected":return "At least one public address stayed the same.";
+      case "one_or_more_families_unobserved":return "Could not compare both IPv4 and IPv6.";
+      default:return "No valid dual-stack comparison.";
+    }
+  }
   private void showVpnSustainedMeasurement(boolean baseline){
     new AlertDialog.Builder(this).setTitle(baseline?"Record longer normal baseline":"Compare longer VPN sample")
       .setMessage("This deliberate network test contacts ipify and Cloudflare and downloads up to 512 MiB over about 30 seconds. "+
@@ -1012,6 +1021,7 @@ public final class MainActivity extends Activity {
             out.append("\nMeasured ratio: ").append(Math.round(evidence.optDouble("speed_ratio")*100)).append("%")
               .append("\nPublic IPv4 replacement: ").append(evidence.optBoolean("ip_replacement_verified")?"observed":"not verified")
               .append("\nPublic IPv6 replacement: ").append(evidence.optBoolean("ipv6_replacement_verified")?"observed":"not verified")
+              .append("\n").append(vpnAddressComparison(evidence))
               .append("\nMatched download meets 75% target: ").append(evidence.optBoolean("matched_30_second_sample_threshold_met")?"yes":"not established");
           }else out.append("\nNo comparable recent baseline.");
           report=out+"\n\nUpload was not measured. This download sample does not verify the bidirectional speed target or leak-free routing.";

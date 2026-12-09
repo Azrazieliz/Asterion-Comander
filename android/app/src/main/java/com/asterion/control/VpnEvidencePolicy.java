@@ -151,6 +151,21 @@ final class VpnEvidencePolicy {
         if(original.isEmpty()||observed.isEmpty())return "inconclusive_ipv6_unavailable";
         return original.equals(observed)?"unchanged_ipv6_possible_leak":"ipv6_address_changed";
     }
+    static String dualStackAssessment(boolean comparable,boolean route,boolean peer,
+                                      String before4,String before6,String after4,String after6){
+        if(!comparable||!route||!peer)return "inconclusive";
+        String original4=observedPublicAddress(before4,false),observed4=observedPublicAddress(after4,false);
+        String original6=observedPublicAddress(before6,true),observed6=observedPublicAddress(after6,true);
+        boolean compared4=!original4.isEmpty()&&!observed4.isEmpty();
+        boolean compared6=!original6.isEmpty()&&!observed6.isEmpty();
+        if((compared4&&original4.equals(observed4))||(compared6&&original6.equals(observed6)))
+            return "unchanged_public_address_detected";
+        if(!compared4||!compared6)return "one_or_more_families_unobserved";
+        return "both_public_addresses_changed";
+    }
+    static boolean sampleFitsWindow(long elapsed,long target){
+        return elapsed>=0&&elapsed<target;
+    }
     static String observedExitTransition(boolean sameRoute,long age,String old4,String old6,String new4,String new6){
         if(!sameRoute||age<=0||age>24L*60*60*1000)return "no_comparable_previous_exit";
         String a4=observedPublicAddress(old4,false),b4=observedPublicAddress(new4,false);

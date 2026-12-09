@@ -131,6 +131,19 @@ public final class VpnEvidencePolicyTest {
             VpnEvidencePolicy.observedExitTransition(true,2400000,"1.1.1.1","","8.8.8.8",new6));
         expect("no_comparable_previous_exit",
             VpnEvidencePolicy.observedExitTransition(false,2400000,"1.1.1.1",old6,"8.8.8.8",new6));
+        expect("both_public_addresses_changed",VpnEvidencePolicy.dualStackAssessment(
+            true,true,true,"1.1.1.1",old6,"8.8.8.8",new6));
+        expect("unchanged_public_address_detected",VpnEvidencePolicy.dualStackAssessment(
+            true,true,true,"1.1.1.1",old6,"8.8.8.8",old6));
+        expect("unchanged_public_address_detected",VpnEvidencePolicy.dualStackAssessment(
+            true,true,true,"1.1.1.1",old6,"1.1.1.1",""));
+        expect("one_or_more_families_unobserved",VpnEvidencePolicy.dualStackAssessment(
+            true,true,true,"1.1.1.1",old6,"8.8.8.8",""));
+        expect("inconclusive",VpnEvidencePolicy.dualStackAssessment(
+            true,true,false,"1.1.1.1",old6,"8.8.8.8",new6));
+        expect(true,VpnEvidencePolicy.sampleFitsWindow(29_999_999_999L,30_000_000_000L));
+        expect(false,VpnEvidencePolicy.sampleFitsWindow(30_000_000_000L,30_000_000_000L));
+        expect(false,VpnEvidencePolicy.sampleFitsWindow(30_000_000_001L,30_000_000_000L));
         expect(0.75,VpnEvidencePolicy.ratio(100,75));
         expect(0.0,VpnEvidencePolicy.ratio(0,75));
         expect(0.0,VpnEvidencePolicy.ratio(Double.NaN,75));

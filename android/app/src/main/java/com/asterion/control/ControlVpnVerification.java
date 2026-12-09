@@ -174,6 +174,8 @@ final class ControlVpnVerification {
             receipt.put("baseline_country_code",previous);
             String oldIpv4=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv4",""),false);
             String oldIpv6=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv6",""),true);
+            receipt.put("dual_stack_egress",VpnEvidencePolicy.dualStackAssessment(
+                comparable,fullRoute,ourTunnel,oldIpv4,oldIpv6,ipv4,ipv6));
             if(!ipv4.isEmpty()&&!oldIpv4.isEmpty())receipt.put("ipv4_changed",!ipv4.equals(oldIpv4));
             if(!ipv6.isEmpty()&&!oldIpv6.isEmpty())receipt.put("ipv6_changed",!ipv6.equals(oldIpv6));
             String comparison=previous.isEmpty()||country.isEmpty()?"country_unavailable":
@@ -417,7 +419,8 @@ final class ControlVpnVerification {
         boolean route=beforeRoute.fullTunnelRoute();
         boolean different=VpnEvidencePolicy.exitReplaced(valid,route,peer,oldIp,ip);
         boolean different6=VpnEvidencePolicy.exitReplaced(valid,route,peer,oldIpv6,ipv6);
-        result.put("phase","tunnel_check").put("baseline_available",valid)
+        String dualStack=VpnEvidencePolicy.dualStackAssessment(valid,route,peer,oldIp,oldIpv6,ip,ipv6);
+        result.put("dual_stack_egress",dualStack).put("phase","tunnel_check").put("baseline_available",valid)
             .put("ip_replacement_verified",different)
             .put("ip_unchanged_against_baseline",valid&&!oldIp.isEmpty()&&oldIp.equals(ip))
             .put("ipv6_replacement_verified",different6)
@@ -428,7 +431,7 @@ final class ControlVpnVerification {
             double previous=Double.parseDouble(prefs.getString("baseline_mbps","0"));
             double ratio=VpnEvidencePolicy.ratio(previous,median);
             result.put("short_sample_speed_ratio",Math.round(ratio*100.0)/100.0)
-                .put("short_sample_within_25_percent_loss",(different||different6)&&previous>0&&ratio>=0.75);
+                .put("short_sample_within_25_percent_loss","both_public_addresses_changed".equals(dualStack)&&previous>0&&ratio>=0.75);
             double previousLatency=Double.parseDouble(prefs.getString("baseline_https_ms","0"));
             if(Double.isFinite(previousLatency)&&previousLatency>0)result.put("baseline_https_response_headers_ms",previousLatency);
         }
@@ -484,6 +487,7 @@ final class ControlVpnVerification {
                     try(InputStream input=conn.getInputStream()){
                         while(received<wanted&&SystemClock.elapsedRealtimeNanos()-began<SUSTAINED_NS){
                             int n=input.read(buffer,0,Math.min(buffer.length,wanted-received));
+                            if(!VpnEvidencePolicy.sampleFitsWindow(SystemClock.elapsedRealtimeNanos()-began,SUSTAINED_NS))break;
                             if(n<0)break;
                             if(n==0)throw new IllegalStateException("empty_throughput_read");
                             received+=n;bytes+=n;
@@ -536,10 +540,13 @@ final class ControlVpnVerification {
             boolean replaced=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous4,first.ipv4);
             boolean replaced6=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous6,first.ipv6);
             double ratio=VpnEvidencePolicy.ratio(old,mbps);
+            String dualStack=VpnEvidencePolicy.dualStackAssessment(comparable,route,peer,
+                previous4,previous6,first.ipv4,first.ipv6);
             return result.put("baseline_available",comparable).put("ip_replacement_verified",replaced)
+                .put("dual_stack_egress",dualStack)
                 .put("ipv6_replacement_verified",replaced6)
                 .put("speed_ratio",comparable?ratio:JSONObject.NULL)
-                .put("matched_30_second_sample_threshold_met",complete&&comparable&&(replaced||replaced6)&&ratio>=0.75);
+                .put("matched_30_second_sample_threshold_met",complete&&comparable&&"both_public_addresses_changed".equals(dualStack)&&ratio>=0.75);
         }finally{MEASURING.set(false);}
     }
 }
