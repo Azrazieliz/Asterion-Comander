@@ -77,7 +77,7 @@ final class VpnEvidencePolicy {
                 // mapped, documentation or deprecated 6to4 values.
                 if((b[0]&0xe0)!=0x20||(b[0]==0x20&&b[1]==2)||
                    (b[0]==0x20&&b[1]==1&&b[2]==0x0d&&(b[3]&255)==0xb8)||
-                   (b[0]==0x3f&&(b[1]&0xf0)==0xf0))return "";
+                   (b[0]==0x3f&&(b[1]&255)==0xff&&(b[2]&0xf0)==0))return "";
                 return address.getHostAddress();
             }
             String[] parts=value.split("\\.",-1);
@@ -140,12 +140,16 @@ final class VpnEvidencePolicy {
         return (!ipv4.isEmpty()||!ipv6.isEmpty())&&ipv4.equals(next4)&&ipv6.equals(next6);
     }
     static boolean exitReplaced(boolean baseline,boolean route,boolean peer,String before,String after){
-        return baseline&&route&&peer&&before!=null&&!before.isEmpty()&&after!=null&&!after.isEmpty()&&!before.equals(after);
+        if(!baseline||!route||!peer||after==null)return false;
+        boolean ipv6=after.contains(":");
+        String original=observedPublicAddress(before,ipv6),observed=observedPublicAddress(after,ipv6);
+        return !original.isEmpty()&&!observed.isEmpty()&&!original.equals(observed);
     }
     static String ipv6Assessment(boolean comparable,boolean route,boolean peer,String before,String after){
         if(!comparable||!route||!peer)return "inconclusive";
-        if(before==null||before.isEmpty()||after==null||after.isEmpty())return "inconclusive_ipv6_unavailable";
-        return before.equals(after)?"unchanged_ipv6_possible_leak":"ipv6_address_changed";
+        String original=observedPublicAddress(before,true),observed=observedPublicAddress(after,true);
+        if(original.isEmpty()||observed.isEmpty())return "inconclusive_ipv6_unavailable";
+        return original.equals(observed)?"unchanged_ipv6_possible_leak":"ipv6_address_changed";
     }
     static double ratio(double baseline,double measured){
         return Double.isFinite(baseline)&&Double.isFinite(measured)&&baseline>0&&measured>=0?measured/baseline:0;

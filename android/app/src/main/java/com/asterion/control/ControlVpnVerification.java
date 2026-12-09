@@ -150,7 +150,8 @@ final class ControlVpnVerification {
             if(!comparable||!ourTunnel||!fullRoute)
                 return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
             receipt.put("baseline_country_code",previous);
-            String oldIpv4=prefs.getString("exit_normal_ipv4",""),oldIpv6=prefs.getString("exit_normal_ipv6","");
+            String oldIpv4=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv4",""),false);
+            String oldIpv6=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv6",""),true);
             if(!ipv4.isEmpty()&&!oldIpv4.isEmpty())receipt.put("ipv4_changed",!ipv4.equals(oldIpv4));
             if(!ipv6.isEmpty()&&!oldIpv6.isEmpty())receipt.put("ipv6_changed",!ipv6.equals(oldIpv6));
             String comparison=previous.isEmpty()||country.isEmpty()?"country_unavailable":

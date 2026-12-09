@@ -106,8 +106,11 @@ public final class VpnEvidencePolicyTest {
         for(int i=0;i<8;i++)expect(i==7,VpnEvidencePolicy.exitReplaced((i&1)!=0,(i&2)!=0,(i&4)!=0,"1.2.3.4","5.6.7.8"));
         expect(false,VpnEvidencePolicy.exitReplaced(true,true,true,"1.2.3.4","1.2.3.4"));
         expect(false,VpnEvidencePolicy.exitReplaced(true,true,true,"","5.6.7.8"));
-        expect("unchanged_ipv6_possible_leak",VpnEvidencePolicy.ipv6Assessment(true,true,true,"2001:db8::1","2001:db8::1"));
-        expect("ipv6_address_changed",VpnEvidencePolicy.ipv6Assessment(true,true,true,"2001:db8::1","2001:db8::2"));
+        expect(false,VpnEvidencePolicy.exitReplaced(true,true,true,"192.168.10.3","1.1.1.1"));
+        expect(false,VpnEvidencePolicy.exitReplaced(true,true,true,"2606:4700:4700::1111","1.1.1.1"));
+        expect(false,VpnEvidencePolicy.exitReplaced(true,true,true,"2606:4700:4700::1111","2606:4700:4700:0:0:0:0:1111"));
+        expect("unchanged_ipv6_possible_leak",VpnEvidencePolicy.ipv6Assessment(true,true,true,"2606:4700:4700::1111","2606:4700:4700:0:0:0:0:1111"));
+        expect("ipv6_address_changed",VpnEvidencePolicy.ipv6Assessment(true,true,true,"2606:4700:4700::1111","2606:4700:4700::1001"));
         expect("inconclusive_ipv6_unavailable",VpnEvidencePolicy.ipv6Assessment(true,true,true,"2001:db8::1",""));
         expect("inconclusive",VpnEvidencePolicy.ipv6Assessment(true,false,true,"2001:db8::1","2001:db8::2"));
         expect(true,VpnEvidencePolicy.sameBaseline(4,4,8,8,3,100));
