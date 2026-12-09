@@ -168,6 +168,7 @@ public final class BrowserActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);DesignSystem.configure(this);
         protection=new BrowserProtection(this);
+        workerShield=new BrowserWorkerShield(protection);
         browserPrefs=getSharedPreferences("asterion_browser_session_v1",Context.MODE_PRIVATE);
         protection.refresh(false,(updated,reason)->{
             if(!isFinishing()&&!isDestroyed()&&status!=null){
@@ -503,6 +504,7 @@ public final class BrowserActivity extends Activity {
             if(current()==tab&&tab.web.getParent()==viewport)confirmDownload(address,agent,disposition,type,size,tab.privateProfile!=null);
         });
         tabs.add(tab);
+        workerShield.attach(view,privateProfile,()->tab.pageUrl,tab.blocked::incrementAndGet);
         if(load)view.loadUrl(url);
     }
     private void recordFailedNavigation(BrowserTab tab,String failed){
@@ -552,6 +554,7 @@ public final class BrowserActivity extends Activity {
         if(pendingSiteRequest!=null&&pendingSiteRequest.tab==old)finishSiteRequest(false);
         viewport.removeView(old.web);
         tabs.remove(index);
+        workerShield.detach(old.web,old.privateProfile);
         old.preview=null;old.previewUrl=null;
         protection.invalidateCosmetic(old.web);
         old.web.stopLoading();
@@ -1657,7 +1660,7 @@ public final class BrowserActivity extends Activity {
                 try{protection.allowSite(currentUrl,!allowed);refreshOpenTabShields();refreshToolbar();page.dialog.dismiss();showProtectionDetails();}
                 catch(Exception error){notice("Site exception unavailable");}
             });
-            page.gap(10);page.add(page.body,page.text("Counts are intercepted requests, not a measured blocking percentage. Unsupported rule syntax, opaque service workers and in-stream ads may remain.",12,DesignSystem.MUTED,false));
+            page.gap(10);page.add(page.body,page.text("Counts are intercepted requests, not a measured blocking percentage. Worker requests without exact document context, unsupported rule syntax and in-stream ads may remain.",12,DesignSystem.MUTED,false));
         };
         page.topAction("Update",()->{
             if(protection.isUpdating()){notice("Filter update in progress");return;}
@@ -1958,6 +1961,7 @@ public final class BrowserActivity extends Activity {
             if(tab.web.getParent()!=null)
                 ((android.view.ViewGroup)tab.web.getParent()).removeView(tab.web);
             protection.invalidateCosmetic(tab.web);
+            workerShield.detach(tab.web,tab.privateProfile);
             tab.web.stopLoading();
             tab.web.destroy();releasePrivate(tab);
         }
@@ -1970,6 +1974,7 @@ public final class BrowserActivity extends Activity {
         try{BrowserPrivateProfiles.released(tab.privateProfile,()->{});}
         catch(RuntimeException failure){if(!isFinishing())notice("Private cleanup pending next Browser process start");}
     }
+    private BrowserWorkerShield workerShield;
     private static final class BrowserTab {
         final WebView web;
         volatile String pageUrl="";
