@@ -56,6 +56,18 @@ def test_workflow_relay_only_registers_exact_receipt_and_execution_paths():
     assert asyncio.run(reverse.dispatch(command(skill+"/run","POST",{}),authorized=lambda:True))["status"]==400
 
 
+def test_retained_partner_status_is_read_only_over_windows_relay():
+    session="/api/v1/sessions/"+"b"*32
+    valid=session+"/partner-status/79"
+    assert reverse.allowed("POST",valid)
+    assert not reverse.allowed("POST",session+"/partner-status/80")
+    assert not reverse.allowed("POST",session+"/partner-status/00")
+    assert not reverse.allowed("POST",valid+"?cancel=true")
+    assert not reverse.allowed("GET",valid)
+    assert asyncio.run(reverse.dispatch(command(valid,"POST",{"cancel":True}),authorized=lambda:True))["status"]==400
+    assert asyncio.run(reverse.dispatch(command(valid,"POST",{}),authorized=lambda:False))["status"]==401
+
+
 def test_reverse_live_session_nested_callback_and_original_authorization(monkeypatch):
     state = {"token": PHONE}
     for key, value in {"_active": None, "_active_registration": None, "_pending": {},
