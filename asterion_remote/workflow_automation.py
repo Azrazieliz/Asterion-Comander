@@ -457,46 +457,55 @@ def tick(safe_path,*,now=None):
         finally:db.close()
 
 
-def cancel(ident):
+def _record_owner_stop(db,ident,*,cancelled):
+    # The scheduler can be inside an unbounded OS observation on a slow
+    # volume. Persist owner intent via the same revision CAS used by claim;
+    # never wait behind that observation before retiring a waiting occurrence.
+    for _ in range(8):
+        row=_get(db,ident)
+        if row["state"] in ("waiting","paused"):
+            if not cancelled and row["state"]=="paused":return row
+            if cancelled:
+                updated=_change(db,row,"cancelled",next_ms=0)
+            else:
+                updated=_change(db,row,"paused",paused_ms=_now())
+        elif row["state"] in ("dispatching","running"):
+            receipt=row["receipt"]
+            if cancelled:
+                if receipt.get("cancellation_requested"):return row
+                updated=_change(db,row,cancellation_requested=True)
+            else:
+                if receipt.get("cancellation_requested") or receipt.get("pause_requested"):return row
+                updated=_change(db,row,pause_requested=True,paused_ms=_now())
+        else:return row
+        if updated is not None:return updated
+    raise ValueError("automation_state_changed")
+
+
+def _owner_stop(ident,*,cancelled):
     if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
-    with _LOCK:
-        db=_db()
+    db=_db()
+    try:
+        row=_record_owner_stop(db,ident,cancelled=cancelled)
+        if row["state"] not in ("dispatching","running"):return _public(row)
+        # Dispatch may already own the claim. Capture the durable intent now,
+        # reconcile that exact receipt only when the worker is not occupied.
+        if not _LOCK.acquire(blocking=False):return _public(row)
         try:
             row=_get(db,ident)
-            if row["state"] in ("waiting","paused"):
-                updated=_change(db,row,"cancelled",next_ms=0)
-                if updated is None:raise ValueError("automation_state_changed")
-                return _public(updated)
-            if row["state"] in ("dispatching","running"):
-                # Persist the owner's stop before reading the session. A
-                # completion racing cancellation must not rearm another run.
-                if not row["receipt"].get("cancellation_requested"):
-                    row=_change(db,row,cancellation_requested=True)
-                    if row is None:raise ValueError("automation_state_changed")
-                _reconcile(db,row)
-                return _public(_get(db,ident))
-            return _public(row)
-        finally:db.close()
+            if row["state"] in ("dispatching","running"):_reconcile(db,row)
+            return _public(_get(db,ident))
+        finally:_LOCK.release()
+    finally:db.close()
+
+
+def cancel(ident):
+    return _owner_stop(ident,cancelled=True)
 
 
 def pause(ident):
     """Stop future admission, never pretend an in-flight action was halted."""
-    if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
-    with _LOCK:
-        db=_db()
-        try:
-            row=_get(db,ident)
-            if row["state"]=="waiting":
-                row=_change(db,row,"paused",paused_ms=_now())
-            elif row["state"] in ("dispatching","running") and not row["receipt"].get("cancellation_requested"):
-                if not row["receipt"].get("pause_requested"):
-                    row=_change(db,row,pause_requested=True,paused_ms=_now())
-                if row is not None:_reconcile(db,row)
-                return _public(_get(db,ident))
-            if row is None:raise ValueError("automation_state_changed")
-            return _public(row)
-        finally:db.close()
-
+    return _owner_stop(ident,cancelled=False)
 
 def resume(ident):
     """Resume only the unchanged grant within its original expiry.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
@@ -379,6 +380,42 @@ def test_pause_after_active_occurrence_retains_receipt_and_distinct_resume(env):
     assert done["state"]=="completed"
     assert len(done["receipt"]["occurrences"])==2
     assert studio.details(entry["id"])["executions"]==2
+
+
+@pytest.mark.parametrize(("stop","expected"),[("pause","paused"),("cancel","cancelled")])
+def test_owner_stop_retires_waiting_claim_before_slow_observation_completes(env,monkeypatch,stop,expected):
+    _,safe,skill,request=env
+    entry=skill();plan=request(entry)
+    admitted=auto.create(plan,safe)
+    waiting=threading.Event();release=threading.Event();done=threading.Event()
+    real=auto._observation;count=[];errors=[];reply=[]
+    def slow_observation(definition,safe_path):
+        count.append(True)
+        if len(count)==2:
+            waiting.set()
+            assert release.wait(5)
+        return real(definition,safe_path)
+    monkeypatch.setattr(auto,"_observation",slow_observation)
+    def tick():
+        try:auto.tick(safe,now=admitted["next_ms"])
+        except BaseException as error:errors.append(error)
+    def stop_job():
+        try:reply.append(getattr(auto,stop)(plan.id))
+        except BaseException as error:errors.append(error)
+        finally:done.set()
+    ticking=threading.Thread(target=tick);owner=threading.Thread(target=stop_job)
+    ticking.start()
+    try:
+        assert waiting.wait(3)
+        owner.start()
+        assert done.wait(2), "owner stop waited behind the scheduler's OS observation"
+        assert not errors and reply[0]["state"]==expected
+    finally:
+        release.set();ticking.join(5)
+        if owner.ident is not None:owner.join(5)
+    assert not errors and not ticking.is_alive() and not owner.is_alive()
+    assert auto.status(plan.id)["state"]==expected
+    assert studio.details(entry["id"])["executions"]==0
 
 
 def test_paused_grant_revocation_expiry_and_cancellation(env):
