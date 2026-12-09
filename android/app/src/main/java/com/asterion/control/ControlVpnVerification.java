@@ -334,6 +334,15 @@ final class ControlVpnVerification {
             dns==other.dns&&dnsRoutesCovered==other.dnsRoutesCovered&&privateDns==other.privateDns&&java.util.Objects.equals(privateDnsServer,other.privateDnsServer)&&routeIdentity.equals(other.routeIdentity)&&dnsIdentity.equals(other.dnsIdentity);}
     }
 
+    /** Local structural admission only; not a public leak test. Require
+     * the installed Android routes, not just the intended WireGuard config. */
+    static boolean installedFullRoute(Context context){
+        try{
+            RouteSnapshot first=new RouteSnapshot(context),after=new RouteSnapshot(context);
+            return first.fullTunnelRoute()&&after.fullTunnelRoute()&&first.stable(after);
+        }catch(Exception unavailable){return false;}
+    }
+
     /** Must run off UI thread and only after an explicit owner button press. */
     static JSONObject measure(Context context, boolean baseline) throws Exception {
         if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");

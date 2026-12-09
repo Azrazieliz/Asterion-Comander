@@ -938,6 +938,14 @@ final class ControlPrivateVpn {
             MAIN.post(()->{AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();report.accept("VPN coexistence check failed. "+("vpn_rollback_unverified".equals(lastErrorCode)?"Disconnect could not be confirmed.":"VPN stopped to restore the Control link."));});
             return;
         }
+        if(full){
+          connectionState="verifying_installed_routes";
+          long until=android.os.SystemClock.elapsedRealtime()+8000L;
+          while(!ControlVpnVerification.installedFullRoute(context)&&android.os.SystemClock.elapsedRealtime()<until)
+            Thread.sleep(250L);
+          if(!ControlVpnVerification.installedFullRoute(context))
+            throw new java.io.IOException("installed_full_tunnel_routes_unverified");
+        }
         final long generation;
         synchronized(LAN_LOCK){
           if(activeLan!=lan||instance.getState(TUNNEL)!=Tunnel.State.UP||
@@ -954,7 +962,8 @@ final class ControlPrivateVpn {
         MAIN.post(()->{AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
           report.accept("VPN active · Windows link verified in both directions.");});
       }catch(Exception|LinkageError e){
-        String error=e.getClass().getSimpleName();
+        String error="installed_full_tunnel_routes_unverified".equals(e.getMessage())?
+            "installed_full_tunnel_routes_unverified":e.getClass().getSimpleName();
         if(attemptedActivation&&!acceptedActivation){
           try{
             GoBackend instance=backend;
@@ -967,7 +976,9 @@ final class ControlPrivateVpn {
         ControlEventJournal.write(context,"vpn_tunnel","wireguard",
           "failed",lastErrorCode,android.os.SystemClock.elapsedRealtime()-started);
         final String failure=error;
-        MAIN.post(()->report.accept("VPN failed: "+failure));
+        MAIN.post(()->report.accept("installed_full_tunnel_routes_unverified".equals(failure)?
+            "VPN rolled back: Android did not confirm both public route families and the configured DNS routes.":
+            "VPN failed: "+failure));
       }finally{
         TRANSITION.set(false);
         AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
