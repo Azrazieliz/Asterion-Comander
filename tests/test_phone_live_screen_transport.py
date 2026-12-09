@@ -33,6 +33,7 @@ def setup(monkeypatch,lan_status):
     def handler(req):
         calls.append(("lan",req.url.path))
         assert req.headers["authorization"]=="Bearer "+PAIR["token"]
+        if callable(lan_status):return lan_status(req)
         if lan_status is None:
             raise httpx.ConnectError("LAN not attached",request=req)
         return httpx.Response(lan_status)
@@ -102,3 +103,60 @@ def test_parser_rejects_bad_frame_terminator():
                      str(len(data)).encode()+b"\r\n\r\n"+data+b"XX")
     with pytest.raises(ValueError,match="Malformed JPEG"):
         live._take_mjpeg_frame(buffer)
+
+def test_live_lan_frames_resume_on_the_same_authenticated_phone_websocket(monkeypatch):
+    data=jpeg()
+    recovered=threading.Event()
+    entered=threading.Event()
+    class Camera(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+str(len(data)).encode()+b"\r\n\r\n"+data+b"\r\n"
+            import asyncio
+            await asyncio.sleep(10)  # Keep the actual simulated stream open until client leaves.
+    def lan(request):
+        if not recovered.is_set():raise httpx.ConnectError("Link not attached",request=request)
+        entered.set()
+        return httpx.Response(200,headers={"content-type":"multipart/x-mixed-replace; boundary=asterionframe"},stream=Camera())
+    app,snapshot,calls,_=setup(monkeypatch,lan)
+    monkeypatch.setattr(live,"PHONE_LAN_RETRY_SECONDS",0.05)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
+        assert ws.receive_bytes()==snapshot
+        ws.send_json({"type":"input","id":"before-handover","payload":{"action":"back"}})
+        assert receive_ack(ws,"before-handover")["ok"]
+        recovered.set()
+        assert entered.wait(2)
+        for _ in range(5):
+            item=ws.receive()
+            if "text" in item:
+                import json
+                route=json.loads(item["text"])
+                if route.get("transport")=="private_lan_mjpeg":break
+        else:pytest.fail("LAN recovery did not publish actual live pixels")
+        assert route["continuous"] and ws.receive_bytes()==data
+        ws.send_json({"type":"input","id":"before-handover","payload":{"action":"back"}})
+        assert not receive_ack(ws,"before-handover")["ok"]
+        assert sum(c[:2]==("rpc","/input") for c in calls)==1
+
+
+def test_recovery_explicit_lan_denial_is_terminal(monkeypatch):
+    revoked=threading.Event()
+    def lan(request):
+        if revoked.is_set():return httpx.Response(403)
+        raise httpx.ConnectError("Link not attached",request=request)
+    app,_,_,_=setup(monkeypatch,lan)
+    monkeypatch.setattr(live,"PHONE_LAN_RETRY_SECONDS",0.05)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
+        ws.receive_bytes()
+        revoked.set()
+        for _ in range(5):
+            item=ws.receive()
+            if "text" in item:
+                import json
+                problem=json.loads(item["text"])
+                if problem["type"]=="error":break
+        else:pytest.fail("Authorization denial not propagated")
+        assert "Phone stream denied" in problem["error"]

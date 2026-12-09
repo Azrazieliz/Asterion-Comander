@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 _monotonic=time.monotonic
 BOUND_FRAME_MAX_AGE=2.5
+PHONE_LAN_RETRY_SECONDS=10.0
 
 
 def _frame_current(captured):
@@ -128,34 +129,43 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None):
             nonlocal frame_sequence
             interval=1/fps
             if source=='phone':
-                # Prefer the original continuous LAN MJPEG stream when it
-                # is reachable. If LAN transport is unavailable, pull bounded
-                # current frames through the existing authenticated native RPC.
-                # This is deliberately not advertised as full-rate MJPEG.
-                verify_session()
-                try:
-                    async with httpx.AsyncClient(timeout=httpx.Timeout(6.0,read=6.0),
-                                                trust_env=False,follow_redirects=False) as stream_client:
-                        async with stream_client.stream('GET',phone['base_url']+'/stream',headers=headers) as response:
-                            # Never use the relay to get around explicit owner
-                            # policy or authorization errors. A missing stream
-                            # endpoint or unavailable preview permits only the
-                            # independently authorized current-screen read.
-                            if response.status_code in (401,403):
-                                raise HTTPException(response.status_code,'Phone stream denied')
-                            if response.status_code not in (404,503):
+                # Keep the existing paired private LAN stream and the
+                # independently authorized snapshot route. Re-probe the real
+                # stream after handover without replaying any input commands.
+                lan_live=False
+                transport_epoch=0
+                transport=""
+
+                async def set_transport(name,continuous):
+                    nonlocal transport,transport_epoch,lan_live
+                    if transport!=name or lan_live!=continuous:
+                        transport=name
+                        transport_epoch+=1
+                        lan_live=continuous
+                        await websocket.send_json({'type':'stream_transport',
+                                                   'transport':name,'continuous':continuous})
+
+                async def lan_once():
+                    nonlocal lan_live,transport_epoch
+                    verify_session()
+                    try:
+                        async with httpx.AsyncClient(timeout=httpx.Timeout(6.0,read=6.0),
+                                                      trust_env=False,follow_redirects=False) as stream_client:
+                            async with stream_client.stream('GET',phone['base_url']+'/stream',headers=headers) as response:
+                                if response.status_code in (401,403):
+                                    raise HTTPException(response.status_code,'Phone stream denied')
+                                if response.status_code in (404,503):return
                                 response.raise_for_status()
                                 if not response.headers.get('content-type','').lower().startswith('multipart/x-mixed-replace'):
                                     raise ValueError('Invalid native stream media type')
                                 buf=bytearray()
+                                opened=time.perf_counter()
                                 last_push=0.0
-                                await report({'type':'stream_transport','transport':'private_lan_mjpeg','continuous':True})
                                 async for chunk in response.aiter_bytes():
                                     if closed.is_set():return
                                     verify_session()
-                                    # Bound retained parser memory without
-                                    # waiting for a 64 KiB transport chunk:
-                                    # small frames must be delivered promptly.
+                                    if not last_push and time.perf_counter()-opened>6.0:
+                                        return  # admit only a promptly observed first frame
                                     for offset in range(0,len(chunk),65536):
                                         buf.extend(chunk[offset:offset+65536])
                                         if len(buf)>4_100_000:raise ValueError('Native stream buffer exceeded')
@@ -164,30 +174,64 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None):
                                             if frame is None:break
                                             now=time.perf_counter()
                                             if now-last_push>=interval*0.95:
-                                                verify_session()
-                                                async with outgoing:await websocket.send_bytes(frame)
+                                                async with outgoing:
+                                                    verify_session()
+                                                    await set_transport('private_lan_mjpeg',True)
+                                                    await websocket.send_bytes(frame)
                                                 last_push=now
-                except httpx.TransportError:
-                    # Only transport loss permits the independent existing
-                    # native route to be tried. Authorization is rechecked.
-                    pass
+                    except httpx.TransportError:
+                        # Not a license to retry explicit authorization denial.
+                        pass
+                    finally:
+                        if lan_live:
+                            lan_live=False
+                            transport_epoch+=1
+
+                async def snapshots():
+                    snapshot_interval=max(.5,interval)
+                    while not closed.is_set():
+                        started=time.perf_counter()
+                        verify_session()
+                        if not lan_live:
+                            async with outgoing:
+                                if lan_live:continue
+                                verify_session()
+                                await set_transport('authenticated_snapshot_rpc',False)
+                                epoch=transport_epoch
+                            try:
+                                response=await asyncio.to_thread(phone_request,'/screen',timeout=5,
+                                                                  expected_pairing=phone)
+                            except HTTPException as error:
+                                # Authorization denial stays terminal. A read
+                                # from a retired transport cannot end a newer
+                                # currently authenticated live stream.
+                                if error.status_code in (401,403) or epoch==transport_epoch:raise
+                            else:
+                                async with outgoing:
+                                    verify_session()
+                                    if epoch==transport_epoch and not lan_live:
+                                        frame=response.content
+                                        if (response.headers.get('content-type','').split(';',1)[0]!='image/jpeg' or
+                                            not 4<=len(frame)<=4_000_000 or
+                                            not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9')):
+                                            raise ValueError('Invalid authenticated phone screen pixels')
+                                        await websocket.send_bytes(frame)
+                        await asyncio.sleep(max(.005,snapshot_interval-(time.perf_counter()-started)))
+
+                async def recover_lan():
+                    while not closed.is_set():
+                        await asyncio.sleep(PHONE_LAN_RETRY_SECONDS)
+                        if not closed.is_set():await lan_once()
+
+                await lan_once()
                 if closed.is_set():return
-                verify_session()
-                await report({'type':'stream_transport','transport':'authenticated_snapshot_rpc','continuous':False})
-                snapshot_interval=max(.5,interval)
-                while not closed.is_set():
-                    started=time.perf_counter()
-                    verify_session()
-                    response=await asyncio.to_thread(phone_request,'/screen',timeout=5,
-                                                     expected_pairing=phone)
-                    frame=response.content
-                    if (response.headers.get('content-type','').split(';',1)[0]!='image/jpeg' or
-                        not 4<=len(frame)<=4_000_000 or
-                        not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9')):
-                        raise ValueError('Invalid authenticated phone screen pixels')
-                    verify_session()
-                    async with outgoing:await websocket.send_bytes(frame)
-                    await asyncio.sleep(max(.005,snapshot_interval-(time.perf_counter()-started)))
+                routes={asyncio.create_task(snapshots()),asyncio.create_task(recover_lan())}
+                try:
+                    done,_=await asyncio.wait(routes,return_when=asyncio.FIRST_COMPLETED)
+                    for route in done:await route
+                finally:
+                    for route in routes:route.cancel()
+                    await asyncio.gather(*routes,return_exceptions=True)
                 return
             if binding is not None:
                 verify_session();await verify_monitor()
