@@ -227,14 +227,15 @@ final class BrowserNavigationPolicy {
         private int matches;
         private boolean conflict;
         WorkerContext(String wireReferrer){this.wireReferrer=wireReferrer;}
-        void include(T source,String committed){
+        boolean include(T source,String committed){
             if(source==null||wireReferrer==null||wireReferrer.isEmpty()||committed==null||committed.length()>8192||
-                !wireReferrer.equals(withoutFragment(committed))||!isWeb(committed))return;
+                !wireReferrer.equals(withoutFragment(committed))||!isWeb(committed))return false;
             if(matches++==0){document=committed;first=source;}
             // Hash routes can carry different path-specific exceptions. If
             // several live tabs collapse to the same wire URL, never choose
             // between different routes and never charge an arbitrary tab.
             else if(!document.equals(committed))conflict=true;
+            return true;
         }
         String document(){return conflict?null:document;}
         T uniqueSource(){return !conflict&&matches==1?first:null;}

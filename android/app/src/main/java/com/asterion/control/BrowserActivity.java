@@ -183,7 +183,8 @@ public final class BrowserActivity extends Activity {
             }
         });
         // The WebView suffix is process-global; recreating this Activity must not reset it.
-        if(!webDirectoryConfigured){WebView.setDataDirectorySuffix("asterion_browser");webDirectoryConfigured=true;BrowserPrivateProfiles.cleanPreviousProcess();}
+        if(!webDirectoryConfigured){WebView.setDataDirectorySuffix("asterion_browser");webDirectoryConfigured=true;}
+        BrowserPrivateProfiles.cleanPreviousProcess();
         boolean dark=(getResources().getConfiguration().uiMode &
             android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         getWindow().setStatusBarColor(Color.TRANSPARENT);getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -322,8 +323,10 @@ public final class BrowserActivity extends Activity {
     private void newPrivateTab(){
         if(tabs.size()>=MAX_TABS){notice("Close a tab first");return;}
         if(!BrowserPrivateProfiles.supported()){notice("This WebView cannot isolate and clear private profiles");return;}
-        try{addTab(START,true,BrowserPrivateProfiles.newName());showTab(tabs.size()-1);}
+        String profile=BrowserPrivateProfiles.newName();
+        try{addTab(START,true,profile);showTab(tabs.size()-1);}
         catch(RuntimeException failure){notice("Private profile could not be opened");}
+        finally{BrowserPrivateProfiles.dropUnopened(profile);}
     }
     private void addTab(String url){addTab(url,true,null);}
     /** A restored URL is an already admitted destination, not a new search.
@@ -337,10 +340,24 @@ public final class BrowserActivity extends Activity {
         if(tab.restorePending)tab.title=Uri.parse(url).getHost();
     }
     private void addTab(String url,boolean load,String privateProfile) {
-        WebView view = new WebView(this);
+        WebView view=new WebView(this);
+        boolean attached=false,ready=false;
+        try{
+            if(privateProfile!=null){BrowserPrivateProfiles.attach(view,privateProfile);attached=true;}
+            installTab(view,url,load,privateProfile);
+            ready=true;
+        }finally{
+            if(!ready){
+                tabs.removeIf(candidate->candidate.web==view);
+                workerShield.detach(view,privateProfile);
+                try{view.destroy();}finally{
+                    if(attached)try{BrowserPrivateProfiles.released(privateProfile,()->{});}catch(RuntimeException ignored){}
+                }
+            }
+        }
+    }
+    private void installTab(WebView view,String url,boolean load,String privateProfile){
         if(privateProfile!=null){
-            try{BrowserPrivateProfiles.attach(view,privateProfile);}
-            catch(RuntimeException failure){view.destroy();throw failure;}
             view.setSaveEnabled(false);view.setSaveFromParentEnabled(false);
             view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         }
@@ -1249,8 +1266,9 @@ public final class BrowserActivity extends Activity {
                 new AlertDialog.Builder(this).setTitle(record.optString("title","Page text"))
                     .setMessage(preview+"\n\n"+text.length()+" characters • DOM extraction\n"+
                         "SHA-256: "+hash)
-                    .setPositiveButton("Copy text",(d,w)->copy("Page text",text))
-                    .setNeutralButton("Copy evidence",(d,w)->copy("Page evidence",record.toString()))
+                    .setPositiveButton("Copy text",(d,w)->copy("Page text",text,tab.privateProfile!=null))
+                    .setNeutralButton("Copy evidence",(d,w)->copy("Page evidence",record.toString(),
+                        tab.privateProfile!=null||START.equals(safeSessionUrl(expected))))
                     .setNegativeButton("Close",null).show();
             }catch(Exception err){notice("Page extraction unavailable: "+err.getClass().getSimpleName());}
         });
@@ -1624,19 +1642,11 @@ public final class BrowserActivity extends Activity {
         return tab.committedUrl;
     }
     private void copyCurrentPageLink(){
+        BrowserTab tab=current();
         String url=currentCommittedPageLink();
-        if(url==null){notice("Wait for the current page to load before copying its link");return;}
-        ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
-        if(clipboard==null){notice("Clipboard unavailable");return;}
-        ClipData clip=ClipData.newPlainText("Current page",url);
-        // URLs which cannot safely be persisted may carry credentials.
-        if(START.equals(safeSessionUrl(url))&&Build.VERSION.SDK_INT>=33){
-            android.os.PersistableBundle extras=new android.os.PersistableBundle();
-            extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
-            clip.getDescription().setExtras(extras);
-        }
-        clipboard.setPrimaryClip(clip);
-        notice("Current page link copied");
+        if(tab==null||url==null){notice("Wait for the current page to load before copying its link");return;}
+        boolean sensitive=tab.privateProfile!=null||START.equals(safeSessionUrl(url));
+        if(writeClipboard("Current page",url,sensitive))notice("Current page link copied");
     }
     private void rememberCommittedPage(BrowserTab tab){
         if(tab.privateProfile!=null||!tab.visitPending||tab.failure!=null||
@@ -2171,9 +2181,23 @@ public final class BrowserActivity extends Activity {
         }
     }
 
-    private void copy(String label,String value) {
+    private void copy(String label,String value){copy(label,value,false);}
+    private void copy(String label,String value,boolean sensitive){
+        if(writeClipboard(label,value,sensitive))notice("Copied "+label);
+    }
+    private boolean writeClipboard(String label,String value,boolean sensitive){
         ClipboardManager cb=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
-        if(cb!=null){cb.setPrimaryClip(ClipData.newPlainText(label,value));notice("Copied "+label);}
+        if(cb==null){notice("Clipboard unavailable");return false;}
+        ClipData clip=ClipData.newPlainText(label,value);
+        // Suppress OS clipboard previews of private copies and URLs that
+        // cannot safely be retained in normal session/history records.
+        if(sensitive&&Build.VERSION.SDK_INT>=33){
+            android.os.PersistableBundle extras=new android.os.PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+            clip.getDescription().setExtras(extras);
+        }
+        cb.setPrimaryClip(clip);
+        return true;
     }
     @Override public void onBackPressed() {
         BrowserTab tab=current();

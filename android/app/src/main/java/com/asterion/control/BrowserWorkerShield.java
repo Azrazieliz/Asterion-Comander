@@ -17,16 +17,23 @@ import java.util.function.Supplier;
 final class BrowserWorkerShield {
     private static final String DEFAULT="@ordinary";
     private static final class Page {
+        final BrowserProtection policy;
         final Supplier<String> url;
         final Runnable blocked;
-        Page(Supplier<String> url,Runnable blocked){this.url=url;this.blocked=blocked;}
+        Page(BrowserProtection policy,Supplier<String> url,Runnable blocked){this.policy=policy;this.url=url;this.blocked=blocked;}
     }
     private static final class Scope {
         final ServiceWorkerController controller;
         final Map<WebView,Page> pages=new ConcurrentHashMap<>();
-        Scope(ServiceWorkerController controller){this.controller=controller;}
+        final boolean privateProfile;
+        volatile boolean retired;
+        Scope(ServiceWorkerController controller,boolean privateProfile){this.controller=controller;this.privateProfile=privateProfile;}
     }
-    private final Map<String,Scope> scopes=new HashMap<>();
+    // Profile controllers are process-global. Keep a single broker per
+    // actual profile; no individual Activity owns or replaces that client.
+    // The map is mutated on main by attach/detach. Worker callbacks consume
+    // the concurrent page map and the retirement flag of their own Scope.
+    private static final Map<String,Scope> scopes=new HashMap<>();
     private final BrowserProtection protection;
     BrowserWorkerShield(BrowserProtection protection){this.protection=protection;}
     private static String scope(String profile){return profile==null?DEFAULT:profile;}
@@ -37,21 +44,40 @@ final class BrowserWorkerShield {
             new WebResourceResponse("text/plain","UTF-8",403,"Tor route required",
                 Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0])):null;
     }
-    private WebResourceResponse intercept(Scope scope,WebResourceRequest request){
+    private static WebResourceResponse closedPrivateProfile(){
+        return new WebResourceResponse("text/plain","UTF-8",410,"Private browser profile closed",
+            Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));
+    }
+    private static final ServiceWorkerClient RETIRED_PRIVATE_CLIENT=new ServiceWorkerClient(){
+        @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
+            return request==null?null:closedPrivateProfile();
+        }
+    };
+    private static final ServiceWorkerClient ORDINARY_GUARD=new ServiceWorkerClient(){
+        @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
+            return request==null?null:onionDenied(request);
+        }
+    };
+    private static WebResourceResponse intercept(Scope scope,WebResourceRequest request){
         if(request==null)return null;
+        if(scope.privateProfile&&scope.retired)return closedPrivateProfile();
         WebResourceResponse onion=onionDenied(request);
         if(onion!=null)return onion;
         String referrer=BrowserNavigationPolicy.exactWorkerReferrer(request.getRequestHeaders());
         if(referrer.isEmpty())return null;
         BrowserNavigationPolicy.WorkerContext<Page> context=new BrowserNavigationPolicy.WorkerContext<>(referrer);
-        for(Page page:scope.pages.values())context.include(page,page.url.get());
-        // Missing/reduced referrers and ambiguous hash routes are not a
-        // license to borrow the foreground page or another profile's policy.
+        Page policyOwner=null;
+        for(Page page:scope.pages.values())if(context.include(page,page.url.get())){
+            if(policyOwner==null)policyOwner=page;
+            // Activities may have independently observed policy snapshots.
+            // Never choose one activity's setting for an ambiguous request.
+            else if(policyOwner.policy!=page.policy)return null;
+        }
         String document=context.document();
-        if(document==null)return null;
+        if(document==null||policyOwner==null||!document.equals(policyOwner.url.get())||!scope.pages.containsValue(policyOwner))return null;
+        WebResourceResponse denied=policyOwner.policy.interceptWorker(request,document);
+        if(scope.privateProfile&&scope.retired)return closedPrivateProfile();
         Page exact=context.uniqueSource();
-        if(exact!=null&&(!document.equals(exact.url.get())||!scope.pages.containsValue(exact)))return null;
-        WebResourceResponse denied=protection.interceptWorker(request,document);
         if(denied!=null&&exact!=null&&document.equals(exact.url.get())&&scope.pages.containsValue(exact))exact.blocked.run();
         return denied;
     }
@@ -62,13 +88,15 @@ final class BrowserWorkerShield {
             if(existing==null){
                 ServiceWorkerController controller;
                 if(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)){
-                    controller=WebViewCompat.getProfile(view).getServiceWorkerController();
+                    androidx.webkit.Profile attached=WebViewCompat.getProfile(view);
+                    if(profile!=null&&!profile.equals(attached.getName()))return;
+                    controller=attached.getServiceWorkerController();
                 }else{
                     // Private profiles are unavailable without MULTI_PROFILE.
                     if(profile!=null)return;
                     controller=ServiceWorkerController.getInstance();
                 }
-                Scope fresh=new Scope(controller);
+                Scope fresh=new Scope(controller,profile!=null);
                 controller.setServiceWorkerClient(new ServiceWorkerClient(){
                     @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
                         return intercept(fresh,request);
@@ -76,7 +104,7 @@ final class BrowserWorkerShield {
                 });
                 scopes.put(key,fresh);existing=fresh;
             }
-            existing.pages.put(view,new Page(page,blocked));
+            existing.pages.put(view,new Page(protection,page,blocked));
         }catch(RuntimeException unavailable){
             // Older WebView providers may not expose interception. Preserve
             // browsing and its normal per-view shield; never fake a count.
@@ -89,14 +117,15 @@ final class BrowserWorkerShield {
         existing.pages.remove(view);
         if(!existing.pages.isEmpty())return;
         scopes.remove(key);
+        existing.retired=true;
         try{
-            // A background worker may survive the Activity. Retain the Tor
-            // prohibition without retaining the Activity, tabs or URLs.
-            existing.controller.setServiceWorkerClient(new ServiceWorkerClient(){
-                @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
-                    return request==null?null:onionDenied(request);
-                }
-            });
-        }catch(RuntimeException ignored){}
+            // Workers can survive their last WebView until storage cleanup
+            // finishes. Only the retired private profile stops all new
+            // fetches; ordinary browsing retains its independent Tor guard.
+            existing.controller.setServiceWorkerClient(existing.privateProfile?RETIRED_PRIVATE_CLIENT:ORDINARY_GUARD);
+        }catch(RuntimeException ignored){
+            // If replacement is unavailable, the old callback already sees
+            // the retired flag and blocks private traffic without any tabs.
+        }
     }
 }
