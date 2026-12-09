@@ -139,9 +139,12 @@ public final class BrowserPublicBenchmarkProbe extends Instrumentation {
                 JSONObject a=off.getJSONObject("site").getJSONObject("metrics"),b=on.getJSONObject("site").getJSONObject("metrics");
                 boolean sameSuite=off.getJSONObject("site").optString("version").equals(on.getJSONObject("site").optString("version"))&&
                     suite(off.getJSONObject("site")).equals(suite(on.getJSONObject("site")));
-                receipt.put("matching_site_suite",sameSuite);
-                if(sameSuite)receipt.put("reported_blocked_difference",b.getInt("blocked")-a.getInt("blocked"));
-                state=sameSuite?"both_runs_measured":"site_suite_changed";
+                boolean comparableFilters=sameFilterInputs(off,on);
+                receipt.put("matching_site_suite",sameSuite)
+                    .put("matching_filter_generation",comparableFilters)
+                    .put("full_subscriptions_active",comparableFilters&&on.getJSONObject("filters_at_end").getBoolean("subscriptions_loaded"));
+                if(sameSuite&&comparableFilters)receipt.put("reported_blocked_difference",b.getInt("blocked")-a.getInt("blocked"));
+                state=!sameSuite?"site_suite_changed":!comparableFilters?"filter_generation_changed_between_arms":"both_runs_measured";
             }else state="inconclusive";
         }catch(Exception|AssertionError failure){
             try{receipt.put("runner_error",failure.getClass().getSimpleName()+": "+failure.getMessage());}catch(Exception ignored){}
@@ -210,6 +213,25 @@ public final class BrowserPublicBenchmarkProbe extends Instrumentation {
             }catch(RuntimeException|java.io.IOException unavailable){out.put("screenshot","unavailable");}
         }
         return out;
+    }
+
+    private static boolean sameFilterInputs(JSONObject off,JSONObject on)throws Exception{
+        JSONObject reference=off.getJSONObject("filters_at_start");
+        boolean subscribed=reference.getBoolean("subscriptions_loaded");
+        String digest=reference.getString("sha256");
+        // An empty digest can only represent the built-in bootstrap; never
+        // compare two unidentifiable, supposedly fully loaded generations.
+        if(subscribed&&!digest.matches("[a-f0-9]{64}"))return false;
+        int rules=reference.getInt("network_rules_including_bootstrap");
+        for(JSONObject arm:new JSONObject[]{off,on}){
+            for(String edge:new String[]{"filters_at_start","filters_at_end"}){
+                JSONObject current=arm.getJSONObject(edge);
+                if(current.getBoolean("subscriptions_loaded")!=subscribed||
+                   !digest.equals(current.getString("sha256"))||
+                   current.getInt("network_rules_including_bootstrap")!=rules)return false;
+            }
+        }
+        return true;
     }
 
     private static java.util.SortedSet<String> suite(JSONObject site)throws Exception{
