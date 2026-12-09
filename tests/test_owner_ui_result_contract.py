@@ -27,6 +27,20 @@ def test_observation_survives_single_address_family_failure():
     assert 'if(!ipv6.isEmpty()&&!oldIpv6.isEmpty())' in vpn
     assert '!before.stable(after)||!first.stable(afterEgress)||!sameTunnel(tunnelBefore,tunnelAfter,active)' in vpn
 
+def test_exit_country_label_is_historical_and_bound_to_the_actual_profile():
+    vpn=method(source("ControlVpnVerification.java"),"static JSONObject observeExit(","private static final class SpeedSample")
+    assert "ourTunnel&&fullRoute&&!country.isEmpty()" in vpn
+    assert "recordExitObservation(context,profile" in vpn
+    profile=method(source("ControlPrivateVpn.java"),"static synchronized boolean recordExitObservation(","static synchronized void rememberExit(")
+    assert "sameExitProfile(observedProfile,exitProfileIdentity(c))" in profile
+    assert "tunnelGeneration!=TUNNEL_GENERATION.get()" in profile and "observedUnderlay!=underlayGeneration()" in profile
+    assert 'new JSONObject().put("country",country).put("observed_ms",observedMillis)' in profile
+    assert '"public_ipv4"' not in profile and '"public_ipv6"' not in profile
+    picker=method(source("MainActivity.java"),"private void showSavedVpnExits()","private void showFreeVpnConfigSetup()")
+    assert "savedExitObservation(this,names[i])" in picker and "Exit country not measured" in picker
+    assert "selectExit(this,names[i])" in picker
+
+
 def test_sustained_observation_never_treats_an_unstable_address_family_as_replacement():
     vpn=source("ControlVpnVerification.java").split("static JSONObject measureSustained(",1)[1]
     assert "first.stable(end)" in vpn and "sameTunnel(vpn,after,active)" in vpn

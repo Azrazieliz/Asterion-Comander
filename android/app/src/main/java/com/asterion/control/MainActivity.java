@@ -1147,10 +1147,23 @@ public final class MainActivity extends Activity {
       String[] names=ControlPrivateVpn.savedExitNames(this);
       AlertDialog.Builder menu=new AlertDialog.Builder(this).setTitle("Saved VPN exits").setNegativeButton("Close",null);
       if(names.length==0)menu.setMessage("Save a configured WireGuard exit here to switch back to it. Its provider determines the public location.");
-      else menu.setItems(names,(d,i)->{
-        try{ControlPrivateVpn.selectExit(this,names[i]);requestVpnConsentAndConnect();}
-        catch(Exception e){toast(e.getMessage());}
-      });
+      else{
+        String[] labels=names.clone();
+        for(int i=0;i<names.length;i++){
+          JSONObject observed=ControlPrivateVpn.savedExitObservation(this,names[i]);
+          if(observed==null)labels[i]+=" · Exit country not measured";
+          else{
+            String code=observed.getString("country");
+            String date=java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+              .format(new java.util.Date(observed.getLong("observed_ms")));
+            labels[i]+=" · "+new Locale("",code).getDisplayCountry()+" observed "+date;
+          }
+        }
+        menu.setItems(labels,(d,i)->{
+          try{ControlPrivateVpn.selectExit(this,names[i]);requestVpnConsentAndConnect();}
+          catch(Exception e){toast(e.getMessage());}
+        });
+      }
       if(ControlPrivateVpn.configured(this))menu.setPositiveButton("Save current exit",(d,w)->{
         EditText name=input("",false,"Provider or location name");
         new AlertDialog.Builder(this).setTitle("Name this exit").setView(name).setNegativeButton("Cancel",null)

@@ -61,6 +61,13 @@ final class VpnEvidencePolicy {
     static boolean freshNativeWire(long observedUnix,long age,long maxAge){
         return observedUnix>0&&age>=0&&age<=maxAge;
     }
+    static boolean validExitCountry(String code){
+        return code!=null&&code.matches("[A-Z]{2}")&&
+            java.util.Arrays.asList(java.util.Locale.getISOCountries()).contains(code);
+    }
+    static boolean sameExitProfile(String observed,String current){
+        return observed!=null&&!observed.isEmpty()&&observed.equals(current);
+    }
     static boolean sameUnderlay(long observed,long current){
         return observed>=0&&observed==current;
     }

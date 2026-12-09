@@ -64,6 +64,14 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.excludesPairedHost(split,host,true));
         expect(false,VpnEvidencePolicy.excludesPairedHost(java.util.List.of(network),host,false));
         expect(false,VpnEvidencePolicy.excludesPairedHost(java.util.List.of(),host,false));
+        expect(true,VpnEvidencePolicy.validExitCountry("JP"));
+        expect(false,VpnEvidencePolicy.validExitCountry("XX"));
+        expect(false,VpnEvidencePolicy.validExitCountry("ZZ"));
+        expect(false,VpnEvidencePolicy.validExitCountry("jp"));
+        expect(false,VpnEvidencePolicy.validExitCountry("JP\n"));
+        expect(false,VpnEvidencePolicy.sameExitProfile("",""));
+        expect(false,VpnEvidencePolicy.sameExitProfile("observed","changed"));
+        expect(true,VpnEvidencePolicy.sameExitProfile("observed","observed"));
         expect(true,VpnEvidencePolicy.sameUnderlay(0,0));
         expect(false,VpnEvidencePolicy.sameUnderlay(0,1));
         expect(false,VpnEvidencePolicy.sameUnderlay(0,2)); // A -> B -> A cannot reuse A's original receipt

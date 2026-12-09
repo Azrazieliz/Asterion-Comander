@@ -464,6 +464,47 @@ final class ControlPrivateVpn {
     java.util.Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
     return names.toArray(new String[0]);
   }
+  private static String exitProfileIdentity(String encrypted,boolean full)throws Exception{
+    if(encrypted.isEmpty())return "";
+    byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
+        .digest(((full?"full\n":"private\n")+encrypted).getBytes(StandardCharsets.UTF_8));
+    return Base64.encodeToString(digest,Base64.NO_WRAP|Base64.URL_SAFE);
+  }
+  static String exitProfileIdentity(Context c)throws Exception{
+    SharedPreferences settings=pref(c);
+    return exitProfileIdentity(settings.getString("encrypted_configuration",""),
+                               settings.getBoolean("allow_full_tunnel",false));
+  }
+  // Store only the corroborated country and timestamp, never a public IP
+  // or any key. Measuring a direct connection cannot label a tunnel.
+  static synchronized boolean recordExitObservation(Context c,String observedProfile,long tunnelGeneration,
+      long observedUnderlay,String country,long observedMillis)throws Exception{
+    if(!VpnEvidencePolicy.sameExitProfile(observedProfile,exitProfileIdentity(c))||
+       !VpnEvidencePolicy.validExitCountry(country)||observedMillis<=0||TRANSITION.get()||!tunnelUp()||
+       tunnelGeneration!=TUNNEL_GENERATION.get()||observedUnderlay!=underlayGeneration())return false;
+    SharedPreferences settings=pref(c);
+    JSONObject stored=new JSONObject(settings.getString("saved_exit_observations_v1","{}"));
+    JSONObject profiles=new JSONObject(settings.getString("saved_exits","{}"));
+    JSONObject keep=new JSONObject();
+    java.util.Iterator<String> names=profiles.keys();
+    while(names.hasNext()){
+      JSONObject row=profiles.getJSONObject(names.next());
+      String id=exitProfileIdentity(row.getString("profile"),row.getBoolean("full"));
+      JSONObject known=stored.optJSONObject(id);
+      if(known!=null)keep.put(id,known);
+    }
+    keep.put(observedProfile,new JSONObject().put("country",country).put("observed_ms",observedMillis));
+    return settings.edit().putString("saved_exit_observations_v1",keep.toString()).commit();
+  }
+  static synchronized JSONObject savedExitObservation(Context c,String name)throws Exception{
+    SharedPreferences settings=pref(c);
+    JSONObject row=new JSONObject(settings.getString("saved_exits","{}")).optJSONObject(name);
+    if(row==null)return null;
+    String id=exitProfileIdentity(row.getString("profile"),row.getBoolean("full"));
+    JSONObject stored=new JSONObject(settings.getString("saved_exit_observations_v1","{}")).optJSONObject(id);
+    return stored!=null&&VpnEvidencePolicy.validExitCountry(stored.optString("country"))&&stored.optLong("observed_ms")>0?
+        new JSONObject().put("country",stored.getString("country")).put("observed_ms",stored.getLong("observed_ms")):null;
+  }
   static synchronized void rememberExit(Activity owner,String label)throws Exception{
     requireLocal(owner);
     String name=label.strip();

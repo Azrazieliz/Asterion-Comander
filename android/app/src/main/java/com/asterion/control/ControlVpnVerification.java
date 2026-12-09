@@ -97,6 +97,7 @@ final class ControlVpnVerification {
             JSONObject tunnelBefore=ControlPrivateVpn.status(context);
             if(tunnelBefore.optBoolean("transition_in_progress"))throw new IllegalStateException("VPN is changing; retry the measurement");
             boolean active=tunnelBefore.optBoolean("active");
+            String profile=before.vpn&&active?ControlPrivateVpn.exitProfileIdentity(context):"";
             Egress first=readEgress(before.network);
             String ipv4=first.ipv4,ipv6=first.ipv6;
             if(!first.any())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
@@ -128,7 +129,7 @@ final class ControlVpnVerification {
                         (!ipv6.isEmpty()&&reported.equals(android.net.InetAddresses.parseNumericAddress(ipv6)));
                 }
             }catch(Exception invalid){}
-            if(!matches||!country.matches("[A-Z]{2}")||"XX".equals(country))country="";
+            if(!matches||!VpnEvidencePolicy.validExitCountry(country))country="";
             Egress afterEgress=readEgress(before.network);
             RouteSnapshot after=new RouteSnapshot(context);
             JSONObject tunnelAfter=ControlPrivateVpn.status(context);
@@ -159,8 +160,15 @@ final class ControlVpnVerification {
             boolean comparable=VpnEvidencePolicy.sameBaseline(handle,prefs.getLong("exit_normal_network",0),
                 boot,prefs.getInt("exit_normal_boot",-1),age,BASELINE_MAX_AGE_MS);
             boolean ourTunnel=tunnelAfter.optBoolean("verified_active_tunnel");
+            boolean fullRoute=VpnEvidencePolicy.fullRoute(before.vpn,before.validated,before.covered4,before.covered6,before.dns);
+            if(!profile.isEmpty()&&ourTunnel&&fullRoute&&!country.isEmpty()){
+                boolean retained=false;
+                try{retained=ControlPrivateVpn.recordExitObservation(context,profile,tunnelAfter.optLong("tunnel_generation",-1),
+                    before.underlay,country,receipt.getLong("measurement_timestamp_ms"));}catch(Exception unavailable){}
+                receipt.put("profile_country_observation_saved",retained);
+            }
             String previous=prefs.getString("exit_normal_country","");
-            if(!comparable||!ourTunnel||!VpnEvidencePolicy.fullRoute(before.vpn,before.validated,before.covered4,before.covered6,before.dns))
+            if(!comparable||!ourTunnel||!fullRoute)
                 return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
             receipt.put("baseline_country_code",previous);
             String oldIpv4=prefs.getString("exit_normal_ipv4",""),oldIpv6=prefs.getString("exit_normal_ipv6","");
