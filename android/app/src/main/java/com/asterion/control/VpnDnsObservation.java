@@ -34,6 +34,18 @@ final class VpnDnsObservation {
                 throw new IllegalArgumentException("Invalid delegated DNS zone");
         return name;
     }
+    static java.util.Set<String> expectedResolvers(String raw){
+        TreeSet<String> exact=new TreeSet<>();
+        if(raw.strip().isEmpty())return java.util.Collections.unmodifiableSet(exact);
+        String[] parts=raw.split(",",-1);
+        if(parts.length>16)throw new IllegalArgumentException("Expected at most 16 resolver addresses");
+        for(String part:parts){
+            String ip=publicAddress(part.strip());
+            if(ip.isEmpty())throw new IllegalArgumentException("Expected a numeric public resolver address");
+            exact.add(ip);
+        }
+        return java.util.Collections.unmodifiableSet(exact);
+    }
     private static JSONObject request(Network network,VpnUploadObservation.Config observer,String path,
                                       boolean create,BooleanSupplier authority)throws Exception{
         if(!authority.getAsBoolean())throw new IllegalStateException("Observer or DNS route changed");

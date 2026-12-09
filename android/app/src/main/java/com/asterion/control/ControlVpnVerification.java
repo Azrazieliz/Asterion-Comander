@@ -567,6 +567,12 @@ final class ControlVpnVerification {
                 .put("a_query_observed",trace.ipv4QueryObserved).put("aaaa_query_observed",trace.ipv6QueryObserved)
                 .put("control_tunnel_peer_traffic_observed",peer).put("external_resolver_observation",true)
                 .put("whole_device_leak_free_verified",false);
+            if(!baseline&&peer&&!observer.expectedResolvers.isEmpty()){
+                java.util.List<String> outside=new java.util.ArrayList<>(trace.resolvers);
+                outside.removeAll(observer.expectedResolvers);
+                result.put("expected_resolver_list_checked",true)
+                    .put("unexpected_resolvers",new org.json.JSONArray(outside));
+            }else result.put("expected_resolver_list_checked",false);
             if(baseline){
                 boolean saved=handle!=0&&bootCount(context)>=0;
                 if(saved&&!bindBaseline(context,prefs.edit()

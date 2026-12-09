@@ -1047,16 +1047,19 @@ public final class MainActivity extends Activity {
     page.heading("Optional DNS test zone");
     EditText dnsZone=input("",false,"probe.example (delegated to this observer)");
     page.add(page.body,dnsZone);page.gap(9);
+    page.heading("Optional expected VPN resolvers");
+    EditText expected=input("",false,"Public resolver IPs, separated by commas");
+    page.add(page.body,expected);page.gap(9);
     TextView feedback=page.text("Do not enter your pairing token or WireGuard private key.",13,DesignSystem.MUTED,false);
     feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     page.add(page.body,feedback);
     page.bottomAction("Save receiver",()->{
       try{
         ControlPrivateVpn.configureUploadObserver(this,endpoint.getText().toString().strip(),
-            credential.getText().toString().strip(),dnsZone.getText().toString().strip());
+            credential.getText().toString().strip(),dnsZone.getText().toString().strip(),expected.getText().toString().strip());
         credential.setText("");page.dialog.dismiss();showVpnUploadActions();
       }catch(IllegalArgumentException invalid){
-        feedback.setText("Check the HTTPS receiver URL, its separate key, and the optional delegated DNS zone.");
+        feedback.setText("Check the HTTPS receiver URL, observer key, and optional DNS zone and resolver addresses.");
       }catch(Exception unavailable){feedback.setText("Could not save the receiver securely.");}
     });
     page.show();
@@ -1116,6 +1119,15 @@ public final class MainActivity extends Activity {
               case "partially_shared_resolvers"->"\nSome resolvers were shared with the direct sample.";
               default->"\nNo matched direct sample or verified tunnel evidence.";
             };
+            if(row.optBoolean("expected_resolver_list_checked")){
+              JSONArray unexpected=row.getJSONArray("unexpected_resolvers");
+              if(unexpected.length()==0)summary+="\nThe observed resolvers matched your configured list.";
+              else{
+                java.util.List<String> outside=new java.util.ArrayList<>();
+                for(int i=0;i<unexpected.length();i++)outside.add(unexpected.getString(i));
+                summary+="\nUnexpected DNS resolvers: "+String.join(", ",outside);
+              }
+            }
           }catch(Exception unavailable){
             summary="No authoritative DNS observation. Check the delegated zone, observer and current network.";
           }

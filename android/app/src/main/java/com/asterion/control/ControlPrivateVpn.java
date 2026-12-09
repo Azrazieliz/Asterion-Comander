@@ -128,12 +128,12 @@ final class ControlPrivateVpn {
   }
   private static final String UPLOAD_OBSERVER_KEY="vpn_upload_observer_v1";
   private static final byte[] UPLOAD_OBSERVER_AAD="Asterion Control upload observer v1".getBytes(StandardCharsets.UTF_8);
-  static synchronized void configureUploadObserver(Activity owner,String url,String observerKey,String dnsZone)throws Exception{
+  static synchronized void configureUploadObserver(Activity owner,String url,String observerKey,String dnsZone,String expectedResolvers)throws Exception{
     requireLocal(owner);
-    VpnUploadObservation.Config value=new VpnUploadObservation.Config(url,observerKey,"",dnsZone);
+    VpnUploadObservation.Config value=new VpnUploadObservation.Config(url,observerKey,"",dnsZone,expectedResolvers);
     Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
     cipher.init(Cipher.ENCRYPT_MODE,key());cipher.updateAAD(UPLOAD_OBSERVER_AAD);
-    JSONObject contents=new JSONObject().put("url",value.uri.toString()).put("key",value.key).put("dns_zone",value.dnsZone);
+    JSONObject contents=new JSONObject().put("url",value.uri.toString()).put("key",value.key).put("dns_zone",value.dnsZone).put("expected_resolvers",String.join(",",value.expectedResolvers));
     String sealed=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+":"+
         Base64.encodeToString(cipher.doFinal(contents.toString().getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
     if(!pref(owner).edit().putString(UPLOAD_OBSERVER_KEY,sealed).commit())
@@ -157,7 +157,7 @@ final class ControlPrivateVpn {
     Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
     cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,iv));cipher.updateAAD(UPLOAD_OBSERVER_AAD);
     JSONObject contents=new JSONObject(new String(cipher.doFinal(Base64.decode(envelope[1],Base64.DEFAULT)),StandardCharsets.UTF_8));
-    return new VpnUploadObservation.Config(contents.getString("url"),contents.getString("key"),uploadObserverRevision(sealed),contents.optString("dns_zone",""));
+    return new VpnUploadObservation.Config(contents.getString("url"),contents.getString("key"),uploadObserverRevision(sealed),contents.optString("dns_zone",""),contents.optString("expected_resolvers",""));
   }
   private static String uploadObserverRevision(String sealed)throws Exception{
     if(sealed.isEmpty())return "";

@@ -43,9 +43,11 @@ final class VpnUploadObservation {
     static final class Config {
         final URI uri;
         final String key,revision,dnsZone;
-        Config(String uri,String key,String revision,String dnsZone){
+        final java.util.Set<String> expectedResolvers;
+        Config(String uri,String key,String revision,String dnsZone,String expectedResolvers){
             this.uri=endpoint(uri);validateKey(key);this.key=key;this.revision=revision;
             this.dnsZone=VpnDnsObservation.zone(dnsZone);
+            this.expectedResolvers=VpnDnsObservation.expectedResolvers(expectedResolvers);
         }
     }
     static final class Sample{
