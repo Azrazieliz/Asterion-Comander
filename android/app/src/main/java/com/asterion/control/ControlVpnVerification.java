@@ -129,6 +129,33 @@ final class ControlVpnVerification {
         }
     }
 
+    record RotationSample(String ipv4,String ipv6,String country,long physical,long underlay){}
+    /** Exclusive switch worker sample, bound to an installed tunnel generation
+     * rather than writing or reusing the normal direct-network baseline. */
+    static RotationSample rotationSample(Context c,long generation)throws Exception{
+        if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
+        try{
+            latestExit=null;
+            RouteSnapshot before=new RouteSnapshot(c);
+            JSONObject tunnelBefore=ControlPrivateVpn.status(c);
+            if(!before.fullTunnelRoute()||!tunnelBefore.optBoolean("active")||
+                !tunnelBefore.optBoolean("transition_in_progress")||generation<0||
+                tunnelBefore.optLong("tunnel_generation",-1)!=generation)
+                throw new IllegalStateException("rotation_tunnel_unverified");
+            Egress first=readEgress(before.network);
+            Countries location=readCountries(before.network,first);
+            if(!"IPv4 and IPv6".equals(VpnEvidencePolicy.countryFamilyEvidence(location.ipv4(),location.ipv6())))
+                throw new IllegalStateException("rotation_exit_country_unverified");
+            Egress last=readEgress(before.network);
+            RouteSnapshot after=new RouteSnapshot(c);
+            JSONObject tunnelAfter=ControlPrivateVpn.status(c);
+            if(!before.stable(after)||!first.stable(last)||!measuredPeer(tunnelBefore,tunnelAfter)||
+                tunnelAfter.optLong("tunnel_generation",-1)!=generation)
+                throw new IllegalStateException("rotation_route_changed_during_check");
+            return new RotationSample(first.ipv4,first.ipv6,location.ipv4(),before.physicalNetwork,before.underlay);
+        }finally{MEASURING.set(false);}
+    }
+
     /** Separate, quick owner-triggered egress observation. Cloudflare's
      * reported country is useful evidence, not proof of city/GPS location or
      * a guaranteed provider country. No speed or provider trust claim. */
@@ -223,7 +250,7 @@ final class ControlVpnVerification {
             // country inspected. It cannot inherit Control's handshake,
             // connection proof, saved-profile receipt or route protection.
             boolean externalVpn=!active;
-            if((!ourTunnel&&!externalVpn)||(!fullRoute&&!externalVpn))
+            if(!externalVpn&&(!ourTunnel||!fullRoute||profile.isEmpty()))
                 return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
             long exactGeneration=tunnelAfter.optLong("tunnel_generation",-1);
             if(!comparable){

@@ -199,6 +199,13 @@ final class VpnEvidencePolicy {
         return dualFamily&&validExitCountry(requested)&&requested.equals(observed)&&measured>0&&now>=measured&&
             now-measured<=24L*60*60*1000;
     }
+    static boolean verifiedRegionalSwitch(String target,String beforeCountry,String afterCountry,
+                                          long beforePhysical,long afterPhysical,long beforeUnderlay,long afterUnderlay,
+                                          String before4,String before6,String after4,String after6){
+        return validExitCountry(target)&&target.equals(afterCountry)&&validExitCountry(beforeCountry)&&
+            beforePhysical!=0&&beforePhysical==afterPhysical&&sameUnderlay(beforeUnderlay,afterUnderlay)&&
+            "both_public_addresses_changed".equals(observedAddressReplacement(before4,before6,after4,after6));
+    }
     static String observedCountry(String ipv4,String ipv6){
         boolean a=validExitCountry(ipv4),b=validExitCountry(ipv6);
         if(a&&b)return ipv4.equals(ipv6)?ipv4:"";

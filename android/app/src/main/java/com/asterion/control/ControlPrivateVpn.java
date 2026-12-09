@@ -51,11 +51,13 @@ import javax.crypto.spec.GCMParameterSpec;
 final class ControlPrivateVpn {
   private static final String PREF="owner_private_vpn_v1";
   private static final String KEY_ALIAS="asterion_control_wg_config_v1";
+  private static final String LOCKDOWN_PROFILE="owner_lockdown_profile_v1";
   private static final java.util.concurrent.ExecutorService WORKER=Executors.newSingleThreadExecutor();
   // Proof retries must never delay an owner-requested disconnect.
   private static final java.util.concurrent.ScheduledExecutorService PROOF_WORKER=Executors.newSingleThreadScheduledExecutor();
   private static final Handler MAIN=new Handler(Looper.getMainLooper());
   private static volatile GoBackend backend;
+  private static volatile boolean runtimeProfileUncertain;
   private static final java.util.concurrent.atomic.AtomicBoolean TRANSITION=new java.util.concurrent.atomic.AtomicBoolean(false);
   private static volatile String connectionState="off";
   private static final java.util.concurrent.atomic.AtomicLong TUNNEL_GENERATION=new java.util.concurrent.atomic.AtomicLong();
@@ -92,7 +94,7 @@ final class ControlPrivateVpn {
         TUNNEL_GENERATION.incrementAndGet();
         coexistenceProof=null;
         connectionState=state==State.UP?"tunnel_up":"off";
-        if(state!=State.UP)activeLan=null;
+        if(state!=State.UP){activeLan=null;runtimeProfileUncertain=false;}
       }
     }
   };
@@ -205,7 +207,9 @@ final class ControlPrivateVpn {
         VpnEvidencePolicy.sameExitProfile(profile,exitProfileIdentity(c));
   }
   private static String decrypt(Context c)throws Exception{
-    String encoded=pref(c).getString("encrypted_configuration","");
+    return decryptConfiguration(pref(c).getString("encrypted_configuration",""));
+  }
+  private static String decryptConfiguration(String encoded)throws Exception{
     String[] fields=encoded.split(":",-1);
     if(fields.length!=2||fields[0].isEmpty()||fields[1].isEmpty())
       throw new IllegalStateException("No usable encrypted WireGuard config");
@@ -528,7 +532,7 @@ final class ControlPrivateVpn {
     // Keep the existing Keystore and single encrypted configuration.
     String encrypted=encrypt(text);
     if(!pref(context).edit().putString("encrypted_configuration",encrypted)
-        .putBoolean("allow_full_tunnel",full).remove("provider_attempt").remove("requested_exit_country")
+        .putBoolean("allow_full_tunnel",full).remove("provider_attempt").remove("requested_exit_country").remove(LOCKDOWN_PROFILE)
         .putString("provider_enrollment_state",enrollment).commit())
       throw new IllegalStateException("Could not save encrypted config");
   }
@@ -546,6 +550,7 @@ final class ControlPrivateVpn {
     return Base64.encodeToString(digest,Base64.NO_WRAP|Base64.URL_SAFE);
   }
   static String exitProfileIdentity(Context c)throws Exception{
+    if(runtimeProfileUncertain)return "";
     SharedPreferences settings=pref(c);
     return exitProfileIdentity(settings.getString("encrypted_configuration",""),
                                settings.getBoolean("allow_full_tunnel",false));
@@ -641,11 +646,165 @@ final class ControlPrivateVpn {
     SharedPreferences settings=pref(owner);
     JSONObject row=new JSONObject(settings.getString("saved_exits","{}")).getJSONObject(expected.name());
     if(!settings.edit().putString("encrypted_configuration",row.getString("profile"))
-       .putBoolean("allow_full_tunnel",true).remove("provider_attempt")
+       .putBoolean("allow_full_tunnel",true).remove("provider_attempt").remove(LOCKDOWN_PROFILE)
        .putString("requested_exit_country",expected.country())
        .putString("provider_enrollment_state",row.getString("source")).commit())
       throw new java.io.IOException("Could not select this regional exit");
   }
+  private static boolean androidBlocksOutsideVpn(GoBackend instance){
+    try{return instance!=null&&instance.isAlwaysOn()&&instance.isLockdownEnabled();}
+    catch(Exception|LinkageError unavailable){return false;}
+  }
+  static synchronized boolean rememberForAndroidLockdown(Activity owner)throws Exception{
+    requireLocal(owner);
+    if(TRANSITION.get()||!pref(owner).getBoolean("allow_full_tunnel",false)||!tunnelUp()||
+        !ControlVpnVerification.installedFullRoute(owner))return false;
+    String profile=exitProfileIdentity(owner);
+    return !profile.isEmpty()&&pref(owner).edit().putString(LOCKDOWN_PROFILE,profile).commit();
+  }
+
+  static void registerAndroidAlwaysOn(Context context){
+    Context app=context.getApplicationContext();
+    GoBackend.setAlwaysOnCallback(()->{
+      if(!TRANSITION.compareAndSet(false,true))return;
+      WORKER.execute(()->{
+        try{
+          if(tunnelUp()||VpnService.prepare(app)!=null)return;
+          SharedPreferences settings=pref(app);
+          String profile=exitProfileIdentity(app);
+          if(profile.isEmpty()||!profile.equals(settings.getString(LOCKDOWN_PROFILE,""))||
+             !settings.getBoolean("allow_full_tunnel",false))return;
+          GoBackend instance=backend;
+          if(instance==null){instance=new GoBackend(app);backend=instance;}
+          if(!androidBlocksOutsideVpn(instance))return;
+          Config exact=parseAndValidate(decrypt(app),true);
+          if(instance.setState(TUNNEL,Tunnel.State.UP,exact)!=Tunnel.State.UP)
+            throw new IllegalStateException("always_on_start_failed");
+          long until=android.os.SystemClock.elapsedRealtime()+8000L;
+          while(!ControlVpnVerification.installedFullRoute(app)&&android.os.SystemClock.elapsedRealtime()<until)
+            Thread.sleep(250L);
+          if(!ControlVpnVerification.installedFullRoute(app)){
+            // Android blocks direct traffic, but this is not an admitted full route.
+            if(androidBlocksOutsideVpn(instance))instance.setState(TUNNEL,Tunnel.State.DOWN,null);
+            else runtimeProfileUncertain=true;
+            throw new IllegalStateException("always_on_route_unverified");
+          }
+          String identity=currentPairingIdentity(app);
+          if(!identity.isEmpty())scheduleNativeRefresh(app,TUNNEL_GENERATION.get(),identity,2L);
+          lastErrorCode="";
+        }catch(Exception|LinkageError unavailable){
+          lastErrorCode="always_on_restore_unverified";
+        }finally{
+          TRANSITION.set(false);AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
+        }
+      });
+    });
+  }
+
+  static boolean canSwitchProtected(Context c){
+    try{
+      return !TRANSITION.get()&&!runtimeProfileUncertain&&pref(c).getBoolean("allow_full_tunnel",false)&&tunnelUp()&&activeLan==null&&
+        androidBlocksOutsideVpn(backend)&&status(c).optBoolean("control_coexistence_roundtrip_verified");
+    }catch(Exception unavailable){return false;}
+  }
+
+  static void switchProtected(Activity owner,RegionalExit choice,Consumer<String> report){
+    requireLocal(owner);
+    Context c=owner.getApplicationContext();
+    if(!canSwitchProtected(c)||!TRANSITION.compareAndSet(false,true)){
+      report.accept("No switch started. Android’s block-without-VPN setting and a verified Windows relay are required.");return;
+    }
+    WORKER.execute(()->{
+      GoBackend instance=backend;
+      Config original=null;
+      boolean attempted=false,completed=false;
+      String refreshIdentity="";
+      long refreshGeneration=-1;
+      String message;
+      try{
+        String profile=exitProfileIdentity(c),identity=currentPairingIdentity(c);
+        long oldGeneration=TUNNEL_GENERATION.get();
+        if(profile.isEmpty()||identity.isEmpty()||profile.equals(choice.profile())||
+            !regionCandidates(c).contains(choice)||!androidBlocksOutsideVpn(instance)||activeLan!=null||
+            probeNativeReturn(c,true,identity)==null||!ControlVpnVerification.installedFullRoute(c))
+          throw new IllegalStateException("switch_admission_changed");
+        SharedPreferences settings=pref(c);
+        JSONObject row=new JSONObject(settings.getString("saved_exits","{}")).getJSONObject(choice.name());
+        String encrypted=row.getString("profile");
+        if(!choice.profile().equals(exitProfileIdentity(encrypted,true)))
+          throw new IllegalStateException("switch_target_changed");
+        original=parseAndValidate(decrypt(c),true);
+        Config next=parseAndValidate(decryptConfiguration(encrypted),true);
+        ControlVpnVerification.RotationSample before=ControlVpnVerification.rotationSample(c,oldGeneration);
+        if(!androidBlocksOutsideVpn(instance)||!profile.equals(exitProfileIdentity(c))||
+            TUNNEL_GENERATION.get()!=oldGeneration||!identity.equals(currentPairingIdentity(c))||
+            !regionCandidates(c).contains(choice))
+          throw new IllegalStateException("switch_authority_changed");
+        attempted=true;connectionState="switching_region";
+        if(instance.setState(TUNNEL,Tunnel.State.UP,next)!=Tunnel.State.UP)
+          throw new IllegalStateException("switch_start_unverified");
+        runtimeProfileUncertain=true;
+        long nextGeneration=TUNNEL_GENERATION.get();
+        if(nextGeneration==oldGeneration||!androidBlocksOutsideVpn(instance))throw new IllegalStateException("switch_route_unverified");
+        NativeRoute fresh=awaitNativeReturn(c,true,identity,45000L);
+        if(fresh==null||!ControlVpnVerification.installedFullRoute(c))
+          throw new IllegalStateException("switch_control_route_unverified");
+        ControlVpnVerification.RotationSample after=ControlVpnVerification.rotationSample(c,nextGeneration);
+        synchronized(LAN_LOCK){
+          if(!androidBlocksOutsideVpn(instance)||TUNNEL_GENERATION.get()!=nextGeneration||!nativeRouteCurrent(c,fresh)||
+              !VpnEvidencePolicy.verifiedRegionalSwitch(choice.country(),before.country(),after.country(),
+                before.physical(),after.physical(),before.underlay(),after.underlay(),
+                before.ipv4(),before.ipv6(),after.ipv4(),after.ipv6()))
+            throw new IllegalStateException("switch_country_or_windows_unverified");
+          SharedPreferences.Editor publish=settings.edit().putString("encrypted_configuration",encrypted)
+              .putBoolean("allow_full_tunnel",true).putString("requested_exit_country",choice.country())
+              .putString("provider_enrollment_state",row.getString("source"));
+          if(profile.equals(settings.getString(LOCKDOWN_PROFILE,"")))publish.putString(LOCKDOWN_PROFILE,choice.profile());
+          if(!publish.commit())
+            throw new java.io.IOException("switch_configuration_not_saved");
+          runtimeProfileUncertain=false;coexistenceProof=new CoexistenceProof(null,fresh,nextGeneration);
+          connectionState="tunnel_up";lastErrorCode="";completed=true;
+        }
+        refreshIdentity=identity;refreshGeneration=nextGeneration;
+        message="Switched to "+new java.util.Locale("",choice.country()).getDisplayCountry()+
+            ". IPv4 and IPv6 changed and the Windows relay responded.";
+      }catch(Exception|LinkageError unavailable){
+        if(!attempted)message="No switch started. The previous connection was left in place.";
+        else{
+          message="Switch outcome unverified. Control did not disconnect to a direct route.";
+          runtimeProfileUncertain=true;coexistenceProof=null;lastErrorCode="protected_switch_unverified";
+          // Do not tear down a live tunnel if Android stopped blocking direct
+          // traffic. In that case the active profile stays explicitly unknown.
+          if(original!=null&&androidBlocksOutsideVpn(instance)){
+            try{
+              if(instance.setState(TUNNEL,Tunnel.State.UP,original)==Tunnel.State.UP&&androidBlocksOutsideVpn(instance)&&
+                  ControlVpnVerification.installedFullRoute(c)){
+                runtimeProfileUncertain=false;connectionState="tunnel_up";
+                String identity=currentPairingIdentity(c);long restored=TUNNEL_GENERATION.get();
+                NativeRoute release=awaitNativeReturn(c,true,identity,15000L);
+                if(nativeRouteCurrent(c,release)){
+                  coexistenceProof=new CoexistenceProof(null,release,restored);
+                  scheduleNativeRefresh(c,restored,identity,5L);
+                }
+                message="The requested exit was not verified. The previous WireGuard profile was restored.";
+              }
+            }catch(Exception|LinkageError recovery){runtimeProfileUncertain=true;}
+          }
+        }
+      }finally{
+        TRANSITION.set(false);AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
+      }
+      if(completed&&refreshGeneration>=0){
+        try{scheduleNativeRefresh(c,refreshGeneration,refreshIdentity,5L);}
+        catch(java.util.concurrent.RejectedExecutionException ignored){}
+      }
+      ControlEventJournal.write(c,"vpn_region_switch","owner_ui",completed?"completed":"unverified",
+        completed?"dual_family_and_relay_verified":"no_new_verified_exit",0);
+      final String result=message;
+      MAIN.post(()->report.accept(result));
+    });
+  }
+
   static synchronized void rememberExit(Activity owner,String label)throws Exception{
     requireLocal(owner);
     String name=label.strip();
@@ -670,7 +829,7 @@ final class ControlPrivateVpn {
     SharedPreferences settings=pref(owner);
     JSONObject row=new JSONObject(settings.getString("saved_exits","{}")).getJSONObject(name);
     if(!settings.edit().putString("encrypted_configuration",row.getString("profile"))
-       .putBoolean("allow_full_tunnel",row.getBoolean("full")).remove("provider_attempt")
+       .putBoolean("allow_full_tunnel",row.getBoolean("full")).remove("provider_attempt").remove(LOCKDOWN_PROFILE)
        .putString("requested_exit_country",savedExitTarget(owner,name))
        .putString("provider_enrollment_state",row.getString("source")).commit())
       throw new java.io.IOException("Could not select this exit");
@@ -1071,6 +1230,8 @@ final class ControlPrivateVpn {
     if(!TRANSITION.compareAndSet(false,true)){report.accept("VPN operation already in progress");return;}
     WORKER.submit(()->{
       try{
+        if(!pref(context).edit().remove(LOCKDOWN_PROFILE).commit())
+          throw new java.io.IOException("Could not clear the protected restart approval");
         GoBackend instance=backend;
         if(instance!=null){
           Tunnel.State after=instance.setState(TUNNEL,Tunnel.State.DOWN,null);
@@ -1146,7 +1307,9 @@ final class ControlPrivateVpn {
       .put("transition_in_progress",TRANSITION.get())
       .put("backend","wireguard_go")
       .put("active",up)
-      .put("state",TRANSITION.get()?connectionState:up?"tunnel_up":connectionState)
+      .put("active_profile_verified",up&&!runtimeProfileUncertain)
+      .put("android_blocks_traffic_without_vpn",up&&androidBlocksOutsideVpn(backend))
+      .put("state",TRANSITION.get()?connectionState:up?(runtimeProfileUncertain?"profile_unverified":"tunnel_up"):connectionState)
       .put("configuration_present",!pref(c).getString("encrypted_configuration","").isEmpty())
       .put("configuration_encrypted_at_rest",true)
       .put("full_tunnel_owner_approved",pref(c).getBoolean("allow_full_tunnel",false))

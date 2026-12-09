@@ -1260,14 +1260,16 @@ public final class MainActivity extends Activity {
       rowTitle(privacy,"Public IP and location",null,icon("globe",DesignSystem.TEAL,23));
       gap(privacy,12);
       String current=systemVpn?"Another Android VPN is active. Its public exit has not been checked here.":
-        active?(full?"VPN connected. Public exit not checked.":"Private routes only. Public location is not protected."):
+        active?(tunnel.optBoolean("active_profile_verified")?
+          full?"VPN connected. Public exit not checked.":"Private routes only. Public location is not protected.":
+          "VPN active; the current profile could not be verified."):
         "VPN off. Sites can see your direct IP.";
       TextView publicStatus=t(current,19,DesignSystem.TEXT,true);wide(privacy,publicStatus);
       TextView exitEvidence=t("",13,DesignSystem.MUTED,false);
       exitEvidence.setVisibility(View.GONE);wide(privacy,exitEvidence);
       gap(privacy,9);
       wide(privacy,t("Sites can infer a country from the public IP. Control Browser blocks device location by default; that does not change the IP country.",13,DesignSystem.MUTED,false));
-      if(!target.isEmpty()&&!systemVpn){
+      if(!target.isEmpty()&&!systemVpn&&(!active||tunnel.optBoolean("active_profile_verified"))){
         gap(privacy,6);wide(privacy,t("Requested exit: "+exitCountryName(target),13,DesignSystem.TEXT,true));
       }
       if(active||systemVpn){
@@ -1281,6 +1283,16 @@ public final class MainActivity extends Activity {
       }
       page.add(page.body,privacy);
       page.heading("Exit and connection");
+      if(active&&full&&!tunnel.optBoolean("transition_in_progress")){
+        if(ControlPrivateVpn.canSwitchProtected(this))
+          page.row("globe","Switch country without direct access","Pause traffic during the handoff using Android’s VPN block",()->{
+            page.dialog.dismiss();showRegionalExits(true);
+          });
+        else if(!tunnel.optBoolean("android_blocks_traffic_without_vpn"))
+          page.row("shield","Set up protected switching","Open Android’s Always-on VPN and block-without-VPN controls",()->{
+            page.dialog.dismiss();showProtectedSwitchSetup();
+          });
+      }
       if(!active&&!systemVpn&&!tunnel.optBoolean("transition_in_progress"))
         page.row("globe","Connect by country","Pick the destination; Control selects a recently checked saved profile",()->{
           page.dialog.dismiss();showRegionalExits();
@@ -1442,30 +1454,68 @@ public final class MainActivity extends Activity {
   private void clearPendingExitCheck(){
     pendingExitProfile="";pendingExitCountry="";pendingDirectExitEpoch=-1L;
   }
-  private void showRegionalExits(){
+  private void showProtectedSwitchSetup(){
+    new AlertDialog.Builder(this).setTitle("Protect traffic during a country switch")
+      .setMessage("Android’s Always-on VPN and Block connections without VPN settings pause ordinary traffic during a switch. "+
+        "Control needs a verified Windows relay instead of a paired LAN exception. "+
+        "If you enable both settings, this exact approved profile can also resume when Android restarts the VPN. Other apps may have no internet until the tunnel comes up.")
+      .setNegativeButton("Cancel",(d,w)->showVpnDetails())
+      .setPositiveButton("Open Android VPN settings",(d,w)->{
+        try{
+          if(!ControlPrivateVpn.rememberForAndroidLockdown(this)){toast("Start a verified full-phone profile first.");return;}
+          startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));
+        }catch(Exception unavailable){toast("Android VPN settings could not be opened.");}
+      }).show();
+  }
+  private void showRegionalExits(){showRegionalExits(false);}
+  private void showRegionalExits(boolean protectedSwitch){
     try{
-      if(activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("transition_in_progress")){
+      if(protectedSwitch?!ControlPrivateVpn.canSwitchProtected(this):
+          activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("transition_in_progress")){
         toast("Finish or disconnect the current VPN before changing regions.");showVpnDetails();return;
       }
       java.util.List<ControlPrivateVpn.RegionalExit> choices=new java.util.ArrayList<>(ControlPrivateVpn.regionCandidates(this));
+      if(protectedSwitch){
+        String current=ControlPrivateVpn.exitProfileIdentity(this);
+        choices.removeIf(choice->current.equals(choice.profile()));
+      }
       java.text.Collator order=java.text.Collator.getInstance();
       choices.sort((a,b)->order.compare(exitCountryName(a.country()),exitCountryName(b.country())));
-      OwnerWorkspace page=new OwnerWorkspace(this,"Connect by country");
-      page.add(page.body,page.text("Each suggestion is the most recently checked saved provider profile for that country. Control will recheck the exit after you approve connecting.",14,DesignSystem.MUTED,false));
+      OwnerWorkspace page=new OwnerWorkspace(this,protectedSwitch?"Switch country":"Connect by country");
+      page.add(page.body,page.text(protectedSwitch?
+        "Control rechecks both exit addresses and the Windows relay. Android keeps direct traffic blocked during the handoff; service may pause.":
+        "Each suggestion is the most recently checked saved provider profile for that country. Control will recheck the exit after you approve connecting.",14,DesignSystem.MUTED,false));
       if(choices.isEmpty())
         page.add(page.body,page.text("No saved profile matched on both IPv4 and IPv6 in the last day. Import or check a saved profile first. No country will be guessed.",14,DesignSystem.TEXT,true));
       for(ControlPrivateVpn.RegionalExit choice:choices){
         String checked=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
           .format(new java.util.Date(choice.observedMillis()));
         page.row("globe",exitCountryName(choice.country()),choice.name()+" · Checked "+checked,()->{
+          if(protectedSwitch){
+            new AlertDialog.Builder(this).setTitle("Switch to "+exitCountryName(choice.country())+"?")
+              .setMessage("Use "+choice.name()+". Control will check your current and new public exits using ipify and Cloudflare. Internet access can briefly pause.")
+              .setNegativeButton("Cancel",null).setPositiveButton("Switch and verify",(dialog,which)->{
+                page.dialog.dismiss();
+                OwnerWorkspace progress=new OwnerWorkspace(this,"Switching VPN country");
+                progress.add(progress.body,progress.text("Checking the old and new exit and the Windows relay…",15,DesignSystem.TEXT,true));
+                progress.show();
+                ControlPrivateVpn.switchProtected(this,choice,result->{
+                  if(destroyed)return;
+                  if(progress.dialog.isShowing())progress.dialog.dismiss();
+                  new AlertDialog.Builder(this).setTitle("Country switch result").setMessage(result)
+                    .setPositiveButton("Done",(d,w)->showVpnDetails()).show();
+                });
+              }).show();
+            return;
+          }
           try{
             ControlPrivateVpn.selectRegionalExit(this,choice);
             page.dialog.dismiss();beginVerifiedVpnExit(choice.country());
           }catch(Exception changed){toast("This match changed. Reopen Connect by country to see current profiles.");}
         });
       }
-      page.row("storage","Saved VPN profiles","Manually choose or check a provider profile",()->{page.dialog.dismiss();showSavedVpnExits();});
-      page.row("settings","Import a country profile","Use an existing WireGuard profile from your provider",()->{
+      if(!protectedSwitch)page.row("storage","Saved VPN profiles","Manually choose or check a provider profile",()->{page.dialog.dismiss();showSavedVpnExits();});
+      if(!protectedSwitch)page.row("settings","Import a country profile","Use an existing WireGuard profile from your provider",()->{
         page.dialog.dismiss();showVpnImportType(true);
       });
       page.show();

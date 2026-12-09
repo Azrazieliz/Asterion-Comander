@@ -196,6 +196,18 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.eligibleRegionalExit("XX","XX",true,1000,2000));
         expect(false,VpnEvidencePolicy.eligibleRegionalExit("JP","JP",true,2000,1999));
         expect(false,VpnEvidencePolicy.eligibleRegionalExit("JP","JP",true,1000,86_401_001));
+        expect(true,VpnEvidencePolicy.verifiedRegionalSwitch("JP","FR","JP",18,18,4,4,
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2001:4860:4860::8888"));
+        expect(false,VpnEvidencePolicy.verifiedRegionalSwitch("JP","FR","NL",18,18,4,4,
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2001:4860:4860::8888"));
+        expect(false,VpnEvidencePolicy.verifiedRegionalSwitch("JP","FR","JP",18,19,4,4,
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2001:4860:4860::8888"));
+        expect(false,VpnEvidencePolicy.verifiedRegionalSwitch("JP","FR","JP",18,18,4,5,
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2001:4860:4860::8888"));
+        expect(false,VpnEvidencePolicy.verifiedRegionalSwitch("JP","FR","JP",18,18,4,4,
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2606:4700:4700::1111"));
+        expect(false,VpnEvidencePolicy.verifiedRegionalSwitch("JP","FR","JP",18,18,4,4,
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8",""));
         System.out.println("VpnEvidencePolicy: "+n+" assertions passed");
     }
 }

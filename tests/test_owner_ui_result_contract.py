@@ -388,3 +388,20 @@ def test_regional_profile_picker_uses_recent_authenticated_dual_family_history_o
     assert 'ControlPrivateVpn.selectRegionalExit(this,choice)' in workflow
     assert 'beginVerifiedVpnExit(choice.country())' in workflow
     assert 'No country will be guessed.' in workflow
+
+def test_in_place_vpn_switch_requires_os_lockdown_and_rechecks_before_publication():
+    vpn=source("ControlPrivateVpn.java")
+    assert 'instance.isAlwaysOn()&&instance.isLockdownEnabled()' in vpn
+    rotation=method(vpn,"static void switchProtected(","static synchronized void rememberExit(")
+    assert 'probeNativeReturn(c,true,identity)==null' in rotation
+    assert 'if(!androidBlocksOutsideVpn(instance)||!profile.equals(exitProfileIdentity(c))' in rotation
+    assert rotation.index('VpnEvidencePolicy.verifiedRegionalSwitch(')<rotation.index('if(!publish.commit())')
+    assert 'awaitNativeReturn(c,true,identity,45000L)' in rotation
+    assert 'original!=null&&androidBlocksOutsideVpn(instance)' in rotation
+    assert 'Tunnel.State.DOWN' not in rotation
+    always_on=method(vpn,"static void registerAndroidAlwaysOn(","static boolean canSwitchProtected(")
+    assert 'profile.equals(settings.getString(LOCKDOWN_PROFILE,""))' in always_on
+    assert 'if(!androidBlocksOutsideVpn(instance))return' in always_on
+    assert 'registerAndroidAlwaysOn(this)' in source("ControlApplication.java")
+    main=source("MainActivity.java")
+    assert 'Switch and verify' in main and 'ControlPrivateVpn.switchProtected(this,choice' in main
