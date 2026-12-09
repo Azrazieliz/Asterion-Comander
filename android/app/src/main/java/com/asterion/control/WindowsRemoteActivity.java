@@ -44,6 +44,17 @@ public final class WindowsRemoteActivity extends Activity {
   private volatile Connection current;
   private volatile boolean visible;
   private int generation=0,tapMode=0;
+  private boolean inventoryActive=false,uncertainInput=false,selectionRequired=false;
+  private Monitor selectedMonitor;
+  private String sessionWindows="",sessionPhone="";
+  private final DesktopReconnectPolicy retry=new DesktopReconnectPolicy();
+  private final Runnable watchdog=new Runnable(){
+    public void run(){
+      if(!visible)return;
+      maintainSession();
+      if(visible)ui.postDelayed(this,500);
+    }
+  };
   private FrameData displayed;
   private long gestureFrame=0,gestureTime=0;
   private int[] gestureStart;
@@ -101,38 +112,77 @@ public final class WindowsRemoteActivity extends Activity {
     selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
       public void onNothingSelected(AdapterView<?> p){}
       public void onItemSelected(AdapterView<?> p,View v,int position,long id){
-        if(!visible||position<0||position>=monitors.size())return;
-        Monitor selected=monitors.get(position);Connection old=current;
-        if(old==null||old.monitor!=selected)open(selected);
+        if(!visible||inventoryActive||!pairingCurrent()||selector.getSelectedItemPosition()!=position)return;
+        // The adapter always starts with an explicit unselected item.
+        if(position<=0||position>monitors.size())return;
+        Monitor selected=monitors.get(position-1);Connection old=current;
+        selectedMonitor=selected;selectionRequired=false;
+        if(old==null||!old.monitor.same(selected))open(selected);
       }
     });
     image.setOnTouchListener(this::touch);
   }
 
-  @Override protected void onResume(){super.onResume();visible=true;loadMonitors();}
-  @Override protected void onPause(){visible=false;generation++;stopCurrent();super.onPause();}
+  @Override protected void onResume(){
+    super.onResume();visible=true;loadMonitors();
+    ui.removeCallbacks(watchdog);ui.post(watchdog);
+  }
+  @Override protected void onPause(){
+    visible=false;generation++;ui.removeCallbacks(watchdog);stopCurrent();super.onPause();
+  }
   @Override protected void onDestroy(){inventory.shutdownNow();ui.removeCallbacksAndMessages(null);stopCurrent();super.onDestroy();}
   private String savedPc(){return pcPrefs.getString("token","");}
   private String savedPhone(){return agentPrefs.getString("token","");}
   private boolean remoteEnabled(){return AgentService.running&&agentPrefs.getBoolean(AgentService.PREF_REMOTE_ENABLED,false);}
-  private void note(String text){status.setText(text);}
+  private void note(String text){status.setText(uncertainInput?text+" · Previous input unconfirmed; inspect the screen before acting.":text);}
   private void clearImage(){
     gestureStart=null;gestureFrame=0;
     image.setImageDrawable(null);
-    if(displayed!=null){displayed.bitmap.recycle();displayed=null;}
+    // RenderThread can still own the old drawable. Do not recycle a displayed bitmap.
+    displayed=null;
   }
   private void stopCurrent(){
     Connection old=current;current=null;
-    if(old!=null)old.close();
+    if(old!=null){if(old.pending!=null)uncertainInput=true;old.close();}
     if(image!=null)clearImage();
   }
+  private boolean pairingCurrent(){
+    return remoteEnabled()&&sessionWindows.length()>=32&&sessionPhone.length()>=32&&
+        sessionWindows.equals(savedPc())&&sessionPhone.equals(savedPhone());
+  }
+  private Network activeNetwork(){return manager==null?null:manager.getActiveNetwork();}
   private void loadMonitors(){
     if(!visible)return;
-    int ticket=++generation;stopCurrent();monitors.clear();selector.setAdapter(null);
-    String windows=savedPc();
-    if(windows.length()<32||savedPhone().length()<32||!remoteEnabled()){
-      note("Pair your Windows computer and enable Control access first.");return;
+    generation++;stopCurrent();selectionRequired=false;
+    sessionWindows=savedPc();sessionPhone=savedPhone();retry.reset();
+    maintainSession();
+  }
+  private void maintainSession(){
+    if(!visible)return;
+    if(!pairingCurrent()){
+      if(current!=null)stopCurrent();
+      note("Pairing or remote access changed. Reconnect explicitly after authorizing access.");
+      return;
     }
+    Connection c=current;
+    if(c!=null){
+      long now=SystemClock.elapsedRealtime();
+      if(!c.valid()||!DesktopReconnectPolicy.fresh(now,c.lastFrameAt,c.openedAt)){
+        c.terminate("Display interrupted. Restoring the authenticated connection…");
+      }
+      return;
+    }
+    if(selectionRequired||inventoryActive)return;
+    if(activeNetwork()==null){note("Waiting for an active network…");return;}
+    if(retry.ready(SystemClock.elapsedRealtime()))refreshMonitors();
+  }
+  private void refreshMonitors(){
+    if(!visible||inventoryActive||!pairingCurrent())return;
+    Network route=activeNetwork();
+    if(route==null)return;
+    int ticket=++generation;stopCurrent();monitors.clear();selector.setAdapter(null);
+    String windows=sessionWindows,phone=sessionPhone;
+    inventoryActive=true;
     note("Reading the paired Windows displays…");
     inventory.execute(()->{
       try{
@@ -147,25 +197,47 @@ public final class WindowsRemoteActivity extends Activity {
           found.add(m);
         }
         ui.post(()->{
-          if(!visible||generation!=ticket||!windows.equals(savedPc()))return;
-          monitors.addAll(found);ArrayList<String> names=new ArrayList<>();int chosen=0;
-          for(int i=0;i<found.size();i++){Monitor m=found.get(i);names.add(m.label());if(m.index==1)chosen=i;}
+          if(!visible||generation!=ticket||!pairingCurrent()||!windows.equals(sessionWindows)||
+              !phone.equals(sessionPhone)||!route.equals(activeNetwork())){
+            inventoryActive=false;return;
+          }
+          monitors.addAll(found);ArrayList<String> names=new ArrayList<>();int chosen=-1,primary=0;
+          names.add("Select a display");
+          for(int i=0;i<found.size();i++){
+            Monitor m=found.get(i);names.add(m.label());if(m.index==1)primary=i;
+            if(selectedMonitor!=null&&selectedMonitor.same(m))chosen=i;
+          }
+          if(selectedMonitor==null)chosen=primary;
           ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
           adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-          selector.setAdapter(adapter);selector.setSelection(chosen);
-          open(found.get(chosen));
+          selector.setAdapter(adapter);selector.setSelection(chosen+1);
+          inventoryActive=false;
+          if(chosen<0){
+            selectionRequired=true;
+            note("The previous display changed. Select the intended monitor.");
+            return;
+          }
+          selectedMonitor=found.get(chosen);
+          open(selectedMonitor);
         });
       }catch(Exception error){ui.post(()->{
-        if(visible&&generation==ticket)note("Windows display inventory unavailable. Reconnect after the secure link is restored.");
+        inventoryActive=false;
+        if(visible&&generation==ticket){
+          retry.failed(SystemClock.elapsedRealtime());
+          note("Windows display inventory unavailable. Retrying the secure link…");
+        }
       });}
     });
   }
   private void open(Monitor monitor){
-    if(!visible)return;
+    if(!visible||!pairingCurrent())return;
+    Connection existing=current;
+    if(existing!=null&&existing.valid()&&existing.monitor.same(monitor))return;
     stopCurrent();
-    Network network=manager==null?null:manager.getActiveNetwork();
+    Network network=activeNetwork();
     if(network==null){note("No active network.");return;}
-    Connection connection=new Connection(monitor,network,savedPc(),savedPhone());
+    selectedMonitor=monitor;
+    Connection connection=new Connection(monitor,network,sessionWindows,sessionPhone);
     current=connection;note("Opening "+monitor.label()+"…");
     Thread reader=new Thread(connection::read,"asterion-native-desktop");reader.setDaemon(true);reader.start();
   }
@@ -185,9 +257,8 @@ public final class WindowsRemoteActivity extends Activity {
     }
     JSONObject json()throws Exception{return new JSONObject().put("index",index).put("left",left).put("top",top)
       .put("width",width).put("height",height);}
-    boolean matches(JSONObject other)throws Exception{
-      Monitor m=new Monitor(other);return index==m.index&&left==m.left&&top==m.top&&width==m.width&&height==m.height;
-    }
+    boolean same(Monitor m){return index==m.index&&left==m.left&&top==m.top&&width==m.width&&height==m.height;}
+    boolean matches(JSONObject other)throws Exception{return same(new Monitor(other));}
     String label(){return (index==0?"All displays":"Display "+index)+" · "+width+" × "+height;}
   }
   private static final class FrameData {
@@ -205,17 +276,21 @@ public final class WindowsRemoteActivity extends Activity {
     volatile boolean closed=false;
     volatile String pending=null;
     boolean bound=false;long lastSequence=0;
+    final long openedAt=SystemClock.elapsedRealtime();
+    volatile long lastFrameAt=0;
     Connection(Monitor monitor,Network network,String windows,String phone){
       this.monitor=monitor;this.network=network;this.windows=windows;this.phone=phone;
     }
     boolean valid(){
-      return !closed&&visible&&current==this&&network.equals(manager.getActiveNetwork())&&
+      return !closed&&visible&&current==this&&network.equals(activeNetwork())&&
         windows.length()>=32&&phone.length()>=32&&windows.equals(savedPc())&&phone.equals(savedPhone())&&remoteEnabled();
     }
     void close(){
       closed=true;writer.shutdownNow();
       Socket s=socket;if(s!=null)try{s.close();}catch(IOException ignored){}
-      FrameData unshown=latest.getAndSet(null);if(unshown!=null)unshown.bitmap.recycle();
+      synchronized(latest){
+        FrameData unshown=latest.getAndSet(null);if(unshown!=null)unshown.bitmap.recycle();
+      }
     }
     SSLSocket dial()throws Exception{
       CellularEndpoint endpoint=CellularEndpoint.load(WindowsRemoteActivity.this);
@@ -270,7 +345,7 @@ public final class WindowsRemoteActivity extends Activity {
                 if(current!=this||!id.equals(pending))return;
                 pending=null;
                 if(applied)note("Input applied · "+monitor.label());
-                else terminate("Input not confirmed. Reconnect before issuing another action.");
+                else {uncertainInput=true;terminate("Input not confirmed. Restoring the display…");}
               });continue;
             }
             if("error".equals(type)){reason="Windows display or input changed. Reconnect to verify the current screen.";break;}
@@ -289,9 +364,14 @@ public final class WindowsRemoteActivity extends Activity {
           Bitmap pixels=BitmapFactory.decodeByteArray(frame.payload,8,frame.payload.length-8,options);
           if(pixels==null)throw new IOException("Desktop pixels could not be decoded");
           lastSequence=sequence;
-          FrameData frameData=new FrameData(sequence,pixels),previous=latest.getAndSet(frameData);
-          if(previous!=null)previous.bitmap.recycle();
-          if(rendering.compareAndSet(false,true))ui.post(this::render);
+          FrameData frameData=new FrameData(sequence,pixels);
+          synchronized(latest){
+            if(closed||!valid()){pixels.recycle();break;}
+            FrameData previous=latest.getAndSet(frameData);
+            if(previous!=null)previous.bitmap.recycle();
+            lastFrameAt=frameData.received;
+            if(rendering.compareAndSet(false,true))ui.post(this::render);
+          }
         }
       }catch(Exception error){/* No raw credentials, addresses or worker details in the interface. */}
       finally{
@@ -304,8 +384,8 @@ public final class WindowsRemoteActivity extends Activity {
       FrameData frame=latest.getAndSet(null);
       if(frame!=null){
         if(valid()){
-          FrameData old=displayed;displayed=frame;image.setImageBitmap(frame.bitmap);
-          if(old==null)note("Live · "+monitor.label());else old.bitmap.recycle();
+          boolean first=displayed==null;displayed=frame;image.setImageBitmap(frame.bitmap);
+          if(first){retry.reset();note("Live · "+monitor.label());}
         }else frame.bitmap.recycle();
       }
       rendering.set(false);
@@ -313,7 +393,7 @@ public final class WindowsRemoteActivity extends Activity {
     }
     void terminate(String reason){
       if(current!=this)return;
-      stopCurrent();note(reason);
+      stopCurrent();retry.failed(SystemClock.elapsedRealtime());note(reason);
     }
     void dispatch(JSONObject payload,long frameId,long received)throws Exception{
       if(!valid()||output==null||pending!=null||SystemClock.elapsedRealtime()-received>1800)
@@ -321,7 +401,7 @@ public final class WindowsRemoteActivity extends Activity {
       String id=UUID.randomUUID().toString().replace("-","");
       JSONObject request=new JSONObject().put("type","input").put("id",id).put("frame_id",frameId)
         .put("payload",payload.put("monitor",monitor.index));
-      pending=id;note("Applying input…");
+      pending=id;uncertainInput=false;note("Applying input…");
       writer.execute(()->{
         try{
           if(!id.equals(pending)||SystemClock.elapsedRealtime()-received>1800)throw new IOException("Displayed frame expired");
@@ -384,11 +464,15 @@ public final class WindowsRemoteActivity extends Activity {
   }
   private void typeText(){
     if(!fresh()||current.pending!=null){note("Wait for a fresh Windows display.");return;}
+    final Connection target=current;
     EditText field=new EditText(this);field.setHint("Text to enter on Windows");field.setTextColor(DesignSystem.TEXT);
     field.setSingleLine(false);
     new AlertDialog.Builder(this).setTitle("Enter text on Windows").setView(field)
       .setPositiveButton("Send",(dialog,which)->{
-        try{String value=field.getText().toString();if(!value.isEmpty())action(new JSONObject().put("action","type").put("text",value));}
+        try{
+          if(current!=target||!target.valid()){note("Display changed. Reopen text entry on the intended monitor.");return;}
+          String value=field.getText().toString();if(!value.isEmpty())action(new JSONObject().put("action","type").put("text",value));
+        }
         catch(Exception ignored){}
       }).setNegativeButton("Cancel",null).show();
   }

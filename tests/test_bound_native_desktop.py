@@ -95,3 +95,33 @@ public class GeometryCheck {
 }""",encoding="utf-8")
     subprocess.run(["javac","-d",str(tmp_path),str(source),str(harness)],check=True,timeout=30)
     subprocess.run(["java","-cp",str(tmp_path),"com.asterion.control.GeometryCheck"],check=True,timeout=15)
+
+
+def test_desktop_reconnect_policy_jvm(tmp_path):
+    import pathlib
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("javac") or not shutil.which("java"):
+        pytest.skip("JVM toolchain unavailable")
+    source=pathlib.Path(__file__).resolve().parents[1]/"android/app/src/main/java/com/asterion/control/DesktopReconnectPolicy.java"
+    harness=tmp_path/"ReconnectCheck.java"
+    harness.write_text("""package com.asterion.control;
+public class ReconnectCheck {
+  public static void main(String[] args) {
+    DesktopReconnectPolicy p=new DesktopReconnectPolicy();
+    long now=1000;
+    for(long delay:new long[]{500,1000,2000,4000,8000,15000,15000,15000}){
+      if(!p.ready(now))throw new AssertionError("ready");
+      p.failed(now);
+      if(p.ready(now+delay-1)||!p.ready(now+delay))throw new AssertionError("bounded backoff");
+      now+=delay;
+    }
+    p.reset();if(!p.ready(now))throw new AssertionError("reset");
+    if(!DesktopReconnectPolicy.fresh(13000,0,1000)||DesktopReconnectPolicy.fresh(13001,0,1000))throw new AssertionError("handshake timeout");
+    if(!DesktopReconnectPolicy.fresh(4000,1000,0)||DesktopReconnectPolicy.fresh(4001,1000,0))throw new AssertionError("stale frame");
+    if(DesktopReconnectPolicy.fresh(999,1000,0))throw new AssertionError("future frame");
+  }
+}""",encoding="utf-8")
+    subprocess.run(["javac","-d",str(tmp_path),str(source),str(harness)],check=True,timeout=30)
+    subprocess.run(["java","-cp",str(tmp_path),"com.asterion.control.ReconnectCheck"],check=True,timeout=15)
