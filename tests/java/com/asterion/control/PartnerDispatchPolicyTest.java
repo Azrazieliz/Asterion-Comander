@@ -13,6 +13,12 @@ public final class PartnerDispatchPolicyTest {
     check(!PartnerDispatchPolicy.approved("a","b","a"));
     check(!PartnerDispatchPolicy.approved("a","a","b"));
     check(!PartnerDispatchPolicy.approved("","",""));
+    check(PartnerDispatchPolicy.sameOperationAuthority("grant",5,15,"grant",5,15));
+    check(!PartnerDispatchPolicy.sameOperationAuthority("grant",5,15,"new-grant",5,15));
+    check(!PartnerDispatchPolicy.sameOperationAuthority("grant",5,15,"grant",6,15));
+    check(!PartnerDispatchPolicy.sameOperationAuthority("grant",5,15,"grant",5,16));
+    check(!PartnerDispatchPolicy.sameOperationAuthority("",-1,0,"grant",5,15));
+    check(!PartnerDispatchPolicy.sameOperationAuthority("legacy",5,0,"legacy",5,0));
     check(PartnerDispatchPolicy.validReceipt(true,"completed"));
     check(!PartnerDispatchPolicy.validReceipt(true,"failed"));
     check(!PartnerDispatchPolicy.validReceipt(false,"completed"));

@@ -10,6 +10,11 @@ final class PartnerDispatchPolicy {
   static boolean approved(String expected,String current,String signer){
     return expected!=null&&!expected.isEmpty()&&expected.equals(current)&&expected.equals(signer);
   }
+  static boolean sameOperationAuthority(String savedEpoch,long savedVersion,long savedUpdate,
+      String currentEpoch,long currentVersion,long currentUpdate){
+    return savedEpoch!=null&&!savedEpoch.isEmpty()&&savedEpoch.equals(currentEpoch)&&
+        savedVersion>=0&&savedVersion==currentVersion&&savedUpdate>0&&savedUpdate==currentUpdate;
+  }
   private static final java.util.Set<String> SUCCESS=java.util.Set.of(
       "accepted","queued","running","in_progress","completed","cancel_requested","cancelled","paused","ready","observed");
   private static final java.util.Set<String> FAILURE=java.util.Set.of(

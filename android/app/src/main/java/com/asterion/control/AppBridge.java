@@ -96,6 +96,16 @@ final class AppBridge {
     if(installed.getLongVersionCode()!=expected.version||installed.lastUpdateTime!=expected.lastUpdate)
       throw new SecurityException("Installed partner version changed");
   }
+  private static boolean sameOperationAuthority(SharedPreferences p,String id,Approval expected){
+    return PartnerDispatchPolicy.sameOperationAuthority(p.getString("request_epoch:"+id,""),
+        p.getLong("request_version:"+id,-1),p.getLong("request_update:"+id,0),
+        expected.epoch,expected.version,expected.lastUpdate);
+  }
+  private static JSONObject retainedAuthorityMismatch(String pkg,String id,String status)throws Exception{
+    return new JSONObject().put("ok",false).put("package",pkg).put("request_id",id)
+        .put("status","receipt_authority_changed").put("last_observed_status",status)
+        .put("dispatch_attempted",false).put("retry_safe",false);
+  }
   private static Future<Bundle> submitApproved(Context ctx,String pkg,Approval expected,
       String method,String argument,Bundle extras){
     // Local owner UI retains its own authority. A service-originated
@@ -264,9 +274,11 @@ final class AppBridge {
        MainActivity.foregroundActivity()==null)throw new SecurityException("Local owner screen required");
     provider(ctx,pkg);
     String fingerprint=signer(ctx,pkg);
-    boolean saved=prefs(ctx).edit().putString("approved:"+pkg,approve?fingerprint:"")
-      .putString("approval_epoch:"+pkg,java.util.UUID.randomUUID().toString()).commit();
-    if(!saved)throw new IllegalStateException("Could not persist local owner approval");
+    synchronized(LOCK){
+      boolean saved=prefs(ctx).edit().putString("approved:"+pkg,approve?fingerprint:"")
+        .putString("approval_epoch:"+pkg,java.util.UUID.randomUUID().toString()).commit();
+      if(!saved)throw new IllegalStateException("Could not persist local owner approval");
+    }
     return new JSONObject().put("package",pkg).put("approved",approve)
       .put("protocol","asterion.v1");
   }
@@ -301,6 +313,8 @@ final class AppBridge {
       if(!old.isEmpty()&&!expected.signer.equals(prefs(ctx).getString(signerKey,"")))
         return new JSONObject().put("ok",false).put("duplicate",true)
           .put("status","receipt_signing_identity_unverified").put("request_id",requestId);
+      if(!old.isEmpty()&&old.startsWith(binding+"|")&&!sameOperationAuthority(prefs(ctx),requestId,expected))
+        return retainedAuthorityMismatch(pkg,requestId,old.substring(binding.length()+1));
       if(!old.isEmpty()&&old.startsWith(binding+"|")&&
          payloadHash.toString().equals(prefs(ctx).getString(payloadKey,""))&&
          !"not_dispatched".equals(old.substring(binding.length()+1)))
@@ -324,6 +338,7 @@ final class AppBridge {
       .put("dispatch_attempted",false).put("retry_safe",true);
     requireCurrentApproval(ctx,pkg,expected);
     synchronized(LOCK){
+      requireCurrentApproval(ctx,pkg,expected);
       String old=prefs(ctx).getString(receiptKey,"");
       String oldPayload=prefs(ctx).getString(payloadKey,"");
       if(!old.isEmpty()){
@@ -336,6 +351,8 @@ final class AppBridge {
           return new JSONObject().put("ok",false).put("duplicate",true)
               .put("status","request_id_collision").put("request_id",requestId);
         String oldStatus=old.substring(binding.length()+1);
+        if(!sameOperationAuthority(prefs(ctx),requestId,expected))
+          return retainedAuthorityMismatch(pkg,requestId,oldStatus);
         // Legacy, terminal and uncertain sends are queryable but never dispatched again.
         if(!samePayload||!"not_dispatched".equals(oldStatus))
           return new JSONObject().put("ok",false).put("duplicate",true)
@@ -343,7 +360,10 @@ final class AppBridge {
       }
       // Commit prior to Binder call: an uncertain timeout MUST NOT replay a side effect.
       if(!prefs(ctx).edit().putString(receiptKey,binding+"|submitted_unknown")
-          .putString(payloadKey,payloadHash.toString()).putString(signerKey,expected.signer).commit())
+          .putString(payloadKey,payloadHash.toString()).putString(signerKey,expected.signer)
+          .putString("request_epoch:"+requestId,expected.epoch)
+          .putLong("request_version:"+requestId,expected.version)
+          .putLong("request_update:"+requestId,expected.lastUpdate).commit())
         throw new IllegalStateException("Unable to save durable operation receipt");
     }
     Bundle args=new Bundle();
@@ -375,6 +395,7 @@ final class AppBridge {
       status=receipt.getString("status");
       requireCurrentApproval(ctx,pkg,expected);
       synchronized(LOCK){
+        requireCurrentApproval(ctx,pkg,expected);
         String current=prefs(ctx).getString(receiptKey,"");
         String currentStatus=current.substring(current.lastIndexOf('|')+1);
         // Only our local executor rejection can grant safe resubmission.
@@ -417,6 +438,8 @@ final class AppBridge {
     if(!saved.startsWith(pkg+"/")||saved.indexOf('|')<0)
       throw new IllegalArgumentException("No matching previously submitted request");
     String prior=saved.substring(saved.indexOf('|')+1);
+    if(!sameOperationAuthority(prefs(ctx),requestId,cert))
+      return retainedAuthorityMismatch(pkg,requestId,prior);
     if("not_dispatched".equals(prior)||"partner_not_dispatched".equals(prior))
       return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
         .put("status",prior).put("reason","No admitted partner operation to query or cancel");
@@ -452,6 +475,7 @@ final class AppBridge {
       if(result.getBoolean("ok")||PartnerDispatchPolicy.terminal(outcome)){
         String action=saved.substring(pkg.length()+1,saved.indexOf('|'));
         synchronized(LOCK){
+          requireCurrentApproval(ctx,pkg,cert);
           String key="request:"+requestId;
           String previous=prefs(ctx).getString(key,"");
           String previousStatus=previous.substring(previous.lastIndexOf('|')+1);
