@@ -76,10 +76,67 @@ public final class BrowserNetworkRulesTest {
         expect(rules,"https://publisher.co.uk/obvious/member.js","https://other.co.uk/","script",false,-1);
         expect(rules,"https://publisher.co.uk/obvious/member.js","https://publisher.co.uk/","script",false,1);
     }
+    private static void destinationScopes(BrowserSiteBoundary suffixes){
+        BrowserNetworkRules.Builder builder=new BrowserNetworkRules.Builder(suffixes);
+        check(builder.accept("*$to=delivery.test|secondary.test|~forms.delivery.test,script,from=publisher.test|~account.publisher.test"),
+            "indexed wildcard admits only explicit destinations and origins");
+        check(builder.accept("@@||api.delivery.test/session^$script,from=members.publisher.test,to=api.delivery.test"),
+            "legitimate authenticated API exception uses separate source and destination scopes");
+        check(builder.accept("/promo-pixel$to=~payments.delivery.test,domain=merchant.test,image"),"negative destination on an indexed path");
+        check(builder.accept("||disabled.delivery.test/ad^$from=publisher.test,to=disabled.delivery.test"),"host anchor intersects destination scope");
+        check(!builder.accept("||disabled.delivery.test/ad^$badfilter,to=disabled.delivery.test,domain=publisher.test"),
+            "alias and option order normalize to the same disabled identity");
+        check(builder.accept("*$to=one.test|two.test|deep.two.test,document"),"positive host-indexed document filter");
+        check(builder.accept("@@*$to=pay.two.test,document"),"host-indexed navigation and document exception");
+        check(builder.accept("@@||publisher.test/safe^$genericblock"),"page generic policy");
+        check(builder.accept("*$to=generic-dest.test,script"),"destination-only rule remains generic");
+        check(builder.accept("*$to=fallback.test|other-fallback.test,image"),"Multi-destination wildcard is counted as a single active rule");
+        check(builder.accept("*$to=temporary.test|other-temporary.test,image"),"candidate disabled at every destination");
+        check(!builder.accept("*$image,to=other-temporary.test|temporary.test,badfilter"),"disable removes every indexed copy");
+        check(!builder.accept("*$to=~payments.delivery.test,script"),"no unbounded destination-only deny subset");
+        check(!builder.accept("*$from=publisher.test,script"),"no unbounded source-only rule");
+        check(!builder.accept("/promo-pixel$to=delivery.test|"),"malformed destination list is not silently widened");
+        check(!builder.accept("/promo-pixel$to=delivery.test|.*"),"glob destination host not silently stripped");
+        check(!builder.accept("/promo-pixel$to=provider.*,domain=merchant.test"),"entity scopes are not interpreted as domains");
+        check(!builder.accept("/promo-pixel$to=-bad.test"),"invalid DNS label rejected");
+        check(!builder.accept("/promo-pixel$domain=merchant.test,from=publisher.test"),"duplicate source scopes not silently unioned");
+        check(!builder.accept("/promo-pixel$to=delivery.test,to=other.test"),"duplicate destination scopes not silently unioned");
+        BrowserNetworkRules.Book book=builder.build();
+        check(book.count()==8,"only active semantic rules counted, not their destination-index copies");
+        String page="https://publisher.test/";
+        expect(book,"https://img.delivery.test/banner.js",page,"script",false,1);
+        expect(book,"https://secondary.test/banner.js",page,"script",false,1);
+        expect(book,"https://notsecondary.test/banner.js",page,"script",false,0);
+        expect(book,"https://secondary.test.other.test/banner.js",page,"script",false,0);
+        expect(book,"https://forms.delivery.test/checkout.js",page,"script",false,0);
+        expect(book,"https://cdn.forms.delivery.test/checkout.js",page,"script",false,0);
+        expect(book,"https://img.delivery.test/banner.js",page,"image",false,0);
+        expect(book,"https://img.delivery.test/banner.js",page,"",false,0);
+        expect(book,"https://img.delivery.test/banner.js","https://account.publisher.test/","script",false,0);
+        expect(book,"https://img.delivery.test/banner.js","https://unrelated.test/","script",false,0);
+        expect(book,"https://api.delivery.test/session?stage=confirm","https://members.publisher.test/","script",false,-1);
+        expect(book,"https://api.delivery.test/session?stage=confirm","https://members.publisher.test/","",false,-1);
+        expect(book,"https://api.delivery.test/session?stage=confirm",page,"script",false,1);
+        expect(book,"https://api.delivery.test/sessions",page,"script",false,1);
+        expect(book,"https://anywhere.test/promo-pixel","https://merchant.test/","image",false,1);
+        expect(book,"https://payments.delivery.test/promo-pixel","https://merchant.test/","image",false,0);
+        expect(book,"https://payments.delivery.test.evil.test/promo-pixel","https://merchant.test/","image",false,1);
+        expect(book,"https://disabled.delivery.test/ad",page,"",false,0);
+        expect(book,"https://deep.two.test/redirect",page,"",true,1);
+        expect(book,"https://deep.two.test/redirect","https://two.test/","",true,0);
+        expect(book,"https://pay.two.test/login",page,"",true,-1);
+        check(book.documentAllowed("https://pay.two.test/login"),"matching document exception takes effect");
+        expect(book,"https://generic-dest.test/script",page,"script",false,1);
+        expect(book,"https://generic-dest.test/script","https://publisher.test/safe","script",false,0);
+        expect(book,"https://other-fallback.test/tile",page,"image",false,1);
+        expect(book,"https://temporary.test/tile",page,"image",false,0);
+        expect(book,"https://other-temporary.test/tile",page,"image",false,0);
+    }
     public static void main(String[] args)throws Exception{
         Path asset=Path.of(args.length==0?"android/app/src/browserData/assets/"+BrowserSiteBoundary.ASSET:args[0]);
         BrowserSiteBoundary suffixes=BrowserSiteBoundary.readPinned(Files.newInputStream(asset));
         check(suffixes.isLoaded(),"pinned ICANN and PRIVATE suffix asset loaded");
+        destinationScopes(suffixes);
         BrowserNetworkRules.Builder builder=new BrowserNetworkRules.Builder(suffixes);
         String[] rules={
             "||adnet.test^","||publisher.test/assets/promotions/*$~third-party",

@@ -11,18 +11,39 @@ import java.util.*;
 final class BrowserNetworkRules {
     private static final int MAX_RULES=120000, MAX_PATTERN=256, MAX_URL=8192, GRAM=5, MIN_GRAM=3;
     static final int GENERIC_HIDE=1,SPECIFIC_HIDE=2;
-    private static final int GENERIC_BLOCK=4;
+    private static final int GENERIC_BLOCK=4, MAX_TARGET_INDEX_ENTRIES=MAX_RULES;
     private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument","xmlhttprequest","document","object","ping","websocket","other");
     private static final java.util.regex.Pattern QUALITY=java.util.regex.Pattern.compile(
         "0(?:\\.[0-9]{0,3})?|1(?:\\.0{0,3})?");
     private BrowserNetworkRules(){}
 
     private static String lower(String s){return s.toLowerCase(Locale.ROOT);}
-    private static boolean hostValid(String s){
-        return s.length()>=4&&s.length()<=180&&s.contains(".")&&
-            !s.startsWith(".")&&!s.endsWith(".")&&!s.contains("..")&&s.matches("[a-z0-9.-]+");
+    private static String scopeHost(String raw){
+        // Keep host scopes literal. Do not turn malformed scopes, wildcard
+        // domains, entity scopes, or regular expressions into broad rules.
+        if(!raw.contains(".")||raw.indexOf(':')>=0||raw.endsWith("."))return null;
+        return BrowserSiteBoundary.canonicalHost(raw);
     }
     private static boolean under(String h,String d){return h.equals(d)||h.endsWith("."+d);}
+    private static boolean withinScope(String host,Set<String> include,Set<String> exclude){
+        // An explicit exclusion is protective; exact labels are required
+        // rather than string suffixes such as notexample.test.
+        for(String d:exclude)if(under(host,d))return false;
+        if(include.isEmpty())return true;
+        for(String d:include)if(under(host,d))return true;
+        return false;
+    }
+    private static boolean readScope(String option,Set<String> include,Set<String> exclude){
+        String[] domains=option.substring(option.indexOf('=')+1).split("\\|",-1);
+        if(domains.length>64)return false;
+        for(String d:domains){
+            boolean excluded=d.startsWith("~");
+            String host=scopeHost(excluded?d.substring(1):d);
+            if(host==null)return false;
+            (excluded?exclude:include).add(host);
+        }
+        return true;
+    }
     private static final class Address {
         final String raw,folded,host,tail;
         Address(String value){
@@ -120,11 +141,12 @@ final class BrowserNetworkRules {
         return found;
     }
     private static final class Rule {
-        String domain="",pattern="",gram="";
+        String domain="",pattern="",gram="",primaryHost="";
         boolean exception,caseSensitive,start,end,important;
         int documentPolicy=0;
         int party=0; // 0 any, 1 third-party, -1 first-party
         final Set<String> include=new HashSet<>(),exclude=new HashSet<>(),
+            targets=new HashSet<>(),excludedTargets=new HashSet<>(),
             types=new HashSet<>(),excludedTypes=new HashSet<>();
         boolean applies(Address a,Address page,String type,boolean navigation,BrowserSiteBoundary.Party relationship){
             if(navigation){
@@ -141,8 +163,7 @@ final class BrowserNetworkRules {
                 }
             }
             if(!domain.isEmpty()&&!under(a.host,domain))return false;
-            for(String d:exclude)if(under(page.host,d))return false;
-            if(!include.isEmpty()&&include.stream().noneMatch(d->under(page.host,d)))return false;
+            if(!withinScope(page.host,include,exclude)||!withinScope(a.host,targets,excludedTargets))return false;
             if(party!=0&&relationship!=(party==1?BrowserSiteBoundary.Party.THIRD:BrowserSiteBoundary.Party.FIRST))return false;
             if((!types.isEmpty()||!excludedTypes.isEmpty())&&type.isEmpty())return false;
             if(!types.isEmpty()&&!types.contains(type)||excludedTypes.contains(type))return false;
@@ -155,7 +176,7 @@ final class BrowserNetworkRules {
     /** Linear-space wildcard NFA: '*' matches any sequence and '^' matches
      * an ABP separator (or end of URL). No regex backtracking on network data. */
     private static boolean glob(String value,String pattern,boolean start,boolean end){
-        if(pattern.isEmpty())return true;
+        if(pattern.isEmpty()||pattern.equals("*"))return true;
         if(pattern.indexOf('*')<0&&pattern.indexOf('^')<0){
             if(start&&end)return value.equals(pattern);
             if(start)return value.startsWith(pattern);
@@ -204,6 +225,7 @@ final class BrowserNetworkRules {
         if(dollar>=0){
             String options=s.substring(dollar+1);s=s.substring(0,dollar);
             if(options.isEmpty())return null;
+            boolean sourceScope=false,targetScope=false;
             for(String option:options.split(",",-1)){
                 String opt=lower(option);
                 if("3p".equals(opt))opt="third-party";
@@ -221,15 +243,12 @@ final class BrowserNetworkRules {
                     r.documentPolicy|="elemhide".equals(opt)?GENERIC_HIDE|SPECIFIC_HIDE:
                         "generichide".equals(opt)?GENERIC_HIDE:"specifichide".equals(opt)?SPECIFIC_HIDE:GENERIC_BLOCK;
                 }
-                else if(opt.startsWith("domain=")){
-                    String[] domains=opt.substring(7).split("\\|",-1);
-                    if(domains.length>64)return null;
-                    for(String d:domains){
-                        boolean excluded=d.startsWith("~");
-                        if(excluded)d=d.substring(1);
-                        if(!hostValid(d))return null;
-                        (excluded?r.exclude:r.include).add(d);
-                    }
+                else if(opt.startsWith("domain=")||opt.startsWith("from=")){
+                    if(sourceScope||!readScope(option,r.include,r.exclude))return null;
+                    sourceScope=true;
+                }else if(opt.startsWith("to=")){
+                    if(targetScope||!readScope(option,r.targets,r.excludedTargets))return null;
+                    targetScope=true;
                 }else{
                     boolean excluded=opt.startsWith("~");
                     String type=excluded?opt.substring(1):opt;
@@ -249,8 +268,9 @@ final class BrowserNetworkRules {
                 if((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='.'||c=='-')at++;
                 else break;
             }
-            r.domain=lower(s.substring(0,at));
-            if(!hostValid(r.domain))return null;
+            r.domain=scopeHost(s.substring(0,at));
+            if(r.domain==null)return null;
+            r.primaryHost=r.domain;
             s=s.substring(at);
             // Do not mistake a partial domain glob for a whole hostname.
             if(!s.isEmpty()&&s.charAt(0)!='^'&&s.charAt(0)!='/'&&s.charAt(0)!=':'&&s.charAt(0)!='|')return null;
@@ -264,20 +284,26 @@ final class BrowserNetworkRules {
         r.pattern=r.caseSensitive?s:lower(s);
         if(r.domain.isEmpty()){
             r.gram=gram(s);
-            if(r.gram.isEmpty())return null; // No unindexed broad rules.
+            if(r.gram.isEmpty()){
+                // A wildcard restricted to positive destination suffixes
+                // has an exact host index even without a lexical needle.
+                if(!"*".equals(s)||r.targets.isEmpty()||r.start||r.end)return null;
+                r.primaryHost=Collections.min(r.targets);
+            }
         }
         return r;
     }
     static final class Builder {
         private final Map<String,List<Rule>> byHost=new HashMap<>(),byGram=new HashMap<>();
         private final Set<String> seen=new HashSet<>(),disabled=new HashSet<>();
-        private int count=0;
+        private int count=0,targetIndexEntries=0;
         private final BrowserSiteBoundary sites;
         Builder(){this(BrowserSiteBoundary.unavailable());}
         Builder(BrowserSiteBoundary sites){this.sites=Objects.requireNonNull(sites);}
         private static String identity(Rule r){
             return r.domain+"|"+r.pattern+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+"|"+r.documentPolicy+
-                "|"+new TreeSet<>(r.include)+"|"+new TreeSet<>(r.exclude)+"|"+new TreeSet<>(r.types)+"|"+new TreeSet<>(r.excludedTypes);
+                "|"+new TreeSet<>(r.include)+"|"+new TreeSet<>(r.exclude)+"|"+new TreeSet<>(r.targets)+"|"+
+                new TreeSet<>(r.excludedTargets)+"|"+new TreeSet<>(r.types)+"|"+new TreeSet<>(r.excludedTypes);
         }
         private static String removeBadfilter(String line){
             int dollar=line.indexOf('$');if(dollar<0)return null;
@@ -296,14 +322,27 @@ final class BrowserNetworkRules {
             if(count>=MAX_RULES||seen.contains(line))return false;
             Rule r=parse(line);
             if(r==null)return false;
+            if(r.domain.isEmpty()&&r.gram.isEmpty()){
+                // Bound host-index amplification separately from rule count;
+                // do not admit a partially indexed multi-host rule.
+                if(r.targets.size()>MAX_TARGET_INDEX_ENTRIES-targetIndexEntries)return false;
+                targetIndexEntries+=r.targets.size();
+            }
             seen.add(line);
-            Map<String,List<Rule>> index=r.domain.isEmpty()?byGram:byHost;
-            index.computeIfAbsent(r.domain.isEmpty()?r.gram:r.domain,k->new ArrayList<>()).add(r);
+            if(!r.domain.isEmpty()){
+                byHost.computeIfAbsent(r.domain,k->new ArrayList<>()).add(r);
+            }else if(!r.gram.isEmpty()){
+                byGram.computeIfAbsent(r.gram,k->new ArrayList<>()).add(r);
+            }else{
+                for(String host:r.targets)byHost.computeIfAbsent(host,k->new ArrayList<>()).add(r);
+            }
             count++;return true;
         }
         Book build(){
             Map<String,List<Rule>> h=withoutDisabled(byHost),g=withoutDisabled(byGram);
-            int total=h.values().stream().mapToInt(List::size).sum()+g.values().stream().mapToInt(List::size).sum();
+            int total=g.values().stream().mapToInt(List::size).sum();
+            for(Map.Entry<String,List<Rule>> entry:h.entrySet())
+                for(Rule r:entry.getValue())if(r.primaryHost.equals(entry.getKey()))total++;
             return new Book(h,g,total,sites);
         }
         private Map<String,List<Rule>> withoutDisabled(Map<String,List<Rule>> source){
