@@ -106,8 +106,18 @@ final class AppBridge {
         .put("status","receipt_authority_changed").put("last_observed_status",status)
         .put("dispatch_attempted",false).put("retry_safe",false);
   }
+  @FunctionalInterface
+  private interface BeforeDispatch { void check() throws Exception; }
+  private static final class CancellationNotDispatched extends Exception {
+    final String retainedStatus;
+    CancellationNotDispatched(String retainedStatus){this.retainedStatus=retainedStatus;}
+  }
   private static Future<Bundle> submitApproved(Context ctx,String pkg,Approval expected,
       String method,String argument,Bundle extras){
+    return submitApproved(ctx,pkg,expected,method,argument,extras,()->{});
+  }
+  private static Future<Bundle> submitApproved(Context ctx,String pkg,Approval expected,
+      String method,String argument,Bundle extras,BeforeDispatch guard){
     // Local owner UI retains its own authority. A service-originated
     // request must still be authorized when the bounded Binder worker runs.
     AgentService remote=ctx instanceof AgentService?(AgentService)ctx:null;
@@ -118,6 +128,7 @@ final class AppBridge {
       if(remote!=null&&(!remote.authenticatedSessionActive(paired)||
          !ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")))
         throw new SecurityException("Remote partner permission changed");
+      guard.check();
       Bundle reply=ctx.getContentResolver().call(Uri.parse("content://"+authority(pkg)),method,argument,extras);
       // A late reply from an obsolete approval or installed build is not evidence.
       requireCurrentApproval(ctx,pkg,expected);
@@ -418,7 +429,7 @@ final class AppBridge {
       if(result==null)throw new IllegalStateException("App returned no result");
       String raw=result.getString("result_json","");
       if(raw.length()>8192)throw new IllegalStateException("Partner result exceeds size limit");
-      JSONObject receipt=validatedReceipt(raw,requestId);
+      JSONObject receipt=validatedReceipt(raw,requestId,pkg,action);
       status=receipt.getString("status");
       requireCurrentApproval(ctx,pkg,expected);
       if(!exactPartnerReceipt(receipt,requestId))
@@ -458,13 +469,15 @@ final class AppBridge {
   private static boolean exactPartnerReceipt(JSONObject value,String requested){
     return PartnerDispatchPolicy.exactReceiptIdentity(requested,value.opt("request_id"));
   }
-  private static JSONObject validatedReceipt(String raw,String requestId)throws Exception{
+  private static JSONObject validatedReceipt(String raw,String requestId,String pkg,String action)throws Exception{
     if(raw==null||raw.isEmpty()||raw.length()>8192)throw new IllegalStateException("Missing partner receipt");
     JSONObject value=new JSONObject(raw);
     Object ok=value.opt("ok"),status=value.opt("status");
     if(!(ok instanceof Boolean)||!(status instanceof String)||
        !PartnerDispatchPolicy.validReceipt((Boolean)ok,(String)status)||
-       (value.has("request_id")&&!exactPartnerReceipt(value,requestId)))
+       !PartnerDispatchPolicy.matchingOptionalReceiptField(requestId,value.has("request_id"),value.opt("request_id"))||
+       !PartnerDispatchPolicy.matchingOptionalReceiptField(pkg,value.has("package"),value.opt("package"))||
+       !PartnerDispatchPolicy.matchingOptionalReceiptField(action,value.has("action"),value.opt("action")))
       throw new IllegalStateException("Invalid partner receipt identity or state");
     return value;
   }
@@ -477,7 +490,9 @@ final class AppBridge {
     String saved=prefs(ctx).getString("request:"+requestId,"");
     if(!saved.startsWith(pkg+"/")||saved.indexOf('|')<0)
       throw new IllegalArgumentException("No matching previously submitted request");
-    String prior=saved.substring(saved.indexOf('|')+1);
+    String binding=saved.substring(0,saved.indexOf('|'));
+    String action=binding.substring(pkg.length()+1);
+    String prior=saved.substring(binding.length()+1);
     if(!sameOperationAuthority(prefs(ctx),requestId,cert))
       return retainedAuthorityMismatch(pkg,requestId,prior);
     if("not_dispatched".equals(prior)||"partner_not_dispatched".equals(prior))
@@ -492,7 +507,16 @@ final class AppBridge {
     String operation=cancel?"asterion.v1.cancel":"asterion.v1.status";
     try{
       Future<Bundle> executing;
-      try{executing=submitApproved(ctx,pkg,cert,operation,requestId,extras);}
+      try{executing=submitApproved(ctx,pkg,cert,operation,requestId,extras,()->{
+        if(!cancel)return;
+        // A queued cancellation is not authorized by stale progress.
+        // Another Binder worker may have observed a terminal state while
+        // this call waited. Never hold the journal lock across Binder.
+        SharedPreferences current=prefs(ctx);
+        String retained=PartnerDispatchPolicy.cancellationConflict(current.getString("request:"+requestId,""),
+            binding,sameOperationAuthority(current,requestId,cert));
+        if(retained!=null)throw new CancellationNotDispatched(retained);
+      });}
       catch(RejectedExecutionException busy){
         return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
             .put("status","not_dispatched").put("reason","partner_queue_busy")
@@ -500,14 +524,21 @@ final class AppBridge {
       }
       Bundle reply;
       try{reply=executing.get(6L,TimeUnit.SECONDS);}
-      catch(TimeoutException timeout){
+      catch(ExecutionException failure){
+        if(!(failure.getCause() instanceof CancellationNotDispatched))throw failure;
+        requireCurrentApproval(ctx,pkg,cert);
+        String retained=((CancellationNotDispatched)failure.getCause()).retainedStatus;
+        return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+            .put("status",retained).put("reason","cancellation_no_longer_applicable")
+            .put("dispatch_attempted",false).put("retry_safe",false);
+      }catch(TimeoutException timeout){
         executing.cancel(true);CALLS.purge();
         throw new IllegalStateException("Partner outcome uncertain");
       }
       if(reply==null)throw new IllegalStateException("No partner response");
       String raw=reply.getString("result_json","");
       if(raw.length()>8192)throw new IllegalStateException("Partner response too long");
-      JSONObject result=validatedReceipt(raw,requestId);
+      JSONObject result=validatedReceipt(raw,requestId,pkg,action);
       String outcome=result.getString("status");
       requireCurrentApproval(ctx,pkg,cert);
       if(!exactPartnerReceipt(result,requestId))
@@ -515,7 +546,6 @@ final class AppBridge {
       // A cancellation acknowledgement is not proof of cancellation.
       // Store its explicit state, subject to the same monotonic rule.
       if(result.getBoolean("ok")||PartnerDispatchPolicy.terminal(outcome)){
-        String action=saved.substring(pkg.length()+1,saved.indexOf('|'));
         synchronized(LOCK){
           requireCurrentApproval(ctx,pkg,cert);
           String key="request:"+requestId;
@@ -525,7 +555,7 @@ final class AppBridge {
             return new JSONObject().put("ok",false).put("package",pkg)
               .put("request_id",requestId).put("status",previousStatus)
               .put("reason","stale_or_conflicting_partner_observation");
-          if(!prefs(ctx).edit().putString(key,pkg+"/"+action+"|"+outcome).commit())
+          if(!prefs(ctx).edit().putString(key,binding+"|"+outcome).commit())
             throw new IllegalStateException("Partner observation could not be persisted");
         }
       }

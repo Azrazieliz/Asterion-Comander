@@ -31,6 +31,17 @@ final class PartnerDispatchPolicy {
   static boolean exactReceiptIdentity(String requested,Object reported){
     return requested!=null&&!requested.isEmpty()&&reported instanceof String&&requested.equals(reported);
   }
+  static boolean matchingOptionalReceiptField(String expected,boolean provided,Object reported){
+    return !provided||exactReceiptIdentity(expected,reported);
+  }
+  static String cancellationConflict(String savedBinding,String requiredBinding,boolean sameAuthority){
+    if(!sameAuthority||savedBinding==null||requiredBinding==null||
+       !savedBinding.startsWith(requiredBinding+"|"))return "receipt_authority_changed";
+    String status=savedBinding.substring(requiredBinding.length()+1);
+    if(status.isEmpty())return "receipt_authority_changed";
+    if(terminal(status)||"not_dispatched".equals(status)||"cancel_requested".equals(status))return status;
+    return null;
+  }
   static boolean validReceipt(boolean ok,String status){
     return status!=null&&(ok?SUCCESS:FAILURE).contains(status);
   }
