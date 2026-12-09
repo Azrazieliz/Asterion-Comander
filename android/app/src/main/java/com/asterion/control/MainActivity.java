@@ -112,7 +112,7 @@ public final class MainActivity extends Activity {
   private final LinearLayout[] tabButtons=new LinearLayout[5];
   private final DesignSystem.Icon[] tabIcons=new DesignSystem.Icon[5];
   private final TextView[] tabLabels=new TextView[5];
-  private TextView headerStatus,pcName,pcConnection,homeAgent,homeBattery,homeMemory,homeThermal,homeConnectionIssue,connectionIssue;
+  private TextView headerStatus,pcName,pcConnection,homeAgent,homeConnectionIssue,connectionIssue;
   private TextView healthBattery,healthTemp,healthMemory,healthStorage,healthThermal,healthWifi,healthActionStatus,pcPerformanceActionStatus;
   private TextView remoteConnection,screenConnection,remoteHeading,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
   private String activeTransferId=null;
@@ -281,42 +281,29 @@ public final class MainActivity extends Activity {
     wide(root,navbar);
   }
   private ScrollView scroll(LinearLayout body){ScrollView view=new ScrollView(this);view.setFillViewport(false);view.setVerticalScrollBarEnabled(false);body.setPadding(dp(19),dp(14),dp(19),dp(28));view.addView(body);return view;}
-  private View scrollHome(){homeBody=v();
-    wide(homeBody,eyebrow("YOUR DEVICES · LIVE STATUS"));
-    sectionTitle(homeBody,"Devices","");gap(homeBody,19);
-    button(homeBody,"Open assistant","activity",true,this::showPhoneAiChat);gap(homeBody,12);
-    LinearLayout hero=card();hero.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,22));
-    LinearLayout r=h();r.addView(squareIcon("monitor",0xFFD4C9FF));LinearLayout copy=v();copy.setPadding(dp(13),0,0,0);
-    copy.addView(eyebrow("WINDOWS COMPUTER"));pcName=t(prefs.getString("url","").isEmpty()?"No computer linked":"Paired Windows computer",17,DesignSystem.TEXT,true);margin(copy,pcName,5);r.addView(copy,new LinearLayout.LayoutParams(0,-2,1));wide(hero,r);
-    pcConnection=t("Checking your computer…",12.5f,DesignSystem.MUTED,false);margin(hero,pcConnection,17);
-    gap(hero,17);button(hero,"Open remote desktop","monitor",true,()->show(1));wide(homeBody,hero);gap(homeBody,12);
-    LinearLayout phone=clickableCard(()->show(3));LinearLayout phoneR=h();phoneR.addView(squareIcon("phone",DesignSystem.TEAL));
-    LinearLayout phoneCopy=v();phoneCopy.setPadding(dp(12),0,0,0);phoneCopy.addView(eyebrow("ANDROID · THIS PHONE"));
-    margin(phoneCopy,t(Build.MODEL,15,DesignSystem.TEXT,true),6);
-    homeAgent=t("Remote access is off",12,DesignSystem.MUTED,false);margin(phoneCopy,homeAgent,6);
-    phoneR.addView(phoneCopy,new LinearLayout.LayoutParams(0,-2,1));phoneR.addView(icon("arrow",DesignSystem.MUTED,19));wide(phone,phoneR);wide(homeBody,phone);
-    gap(homeBody,10);button(homeBody,"Auto-repair connection","refresh",true,()->fullRepair(false));
-    homeConnectionIssue=t("Checking native connection…",12,DesignSystem.MUTED,false);
-    homeConnectionIssue.setMaxLines(6);margin(homeBody,homeConnectionIssue,8);
-    gap(homeBody,26);LinearLayout healthTitle=h();healthTitle.addView(eyebrow("PHONE HEALTH"),new LinearLayout.LayoutParams(0,-2,1));
-    TextView details=t("VIEW ALL  ›",11,DesignSystem.PURPLE,true);details.setMinimumHeight(dp(48));details.setGravity(Gravity.CENTER_VERTICAL);details.setOnClickListener(w->show(2));healthTitle.addView(details);wide(homeBody,healthTitle);gap(homeBody,11);
-    LinearLayout metrics=h();metrics.setGravity(Gravity.TOP);
-    homeBattery=smallMetric(metrics,"BATTERY","—",DesignSystem.TEAL);
-    homeThermal=smallMetric(metrics,"THERMAL","—",DesignSystem.PURPLE);
-    homeMemory=smallMetric(metrics,"FREE RAM","—",DesignSystem.WARNING);wide(homeBody,metrics);
-    gap(homeBody,13);
-    LinearLayout quick=card();
-    rowTitle(quick,"Applications & tools","",icon("settings",DesignSystem.TEAL,22));
-    gap(quick,13);
-    twoActions(quick,"Add app","devices",this::showAppBridgeApprovals,
-      "Tools","settings",()->show(4));
-    gap(quick,9);
-    button(quick,"Asterion Browser","globe",false,()->startActivity(new Intent(this,BrowserActivity.class)));
-    gap(quick,9);
-    twoActions(quick,"Health","activity",()->show(2),
-      "Permissions","shield",this::showPermissionsHub);
-    wide(homeBody,quick);
+  private View scrollHome(){
+    homeBody=v();
+    sectionTitle(homeBody,"Control","");gap(homeBody,14);
+    LinearLayout everyday=card();
+    rowTitle(everyday,"Open workspace","",icon("activity",DesignSystem.PURPLE,23));gap(everyday,8);
+    settingRow(everyday,"activity","Assistant","Continue a conversation or start a task",this::showPhoneAiChat);
+    settingRow(everyday,"globe","Browser","Open the web, bookmarks or private browsing",
+      ()->startActivity(new Intent(this,BrowserActivity.class)));
+    wide(homeBody,everyday);gap(homeBody,13);
 
+    LinearLayout devices=card();
+    rowTitle(devices,"Devices","",icon("devices",DesignSystem.TEAL,23));gap(devices,12);
+    pcName=t(prefs.getString("url","").isEmpty()?"No computer linked":"Paired Windows computer",16,DesignSystem.TEXT,true);
+    wide(devices,pcName);
+    pcConnection=t("Checking connection…",13,DesignSystem.MUTED,false);margin(devices,pcConnection,5);
+    gap(devices,9);
+    button(devices,"Open remote desktop","monitor",true,()->showRemoteSection("desktop"));
+    gap(devices,11);
+    homeAgent=t("Checking phone access…",13,DesignSystem.MUTED,false);wide(devices,homeAgent);
+    settingRow(devices,"phone","Connection settings","Pair, manage access, or repair a connection",()->show(3));
+    homeConnectionIssue=t("",12,DesignSystem.MUTED,false);homeConnectionIssue.setMaxLines(5);
+    wide(devices,homeConnectionIssue);wide(homeBody,devices);gap(homeBody,13);
+    settingRow(homeBody,"globe","Public IP and location","Check which exit sites see",this::showVpnDetails);
     return scroll(homeBody);
   }
   private TextView smallMetric(LinearLayout p,String name,String initial,int color){
@@ -3427,9 +3414,6 @@ public final class MainActivity extends Activity {
     StatFs fs=new StatFs(Environment.getDataDirectory().getAbsolutePath());
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);int thermal=power.getCurrentThermalStatus();String thermalText=thermalName(thermal);
     int tint=thermal>=PowerManager.THERMAL_STATUS_SEVERE?DesignSystem.BAD:thermal>=PowerManager.THERMAL_STATUS_MODERATE?DesignSystem.WARNING:DesignSystem.TEAL;
-    if(homeBattery!=null)homeBattery.setText(percent<0?"—":Math.round(percent)+"%");
-    if(homeThermal!=null){homeThermal.setText(thermalText);homeThermal.setTextColor(tint);homeThermal.setTextSize(thermalText.length()>9?12:17);}
-    if(homeMemory!=null)homeMemory.setText(String.format(Locale.US,"%.1f GB",m.availMem/1e9));
     if(homeAgent!=null)homeAgent.setText(AgentService.running?
        (AgentService.listenerReady?"Phone listener active · Windows link checked separately":"Phone agent starting · listener unverified"):
        "Phone agent stopped");

@@ -368,7 +368,7 @@ public final class BrowserActivity extends Activity {
         WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setGeolocationEnabled(privateProfile==null);
+        s.setGeolocationEnabled(privateProfile==null&&!locationBlocked());
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
@@ -913,8 +913,12 @@ public final class BrowserActivity extends Activity {
         beginSiteRequest(new SiteRequest(tab,request.getOrigin().toString(),request,null,
             permissions.toArray(new String[0]),resources.clone(),String.join(" and ",names)));
     }
+    private boolean locationBlocked(){
+        return browserPrefs.getBoolean("block_site_location_v1",true);
+    }
     private void requestLocationPermission(BrowserTab tab,String origin,android.webkit.GeolocationPermissions.Callback callback){
         if(callback==null)return;
+        if(locationBlocked()||tab.privateProfile!=null){callback.invoke(origin,false,false);return;}
         beginSiteRequest(new SiteRequest(tab,origin,null,callback,new String[]{
             android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION},new String[0],"location"));
     }
@@ -926,6 +930,7 @@ public final class BrowserActivity extends Activity {
         return true;
     }
     private void answerSiteRequest(SiteRequest request,boolean allowed){
+        if(request.location!=null&&(locationBlocked()||request.tab.privateProfile!=null))allowed=false;
         try{
             if(request.media!=null){
                 if(allowed)request.media.grant(request.webResources);else request.media.deny();
@@ -991,7 +996,7 @@ public final class BrowserActivity extends Activity {
         page.gap(10);
         addBrowserPermission(page,"Microphone",ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.RECORD_AUDIO));
         addBrowserPermission(page,"Camera",ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.CAMERA));
-        addBrowserPermission(page,"Location",tab.privateProfile!=null?"Off in private tabs":
+        addBrowserPermission(page,"Location",tab.privateProfile!=null?"Off in private tabs":locationBlocked()?"Blocked by Browser":
             ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.ACCESS_COARSE_LOCATION)||
             ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.ACCESS_FINE_LOCATION)?"Allowed":"Not granted");
         page.row("settings","Android app settings","Change permission grants on this phone",()->{
@@ -1520,6 +1525,7 @@ public final class BrowserActivity extends Activity {
             if(url!=null)page("monitor",tab.desktop?"Use mobile layout":"Use desktop layout",null,url,
                 BrowserActivity.this::toggleDesktopSite);
             actionHeading(panel,"Privacy");
+            run("globe","Website location",locationBlocked()?"Blocked":"Sites may ask",BrowserActivity.this::showLocationPrivacy);
             if(url!=null)page("settings","Site permissions",Uri.parse(url).getHost(),url,
                 BrowserActivity.this::showSitePermissions);
             if(url!=null&&!privateTab&&verifiedActiveHttpsOrigin()!=null)
@@ -1536,6 +1542,38 @@ public final class BrowserActivity extends Activity {
             if(!privateTab)run("activity","Research board",null,()->startActivity(new Intent(BrowserActivity.this,BrowserResearchActivity.class)));
             run("activity","Assistant",null,()->startActivity(new Intent(BrowserActivity.this,AssistantActivity.class)));
         }
+    }
+    private void showLocationPrivacy(){
+        OwnerWorkspace page=new OwnerWorkspace(this,"Website location");
+        boolean blocked=locationBlocked();
+        page.add(page.body,page.text(blocked?"Websites cannot request your device location.":
+            "Regular sites may request location. Each request still requires your approval.",16,DesignSystem.TEXT,true));
+        page.gap(10);
+        page.add(page.body,page.text("This controls Browser location permission only. Sites can still infer location from your IP or account. Private tabs always block device location.",13,DesignSystem.MUTED,false));
+        page.heading("Preference");
+        page.row("shield",blocked?"Let regular sites ask":"Block device location",
+            blocked?"Keep individual site approval":"Close any tab that already has active location access",()->{
+                if(!blocked&&tabs.stream().anyMatch(tab->tab.siteGrants.contains("Location"))){
+                    new AlertDialog.Builder(this).setTitle("End active site location access?")
+                        .setMessage("Browser will close tabs that were allowed to read your location. Unsaved work in those tabs may be lost.")
+                        .setPositiveButton("Block and close those tabs",(d,w)->{
+                            page.dialog.dismiss();setLocationBlocked(true);
+                        }).setNegativeButton("Keep tabs",null).show();
+                }else{page.dialog.dismiss();setLocationBlocked(!blocked);}
+            });
+        page.show();
+    }
+    private void setLocationBlocked(boolean blocked){
+        if(!browserPrefs.edit().putBoolean("block_site_location_v1",blocked).commit()){
+            notice("Location preference could not be saved");return;
+        }
+        if(blocked&&pendingSiteRequest!=null&&pendingSiteRequest.location!=null)finishSiteRequest(false);
+        for(BrowserTab tab:new ArrayList<>(tabs)){
+            if(blocked&&tab.siteGrants.contains("Location")){
+                int index=tabs.indexOf(tab);if(index>=0)closeTab(index);
+            }else tab.web.getSettings().setGeolocationEnabled(!blocked&&tab.privateProfile==null);
+        }
+        notice(blocked?"Device location blocked for websites.":"Regular sites can request location; private tabs still block it.");
     }
     private void focusSearch(){
         address.requestFocus();
