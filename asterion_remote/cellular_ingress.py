@@ -20,7 +20,6 @@ from .phone_bridge import STATE as PAIRING, load as load_registered_phone
 
 PORT = 8996
 LIMIT = 16384
-MAX_LISTEN_ADDRESSES = 8
 IDENTITY = PAIRING.parent / "cellular-tls"
 UPSTREAM = ("127.0.0.1", 8995)
 ALLOWED = {
@@ -322,10 +321,9 @@ async def maintain_listener(state: dict) -> None:
     host,context,handler=None,None,None
     ipv4=False
 
-    def connection_callback(address,selected_handler):
+    def connection_callback(address,cohort,selected_handler):
         async def route(reader,writer):
-            cohort=sessions.get(address)
-            if cohort is None:
+            if sessions.get(address) is not cohort:
                 await close(writer)
                 return
             task=asyncio.current_task()
@@ -385,17 +383,19 @@ async def maintain_listener(state: dict) -> None:
                 # Retain healthy bindings across address changes. There is
                 # never a wildcard listener or an address absent from owner DNS.
                 # All listeners share the same handshake admission budget.
+                serving_families={_address_family(address) for address in servers}
                 for address in addresses:
-                    if len(servers)>=MAX_LISTEN_ADDRESSES:break
-                    if address in servers or not _address_assigned(address):continue
-                    sessions[address]=set()
+                    family=_address_family(address)
+                    if family in serving_families or not _address_assigned(address):continue
+                    cohort=sessions[address]=set()
                     try:
                         servers[address]=await asyncio.start_server(
-                            connection_callback(address,handler),host=address,port=PORT,family=_address_family(address),
+                            connection_callback(address,cohort,handler),host=address,port=PORT,family=family,
                             ssl=context,ssl_handshake_timeout=5,limit=LIMIT,backlog=16)
                     except OSError:
                         await close_listeners((address,))
                         continue
+                    serving_families.add(family)
                 state.update(state="listening" if servers else "bind_unavailable",
                              listener_active=bool(servers))
             await asyncio.sleep(10)
