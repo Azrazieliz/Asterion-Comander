@@ -200,6 +200,31 @@ def test_continuous_native_wss_video_on_cellular_without_private_lan(monkeypatch
         assert len([c for c in calls if c[0]=="relay"])==1
 
 
+def test_transient_snapshot_failure_does_not_cancel_live_relay_start(monkeypatch):
+    import asyncio
+    import json
+    pixels=jpeg()
+    failed=threading.Event()
+    class Camera(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            assert await asyncio.to_thread(failed.wait,2)
+            yield (b"--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+
+                   str(len(pixels)).encode()+b"\r\n\r\n"+pixels+b"\r\n")
+            await asyncio.sleep(10)
+    def feed(req):
+        return httpx.Response(200,headers={"content-type":"multipart/x-mixed-replace; boundary=asterionframe"},stream=Camera())
+    app,_,_,_=setup(monkeypatch,None,feed)
+    def unavailable(*a,**kw):
+        failed.set()
+        raise HTTPException(503,"snapshot starting")
+    monkeypatch.setattr(live,"phone_request",unavailable)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
+        assert ws.receive_json()=={"type":"stream_transport","transport":"native_wss_mjpeg","continuous":True}
+        assert ws.receive_bytes()==pixels
+
+
 def test_dashboard_consumes_actual_loopback_relay_from_paired_phone_sender(monkeypatch):
     import asyncio
     import json

@@ -195,6 +195,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
 
                 async def snapshots():
                     snapshot_interval=max(.5,interval)
+                    transient_failures=0
                     while not closed.is_set():
                         started=time.perf_counter()
                         verify_session()
@@ -211,8 +212,18 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 # Authorization denial stays terminal. A read
                                 # from a retired transport cannot end a newer
                                 # currently authenticated live stream.
-                                if error.status_code in (401,403) or epoch==transport_epoch:raise
+                                if error.status_code in (401,403):raise
+                                if epoch==transport_epoch:
+                                    # A display relay can be completing its
+                                    # handshake while the older snapshot RPC
+                                    # is unavailable. Leave live recovery a
+                                    # bounded chance, without replaying input.
+                                    transient_failures+=1
+                                    if error.status_code not in (503,504) or transient_failures>=3:raise
+                                    await asyncio.sleep(float(transient_failures))
+                                    continue
                             else:
+                                transient_failures=0
                                 async with outgoing:
                                     verify_session()
                                     if epoch==transport_epoch and not video_live:
@@ -222,6 +233,8 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                             not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9')):
                                             raise ValueError('Invalid authenticated phone screen pixels')
                                         await websocket.send_bytes(frame)
+                        else:
+                            transient_failures=0
                         await asyncio.sleep(max(.005,snapshot_interval-(time.perf_counter()-started)))
 
                 async def recover_lan(url):
