@@ -219,3 +219,32 @@ def test_bound_jpeg_drops_quality_not_original_geometry_when_wire_budget_is_exce
     with pytest.raises(HTTPException) as unavailable:
         desktop._encode_bound_desktop_jpeg(source,67,100)
     assert unavailable.value.status_code==503
+
+
+def test_idle_desktop_relay_retires_slot_when_pairing_is_revoked(monkeypatch):
+    import asyncio
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    token={"token":TOKEN}
+    entered=threading.Event()
+    class Worker:
+        async def __aenter__(self):return self
+        async def __aexit__(self,*_):return
+        async def send(self,message):entered.set()
+        def __aiter__(self):return self
+        async def __anext__(self):
+            await asyncio.Event().wait()
+            raise StopAsyncIteration
+    monkeypatch.setattr(native_desktop_relay,"load_registered_phone",lambda:dict(token))
+    monkeypatch.setattr(native_desktop_relay,"connect",lambda *_a,**_k:Worker())
+    monkeypatch.setattr(native_desktop_relay,"AUTH_RECHECK_SECONDS",.01)
+    app=FastAPI();app.include_router(native_desktop_relay.router)
+    with TestClient(app) as client:
+        with client.websocket_connect("/phone/desktop",headers={"Authorization":"Bearer "+TOKEN}) as ws:
+            ws.send_json({"token":KEY,"monitor":1,"fps":5,"monitor_binding":BINDING})
+            assert entered.wait(1)
+            token["token"]="r"*64
+            with pytest.raises(WebSocketDisconnect) as stopped:ws.receive_text()
+            assert stopped.value.code==1008
+        assert not native_desktop_relay._ACTIVE

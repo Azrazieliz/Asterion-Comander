@@ -21,14 +21,19 @@ router=APIRouter()
 WORKER="ws://127.0.0.1:8911/api/v1/stream/desktop"
 MAX_FRAME=4_000_008
 MAX_COMMAND=160_000
+AUTH_RECHECK_SECONDS=.5
 _ACTIVE=False
 
 
 def authorized(ws):
-    record=load_registered_phone()
+    if ws.scope.get("query_string"):return False
+    values=ws.headers.getlist("authorization")
+    if len(values)!=1:return False
+    try:record=load_registered_phone()
+    except (OSError,ValueError,TypeError):return False
     phone=record.get('token') if isinstance(record,dict) else None
-    bearer=ws.headers.get('authorization','')
-    return (isinstance(phone,str) and len(phone)>=32 and
+    bearer=values[0]
+    return (isinstance(phone,str) and 32<=len(phone)<=512 and
             hmac.compare_digest(bearer.encode(),('Bearer '+phone).encode()))
 
 
@@ -53,6 +58,7 @@ async def desktop(ws: WebSocket):
         return
     _ACTIVE=True
     tasks=[]
+    close_code=1000
     try:
         await ws.accept()
         initial=await asyncio.wait_for(ws.receive_text(),5)
@@ -91,12 +97,19 @@ async def desktop(ws: WebSocket):
                     if not authorized(ws):return
                     await asyncio.wait_for(worker.send(raw),4)
 
-            tasks=[asyncio.create_task(display()),asyncio.create_task(input_())]
-            await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
+            async def monitor_approval():
+                # With no frames or inputs, both relay loops can sit idle.
+                # A rotated pairing must still retire this exclusive slot.
+                while authorized(ws):await asyncio.sleep(AUTH_RECHECK_SECONDS)
+
+            watch=asyncio.create_task(monitor_approval())
+            tasks=[asyncio.create_task(display()),asyncio.create_task(input_()),watch]
+            ended,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
+            if watch in ended or not authorized(ws):close_code=1008
     except (WebSocketDisconnect,WebSocketException,OSError,ValueError,TypeError,RuntimeError,asyncio.TimeoutError):
         pass
     finally:
         for task in tasks:task.cancel()
         if tasks:await asyncio.gather(*tasks,return_exceptions=True)
         _ACTIVE=False
-        with contextlib.suppress(Exception):await ws.close()
+        with contextlib.suppress(Exception):await ws.close(code=close_code)
