@@ -49,7 +49,7 @@ final class WorkflowRunnerUi {
     private String renderedKey=null;
     private JSONObject library,definition,history,pending,session;
     private boolean pendingMatched,receiptUnreadable;
-    private final Runnable poll=()->refresh();
+    private final Runnable poll=()->work(this::readRetainedReceipt);
 
     static void show(Activity owner){
         try{new WorkflowRunnerUi(owner).open();}
@@ -192,24 +192,44 @@ final class WorkflowRunnerUi {
         }
         return null;
     }
-    private void readAll(String id)throws Exception{
-        JSONObject index=request("/v2/skills?limit=100",null);
-        if(!index.optBoolean("ok")||index.optJSONArray("items")==null)throw new IOException("Workflow library unavailable");
-        JSONObject saved=null,runs=null;
-        if(!id.isEmpty()){saved=details(id);runs=runs(id);}
-        JSONObject retained=null,observed=null;
-        boolean matched=false,unreadable=false;
+    private void readRetainedReceipt()throws Exception{
+        receiptSnapshot=receipts.getString("pending",null);
+        pending=null;session=null;pendingMatched=false;receiptUnreadable=false;
         try{
-            receiptSnapshot=receipts.getString("pending",null);
-            retained=readPending();
-            if(retained!=null){
-                if(!binding.equals(retained.optString("pairing")))throw new IOException("Retained receipt belongs to earlier pairing");
-                JSONObject records=runs(retained.optString("skill"),retained.optString("request_id"));
-                observed=findReceipt(retained,records);matched=observed!=null;
-            }
-        }catch(Exception invalid){unreadable=true;}
-        library=index;definition=saved;history=runs;pending=retained;session=observed;
-        pendingMatched=matched;receiptUnreadable=unreadable;
+            pending=readPending();
+            if(pending!=null&&!binding.equals(pending.optString("pairing")))
+                throw new IOException("Retained receipt belongs to earlier pairing");
+        }catch(Exception invalid){
+            receiptUnreadable=true;
+            return;
+        }
+        if(pending==null)return;
+        // A temporary network error is not an invalid local receipt.
+        // Leave the exact pending ID visible and allow read-only retries.
+        JSONObject records=runs(pending.optString("skill"),pending.optString("request_id"));
+        session=findReceipt(pending,records);
+        pendingMatched=session!=null;
+    }
+    private void readAll(String id)throws Exception{
+        Exception failure=null;
+        try{readRetainedReceipt();}catch(Exception unavailable){failure=unavailable;}
+        if(!currentPairing()){
+            library=null;definition=null;history=null;inspected=null;
+            throw new IOException("Pairing changed");
+        }
+        try{
+            JSONObject index=request("/v2/skills?limit=100",null);
+            if(!index.optBoolean("ok")||index.optJSONArray("items")==null)throw new IOException("Workflow library unavailable");
+            library=index;
+        }catch(Exception unavailable){if(failure==null)failure=unavailable;}
+        if(id.isEmpty()){definition=null;history=null;}
+        else try{
+            definition=details(id);history=runs(id);
+        }catch(Exception unavailable){
+            definition=null;history=null;
+            if(failure==null)failure=unavailable;
+        }
+        if(failure!=null)throw failure;
     }
     private interface Work{void execute()throws Exception;}
     private void work(Work action){
@@ -235,7 +255,7 @@ final class WorkflowRunnerUi {
         final String id=selected;work(()->{readAll(id);notice="";});
     }
     private boolean canAdmit(){
-        if(receiptUnreadable)return false;
+        if(receiptUnreadable||!currentPairing())return false;
         if(pending==null)return true;
         return pendingMatched&&verifiedTerminal(session)&&!"outcome_unknown".equals(session.optString("state"));
     }
