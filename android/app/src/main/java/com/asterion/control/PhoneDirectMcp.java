@@ -34,7 +34,7 @@ final class PhoneDirectMcp {
   private static volatile String phase="stopped",lastError="",lastStage="idle",lastErrorDetail="";
   private static volatile Network socketNetwork;
   private static volatile String socketRoute="";
-  private static String eligibleRoute(ConnectivityManager manager,Network network){
+  static String eligibleRoute(ConnectivityManager manager,Network network){
     if(manager==null||network==null)return "";
     android.net.NetworkCapabilities caps=manager.getNetworkCapabilities(network);
     if(caps==null||!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))return "";
@@ -211,7 +211,7 @@ final class PhoneDirectMcp {
     handshake(sock,bearer,authority,PATH);
   }
   static void handshake(SSLSocket sock,String bearer,String authority,String path)throws Exception{
-    if(!PATH.equals(path)&&!"/phone/desktop".equals(path))throw new IOException("Unsupported native upgrade");
+    if(!PATH.equals(path)&&!"/phone/desktop".equals(path)&&!"/phone/display".equals(path))throw new IOException("Unsupported native upgrade");
     byte[] nonce=new byte[16];RANDOM.nextBytes(nonce);
     String wsKey=Base64.encodeToString(nonce,Base64.NO_WRAP);
     OutputStream out=sock.getOutputStream();
@@ -282,7 +282,8 @@ final class PhoneDirectMcp {
     final int opcode;final byte[] payload;
     Frame(int op,byte[] b){opcode=op;payload=b;}
   }
-  static Frame readFrame(InputStream in)throws Exception{
+  static Frame readFrame(InputStream in)throws Exception{return readFrame(in,8_000_000);}
+  static Frame readFrame(InputStream in,int maxPayload)throws Exception{
     int a=(int)unsigned(in);
     // Only an idle timeout BEFORE a frame is safe for a heartbeat.
     // Once a frame starts, a timeout is an incomplete protocol message.
@@ -297,7 +298,7 @@ final class PhoneDirectMcp {
       len=0;
       for(int i=0;i<8;i++)len=(len<<8)|unsigned(in);
     }
-    if(len<0||len>8_000_000)throw new IllegalArgumentException("WebSocket message exceeds limit");
+    if(len<0||len>maxPayload)throw new IllegalArgumentException("WebSocket message exceeds limit");
     byte[] data=in.readNBytes((int)len);
     if(data.length!=(int)len)throw new java.io.EOFException("Truncated WebSocket payload");
     return new Frame(opcode,data);

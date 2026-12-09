@@ -339,13 +339,15 @@ public final class CaptureService extends Service {
   private void stopCapture(){
     MediaProjection old;
     ImageReader oldReader;
+    boolean stoppedCurrent=false;
     synchronized(FRAME_LOCK){
       old=projection;projection=null;
       oldReader=reader;reader=null;
       if(captureOwner==this){
-        captureOwner=null;active=false;clearFrameLocked();
+        captureOwner=null;active=false;clearFrameLocked();stoppedCurrent=true;
       }
     }
+    if(stoppedCurrent)AgentService.retirePhoneDisplayCapture();
     try{if(display!=null)display.release();}catch(Exception ignored){}display=null;
     HandlerThread oldThread=thread;thread=null;
     retireReader(oldReader,oldThread);

@@ -67,15 +67,22 @@ public final class AgentService extends Service {
       java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
   private android.net.ConnectivityManager networkManager;
   private volatile PairedLanRefresh lanRefresh;
+  private volatile PhoneDisplayRelay displayRelay;
   static void refreshPairedAddress(){
     AgentService owner=listenerOwner;
     if(owner!=null&&owner.lanRefresh!=null)owner.lanRefresh.retryNow();
+  }
+  static void retirePhoneDisplayCapture(){
+    AgentService owner=listenerOwner;
+    PhoneDisplayRelay relay=owner==null?null:owner.displayRelay;
+    if(relay!=null)relay.retireCapture();
   }
   private android.net.ConnectivityManager.NetworkCallback networkCallback,physicalLanCallback;
   private void wakePrivateBridge(){
     // The bound socket itself filters duplicate notifications. Throttling all
     // callbacks can suppress the actual second handover inside a five-second window.
     PhoneDirectMcp.networkChanged();
+    if(displayRelay!=null)displayRelay.networkChanged();
     if(lanRefresh!=null)lanRefresh.networkChanged();
   }
   private void initializeAuthorizedService(){
@@ -93,6 +100,7 @@ public final class AgentService extends Service {
       try{AssistantSchedules.tick(this);}catch(Exception e){android.util.Log.w("AsterionCycle","Local scheduled task deferred");}
     },5,4,java.util.concurrent.TimeUnit.SECONDS);
     observer.scheduleWithFixedDelay(()->{
+      try{if(displayRelay!=null)displayRelay.watchdog();}catch(Exception ignored){}
       try{PerformanceManager.tick(this);AppObservation.sample(this);}catch(Exception ignored){}
     },3,3,java.util.concurrent.TimeUnit.SECONDS);
     // Optional direct phone-to-GitHub transport. No Windows worker, MCP or
@@ -187,6 +195,7 @@ public final class AgentService extends Service {
       remotePrefs.edit().putBoolean(PREF_REMOTE_ENABLED,false).apply();
       closeRemoteSockets();
       PhoneDirectMcp.stop(this);
+      if(displayRelay!=null)displayRelay.close();
       stopSelf();return START_NOT_STICKY;
     }
     // START_STICKY is only honored for a service deliberately enabled by the owner.
@@ -199,7 +208,9 @@ public final class AgentService extends Service {
       listenerOwner=this;alive=true;acceptThread=new Thread(this::serve,"asterion-agent");
       acceptThread.start();
     }
-    running=true;PhoneDirectMcp.start(this);return START_STICKY;
+    running=true;PhoneDirectMcp.start(this);
+    if(displayRelay==null)displayRelay=new PhoneDisplayRelay(this);
+    displayRelay.start();return START_STICKY;
   }
   /** Recover from a transient socket failure; do not silently disable the owner's session. */
   private boolean privatePeer(java.net.InetAddress peer){
@@ -763,6 +774,7 @@ public final class AgentService extends Service {
     if(networkManager!=null&&physicalLanCallback!=null){
       try{networkManager.unregisterNetworkCallback(physicalLanCallback);}catch(Exception ignored){}
     }
+    if(displayRelay!=null)displayRelay.close();
     PhoneDirectMcp.stop(this);clients.shutdownNow();observer.shutdownNow();
     cycleSupervisor.shutdownNow();phoneBridgePoller.shutdownNow();super.onDestroy();}
   @Override public IBinder onBind(Intent i){return null;}
