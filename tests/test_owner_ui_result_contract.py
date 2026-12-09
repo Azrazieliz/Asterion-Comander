@@ -42,12 +42,15 @@ def test_exit_country_label_is_historical_and_bound_to_the_actual_profile():
 
 
 def test_sustained_observation_never_treats_an_unstable_address_family_as_replacement():
-    vpn=source("ControlVpnVerification.java").split("static JSONObject measureSustained(",1)[1]
+    source_text=source("ControlVpnVerification.java")
+    vpn=method(source_text,"static JSONObject measureSustained(","static JSONObject measureBidirectional(")
     assert "first.stable(end)" in vpn and "sameTunnel(vpn,after,active)" in vpn
-    assert "boolean route=stable&&VpnEvidencePolicy.fullRoute" in vpn
+    assert "boolean route=stable&&initial.fullTunnelRoute()" in vpn
     assert 'putString("long_ipv6",first.ipv6)' in vpn
     assert "VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous6,first.ipv6)" in vpn
-    assert "complete&&comparable&&(replaced||replaced6)" in vpn
+    assert 'complete&&comparable&&"both_public_addresses_changed".equals(dualStack)&&ratio>=0.75' in vpn
+    snapshots=method(source_text,"private static final class RouteSnapshot","static boolean installedFullRoute(")
+    assert "dnsRoutesCovered&&VpnEvidencePolicy.fullRoute(vpn,validated,covered4,covered6,dns)" in snapshots
 
 def test_no_stale_vpn_off_label_and_screen_uses_fresh_pixels():
     main=source("MainActivity.java")
@@ -135,7 +138,9 @@ def test_vpn_reauth_rechecks_real_worker_return_and_expires_evidence():
     assert "VpnEvidencePolicy.currentCoexistenceProof(" in vpn
     assert 'control_coexistence_age_ms' in vpn
     main=source("MainActivity.java")
-    assert 'tunnel.optBoolean("control_coexistence_roundtrip_verified",false)' in main
+    screen=method(main,"private void showVpnConnectionEvidence(","private String exitCountryName(")
+    assert 'tunnel.optBoolean("control_coexistence_roundtrip_verified")' in screen
+    assert 'Waiting for a verified Windows return connection.' in screen
 
 
 def test_browser_action_sheet_keeps_page_actions_bound_to_the_visible_document():
@@ -184,7 +189,9 @@ def test_assistant_keeps_owner_approval_visible_and_never_sends_from_pending_con
 def test_browser_separates_page_consent_from_device_grants():
     browser=source("BrowserActivity.java")
     permissions=method(browser,"private void showSitePermissions(){","private void confirmDownload")
-    assert '"Access granted to this page"' in permissions
+    assert '"Page decisions"' in permissions
+    assert 'Previously approved here, not a usage indicator' in permissions
+    assert 'These device settings allow the browser to ask. They do not grant access to this site.' in permissions
     assert '"Android permissions"' in permissions and '"Off in private tabs"' in permissions
     assert "tab.navigationEpoch!=epoch" in permissions and "url.equals(currentCommittedPageLink())" in permissions
     assert "closeTab(tabs.indexOf(tab))" in permissions
@@ -433,7 +440,8 @@ def test_managed_default_uses_a_phone_key_and_exact_paired_regional_lease():
     assert '.put("attempt_id",pending.id()).put("public_key",pending.publicKey())' in request
     assert 'privateKey()' not in request
     assert 'AllowedIPs = 0.0.0.0/0, ::/0' in wire
-    assert 'directCountry.equals(country)' in wire
+    assert 'country.equals(directCountry)' in wire
+    assert 'getPrivateKey' not in request
     private_vpn=source("ControlPrivateVpn.java")
     assert 'putString(MANAGED_PENDING,encrypt(record.toString()))' in private_vpn
     assert 'pending.pairing().equals(currentPairingIdentity(owner))' in private_vpn
