@@ -73,6 +73,19 @@ final class ControlVpnVerification {
         }finally{if(conn!=null)conn.disconnect();}
     }
 
+    private static final class Egress {
+        final String ipv4,ipv6;
+        Egress(String ipv4,String ipv6){this.ipv4=ipv4;this.ipv6=ipv6;}
+        boolean any(){return !ipv4.isEmpty()||!ipv6.isEmpty();}
+        boolean stable(Egress after){return VpnEvidencePolicy.stableEgress(ipv4,ipv6,after.ipv4,after.ipv6);}
+    }
+    private static Egress readEgress(Network network){
+        String ipv4="",ipv6="";
+        try{ipv4=fetchPublicIp(network,false);}catch(Exception unavailable){}
+        try{ipv6=fetchPublicIp(network,true);}catch(Exception unavailable){}
+        return new Egress(ipv4,ipv6);
+    }
+
     /** Separate, quick owner-triggered egress observation. Cloudflare's
      * reported country is useful evidence, not proof of city/GPS location or
      * a guaranteed provider country. No speed or provider trust claim. */
@@ -81,10 +94,12 @@ final class ControlVpnVerification {
         try{
             RouteSnapshot before=new RouteSnapshot(context);
             long firstPhysicalHandle=before.physicalHandle(context);
-            String ipv4="",ipv6="";
-            try{ipv4=fetchPublicIp(before.network,false);}catch(Exception unavailable){}
-            try{ipv6=fetchPublicIp(before.network,true);}catch(Exception unavailable){}
-            if(ipv4.isEmpty()&&ipv6.isEmpty())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
+            JSONObject tunnelBefore=ControlPrivateVpn.status(context);
+            if(tunnelBefore.optBoolean("transition_in_progress"))throw new IllegalStateException("VPN is changing; retry the measurement");
+            boolean active=tunnelBefore.optBoolean("active");
+            Egress first=readEgress(before.network);
+            String ipv4=first.ipv4,ipv6=first.ipv6;
+            if(!first.any())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
             String country="",traceIp="";
             HttpURLConnection connection=null;
             try{
@@ -114,23 +129,28 @@ final class ControlVpnVerification {
                 }
             }catch(Exception invalid){}
             if(!matches||!country.matches("[A-Z]{2}")||"XX".equals(country))country="";
-            if(!before.stable(new RouteSnapshot(context)))throw new IllegalStateException("Network changed during exit observation");
+            Egress afterEgress=readEgress(before.network);
+            RouteSnapshot after=new RouteSnapshot(context);
+            JSONObject tunnelAfter=ControlPrivateVpn.status(context);
+            if(!before.stable(after)||!first.stable(afterEgress)||!sameTunnel(tunnelBefore,tunnelAfter,active))
+                throw new IllegalStateException("Network, egress or tunnel changed during exit observation");
             JSONObject receipt=new JSONObject().put("ok",true).put("public_ipv4",ipv4).put("public_ipv6",ipv6)
                 .put("observed_country_code",country).put("exit_ip_agreement",matches)
                 .put("country_source",country.isEmpty()?JSONObject.NULL:"Cloudflare trace")
                 .put("vpn_route_observed",before.vpn)
                 .put("public_route_coverage",before.covered4&&before.covered6)
-                .put("physical_transport",before.transport)
+                .put("physical_transport",before.transport).put("measurement_timestamp_ms",System.currentTimeMillis())
                 .put("provider_country_verified",false).put("gps_location_measured",false);
             SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
             long now=android.os.SystemClock.elapsedRealtime();
-            long handle=before.physicalHandle(context);
+            long handle=after.physicalHandle(context);
             if(handle!=firstPhysicalHandle)throw new IllegalStateException("Physical network changed during exit observation");
             int boot=android.provider.Settings.Global.getInt(context.getContentResolver(),
                 android.provider.Settings.Global.BOOT_COUNT,-1);
             if(!before.vpn){
-                if(ipv4.isEmpty()||handle==0||boot<0)return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
+                if(active||handle==0||boot<0)return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
                 if(!prefs.edit().putString("exit_normal_country",country).putString("exit_normal_ipv4",ipv4)
+                    .putString("exit_normal_ipv6",ipv6)
                     .putLong("exit_normal_time",now).putLong("exit_normal_network",handle)
                     .putInt("exit_normal_boot",boot).commit())return receipt.put("exit_comparison","baseline_not_saved");
                 return receipt.put("exit_comparison","normal_baseline");
@@ -138,13 +158,14 @@ final class ControlVpnVerification {
             long age=now-prefs.getLong("exit_normal_time",-1);
             boolean comparable=VpnEvidencePolicy.sameBaseline(handle,prefs.getLong("exit_normal_network",0),
                 boot,prefs.getInt("exit_normal_boot",-1),age,BASELINE_MAX_AGE_MS);
-            boolean ourTunnel=ControlPrivateVpn.status(context).optBoolean("verified_active_tunnel")&&
-                before.stable(new RouteSnapshot(context));
+            boolean ourTunnel=tunnelAfter.optBoolean("verified_active_tunnel");
             String previous=prefs.getString("exit_normal_country","");
             if(!comparable||!ourTunnel||!VpnEvidencePolicy.fullRoute(before.vpn,before.validated,before.covered4,before.covered6,before.dns))
                 return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
             receipt.put("baseline_country_code",previous);
-            if(!ipv4.isEmpty()&&!prefs.getString("exit_normal_ipv4","").isEmpty())receipt.put("ipv4_changed",!ipv4.equals(prefs.getString("exit_normal_ipv4","")));
+            String oldIpv4=prefs.getString("exit_normal_ipv4",""),oldIpv6=prefs.getString("exit_normal_ipv6","");
+            if(!ipv4.isEmpty()&&!oldIpv4.isEmpty())receipt.put("ipv4_changed",!ipv4.equals(oldIpv4));
+            if(!ipv6.isEmpty()&&!oldIpv6.isEmpty())receipt.put("ipv6_changed",!ipv6.equals(oldIpv6));
             String comparison=previous.isEmpty()||country.isEmpty()?"country_unavailable":
                 previous.equals(country)?"same_country":"different_country";
             return receipt.put("exit_comparison",comparison);
@@ -311,18 +332,19 @@ final class ControlVpnVerification {
         SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
         if(baseline&&!prefs.edit().remove("baseline_timestamp_ms").remove("baseline_elapsed_ms").commit())
             throw new IllegalStateException("old_baseline_invalidation_failed");
-        String ip=fetchPublicIp(beforeRoute.network,false);
-        String ipv6="",ipv6State="observed";
-        try{ipv6=fetchPublicIp(beforeRoute.network,true);}catch(Exception unavailable){ipv6State="unavailable";}
+        Egress first=readEgress(beforeRoute.network);
+        if(!first.any())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
+        String ip=first.ipv4,ipv6=first.ipv6;
+        String ipv6State=ipv6.isEmpty()?"unavailable":"observed";
         boolean dnsResolved=false;
         try{dnsResolved=beforeRoute.network.getAllByName("api.ipify.org").length>0;}catch(Exception ignored){}
         SpeedSample sample=medianSpeed(beforeRoute.network);
         double median=sample.mbps;
-        String endIp=fetchPublicIp(beforeRoute.network,false);
+        Egress end=readEgress(beforeRoute.network);
         RouteSnapshot afterRoute=new RouteSnapshot(context);
         JSONObject afterVpn=ControlPrivateVpn.status(context);
         if(!beforeRoute.stable(afterRoute)||physicalHandle!=afterRoute.physicalHandle(context)||
-            !ip.equals(endIp)||!sameTunnel(vpn,afterVpn,active))
+            !first.stable(end)||!sameTunnel(vpn,afterVpn,active))
             throw new IllegalStateException("Network, egress or tunnel changed during measurement; repeat the test");
         long now=System.currentTimeMillis();
         boolean peer=measuredPeer(vpn,afterVpn);
@@ -367,21 +389,24 @@ final class ControlVpnVerification {
         }
         String oldIp=prefs.getString("untunnelled_ipv4","");
         String oldIpv6=prefs.getString("untunnelled_ipv6","");
-        boolean valid=!oldIp.isEmpty()&&comparableBaseline(context,prefs,"baseline",beforeRoute,physicalHandle,BASELINE_MAX_AGE_MS);
+        boolean valid=(!oldIp.isEmpty()||!oldIpv6.isEmpty())&&
+            comparableBaseline(context,prefs,"baseline",beforeRoute,physicalHandle,BASELINE_MAX_AGE_MS);
         boolean route=VpnEvidencePolicy.fullRoute(beforeRoute.vpn,beforeRoute.validated,
             beforeRoute.covered4,beforeRoute.covered6,beforeRoute.dns);
         boolean different=VpnEvidencePolicy.exitReplaced(valid,route,peer,oldIp,ip);
+        boolean different6=VpnEvidencePolicy.exitReplaced(valid,route,peer,oldIpv6,ipv6);
         result.put("phase","tunnel_check").put("baseline_available",valid)
             .put("ip_replacement_verified",different)
-            .put("ip_unchanged_against_baseline",valid&&oldIp.equals(ip))
+            .put("ip_unchanged_against_baseline",valid&&!oldIp.isEmpty()&&oldIp.equals(ip))
+            .put("ipv6_replacement_verified",different6)
             .put("ipv6_assessment",VpnEvidencePolicy.ipv6Assessment(valid,route,peer,oldIpv6,ipv6));
         if(valid){
-            result.put("previous_public_ipv4",oldIp);
+            if(!oldIp.isEmpty())result.put("previous_public_ipv4",oldIp);
             if(!oldIpv6.isEmpty())result.put("previous_public_ipv6",oldIpv6);
             double previous=Double.parseDouble(prefs.getString("baseline_mbps","0"));
             double ratio=VpnEvidencePolicy.ratio(previous,median);
             result.put("short_sample_speed_ratio",Math.round(ratio*100.0)/100.0)
-                .put("short_sample_within_25_percent_loss",different&&previous>0&&ratio>=0.75);
+                .put("short_sample_within_25_percent_loss",(different||different6)&&previous>0&&ratio>=0.75);
             double previousLatency=Double.parseDouble(prefs.getString("baseline_https_ms","0"));
             if(Double.isFinite(previousLatency)&&previousLatency>0)result.put("baseline_https_response_headers_ms",previousLatency);
         }

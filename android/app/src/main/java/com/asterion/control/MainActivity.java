@@ -821,7 +821,7 @@ public final class MainActivity extends Activity {
                   getApplicationContext(),baseline);
                 StringBuilder builder=new StringBuilder();
                 builder.append("Observed public IPv4: ")
-                  .append(evidence.optString("public_ipv4","unavailable"))
+                  .append(evidence.optString("public_ipv4","").isEmpty()?"Unavailable":evidence.optString("public_ipv4"))
                   .append("\nMeasured median short download: ")
                   .append(evidence.optDouble("median_sample_mbps",0))
                   .append(" Mbps\n")
@@ -838,11 +838,13 @@ public final class MainActivity extends Activity {
                   boolean known=evidence.optBoolean("baseline_available",false);
                   builder.append("\nPrevious baseline: ")
                     .append(known?
-                      evidence.optString("previous_public_ipv4","unknown"):
+                      evidence.optString("previous_public_ipv4",evidence.optString("previous_public_ipv6","unknown")):
                       "Unavailable, stale, different network or boot")
-                    .append("\nPublic-IP replacement verified: ")
+                    .append("\nPublic IPv4 replacement verified: ")
                     .append(evidence.optBoolean("ip_replacement_verified",false)?
                       "YES for this measurement":"NO")
+                    .append("\nPublic IPv6 replacement verified: ")
+                    .append(evidence.optBoolean("ipv6_replacement_verified",false)?"YES for this measurement":"NO")
                     .append("\nShort speed sample vs baseline: ");
                   if(known)builder.append(Math.round(
                     evidence.optDouble("short_sample_speed_ratio",0)*100))
@@ -926,7 +928,8 @@ public final class MainActivity extends Activity {
             "different_country".equals(outcome)?"Observed country changed from "+previous+" to "+code:
             "same_country".equals(outcome)?"Observed country unchanged":
             "No comparable exit-country baseline")+(row.has("ipv4_changed")?
-            "\nIPv4 address "+(row.optBoolean("ipv4_changed")?"changed":"unchanged"):""));
+            "\nIPv4 address "+(row.optBoolean("ipv4_changed")?"changed":"unchanged"):"")+(row.has("ipv6_changed")?
+            "\nIPv6 address "+(row.optBoolean("ipv6_changed")?"changed":"unchanged"):""));
           state.setText("Measured just now");state.setTextColor(DesignSystem.TEAL);
           holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!ip.isEmpty()||!v6.isEmpty());
         });

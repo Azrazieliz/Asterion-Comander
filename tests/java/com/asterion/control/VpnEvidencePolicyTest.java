@@ -75,6 +75,12 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.comparable("unknown","unknown",100,1000));
         expect(false,VpnEvidencePolicy.comparable("wifi","wifi",1000,1000));
         expect(false,VpnEvidencePolicy.comparable("wifi","wifi",-1,1000));
+        expect(true,VpnEvidencePolicy.stableEgress("","2001:db8::1","","2001:db8::1"));
+        expect(true,VpnEvidencePolicy.stableEgress("192.0.2.1","","192.0.2.1",""));
+        expect(false,VpnEvidencePolicy.stableEgress("","","",""));
+        expect(false,VpnEvidencePolicy.stableEgress("192.0.2.1","2001:db8::1","192.0.2.1",""));
+        expect(false,VpnEvidencePolicy.stableEgress("192.0.2.1","","192.0.2.1","2001:db8::1"));
+        expect(false,VpnEvidencePolicy.stableEgress("192.0.2.1","2001:db8::1","192.0.2.1","2001:db8::2"));
         for(int i=0;i<8;i++)expect(i==7,VpnEvidencePolicy.exitReplaced((i&1)!=0,(i&2)!=0,(i&4)!=0,"1.2.3.4","5.6.7.8"));
         expect(false,VpnEvidencePolicy.exitReplaced(true,true,true,"1.2.3.4","1.2.3.4"));
         expect(false,VpnEvidencePolicy.exitReplaced(true,true,true,"","5.6.7.8"));

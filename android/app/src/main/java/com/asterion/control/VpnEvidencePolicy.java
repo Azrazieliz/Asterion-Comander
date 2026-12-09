@@ -77,6 +77,11 @@ final class VpnEvidencePolicy {
     static boolean sameBaseline(long activeNetwork,long savedNetwork,int boot,int savedBoot,long age,long maxAge){
         return activeNetwork!=0&&activeNetwork==savedNetwork&&boot>=0&&boot==savedBoot&&age>=0&&age<maxAge;
     }
+    // A negative observation is not proof of a blocked family. If a family
+    // appears/disappears during the sample, don't compare a moving target.
+    static boolean stableEgress(String ipv4,String ipv6,String next4,String next6){
+        return (!ipv4.isEmpty()||!ipv6.isEmpty())&&ipv4.equals(next4)&&ipv6.equals(next6);
+    }
     static boolean exitReplaced(boolean baseline,boolean route,boolean peer,String before,String after){
         return baseline&&route&&peer&&before!=null&&!before.isEmpty()&&after!=null&&!after.isEmpty()&&!before.equals(after);
     }
