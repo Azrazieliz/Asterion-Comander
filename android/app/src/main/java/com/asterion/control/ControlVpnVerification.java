@@ -156,6 +156,23 @@ final class ControlVpnVerification {
         }finally{MEASURING.set(false);}
     }
 
+    static String retainedDirectCountry(Context context){
+        try{
+            RouteSnapshot now=new RouteSnapshot(context);
+            SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
+            if(!VpnEvidencePolicy.sameBaseline(now.physicalHandle(),prefs.getLong("exit_normal_network",0),
+                bootCount(context),prefs.getInt("exit_normal_boot",-1),
+                SystemClock.elapsedRealtime()-prefs.getLong("exit_normal_time",-1),BASELINE_MAX_AGE_MS))return "";
+            String c4=prefs.getString("exit_normal_ipv4_country",""),c6=prefs.getString("exit_normal_ipv6_country","");
+            return "IPv4 and IPv6".equals(VpnEvidencePolicy.countryFamilyEvidence(c4,c6))?c4:"";
+        }catch(Exception unavailable){return "";}
+    }
+
+    static boolean sameDirectCountryBaseline(Context context,String directCountry,long epoch){
+        return VpnEvidencePolicy.validExitCountry(directCountry)&&directCountry.equals(retainedDirectCountry(context))&&
+            epoch>=0&&epoch==context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getLong("exit_normal_time",-1);
+    }
+
     /** Separate, quick owner-triggered egress observation. Cloudflare's
      * reported country is useful evidence, not proof of city/GPS location or
      * a guaranteed provider country. No speed or provider trust claim. */

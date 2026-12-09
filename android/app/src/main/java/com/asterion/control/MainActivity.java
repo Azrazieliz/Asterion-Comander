@@ -88,7 +88,7 @@ public final class MainActivity extends Activity {
   private String folderMonitorId="";
   private boolean returnToPermissionHubAfterCapture=false;
   private boolean pendingVpnKeepLan=false;
-  private String pendingExitProfile="",pendingExitCountry="";
+  private String pendingExitProfile="",pendingExitCountry="",pendingDirectCountry="";
   private long pendingDirectExitEpoch=-1L;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -196,6 +196,7 @@ public final class MainActivity extends Activity {
       pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
       pendingExitProfile=b.getString("pending_vpn_exit_profile","");
       pendingExitCountry=b.getString("pending_vpn_exit_country","");
+      pendingDirectCountry=b.getString("pending_vpn_direct_country","");
       pendingDirectExitEpoch=b.getLong("pending_vpn_exit_epoch",-1L);
       String pending=b.getString("pending_folder_bundle");
       if(pending!=null)pendingFolderBundle=Uri.parse(pending);
@@ -1273,7 +1274,7 @@ public final class MainActivity extends Activity {
       wide(privacy,t("Control picks an eligible connection automatically and checks whether both public IPs appear in a different country.",13,DesignSystem.MUTED,false));
       if(regionalAvailable){
         gap(privacy,6);
-        wide(privacy,t("Connect checks your addresses with ipify and Cloudflare before and after connecting. No GPS is accessed.",12,DesignSystem.MUTED,false));
+        wide(privacy,t("Connect checks your addresses with ipify and Cloudflare before and after connecting. If needed, your paired Windows connection requests access using a phone-generated public key. No GPS is accessed.",12,DesignSystem.MUTED,false));
       }
       if(!changing){
         gap(privacy,12);
@@ -1400,18 +1401,46 @@ public final class MainActivity extends Activity {
                 !"IPv4 and IPv6".equals(direct.optString("country_observed_address_family"))){
               toast("Could not verify your current country on both IP addresses. Nothing was started.");showVpnDetails();return;
             }
-            ControlPrivateVpn.DefaultRegionalConnection plan=ControlPrivateVpn.prepareRegionalDefault(this,direct.getString("observed_country_code"));
-            if(plan==null){toast("No eligible foreign exit was found. Nothing was started.");showVpnDetails();return;}
-            pendingExitProfile=plan.profile();pendingExitCountry=plan.country();
-            pendingDirectExitEpoch=direct.getLong("direct_evidence_epoch");
-            requestVpnConsentAndConnect();
+            String country=direct.getString("observed_country_code");
+            long epoch=direct.getLong("direct_evidence_epoch");
+            ControlPrivateVpn.DefaultRegionalConnection plan=ControlPrivateVpn.prepareRegionalDefault(this,country);
+            if(plan!=null)continueDefaultRegionalExit(plan,country,epoch);
+            else prepareManagedRegionalExit(country,epoch);
           }catch(Exception unavailable){clearPendingExitCheck();toast("The private connection could not start.");showVpnDetails();}
         });
       });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Location check unavailable.");}
     }catch(Exception unavailable){toast("Private connection unavailable.");}
   }
+  private void prepareManagedRegionalExit(String country,long epoch)throws Exception{
+    ManagedRegionalProvisioner.Pending attempt=ControlPrivateVpn.reserveManagedDefault(this);
+    OwnerWorkspace progress=new OwnerWorkspace(this,"Preparing a different location");
+    progress.add(progress.body,progress.text("Checking regional availability through the paired computer…",16,DesignSystem.TEXT,true));
+    progress.show();
+    try{vpnObservationIo.execute(()->{
+      ManagedRegionalProvisioner.Lease lease=null;
+      String error="The paired regional service did not return a usable connection.";
+      try{lease=ManagedRegionalProvisioner.request(getApplicationContext(),attempt,country);}
+      catch(ManagedRegionalProvisioner.Rejected unavailable){error=unavailable.getMessage();}
+      catch(Exception unavailable){}
+      final ManagedRegionalProvisioner.Lease admitted=lease;
+      final String issue=error;
+      runOnUiThread(()->{
+        if(destroyed||!progress.dialog.isShowing())return;
+        progress.dialog.dismiss();
+        if(admitted==null){toast(issue);showVpnDetails();return;}
+        try{continueDefaultRegionalExit(ControlPrivateVpn.acceptManagedDefault(this,attempt,admitted,country,epoch),country,epoch);}
+        catch(Exception unavailable){toast("The regional connection could not be prepared. No tunnel was started.");showVpnDetails();}
+      });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Regional connection unavailable.");}
+  }
+
+  private void continueDefaultRegionalExit(ControlPrivateVpn.DefaultRegionalConnection plan,String directCountry,long epoch){
+    pendingExitProfile=plan.profile();pendingExitCountry=plan.country();
+    pendingDirectCountry=directCountry;pendingDirectExitEpoch=epoch;
+    requestVpnConsentAndConnect();
+  }
   private void clearPendingExitCheck(){
-    pendingExitProfile="";pendingExitCountry="";pendingDirectExitEpoch=-1L;
+    pendingExitProfile="";pendingExitCountry="";pendingDirectCountry="";pendingDirectExitEpoch=-1L;
   }
   private void showProtectedSwitchSetup(){
     new AlertDialog.Builder(this).setTitle("Protect traffic during a country switch")
@@ -1466,10 +1495,12 @@ public final class MainActivity extends Activity {
     }catch(Exception e){clearPendingExitCheck();toast("Unable to start VPN: "+e.getClass().getSimpleName());}
   }
   private void connectPreservedVpn(){
-    final String expectedProfile=pendingExitProfile,targetCountry=pendingExitCountry;
+    final String expectedProfile=pendingExitProfile,targetCountry=pendingExitCountry,directCountry=pendingDirectCountry;
     final long directEpoch=pendingDirectExitEpoch;
     clearPendingExitCheck();
-    if(expectedProfile.isEmpty()||directEpoch<0){toast("The location check expired. Connect again.");return;}
+    if(expectedProfile.isEmpty()||!ControlVpnVerification.sameDirectCountryBaseline(this,directCountry,directEpoch)){
+      toast("The location check expired or the network changed. Connect again.");return;
+    }
     OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection");
     TextView title=page.text("Connecting…",23,DesignSystem.TEXT,true);
     page.add(page.body,title);page.gap(12);
@@ -4807,6 +4838,7 @@ public final class MainActivity extends Activity {
     out.putBoolean("pending_vpn_keep_lan",pendingVpnKeepLan);
     out.putString("pending_vpn_exit_profile",pendingExitProfile);
     out.putString("pending_vpn_exit_country",pendingExitCountry);
+    out.putString("pending_vpn_direct_country",pendingDirectCountry);
     out.putLong("pending_vpn_exit_epoch",pendingDirectExitEpoch);
     if(pendingFolderBundle!=null)out.putString("pending_folder_bundle",pendingFolderBundle.toString());
     super.onSaveInstanceState(out);

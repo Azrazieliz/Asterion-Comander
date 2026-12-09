@@ -52,6 +52,9 @@ final class ControlPrivateVpn {
   private static final String PREF="owner_private_vpn_v1";
   private static final String KEY_ALIAS="asterion_control_wg_config_v1";
   private static final String LOCKDOWN_PROFILE="owner_lockdown_profile_v1";
+  private static final String MANAGED_PENDING="managed_region_pending_v1";
+  private static final String MANAGED_EXPIRY="managed_region_expiry_v1";
+  private static final String MANAGED_SOURCE="managed_regional_v1";
   private static final java.util.concurrent.ExecutorService WORKER=Executors.newSingleThreadExecutor();
   // Proof retries must never delay an owner-requested disconnect.
   private static final java.util.concurrent.ScheduledExecutorService PROOF_WORKER=Executors.newSingleThreadScheduledExecutor();
@@ -532,7 +535,7 @@ final class ControlPrivateVpn {
     // Keep the existing Keystore and single encrypted configuration.
     String encrypted=encrypt(text);
     if(!pref(context).edit().putString("encrypted_configuration",encrypted)
-        .putBoolean("allow_full_tunnel",full).remove("provider_attempt").remove("requested_exit_country").remove(LOCKDOWN_PROFILE)
+        .putBoolean("allow_full_tunnel",full).remove("provider_attempt").remove("requested_exit_country").remove(LOCKDOWN_PROFILE).remove(MANAGED_EXPIRY).remove(MANAGED_PENDING)
         .putString("provider_enrollment_state",enrollment).commit())
       throw new IllegalStateException("Could not save encrypted config");
   }
@@ -640,8 +643,71 @@ final class ControlPrivateVpn {
       "manual_profile".equals(settings.getString("provider_enrollment_state",""))&&
       !settings.getString("encrypted_configuration","").isEmpty();
   }
+  private static boolean usableManagedLease(SharedPreferences prefs,long minimumRemaining){
+    if(!MANAGED_SOURCE.equals(prefs.getString("provider_enrollment_state","")))return false;
+    long now=System.currentTimeMillis(),expiry=prefs.getLong(MANAGED_EXPIRY,0L);
+    return expiry>now&&expiry-now>=minimumRemaining&&expiry-now<=24L*60*60*1000;
+  }
   static synchronized boolean regionalDefaultAvailable(Context c)throws Exception{
-    return currentManualFull(pref(c))||!regionCandidates(c).isEmpty();
+    return currentManualFull(pref(c))||usableManagedLease(pref(c),120000L)||
+      !regionCandidates(c).isEmpty()||ManagedRegionalProvisioner.available();
+  }
+  static synchronized ManagedRegionalProvisioner.Pending reserveManagedDefault(Activity owner)throws Exception{
+    requireLocal(owner);
+    if(TRANSITION.get()||tunnelUp()||!ManagedRegionalProvisioner.available())
+      throw new ManagedRegionalProvisioner.Rejected("The authenticated regional service is not available.");
+    SharedPreferences settings=pref(owner);
+    String prior=exitProfileIdentity(owner),paired=currentPairingIdentity(owner);
+    if(paired.isEmpty())throw new ManagedRegionalProvisioner.Rejected("The Windows worker is not paired.");
+    String sealed=settings.getString(MANAGED_PENDING,"");
+    if(!sealed.isEmpty()){
+      JSONObject previous=new JSONObject(decryptConfiguration(sealed));
+      long age=System.currentTimeMillis()-previous.optLong("created",0L);
+      if(age>=0&&age<15*60*1000L&&prior.equals(previous.optString("prior"))&&paired.equals(previous.optString("pairing")))
+        return new ManagedRegionalProvisioner.Pending(previous.getString("id"),previous.getString("public"),
+            previous.getString("private"),prior,paired);
+    }
+    com.wireguard.crypto.KeyPair keys=new com.wireguard.crypto.KeyPair();
+    ManagedRegionalProvisioner.Pending pending=new ManagedRegionalProvisioner.Pending(
+      java.util.UUID.randomUUID().toString().replace("-",""),keys.getPublicKey().toBase64(),
+      keys.getPrivateKey().toBase64(),prior,paired);
+    JSONObject record=new JSONObject().put("id",pending.id()).put("public",pending.publicKey())
+      .put("private",pending.privateKey()).put("prior",prior).put("pairing",paired).put("created",System.currentTimeMillis());
+    if(!settings.edit().putString(MANAGED_PENDING,encrypt(record.toString())).commit())
+      throw new java.io.IOException("Could not preserve the regional enrollment attempt.");
+    return pending;
+  }
+  static synchronized DefaultRegionalConnection acceptManagedDefault(Activity owner,ManagedRegionalProvisioner.Pending pending,
+      ManagedRegionalProvisioner.Lease lease,String directCountry,long directEpoch)throws Exception{
+    requireLocal(owner);
+    ConnectivityManager cm=owner.getSystemService(ConnectivityManager.class);
+    Network androidNet=cm==null?null:cm.getActiveNetwork();
+    NetworkCapabilities route=androidNet==null?null:cm.getNetworkCapabilities(androidNet);
+    if(TRANSITION.get()||tunnelUp()||route==null||route.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||
+        !pending.priorProfile().equals(exitProfileIdentity(owner))||
+        !pending.pairing().equals(currentPairingIdentity(owner))||
+        !ControlVpnVerification.sameDirectCountryBaseline(owner,directCountry,directEpoch)||
+        !VpnEvidencePolicy.validExitCountry(lease.country())||directCountry.equals(lease.country())||
+        lease.expiry()-System.currentTimeMillis()<120000L)
+      throw new ManagedRegionalProvisioner.Rejected("The direct connection changed before the lease could be used.");
+    SharedPreferences settings=pref(owner);
+    JSONObject saved=new JSONObject(decryptConfiguration(settings.getString(MANAGED_PENDING,"")));
+    if(!pending.id().equals(saved.getString("id"))||!pending.publicKey().equals(saved.getString("public")))
+      throw new java.io.IOException("The lease reservation changed.");
+    parseAndValidate(lease.configuration(),true);
+    String encrypted=encrypt(lease.configuration());
+    SharedPreferences.Editor publish=settings.edit().putString("encrypted_configuration",encrypted)
+      .putString("provider_enrollment_state",MANAGED_SOURCE).putBoolean("allow_full_tunnel",true)
+      .putString("requested_exit_country",lease.country()).putLong(MANAGED_EXPIRY,lease.expiry())
+      .remove(MANAGED_PENDING).remove(LOCKDOWN_PROFILE).remove("provider_attempt");
+    String prior=settings.getString("encrypted_configuration","");
+    if(!prior.isEmpty()&&!MANAGED_SOURCE.equals(settings.getString("provider_enrollment_state","")))
+      publish.putString("previous_owner_configuration",prior)
+        .putString("previous_owner_configuration_source",settings.getString("provider_enrollment_state",""))
+        .putBoolean("previous_owner_configuration_full",settings.getBoolean("allow_full_tunnel",false))
+        .putString("previous_owner_configuration_target",settings.getString("requested_exit_country",""));
+    if(!publish.commit())throw new java.io.IOException("Could not securely save the regional lease.");
+    return new DefaultRegionalConnection(exitProfileIdentity(encrypted,true),lease.country());
   }
   static synchronized DefaultRegionalConnection prepareRegionalDefault(Activity owner,String directCountry)throws Exception{
     requireLocal(owner);
@@ -657,7 +723,9 @@ final class ControlPrivateVpn {
       selectRegionalExit(owner,best);
       return new DefaultRegionalConnection(best.profile(),best.country());
     }
-    if(!currentManualFull(settings))return null;
+    boolean managed=usableManagedLease(settings,120000L);
+    if(managed&&(!VpnEvidencePolicy.validExitCountry(target)||directCountry.equals(target)))return null;
+    if(!managed&&!currentManualFull(settings))return null;
     String profile=exitProfileIdentity(owner);
     JSONObject seen=new JSONObject(settings.getString("saved_exit_observations_v1","{}")).optJSONObject(profile);
     if(seen!=null&&(seen.optBoolean("family_conflict")||directCountry.equals(seen.optString("country"))))return null;
@@ -669,11 +737,13 @@ final class ControlPrivateVpn {
   }
   static synchronized RegionalExit defaultProtectedAlternative(Context c)throws Exception{
     String current=exitProfileIdentity(c);
+    String directCountry=ControlVpnVerification.retainedDirectCountry(c);
+    if(directCountry.isEmpty())return null;
     JSONObject currentEvidence=new JSONObject(pref(c).getString("saved_exit_observations_v1","{}")).optJSONObject(current);
     String country=currentEvidence==null?"":currentEvidence.optString("country","");
     RegionalExit best=null;
     for(RegionalExit candidate:regionCandidates(c)){
-      if(!candidate.profile().equals(current)&&!candidate.country().equals(country)&&
+      if(!candidate.profile().equals(current)&&!candidate.country().equals(country)&&!candidate.country().equals(directCountry)&&
          (best==null||candidate.observedMillis()>best.observedMillis()))best=candidate;
     }
     return best;
@@ -717,7 +787,8 @@ final class ControlPrivateVpn {
           SharedPreferences settings=pref(app);
           String profile=exitProfileIdentity(app);
           if(profile.isEmpty()||!profile.equals(settings.getString(LOCKDOWN_PROFILE,""))||
-             !settings.getBoolean("allow_full_tunnel",false))return;
+             !settings.getBoolean("allow_full_tunnel",false)||
+             (MANAGED_SOURCE.equals(settings.getString("provider_enrollment_state",""))&&!usableManagedLease(settings,60000L)))return;
           GoBackend instance=backend;
           if(instance==null){instance=new GoBackend(app);backend=instance;}
           if(!androidBlocksOutsideVpn(instance))return;
@@ -767,8 +838,9 @@ final class ControlPrivateVpn {
       String message;
       try{
         String profile=exitProfileIdentity(c),identity=currentPairingIdentity(c);
+        String directCountry=ControlVpnVerification.retainedDirectCountry(c);
         long oldGeneration=TUNNEL_GENERATION.get();
-        if(profile.isEmpty()||identity.isEmpty()||profile.equals(choice.profile())||
+        if(profile.isEmpty()||identity.isEmpty()||directCountry.isEmpty()||directCountry.equals(choice.country())||profile.equals(choice.profile())||
             !regionCandidates(c).contains(choice)||!androidBlocksOutsideVpn(instance)||activeLan!=null||
             probeNativeReturn(c,true,identity)==null||!ControlVpnVerification.installedFullRoute(c))
           throw new IllegalStateException("switch_admission_changed");
@@ -796,6 +868,7 @@ final class ControlPrivateVpn {
         ControlVpnVerification.RotationSample after=ControlVpnVerification.rotationSample(c,nextGeneration);
         synchronized(LAN_LOCK){
           if(!androidBlocksOutsideVpn(instance)||TUNNEL_GENERATION.get()!=nextGeneration||!nativeRouteCurrent(c,fresh)||
+              !directCountry.equals(ControlVpnVerification.retainedDirectCountry(c))||directCountry.equals(after.country())||
               before.country().equals(after.country())||!VpnEvidencePolicy.verifiedRegionalSwitch(choice.country(),before.country(),after.country(),
                 before.physical(),after.physical(),before.underlay(),after.underlay(),
                 before.ipv4(),before.ipv6(),after.ipv4(),after.ipv6()))
@@ -1141,6 +1214,8 @@ final class ControlPrivateVpn {
       String successMessage="";
       try{
         boolean full=pref(context).getBoolean("allow_full_tunnel",false);
+        if(MANAGED_SOURCE.equals(pref(context).getString("provider_enrollment_state",""))&&
+            !usableManagedLease(pref(context),60000L))throw new IllegalStateException("regional_lease_expired");
         if(!expectedProfile.isEmpty()&&(!full||!expectedProfile.equals(exitProfileIdentity(context))))
           throw new IllegalStateException("vpn_exit_selection_changed");
         Config config=parseAndValidate(decrypt(context),full);

@@ -239,7 +239,7 @@ def test_requested_exit_is_not_inferred_from_historical_countries_or_vpn_connect
     main=source("MainActivity.java")
     attempt=method(main,"private void beginDefaultRegionalExit(","private void clearPendingExitCheck(")
     assert 'pendingExitProfile=plan.profile();pendingExitCountry=plan.country()' in attempt
-    assert 'prepareRegionalDefault(this,direct.getString("observed_country_code"))' in attempt
+    assert 'prepareRegionalDefault(this,country)' in attempt
     policy=source("ControlPrivateVpn.java")
     assert '.remove("requested_exit_country")' in policy
     assert '.putString("requested_exit_country",savedExitTarget(owner,name))' in policy
@@ -421,3 +421,34 @@ def test_admitted_default_verification_continues_after_screen_closes_and_stops_o
     assert 'generation!=TUNNEL_GENERATION.get()||!expectedProfile.equals(exitProfileIdentity(c))' in rollback
     assert 'instance.setState(TUNNEL,Tunnel.State.DOWN,null)' in rollback
     assert 'The new connection was left alone.' in rollback
+
+def test_managed_default_uses_a_phone_key_and_exact_paired_regional_lease():
+    main=source("MainActivity.java")
+    flow=method(main,"private void beginDefaultRegionalExit(","private void clearPendingExitCheck(")
+    assert 'prepareManagedRegionalExit(country,epoch)' in flow
+    assert 'ManagedRegionalProvisioner.request(getApplicationContext(),attempt,country)' in flow
+    assert 'ControlPrivateVpn.acceptManagedDefault(this,attempt,admitted,country,epoch)' in flow
+    wire=source("ManagedRegionalProvisioner.java")
+    request=method(wire,"static Lease request(","static Lease parseLease(")
+    assert '.put("attempt_id",pending.id()).put("public_key",pending.publicKey())' in request
+    assert 'privateKey()' not in request
+    assert 'AllowedIPs = 0.0.0.0/0, ::/0' in wire
+    assert 'directCountry.equals(country)' in wire
+    private_vpn=source("ControlPrivateVpn.java")
+    assert 'putString(MANAGED_PENDING,encrypt(record.toString()))' in private_vpn
+    assert 'pending.pairing().equals(currentPairingIdentity(owner))' in private_vpn
+    assert 'sameDirectCountryBaseline(owner,directCountry,directEpoch)' in private_vpn
+    assert 'usableManagedLease(pref(context),60000L)' in private_vpn
+    assert 'default-regional' in source("WindowsReverseRpc.java")
+
+
+def test_protected_switch_cannot_claim_success_returning_to_the_direct_country():
+    vpn=source("ControlPrivateVpn.java")
+    selection=method(vpn,"static synchronized RegionalExit defaultProtectedAlternative(","static synchronized void selectRegionalExit(")
+    assert '!candidate.country().equals(directCountry)' in selection
+    rotation=method(vpn,"static void switchProtected(","static synchronized void rememberExit(")
+    assert 'directCountry.equals(after.country())' in rotation
+    assert 'directCountry.equals(ControlVpnVerification.retainedDirectCountry(c))' in rotation
+    baseline=method(source("ControlVpnVerification.java"),"static String retainedDirectCountry(","static boolean sameDirectCountryBaseline(")
+    assert 'now.physicalHandle()' in baseline and '"IPv4 and IPv6".equals' in baseline
+    assert 'readEgress(' not in baseline and 'readCountries(' not in baseline

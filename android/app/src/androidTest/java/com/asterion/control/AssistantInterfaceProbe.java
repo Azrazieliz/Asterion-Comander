@@ -73,6 +73,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             verifyIncidentSnapshot(context);
             verifyCaptureFreshness();
             VpnObserverReceiptProbe.verify();
+            ManagedRegionalLeaseProbe.verify();
             result.putString("vpn_observer_receipts","isolated_receipt_contract_passed");
             result.putString("browser_effectiveness",BrowserEffectivenessProbe.run(this,context).toString());
             android.util.Log.i("ControlInterfaceProbe","native interface");
