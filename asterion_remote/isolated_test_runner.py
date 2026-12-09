@@ -148,6 +148,19 @@ def _run_bounded_gate(argv,environment,timeout_s):
         return code,records
 
 
+def _retire_gate_container(name,environment):
+    if not re.fullmatch(r"asterion-test-[a-f0-9]{32}",name):
+        raise RuntimeError("invalid_test_container_identity")
+    subprocess.run(["docker","--context","default","rm","-f",name],
+                   env=environment,capture_output=True,timeout=20,check=False)
+    # --rm and a failed rm can both mean the exact container is gone.
+    # Require positive daemon readback rather than equating exit codes.
+    observed=subprocess.run(["docker","--context","default","ps","-a","--filter","name=^/"+name+"$",
+                             "--format","{{.Names}}"],env=environment,capture_output=True,timeout=10,check=False)
+    if observed.returncode or observed.stdout.strip():
+        raise RuntimeError("isolated_test_container_retirement_not_verified")
+
+
 def pytest_failure_progress(stdout, suite_sha256):
     """Conservative heuristic from a completed failing pytest suite, NOT proof.
 
@@ -273,8 +286,7 @@ class IsolatedContainerTests:
                 return_code,records=_run_bounded_gate(argv,environment,self.timeout_s)
             finally:
                 # A timed-out Docker client does not prove its container died.
-                subprocess.run(["docker","--context","default","rm","-f",name],
-                               env=environment,capture_output=True,timeout=20,check=False)
+                _retire_gate_container(name,environment)
             stdout,_,_=records["stdout"]
             transcript={label:{"bytes":value[1],"sha256":value[2]} for label,value in records.items()}
             receipt=hashlib.sha256(

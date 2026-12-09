@@ -72,3 +72,24 @@ def test_isolated_transcript_retains_only_tail_and_rejects_excess_output(monkeyp
     assert records["stderr"]==(b"y"*16,40,hashlib.sha256(b"y"*40).hexdigest())
     with pytest.raises(RuntimeError,match="isolated_test_output_limit_exceeded"):
         runner._run_bounded_gate([sys.executable,"-c","print('x'*2048)"],os.environ.copy(),5)
+
+
+def test_container_retirement_requires_positive_exact_local_daemon_readback(monkeypatch):
+    from types import SimpleNamespace
+    import asterion_remote.isolated_test_runner as runner
+    name="asterion-test-"+"a"*32
+    calls=[]
+    observed={"returncode":0,"stdout":b""}
+    def execute(argv,**_):
+        calls.append(argv)
+        if argv[3]=="rm":return SimpleNamespace(returncode=1,stdout=b"")
+        return SimpleNamespace(**observed)
+    monkeypatch.setattr(runner.subprocess,"run",execute)
+    runner._retire_gate_container(name,{})
+    assert calls[0][-1]==name and "name=^/"+name+"$" in calls[1]
+    observed["stdout"]=name.encode()
+    with pytest.raises(RuntimeError,match="retirement_not_verified"):
+        runner._retire_gate_container(name,{})
+    observed.update(returncode=1,stdout=b"")
+    with pytest.raises(RuntimeError,match="retirement_not_verified"):
+        runner._retire_gate_container(name,{})
