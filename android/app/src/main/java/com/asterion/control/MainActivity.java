@@ -3667,16 +3667,19 @@ public final class MainActivity extends Activity {
   }
   private void requestVoiceStop(){
     try{
+      boolean stopRequested;
       synchronized(PendingVoiceStore.class){
-        if(!PendingVoiceStore.hasSaved(this)&&!PendingVoiceStore.hasNativeClaim(this)){
-          VoiceDialogueService.stopFromOwnerApi(this);updateHealth();return;
-        }
+        stopRequested=!PendingVoiceStore.hasSaved(this)&&!PendingVoiceStore.hasNativeClaim(this);
+        if(stopRequested)VoiceDialogueService.stopFromOwnerApi(this);
       }
-      new AlertDialog.Builder(this).setTitle("Voice request needs review")
+      if(stopRequested){updateHealth();return;}
+      AlertDialog.Builder choice=new AlertDialog.Builder(this).setTitle("Voice request needs review")
         .setMessage("Turning off voice must not discard a saved request or an uncertain submission. Review its recorded status first.")
         .setPositiveButton("Review request",(dialog,which)->reviewRetainedVoiceRequest())
-        .setNeutralButton("Pause wake",(dialog,which)->setWakeListeningFromOwner(true))
-        .setNegativeButton("Keep listening",null).show();
+        .setNegativeButton("Close",null);
+      if(VoiceDialogueService.wakeRequested(this)&&!VoiceDialogueService.wakePaused(this))
+        choice.setNeutralButton("Pause wake",(dialog,which)->setWakeListeningFromOwner(true));
+      choice.show();
     }catch(Exception e){toast("Voice could not stop.");}
   }
   private void setWakeListeningFromOwner(boolean pause){

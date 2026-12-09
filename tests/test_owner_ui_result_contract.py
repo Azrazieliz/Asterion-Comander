@@ -183,3 +183,13 @@ def test_browser_separates_page_consent_from_device_grants():
     assert '"Android permissions"' in permissions and '"Off in private tabs"' in permissions
     assert "tab.navigationEpoch!=epoch" in permissions and "url.equals(currentCommittedPageLink())" in permissions
     assert "closeTab(tabs.indexOf(tab))" in permissions
+
+
+def test_voice_stop_ui_does_not_discard_a_retained_request():
+    main=source("MainActivity.java")
+    stop=method(main,"private void requestVoiceStop(){","private void setWakeListeningFromOwner(")
+    assert "synchronized(PendingVoiceStore.class)" in stop
+    assert "stopRequested=!PendingVoiceStore.hasSaved(this)&&!PendingVoiceStore.hasNativeClaim(this)" in stop
+    assert "if(stopRequested)VoiceDialogueService.stopFromOwnerApi(this)" in stop
+    assert 'setPositiveButton("Review request"' in stop
+    assert 'setNeutralButton("Pause wake"' in stop
