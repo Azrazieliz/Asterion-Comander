@@ -840,6 +840,9 @@ final class ControlPrivateVpn {
     catch(Exception unavailable){return activeLan==null&&TRANSITION.get();}
   }
   static void connect(Activity owner,boolean keepPairedLan,Consumer<String> report){
+    connect(owner,keepPairedLan,"",report);
+  }
+  static void connect(Activity owner,boolean keepPairedLan,String expectedProfile,Consumer<String> report){
     requireLocal(owner);
     final Context context=owner.getApplicationContext();
     // Control's owner-facing VPN must not intentionally sever Control.
@@ -865,6 +868,8 @@ final class ControlPrivateVpn {
       boolean attemptedActivation=false,acceptedActivation=false;
       try{
         boolean full=pref(context).getBoolean("allow_full_tunnel",false);
+        if(!expectedProfile.isEmpty()&&(!full||!expectedProfile.equals(exitProfileIdentity(context))))
+          throw new IllegalStateException("vpn_exit_selection_changed");
         Config config=parseAndValidate(decrypt(context),full);
         LanException lan=null;
         String identity=currentPairingIdentity(context);

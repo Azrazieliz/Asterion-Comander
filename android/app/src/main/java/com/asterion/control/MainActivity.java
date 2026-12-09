@@ -89,6 +89,8 @@ public final class MainActivity extends Activity {
   private boolean returnToPermissionHubAfterCapture=false;
   private boolean pendingVpnFullTunnel=false;
   private boolean pendingVpnKeepLan=false;
+  private String pendingExitProfile="",pendingExitCountry="";
+  private long pendingDirectExitEpoch=-1L;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
   // The one-time claim must finish or fail on its original request
@@ -188,6 +190,9 @@ public final class MainActivity extends Activity {
   @Override public void onCreate(Bundle b){super.onCreate(b);DesignSystem.configure(this);
     if(b!=null){
       pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
+      pendingExitProfile=b.getString("pending_vpn_exit_profile","");
+      pendingExitCountry=b.getString("pending_vpn_exit_country","");
+      pendingDirectExitEpoch=b.getLong("pending_vpn_exit_epoch",-1L);
       String pending=b.getString("pending_folder_bundle");
       if(pending!=null)pendingFolderBundle=Uri.parse(pending);
     }
@@ -958,7 +963,12 @@ public final class MainActivity extends Activity {
               compare.append("\nNo observed VPN address changed since the previous comparable check.");break;
             default:break;
           }
-          state.setText("Measured just now");state.setTextColor(DesignSystem.TEAL);
+          boolean dualChanged="both_public_addresses_changed".equals(row.optString("dual_stack_egress"));
+          String observation=!row.optBoolean("vpn_route_observed")?"Direct connection measured":
+              "different_country".equals(outcome)?"Public country changed to "+countryName:
+              dualChanged?"Both public IPs changed":"Public IP replacement not established";
+          state.setText(observation);state.setTextColor(dualChanged?DesignSystem.TEAL:DesignSystem.WARNING);
+          if(row.optBoolean("vpn_route_observed"))compare.append("\n"+vpnAddressComparison(row)+" GPS not assessed.");
           holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!ip.isEmpty()||!v6.isEmpty());
         });
       });}catch(java.util.concurrent.RejectedExecutionException stopped){running[0]=false;}
@@ -1228,162 +1238,126 @@ public final class MainActivity extends Activity {
   private void showVpnDetails(){
     try{
       JSONObject tunnel=ControlPrivateVpn.status(this);
-      boolean active=tunnel.optBoolean("active",false);
-      boolean configured=tunnel.optBoolean("configuration_present",false);
-      boolean handshake=tunnel.optBoolean("peer_reachability_verified",false);
-      long lastHandshake=tunnel.optLong("last_real_peer_handshake_ms",0);
-      long rx=tunnel.optLong("real_bytes_received",0),tx=tunnel.optLong("real_bytes_sent",0);
-
-      ScrollView scroll=new ScrollView(this);
-      scroll.setFillViewport(true);
-      scroll.setBackgroundColor(DesignSystem.BG);
-      LinearLayout content=v();
-      pad(content,18,21);
-      scroll.addView(content);
-      LinearLayout hero=card();
-      hero.setBackground(DesignSystem.gradient(this,
-          active?0xFF134A56:0xFF342650,0xFF151D37,25));
-      LinearLayout brand=h();brand.setGravity(Gravity.CENTER_VERTICAL);
-      brand.addView(squareIcon("shield",active?DesignSystem.TEAL:DesignSystem.PURPLE));
-      LinearLayout copy=v();copy.setPadding(dp(14),0,0,0);
-      wide(copy,eyebrow("ASTERION / NETWORK"));
-      margin(copy,t("Private connection",22,DesignSystem.TEXT,true),8);
-      brand.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-      wide(hero,brand);gap(hero,22);
-      String mainState=active?(handshake?
-          "Tunnel active · Peer verified":"Tunnel active · Awaiting real peer handshake"):
-          configured?"VPN ready to connect":"VPN not configured";
-      TextView stateText=t(mainState,15,handshake?DesignSystem.TEAL:
-          active?DesignSystem.WARNING:DesignSystem.MUTED,true);
-      stateText.setMaxLines(3);wide(hero,stateText);
-      gap(hero,11);
-      wide(hero,t(active?
-          "Live tunnel state from Android's WireGuard backend, not a simulated connection.":
-          "A free provider can be enrolled in-app. Connection and routing must be verified after activation.",
-          12,DesignSystem.MUTED,false));
-      wide(content,hero);gap(content,13);
-
-      LinearLayout proof=card();
-      rowTitle(proof,"Live tunnel evidence",
-          "Actual WireGuard runtime information, no estimated traffic",
-          icon("activity",DesignSystem.TEAL,23));
-      gap(proof,13);
-      wide(proof,t("Backend  •  WireGuard Go",12,DesignSystem.MUTED,false));
-      gap(proof,9);
-      wide(proof,t("Encrypted configuration  •  "+
-          (configured?"Safely stored":"Not registered"),12,DesignSystem.TEXT,false));
-      String enrollment=tunnel.optString("provider_enrollment_state","not_started");
-      if("registering".equals(enrollment)||"outcome_unknown".equals(enrollment)||
-          "failed_or_unknown".equals(enrollment)){
-        gap(proof,9);
-        wide(proof,t("Provider enrollment  •  "+
-            ("registering".equals(enrollment)?"Registration in progress":
-                "Previous registration not confirmed; no automatic retry"),
-            12,DesignSystem.WARNING,false));
-      }
-      gap(proof,9);
-      String handshakeLabel=lastHandshake>0?
-          new java.util.Date(lastHandshake).toString():
-          "No handshake reported";
-      wide(proof,t("Last real handshake  •  "+handshakeLabel,
-          12,DesignSystem.TEXT,false));
-      gap(proof,9);
-      wide(proof,t("Transferred  •  "+(rx/1024)+" KB received / "+
-          (tx/1024)+" KB sent",12,DesignSystem.TEXT,false));
-      gap(proof,9);
-      boolean controlVerified=tunnel.optBoolean("control_coexistence_roundtrip_verified",false);
-      String controlLink=!active?"Windows coexistence · not measured while VPN is off":
-          controlVerified?"Windows link · both directions verified":
-          tunnel.optBoolean("paired_lan_exception_current")?"Windows link · verifying return connection":
-          "Windows link · waiting for authenticated native return connection";
-      wide(proof,t(controlLink,13,controlVerified?DesignSystem.TEAL:active?DesignSystem.WARNING:DesignSystem.MUTED,true));
-      if(controlVerified){
-        gap(proof,5);
-        wide(proof,t("Last verified "+tunnel.optLong("control_coexistence_age_ms",0)/1000+" seconds ago",12,DesignSystem.MUTED,false));
-      }
-      gap(proof,9);
-      wide(proof,t("Public IP and country are measured on demand below.",12,DesignSystem.MUTED,false));
-      if(tunnel.has("peer_statistics_error_code")&&
-          !tunnel.optString("peer_statistics_error_code","").isEmpty()){
-        gap(proof,9);
-        wide(proof,t("Tunnel telemetry unavailable · "+
-            tunnel.optString("peer_statistics_error_code"),
-            11,DesignSystem.WARNING,false));
-      }
-      wide(content,proof);gap(content,12);
-
-      LinearLayout controls=card();
-      rowTitle(controls,"Connection controls",
-          "Your phone owns the tunnel and its permissions",
-          icon("shield",DesignSystem.PURPLE,23));
-      gap(controls,16);
-      final AlertDialog[] popup=new AlertDialog[1];
-      Runnable close=()->{if(popup[0]!=null)popup[0].dismiss();};
+      boolean active=tunnel.optBoolean("active"),configured=tunnel.optBoolean("configuration_present");
+      boolean full=tunnel.optBoolean("full_tunnel_owner_approved");
+      OwnerWorkspace page=new OwnerWorkspace(this,"VPN");
+      LinearLayout privacy=card();
+      rowTitle(privacy,"Public IP and location",null,icon("globe",DesignSystem.TEAL,23));
+      gap(privacy,12);
+      String current=active?(full?"VPN connected. Public exit not checked.":"Private routes only. Public location is not protected."):
+        "VPN off. Sites can see your direct IP.";
+      wide(privacy,t(current,19,DesignSystem.TEXT,true));
+      gap(privacy,9);
+      wide(privacy,t("A VPN changes what sites see from your IP. It does not change GPS or stop apps with location access.",13,DesignSystem.MUTED,false));
       if(active){
-        button(controls,"Disconnect VPN","power",true,()->{
-          close.run();ControlPrivateVpn.disconnect(this,this::toast);
-        });
+        gap(privacy,12);button(privacy,"Check public exit","globe",true,()->{page.dialog.dismiss();showVpnVerification();});
       }else if(configured){
-        button(controls,"Connect encrypted tunnel","shield",true,()->{
-          close.run();requestVpnConsentAndConnect();
-        });
+        gap(privacy,12);
+        if(full)button(privacy,"Connect and verify exit","shield",true,()->{page.dialog.dismiss();beginVerifiedVpnExit("");});
+        else button(privacy,"Connect private routes","shield",true,()->{page.dialog.dismiss();requestVpnConsentAndConnect();});
       }else{
-        button(controls,"Configure free VPN automatically","shield",true,()->{
-          close.run();showFreeVpnConfigSetup();
-        });
+        gap(privacy,12);button(privacy,"Set up free VPN","shield",true,()->{page.dialog.dismiss();showFreeVpnConfigSetup();});
       }
-      gap(controls,10);
-      button(controls,"Check current public IP","globe",false,()->{
-        close.run();showVpnVerification();
+      page.add(page.body,privacy);
+      page.heading("Exit and connection");
+      page.row("globe","Choose VPN exit","Use a saved provider profile. The free automatic profile does not let you choose a country.",
+        ()->{page.dialog.dismiss();showSavedVpnExits();});
+      if(active)page.row("power","Disconnect","Return to your direct connection",()->{
+        page.dialog.dismiss();ControlPrivateVpn.disconnect(this,message->{
+          if(!destroyed){toast(message);showVpnDetails();}
+        });
       });
-      gap(controls,10);
-      button(controls,"Saved VPN exits","shield",false,()->{close.run();showSavedVpnExits();});
-      gap(controls,10);
-      button(controls,"Advanced WireGuard peer settings","settings",false,()->{
-        close.run();showVpnImportType();
-      });
-      gap(controls,10);
-      button(controls,"Tor network","shield",false,()->{close.run();ControlTorRoute.panel(this);});
-      wide(content,controls);gap(content,12);
-      wide(content,t(
-        "Cloudflare WARP is an external provider with its own terms. "+
-        "Exit country, automatic address rotation, and a 75% speed ratio "+
-        "are not guaranteed. These require actual device measurements.",
-        11,DesignSystem.MUTED,false));
-      popup[0]=new AlertDialog.Builder(this)
-        .setView(scroll).setNegativeButton("Close",null).create();
-      popup[0].show();
-      android.view.Window window=popup[0].getWindow();
-      if(window!=null)window.setLayout(
-          Math.min(getResources().getDisplayMetrics().widthPixels-dp(20),dp(540)),
-          Math.min(getResources().getDisplayMetrics().heightPixels-dp(85),dp(680)));
-    }catch(Exception e){
-      toast("VPN status unavailable: "+e.getClass().getSimpleName());
-    }
+      page.heading("More");
+      page.row("activity","Connection details","Windows link, route and tunnel evidence",()->{page.dialog.dismiss();showVpnConnectionEvidence(tunnel);});
+      page.row("settings","Import WireGuard profile","Add a provider or country you already have access to",()->{page.dialog.dismiss();showVpnImportType();});
+      page.row("shield","Tor network",null,()->{page.dialog.dismiss();ControlTorRoute.panel(this);});
+      page.show();
+    }catch(Exception e){toast("VPN status unavailable.");}
+  }
+  private void showVpnConnectionEvidence(JSONObject tunnel){
+    OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection details");
+    boolean active=tunnel.optBoolean("active");
+    page.heading("Control access");
+    page.add(page.body,page.text(!active?"Not measured with VPN off.":tunnel.optBoolean("control_coexistence_roundtrip_verified")?
+      "Windows link verified in both directions.":"Waiting for a verified Windows return connection.",14,DesignSystem.TEXT,true));
+    page.heading("Tunnel");
+    page.add(page.body,page.text(active?"WireGuard running":"WireGuard stopped",14,DesignSystem.TEXT,true));
+    page.add(page.body,page.text(tunnel.optBoolean("peer_reachability_verified")?"Peer handshake verified.":"Peer handshake not verified.",13,DesignSystem.MUTED,false));
+    page.add(page.body,page.text("Data transferred: "+tunnel.optLong("real_bytes_received",0)/1024+
+        " KiB received / "+tunnel.optLong("real_bytes_sent",0)/1024+" KiB sent",13,DesignSystem.MUTED,false));
+    if(!tunnel.optString("error_code","").isEmpty())
+      page.add(page.body,page.text("Connection issue: "+tunnel.optString("error_code").replace('_',' '),13,DesignSystem.WARNING,false));
+    page.show();
+  }
+  private void beginVerifiedVpnExit(String targetCountry){
+    try{
+      JSONObject status=ControlPrivateVpn.status(this);
+      if(status.optBoolean("active")||status.optBoolean("transition_in_progress")){
+        toast("Disconnect the current VPN before changing its exit.");return;
+      }
+      if(!status.optBoolean("full_tunnel_owner_approved")){
+        toast("Choose an entire-phone VPN profile first.");return;
+      }
+      final String profile=ControlPrivateVpn.exitProfileIdentity(this);
+      final String target=VpnEvidencePolicy.validExitCountry(targetCountry)?targetCountry:"";
+      String aim=target.isEmpty()?"the public address and country after connection":"whether the exit is in "+new Locale("",target).getDisplayCountry();
+      new AlertDialog.Builder(this).setTitle("Connect and verify exit")
+        .setMessage("First check your direct public address, then connect and check "+aim+
+          ". ipify and Cloudflare see the addresses used for the checks. No GPS is accessed.")
+        .setNegativeButton("Cancel",null).setPositiveButton("Connect and check",(dialog,which)->{
+          OwnerWorkspace progress=new OwnerWorkspace(this,"Verifying VPN exit");
+          progress.add(progress.body,progress.text("Checking your direct public address…",16,DesignSystem.TEXT,true));
+          progress.show();
+          try{vpnObservationIo.execute(()->{
+            JSONObject observed=null;
+            try{observed=ControlVpnVerification.observeExit(getApplicationContext());}catch(Exception unavailable){}
+            final JSONObject direct=observed;
+            runOnUiThread(()->{
+              if(destroyed||!progress.dialog.isShowing())return;
+              progress.dialog.dismiss();
+              try{
+                if(direct==null||!"normal_baseline".equals(direct.optString("exit_comparison"))||
+                    direct.optLong("direct_evidence_epoch",-1)<0||
+                    !profile.equals(ControlPrivateVpn.exitProfileIdentity(this))){
+                  toast("Could not verify the direct public address on this network. No tunnel was started.");return;
+                }
+                pendingExitProfile=profile;pendingExitCountry=target;
+                pendingDirectExitEpoch=direct.getLong("direct_evidence_epoch");
+                requestVpnConsentAndConnect();
+              }catch(Exception unavailable){clearPendingExitCheck();toast("Public exit check could not start.");}
+            });
+          });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Public exit check unavailable.");}
+        }).show();
+    }catch(Exception unavailable){toast("VPN configuration unavailable.");}
+  }
+  private void clearPendingExitCheck(){
+    pendingExitProfile="";pendingExitCountry="";pendingDirectExitEpoch=-1L;
   }
   private void showSavedVpnExits(){
     try{
       String[] names=ControlPrivateVpn.savedExitNames(this);
-      AlertDialog.Builder menu=new AlertDialog.Builder(this).setTitle("Saved VPN exits").setNegativeButton("Close",null);
-      if(names.length==0)menu.setMessage("Save a configured WireGuard exit here to switch back to it. Its provider determines the public location.");
-      else{
-        String[] labels=names.clone();
-        for(int i=0;i<names.length;i++){
-          JSONObject observed=ControlPrivateVpn.savedExitObservation(this,names[i]);
-          if(observed==null)labels[i]+=" · Exit country not measured";
-          else{
-            String code=observed.getString("country");
-            String date=java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
-              .format(new java.util.Date(observed.getLong("observed_ms")));
-            labels[i]+=" · "+new Locale("",code).getDisplayCountry()+" observed "+date;
-          }
-        }
-        menu.setItems(labels,(d,i)->{
-          try{ControlPrivateVpn.selectExit(this,names[i]);requestVpnConsentAndConnect();}
-          catch(Exception e){toast(e.getMessage());}
+      boolean active=ControlPrivateVpn.status(this).optBoolean("active");
+      OwnerWorkspace page=new OwnerWorkspace(this,"Choose VPN exit");
+      page.add(page.body,page.text("A country is only confirmed after connecting and measuring the public exit.",14,DesignSystem.MUTED,false));
+      if(active)page.add(page.body,page.text("Disconnect the current VPN in VPN settings before selecting another exit.",13,DesignSystem.WARNING,false));
+      page.heading("Saved locations");
+      if(names.length==0)page.add(page.body,page.text("No saved exits. Import a provider profile for the location you want.",14,DesignSystem.MUTED,false));
+      for(String name:names){
+        JSONObject observed=ControlPrivateVpn.savedExitObservation(this,name);
+        final String country=observed==null?"":observed.optString("country","");
+        String where=VpnEvidencePolicy.validExitCountry(country)?new Locale("",country).getDisplayCountry():"Country not yet measured";
+        page.row("globe",name,observed==null?where:"Last observed: "+where,()->{
+          try{
+            if(ControlPrivateVpn.status(this).optBoolean("active")){toast("Disconnect the current VPN before changing its exit.");return;}
+            ControlPrivateVpn.selectExit(this,name);
+            page.dialog.dismiss();
+            if(ControlPrivateVpn.status(this).optBoolean("full_tunnel_owner_approved"))beginVerifiedVpnExit(country);
+            else{toast("This profile is for private routes only. It cannot change your public location.");showVpnDetails();}
+          }catch(Exception e){toast("The saved exit could not be selected.");}
         });
       }
-      if(ControlPrivateVpn.configured(this))menu.setPositiveButton("Save current exit",(d,w)->{
+      if(ControlPrivateVpn.configured(this))page.row("storage","Save current exit","Keep this provider profile for later",()->{
+        page.dialog.dismiss();
         EditText name=input("",false,"Provider or location name");
         new AlertDialog.Builder(this).setTitle("Name this exit").setView(name).setNegativeButton("Cancel",null)
           .setPositiveButton("Save",(dialog,which)->{
@@ -1391,7 +1365,10 @@ public final class MainActivity extends Activity {
             catch(Exception e){toast(e.getMessage());}
           }).show();
       });
-      menu.setNeutralButton("Import profile",(d,w)->showVpnImportType()).show();
+      page.row("settings","Import provider profile","Add a WireGuard exit you already have access to",()->{
+        page.dialog.dismiss();showVpnImportType();
+      });
+      page.show();
     }catch(Exception e){toast("Saved exits could not be opened");}
   }
   private void showFreeVpnConfigSetup(){
@@ -1405,7 +1382,7 @@ public final class MainActivity extends Activity {
         "Android may still ask you to approve the VPN connection. The saved pairing and data are preserved, but connectivity must be checked after activation. If a previous registration was unconfirmed, a new attempt may create another provider registration.")
       .setPositiveButton("Agree & configure",(dialog,which)->
         ControlFreeVpnProvisioner.enroll(this,this::toast,
-          this::requestVpnConsentAndConnect))
+          ()->beginVerifiedVpnExit("")))
       .setNeutralButton("Provider terms",(dialog,which)->{
         try{startActivity(new Intent(Intent.ACTION_VIEW,
           Uri.parse("https://www.cloudflare.com/application/terms/")));}
@@ -1480,12 +1457,16 @@ public final class MainActivity extends Activity {
       if(permission!=null){
         new AlertDialog.Builder(this).setTitle("Connect VPN")
           .setMessage("Allow Asterion's VPN in Android. Control checks the existing Windows connection before and after activation.")
-          .setNegativeButton("Cancel",null)
+          .setNegativeButton("Cancel",(d,w)->clearPendingExitCheck())
+          .setOnCancelListener(d->clearPendingExitCheck())
           .setPositiveButton("Continue",(d,w)->startActivityForResult(permission,VPN_REQUEST)).show();
       }else connectPreservedVpn();
-    }catch(Exception e){toast("Unable to start VPN: "+e.getClass().getSimpleName());}
+    }catch(Exception e){clearPendingExitCheck();toast("Unable to start VPN: "+e.getClass().getSimpleName());}
   }
   private void connectPreservedVpn(){
+    final String expectedProfile=pendingExitProfile,targetCountry=pendingExitCountry;
+    final long directEpoch=pendingDirectExitEpoch;
+    clearPendingExitCheck();
     OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection");
     TextView title=page.text("Connecting…",23,DesignSystem.TEXT,true);
     page.add(page.body,title);page.gap(12);
@@ -1497,15 +1478,21 @@ public final class MainActivity extends Activity {
     settingRow(actions,"devices","Repair Windows connection","Recover the existing paired link",()->{page.dialog.dismiss();fullRepair(false);});
     settingRow(actions,"shield","VPN status","Inspect the actual tunnel and network state",()->{page.dialog.dismiss();showVpnDetails();});
     page.add(page.body,actions);page.show();
-    ControlPrivateVpn.connect(this,true,message->{
+    java.util.function.Consumer<String> connectionResult=message->{
       if(destroyed)return;
       if(!page.dialog.isShowing()){toast(message);return;}
       progress.setVisibility(View.GONE);details.setText(message);actions.setVisibility(View.VISIBLE);
       try{
         JSONObject state=ControlPrivateVpn.status(this);
         boolean up=state.optBoolean("active");
-        title.setText(up?"Tunnel active":"VPN not connected");
-        title.setTextColor(up&&message.contains("both directions")?DesignSystem.TEAL:DesignSystem.WARNING);
+        title.setText(up?"VPN connected · Public exit not checked":"VPN not connected");
+        title.setTextColor(DesignSystem.WARNING);
+        if(up&&!expectedProfile.isEmpty()){
+          title.setText("Checking the new public exit…");
+          final long generation=state.optLong("tunnel_generation",-1);
+          try{vpnObservationIo.execute(()->finishVpnExitCheck(page,title,details,expectedProfile,targetCountry,directEpoch,generation));}
+          catch(java.util.concurrent.RejectedExecutionException stopped){title.setText("Public exit check unavailable");}
+        }
         String code=state.optString("error_code","");
         if(!code.isBlank()){
           String reason=switch(code){
@@ -1520,6 +1507,46 @@ public final class MainActivity extends Activity {
         }
       }catch(Exception unavailable){title.setText("Connection status unavailable");}
       updateHealth();checkHost();
+    };
+    if(expectedProfile.isEmpty())ControlPrivateVpn.connect(this,true,connectionResult);
+    else ControlPrivateVpn.connect(this,true,expectedProfile,connectionResult);
+  }
+
+  private void finishVpnExitCheck(OwnerWorkspace page,TextView title,TextView details,String profile,
+                                  String target,long directEpoch,long generation){
+    String line="VPN connected. Public exit not verified.",description="Check the public exit again on a stable connection.";
+    boolean confirmed=false;
+    try{
+      JSONObject observed=ControlVpnVerification.observeExit(getApplicationContext());
+      JSONObject state=ControlPrivateVpn.status(this);
+      if(generation<0||state.optLong("tunnel_generation",-1)!=generation||!state.optBoolean("active")||
+          !profile.equals(ControlPrivateVpn.exitProfileIdentity(this))||
+          observed.optLong("direct_evidence_epoch",-1)!=directEpoch){
+        line="Network changed. Public exit not verified.";
+      }else{
+        String code=observed.optString("observed_country_code","");
+        String where=VpnEvidencePolicy.validExitCountry(code)?new Locale("",code).getDisplayCountry():"Not observed";
+        boolean addressChanged="both_public_addresses_changed".equals(observed.optString("dual_stack_egress"));
+        if(!target.isEmpty()&&!target.equals(code)){
+          line=code.isEmpty()?"Requested country not verified":"Requested country not reached";
+          description="Requested: "+new Locale("",target).getDisplayCountry()+". Observed: "+where+".";
+        }else if("different_country".equals(observed.optString("exit_comparison"))){
+          line="Public country changed to "+where;confirmed=addressChanged;description=vpnAddressComparison(observed);
+        }else if("same_country".equals(observed.optString("exit_comparison"))){
+          line=addressChanged?"Public IPs changed, country stayed the same":"Public country stayed the same";
+          confirmed=addressChanged;
+          description=where+". "+vpnAddressComparison(observed);
+        }else{
+          line="Country change not established";
+          description="Observed: "+where+". "+vpnAddressComparison(observed);
+        }
+      }
+    }catch(Exception ignored){}
+    final String headline=line,note=description;final boolean verified=confirmed;
+    runOnUiThread(()->{
+      if(destroyed||!page.dialog.isShowing())return;
+      title.setText(headline);title.setTextColor(verified?DesignSystem.TEAL:DesignSystem.WARNING);
+      details.setText(details.getText()+"\n\n"+note+"\nGPS was not changed or hidden by this check.");
     });
   }
 
@@ -4742,7 +4769,7 @@ public final class MainActivity extends Activity {
     }
     if(request==VPN_REQUEST){
       if(code==RESULT_OK)connectPreservedVpn();
-      else toast("Android VPN authorization declined; existing connection unchanged");
+      else{clearPendingExitCheck();toast("Android VPN authorization declined; existing connection unchanged");}
       pendingVpnKeepLan=false;
     }
   }
@@ -4801,6 +4828,9 @@ public final class MainActivity extends Activity {
   @Override public void onBackPressed(){if(currentTab==1&&web!=null&&web.canGoBack())web.goBack();else if(currentTab!=0)show(0);else super.onBackPressed();}
   @Override protected void onSaveInstanceState(Bundle out){
     out.putBoolean("pending_vpn_keep_lan",pendingVpnKeepLan);
+    out.putString("pending_vpn_exit_profile",pendingExitProfile);
+    out.putString("pending_vpn_exit_country",pendingExitCountry);
+    out.putLong("pending_vpn_exit_epoch",pendingDirectExitEpoch);
     if(pendingFolderBundle!=null)out.putString("pending_folder_bundle",pendingFolderBundle.toString());
     super.onSaveInstanceState(out);
   }
