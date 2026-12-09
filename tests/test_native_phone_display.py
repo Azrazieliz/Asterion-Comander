@@ -264,3 +264,28 @@ def test_missing_capture_fills_no_feed_and_retires_stalled_sender_only_on_demand
                         assert await viewer.aread()==b""
                         assert state.latest is None
     asyncio.run(case())
+
+
+def test_late_reply_to_retired_viewer_cannot_satisfy_replacement_demand():
+    async def case():
+        async with server() as (sender,client,_,state):
+            async with sender() as phone:
+                async with client.stream("GET","/phone/display/feed") as old:
+                    assert old.status_code==200
+                    assert await asyncio.wait_for(phone.recv(),1)=="frame"
+                    original=state.viewer
+                for _ in range(50):
+                    if state.viewer is None:break
+                    await asyncio.sleep(.01)
+                assert state.viewer is None
+                async with client.stream("GET","/phone/display/feed") as replacement:
+                    assert replacement.status_code==200 and state.viewer is not original
+                    with pytest.raises(asyncio.TimeoutError):
+                        await asyncio.wait_for(phone.recv(),.35)
+                    await phone.send(struct.pack(">Q",1000)+jpeg(color="red"))
+                    assert await asyncio.wait_for(phone.recv(),1)=="frame"
+                    assert state.latest is None
+                    expected=jpeg(color="green")
+                    await phone.send(struct.pack(">Q",1500)+expected)
+                    await next_part(replacement.aiter_raw(),expected)
+    asyncio.run(case())

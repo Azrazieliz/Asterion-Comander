@@ -23,7 +23,6 @@ MAX_JPEG=2*1024*1024
 MAX_SIDE=2048
 MAX_PIXELS=2_073_600
 PULL_INTERVAL=0.1
-PULL_RETRY=0.25
 FRAME_MAX_AGE=2.5
 VIEW_IDLE=5.0
 AUTH_INTERVAL=0.25
@@ -181,13 +180,18 @@ async def _pull(ws,source):
     while True:
         _check_publisher(source)
         now=time.monotonic()
+        # The deployed wire protocol has no request ID. Never overwrite an
+        # outstanding demand, even if its reader closed. A late reply either
+        # belongs to that reader or is discarded; it cannot satisfy another.
+        if source.pending is not None and now-source.last_pull>FRAME_MAX_AGE:
+            raise DisplayClosed(1011)
         viewer=_viewer_for(source)
         if viewer is None:
             await asyncio.sleep(AUTH_INTERVAL)
             continue
         if now-viewer.last_seen>VIEW_IDLE:
             raise DisplayClosed(1011)
-        if now>=source.next_pull and (source.pending is None or now-source.last_pull>=PULL_RETRY):
+        if now>=source.next_pull and source.pending is None:
             source.pending=viewer
             source.last_pull=now
             source.next_pull=now+PULL_INTERVAL

@@ -125,6 +125,21 @@ final class PhoneDisplayRelay implements AutoCloseable {
     }
     throw new IOException("No owner-pinned display route");
   }
+  private CaptureService.Frame awaitFrame(Network network,String route,String pairing,long lastSent)
+      throws InterruptedException{
+    long deadline=SystemClock.elapsedRealtime()+600L;
+    while(authorized(network,route,pairing)){
+      CaptureService.Frame frame=CaptureService.currentFrame(2500L);
+      long now=SystemClock.elapsedRealtime();
+      if(frame!=null&&CaptureService.currentCaptureGeneration(frame)&&PhoneDisplayPolicy.admit(
+          frame.ageMs(now),frame.capturedElapsedMs,lastSent,frame.width,frame.height,frame.jpeg.length))
+        return frame;
+      long remaining=deadline-now;
+      if(remaining<=0L)return null;
+      Thread.sleep(Math.min(25L,remaining));
+    }
+    return null;
+  }
   private void publish(SSLSocket source,Network network,String route,String pairing)throws Exception{
     InputStream input=source.getInputStream();OutputStream output=source.getOutputStream();
     long lastSent=-1;
@@ -137,9 +152,11 @@ final class PhoneDisplayRelay implements AutoCloseable {
       if(demand.opcode==10)continue;
       if(!PhoneDisplayPolicy.frameDemand(demand.opcode,demand.payload))
         throw new IOException("Unexpected display relay message");
-      CaptureService.Frame frame=CaptureService.currentFrame(2500L);
-      if(frame==null||!PhoneDisplayPolicy.admit(frame.ageMs(SystemClock.elapsedRealtime()),
-          frame.capturedElapsedMs,lastSent,frame.width,frame.height,frame.jpeg.length))continue;
+      // Camera delivery and the host's demand clock are independent. Wait
+      // briefly for a different admissible capture rather than dropping a
+      // valid demand just because it landed between two previews.
+      CaptureService.Frame frame=awaitFrame(network,route,pairing,lastSent);
+      if(frame==null)continue;
       byte[] payload=ByteBuffer.allocate(8+frame.jpeg.length)
           .putLong(frame.capturedElapsedMs).put(frame.jpeg).array();
       if(!authorized(network,route,pairing)||!CaptureService.currentCaptureGeneration(frame))break;
