@@ -147,8 +147,7 @@ final class VpnUploadObservation {
         }finally{Arrays.fill(body,(byte)0);}
         long elapsed=SystemClock.elapsedRealtimeNanos()-start;
         if(completed==0||elapsed<=0)throw new IllegalStateException("No upload chunk was acknowledged within the measurement window");
-        boolean complete=VpnEvidencePolicy.completeWindow(accepted,elapsed,WINDOW_NS,WINDOW_LIMIT,completed,true)&&
-            lastAck>=WINDOW_NS-6_000_000_000L;
+        boolean complete=VpnEvidencePolicy.completeUploadWindow(accepted,elapsed,WINDOW_NS,WINDOW_LIMIT,completed,lastAck);
         return new Sample(accepted*8000.0/elapsed,peer,accepted,elapsed,completed,complete);
     }
 }

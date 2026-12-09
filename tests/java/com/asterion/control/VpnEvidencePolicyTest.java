@@ -151,6 +151,10 @@ public final class VpnEvidencePolicyTest {
         if(VpnEvidencePolicy.completeWindow(512L<<20,10_000_000_000L,30_000_000_000L,512L<<20,10,true))throw new AssertionError("cap is not duration");
         if(VpnEvidencePolicy.completeWindow(8000000,30_000_000_000L,30_000_000_000L,512L<<20,1,false))throw new AssertionError("unstable route");
         if(VpnEvidencePolicy.completeWindow(8000000,40_000_000_000L,30_000_000_000L,512L<<20,1,true))throw new AssertionError("overshot window");
+        expect(true,VpnEvidencePolicy.completeUploadWindow(8L<<20,31_000_000_000L,30_000_000_000L,512L<<20,2,29_000_000_000L));
+        expect(false,VpnEvidencePolicy.completeUploadWindow(8L<<20,31_000_000_000L,30_000_000_000L,512L<<20,2,20_000_000_000L));
+        expect(false,VpnEvidencePolicy.completeUploadWindow(8L<<20,31_000_000_000L,30_000_000_000L,512L<<20,2,30_000_000_000L));
+        expect(false,VpnEvidencePolicy.completeUploadWindow(512L<<20,19_000_000_000L,30_000_000_000L,512L<<20,128,18_000_000_000L));
         System.out.println("VpnEvidencePolicy: "+n+" assertions passed");
     }
 }
