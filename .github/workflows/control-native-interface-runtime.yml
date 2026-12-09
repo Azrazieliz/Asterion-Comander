@@ -52,18 +52,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            if [ "$RUN_PUBLIC_BROWSER_BENCHMARK" = 'true' ]; then
-              bash scripts/run_control_browser_benchmark.sh
-              exit $?
-            fi
-            mkdir -p evidence
-            adb install android/app/build/outputs/apk/debug/app-debug.apk
-            adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w -r com.asterion.control.test/com.asterion.control.AssistantInterfaceProbe > evidence/native-interface.txt
-            cat evidence/native-interface.txt
-            grep -Fx 'INSTRUMENTATION_RESULT: stream=native_interface_passed' evidence/native-interface.txt
-            grep -Fx 'INSTRUMENTATION_CODE: -1' evidence/native-interface.txt
+          script: bash scripts/run_control_android_interface.sh
       - name: Retain actual Android receipt
         uses: actions/upload-artifact@v4
         if: always()
