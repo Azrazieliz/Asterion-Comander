@@ -101,6 +101,31 @@ public final class BrowserNavigationPolicyTest {
         equal(false,BrowserNavigationPolicy.sameHttpsOrigin("https://user@example.com","https://example.com"));
         equal(false,BrowserNavigationPolicy.sameHttpsOrigin(null,"https://example.com"));
         equal(false,BrowserNavigationPolicy.sameHttpsOrigin("https://example.com",home));
+        String oldPage="http://reader.example.test:8080/book?page=1#intro";
+        String route="http://reader.example.test:8080/book?page=2#/library?chapter_id=17";
+        equal(true,BrowserNavigationPolicy.confirmsHistoryNavigation(oldPage,route,route,route,null,false));
+        equal(route,BrowserNavigationPolicy.committedSessionUrl(route,route,null));
+        equal(false,BrowserNavigationPolicy.confirmsHistoryNavigation(oldPage,route,oldPage,route,null,false));
+        equal(false,BrowserNavigationPolicy.confirmsHistoryNavigation(oldPage,route,route,oldPage,null,false));
+        equal(false,BrowserNavigationPolicy.confirmsHistoryNavigation(oldPage,route,route,null,null,false));
+        equal(false,BrowserNavigationPolicy.confirmsHistoryNavigation(oldPage,route,route,route,route,false));
+        equal(false,BrowserNavigationPolicy.confirmsHistoryNavigation(oldPage,route,route,route,null,true));
+        equal(false,BrowserNavigationPolicy.confirmsHistoryNavigation(null,route,route,route,null,false));
+        for(String offOrigin:new String[]{"https://reader.example.test:8080/book?page=2",
+            "http://reader.example.test/book?page=2","http://foreign.example.test:8080/book?page=2"}){
+            equal(false,BrowserNavigationPolicy.confirmsHistoryNavigation(oldPage,offOrigin,offOrigin,offOrigin,null,false));
+        }
+        String equivalent="http://READER.example.test:80/book?page=2";
+        equal(true,BrowserNavigationPolicy.confirmsHistoryNavigation("http://reader.example.test/book",equivalent,equivalent,equivalent,null,false));
+        String secret="http://reader.example.test:8080/book?token=hidden";
+        equal(true,BrowserNavigationPolicy.confirmsHistoryNavigation(oldPage,secret,secret,secret,null,false));
+        equal(home,BrowserNavigationPolicy.committedSessionUrl(secret,secret,null));
+        equal(true,BrowserNavigationPolicy.fragmentOnlyNavigation(oldPage,"http://reader.example.test:8080/book?page=1#next"));
+        equal(true,BrowserNavigationPolicy.fragmentOnlyNavigation(oldPage,"http://reader.example.test:8080/book?page=1"));
+        equal(false,BrowserNavigationPolicy.fragmentOnlyNavigation(oldPage,oldPage));
+        equal(false,BrowserNavigationPolicy.fragmentOnlyNavigation(oldPage,route));
+        equal(false,BrowserNavigationPolicy.fragmentOnlyNavigation(oldPage,"http://reader.example.test:8080/other?page=1#intro"));
+        equal(false,BrowserNavigationPolicy.fragmentOnlyNavigation(null,route));
         System.out.println("BrowserNavigationPolicy: "+assertions+" assertions passed");
     }
 }

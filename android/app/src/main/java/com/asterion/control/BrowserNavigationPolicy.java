@@ -135,11 +135,27 @@ final class BrowserNavigationPolicy {
         return gesture&&foreground&&hasRoom;
     }
     static boolean sameHttpsOrigin(String requested,String visible){
+        return sameWebOrigin(requested,visible)&&"https".equalsIgnoreCase(URI.create(requested).getScheme());
+    }
+    private static boolean sameWebOrigin(String requested,String visible){
         if(!isWeb(requested)||!isWeb(visible))return false;
         URI a=URI.create(requested),b=URI.create(visible);
-        return "https".equalsIgnoreCase(a.getScheme())&&"https".equalsIgnoreCase(b.getScheme())&&
-            a.getHost().equalsIgnoreCase(b.getHost())&&
-            (a.getPort()==-1?443:a.getPort())==(b.getPort()==-1?443:b.getPort());
+        if(!a.getScheme().equalsIgnoreCase(b.getScheme())||!a.getHost().equalsIgnoreCase(b.getHost()))return false;
+        int defaultPort="https".equalsIgnoreCase(a.getScheme())?443:80;
+        return (a.getPort()==-1?defaultPort:a.getPort())==(b.getPort()==-1?defaultPort:b.getPort());
+    }
+    /** WebView does not pair fragment/history edits with onPageStarted. A
+     * change still needs the exact current top-level URL AND history item;
+     * neither a stale callback nor a new origin is evidence of a commit. */
+    static boolean confirmsHistoryNavigation(String previous,String callback,String current,String history,String failed,boolean reload){
+        return !reload&&sameWebOrigin(previous,callback)&&callback.equals(current)&&callback.equals(history)&&!callback.equals(failed);
+    }
+    static boolean fragmentOnlyNavigation(String previous,String requested){
+        if(!isWeb(previous)||!isWeb(requested)||previous.equals(requested))return false;
+        return withoutFragment(previous).equals(withoutFragment(requested));
+    }
+    private static String withoutFragment(String url){
+        int hash=url.indexOf('#');return hash<0?url:url.substring(0,hash);
     }
     static boolean sameDocument(String committed,String current){
         return isWeb(committed)&&isWeb(current)&&committed.equals(current);

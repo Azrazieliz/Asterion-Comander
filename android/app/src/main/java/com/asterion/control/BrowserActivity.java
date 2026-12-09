@@ -375,6 +375,7 @@ public final class BrowserActivity extends Activity {
             @Override public void onPageStarted(WebView web,String url,
                     android.graphics.Bitmap icon) {
                 if(!tabs.contains(tab))return;
+                tab.navigationEpoch++;
                 protection.invalidateCosmetic(web);
                 if(pendingSiteRequest!=null&&pendingSiteRequest.tab==tab)finishSiteRequest(false);
                 tab.siteGrants.clear();
@@ -385,7 +386,6 @@ public final class BrowserActivity extends Activity {
                 if(START.equals(url))tab.savedUrl=START;
                 tab.blocked.set(0);
                 if(current()==tab){
-                    leaveAddressEdit();
                     if(!START.equals(url)&&tab.web.getParent()!=viewport)showTab(active);
                     else if(START.equals(url)&&tab.web.getParent()==viewport)showTab(active);
                     refreshToolbar();
@@ -398,23 +398,18 @@ public final class BrowserActivity extends Activity {
                 if(current()==tab) notice("Certificate verification failed; page blocked");
             }
             @Override public void doUpdateVisitedHistory(WebView web,String url,boolean reload){
-                if(!tabs.contains(tab)||url==null||!url.equals(web.getUrl()))return;
-                // Same-origin history/SPA changes can have a new query or
-                // fragment without a fresh page-start/page-finished pair.
-                if(!reload&&BrowserNavigationPolicy.sameHttpsOrigin(tab.committedUrl,url)){
-                    boolean changed=!url.equals(tab.committedUrl);
-                    if(changed){tab.preview=null;tab.previewUrl=null;}
-                    tab.committedUrl=url;tab.pageUrl=url;
-                    tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
-                    rememberCommittedPage(tab);
-                    if(changed)protection.applyCosmetic(web,url);
-                    if(current()==tab){if(changed)leaveAddressEdit();refreshToolbar();}
-                    persistTabs();
-                }
+                if(reload||url==null||!tabs.contains(tab))return;
+                if(commitHistoryNavigation(tab,web,url))return;
+                // A history callback may precede the WebView's URL/history
+                // snapshot within one UI turn. Recheck once, but never let
+                // it cross a new load, a failure, or a more recent commit.
+                long epoch=tab.navigationEpoch;
+                web.post(()->{if(tab.navigationEpoch==epoch)commitHistoryNavigation(tab,web,url);});
             }
             @Override public void onPageCommitVisible(WebView web,String url){
                 if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl())&&
                     !url.equals(tab.failedUrl)){
+                    tab.navigationEpoch++;
                     tab.committedUrl=url;tab.pageUrl=url;
                     tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
                     rememberCommittedPage(tab);
@@ -436,15 +431,14 @@ public final class BrowserActivity extends Activity {
                 }
             }
             @Override public void onPageFinished(WebView web, String url) {
-                if(!tabs.contains(tab)||!url.equals(web.getUrl())||!url.equals(tab.pageUrl))return;
-                tab.pageUrl=url;
+                if(!tabs.contains(tab)||!url.equals(web.getUrl()))return;
+                if(!url.equals(tab.pageUrl)&&!commitHistoryNavigation(tab,web,url))return;
                 // Cached or same-document navigations can finish without a
                 // new visual-commit callback. Require the exact WebView
                 // history entry and a nonfailed main document before saving.
                 if(tab.committedUrl==null&&url.equals(tab.pageUrl)&&BrowserNavigationPolicy.isWeb(url)&&!url.equals(tab.failedUrl)){
-                    android.webkit.WebBackForwardList list=web.copyBackForwardList();
-                    android.webkit.WebHistoryItem item=list==null?null:list.getCurrentItem();
-                    if(item!=null&&url.equals(item.getUrl())){
+                    if(url.equals(currentHistoryUrl(web))){
+                        tab.navigationEpoch++;
                         tab.committedUrl=url;
                         tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
                     }
@@ -507,8 +501,28 @@ public final class BrowserActivity extends Activity {
         workerShield.attach(view,privateProfile,()->tab.pageUrl,tab.blocked::incrementAndGet);
         if(load)view.loadUrl(url);
     }
+    private static String currentHistoryUrl(WebView web){
+        android.webkit.WebBackForwardList list=web.copyBackForwardList();
+        android.webkit.WebHistoryItem item=list==null?null:list.getCurrentItem();
+        return item==null?null:item.getUrl();
+    }
+    private boolean commitHistoryNavigation(BrowserTab tab,WebView web,String url){
+        if(!tabs.contains(tab)||tab.committedUrl==null||!BrowserNavigationPolicy.confirmsHistoryNavigation(
+            tab.committedUrl,url,web.getUrl(),currentHistoryUrl(web),tab.failedUrl,false))return false;
+        if(url.equals(tab.committedUrl))return true;
+        tab.navigationEpoch++;
+        tab.preview=null;tab.previewUrl=null;
+        tab.committedUrl=url;tab.pageUrl=url;
+        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
+        rememberCommittedPage(tab);
+        protection.applyCosmetic(web,url);
+        if(current()==tab)refreshToolbar();
+        persistTabs();
+        return true;
+    }
     private void recordFailedNavigation(BrowserTab tab,String failed){
         if(!tabs.contains(tab)||failed==null||!failed.equals(tab.pageUrl))return;
+        tab.navigationEpoch++;
         tab.failedUrl=failed;
         tab.preview=null;tab.previewUrl=null;
         tab.committedUrl=null;
@@ -679,7 +693,7 @@ public final class BrowserActivity extends Activity {
     }
     private void reloadCurrentPage(){
         BrowserTab tab=current();
-        if(tab!=null&&!START.equals(tab.pageUrl)){leaveAddressEdit();tab.web.reload();}
+        if(tab!=null&&!START.equals(tab.pageUrl)){tab.navigationEpoch++;leaveAddressEdit();tab.web.reload();}
         else focusSearch();
     }
     private void refreshToolbar() {
@@ -749,6 +763,13 @@ public final class BrowserActivity extends Activity {
         BrowserTab tab=current();if(tab==null)return;
         if(!START.equals(url)&&!BrowserNavigationPolicy.isWeb(url)){notice("Invalid destination");return;}
         if(pendingSiteRequest!=null)finishSiteRequest(false);
+        tab.navigationEpoch++;
+        if(BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl())&&
+            BrowserNavigationPolicy.fragmentOnlyNavigation(tab.committedUrl,url)){
+            // Do not discard the accepted document before WebView has told
+            // us whether it actually moved to the requested anchor.
+            tab.web.loadUrl(url);leaveAddressEdit();return;
+        }
         tab.committedUrl=null;
         tab.failedUrl=null;
         tab.preview=null;tab.previewUrl=null;
@@ -1985,6 +2006,7 @@ public final class BrowserActivity extends Activity {
         boolean desktop,popup;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
         String committedUrl,failedUrl,previewUrl;
+        long navigationEpoch;
         android.graphics.Bitmap preview;
         String savedUrl=START;
         boolean restorePending;

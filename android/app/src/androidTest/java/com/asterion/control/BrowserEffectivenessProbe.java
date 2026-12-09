@@ -107,6 +107,17 @@ final class BrowserEffectivenessProbe {
         }
         throw new AssertionError("Browser fixture did not reach expected DOM state");
     }
+    private static void awaitSavedAddress(AtomicReference<String> observed,String expected)throws Exception{
+        long until=android.os.SystemClock.elapsedRealtime()+8000;
+        do{if(expected.equals(observed.get()))return;Thread.sleep(50);}
+        while(android.os.SystemClock.elapsedRealtime()<until);
+        throw new AssertionError("WebView navigation did not expose the expected committed address");
+    }
+    private static void changeHistory(Instrumentation instrument,WebView view,String script)throws Exception{
+        CountDownLatch completed=new CountDownLatch(1);
+        instrument.runOnMainSync(()->view.evaluateJavascript(script,ignored->completed.countDown()));
+        require(completed.await(4,TimeUnit.SECONDS),"navigation fixture script did not run");
+    }
     private static void delete(File node){
         File[] children=node.listFiles();if(children!=null)for(File child:children)delete(child);
         node.delete();
@@ -116,6 +127,7 @@ final class BrowserEffectivenessProbe {
         String prefName="shield-probe-"+java.util.UUID.randomUUID();
         SharedPreferences preferences=context.getSharedPreferences(prefName,Context.MODE_PRIVATE);
         final WebView[] view={null};
+        final AtomicReference<String> savedAddress=new AtomicReference<>();
         try(Origin origin=new Origin()){
             File stage=BrowserFilterCacheStore.newStagingDirectory(root);
             StringBuilder list=new StringBuilder("[Adblock Plus 2.0]\n");
@@ -138,32 +150,65 @@ final class BrowserEffectivenessProbe {
                 view[0].getSettings().setCacheMode(android.webkit.WebSettings.LOAD_NO_CACHE);
                 view[0].setWebViewClient(new WebViewClient(){
                     volatile String activePage=page;
+                    String committed;
                     @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon){
-                        activePage=url;shield.invalidateCosmetic(w);
+                        activePage=url;committed=null;shield.invalidateCosmetic(w);
+                    }
+                    @Override public void doUpdateVisitedHistory(WebView w,String url,boolean reload){
+                        if(!reload&&!observeCommittedHistory(w,url))w.post(()->observeCommittedHistory(w,url));
+                    }
+                    private boolean observeCommittedHistory(WebView w,String url){
+                        android.webkit.WebHistoryItem item=w.copyBackForwardList().getCurrentItem();
+                        if(item==null||!BrowserNavigationPolicy.confirmsHistoryNavigation(
+                            committed,url,w.getUrl(),item.getUrl(),null,false))return false;
+                        committed=url;activePage=url;
+                        savedAddress.set(BrowserNavigationPolicy.committedSessionUrl(url,committed,null));
+                        return true;
                     }
                     @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
                         return shield.intercept(r,activePage);
                     }
-                    @Override public void onPageFinished(WebView w,String url){shield.applyCosmetic(w,url);}
+                    @Override public void onPageFinished(WebView w,String url){
+                        if(committed==null&&url.equals(w.getUrl())){
+                            committed=url;
+                            savedAddress.set(BrowserNavigationPolicy.committedSessionUrl(url,committed,null));
+                        }
+                        shield.applyCosmetic(w,url);
+                    }
                 });
             });
-            JSONObject before=observe(instrument,view[0],page+"?run=baseline",false);
+            JSONObject before=observe(instrument,view[0],page+"?q=baseline",false);
             require(before.getBoolean("ad")&&before.getBoolean("app")&&before.getInt("tracker")==200&&
                 before.getInt("data")==200&&before.getBoolean("content")&&!before.getBoolean("excepted"),"baseline did not execute");
             int adHits=origin.count(AD),trackerHits=origin.count(TRACK),
                 appHits=origin.count(APP),dataHits=origin.count(DATA);
             require(adHits>0&&trackerHits>0&&appHits>0&&dataHits>0,"baseline server observations missing");
             shield.setEnabled(true);
-            JSONObject after=observe(instrument,view[0],page+"?run=protected",true);
+            JSONObject after=observe(instrument,view[0],page+"?q=protected",true);
             require(!after.getBoolean("ad")&&after.getBoolean("app")&&after.getInt("tracker")==403&&
                 after.getInt("data")==200&&after.getBoolean("content")&&!after.getBoolean("excepted"),"protected browser DOM/network behavior");
             require(origin.count(AD)==adHits&&origin.count(TRACK)==trackerHits,"blocked resources reached the independent origin");
             require(origin.count(APP)>appHits&&origin.count(DATA)>dataHits,"legitimate origin traffic interrupted");
             shield.allowSite(page,true);
-            JSONObject allowed=observe(instrument,view[0],page+"?run=exception",false);
+            JSONObject allowed=observe(instrument,view[0],page+"?q=exception",false);
             require(allowed.getBoolean("ad")&&allowed.getInt("tracker")==200&&allowed.getBoolean("app")&&
                 allowed.getBoolean("content")&&origin.count(AD)>adHits&&origin.count(TRACK)>trackerHits,"owner exception failed");
+            awaitSavedAddress(savedAddress,page+"?q=exception");
+            int pageRequests=origin.count("/page");
+            String pushed=page+"?page=2#/library?chapter_id=17";
+            changeHistory(instrument,view[0],"history.pushState({},'',"+JSONObject.quote(pushed)+")");
+            awaitSavedAddress(savedAddress,pushed);
+            String replaced=page+"?page=3#section-2";
+            changeHistory(instrument,view[0],"history.replaceState({},'',"+JSONObject.quote(replaced)+")");
+            awaitSavedAddress(savedAddress,replaced);
+            String anchor=page+"?page=3#section-4";
+            instrument.runOnMainSync(()->view[0].loadUrl(anchor));
+            awaitSavedAddress(savedAddress,anchor);
+            instrument.runOnMainSync(()->view[0].goBack());
+            awaitSavedAddress(savedAddress,replaced);
+            require(origin.count("/page")==pageRequests,"same-document actions made a new document request");
             return new JSONObject().put("scope","isolated_loopback_fixture")
+                .put("exact_committed_history_checks",4)
                 .put("baseline_ad_requests",2).put("blocked_ad_requests",2)
                 .put("allowed_resource_checks",2).put("cosmetic_hidden_checks",1)
                 .put("cosmetic_exception_checks",1).put("owner_site_exception_restored",true)
