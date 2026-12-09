@@ -13,7 +13,7 @@ function fixture(bytes=Buffer.from('fixture source bytes')){
   original_ready:true,preview_kind:'video',mime:'video/mp4'};
  const state={token:'owner-fixture',page:'nexus'};
  const nodes=new Map(),urls=new Map(),downloads=[],revoked=[],requests=[];
- let seq=0,reply=bytes,declared=bytes.length,headerId=record.inspection_id,onRead=null;
+ let seq=0,reply=bytes,declared=bytes.length,headerId=record.inspection_id,onRead=null,streamUrl='/api/v1/nexus-inspection/stream/'+'b'.repeat(32);
  function node(){
   return {hidden:false,value:'',dataset:{},children:[],src:'',textContent:'movie.mp4',
    addEventListener(){},replaceChildren(){this.children=[];},append(x){this.children.push(x);},
@@ -28,6 +28,10 @@ function fixture(bytes=Buffer.from('fixture source bytes')){
   setTimeout:()=>1,clearTimeout(){},
   fetch:async(url,options)=>{
    requests.push({url,options});
+   if(url.endsWith('/stream-open')){
+    const {mode}=JSON.parse(options.body);
+    return {ok:true,json:async()=>({inspection_id:record.inspection_id,bytes:record.bytes,sha256:record.sha256,mode,url:streamUrl})};
+   }
    let data=reply;
    const headers=new Headers({'X-Nexus-Inspection':headerId,'X-Nexus-SHA256':sha,
     'Content-Type':'application/octet-stream','Content-Length':String(declared)});
@@ -48,7 +52,7 @@ function fixture(bytes=Buffer.from('fixture source bytes')){
  return {$,record,state,urls,downloads,revoked,requests,ui:context.testUi,
   deliver:save=>context.testUi.nexusOriginal(context.testUi.nexusUi.generation,state.token,save),
   changeBytes:x=>{reply=Buffer.from(x);},changeHeaderId:x=>{headerId=x;},
-  changeExtent:x=>{declared=x;},onRead:f=>{onRead=f;}};
+  changeExtent:x=>{declared=x;},onRead:f=>{onRead=f;},streamUrl:x=>{streamUrl=x;}};
 }
 test('exact verified original bytes are admitted to private local media element',async()=>{
  const f=fixture();await f.deliver(false);
@@ -110,5 +114,30 @@ test('staged per-range self hashes cannot replace the admitted whole digest',asy
  const f=fixture(Buffer.alloc(8388608+17,37));f.record.delivery_mode='bounded_ranges';
  f.changeBytes(Buffer.alloc(f.record.bytes,38));
  await assert.rejects(f.deliver(true),/checksum mismatch/);
+ assert.equal(f.downloads.length,0);assert.equal(f.urls.size,0);
+});
+
+
+test('large verified original uses the local stream without a whole-size Blob',async()=>{
+ const f=fixture();f.record.bytes=8000000000;f.record.delivery_mode='bounded_ranges';
+ await f.deliver(false);
+ assert.equal(f.requests.length,1);
+ assert.equal(f.requests[0].url,'/api/v1/nexus-inspection/stream-open');
+ assert.equal(JSON.parse(f.requests[0].options.body).mode,'media');
+ assert.equal(f.$('#nexus-video').src,'/api/v1/nexus-inspection/stream/'+'b'.repeat(32));
+ assert.equal(f.urls.size,0);
+ await f.deliver(true);
+ assert.equal(f.downloads.length,1);assert.equal(f.urls.size,0);
+ assert.equal(JSON.parse(f.requests[1].options.body).mode,'download');
+ f.ui.nexusClearRecord();
+ assert.equal(f.$('#nexus-video').paused,true);
+ assert.equal(f.revoked.length,0);
+});
+
+test('large original stream cannot redirect media or downloads to another origin',async()=>{
+ const f=fixture();f.record.bytes=300000000;f.record.delivery_mode='bounded_ranges';
+ f.streamUrl('https://unrelated.example/original');
+ await assert.rejects(f.deliver(false),/identity/);
+ await assert.rejects(f.deliver(true),/identity/);
  assert.equal(f.downloads.length,0);assert.equal(f.urls.size,0);
 });

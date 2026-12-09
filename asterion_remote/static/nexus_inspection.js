@@ -1,8 +1,8 @@
 'use strict';
 // The same authenticated dashboard and origin; no provider bearer, local
 // runtime paths or private pixels are placed in GitHub or browser storage.
-// Browser Blob delivery still has a separate RAM budget; machine consumers
-// use the verified range service directly for arbitrarily large host-spooled originals.
+// Small originals retain independent browser digest verification. Large
+// originals use a private, grant-bound HTTP range stream, not a full-size Blob.
 const NEXUS_BROWSER_BLOB_BUDGET=268435456;
 const nexusUi={generation:0,busy:false,roots:[],cursor:null,root:null,folder:'',retryUntil:0,
  record:null,stageItem:null,url:null,mode:'',expiry:null,retryTimer:null};
@@ -25,7 +25,7 @@ async function nexusRequest(path,body,token){
 function nexusClearRaster(){
  const img=$('#nexus-image');
  img.hidden=true;img.removeAttribute('src');delete img.dataset.mode;
- if(nexusUi.url)URL.revokeObjectURL(nexusUi.url);
+ if(nexusUi.url?.startsWith('blob:'))URL.revokeObjectURL(nexusUi.url);
  nexusUi.url=null;nexusUi.mode='';
  for(const id of ['video','audio']){
   const media=$('#nexus-'+id);media.onloadedmetadata=null;media.onerror=null;
@@ -67,7 +67,8 @@ function nexusControls(){
  $('#nexus-next').disabled=!ready||!nexusUi.cursor||waiting;
  $('#nexus-close').disabled=!ready||!nexusUi.record;
  const raster=nexusUi.record?.preview_kind==='raster';
- const browserMaterializable=Number.isSafeInteger(nexusUi.record?.bytes)&&nexusUi.record.bytes<=NEXUS_BROWSER_BLOB_BUDGET;
+ const browserMaterializable=Number.isSafeInteger(nexusUi.record?.bytes)&&nexusUi.record.bytes>0&&
+  (nexusUi.record.bytes<=NEXUS_BROWSER_BLOB_BUDGET||nexusUi.record.delivery_mode==='bounded_ranges');
  const playable=browserMaterializable&&['audio','video'].includes(nexusUi.record?.preview_kind);
  $('#nexus-overview').disabled=!ready||!raster;
  $('#nexus-detail').disabled=!ready||!raster;
@@ -256,7 +257,7 @@ async function nexusOpen(item,name,large=false){
   if(raster)await nexusRender(generation,token,'overview');
   else{
    $('#nexus-empty').textContent=metadata?(nexusUi.stageItem?'Choose Prepare large original to explicitly stage and verify this file in a private temporary handle.':'Metadata and authorized knowledge only; original exceeds the local inspection budget.'):
-     (record.bytes>NEXUS_BROWSER_BLOB_BUDGET?'Verified original is available through the internal bounded-range service; this browser cannot safely materialize the entire file in memory.':
+     (record.bytes>NEXUS_BROWSER_BLOB_BUDGET?'Verified large original ready for private streaming or download without loading the entire file into browser memory.':
        ['audio','video'].includes(record.preview_kind)?'Original retrieved. Choose Load media player for private local playback.':'Original retrieved. This type has no embedded decoder; use Save verified original.');
    $('#nexus-pixel-info').textContent=metadata?'No original bytes or independent checksum verified.':
      'Original bytes hashed locally. No claim of media decoding until a browser decoder succeeds.';
@@ -300,16 +301,58 @@ async function nexusRender(generation,token,mode){
   ' · '+width+' × '+height+' pixels · frame '+frame;
  nexusMessage('Actual original-derived pixels decoded in the private viewer.');
 }
+async function nexusStream(record,generation,token,save,media){
+ const mode=save?'download':'media';
+ const live=()=>nexusCurrent(generation,token)&&nexusUi.record?.inspection_id===record.inspection_id;
+ const response=await nexusRequest('stream-open',{inspection_id:record.inspection_id,mode},token);
+ const receipt=await response.json();
+ if(!live())return;
+ // Never accept a server-provided external URL or URL credential.
+ if(receipt.inspection_id!==record.inspection_id||receipt.bytes!==record.bytes||
+    receipt.sha256!==record.sha256||receipt.mode!==mode||
+    !/^\/api\/v1\/nexus-inspection\/stream\/[a-f0-9]{32}$/.test(receipt.url||''))
+   throw Error('Private stream identity differs from the verified original');
+ // The host enforces its renewed idle lease on each range. Do not close an
+ // active long-running stream at the original fixed client-side deadline.
+ clearTimeout(nexusUi.expiry);nexusUi.expiry=null;
+ const url=receipt.url;
+ if(save){
+  const link=document.createElement('a');link.href=url;
+  link.download=($('#nexus-title').textContent||'original').replace(/[\\/\x00-\x1f]/g,'_').slice(0,180);
+  link.referrerPolicy='no-referrer';document.body.append(link);link.click();link.remove();
+  nexusMessage('Verified host original handed to the private download manager. Keep this workspace open until the download completes; destination checksum is not yet verified.');
+  return;
+ }
+ nexusClearRaster();nexusUi.url=url;nexusUi.mode=record.preview_kind;
+ media.onloadedmetadata=()=>{
+  if(!live()||nexusUi.url!==url)return;
+  $('#nexus-pixel-info').textContent='Browser decoder opened the verified host original'+
+   (Number.isFinite(media.duration)?' · '+Math.round(media.duration)+' s':'')+
+   (record.preview_kind==='video'&&media.videoWidth>0?' · '+media.videoWidth+' × '+media.videoHeight:'');
+  nexusMessage('Private media stream ready. Seek and play locally; no public upload.');
+ };
+ media.onerror=()=>{
+  if(!live()||nexusUi.url!==url)return;
+  nexusClearRaster();
+  nexusMessage('Private stream or media decoder unavailable. Reopen the original if its grant or idle lease expired.');
+ };
+ media.src=url;media.hidden=false;$('#nexus-empty').hidden=true;
+ nexusMessage('Opening the private range stream…');
+}
+
 async function nexusOriginal(generation,token,save){
  const record=nexusUi.record;
  if(!record||record.original_ready!==true)return;
  const staged=record.delivery_mode==='bounded_ranges';
- if(!Number.isSafeInteger(record.bytes)||record.bytes<1||record.bytes>(staged?NEXUS_BROWSER_BLOB_BUDGET:33554432))
-  throw Error('Original exceeds the bounded private browser delivery budget.');
+ if(!Number.isSafeInteger(record.bytes)||record.bytes<1||(!staged&&record.bytes>33554432))
+  throw Error('Invalid original extent or delivery mode.');
  const live=()=>nexusCurrent(generation,token)&&nexusUi.record?.inspection_id===record.inspection_id;
  const kind=record.preview_kind;
  const media=!save&&['audio','video'].includes(kind)?$('#nexus-'+kind):null;
  if(!save&&(!media||!media.canPlayType(record.mime)))throw Error('Local browser does not support this media type; the original can still be saved.');
+ if(staged&&record.bytes>NEXUS_BROWSER_BLOB_BUDGET){
+  await nexusStream(record,generation,token,save,media);return;
+ }
  if(!globalThis.crypto?.subtle)throw Error('Secure local browser required for original checksum validation.');
  let bytes;
  const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),

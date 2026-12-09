@@ -440,3 +440,84 @@ def test_partial_large_acquisition_cancels_and_checks_space_before_provider_read
     backend.revoked=True
     assert client.post("/api/v1/nexus-inspection/open-large",json=body).status_code==401
     assert handle.closed and inspector.partial is None
+
+
+def _staged_stream_fixture(env,monkeypatch,mime="video/mp4"):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",7)
+    monkeypatch.setattr(n,"STREAM_BLOCK",5)
+    backend.raw=b"fixture staged original for range media"
+    backend.asset.update(mime=mime,size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    response=client.post("/api/v1/nexus-inspection/open-large",
+        json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+    assert response.status_code==200,response.text
+    return backend,inspector,client,response.json()
+
+
+def test_private_stream_range_and_complete_download(env,monkeypatch):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch)
+    body={"inspection_id":record["inspection_id"],"mode":"media"}
+    assert client.post("/api/v1/nexus-inspection/stream-open",json=body,
+        headers={"Authorization":"Bearer not-owner"}).status_code==401
+    opened=client.post("/api/v1/nexus-inspection/stream-open",json=body)
+    assert opened.status_code==200,opened.text
+    row=opened.json();url=row["url"]
+    assert row["sha256"]==record["sha256"] and row["bytes"]==len(backend.raw)
+    assert "httponly" in opened.headers["set-cookie"].lower()
+    assert "samesite=strict" in opened.headers["set-cookie"].lower()
+    assert "path="+url in opened.headers["set-cookie"].lower()
+    assert client.get(url,headers={"Sec-Fetch-Site":"cross-site"}).status_code==403
+    assert client.get(url,headers={"Origin":"https://unrelated.example"}).status_code==403
+    assert client.head(url).headers["content-length"]==str(len(backend.raw))
+    for value,expected in [("bytes=3-17",backend.raw[3:18]),("bytes=-6",backend.raw[-6:]),
+                           ("bytes=4-",backend.raw[4:]),("bytes=0-999",backend.raw)]:
+        got=client.get(url,headers={"Range":value,"Authorization":""})
+        assert got.status_code==206 and got.content==expected
+        assert got.headers["content-type"]=="video/mp4"
+        assert int(got.headers["content-length"])==len(expected)
+        assert got.headers["x-nexus-sha256"]==record["sha256"]
+    for value in ("bytes=999-","bytes=4-2","bytes=0-1,4-5","bytes=-0","items=1-2"):
+        got=client.get(url,headers={"Range":value})
+        assert got.status_code==416 and got.headers["content-range"]=="bytes */"+str(len(backend.raw))
+    full=client.get(url,headers={"Range":"bytes=0-1","If-Range":'"old"'})
+    assert full.status_code==200 and full.content==backend.raw
+    download=client.post("/api/v1/nexus-inspection/stream-open",json={**body,"mode":"download"}).json()
+    got=client.get(download["url"],headers={"Authorization":""})
+    assert got.status_code==200 and got.content==backend.raw
+    assert hashlib.sha256(got.content).hexdigest()==record["sha256"]
+    assert got.headers["content-type"]=="application/octet-stream"
+    assert got.headers["content-disposition"].startswith("attachment;")
+    client.cookies.clear()
+    assert client.get(url).status_code==401
+
+
+def test_private_stream_revokes_on_replacement_scope_owner_and_close(env,monkeypatch):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch)
+    body={"inspection_id":record["inspection_id"],"mode":"media"}
+    old=client.post("/api/v1/nexus-inspection/stream-open",json=body).json()["url"]
+    url=client.post("/api/v1/nexus-inspection/stream-open",json=body).json()["url"]
+    assert client.get(old).status_code==401
+    secret=client.cookies.get(n.STREAM_COOKIE,path=url)
+    chunks=inspector.stream_chunks(url.rsplit("/",1)[1],secret,0,len(backend.raw)-1,record["inspection_id"])
+    assert next(chunks)==backend.raw[:5]
+    backend.deny=True
+    with pytest.raises(HTTPException):next(chunks)
+    backend.deny=False
+    monkeypatch.setenv("ASTERION_API_TOKEN","changed-owner-"+("x"*40))
+    assert client.get(url).status_code in (401,404)
+    monkeypatch.setenv("ASTERION_API_TOKEN",TOKEN)
+    client.post("/api/v1/nexus-inspection/close",json={"inspection_id":record["inspection_id"]})
+    assert client.get(url).status_code==404
+
+
+def test_stream_never_embeds_active_document(env,monkeypatch):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch,"text/html")
+    body={"inspection_id":record["inspection_id"],"mode":"media"}
+    assert client.post("/api/v1/nexus-inspection/stream-open",json=body).status_code==415
+    url=client.post("/api/v1/nexus-inspection/stream-open",json={**body,"mode":"download"}).json()["url"]
+    got=client.get(url)
+    assert got.status_code==200 and got.content==backend.raw
+    assert got.headers["content-type"]=="application/octet-stream"
+    assert got.headers["content-security-policy"]=="default-src 'none'; sandbox"

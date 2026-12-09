@@ -14,6 +14,7 @@ import importlib.util
 import io
 import os
 import re
+import secrets
 import shutil
 import sys
 import threading
@@ -21,9 +22,10 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from typing import Literal
 
@@ -58,6 +60,10 @@ def owner_only(request:Request,authorization:str|None=Header(default=None)):
     supplied=authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
     if not hmac.compare_digest(supplied.encode(),configured_token().encode()):
         raise HTTPException(401,"Nexus inspection requires the owner's Windows access key")
+    private_transport(request)
+
+
+def private_transport(request:Request):
     if not request.client or not private_peer(request.client.host):
         raise HTTPException(403,"Nexus inspection requires a private peer")
     # Plain HTTP over a LAN is not encrypted. Permit the existing local
@@ -103,6 +109,38 @@ class CloseRequest(RequestModel):
 class OriginalRangeRequest(CloseRequest):
     offset:StrictInt=Field(ge=0,le=MAX_EXACT_EXTENT)
     length:StrictInt=Field(ge=1,le=8*1024*1024)
+
+
+class StreamRequest(CloseRequest):
+    mode:Literal["media","download"]
+
+
+STREAM_BLOCK=1024*1024
+STREAM_COOKIE="asterion_nexus_stream"
+STREAM_PREFIX="/api/v1/nexus-inspection/stream/"
+
+
+def stream_extent(header,size):
+    """Single exact HTTP byte range. Unsupported multipart ranges fail closed."""
+    if header is None:return 0,size-1,200
+    invalid=HTTPException(416,"Requested original range is not satisfiable",
+        headers={"Content-Range":f"bytes */{size}",**NO_STORE})
+    if len(header)>100:raise invalid
+    match=re.fullmatch(r"bytes=([0-9]*)-([0-9]*)",header)
+    if not match or not any(match.groups()):raise invalid
+    a,b=match.groups()
+    if not a:
+        count=int(b)
+        if count<=0:raise invalid
+        return max(0,size-count),size-1,206
+    start=int(a)
+    end=min(size-1,int(b)) if b else size-1
+    if start>=size or end<start:raise invalid
+    return start,end,206
+
+
+def stream_identity(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 class LocalBackend:
@@ -282,8 +320,9 @@ class Inspector:
         self._arm_expiry(self.partial)
         return ident
 
-    def _enter(self):
-        if not self.lock.acquire(blocking=False):
+    def _enter(self,wait=False):
+        acquired=self.lock.acquire(timeout=3) if wait else self.lock.acquire(blocking=False)
+        if not acquired:
             raise HTTPException(429,"Nexus inspection busy; finish the current operation")
         try:
             if self.backend is None:self.backend=self.factory()
@@ -477,7 +516,7 @@ class Inspector:
         self._clear(keep=raw)
         self.selected={"id":ident,"asset":dict(body),"raw":raw,"grant_revision":grant_revision,
                        "expires":self.clock()+ttl,"width":w,"height":h,"kind":kind,"digest":digest,
-                       "size":identity["size_bytes"]}
+                       "size":identity["size_bytes"],"mime":mime,"stream_leases":{}}
         self._arm_expiry(self.selected)
         return result
 
@@ -529,6 +568,92 @@ class Inspector:
             if getattr(error,"status_code",getattr(error,"status",0)) in (401,403):self._clear()
             raise _error(error) from None
         finally:self.lock.release()
+
+    def admit_stream(self,request):
+        backend,token,revision=self._enter()
+        try:
+            record=self.selected
+            if record is None or record["id"]!=request.inspection_id:
+                raise HTTPException(404,"Selected original expired or was closed")
+            if backend.authorize(token,record["asset"])!=record["grant_revision"]:
+                self._clear();raise HTTPException(401,"Nexus grant changed")
+            raw=record["raw"]
+            if not isinstance(raw,OriginalBuffer) or not raw.staged:
+                raise HTTPException(422,"Only a verified staged original can be streamed")
+            if request.mode=="media" and (record["kind"] not in ("audio","video") or
+                    record["mime"] not in (AUDIO_MIME if record["kind"]=="audio" else VIDEO_MIME)):
+                raise HTTPException(415,"Original is not an allowed media type")
+            ident=uuid.uuid4().hex;secret=secrets.token_urlsafe(32)
+            # At most one current lease per operation. A new selection,
+            # close, expired grant or owner credential change invalidates both.
+            record["stream_leases"][request.mode]={"id":ident,"secret":stream_identity(secret),
+                "owner":stream_identity(configured_token()),"mode":request.mode}
+            record["expires"]=self.clock()+STAGED_TTL
+            self._arm_expiry(record)
+            return {"inspection_id":record["id"],"bytes":record["size"],"sha256":record["digest"],
+                    "mode":request.mode,"url":STREAM_PREFIX+ident},secret
+        except Exception as error:
+            if getattr(error,"status_code",getattr(error,"status",0)) in (401,403):self._clear()
+            raise _error(error) from None
+        finally:self.lock.release()
+
+    def _stream_record(self,backend,token,revision,ident,secret):
+        record=self.selected
+        if record is None:raise HTTPException(404,"Original stream is no longer available")
+        lease=next((v for v in record["stream_leases"].values() if v["id"]==ident),None)
+        if (lease is None or not isinstance(secret,str) or len(secret)>128 or
+                not hmac.compare_digest(lease["secret"],stream_identity(secret)) or
+                not hmac.compare_digest(lease["owner"],stream_identity(configured_token()))):
+            raise HTTPException(401,"Original stream requires its current private lease")
+        if backend.authorize(token,record["asset"])!=revision or revision!=record["grant_revision"]:
+            self._clear();raise HTTPException(401,"Nexus grant changed")
+        if self.clock()>=record["expires"]:
+            self._clear();raise HTTPException(404,"Original stream expired")
+        return record,lease
+
+    def stream_chunks(self,ident,secret,start,end,expected_id):
+        offset=start
+        while offset<=end:
+            backend,token,revision=self._enter(wait=True)
+            try:
+                record,_=self._stream_record(backend,token,revision,ident,secret)
+                if record["id"]!=expected_id:
+                    raise HTTPException(409,"Original stream identity changed")
+                extent=min(STREAM_BLOCK,end-offset+1)
+                data=record["raw"].read(offset,extent)
+                # Recheck authorization after reading, before releasing bytes.
+                self._stream_record(backend,token,revision,ident,secret)
+                if record["expires"]-self.clock()<STAGED_TTL-10:
+                    record["expires"]=self.clock()+STAGED_TTL
+                    self._arm_expiry(record)
+            finally:self.lock.release()
+            if len(data)!=extent:raise IOError("Original stream returned an incomplete block")
+            offset+=extent
+            yield data
+
+    def stream_response(self,ident,secret,range_header,if_range,head=False):
+        backend,token,revision=self._enter(wait=True)
+        try:
+            record,lease=self._stream_record(backend,token,revision,ident,secret)
+            size=record["size"];digest=record["digest"];original_id=record["id"]
+            etag='"'+digest+'"'
+            if if_range is not None and if_range!=etag:range_header=None
+            start,end,status=stream_extent(range_header,size)
+            headers={**NO_STORE,"Cross-Origin-Resource-Policy":"same-origin",
+                "Accept-Ranges":"bytes","Content-Length":str(end-start+1),"ETag":etag,
+                "X-Nexus-Inspection":original_id,"X-Nexus-SHA256":digest}
+            if status==206:headers["Content-Range"]=f"bytes {start}-{end}/{size}"
+            media=lease["mode"]=="media"
+            mime=record["mime"] if media else "application/octet-stream"
+            if not media:
+                name=record["asset"]["path"].rsplit("/",1)[-1][:180] or "original"
+                headers["Content-Disposition"]="attachment; filename=original; filename*=UTF-8''"+quote(name,safe="")
+                headers["Content-Security-Policy"]="default-src 'none'; sandbox"
+            record["expires"]=self.clock()+STAGED_TTL;self._arm_expiry(record)
+        finally:self.lock.release()
+        if head:return Response(status_code=status,headers=headers,media_type=mime)
+        return StreamingResponse(self.stream_chunks(ident,secret,start,end,original_id),
+            status_code=status,headers=headers,media_type=mime)
 
     def pixels(self,request):
         from PIL import Image
@@ -582,45 +707,70 @@ class Inspector:
 
 
 inspector=Inspector()
-router=APIRouter(prefix="/api/v1/nexus-inspection",dependencies=[Depends(owner_only)])
+router=APIRouter(prefix="/api/v1/nexus-inspection")
 
 
-@router.post("/scopes")
+@router.post("/scopes",dependencies=[Depends(owner_only)])
 def scopes():
     return JSONResponse(inspector.scopes(),headers=NO_STORE)
 
 
-@router.post("/list")
+@router.post("/list",dependencies=[Depends(owner_only)])
 def page(data:PageRequest):
     return JSONResponse(inspector.page(data),headers=NO_STORE)
 
 
-@router.post("/open")
+@router.post("/open",dependencies=[Depends(owner_only)])
 def open_asset(data:AssetRequest):
     return JSONResponse(inspector.open(data),headers=NO_STORE)
 
 
-@router.post("/open-large")
+@router.post("/open-large",dependencies=[Depends(owner_only)])
 def open_large_asset(data:AssetRequest):
     result=inspector.open(data,allow_large=True)
     return JSONResponse(result,status_code=202 if result.get("delivery_mode")=="acquiring" else 200,headers=NO_STORE)
 
 
-@router.post("/original")
+@router.post("/original",dependencies=[Depends(owner_only)])
 def original(data:CloseRequest):
     return inspector.original(data)
 
 
-@router.post("/original-range")
+@router.post("/original-range",dependencies=[Depends(owner_only)])
 def original_range(data:OriginalRangeRequest):
     return inspector.original_range(data)
 
 
-@router.post("/pixels")
+@router.post("/pixels",dependencies=[Depends(owner_only)])
 def pixels(data:PixelRequest):
     return inspector.pixels(data)
 
 
-@router.post("/close")
+@router.post("/close",dependencies=[Depends(owner_only)])
 def close(data:CloseRequest):
     return JSONResponse(inspector.close(data.inspection_id),headers=NO_STORE)
+
+
+@router.post("/stream-open",dependencies=[Depends(owner_only)])
+def stream_open(data:StreamRequest,request:Request):
+    result,secret=inspector.admit_stream(data)
+    response=JSONResponse(result,headers=NO_STORE)
+    # The URL is not a bearer credential. Native media/download clients use
+    # a path-bound, session-only, HttpOnly cookie on the same private origin.
+    response.set_cookie(STREAM_COOKIE,secret,path=result["url"],httponly=True,
+        secure=request.url.scheme=="https",samesite="strict")
+    return response
+
+
+@router.api_route("/stream/{ident}",methods=["GET","HEAD"])
+def stream_original(ident:str,request:Request):
+    private_transport(request)
+    if not re.fullmatch(r"[a-f0-9]{32}",ident):
+        raise HTTPException(404,"Invalid original stream identity")
+    if request.headers.get("sec-fetch-site","same-origin") not in ("same-origin","none"):
+        raise HTTPException(403,"Cross-origin original streaming is denied")
+    origin=request.headers.get("origin")
+    if origin and origin!=str(request.base_url).rstrip("/"):
+        raise HTTPException(403,"Cross-origin original streaming is denied")
+    return inspector.stream_response(ident,request.cookies.get(STREAM_COOKIE),
+        request.headers.get("range"),request.headers.get("if-range"),request.method=="HEAD")
