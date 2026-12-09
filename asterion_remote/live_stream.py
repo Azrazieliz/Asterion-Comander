@@ -24,6 +24,8 @@ from fastapi import HTTPException
 _monotonic=time.monotonic
 BOUND_FRAME_MAX_AGE=2.5
 PHONE_LAN_RETRY_SECONDS=10.0
+PHONE_RELAY_RETRY_SECONDS=3.0
+PHONE_DISPLAY_FEED="http://127.0.0.1:8995/phone/display/feed"
 
 
 def _frame_current(captured):
@@ -129,32 +131,35 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
             nonlocal frame_sequence
             interval=1/fps
             if source=='phone':
-                # Keep the existing paired private LAN stream and the
-                # independently authorized snapshot route. Re-probe the real
-                # stream after handover without replaying any input commands.
-                lan_live=False
+                # Keep the paired LAN, authenticated continuous relay and
+                # legacy snapshot RPC separate. Prefer actual LAN video when
+                # it returns; no display transition repeats an input action.
+                video_live=False
                 transport_epoch=0
                 transport=""
+                lan="private_lan_mjpeg"
+                relay="native_wss_mjpeg"
 
                 async def set_transport(name,continuous):
-                    nonlocal transport,transport_epoch,lan_live
-                    if transport!=name or lan_live!=continuous:
+                    nonlocal transport,transport_epoch,video_live
+                    if transport!=name or video_live!=continuous:
                         transport=name
                         transport_epoch+=1
-                        lan_live=continuous
+                        video_live=continuous
                         await websocket.send_json({'type':'stream_transport',
                                                    'transport':name,'continuous':continuous})
 
-                async def lan_once():
-                    nonlocal lan_live,transport_epoch
+                async def video_once(name,url):
+                    nonlocal video_live,transport_epoch
                     verify_session()
+                    if name==relay and transport==lan and video_live:return
                     try:
-                        async with httpx.AsyncClient(timeout=httpx.Timeout(6.0,read=6.0),
+                        async with httpx.AsyncClient(timeout=httpx.Timeout(6.0,connect=2.5),
                                                       trust_env=False,follow_redirects=False) as stream_client:
-                            async with stream_client.stream('GET',phone['base_url']+'/stream',headers=headers) as response:
+                            async with stream_client.stream('GET',url,headers=headers) as response:
                                 if response.status_code in (401,403):
                                     raise HTTPException(response.status_code,'Phone stream denied')
-                                if response.status_code in (404,503):return
+                                if response.status_code in ({404,503,409} if name==relay else {404,503}):return
                                 response.raise_for_status()
                                 if not response.headers.get('content-type','').lower().startswith('multipart/x-mixed-replace'):
                                     raise ValueError('Invalid native stream media type')
@@ -162,7 +167,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 opened=time.perf_counter()
                                 last_push=0.0
                                 async for chunk in response.aiter_bytes():
-                                    if closed.is_set():return
+                                    if closed.is_set() or name==relay and transport==lan and video_live:return
                                     verify_session()
                                     if not last_push and time.perf_counter()-opened>6.0:
                                         return  # admit only a promptly observed first frame
@@ -176,15 +181,16 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                             if now-last_push>=interval*0.95:
                                                 async with outgoing:
                                                     verify_session()
-                                                    await set_transport('private_lan_mjpeg',True)
+                                                    if name==relay and transport==lan and video_live:return
+                                                    await set_transport(name,True)
                                                     await websocket.send_bytes(frame)
                                                 last_push=now
                     except httpx.TransportError:
                         # Not a license to retry explicit authorization denial.
                         pass
                     finally:
-                        if lan_live:
-                            lan_live=False
+                        if video_live and transport==name:
+                            video_live=False
                             transport_epoch+=1
 
                 async def snapshots():
@@ -192,9 +198,9 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                     while not closed.is_set():
                         started=time.perf_counter()
                         verify_session()
-                        if not lan_live:
+                        if not video_live:
                             async with outgoing:
-                                if lan_live:continue
+                                if video_live:continue
                                 verify_session()
                                 await set_transport('authenticated_snapshot_rpc',False)
                                 epoch=transport_epoch
@@ -209,7 +215,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             else:
                                 async with outgoing:
                                     verify_session()
-                                    if epoch==transport_epoch and not lan_live:
+                                    if epoch==transport_epoch and not video_live:
                                         frame=response.content
                                         if (response.headers.get('content-type','').split(';',1)[0]!='image/jpeg' or
                                             not 4<=len(frame)<=4_000_000 or
@@ -218,14 +224,21 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                         await websocket.send_bytes(frame)
                         await asyncio.sleep(max(.005,snapshot_interval-(time.perf_counter()-started)))
 
-                async def recover_lan():
+                async def recover_lan(url):
                     while not closed.is_set():
                         await asyncio.sleep(PHONE_LAN_RETRY_SECONDS)
-                        if not closed.is_set():await lan_once()
+                        if not closed.is_set():await video_once(lan,url)
 
-                await lan_once()
+                async def recover_relay():
+                    while not closed.is_set():
+                        await video_once(relay,PHONE_DISPLAY_FEED)
+                        await asyncio.sleep(PHONE_RELAY_RETRY_SECONDS)
+
+                lan_url=phone['base_url']+'/stream'
+                await video_once(lan,lan_url)
                 if closed.is_set():return
-                routes={asyncio.create_task(snapshots()),asyncio.create_task(recover_lan())}
+                routes={asyncio.create_task(snapshots()),asyncio.create_task(recover_lan(lan_url)),
+                        asyncio.create_task(recover_relay())}
                 try:
                     done,_=await asyncio.wait(routes,return_when=asyncio.FIRST_COMPLETED)
                     for route in done:await route

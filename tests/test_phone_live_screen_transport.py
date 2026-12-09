@@ -22,7 +22,7 @@ def jpeg():
     return out.getvalue()
 
 
-def setup(monkeypatch,lan_status):
+def setup(monkeypatch,lan_status,relay_status=None):
     data=jpeg()
     pairing=dict(PAIR)
     calls=[]
@@ -31,8 +31,12 @@ def setup(monkeypatch,lan_status):
     monkeypatch.setattr(live,"load_phone_pairing",lambda:dict(pairing))
     monkeypatch.setattr(phone_bridge,"load",lambda:dict(pairing))
     def handler(req):
-        calls.append(("lan",req.url.path))
         assert req.headers["authorization"]=="Bearer "+PAIR["token"]
+        if str(req.url)==live.PHONE_DISPLAY_FEED:
+            if relay_status is None:return httpx.Response(503)
+            calls.append(("relay",req.url.path))
+            return relay_status(req) if callable(relay_status) else httpx.Response(relay_status)
+        calls.append(("lan",req.url.path))
         if callable(lan_status):return lan_status(req)
         if lan_status is None:
             raise httpx.ConnectError("LAN not attached",request=req)
@@ -160,3 +164,37 @@ def test_recovery_explicit_lan_denial_is_terminal(monkeypatch):
                 if problem["type"]=="error":break
         else:pytest.fail("Authorization denial not propagated")
         assert "Phone stream denied" in problem["error"]
+
+def test_continuous_native_wss_video_on_cellular_without_private_lan(monkeypatch):
+    import asyncio
+    import json
+    a=jpeg()
+    changed=io.BytesIO()
+    Image.new("RGB",(20,30),(210,30,50)).save(changed,format="JPEG")
+    b=changed.getvalue()
+    class Camera(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for value in (a,b):
+                yield (b"--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+
+                       str(len(value)).encode()+b"\r\n\r\n"+value+b"\r\n")
+                await asyncio.sleep(.2)
+            await asyncio.sleep(10)
+    def feed(req):
+        assert req.url.host=="127.0.0.1" and req.url.port==8995
+        return httpx.Response(200,headers={"content-type":"multipart/x-mixed-replace; boundary=asterionframe"},
+                              stream=Camera())
+    app,_,calls,pairing=setup(monkeypatch,None,feed)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        for _ in range(5):
+            item=ws.receive()
+            if "text" in item and json.loads(item["text"]).get("transport")=="native_wss_mjpeg":
+                assert json.loads(item["text"])["continuous"]
+                break
+        else:pytest.fail("Continuous authenticated route did not reach the dashboard")
+        assert ws.receive_bytes()==a
+        assert ws.receive_bytes()==b
+        ws.send_json({"type":"input","id":"owner","payload":{"action":"back"}})
+        assert receive_ack(ws,"owner")["ok"]
+        assert sum(c[:2]==("rpc","/input") for c in calls)==1
+        assert len([c for c in calls if c[0]=="relay"])==1
