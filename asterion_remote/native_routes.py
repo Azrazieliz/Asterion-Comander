@@ -298,7 +298,8 @@ def resume_phone_export(key: str,data: ExportReceiveRequest):
 
 
 # A session executes explicitly authorized UI steps locally without a ChatGPT turn per gesture.
-from .interaction_sessions import SessionRequest, start as start_session, status as session_status, cancel as cancel_session
+from .interaction_sessions import (SessionRequest,start as start_session,status as session_status,
+                                   cancel as cancel_session,reconcile_partner_reference)
 from . import session_journal
 
 @router.get('/sessions/recent')
@@ -328,6 +329,11 @@ def submit_control_session(data: SessionRequest):
 @router.get('/sessions/{key}')
 def get_control_session(key: str):
     return session_status(key)
+
+@router.post('/sessions/{key}/partner-status/{step_index}')
+def observe_retained_partner_operation(key:str,step_index:int):
+    return reconcile_partner_reference(key,step_index)
+
 
 @router.post('/sessions/{key}/cancel')
 def stop_control_session(key: str):

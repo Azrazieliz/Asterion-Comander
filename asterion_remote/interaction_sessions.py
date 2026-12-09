@@ -7,6 +7,7 @@ execution of an explicit plan, not an autonomous screen-reading AI.
 """
 from __future__ import annotations
 import hashlib
+import hmac
 import json
 import re
 import threading
@@ -264,6 +265,44 @@ def _exact_partner_receipt(response,package,operation_id):
     return status
 
 
+def _partner_pairing_digest(pairing):
+    token=pairing.get("token") if isinstance(pairing,dict) else None
+    if not isinstance(token,str) or not 32<=len(token)<=512:return None
+    return hashlib.sha256(b"Asterion workflow partner phone v1\x00"+token.encode("utf-8")).hexdigest()
+
+
+def reconcile_partner_reference(ident,index):
+    reference=session_journal.partner_reference_authority(ident,index)
+    if reference is None:raise HTTPException(404,"No exact workflow operation to observe")
+    result={"step_index":index,"package":reference["package"],"request_id":reference["request_id"],
+            "last_retained_state":reference["state"],"verification":"retained_step_receipt_only",
+            "workflow_resumed":False,"replay_allowed":False}
+    if reference["state"] in ("completed","failed","rejected","cancelled","not_dispatched"):
+        return result
+    pairing=load()
+    observed=_partner_pairing_digest(pairing)
+    if observed is None or not hmac.compare_digest(observed,reference["pairing_digest"] or ""):
+        raise HTTPException(409,"The original paired phone is unavailable; no status request was sent")
+    try:
+        response=phone_request("/app-bridge/operation","POST",
+            {"package":reference["package"],"request_id":reference["request_id"],"cancel":False},
+            timeout=8.0,expected_pairing=pairing)
+        try:state=_exact_partner_receipt(response,reference["package"],reference["request_id"])
+        except PartnerDisposition as exc:
+            if exc.state=="not_dispatched":return result
+            state=exc.state
+        if state not in _PARTNER_PENDING|{"completed","failed","rejected","cancelled"}:
+            return result
+        session_journal.record_partner_reference(ident,index,reference["package"],reference["request_id"],state)
+    except PartnerOutcomeUnknown:
+        return result
+    # Observe only the exact existing operation. Never resume the session,
+    # even if this lookup establishes that the partner has completed.
+    latest=session_journal.partner_reference_authority(ident,index)
+    return {**result,"last_retained_state":latest["state"],"observed_state":state,
+            "verification":"exact_partner_observation"}
+
+
 def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_check):
     # Use the current phone bridge and its original AppBridge signer, approval,
     # package version and capability checks. No shell, Android input, or fallback
@@ -277,7 +316,9 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
         package=p["package"]
         operation_id="ctl-"+key+"-"+str(index+1)
         authorize()
-        session_journal.record_partner_reference(key,index,package,operation_id,"reserved")
+        digest=_partner_pairing_digest(pairing)
+        if digest is None:raise PermissionError("Original paired phone identity not established")
+        session_journal.record_partner_reference(key,index,package,operation_id,"reserved",pairing_digest=digest)
         # A stop after admission and before dispatch is a definite local
         # non-dispatch. A process loss after admission can never be replayed.
         try:authorize()

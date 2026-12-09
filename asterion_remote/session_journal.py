@@ -61,6 +61,10 @@ def _connection():
         updated_at_ms INTEGER NOT NULL,PRIMARY KEY(session_id,step_index),
         FOREIGN KEY(session_id) REFERENCES sessions(id)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS session_partner_pairings(
+        session_id TEXT NOT NULL,step_index INTEGER NOT NULL,pairing_digest TEXT NOT NULL,
+        PRIMARY KEY(session_id,step_index)
+    )""")
     return db
 
 
@@ -172,7 +176,7 @@ def progress(ident: str, *, state: str, current_step: int = 0,
             db.close()
 
 
-def record_partner_reference(ident,index,package,operation_id,state):
+def record_partner_reference(ident,index,package,operation_id,state,*,pairing_digest=None):
     admitted={"reserved","accepted","queued","running","in_progress","paused","ready",
               "cancel_requested","completed","failed","rejected","cancelled","outcome_unknown","not_dispatched"}
     if (not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80 or
@@ -180,6 +184,8 @@ def record_partner_reference(ident,index,package,operation_id,state):
         not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){1,12}",package) or
         operation_id!="ctl-"+ident+"-"+str(index+1) or state not in admitted):
         raise ValueError("Invalid signed workflow operation reference")
+    if state=="reserved" and (not isinstance(pairing_digest,str) or not re.fullmatch(r"[a-f0-9]{64}",pairing_digest)):
+        raise ValueError("Original phone pairing commitment required")
     with _GUARD:
         db=_connection()
         try:
@@ -195,6 +201,7 @@ def record_partner_reference(ident,index,package,operation_id,state):
                     raise ValueError("Partner operation already reserved or session no longer running")
                 db.execute("INSERT INTO session_partner_operations VALUES(?,?,?,?,?,?)",
                            (ident,index,package,operation_id,state,now))
+                db.execute("INSERT INTO session_partner_pairings VALUES(?,?,?)",(ident,index,pairing_digest))
             else:
                 if not existing or existing[:2]!=(package,operation_id):
                     raise ValueError("Original partner operation does not match")
@@ -216,6 +223,19 @@ def partner_references(ident):
             db.row_factory=sqlite3.Row
             return [dict(row) for row in db.execute("""SELECT step_index,package,request_id,state,updated_at_ms
                 FROM session_partner_operations WHERE session_id=? ORDER BY step_index""",(ident,))]
+        finally:db.close()
+
+
+def partner_reference_authority(ident,index):
+    if (not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80):return None
+    with _GUARD:
+        db=_connection()
+        try:
+            db.row_factory=sqlite3.Row
+            row=db.execute("""SELECT a.package,a.request_id,a.state,b.pairing_digest
+                FROM session_partner_operations a LEFT JOIN session_partner_pairings b
+                USING(session_id,step_index) WHERE a.session_id=? AND a.step_index=?""",(ident,index)).fetchone()
+            return dict(row) if row is not None else None
         finally:db.close()
 
 

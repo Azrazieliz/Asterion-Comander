@@ -138,7 +138,8 @@ def test_partner_launch_without_exact_echo_is_not_retryable(monkeypatch,tmp_path
     sessions.session_journal.reserve("a"*32,"phone",1)
     sessions.session_journal.progress("a"*32,state="running")
     with pytest.raises(sessions.PartnerOutcomeUnknown):
-        sessions._perform_partner(stage,"a"*32,0,[],{},threading.Event(),time.monotonic()+2,None)
+        sessions._perform_partner(stage,"a"*32,0,[],{"token":"p"*32,"base_url":"http://192.168.1.10:8973"},
+                                  threading.Event(),time.monotonic()+2,None)
     assert sessions.status("a"*32)["partner_operations"][0]["state"]=="outcome_unknown"
 
 
@@ -149,3 +150,31 @@ def test_partner_launch_cannot_make_a_workflow_successful_without_its_own_comple
     with pytest.raises(ValidationError,match="preceding phone invocation"):
         SessionRequest(device="phone",steps=[{"kind":"health"},
             {"kind":"await_partner_operation","wait_ms":600,"depends_on":[0],"payload":{"from_step":0}}])
+
+
+def test_reconciliation_observes_original_partner_without_resuming_the_session(monkeypatch,tmp_path):
+    import httpx
+    import asterion_remote.interaction_sessions as sessions
+    journal=sessions.session_journal
+    key="e"*32;operation="ctl-"+key+"-1";package="com.asterion.nexus"
+    pairing={"token":"p"*32,"base_url":"http://192.168.1.10:8973"}
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    journal.reserve(key,"phone",2);journal.progress(key,state="running")
+    journal.record_partner_reference(key,0,package,operation,"reserved",pairing_digest=sessions._partner_pairing_digest(pairing))
+    journal.progress(key,state="outcome_unknown")
+    monkeypatch.setattr(sessions,"load",lambda:dict(pairing))
+    calls=[]
+    def bridge(path,method,payload,**_):
+        calls.append((path,method,payload))
+        return httpx.Response(200,json={"package":package,"request_id":operation,"status":"completed",
+            "ok":True,"result":{"request_id":operation,"status":"completed"}})
+    monkeypatch.setattr(sessions,"phone_request",bridge)
+    pairing["token"]="r"*32
+    with pytest.raises(HTTPException) as err:sessions.reconcile_partner_reference(key,0)
+    assert err.value.status_code==409 and calls==[]
+    pairing["token"]="p"*32
+    result=sessions.reconcile_partner_reference(key,0)
+    assert result["last_retained_state"]=="completed" and not result["workflow_resumed"]
+    assert calls==[("/app-bridge/operation","POST",{"package":package,"request_id":operation,"cancel":False})]
+    assert journal.get(key)["state"]=="outcome_unknown"
+    assert "pairing_digest" not in journal.partner_references(key)[0]
