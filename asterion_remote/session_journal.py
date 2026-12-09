@@ -295,7 +295,7 @@ def save_transfer_receipt(row: dict) -> dict:
         raise ValueError("Invalid transfer receipt identity")
     fields=("id","state","pc_name","android_name","bytes_sent","size",
             "created_at","updated_at","result","error","transport","recovered_bytes",
-            "phone_transfer_id","sha256","direction","export_id","destination_key","pairing_key",
+            "phone_transfer_id","sha256","direction","export_id","destination_key","destination_parent_key","pairing_key",
             "publication_pending","staging_file_key","prefix_sha256","source_key","transfer_protocol","prepared_bundle_sha256",
             "cancellation_requested",
             "expected_export_name","expected_export_size","expected_export_sha256")
@@ -320,7 +320,7 @@ def save_transfer_receipt(row: dict) -> dict:
                     # Preserve the admitted source and peer identity across
                     # every update; neither a restart nor a stale caller may
                     # silently replace the authorized source or phone.
-                    for field in ("direction","source_key","pairing_key","destination_key","export_id",
+                    for field in ("direction","source_key","pairing_key","destination_key","destination_parent_key","export_id",
                                   "phone_transfer_id","sha256","transfer_protocol","staging_file_key","prepared_bundle_sha256",
                                   "expected_export_name","expected_export_size","expected_export_sha256"):
                         if field in previous and previous[field]!=record.get(field):

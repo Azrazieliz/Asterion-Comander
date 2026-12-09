@@ -177,6 +177,24 @@ def test_stale_prepared_archive_refuses_transactional_batch_preflight(env,monkey
     assert not peer.started and j.read_transfer_batch(BATCH) is None
 
 
+def test_reverse_batch_refuses_same_path_replacement_after_durable_admission(env,monkeypatch):
+    peer,safe,source,dest,_,reverse=env
+    worker=Deferred()
+    monkeypatch.setattr(b,"_worker",worker)
+    b.start(reverse(),safe)
+    original=dest.with_name("original-destination")
+    dest.rename(original);dest.mkdir()
+    worker.run()
+    row=b.status(BATCH)
+    assert row["state"]=="failed" and row["files_verified"]==0
+    assert row["children"][0]["error"]=="destination_directory_changed"
+    assert all(child["state"]=="not_submitted" for child in row["children"])
+    assert all(j.get_transfer_receipt(child["id"]) is None for child in row["children"])
+    assert "destination_parent_key" not in row["children"][0]
+    assert peer.list_calls==1 and not peer.reads
+    assert list(dest.iterdir())==list(original.iterdir())==[]
+
+
 def test_reverse_batch_actual_multichunk_and_zero_byte_publication(env):
     peer,safe,source,dest,_,reverse=env
     data=reverse()

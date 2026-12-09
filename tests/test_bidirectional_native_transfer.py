@@ -36,6 +36,7 @@ class Peer:
         self.fail_at=None
         self.transient_attempts={}
         self.after_transient=None
+        self.after_list=None
         self.corrupt=False
         self.revoked=False
         self.no_wss=False
@@ -52,6 +53,7 @@ class Peer:
         if path=="/transfer/export/list":
             assert args=={}
             value={"ok":True,"exports":[] if self.revoked else [META]}
+            if self.after_list:self.after_list()
         else:
             assert path=="/transfer/export/chunk"
             assert args["export_id"]==ID
@@ -179,6 +181,48 @@ def test_receive_does_not_follow_replaced_pairing_during_recovery(receiver,tmp_p
     row=receive(dest)
     assert row["state"]=="outcome_unknown" and "authorization changed" in row["error"]
     assert row["bytes_sent"]==t.CHUNK and peer.offsets==[0,t.CHUNK] and not dest.exists()
+
+
+def test_receive_never_creates_staging_in_directory_replaced_after_admission(receiver,tmp_path):
+    peer,receive=receiver
+    folder=tmp_path/"destination";folder.mkdir()
+    original=tmp_path/"original-folder"
+    dest=folder/"incoming.bin"
+    def replace_before_local_write():
+        folder.rename(original)
+        folder.mkdir()
+    peer.after_list=replace_before_local_write
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and "directory changed" in row["error"]
+    assert row["bytes_sent"]==0 and peer.offsets==[]
+    assert list(folder.iterdir())==list(original.iterdir())==[]
+
+
+def test_resume_requires_exact_original_directory_object_after_worker_restart(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    folder=tmp_path/"selected";folder.mkdir()
+    original=tmp_path/"original-folder"
+    dest=folder/"incoming.bin"
+    peer.fail_at=t.CHUNK
+    first=receive(dest)
+    assert first["state"]=="outcome_unknown" and first["bytes_sent"]==t.CHUNK
+    row=journal.get_transfer_receipt(first["id"])
+    assert row["destination_parent_key"]==t._receive_parent_key(folder)
+    with pytest.raises(ValueError,match="receipt identity changed"):
+        journal.save_transfer_receipt(dict(row,destination_parent_key="f"*64))
+    monkeypatch.setattr(t,"_jobs",{})
+    original_routes=list(peer.routes)
+    folder.rename(original);folder.mkdir()
+    with pytest.raises(HTTPException) as exc:
+        receive(dest,expected_id=first["id"])
+    assert exc.value.status_code==409 and peer.routes==original_routes
+    assert list(folder.iterdir())==[]
+    assert next(original.glob(".asterion-export-*.part")).read_bytes()==DATA[:t.CHUNK]
+    folder.rmdir();original.rename(folder)
+    peer.fail_at=None
+    resumed=receive(dest,expected_id=first["id"])
+    assert resumed["state"]=="completed" and resumed["recovered_bytes"]==t.CHUNK
+    assert dest.read_bytes()==DATA
 
 
 def test_lan_fallback_reads_only_the_same_export(receiver,tmp_path):

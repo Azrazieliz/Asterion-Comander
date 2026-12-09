@@ -23,7 +23,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .phone_bridge import load as phone_pairing
-from . import folder_operations, session_journal
+from . import folder_bundle, folder_operations, session_journal
 
 from .native_phone_rpc import MAX_TRANSFER_BYTES as TRANSFER_LIMIT
 
@@ -850,6 +850,14 @@ def _file_object_key(info):
     key=(info.st_dev,info.st_ino,getattr(info,"st_birthtime_ns",None))
     return hashlib.sha256(repr(key).encode("ascii")).hexdigest()
 
+def _receive_parent_key(parent):
+    """Opaque identity of the authorized directory, stable across child writes."""
+    info=folder_bundle._safe_info(parent,True)
+    if info.st_ino<=0:
+        raise ValueError("File system cannot identify the transfer destination directory")
+    key=(info.st_dev,info.st_ino,getattr(info,"st_birthtime_ns",None))
+    return hashlib.sha256(repr(key).encode("ascii")).hexdigest()
+
 def _digest_file(path,expected_size,cancel,*,file_key=None):
     digest=hashlib.sha256()
     total=0
@@ -870,7 +878,7 @@ def _digest_file(path,expected_size,cancel,*,file_key=None):
         raise ValueError("Destination changed during verification")
     return digest.hexdigest()
 
-def _resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel):
+def _resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel,require_destination):
     """Hash the durable prefix; repair damage in our own staged object only."""
     expected,retained_key=row.get("prefix_sha256"),row.get("staging_file_key")
     if (retained_key is not None or expected is not None) and (
@@ -915,6 +923,7 @@ def _resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel):
         if cancel.is_set():raise InterruptedError("Cancelled")
         output.seek(start)
         if output.read(length)!=chunk:
+            require_destination()
             output.seek(start)
             output.write(chunk)
             repaired=True
@@ -943,6 +952,13 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                                      export_cancel=cancel)
             route.route="native-wss"
             row=dict(_jobs[key])
+            parent_key=row["destination_parent_key"]
+            def require_destination():
+                if safe_path(str(dest))!=dest or _receive_parent_key(dest.parent)!=parent_key:
+                    raise ValueError("Windows destination directory changed")
+                if (phone_pairing() or {}).get("token")!=paired["token"]:
+                    raise ValueError("Phone authorization changed")
+            require_destination()
             if "expected_export_sha256" in row:
                 retained=(row.get("expected_export_name"),row.get("expected_export_size"),
                           row["expected_export_sha256"])
@@ -960,15 +976,13 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                     not re.fullmatch(r"[a-f0-9]{64}",digest) or
                     not isinstance(stage_key,str) or not re.fullmatch(r"[a-f0-9]{64}",stage_key)):
                     raise ValueError("Invalid publication recovery receipt")
-                if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
-                    raise ValueError("Destination or phone authorization changed")
+                require_destination()
                 verified_signature=_source_signature(dest.lstat())
                 if _digest_file(dest,size,cancel,file_key=stage_key)!=digest:
                     raise ValueError("Existing destination checksum differs")
                 if cancel.is_set():
                     raise InterruptedError("Cancelled")
-                if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
-                    raise ValueError("Destination or phone authorization changed")
+                require_destination()
                 if _source_signature(dest.lstat())!=verified_signature:
                     raise ValueError("Published Windows file changed before recovery acknowledgement")
                 if part.exists() and not part.is_symlink() and part.samefile(dest):
@@ -988,8 +1002,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 raise ValueError("Configured Windows upload limit exceeded")
             if row.get("sha256") and (row["sha256"]!=digest or row["size"]!=size):
                 raise ValueError("Retained export identity changed")
-            if safe_path(str(dest))!=dest or not dest.parent.is_dir():
-                raise ValueError("Destination authorization changed")
+            require_destination()
             _update(key,state="transferring",size=size,sha256=digest,android_name=meta["name"],transport=route.route)
             # Only the durable publication-intent path above may reconcile
             # an already-published file. Matching bytes alone do not prove
@@ -997,6 +1010,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
             if dest.exists() or dest.is_symlink():
                 raise FileExistsError("Destination exists without verified publication intent; no overwrite")
             else:
+                require_destination()
                 flags=os.O_RDWR|os.O_CREAT|os.O_EXCL|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)
                 if part.exists() or part.is_symlink():
                     if not row.get("sha256"):
@@ -1020,7 +1034,10 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                         raise ValueError("Retained partial offset changed")
                     if size-opened.st_size>shutil.disk_usage(dest.parent).free:
                         raise OSError("Insufficient Windows storage to finish receiving this file")
-                    checksum=_resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel)
+                    require_destination()
+                    checksum=_resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel,
+                                                   require_destination)
+                    require_destination()
                     _update(key,bytes_sent=offset,recovered_bytes=offset,transport=route.route,
                             staging_file_key=stage_key,prefix_sha256=checksum.hexdigest())
                     # Bytes past the retained checkpoint were not committed
@@ -1033,6 +1050,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                         length=min(meta["chunk_max"],size-offset)
                         chunk=_read_export_chunk(route,meta,offset,length)
                         if cancel.is_set():raise InterruptedError("Cancelled")
+                        require_destination()
                         output.write(chunk);output.flush();os.fsync(output.fileno())
                         checksum.update(chunk);offset+=len(chunk)
                         _update(key,bytes_sent=offset,transport=route.route,prefix_sha256=checksum.hexdigest())
@@ -1040,8 +1058,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                         raise ValueError("Complete export checksum mismatch")
                 _update(key,state="verifying",bytes_sent=size)
                 if cancel.is_set():raise InterruptedError("Cancelled")
-                if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
-                    raise ValueError("Destination or phone authorization changed")
+                require_destination()
                 # Recheck the staged file itself, not just the streamed hash.
                 # Pin the exact metadata epoch across the durable intent write:
                 # file-object identity alone would accept same-inode edits.
@@ -1053,14 +1070,15 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 # dispatching an additional remote read or overwriting anything.
                 _update(key,publication_pending=True,transport=route.route)
                 if cancel.is_set():raise InterruptedError("Cancelled")
-                if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
-                    raise ValueError("Destination or phone authorization changed")
+                require_destination()
                 current=part.lstat()
                 if _file_object_key(current)!=stage_key or _source_signature(current)!=verified_signature:
                     raise ValueError("Staged Windows file changed before publication")
                 _publish_export(part,dest)
+                require_destination()
                 if _digest_file(dest,size,threading.Event(),file_key=stage_key)!=digest:
                     raise ValueError("Published Windows checksum mismatch")
+                require_destination()
             _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
                 "name":dest.name,"size":size,"sha256":digest,"verified":True,
                 "direction":"phone_to_pc","transport":route.route})
@@ -1079,13 +1097,20 @@ def export_receive_id(export_id,dest):
 
 
 def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None,*,
-                         expected_pairing_key=None,expected_export=None,expected_destination_key=None,require_new=False):
+                         expected_pairing_key=None,expected_export=None,expected_destination_key=None,
+                         expected_destination_parent_key=None,require_new=False):
     try:
         dest=safe_path(data.pc_path)
     except PermissionError as exc:
         raise HTTPException(403,"Destination path access denied") from exc
-    if not dest.parent.is_dir() or dest.is_dir():
+    try:
+        parent_key=_receive_parent_key(dest.parent)
+    except (OSError,ValueError) as exc:
+        raise HTTPException(422,"Select a Windows filename in an existing authorized directory") from exc
+    if dest.is_dir():
         raise HTTPException(422,"Select a Windows filename in an existing authorized directory")
+    if expected_destination_parent_key is not None and parent_key!=expected_destination_parent_key:
+        raise HTTPException(409,"Batch destination directory changed before dispatch")
     paired=phone_pairing()
     if not paired:raise HTTPException(503,"Phone not paired")
     destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
@@ -1115,6 +1140,8 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
                 return {"id":key,"status":prior["state"],"direction":"phone_to_pc"}
             if prior.get("state")!="outcome_unknown":
                 raise HTTPException(409,"Retained export cannot resume")
+            if prior.get("destination_parent_key",parent_key)!=parent_key:
+                raise HTTPException(409,"Choose the original authorized Windows directory")
         elif dest.exists() or dest.is_symlink():
             raise HTTPException(409,"Destination already exists; choose a different filename")
         if len(_cancels)>=3:
@@ -1125,7 +1152,7 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
         record=dict(prior or {"id":key,"direction":"phone_to_pc","export_id":data.export_id,
             "destination_key":destination_key,"pairing_key":pairing_key,"pc_name":dest.name,
             "bytes_sent":0,"size":0,"created_at":time.time(),"result":None},
-            state="queued",error=None,updated_at=time.time())
+            destination_parent_key=parent_key,state="queued",error=None,updated_at=time.time())
         if expected_export is not None:
             record.update(expected_export_name=expected_export[0],expected_export_size=expected_export[1],
                           expected_export_sha256=expected_export[2])

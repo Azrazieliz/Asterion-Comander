@@ -93,8 +93,9 @@ def _prepare(data,safe_path,pairing,max_upload):
                 "source_key":transfer._source_key(path,name),"expected_sha256":prepared})
     else:
         folder=_path(safe_path,data.destination_folder)
-        if not folder.is_dir():
-            raise HTTPException(422,"Choose an existing authorized Windows directory")
+        try:parent_key=transfer._receive_parent_key(folder)
+        except (OSError,ValueError) as exc:
+            raise HTTPException(422,"Choose an existing authorized Windows directory") from exc
         if len(set(data.export_ids))!=len(data.export_ids):
             raise HTTPException(409,"Duplicate prepared export in batch")
         offered=transfer.list_phone_exports()["exports"]
@@ -115,6 +116,7 @@ def _prepare(data,safe_path,pairing,max_upload):
             plans.append({"raw":str(path),"path":path,"export_id":export_id,
                 "export":(meta["name"],meta["size"],meta["sha256"]),
                 "expected_sha256":meta["sha256"],
+                "destination_parent_key":parent_key,
                 "destination_key":hashlib.sha256(os.path.normcase(str(path)).encode()).hexdigest(),
                 "id":transfer.export_receive_id(export_id,path),"name":name,"size":meta["size"]})
     for plan in plans:
@@ -144,6 +146,8 @@ def _verified(row,plan,direction,pairing):
     if direction=="phone_to_pc":
         return (row.get("export_id")==plan["export_id"] and digest==plan["expected_sha256"]
             and row.get("destination_key")==plan["destination_key"]
+            and ("destination_parent_key" not in plan or
+                 row.get("destination_parent_key")==plan["destination_parent_key"])
             and result.get("direction")==direction and result.get("name")==plan["name"])
     name=result.get("name")
     return (row.get("source_key")==plan["source_key"] and row.get("android_name")==plan["name"]
@@ -179,7 +183,7 @@ def _public(record,active):
     completed=sum(child["state"]=="completed" and child.get("verified") is True for child in children)
     if completed==len(children):state="completed"
     for child in children:
-        for field in ("source_key","destination_key","expected_sha256"):
+        for field in ("source_key","destination_key","destination_parent_key","expected_sha256"):
             child.pop(field,None)
     return {"id":record["id"],"kind":"batch","direction":record["direction"],
         "state":state,"worker_active":active,"files_total":len(children),
@@ -230,7 +234,7 @@ def start(data:BatchRequest,safe_path,max_upload=0):
             raise HTTPException(409,"Phone authorization changed")
         children=[]
         for plan in plans:
-            child={k:plan[k] for k in ("id","name","size","source_key","destination_key",
+            child={k:plan[k] for k in ("id","name","size","source_key","destination_key","destination_parent_key",
                     "export_id","expected_sha256") if k in plan}
             child.update(bytes_sent=0,state="pending",verified=False)
             children.append(child)
@@ -268,6 +272,12 @@ def _run(record,revision,plans,safe_path,max_upload,event):
             if _pair_key()!=pairing or _path(safe_path,plan["raw"])!=plan["path"]:
                 child.update(state="not_submitted",error="source_or_pairing_changed")
                 failure="failed";break
+            if direction=="phone_to_pc":
+                try: same_parent=transfer._receive_parent_key(plan["path"].parent)==plan["destination_parent_key"]
+                except (OSError,ValueError):same_parent=False
+                if not same_parent:
+                    child.update(state="not_submitted",error="destination_directory_changed")
+                    failure="failed";break
             # This write is the crash boundary. No exception after it may
             # cause a new automatic submission of this child or the rest.
             child["state"]="dispatching";persist()
@@ -286,7 +296,8 @@ def _run(record,revision,plans,safe_path,max_upload,event):
                     ack=transfer.start_export_receive(transfer.ExportReceiveRequest(
                         pc_path=str(plan["path"]),export_id=plan["export_id"]),safe_path,max_upload,
                         expected_pairing_key=pairing,expected_export=plan["export"],
-                        expected_destination_key=plan["destination_key"],require_new=True)
+                        expected_destination_key=plan["destination_key"],
+                        expected_destination_parent_key=plan["destination_parent_key"],require_new=True)
             except HTTPException as exc:
                 # Read only; even a server error may follow durable admission.
                 if journal.get_transfer_receipt(plan["id"]) is None and exc.status_code in (400,403,404,409,422,429):
