@@ -302,9 +302,11 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
         with _guard:
             _cancels.pop(key,None)
 
-def start(data:SessionRequest,*,expected_phone_pairing=None,authority_check=None):
+def start(data:SessionRequest,*,expected_phone_pairing=None,authority_check=None,plan_mac=None):
     try:
-        previous=session_journal.reserve_if_new(data.request_id)
+        previous=session_journal.reserve_if_new(data.request_id,plan_mac=plan_mac)
+    except session_journal.SessionIdentityConflict as exc:
+        raise HTTPException(409,str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
     if previous is not None:
@@ -329,7 +331,9 @@ def start(data:SessionRequest,*,expected_phone_pairing=None,authority_check=None
         if sum(1 for j in _jobs.values() if j["state"] in ("queued","running","cancelling"))>=3:
             raise HTTPException(429,"Maximum concurrent control sessions reached")
         ident=uuid.uuid4().hex
-        receipt,reused=session_journal.reserve(ident,data.device,len(data.steps),data.request_id)
+        try:receipt,reused=session_journal.reserve(ident,data.device,len(data.steps),data.request_id,plan_mac=plan_mac)
+        except session_journal.SessionIdentityConflict as exc:
+            raise HTTPException(409,str(exc)) from exc
         if reused:
             return {"id":receipt["id"],"state":receipt["state"],
                     "device":receipt["device"],"steps_total":receipt["steps_total"],

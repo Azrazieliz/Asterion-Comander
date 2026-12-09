@@ -151,3 +151,21 @@ class SessionReceiptTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+def test_exact_session_plan_binding_is_atomic_and_legacy_receipts_are_read_only(tmp_path,monkeypatch):
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    request="owner-exact-session"
+    first,_=session_journal.reserve("session-hmac-original","pc",1,request,plan_mac="a"*64)
+    same,reused=session_journal.reserve("session-hmac-repeat","pc",1,request,plan_mac="a"*64)
+    assert reused and same["id"]==first["id"]
+    assert session_journal.reserve_if_new(request)["id"]==first["id"]
+    with pytest.raises(session_journal.SessionIdentityConflict):
+        session_journal.reserve_if_new(request,plan_mac="b"*64)
+    with pytest.raises(session_journal.SessionIdentityConflict):
+        session_journal.reserve("session-hmac-wrong","pc",1,request,plan_mac="b"*64)
+    legacy,_=session_journal.reserve("session-hmac-legacy","pc",1,"owner-legacy-session")
+    with pytest.raises(session_journal.SessionIdentityConflict):
+        session_journal.reserve_if_new("owner-legacy-session",plan_mac="a"*64)
+    assert session_journal.get(legacy["id"])["state"]=="queued"
+    assert "plan_mac" not in first

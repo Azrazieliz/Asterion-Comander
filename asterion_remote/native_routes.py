@@ -1,12 +1,14 @@
 """Read-only phone telemetry and explicit input proxy over private network/VPN."""
 import re
+import json
+import hmac
 import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import AfterValidator, BaseModel, Field
-from .security import require_token
+from .security import configured_token, require_token
 from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
 from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportReceiveRequest,
     start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive)
@@ -308,7 +310,17 @@ def recent_control_sessions(limit:int=30):
 
 @router.post('/sessions')
 def submit_control_session(data: SessionRequest):
-    return start_session(data)
+    try:
+        # Keep request bindings independent of JSON key order. Only the
+        # keyed commitment is durable, not action data or private input text.
+        plan=json.dumps(data.model_dump(mode="json",exclude={"request_id"}),sort_keys=True,
+                        ensure_ascii=True,separators=(",",":"),allow_nan=False).encode("ascii")
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(422,"Interaction plan is not valid finite JSON") from exc
+    if len(plan)>256*1024:raise HTTPException(413,"Interaction plan exceeds admitted size")
+    mac=(hmac.digest(configured_token().encode(),b"Asterion Control session plan v1\x00"+plan,"sha256").hex()
+         if data.request_id is not None else None)
+    return start_session(data,plan_mac=mac)
 
 @router.get('/sessions/{key}')
 def get_control_session(key: str):

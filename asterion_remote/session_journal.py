@@ -7,6 +7,7 @@ command is flagged OUTCOME_UNKNOWN; mutating operations are NEVER replayed.
 from __future__ import annotations
 
 import json
+import hmac
 import os
 import re
 import sqlite3
@@ -49,6 +50,11 @@ def _connection():
         failure_class TEXT NOT NULL DEFAULT ''
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS idx_session_recent ON sessions(updated_at_ms)")
+    db.execute("""CREATE TABLE IF NOT EXISTS session_request_bindings(
+        session_id TEXT PRIMARY KEY NOT NULL,
+        plan_mac TEXT NOT NULL,
+        FOREIGN KEY(session_id) REFERENCES sessions(id)
+    )""")
     return db
 
 
@@ -81,12 +87,27 @@ def _row(db, clause, key):
     return _public(value) if value else None
 
 
-def reserve(ident: str, device: str, steps_total: int, request_id: str | None = None) -> tuple[dict, bool]:
+class SessionIdentityConflict(ValueError):
+    pass
+
+
+def _check_binding(db,row,plan_mac):
+    if row is None:return
+    retained=db.execute("SELECT plan_mac FROM session_request_bindings WHERE session_id=?",
+                        (row["id"],)).fetchone()
+    if plan_mac is None and retained is None:return
+    if plan_mac is None or retained is None or not hmac.compare_digest(retained[0],plan_mac):
+        raise SessionIdentityConflict("Request ID belongs to an unverified or different session plan; consult its original receipt")
+
+
+def reserve(ident: str, device: str, steps_total: int, request_id: str | None = None, *, plan_mac: str | None = None) -> tuple[dict, bool]:
     """Atomically reserve a unique request, returning prior receipt on replay."""
     if not _SAFE.fullmatch(ident):
         raise ValueError("Invalid internal session ID")
     if request_id is not None and not _SAFE.fullmatch(request_id):
         raise ValueError("Invalid caller idempotency key")
+    if plan_mac is not None and (request_id is None or not re.fullmatch(r"[a-f0-9]{64}",plan_mac)):
+        raise ValueError("Invalid session request binding")
     if device not in {"phone", "pc", "mixed"} or not 1 <= steps_total <= 80:
         raise ValueError("Invalid requested session")
     now = time.time_ns() // 1_000_000
@@ -97,12 +118,15 @@ def reserve(ident: str, device: str, steps_total: int, request_id: str | None = 
             if request_id:
                 old = _row(db, "client_request_id=?", request_id)
                 if old:
+                    _check_binding(db,old,plan_mac)
                     db.execute("COMMIT")
                     return old, True
             db.execute("""INSERT INTO sessions(id,client_request_id,worker_epoch,device,state,
                 steps_total,current_step,completed_steps,failed_steps,created_at_ms,updated_at_ms)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (ident,request_id,_EPOCH,device,"queued",steps_total,0,0,0,now,now))
+            if plan_mac is not None:
+                db.execute("INSERT INTO session_request_bindings(session_id,plan_mac) VALUES(?,?)",(ident,plan_mac))
             result = _row(db, "id=?", ident)
             db.execute("COMMIT")
             return result, False
@@ -166,7 +190,7 @@ def recent(limit: int = 30) -> list[dict]:
             db.close()
 
 
-def reserve_if_new(request_id: str | None) -> dict | None:
+def reserve_if_new(request_id: str | None, *, plan_mac: str | None = None) -> dict | None:
     if not request_id:
         return None
     if not _SAFE.fullmatch(request_id):
@@ -174,7 +198,9 @@ def reserve_if_new(request_id: str | None) -> dict | None:
     with _GUARD:
         db=_connection()
         try:
-            return _row(db,"client_request_id=?",request_id)
+            row=_row(db,"client_request_id=?",request_id)
+            if plan_mac is not None:_check_binding(db,row,plan_mac)
+            return row
         finally:
             db.close()
 
