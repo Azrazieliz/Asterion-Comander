@@ -290,15 +290,24 @@ async function nexusRender(generation,token,mode){
  const response=await nexusRequest('pixels',body,token);
  if(!nexusCurrent(generation,token)||nexusUi.record?.inspection_id!==record.inspection_id)return;
  const width=Number(response.headers.get('X-Nexus-Pixel-Width')),height=Number(response.headers.get('X-Nexus-Pixel-Height'));
+ const checksum=response.headers.get('X-Nexus-Pixel-SHA256'),length=Number(response.headers.get('Content-Length'));
  if(response.headers.get('X-Nexus-Inspection')!==record.inspection_id||
+   response.headers.get('X-Nexus-Source-Revision')!==record.revision||
+   response.headers.get('X-Nexus-SHA256')!==record.sha256||
+   response.headers.get('X-Nexus-Source-Width')!==String(record.width)||
+   response.headers.get('X-Nexus-Source-Height')!==String(record.height)||
    response.headers.get('X-Nexus-Pixel-Mode')!==mode||
    response.headers.get('X-Nexus-Frame')!==String(frame)||
+   !/^[a-f0-9]{64}$/.test(checksum||'')||!Number.isSafeInteger(length)||length<1||length>8*1024*1024||
    !Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||
-   (mode==='detail'&&(width!==body.width||height!==body.height))||
+   (mode==='detail'&&(width!==body.width||height!==body.height||
+    response.headers.get('X-Nexus-Pixel-Left')!==String(body.left)||response.headers.get('X-Nexus-Pixel-Top')!==String(body.top)))||
    (mode==='overview'&&(width>1200||height>1200))||
    (response.headers.get('Content-Type')||'').split(';')[0]!=='image/png')throw Error('Pixel response identity or dimensions differ from request');
- const blob=await response.blob();
+ const bytes=await response.arrayBuffer();
+ if(bytes.byteLength!==length||await nexusDigest(bytes)!==checksum)throw Error('Private pixel response did not match its checksum');
  if(!nexusCurrent(generation,token)||nexusUi.record?.inspection_id!==record.inspection_id)return;
+ const blob=new Blob([bytes],{type:'image/png'});
  const url=URL.createObjectURL(blob),img=$('#nexus-image');nexusUi.url=url;img.src=url;
  try{await img.decode();}
  catch(error){if(nexusUi.url===url)nexusClearRaster();throw Error('Original pixels could not be decoded by the viewer');}

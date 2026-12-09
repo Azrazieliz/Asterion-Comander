@@ -688,17 +688,30 @@ class Inspector:
                 if image.size!=(record["width"],record["height"]):
                     raise HTTPException(409,"Frame canvas differs from selected original")
                 image.load()
-                raster=image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
+                pixel_mode="RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB"
                 if request.mode=="detail":
-                    raster=raster.crop((request.left,request.top,request.left+request.width,request.top+request.height))
-                else:raster.thumbnail((1200,1200),Image.Resampling.LANCZOS)
-                out=io.BytesIO();raster.save(out,format="PNG",compress_level=3)
-                w,h=raster.size
-            if backend.authorize(token,record["asset"])!=grant_revision:
-                self._clear();raise HTTPException(401,"Nexus grant changed during rendering")
-            return Response(out.getvalue(),media_type="image/png",headers={**NO_STORE,
-                "X-Nexus-Inspection":record["id"],"X-Nexus-Pixel-Mode":request.mode,
-                "X-Nexus-Frame":str(request.frame),"X-Nexus-Pixel-Width":str(w),"X-Nexus-Pixel-Height":str(h)})
+                    # Decode the source canvas, but convert only the admitted
+                    # native crop. Do not retain a second full-frame RGBA
+                    # allocation merely to deliver one small private region.
+                    box=(request.left,request.top,request.left+request.width,request.top+request.height)
+                    with image.crop(box) as selected:raster=selected.convert(pixel_mode)
+                else:
+                    raster=image.convert(pixel_mode)
+                    raster.thumbnail((1200,1200),Image.Resampling.LANCZOS)
+                with raster,io.BytesIO() as out:
+                    raster.save(out,format="PNG",compress_level=3)
+                    w,h=raster.size
+                    png=out.getvalue()
+            headers={**NO_STORE,"X-Nexus-Inspection":record["id"],"X-Nexus-Pixel-Mode":request.mode,
+                "X-Nexus-Frame":str(request.frame),"X-Nexus-Pixel-Width":str(w),"X-Nexus-Pixel-Height":str(h),
+                "X-Nexus-Source-Revision":record["asset"]["revision"],"X-Nexus-SHA256":record["digest"],
+                "X-Nexus-Pixel-SHA256":hashlib.sha256(png).hexdigest(),
+                "X-Nexus-Source-Width":str(record["width"]),"X-Nexus-Source-Height":str(record["height"])}
+            if request.mode=="detail":
+                headers.update({"X-Nexus-Pixel-Left":str(request.left),"X-Nexus-Pixel-Top":str(request.top)})
+            if backend.authorize(token,record["asset"])!=grant_revision or self.clock()>=record["expires"]:
+                self._clear();raise HTTPException(401,"Nexus grant or lifetime changed during rendering")
+            return Response(png,media_type="image/png",headers=headers)
         except Exception as error:
             if getattr(error,"status_code",getattr(error,"status",0)) in (401,403):self._clear()
             raise _error(error) from None

@@ -109,6 +109,12 @@ def test_actual_original_and_exact_native_crop_over_authenticated_routes(env):
     assert result.headers["content-type"]=="image/png"
     assert result.headers["x-nexus-inspection"]==r["inspection_id"]
     assert result.headers["x-nexus-pixel-width"]=="51" and result.headers["cache-control"]=="no-store"
+    assert result.headers["x-nexus-source-revision"]==REV
+    assert result.headers["x-nexus-sha256"]==r["sha256"]
+    assert result.headers["x-nexus-pixel-sha256"]==hashlib.sha256(result.content).hexdigest()
+    assert result.headers["x-nexus-pixel-left"]=="7" and result.headers["x-nexus-pixel-top"]=="9"
+    assert result.headers["x-nexus-source-width"]==str(r["width"])
+    assert result.headers["x-nexus-source-height"]==str(r["height"])
     with Image.open(io.BytesIO(result.content)) as actual:
         assert actual.size==(51,33)
         assert actual.tobytes()==backend.original.crop((7,9,58,42)).tobytes()
