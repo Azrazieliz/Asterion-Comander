@@ -232,6 +232,21 @@ public final class BrowserNavigationPolicyTest {
         for(String invalidReferrer:new String[]{embedded+"#state","https://person:token@widgets.example.net/forms",
             embedded+",https://unrelated.example.test/forms","file:///data/browser/profile"})
             equal(publishingTab,BrowserNavigationPolicy.resourceRulePage(publishingTab,java.util.Map.of("Referer",invalidReferrer)));
+        equal(true,BrowserNavigationPolicy.samePermissionDocument(routeA,routeA,19,19));
+        equal(false,BrowserNavigationPolicy.samePermissionDocument(routeA,routeB,19,19));
+        equal(false,BrowserNavigationPolicy.samePermissionDocument(routeA,routeA,19,20));
+        equal(false,BrowserNavigationPolicy.samePermissionDocument(routeA,null,19,19));
+        String[] devices={"microphone","camera"},location={"coarse","fine"};
+        equal(true,BrowserNavigationPolicy.permissionResultAllows(devices,
+            new String[]{"camera","microphone"},new int[]{0,0},0,-1,false));
+        equal(false,BrowserNavigationPolicy.permissionResultAllows(devices,devices,new int[]{-1,0},0,-1,false));
+        equal(false,BrowserNavigationPolicy.permissionResultAllows(devices,new String[]{"microphone","microphone"},
+            new int[]{0,0},0,-1,false));
+        equal(false,BrowserNavigationPolicy.permissionResultAllows(devices,location,new int[]{0,0},0,-1,false));
+        equal(false,BrowserNavigationPolicy.permissionResultAllows(devices,devices,new int[0],0,-1,false));
+        equal(true,BrowserNavigationPolicy.permissionResultAllows(location,location,new int[]{0,-1},0,-1,true));
+        equal(false,BrowserNavigationPolicy.permissionResultAllows(location,location,new int[]{-1,-1},0,-1,true));
+        equal(false,BrowserNavigationPolicy.permissionResultAllows(location,location,new int[]{0,7},0,-1,true));
         System.out.println("BrowserNavigationPolicy: "+assertions+" assertions passed");
     }
 }

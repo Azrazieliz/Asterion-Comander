@@ -272,6 +272,25 @@ final class BrowserNavigationPolicy {
     static boolean allowPopup(boolean gesture,boolean foreground,boolean hasRoom){
         return gesture&&foreground&&hasRoom;
     }
+    /** A permission prompt approves one exact displayed route in one
+     * navigation generation, not all pages served by that origin. */
+    static boolean samePermissionDocument(String reviewed,String visible,long reviewedEpoch,long visibleEpoch){
+        return reviewedEpoch==visibleEpoch&&sameDocument(reviewed,visible);
+    }
+    static boolean permissionResultAllows(String[] expected,String[] received,int[] results,
+            int grantCode,int denyCode,boolean anySuffices){
+        if(expected==null||received==null||results==null||expected.length==0||
+            expected.length!=received.length||received.length!=results.length)return false;
+        java.util.HashSet<String> remaining=new java.util.HashSet<>(java.util.Arrays.asList(expected));
+        if(remaining.size()!=expected.length||remaining.contains(null))return false;
+        boolean any=false;
+        for(int i=0;i<received.length;i++){
+            if(!remaining.remove(received[i]))return false;
+            if(results[i]==grantCode)any=true;
+            else if(results[i]!=denyCode||!anySuffices)return false;
+        }
+        return remaining.isEmpty()&&any;
+    }
     static boolean sameHttpsOrigin(String requested,String visible){
         return sameWebOrigin(requested,visible)&&"https".equalsIgnoreCase(URI.create(requested).getScheme());
     }

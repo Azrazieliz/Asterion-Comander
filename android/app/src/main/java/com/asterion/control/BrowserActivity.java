@@ -66,6 +66,10 @@ public final class BrowserActivity extends Activity {
     // Only the real foreground WebView URL can authorize vault Autofill.
     // The OS AssistStructure's webDomain alone is not trusted.
     private static volatile BrowserActivity activeBrowser;
+    // Browser Activities share this process and permission policy. Keep
+    // lifecycle-only membership to retire already-granted hidden tabs too.
+    private static final java.util.Set<BrowserActivity> openBrowsers=
+        java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     static String verifiedActiveHttpsOrigin(){
         BrowserActivity browser=activeBrowser;
         if(browser==null||browser.isFinishing())return null;
@@ -184,6 +188,7 @@ public final class BrowserActivity extends Activity {
         protection.addObserver(shieldObserver);
         workerShield=new BrowserWorkerShield(protection);
         browserPrefs=getSharedPreferences("asterion_browser_session_v1",Context.MODE_PRIVATE);
+        openBrowsers.add(this);
         protection.refresh(false,null);
         // The WebView suffix is process-global; recreating this Activity must not reset it.
         if(!webDirectoryConfigured){WebView.setDataDirectorySuffix("asterion_browser");webDirectoryConfigured=true;}
@@ -522,13 +527,19 @@ public final class BrowserActivity extends Activity {
                 runOnUiThread(()->requestMediaPermission(tab,request));
             }
             @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request){
-                runOnUiThread(()->{if(pendingSiteRequest!=null&&pendingSiteRequest.media==request)finishSiteRequest(false);});
+                runOnUiThread(()->{
+                    SiteRequest pending=pendingSiteRequest;
+                    if(pending!=null&&pending.media==request)clearSitePrompt(pending);
+                });
             }
             @Override public void onGeolocationPermissionsShowPrompt(String origin,android.webkit.GeolocationPermissions.Callback callback){
                 runOnUiThread(()->requestLocationPermission(tab,origin,callback));
             }
             @Override public void onGeolocationPermissionsHidePrompt(){
-                runOnUiThread(()->{if(pendingSiteRequest!=null&&pendingSiteRequest.tab==tab&&pendingSiteRequest.location!=null)finishSiteRequest(false);});
+                runOnUiThread(()->{
+                    SiteRequest pending=pendingSiteRequest;
+                    if(pending!=null&&pending.tab==tab&&pending.location!=null)clearSitePrompt(pending);
+                });
             }
             @Override public void onCloseWindow(WebView web){if(tab.popup&&tabs.contains(tab))closeTab(tabs.indexOf(tab));}
             @Override public void onProgressChanged(WebView web, int amount) {
@@ -573,6 +584,8 @@ public final class BrowserActivity extends Activity {
         return true;
     }
     private void commitNewBrowserLocation(BrowserTab tab,String url){
+        SiteRequest pending=pendingSiteRequest;
+        if(pending!=null&&pending.tab==tab)finishSiteRequest(pending,false);
         tab.navigationEpoch++;
         tab.committedUrl=url;tab.pageUrl=url;
         tab.priorSavedUrl=tab.savedUrl;
@@ -684,6 +697,7 @@ public final class BrowserActivity extends Activity {
             catch(RuntimeException deadRequest){android.util.Log.w("ControlBrowser","Stopped tab permission request already ended");}
         }
         tab.siteGrants.clear();
+        tab.grantedDeviceOrigins.clear();
         protection.invalidateCosmetic(web);
         workerShield.detach(web,tab.privateProfile);
         if(web.getParent() instanceof android.view.ViewGroup)
@@ -761,23 +775,31 @@ public final class BrowserActivity extends Activity {
         navigateResolved(tab.completedRestoreUrl);
     }
     private void closeTab(int index) {
-        if(index<0||index>=tabs.size()) return;
-        BrowserTab old=tabs.get(index);
-        if(pendingSiteRequest!=null&&pendingSiteRequest.tab==old)finishSiteRequest(false);
-        viewport.removeView(old.web);
-        tabs.remove(index);
-        regularSelectionOrder.remove(old);
-        workerShield.detach(old.web,old.privateProfile);
-        old.preview=null;old.previewUrl=null;
-        protection.invalidateCosmetic(old.web);
-        old.web.stopLoading();
-        old.web.destroy();releasePrivate(old);
-        if(tabs.isEmpty()) { active=-1; newTab(); return; }
-        if(index<active) active--;
-        else if(index==active) active=Math.min(index,tabs.size()-1);
-        int selected=active;
-        active=-1;
-        showTab(selected);
+        if(index<0||index>=tabs.size())return;
+        BrowserTab selected=current(),removed=tabs.get(index);
+        removeTabView(removed);
+        if(tabs.isEmpty()){active=-1;newTab();return;}
+        if(selected!=removed&&tabs.contains(selected)){
+            active=tabs.indexOf(selected);
+            refreshTabs();persistTabs();return;
+        }
+        active=-1;leaveAddressEdit();showTab(Math.min(index,tabs.size()-1));
+    }
+    /** Retire an exact authorized view without selecting another tab or
+     * implicitly loading a deferred location between batch removals. */
+    private void removeTabView(BrowserTab removed){
+        if(pendingSiteRequest!=null&&pendingSiteRequest.tab==removed)finishSiteRequest(false);
+        if(addressEditingTab==removed)endAddressFocus();
+        viewport.removeView(removed.web);
+        tabs.remove(removed);
+        regularSelectionOrder.remove(removed);
+        workerShield.detach(removed.web,removed.privateProfile);
+        removed.committedUrl=null;
+        removed.grantedDeviceOrigins.clear();removed.siteGrants.clear();
+        removed.preview=null;removed.previewUrl=null;
+        protection.invalidateCosmetic(removed.web);
+        try{removed.web.stopLoading();}
+        finally{try{removed.web.destroy();}finally{releasePrivate(removed);}}
     }
     private void refreshTabs(){
         if(counter!=null){counter.setText(Integer.toString(tabs.size()));counter.setContentDescription(tabs.size()==1?"1 tab":tabs.size()+" tabs");}
@@ -1044,19 +1066,35 @@ public final class BrowserActivity extends Activity {
     }
     private static final class SiteRequest {
         final BrowserTab tab;
-        final String origin;
+        final String origin,document,scope;
+        final long epoch;
         final android.webkit.PermissionRequest media;
         final android.webkit.GeolocationPermissions.Callback location;
         final String[] androidPermissions,webResources;
         final String description;
         SiteRequest(BrowserTab t,String o,android.webkit.PermissionRequest m,
                 android.webkit.GeolocationPermissions.Callback l,String[] p,String[] w,String d){
-            tab=t;origin=o;media=m;location=l;androidPermissions=p;webResources=w;description=d;
+            tab=t;origin=o;document=t.committedUrl;epoch=t.navigationEpoch;
+            scope=siteDeviceOrigin(o);
+            media=m;location=l;androidPermissions=p;webResources=w;description=d;
         }
     }
+    private static String siteDeviceOrigin(String url){
+        try{return BrowserNavigationPolicy.isWeb(url)?ControlPasswordVault.exactOrigin(url):null;}
+        catch(IllegalArgumentException invalid){return null;}
+    }
+    private boolean siteDeviceBlocked(String origin){
+        if(origin==null)return true;
+        try{return browserPrefs.getBoolean("site_device_block:"+origin,false);}
+        catch(ClassCastException corrupt){return true;}
+    }
     private boolean visibleSite(SiteRequest request){
-        return ControlSecurityPolicy.canRequestBrowserPermission(request.origin,verifiedActiveHttpsOrigin(),
-            current()==request.tab&&activeBrowser==this&&!isFinishing()&&!isDestroyed()&&request.tab.web.getParent()==viewport);
+        BrowserTab tab=request.tab;
+        return !siteDeviceBlocked(request.scope)&&!tab.rendererRecovery&&
+            BrowserNavigationPolicy.samePermissionDocument(request.document,currentCommittedPageLink(),
+                request.epoch,tab.navigationEpoch)&&
+            ControlSecurityPolicy.canRequestBrowserPermission(request.origin,verifiedActiveHttpsOrigin(),
+                current()==tab&&activeBrowser==this&&!isFinishing()&&!isDestroyed()&&tab.web.getParent()==viewport);
     }
     private void requestMediaPermission(BrowserTab tab,android.webkit.PermissionRequest request){
         if(request==null)return;
@@ -1098,13 +1136,17 @@ public final class BrowserActivity extends Activity {
                 if(allowed)request.media.grant(request.webResources);else request.media.deny();
             }else if(request.location!=null)request.location.invoke(request.origin,allowed,false);
             if(allowed){
-                if(request.location!=null)request.tab.siteGrants.add("Location");
+                if(request.location!=null)rememberSiteGrant(request,"Location");
                 else for(String resource:request.webResources){
-                    if(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))request.tab.siteGrants.add("Microphone");
-                    else if(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))request.tab.siteGrants.add("Camera");
+                    if(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))rememberSiteGrant(request,"Microphone");
+                    else if(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))rememberSiteGrant(request,"Camera");
                 }
             }
         }catch(Exception invalid){notice("Site permission request expired");}
+    }
+    private void rememberSiteGrant(SiteRequest request,String device){
+        request.tab.siteGrants.add(device);
+        request.tab.grantedDeviceOrigins.computeIfAbsent(request.scope,ignored->new java.util.LinkedHashSet<>()).add(device);
     }
     private void beginSiteRequest(SiteRequest request){
         // Never allow a hidden tab, cross-origin frame, insecure page or a
@@ -1116,26 +1158,35 @@ public final class BrowserActivity extends Activity {
         siteRequestDialog=new AlertDialog.Builder(this).setTitle("Site permission")
             .setMessage(display+" requests access to your "+request.description+".\n\nAllow for this page only?")
             .setPositiveButton("Allow once",(d,w)->{
-                if(pendingSiteRequest!=request||!visibleSite(request)){finishSiteRequest(false);return;}
-                if(androidAllows(request)){finishSiteRequest(true);return;}
+                if(pendingSiteRequest!=request)return;
+                if(!visibleSite(request)){finishSiteRequest(request,false);return;}
+                if(androidAllows(request)){finishSiteRequest(request,true);return;}
                 androidPermissionInFlight=request;
                 try{requestPermissions(request.androidPermissions,SITE_PERMISSION_CODE);}
-                catch(Exception denied){androidPermissionInFlight=null;finishSiteRequest(false);}
-            }).setNegativeButton("Deny",(d,w)->finishSiteRequest(false))
-            .setOnCancelListener(d->finishSiteRequest(false)).create();
+                catch(Exception denied){androidPermissionInFlight=null;finishSiteRequest(request,false);}
+            }).setNegativeButton("Deny",(d,w)->finishSiteRequest(request,false))
+            .setOnCancelListener(d->finishSiteRequest(request,false)).create();
         siteRequestDialog.show();
     }
-    private void finishSiteRequest(boolean grant){
-        SiteRequest request=pendingSiteRequest;pendingSiteRequest=null;
+    private boolean clearSitePrompt(SiteRequest request){
+        if(request==null||pendingSiteRequest!=request)return false;
+        pendingSiteRequest=null;
         AlertDialog dialog=siteRequestDialog;siteRequestDialog=null;
         if(dialog!=null&&dialog.isShowing())dialog.dismiss();
-        if(request!=null)answerSiteRequest(request,grant&&visibleSite(request)&&androidAllows(request));
+        return true;
+    }
+    private void finishSiteRequest(boolean grant){finishSiteRequest(pendingSiteRequest,grant);}
+    private void finishSiteRequest(SiteRequest request,boolean grant){
+        if(clearSitePrompt(request))answerSiteRequest(request,grant&&visibleSite(request)&&androidAllows(request));
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==SITE_PERMISSION_CODE){
             SiteRequest completed=androidPermissionInFlight;androidPermissionInFlight=null;
-            if(completed!=null&&pendingSiteRequest==completed)finishSiteRequest(true);
+            if(completed!=null&&pendingSiteRequest==completed)
+                finishSiteRequest(completed,BrowserNavigationPolicy.permissionResultAllows(completed.androidPermissions,
+                    permissions,results,android.content.pm.PackageManager.PERMISSION_GRANTED,
+                    android.content.pm.PackageManager.PERMISSION_DENIED,completed.location!=null));
         }
     }
     private void showSitePermissions(){
@@ -1143,15 +1194,31 @@ public final class BrowserActivity extends Activity {
         String url=currentCommittedPageLink();
         if(tab==null||url==null){notice("Open a page to review its permissions.");return;}
         long epoch=tab.navigationEpoch;
-        String host=Uri.parse(url).getHost();
+        String origin=siteDeviceOrigin(url),host=Uri.parse(url).getHost();
         OwnerWorkspace page=new OwnerWorkspace(this,"Site permissions");
-        page.add(page.body,page.text(host==null?"Current page":host,20,DesignSystem.TEXT,true));
-        page.heading("Access granted to this page");
-        if(tab.siteGrants.isEmpty())
+        page.add(page.body,page.text(origin!=null?origin:host==null?"Current page":host,20,DesignSystem.TEXT,true));
+        page.heading("Page decisions");
+        if(tab.privateProfile!=null)
+            page.add(page.body,page.text("Private tabs cannot request device access.",14,DesignSystem.MUTED,false));
+        else if(tab.siteGrants.isEmpty())
             page.add(page.body,page.text("No access granted to this page.",14,DesignSystem.MUTED,false));
         else for(String grant:tab.siteGrants){
-            page.add(page.body,page.text(grant+" · Granted for this page",14,DesignSystem.TEXT,true));
+            page.add(page.body,page.text(grant+" · Previously approved here, not a usage indicator",14,DesignSystem.TEXT,true));
             page.gap(8);
+        }
+        if(tab.privateProfile==null&&origin!=null){
+            boolean blocked=siteDeviceBlocked(origin);
+            page.heading("This secure origin");
+            page.row("shield",blocked?"Let this site ask again":"Block device requests from this site",
+                blocked?"Requests still require approval each time":"Block camera, microphone and location requests",()->{
+                    page.dialog.dismiss();
+                    if(!sameSiteReview(tab,url,epoch)){notice("The page changed. Review permissions again.");return;}
+                    if(blocked){
+                        if(browserPrefs.edit().remove("site_device_block:"+origin).commit())
+                            notice("This site may ask again. No device access was granted.");
+                        else notice("Site setting could not be saved.");
+                    }else confirmSiteDeviceBlock(tab,url,epoch,origin);
+                });
         }
         page.heading("Android permissions");
         page.add(page.body,page.text("These device settings allow the browser to ask. They do not grant access to this site.",13,DesignSystem.MUTED,false));
@@ -1174,6 +1241,64 @@ public final class BrowserActivity extends Activity {
             closeTab(tabs.indexOf(tab));
         });
         page.show();
+    }
+    private boolean sameSiteReview(BrowserTab tab,String url,long epoch){
+        return current()==tab&&activeBrowser==this&&tab.privateProfile==null&&!isFinishing()&&!isDestroyed()&&
+            BrowserNavigationPolicy.samePermissionDocument(url,currentCommittedPageLink(),epoch,tab.navigationEpoch);
+    }
+    private static java.util.Map<BrowserActivity,java.util.List<BrowserTab>> siteGrantHolders(String origin){
+        java.util.Map<BrowserActivity,java.util.List<BrowserTab>> holders=new java.util.LinkedHashMap<>();
+        for(BrowserActivity browser:new ArrayList<>(openBrowsers)){
+            for(BrowserTab tab:browser.tabs){
+                if(tab.privateProfile==null&&tab.grantedDeviceOrigins.containsKey(origin))
+                    holders.computeIfAbsent(browser,ignored->new ArrayList<>()).add(tab);
+            }
+        }
+        return holders;
+    }
+    private void confirmSiteDeviceBlock(BrowserTab tab,String url,long epoch,String origin){
+        java.util.Map<BrowserActivity,java.util.List<BrowserTab>> reviewed=siteGrantHolders(origin);
+        int count=reviewed.values().stream().mapToInt(java.util.List::size).sum();
+        new AlertDialog.Builder(this).setTitle("Block device access for this site?")
+            .setMessage(origin+" will not be able to request your camera, microphone or location."+
+                (count==0?"":" "+count+(count==1?" tab has":" tabs have")+" previously received access and will close. Unsaved work may be lost."))
+            .setPositiveButton("Block site",(dialog,which)->{
+                if(!sameSiteReview(tab,url,epoch)||!reviewed.equals(siteGrantHolders(origin))){
+                    notice("The site or its grants changed. Review permissions again.");return;
+                }
+                if(!browserPrefs.edit().putBoolean("site_device_block:"+origin,true).commit()){
+                    notice("Site block could not be saved.");return;
+                }
+                for(BrowserActivity browser:new ArrayList<>(openBrowsers)){
+                    SiteRequest pending=browser.pendingSiteRequest;
+                    if(pending!=null&&origin.equals(pending.scope))browser.finishSiteRequest(pending,false);
+                }
+                boolean retired=true;
+                for(java.util.Map.Entry<BrowserActivity,java.util.List<BrowserTab>> holder:reviewed.entrySet())
+                    if(!holder.getKey().retireSiteGrantTabs(holder.getValue()))retired=false;
+                notice(retired?"Site requests blocked.":"Future requests blocked; some previously granted tabs could not be retired.");
+            }).setNegativeButton("Cancel",null).show();
+    }
+    private boolean retireSiteGrantTabs(java.util.List<BrowserTab> reviewed){
+        BrowserTab selected=current();
+        boolean retired=true;
+        for(BrowserTab granted:reviewed){
+            if(!tabs.contains(granted))continue;
+            try{removeTabView(granted);}
+            catch(RuntimeException unavailable){retired=false;}
+        }
+        active=tabs.indexOf(selected);
+        if(active<0){
+            leaveAddressEdit();
+            viewport.removeAllViews();
+            // The currently focused owner goes to local Browser Home. A
+            // hidden Activity must not start any navigation during revocation.
+            if(activeBrowser==this&&!isFinishing()&&!isDestroyed()){
+                try{newTab();}
+                catch(RuntimeException unavailable){retired=false;}
+            }
+        }
+        refreshTabs();persistTabs();return retired;
     }
     private void addBrowserPermission(OwnerWorkspace page,String label,boolean allowed){
         addBrowserPermission(page,label,allowed?"Allowed":"Not granted");
@@ -2656,6 +2781,13 @@ public final class BrowserActivity extends Activity {
     @Override protected void onStart(){
         super.onStart();
         activeBrowser=this;
+        if(current()==null){
+            if(tabs.isEmpty())newTab();
+            else{
+                BrowserTab previous=regularSelectionOrder.isEmpty()?null:regularSelectionOrder.get(regularSelectionOrder.size()-1);
+                showTab(Math.max(0,tabs.indexOf(previous)));
+            }
+        }
     }
     @Override protected void onStop() {
         finishSiteRequest(false);
@@ -2676,6 +2808,7 @@ public final class BrowserActivity extends Activity {
         out.putInt("current",normalActiveIndex());
     }
     @Override protected void onDestroy() {
+        openBrowsers.remove(this);
         protection.removeObserver(shieldObserver);
         finishSiteRequest(false);
         for(BrowserTab tab:tabs) {
@@ -2706,6 +2839,7 @@ public final class BrowserActivity extends Activity {
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
+        final java.util.Map<String,java.util.Set<String>> grantedDeviceOrigins=new java.util.LinkedHashMap<>();
         volatile String committedUrl; // worker interception reads the accepted document off the UI thread
         String previewUrl,historyVisitKey;
         final BrowserNavigationPolicy.NavigationFailures failures=new BrowserNavigationPolicy.NavigationFailures();
