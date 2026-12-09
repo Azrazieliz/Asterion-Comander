@@ -162,3 +162,44 @@ def test_bound_frame_age_is_capture_age_and_rechecked_after_monitor_validation(m
                     ack=json.loads(event["text"])
                     if ack.get("type")=="input_ack":break
             assert not ack["ok"] and not sent
+
+def test_desktop_capture_uses_same_capture_instance_to_check_exact_geometry(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import pytest
+    from fastapi import HTTPException
+    from asterion_remote import app as desktop
+    grabs=[]
+    class Screen:
+        monitors=[dict(left=-1920,top=0,width=32,height=24)]*2
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def grab(self,bounds):
+            grabs.append(dict(bounds))
+            return SimpleNamespace(size=(32,24),rgb=bytes(32*24*3))
+    monkeypatch.setitem(sys.modules,"mss",SimpleNamespace(mss=Screen))
+    with pytest.raises(HTTPException) as stale:
+        desktop._desktop_bound_jpeg(1,{**BINDING,"left":10})
+    assert stale.value.status_code==409 and not grabs
+    output=desktop._desktop_bound_jpeg(1,BINDING)
+    assert Image.open(io.BytesIO(output)).size==(32,24)
+    assert grabs==[dict(left=-1920,top=0,width=32,height=24)]
+
+
+def test_native_session_checks_monitor_after_bound_capture_before_exposing_pixels(monkeypatch):
+    monkeypatch.setattr(live_stream,"configured_token",lambda:KEY)
+    monkeypatch.setattr(live_stream,"is_authorized",lambda _:False)
+    state={"items":[dict(BINDING)]}
+    encoded=io.BytesIO()
+    Image.new("RGB",(32,24),(12,34,56)).save(encoded,format="JPEG")
+    def bound(monitor,binding):
+        assert monitor==1 and binding==BINDING
+        state["items"]=[dict(BINDING,left=0)]
+        return encoded.getvalue()
+    app=FastAPI()
+    live_stream.install_stream(app,lambda _:None,lambda _:{"ok":True},lambda:state,desktop_capture_bound=bound)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/desktop") as ws:
+        ws.send_json({"token":KEY,"monitor":1,"fps":5,"monitor_binding":BINDING})
+        assert ws.receive_json()["type"]=="stream_binding"
+        failed=ws.receive_json()
+        assert failed["type"]=="error" and "monitor changed" in failed["error"]

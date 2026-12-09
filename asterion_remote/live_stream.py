@@ -57,7 +57,7 @@ def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
     return frame
 
 
-def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None):
+def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *, desktop_capture_bound=None):
     @app.websocket('/api/v1/stream/{source}')
     async def stream(websocket: WebSocket, source: str):
         if source not in ('desktop', 'phone'):
@@ -239,9 +239,15 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None):
             while not closed.is_set():
                 verify_session()
                 start=time.perf_counter()
-                await verify_monitor()
-                captured=_monotonic()
-                frame=await asyncio.to_thread(desktop_capture,monitor)
+                if binding is not None and desktop_capture_bound is not None:
+                    captured=_monotonic()
+                    frame=await asyncio.to_thread(desktop_capture_bound,monitor,dict(binding))
+                else:
+                    await verify_monitor()
+                    captured=_monotonic()
+                    frame=await asyncio.to_thread(desktop_capture,monitor)
+                # Revalidate separately after encoding: matching capture
+                # bounds alone cannot establish that the monitor remains bound.
                 await verify_monitor()
                 verify_session()
                 if not frame or len(frame)>4_000_000:

@@ -563,18 +563,26 @@ def screenshot(monitor: Annotated[int, Query(ge=0, le=16)] = 1,
                top: Annotated[int | None, Query(ge=0, le=32768)] = None,
                width: Annotated[int | None, Query(ge=1, le=16384)] = None,
                height: Annotated[int | None, Query(ge=1, le=16384)] = None):
+    return _capture_desktop(monitor,quality,format,(left,top,width,height))
+
+
+def _capture_desktop(monitor,quality,format,region,expected_binding=None):
     try:
         import mss
         from PIL import Image
         if format not in ("jpeg","png"):
             raise HTTPException(422,'Unsupported screen format')
-        region=(left,top,width,height)
+        left,top,width,height=region
         if any(value is not None for value in region) and not all(type(value) is int for value in region):
             raise HTTPException(422,'Provide all four monitor-relative region bounds')
         with mss.mss() as sct:
             if not 0 <= monitor < len(sct.monitors):
                 raise HTTPException(422, 'Monitor does not exist')
             bounds=dict(sct.monitors[monitor])
+            if expected_binding is not None:
+                actual={"index":monitor,**{key:bounds[key] for key in ("left","top","width","height")}}
+                if actual!=expected_binding:
+                    raise HTTPException(409,'Selected Windows monitor changed before capture')
             if left is not None:
                 if (left<0 or top<0 or width<1 or height<1 or
                         left+width>bounds["width"] or top+height>bounds["height"]):
@@ -881,10 +889,14 @@ def android_install(serial: str, data: AndroidInstall):
 def _desktop_jpeg(monitor: int):
     return screenshot(monitor=monitor,quality=67).body
 
+def _desktop_bound_jpeg(monitor:int,binding:dict):
+    return _capture_desktop(monitor,67,"jpeg",(None,None,None,None),expected_binding=binding).body
+
+
 def _desktop_ws_input(payload: dict):
     return desktop_input(DesktopInput(**payload))
 
-install_stream(app, _desktop_jpeg, _desktop_ws_input, monitors)
+install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_bound=_desktop_bound_jpeg)
 
 @app.on_event('shutdown')
 def stop_lan_discovery():
