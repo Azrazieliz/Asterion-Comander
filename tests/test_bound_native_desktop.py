@@ -203,3 +203,19 @@ def test_native_session_checks_monitor_after_bound_capture_before_exposing_pixel
         assert ws.receive_json()["type"]=="stream_binding"
         failed=ws.receive_json()
         assert failed["type"]=="error" and "monitor changed" in failed["error"]
+
+def test_bound_jpeg_drops_quality_not_original_geometry_when_wire_budget_is_exceeded():
+    import random
+    import pytest
+    from fastapi import HTTPException
+    from asterion_remote import app as desktop
+    width,height=180,120
+    source=Image.frombytes("RGB",(width,height),random.Random(393).randbytes(width*height*3))
+    regular=io.BytesIO();source.save(regular,format="JPEG",quality=67,subsampling=2)
+    limit=len(regular.getvalue())-1000
+    body=desktop._encode_bound_desktop_jpeg(source,67,limit)
+    assert len(body)<=limit<len(regular.getvalue())
+    assert Image.open(io.BytesIO(body)).size==(width,height)
+    with pytest.raises(HTTPException) as unavailable:
+        desktop._encode_bound_desktop_jpeg(source,67,100)
+    assert unavailable.value.status_code==503

@@ -566,6 +566,26 @@ def screenshot(monitor: Annotated[int, Query(ge=0, le=16)] = 1,
     return _capture_desktop(monitor,quality,format,(left,top,width,height))
 
 
+class _BoundDesktopFrameOverflow(Exception):
+    pass
+
+
+def _encode_bound_desktop_jpeg(image,quality,limit=4_000_000):
+    # The existing Android client binds encoded width and height exactly.
+    # Limit wire bytes with JPEG quality; don't silently change its geometry.
+    class BoundedBytes(io.BytesIO):
+        def write(self,data):
+            if self.tell()+len(data)>limit:raise _BoundDesktopFrameOverflow()
+            return super().write(data)
+    for candidate in (quality,40,22,10):
+        if candidate>quality:continue
+        with BoundedBytes() as output:
+            try:image.save(output,format="JPEG",quality=candidate,subsampling=2)
+            except _BoundDesktopFrameOverflow:continue
+            return output.getvalue()
+    raise HTTPException(503,"Frame cannot be encoded within the bound desktop transport budget")
+
+
 def _capture_desktop(monitor,quality,format,region,expected_binding=None):
     try:
         import mss
@@ -593,6 +613,9 @@ def _capture_desktop(monitor,quality,format,region,expected_binding=None):
                 raise HTTPException(413,'Select a smaller native screen region')
             shot = sct.grab(bounds)
             im = Image.frombytes('RGB', shot.size, shot.rgb)
+            if expected_binding is not None:
+                body=_encode_bound_desktop_jpeg(im,quality)
+                return Response(body,media_type="image/jpeg",headers={"Cache-Control":"no-store"})
             buffer = io.BytesIO()
             if format=="png":
                 im.save(buffer,format="PNG",compress_level=3)
