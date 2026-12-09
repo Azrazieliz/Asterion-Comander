@@ -39,12 +39,13 @@ android {
   if (publicBrowserBenchmark) {
     sourceSets.androidTest.manifest.srcFile 'src/androidTest/AndroidManifest.public-benchmark.xml'
   }
-  if (aiDelivery != null) {
-    // Replace the entire main asset tree, not an overlay that leaves behind
-    // old donor weights. The staging tool preserves non-AI assets.
-    sourceSets {
-      main {
-        assets.setSrcDirs([new File(aiDelivery, 'assets')])
+  sourceSets {
+    main {
+      // Owner staging replaces the ordinary asset tree; it never overlays
+      // donor weights. Reviewed browser data is independent of that delivery.
+      assets.setSrcDirs([aiDelivery != null ? new File(aiDelivery, 'assets') : file('src/main/assets'),
+                        file('src/browserData/assets')])
+      if (aiDelivery != null) {
         jniLibs.setSrcDirs([new File(aiDelivery, 'jniLibs')])
       }
     }

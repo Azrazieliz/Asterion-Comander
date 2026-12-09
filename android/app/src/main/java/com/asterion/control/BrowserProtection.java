@@ -56,9 +56,9 @@ final class BrowserProtection {
     });
     private final SharedPreferences pref;
     private final File folder;
-    private final AtomicReference<Rules> active=new AtomicReference<>(new Rules(
-        false,new BrowserNetworkRules.Builder().build(),
-        new BrowserCosmeticFilters.Builder().build()));
+    private static BrowserSiteBoundary bundledSites;
+    private final BrowserSiteBoundary sites;
+    private final AtomicReference<Rules> active;
     private volatile boolean enabled;
     private volatile boolean updating;
     private volatile boolean recoveredCache;
@@ -87,9 +87,10 @@ final class BrowserProtection {
         }
     }
     private static final class Builder {
-        final BrowserNetworkRules.Builder network=new BrowserNetworkRules.Builder();
+        final BrowserNetworkRules.Builder network;
         final BrowserCosmeticFilters.Builder cosmetics=new BrowserCosmeticFilters.Builder();
         int parsed=0;
+        Builder(BrowserSiteBoundary sites){network=new BrowserNetworkRules.Builder(sites);}
         void accept(String line) {
             String rule=line.trim();
             if(rule.startsWith("!")||rule.startsWith("["))return;
@@ -100,11 +101,25 @@ final class BrowserProtection {
     }
     BrowserProtection(Context ctx){
         this(ctx.getApplicationContext().getSharedPreferences(PREF,Context.MODE_PRIVATE),
-            new File(ctx.getApplicationContext().getFilesDir(),"browser-subscriptions"));
+            new File(ctx.getApplicationContext().getFilesDir(),"browser-subscriptions"),loadBundledSites(ctx));
+    }
+    private static synchronized BrowserSiteBoundary loadBundledSites(Context context){
+        if(bundledSites==null){
+            try{bundledSites=BrowserSiteBoundary.readPinned(context.getAssets().open(BrowserSiteBoundary.ASSET));}
+            catch(IOException unavailable){bundledSites=BrowserSiteBoundary.unavailable();}
+            if(!bundledSites.isLoaded())android.util.Log.w("ControlBrowser","Pinned site-boundary asset unavailable; scoped filtering degraded");
+        }
+        return bundledSites;
     }
     BrowserProtection(SharedPreferences preferences,File cacheFolder){
+        this(preferences,cacheFolder,BrowserSiteBoundary.unavailable());
+    }
+    private BrowserProtection(SharedPreferences preferences,File cacheFolder,BrowserSiteBoundary siteBoundaries){
         pref=Objects.requireNonNull(preferences);
         folder=Objects.requireNonNull(cacheFolder);
+        sites=siteBoundaries;
+        active=new AtomicReference<>(new Rules(false,new BrowserNetworkRules.Builder(sites).build(),
+            new BrowserCosmeticFilters.Builder().build()));
         enabled=pref.getBoolean("enabled",true);
         loadCached();
     }
@@ -119,7 +134,11 @@ final class BrowserProtection {
     long lastUpdated(){return recoveredCache?recoveredAt:pref.getLong("updated_ms",0);}
     boolean recoveredSubscriptions(){return recoveredCache;}
     String sourceDigest(){return pref.getString("lists_sha256","");}
-    String updateError(){return pref.getString("update_error","");}
+    String updateError(){
+        String update=pref.getString("update_error","");
+        if(sites.isLoaded())return update;
+        return (update.isEmpty()?"":update+" · ")+"Site-boundary list unavailable; some request-scope rules are inactive";
+    }
     private static String host(String raw){
         if(raw==null)return "";
         try{
@@ -139,20 +158,6 @@ final class BrowserProtection {
             if(rules.contains(host.substring(i+1)))return true;
         return false;
     }
-    private static String rootDomain(String host){
-        String[] parts=host.split("\\.");
-        if(parts.length<2)return host;
-        int n=2;
-        if(parts.length>=3&&parts[parts.length-1].length()==2 &&
-           Arrays.asList("co","com","org","net","ac","gov","edu")
-                 .contains(parts[parts.length-2]))n=3;
-        StringBuilder out=new StringBuilder();
-        for(int i=parts.length-n;i<parts.length;i++){
-            if(out.length()>0)out.append('.');
-            out.append(parts[i]);
-        }
-        return out.toString();
-    }
     boolean isAllowedSite(String page){
         String h=host(page);
         return !h.isEmpty()&&pref.getBoolean("allow:"+h,false);
@@ -171,7 +176,9 @@ final class BrowserProtection {
         int decision=rules.network.decision(resource,page,type,navigation);
         if(decision!=0)return decision>0;
         // The small bootstrap list remains third-party only.
-        return !rootDomain(target).equals(rootDomain(origin))&&matchesRule(SEED,target);
+        String canonical=BrowserSiteBoundary.canonicalHost(target);
+        return canonical!=null&&matchesRule(SEED,canonical)&&
+            sites.canonicalParty(canonical,BrowserSiteBoundary.canonicalHost(origin))==BrowserSiteBoundary.Party.THIRD;
     }
     boolean blocks(String resource,String page){
         return blocks(resource,page,"",true);
@@ -253,7 +260,7 @@ final class BrowserProtection {
         });
     }
     private Rules readCachedRules(File[] files)throws IOException{
-        Builder builder=new Builder();
+        Builder builder=new Builder(sites);
         for(File file:files){
             try(BufferedReader reader=new BufferedReader(new InputStreamReader(
                     new FileInputStream(file),StandardCharsets.UTF_8))){
@@ -302,7 +309,7 @@ final class BrowserProtection {
             File stageDirectory=null;
             try{
                 stageDirectory=BrowserFilterCacheStore.newStagingDirectory(folder);
-                Builder builder=new Builder();
+                Builder builder=new Builder(sites);
                 MessageDigest hash=MessageDigest.getInstance("SHA-256");
                 File[] staging=new File[SOURCES.length];
                 for(int n=0;n<SOURCES.length;n++){

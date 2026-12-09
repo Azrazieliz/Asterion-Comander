@@ -13,6 +13,7 @@ on:
       - work/control-native-ai-reconstruction-20261126
     paths:
       - 'android/app/src/main/java/com/asterion/control/Browser*.java'
+      - 'android/app/src/browserData/assets/browser/public_suffix_list.dat'
       - 'android/app/src/main/java/com/asterion/control/Tor*.java'
       - 'android/app/src/main/java/com/asterion/control/*Vpn*.java'
       - 'tests/java/com/asterion/control/Tor*.java'
@@ -33,6 +34,7 @@ on:
       - work/control-native-ai-reconstruction-20261126
     paths:
       - 'android/app/src/main/java/com/asterion/control/Browser*.java'
+      - 'android/app/src/browserData/assets/browser/public_suffix_list.dat'
       - 'android/app/src/main/java/com/asterion/control/Tor*.java'
       - 'android/app/src/main/java/com/asterion/control/*Vpn*.java'
       - 'tests/java/com/asterion/control/Tor*.java'
@@ -73,10 +75,11 @@ jobs:
       - name: Exercise first-party, scoped and exception network matching
         run: |
           javac -encoding UTF-8 -d /tmp/asterion-browser-atomic-classes \
+            android/app/src/main/java/com/asterion/control/BrowserSiteBoundary.java \
             android/app/src/main/java/com/asterion/control/BrowserNetworkRules.java \
             tests/java/com/asterion/control/BrowserNetworkRulesTest.java
           java -cp /tmp/asterion-browser-atomic-classes \
-            com.asterion.control.BrowserNetworkRulesTest
+            com.asterion.control.BrowserNetworkRulesTest android/app/src/browserData/assets/browser/public_suffix_list.dat
       - name: Execute Browser navigation and privacy regressions
         run: |
           javac -encoding UTF-8 -d /tmp/asterion-browser-atomic-classes \

@@ -12,7 +12,6 @@ final class BrowserNetworkRules {
     private static final int MAX_RULES=120000, MAX_PATTERN=256, MAX_URL=8192, GRAM=5, MIN_GRAM=3;
     static final int GENERIC_HIDE=1,SPECIFIC_HIDE=2;
     private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument","xmlhttprequest","document","object","ping","websocket","other");
-    private static final String[] MULTIPART={"co","com","org","net","ac","gov","edu"};
     private static final java.util.regex.Pattern QUALITY=java.util.regex.Pattern.compile(
         "0(?:\\.[0-9]{0,3})?|1(?:\\.0{0,3})?");
     private BrowserNetworkRules(){}
@@ -23,14 +22,6 @@ final class BrowserNetworkRules {
             !s.startsWith(".")&&!s.endsWith(".")&&!s.contains("..")&&s.matches("[a-z0-9.-]+");
     }
     private static boolean under(String h,String d){return h.equals(d)||h.endsWith("."+d);}
-    private static String site(String host){
-        String[] parts=host.split("\\.");
-        if(parts.length<2)return host;
-        int n=2;
-        if(parts.length>=3&&parts[parts.length-1].length()==2&&
-                Arrays.asList(MULTIPART).contains(parts[parts.length-2]))n=3;
-        return String.join(".",Arrays.copyOfRange(parts,parts.length-n,parts.length));
-    }
     private static final class Address {
         final String raw,folded,host,tail;
         Address(String value){
@@ -43,7 +34,8 @@ final class BrowserNetworkRules {
             // unanchored network rule whose needle appears only after '#'.
             String fragment=u.getRawFragment();
             raw=fragment==null?value:value.substring(0,value.length()-fragment.length()-1);
-            folded=lower(raw);host=lower(u.getHost());
+            folded=lower(raw);host=BrowserSiteBoundary.canonicalHost(u.getHost());
+            if(host==null)throw new IllegalArgumentException("Invalid web hostname");
             String path=u.getRawPath();
             tail=(u.getPort()<0?"":":"+u.getPort())+(path==null?"":path)+
                 (u.getRawQuery()==null?"":"?"+u.getRawQuery());
@@ -133,13 +125,13 @@ final class BrowserNetworkRules {
         int party=0; // 0 any, 1 third-party, -1 first-party
         final Set<String> include=new HashSet<>(),exclude=new HashSet<>(),
             types=new HashSet<>(),excludedTypes=new HashSet<>();
-        boolean applies(Address a,Address page,String type,boolean navigation){
+        boolean applies(Address a,Address page,String type,boolean navigation,BrowserSiteBoundary.Party relationship){
             if(navigation){
                 // Automatic main-frame redirect protection is deliberately
                 // narrower than resource interception. Do not treat arbitrary
                 // path/asset filters as document-navigation policy.
                 if(!exception){
-                    if(site(a.host).equals(site(page.host)))return false;
+                    if(relationship!=BrowserSiteBoundary.Party.THIRD)return false;
                     boolean explicitDocument=types.size()==1&&types.contains("document")&&
                         !excludedTypes.contains("document");
                     boolean hostOnly=!domain.isEmpty()&&"^".equals(pattern)&&
@@ -150,7 +142,7 @@ final class BrowserNetworkRules {
             if(!domain.isEmpty()&&!under(a.host,domain))return false;
             for(String d:exclude)if(under(page.host,d))return false;
             if(!include.isEmpty()&&include.stream().noneMatch(d->under(page.host,d)))return false;
-            if(party!=0&&((!site(a.host).equals(site(page.host)))!=(party==1)))return false;
+            if(party!=0&&relationship!=(party==1?BrowserSiteBoundary.Party.THIRD:BrowserSiteBoundary.Party.FIRST))return false;
             if((!types.isEmpty()||!excludedTypes.isEmpty())&&type.isEmpty())return false;
             if(!types.isEmpty()&&!types.contains(type)||excludedTypes.contains(type))return false;
             String value=domain.isEmpty()?a.raw:a.tail;
@@ -278,6 +270,9 @@ final class BrowserNetworkRules {
         private final Map<String,List<Rule>> byHost=new HashMap<>(),byGram=new HashMap<>();
         private final Set<String> seen=new HashSet<>(),disabled=new HashSet<>();
         private int count=0;
+        private final BrowserSiteBoundary sites;
+        Builder(){this(BrowserSiteBoundary.unavailable());}
+        Builder(BrowserSiteBoundary sites){this.sites=Objects.requireNonNull(sites);}
         private static String identity(Rule r){
             return r.domain+"|"+r.pattern+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+"|"+r.hideException+
                 "|"+new TreeSet<>(r.include)+"|"+new TreeSet<>(r.exclude)+"|"+new TreeSet<>(r.types)+"|"+new TreeSet<>(r.excludedTypes);
@@ -307,7 +302,7 @@ final class BrowserNetworkRules {
         Book build(){
             Map<String,List<Rule>> h=withoutDisabled(byHost),g=withoutDisabled(byGram);
             int total=h.values().stream().mapToInt(List::size).sum()+g.values().stream().mapToInt(List::size).sum();
-            return new Book(h,g,total);
+            return new Book(h,g,total,sites);
         }
         private Map<String,List<Rule>> withoutDisabled(Map<String,List<Rule>> source){
             Map<String,List<Rule>> result=new HashMap<>();
@@ -322,6 +317,7 @@ final class BrowserNetworkRules {
     static final class Book {
         private final Map<String,List<Rule>> hosts,grams;
         private final int count;
+        private final BrowserSiteBoundary sites;
         private final boolean threeGrams,fourGrams;
         // Document exceptions are evaluated for every resource of the same
         // page. Reuse the result in memory; no page URL is persisted here.
@@ -337,8 +333,8 @@ final class BrowserNetworkRules {
                     return size()>64;
                 }
             });
-        Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n){
-            hosts=copy(h);grams=copy(g);count=n;
+        Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n,BrowserSiteBoundary sites){
+            hosts=copy(h);grams=copy(g);count=n;this.sites=sites;
             threeGrams=grams.keySet().stream().anyMatch(k->k.length()==3);
             fourGrams=grams.keySet().stream().anyMatch(k->k.length()==4);
         }
@@ -360,7 +356,7 @@ final class BrowserNetworkRules {
             boolean allowed=false;
             for(Rule rule:candidates(a)){
                 if(rule.exception&&rule.types.contains("document")&&
-                   rule.applies(a,a,"document",false)){allowed=true;break;}
+                   rule.applies(a,a,"document",false,BrowserSiteBoundary.Party.FIRST)){allowed=true;break;}
             }
             documentCache.put(page,allowed);
             return allowed;
@@ -374,7 +370,7 @@ final class BrowserNetworkRules {
             try{a=new Address(page);}catch(IllegalArgumentException ex){return 0;}
             int mask=0;
             for(Rule r:candidates(a)){
-                if(r.hideException!=0&&r.applies(a,a,"document",false))mask|=r.hideException;
+                if(r.hideException!=0&&r.applies(a,a,"document",false,BrowserSiteBoundary.Party.FIRST))mask|=r.hideException;
             }
             hideCache.put(page,mask);
             return mask;
@@ -394,6 +390,18 @@ final class BrowserNetworkRules {
             }
             return candidates;
         }
+        private boolean possibleException(Rule r,Address a,Address o,String type,boolean nav,
+                                          BrowserSiteBoundary.Party relationship){
+            if(nav||!r.exception)return false;
+            BrowserSiteBoundary.Party assumed=relationship;
+            if(relationship==BrowserSiteBoundary.Party.UNKNOWN&&r.party!=0)
+                assumed=r.party==1?BrowserSiteBoundary.Party.THIRD:BrowserSiteBoundary.Party.FIRST;
+            if(!type.isEmpty())return assumed!=relationship&&r.applies(a,o,type,false,assumed);
+            // A missing destination or party classification cannot turn a
+            // narrowly excepted request into an unconditional generic block.
+            for(String possible:TYPES)if(r.applies(a,o,possible,false,assumed))return true;
+            return false;
+        }
         // -1 exception, 0 no match, 1 block
         int decision(String resource,String page,String type,boolean navigation){
             if(resource==null||page==null||resource.length()>MAX_URL||page.length()>MAX_URL)return 0;
@@ -402,15 +410,11 @@ final class BrowserNetworkRules {
             Set<Rule> candidates=candidates(a);
             String effectiveType=navigation?"document":type==null?"":type;
             boolean blocked=false,excepted=false;
+            BrowserSiteBoundary.Party relationship=sites.canonicalParty(a.host,o.host);
             for(Rule r:candidates){
                 if(r.hideException!=0)continue;
-                if(!r.applies(a,o,effectiveType,navigation)){
-                    // A missing destination must not turn a narrowly excepted
-                    // asset into an unconditional block by a generic rule.
-                    if(!navigation&&effectiveType.isEmpty()&&r.exception)
-                        for(String possible:TYPES){
-                            if(r.applies(a,o,possible,false)){excepted=true;break;}
-                        }
+                if(!r.applies(a,o,effectiveType,navigation,relationship)){
+                    if(possibleException(r,a,o,effectiveType,navigation,relationship))excepted=true;
                     continue;
                 }
                 if(r.important&&!r.exception)return 1;

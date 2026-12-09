@@ -1,5 +1,8 @@
 package com.asterion.control;
 
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 
 /** Real network rule parser + matcher, without Android or a benchmark fixture. */
@@ -10,8 +13,74 @@ public final class BrowserNetworkRulesTest {
         int actual=b.decision(resource,page,type,nav);
         check(actual==expected,resource+" / "+page+" "+type+" expected "+expected+" got "+actual);
     }
-    public static void main(String[] args){
-        BrowserNetworkRules.Builder builder=new BrowserNetworkRules.Builder();
+    private static void first(BrowserSiteBoundary sites,String one,String two){
+        check(sites.party(one,two)==BrowserSiteBoundary.Party.FIRST,"same site: "+one+" / "+two);
+    }
+    private static void third(BrowserSiteBoundary sites,String one,String two){
+        check(sites.party(one,two)==BrowserSiteBoundary.Party.THIRD,"distinct site: "+one+" / "+two);
+    }
+    private static void unknown(BrowserSiteBoundary sites,String one,String two){
+        check(sites.party(one,two)==BrowserSiteBoundary.Party.UNKNOWN,"uncertain sites: "+one+" / "+two);
+    }
+    private static void siteChecks(BrowserSiteBoundary available,Path asset)throws Exception{
+        first(available,"cdn.publisher.co.uk","www.publisher.co.uk");
+        third(available,"one.publisher.co.uk","other.co.uk");
+        third(available,"one.k12.ma.us","two.k12.ma.us");
+        third(available,"alpha.blogspot.com","beta.blogspot.com");
+        first(available,"assets.alpha.blogspot.com","alpha.BLOGSPOT.com.");
+        third(available,"docs.github.io","github.io");
+        third(available,"alpha.us-west-1.compute.amazonaws.com","beta.us-west-1.compute.amazonaws.com");
+        third(available,"alpha.provider.ck","beta.provider.ck"); // wildcard *.ck
+        first(available,"a.www.ck","b.www.ck"); // exception !www.ck
+        third(available,"a.provider.kawasaki.jp","b.provider.kawasaki.jp");
+        first(available,"a.city.kawasaki.jp","b.city.kawasaki.jp");
+        first(available,"a.食狮.公司.cn。","b.xn--85x722f.xn--55qx5d.cn");
+        first(available,"a.example.ᬩᬮᬶ.id","b.example.xn--9tfky.id");
+        unknown(available,"faß.de","fass.de");
+        first(available,"a.unlisted.test","b.unlisted.test"); // implicit * rule
+        first(available,"LOCALHOST","localhost.");
+        third(available,"192.0.2.12","198.51.100.12");
+        first(available,"[0:0:0:0:0:0:0:1]","::1");
+        third(available,"::ffff:192.0.2.12","192.0.2.12");
+        first(available,"[::ffff:192.0.2.12]","::FFFF:c000:20c");
+        unknown(available,"1:2:3:4:5:6:192.0.2.12::","localhost");
+        unknown(available,"1:2:3::4::5","localhost");
+        unknown(available,"127.1","127.0.0.1");
+        unknown(available,"0177.0.0.1","127.0.0.1");
+        unknown(available,"0x7f000001","127.0.0.1");
+        unknown(available,"256.2.3.4","publisher.test");
+        unknown(available,"1.2.3.4.5","publisher.test");
+        unknown(available,"[:::]","localhost");
+        unknown(available,"fe80::1%local","localhost");
+        unknown(available,"host..example","publisher.test");
+        unknown(available,"one.githubusercontent.com@publisher.test","publisher.test");
+        BrowserSiteBoundary absent=BrowserSiteBoundary.readPinned(null);
+        check(!absent.isLoaded(),"missing source cannot supply boundaries");
+        unknown(absent,"assets.publisher.co.uk","www.publisher.co.uk");
+        first(absent,"www.publisher.co.uk","WWW.PUBLISHER.CO.UK.");
+        third(absent,"192.0.2.12","198.51.100.12");
+        byte[] changed=Files.readAllBytes(asset);
+        changed[changed.length-5]^=1;
+        check(!BrowserSiteBoundary.readPinned(new ByteArrayInputStream(changed)).isLoaded(),"changed source rejected");
+        check(!BrowserSiteBoundary.readPinned(new ByteArrayInputStream(new byte[512*1024+1])).isLoaded(),"oversized source rejected");
+        BrowserNetworkRules.Builder fallback=new BrowserNetworkRules.Builder(absent);
+        check(fallback.accept("||publisher.co.uk/tracker$third-party"),"late boundary dependent rule");
+        check(fallback.accept("||publisher.co.uk/local$~third-party"),"late boundary dependent first-party rule");
+        check(fallback.accept("||publisher.co.uk/obvious$script"),"unscoped protections survive unavailable boundaries");
+        check(fallback.accept("@@||publisher.co.uk/obvious/member.js$script,third-party"),"potential member request exception");
+        BrowserNetworkRules.Book rules=fallback.build();
+        expect(rules,"https://publisher.co.uk/tracker","https://other.co.uk/","image",false,0);
+        expect(rules,"https://publisher.co.uk/local","https://assets.publisher.co.uk/","image",false,0);
+        expect(rules,"https://publisher.co.uk/local","https://publisher.co.uk/","image",false,1);
+        expect(rules,"https://publisher.co.uk/obvious","https://other.co.uk/","script",false,1);
+        expect(rules,"https://publisher.co.uk/obvious/member.js","https://other.co.uk/","script",false,-1);
+        expect(rules,"https://publisher.co.uk/obvious/member.js","https://publisher.co.uk/","script",false,1);
+    }
+    public static void main(String[] args)throws Exception{
+        Path asset=Path.of(args.length==0?"android/app/src/browserData/assets/"+BrowserSiteBoundary.ASSET:args[0]);
+        BrowserSiteBoundary suffixes=BrowserSiteBoundary.readPinned(Files.newInputStream(asset));
+        check(suffixes.isLoaded(),"pinned ICANN and PRIVATE suffix asset loaded");
+        BrowserNetworkRules.Builder builder=new BrowserNetworkRules.Builder(suffixes);
         String[] rules={
             "||adnet.test^","||publisher.test/assets/promotions/*$~third-party",
             "/scripts/promotion.js","||cdn.test/ad.js$script,domain=publisher.test|~safe.publisher.test",
@@ -88,7 +157,7 @@ public final class BrowserNetworkRulesTest {
         check("stylesheet".equals(BrowserNetworkRules.requestType(Map.of("Accept","text/css,*/*;q=0.1"))),"WebView CSS Accept");
         check("".equals(BrowserNetworkRules.requestType(Map.of("Accept","text/html,image/avif,*/*"))),"document Accept cannot be inferred as image");
         check("".equals(BrowserNetworkRules.requestType(Map.of("Sec-Fetch-Dest","empty","Accept","image/png"))),"explicit ambiguous destination overrides Accept");
-        BrowserNetworkRules.Builder expanded=new BrowserNetworkRules.Builder();
+        BrowserNetworkRules.Builder expanded=new BrowserNetworkRules.Builder(suffixes);
         check(expanded.accept("/ad^$image"),"short indexed literal");
         check(expanded.accept("||assets.test^$css,3p"),"CSS and party aliases");
         check(expanded.accept("||publisher.test/x$xhr,1p"),"XHR and first party aliases");
@@ -102,7 +171,7 @@ public final class BrowserNetworkRulesTest {
         expect(e,"https://publisher.test/x","https://other.test","xmlhttprequest",false,0);
         check("script".equals(BrowserNetworkRules.requestType(Map.of("Accept","application/javascript,text/javascript,*/*;q=0.1"))),"explicit JS MIME evidence");
         check("".equals(BrowserNetworkRules.requestType(Map.of("Accept","text/javascript,text/html"))),"mixed JS and HTML ambiguous");
-        BrowserNetworkRules.Builder priority=new BrowserNetworkRules.Builder();
+        BrowserNetworkRules.Builder priority=new BrowserNetworkRules.Builder(suffixes);
         check(priority.accept("||priority.test/advert.js$script,important"),"important supported");
         check(priority.accept("@@||priority.test^$script"),"normal exception");
         check(priority.accept("||disabled.test^$image,third-party"),"rule subject to disable");
@@ -119,7 +188,7 @@ public final class BrowserNetworkRulesTest {
         expect(q,"https://future.test/ad","https://publisher.test","",false,0);
         expect(q,"https://ordinary.test/ad","https://publisher.test","",false,1);
         check(q.count()==3,"disabled rules not counted as active");
-        BrowserNetworkRules.Builder policies=new BrowserNetworkRules.Builder();
+        BrowserNetworkRules.Builder policies=new BrowserNetworkRules.Builder(suffixes);
         check(policies.accept("@@||publisher.test^$generichide"),"generic hide policy");
         check(policies.accept("@@||publisher.test/private$specifichide"),"specific hide policy");
         check(policies.accept("@@||other.test^$elemhide"),"all hide policy");
@@ -135,7 +204,7 @@ public final class BrowserNetworkRulesTest {
         expect(policy,"https://publisher.test/ad.js","https://publisher.test/","image",false,1);
         expect(policy,"https://publisher.test/ad.js","https://publisher.test/","script",false,-1);
         expect(policy,"https://publisher.test/ad.js","https://publisher.test/","",false,-1);
-        BrowserNetworkRules.Builder webView=new BrowserNetworkRules.Builder();
+        BrowserNetworkRules.Builder webView=new BrowserNetworkRules.Builder(suffixes);
         check(webView.accept("||delivery.publisher.test/shared^"),"representative shared host blocker");
         check(webView.accept("@@||delivery.publisher.test/shared/member.js$script"),"legitimate typed script exception");
         check(webView.accept("||delivery.publisher.test/private^$image"),"positively typed image rule");
@@ -165,6 +234,20 @@ public final class BrowserNetworkRulesTest {
         check(!viewed.documentAllowed("https://publisher.test/checkout?place=A%23C#step2"),"query remains exact even with fragment");
         expect(viewed,"https://publisher.test/widgets#/redirect-ad-marker",page,"image",false,0);
         expect(viewed,"https://publisher.test/widgets?redirect=/redirect-ad-marker#local",page,"image",false,1);
+        BrowserNetworkRules.Builder sites=new BrowserNetworkRules.Builder(suffixes);
+        check(sites.accept("||github.io/analytics$script,third-party"),"tenant-scoped third-party rule");
+        check(sites.accept("||workers.dev/promoted$script,~third-party"),"tenant-scoped first-party rule");
+        check(sites.accept("/tenant-ad$script,third-party"),"control rule over IP literals");
+        BrowserNetworkRules.Book tenantRules=sites.build();
+        expect(tenantRules,"https://stats.content.github.io/analytics","https://blog.content.github.io/","script",false,0);
+        expect(tenantRules,"https://stats.adnetwork.github.io/analytics","https://content.github.io/","script",false,1);
+        expect(tenantRules,"https://stats.publisher.workers.dev/promoted","https://news.publisher.workers.dev/","script",false,1);
+        expect(tenantRules,"https://driver.other.workers.dev/promoted","https://publisher.workers.dev/","script",false,0);
+        expect(tenantRules,"https://192.0.2.9/tenant-ad","https://198.51.100.9/","script",false,1);
+        expect(tenantRules,"https://[::1]/tenant-ad","https://[0:0:0:0:0:0:0:1]/","script",false,0);
+        expect(tenantRules,"https://[::ffff:192.0.2.9]/tenant-ad","https://192.0.2.9/","script",false,1);
+        expect(tenantRules,"https://127.1/tenant-ad","https://127.0.0.1/","script",false,0);
+        siteChecks(suffixes,asset);
         System.out.println("BROWSER_NETWORK_RULES_PASS "+checks+" assertions");
     }
 }
