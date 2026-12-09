@@ -24,6 +24,14 @@ Next: prove and extend physical VPN/Android/Windows continuity and native relay 
 - Assistant and automation: pending voice stays bound to the captured route and command lifetime; answer playback stops when the authorized display context changes. New disk and file conditions bind the exact authorized volume/directory; status reads remain available during a slow observation. General unattended target authority, cross-application workflows, engineering and laboratory completion are still open.
 - All 85 physical CTL findings remain open. Next source work: uninterrupted capability discovery and revocation across actual partner routes, remaining desktop/Android control contracts, and exact workflow postconditions. Do not equate any source checkpoint with installed-device acceptance.
 
+### Follow-on code-only corrections
+
+- Saved workflow approval and expiry are checked between actual steps; a used request ID cannot adopt a changed plan. Windows serializes native input, validates supported keys, and checks frame freshness inside the dispatch lane. Revoked or temporarily unreachable paired endpoints no longer keep idle Windows or Android views stuck.
+- Android receive advances only on a complete fsynced chunk plus verified durable checkpoint. Cancellation is cooperatively reconciled before the MediaStore release gate; unknown cleanup/publication never reports cancellation success.
+- Browser recovery keeps the last actual regular tab, retains a previous safe URL on failure, and does not recreate cleared history from late titles. Embedded requests use reported referrer domain context without widening document exceptions. Voice wake pause and owner review are separate from recording, audio interruption and external dispatch.
+- Repository symbol retrieval pages exact reviewed blobs and reports unread sources; candidate staging and its isolation receipt name the exact committed bytes/tree. Diagnostic traces do not inherit another retry's completion. No tests, builds, emulator, benchmark or CI launched for these changes.
+- Still open at source: full coordinated Android input/recovery, broader browser filtering support, durable end-to-end typed workflows across signed partner apps, and remaining engineering/laboratory integration. Independent build/runtime evidence and all 85 original physical findings remain deferred, not closed.
+
 ---
 
 # 2026-12-07 — Recovery qualification, dispatch freshness and private multi-media original access
