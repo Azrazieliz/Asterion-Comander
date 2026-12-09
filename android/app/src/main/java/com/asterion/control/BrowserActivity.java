@@ -510,7 +510,7 @@ public final class BrowserActivity extends Activity {
             if(current()==tab&&tab.web.getParent()==viewport)confirmDownload(address,agent,disposition,type,size,tab.privateProfile!=null);
         });
         tabs.add(tab);
-        workerShield.attach(view,privateProfile,()->tab.pageUrl,tab.blocked::incrementAndGet);
+        workerShield.attach(view,privateProfile,()->tab.committedUrl,tab.blocked::incrementAndGet);
         if(load)view.loadUrl(url);
     }
     private static String currentHistoryUrl(WebView web){
@@ -2061,7 +2061,8 @@ public final class BrowserActivity extends Activity {
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
-        String committedUrl,previewUrl;
+        volatile String committedUrl; // worker interception reads the accepted document off the UI thread
+        String previewUrl;
         final BrowserNavigationPolicy.NavigationFailures failures=new BrowserNavigationPolicy.NavigationFailures();
         BrowserNavigationPolicy.NavigationFailure failure;
         String failedUrl(){return failure==null?null:failure.url;}

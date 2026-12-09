@@ -37,38 +37,22 @@ final class BrowserWorkerShield {
             new WebResourceResponse("text/plain","UTF-8",403,"Tor route required",
                 Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0])):null;
     }
-    static String exactReferrer(Map<String,String> headers){
-        if(headers==null)return "";
-        String referrer="";
-        for(Map.Entry<String,String> entry:headers.entrySet()){
-            if(entry.getKey()!=null&&entry.getKey().equalsIgnoreCase("Referer")){
-                if(!referrer.isEmpty()&&!referrer.equals(entry.getValue()))return "";
-                referrer=entry.getValue()==null?"":entry.getValue();
-            }
-        }
-        try{
-            java.net.URI u=java.net.URI.create(referrer);
-            if(u.getHost()==null||u.getRawUserInfo()!=null||u.getRawFragment()!=null||
-                !("http".equalsIgnoreCase(u.getScheme())||"https".equalsIgnoreCase(u.getScheme())))return "";
-            return referrer;
-        }catch(IllegalArgumentException invalid){return "";}
-    }
     private WebResourceResponse intercept(Scope scope,WebResourceRequest request){
         if(request==null)return null;
         WebResourceResponse onion=onionDenied(request);
         if(onion!=null)return onion;
-        String referrer=exactReferrer(request.getRequestHeaders());
+        String referrer=BrowserNavigationPolicy.exactWorkerReferrer(request.getRequestHeaders());
         if(referrer.isEmpty())return null;
-        List<Page> exact=new ArrayList<>();
-        for(Page page:scope.pages.values()){
-            String value=page.url.get();
-            if(referrer.equals(value))exact.add(page);
-        }
-        // A worker can outlive its document and omit/refine its Referer.
-        // Do not guess its page from an origin, stale foreground tab or URL.
-        if(exact.isEmpty())return null;
-        WebResourceResponse denied=protection.intercept(request,referrer);
-        if(denied!=null&&exact.size()==1)exact.get(0).blocked.run();
+        BrowserNavigationPolicy.WorkerContext<Page> context=new BrowserNavigationPolicy.WorkerContext<>(referrer);
+        for(Page page:scope.pages.values())context.include(page,page.url.get());
+        // Missing/reduced referrers and ambiguous hash routes are not a
+        // license to borrow the foreground page or another profile's policy.
+        String document=context.document();
+        if(document==null)return null;
+        Page exact=context.uniqueSource();
+        if(exact!=null&&(!document.equals(exact.url.get())||!scope.pages.containsValue(exact)))return null;
+        WebResourceResponse denied=protection.intercept(request,document);
+        if(denied!=null&&exact!=null&&document.equals(exact.url.get())&&scope.pages.containsValue(exact))exact.blocked.run();
         return denied;
     }
     void attach(WebView view,String profile,Supplier<String> page,Runnable blocked){

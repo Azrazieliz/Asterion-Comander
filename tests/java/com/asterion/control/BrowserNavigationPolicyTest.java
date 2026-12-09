@@ -178,6 +178,34 @@ public final class BrowserNavigationPolicyTest {
         equal(true,failures.response(route,route,null,tls,0,6000)==null);
         equal(true,failures.response(route,route,"GET",http,503,6001)==null);
         equal(tls,failures.start(route,6002).kind);
+        String workerPage="https://reader.example.test:8443/book?q=a%2Bb%26c";
+        String routeA=workerPage+"#/books/chapter-1",routeB=workerPage+"#/books/chapter-2";
+        equal(workerPage,BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("rEfErEr",workerPage)));
+        equal(workerPage,BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("Referer",workerPage,"referer",workerPage)));
+        equal("",BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("Referer",workerPage,"referer",routeA)));
+        equal("",BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("Referer",workerPage,"referer","")));
+        equal("",BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("Referer",routeA)));
+        equal("",BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("Referer","https://reader.example.test:8443/")));
+        equal("",BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("Referer","https://reader.example.test:8443")));
+        equal("",BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("Referer","https://owner:secret@reader.example.test/book")));
+        equal("",BrowserNavigationPolicy.exactWorkerReferrer(null));
+        String queryAddress="https://reader.example.test/?chapter=2";
+        equal(queryAddress,BrowserNavigationPolicy.exactWorkerReferrer(java.util.Map.of("Referer",queryAddress)));
+        BrowserNavigationPolicy.WorkerContext<String> fragments=new BrowserNavigationPolicy.WorkerContext<>(workerPage);
+        fragments.include("other-path",workerPage.replace("/book?","/other?"));
+        fragments.include("other-encoding",workerPage.replace("%2B","+"));
+        fragments.include("other-port",workerPage.replace(":8443",""));
+        fragments.include("pending",null);
+        equal(true,fragments.document()==null);
+        fragments.include("one",routeA);
+        equal(routeA,fragments.document());
+        equal("one",fragments.uniqueSource());
+        fragments.include("two",routeA);
+        equal(routeA,fragments.document());
+        equal(true,fragments.uniqueSource()==null);
+        fragments.include("three",routeB);
+        equal(true,fragments.document()==null);
+        equal(true,fragments.uniqueSource()==null);
         System.out.println("BrowserNavigationPolicy: "+assertions+" assertions passed");
     }
 }

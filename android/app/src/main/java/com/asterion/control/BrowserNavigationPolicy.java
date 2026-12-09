@@ -5,6 +5,7 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** Original Browser navigation and privacy rules, independent of the Android view lifecycle. */
@@ -186,6 +187,42 @@ final class BrowserNavigationPolicy {
     }
     static String committedSessionUrl(String current,String committed,String failed){
         return sameDocument(committed,current)&&!current.equals(failed)?sessionUrl(current):HOME;
+    }
+    /** Fetch strips fragments from Referer. A path/query can still identify
+     * a WebView document exactly; an origin-only Referer cannot distinguish
+     * the root document from a reduced referrer sent by another page. */
+    static String exactWorkerReferrer(Map<String,String> headers){
+        if(headers==null)return "";
+        String referrer=null;
+        for(Map.Entry<String,String> entry:headers.entrySet()){
+            if(!"Referer".equalsIgnoreCase(entry.getKey()))continue;
+            String value=entry.getValue();
+            if(value==null||value.isEmpty()||referrer!=null&&!referrer.equals(value))return "";
+            referrer=value;
+        }
+        if(referrer==null||referrer.length()>8192||referrer.indexOf('#')>=0||referrer.indexOf(',')>=0||!isWeb(referrer))return "";
+        URI address=URI.create(referrer);
+        String path=address.getRawPath(),query=address.getRawQuery();
+        return (path==null||path.isEmpty()||"/".equals(path))&&(query==null||query.isEmpty())?"":referrer;
+    }
+    static final class WorkerContext<T> {
+        private final String wireReferrer;
+        private String document;
+        private T first;
+        private int matches;
+        private boolean conflict;
+        WorkerContext(String wireReferrer){this.wireReferrer=wireReferrer;}
+        void include(T source,String committed){
+            if(source==null||wireReferrer==null||wireReferrer.isEmpty()||committed==null||committed.length()>8192||
+                !wireReferrer.equals(withoutFragment(committed))||!isWeb(committed))return;
+            if(matches++==0){document=committed;first=source;}
+            // Hash routes can carry different path-specific exceptions. If
+            // several live tabs collapse to the same wire URL, never choose
+            // between different routes and never charge an arbitrary tab.
+            else if(!document.equals(committed))conflict=true;
+        }
+        String document(){return conflict?null:document;}
+        T uniqueSource(){return !conflict&&matches==1?first:null;}
     }
     static boolean allowPopup(boolean gesture,boolean foreground,boolean hasRoom){
         return gesture&&foreground&&hasRoom;
