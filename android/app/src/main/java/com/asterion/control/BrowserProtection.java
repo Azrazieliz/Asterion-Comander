@@ -78,6 +78,11 @@ final class BrowserProtection {
         }
     }
     private final Map<WebView,VisualJob> visualGenerations=new WeakHashMap<>();
+    private static final class VisualWork {
+        volatile VisualJob requested;
+        boolean inFlight; // main looper only
+    }
+    private final Map<WebView,VisualWork> visualWork=new WeakHashMap<>();
     private long visualSequence;
     private static final String VISUAL_KEY="__asterionCosmeticV2";
 
@@ -246,6 +251,8 @@ final class BrowserProtection {
     /** Cancel unfinished CSS deliveries on document replacement or closure. */
     void invalidateCosmetic(WebView view){
         visualGenerations.remove(view);
+        VisualWork work=visualWork.get(view);
+        if(work!=null)work.requested=null;
     }
     void applyCosmetic(WebView view,String page){
         if(view==null||page==null||!page.equals(view.getUrl()))return;
@@ -255,16 +262,43 @@ final class BrowserProtection {
             !observed.network.documentAllowed(page);
         VisualJob prior=visualGenerations.get(view);
         if(prior!=null&&prior.rules==observed&&prior.page.equals(page)&&prior.enabled==apply)return;
-        long generation=++visualSequence;
-        visualGenerations.put(view,new VisualJob(generation,page,observed,apply));
+        VisualJob job=new VisualJob(++visualSequence,page,observed,apply);
+        visualGenerations.put(view,job);
+        VisualWork work=visualWork.computeIfAbsent(view,unused->new VisualWork());
+        work.requested=job;
+        scheduleCosmeticBuild(view,work);
+    }
+    // A view gets one outstanding build regardless of how quickly it
+    // navigates or the owner toggles shielding. A queued task snapshots
+    // only the latest request when the shared CSS worker becomes free.
+    private void scheduleCosmeticBuild(WebView view,VisualWork work){
+        if(work.inFlight||work.requested==null)return;
+        work.inFlight=true;
+        java.lang.ref.WeakReference<WebView> target=new java.lang.ref.WeakReference<>(view);
         VISUAL.execute(()->{
-            int exceptions=observed.network.hideExceptions(page);
-            List<String> batches=apply?observed.cosmetic.cssBatchesForHost(site,
-                (exceptions&BrowserNetworkRules.GENERIC_HIDE)==0,
-                (exceptions&BrowserNetworkRules.SPECIFIC_HIDE)==0):Collections.emptyList();
+            VisualJob job=work.requested;
+            List<String> compiled=Collections.emptyList();
+            boolean compiledSuccessfully=true;
+            if(job!=null&&job.enabled&&target.get()!=null){
+                try{
+                    int exceptions=job.rules.network.hideExceptions(job.page);
+                    compiled=job.rules.cosmetic.cssBatchesForHost(host(job.page),
+                        (exceptions&BrowserNetworkRules.GENERIC_HIDE)==0,
+                        (exceptions&BrowserNetworkRules.SPECIFIC_HIDE)==0);
+                }catch(RuntimeException invalid){compiledSuccessfully=false;}
+            }
+            final List<String> batches=compiled;
+            final boolean ready=compiledSuccessfully;
             new Handler(Looper.getMainLooper()).post(()->{
-                if(!visualCurrent(view,page,generation,observed)){
-                    forgetUnfinishedCss(view,generation);
+                WebView latestView=target.get();
+                work.inFlight=false;
+                if(latestView==null)return;
+                if(work.requested!=job){scheduleCosmeticBuild(latestView,work);return;}
+                work.requested=null;
+                if(job==null)return;
+                String page=job.page;long generation=job.id;Rules observed=job.rules;
+                if(!ready||!visualCurrent(latestView,page,generation,observed)){
+                    forgetUnfinishedCss(latestView,generation);
                     return;
                 }
                 // Replace a complete previous generation, even when the new
@@ -277,7 +311,7 @@ final class BrowserProtection {
                     "if(legacy&&legacy.tagName==='STYLE'){if(legacy.__asterionObserver)legacy.__asterionObserver.disconnect();legacy.remove();}"+
                     "window."+VISUAL_KEY+"={generation:"+generation+",nodes:[],observer:null};"+
                     "})();";
-                view.evaluateJavascript(reset,ignored->deliverCss(view,page,generation,observed,batches,0));
+                latestView.evaluateJavascript(reset,ignored->deliverCss(latestView,page,generation,observed,batches,0));
             });
         });
     }
