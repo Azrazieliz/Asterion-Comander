@@ -50,7 +50,24 @@ final class VoiceSessionTraceProbe {
             require(PendingVoiceStore.restore(context).isEmpty()&&!PendingVoiceStore.hasSaved(context),"expired unclaimed data cannot be dispatched");
         }finally{PendingVoiceStore.clear(context);}
     }
+    private static void verifyAnswerReadbackBinding(){
+        AssistantAnswerSpeech playback=new AssistantAnswerSpeech();
+        AssistantConversation original=new AssistantConversation(),replacement=new AssistantConversation();
+        AssistantConversation.Message answer=new AssistantConversation.Message("in-original","assistant","Privately read this", "completed");
+        String first=playback.begin(original,answer,0);
+        require(playback.belongsTo(original,0)&&playback.isFor(original,answer),"readback is bound to the exact visible answer");
+        require(!playback.belongsTo(replacement,0)&&!playback.belongsTo(original,1),"navigation or revision retires readback authority");
+        playback.stop();
+        require(!playback.started(first),"owner interruption suppresses delayed Android start");
+        String restarted=playback.begin(original,answer,0);
+        require(playback.finish(first,VoiceTransportPolicy.Playback.Event.STOP)==VoiceTransportPolicy.Playback.End.STALE&&
+            playback.current(restarted),"provider stop for old playback cannot cancel the replacement");
+        require(playback.started(restarted),"observed new playback start");
+        require(playback.finish(restarted,VoiceTransportPolicy.Playback.Event.DONE)==VoiceTransportPolicy.Playback.End.COMPLETED&&
+            !playback.active(),"observed completion retires the native stop control");
+    }
     static void run()throws Exception{
+        verifyAnswerReadbackBinding();
         VoiceSessionTrace trace=new VoiceSessionTrace();
         trace.admit("first",100);
         JSONObject row=trace.report("first",105);

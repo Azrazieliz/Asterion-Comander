@@ -9,6 +9,8 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.database.Cursor;
 import android.speech.RecognizerIntent;
@@ -37,7 +39,11 @@ public final class AssistantActivity extends Activity {
     private EditText composer;
     private int bg,text,muted,panel,accent,edge;
     private TextToSpeech speech;
-    private boolean speechReady=false;
+    private volatile boolean speechReady=false;
+    private final AssistantAnswerSpeech answerSpeech=new AssistantAnswerSpeech();
+    private final Handler audioUi=new Handler(Looper.getMainLooper());
+    private TextView answerSpeechButton;
+    private Runnable answerSpeechTimeout;
     private android.speech.SpeechRecognizer dictation;
     private long dictationGeneration;
     private AssistantConversation dictationOwner;
@@ -239,11 +245,11 @@ public final class AssistantActivity extends Activity {
         session.save(this);
         if(session.persistenceIssue.isEmpty())rememberConversation(current);
     }
-    @Override protected void onPause(){persistDraftOnLeave();stopDictation();if(speech!=null)speech.stop();super.onPause();}
+    @Override protected void onPause(){stopAnswerSpeech();stopDictation();persistDraftOnLeave();super.onPause();}
     @Override protected void onDestroy(){
         alive=false;cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();dictationOwner=null;session.listeners.remove(observer);
-        if(speech!=null){speech.stop();speech.shutdown();}super.onDestroy();
+        stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
     private void submit(){
         if(!idle())return;
@@ -266,6 +272,7 @@ public final class AssistantActivity extends Activity {
         if(!alive)return;
         AssistantConversation c=session.conversation;
         if(textAttachment.pending()&&!textAttachment.owns(c,c.revision,c.project))cancelTextAttachment();
+        if(answerSpeech.active()&&!answerSpeech.belongsTo(c,c.revision))stopAnswerSpeech();
         syncComposer(c);
         if(ControlAssistantPreferences.saveHistory(this)&&c.recoverable()&&!c.unsavedDraftChange())rememberConversation(c);
         title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
@@ -311,7 +318,7 @@ public final class AssistantActivity extends Activity {
                         else if(m.sourceId.isEmpty()||m.sourceProject.equals(c.project))tools.addView(iconControl("edit","Edit message",()->edit(index)));
                     }
                     else{
-                        tools.addView(iconControl("speaker","Read answer aloud",()->readAnswer(m)));
+                        if(!m.text.isBlank())tools.addView(answerAudioControl(c,m));
                         if(m.visual){
                             if(!m.visualEvidence.isBlank())turn.addView(label(m.visualEvidence,12,muted,false));
                             tools.addView(control("Analyze image again",this::chooseImage));
@@ -680,6 +687,7 @@ public final class AssistantActivity extends Activity {
     }
     private void beginDictation(){
         if(!idle()||VoiceDialogueService.active!=null)return;
+        stopAnswerSpeech();
         final AssistantConversation owner=session.conversation;
         try{
             Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -727,15 +735,52 @@ public final class AssistantActivity extends Activity {
             stopDictation();notice("Speech recognition could not start. No automatic network fallback was used.");
         }
     }
-    private void readAnswer(AssistantConversation.Message message){
+    private View answerAudioControl(AssistantConversation owner,AssistantConversation.Message message){
+        TextView button=control("Read aloud",()->{});
+        button.setOnClickListener(view->readAnswer(owner,message,button));
+        if(answerSpeech.isFor(owner,message)){answerSpeechButton=button;answerAudioLabel(button,true);}
+        else answerAudioLabel(button,false);
+        return button;
+    }
+    private void answerAudioLabel(TextView button,boolean active){
+        if(button==null)return;
+        button.setText(active?"Stop reading":"Read aloud");
+        button.setContentDescription(active?"Stop reading this answer aloud":"Read this answer aloud");
+    }
+    private void releaseAnswerSpeechUi(){
+        if(answerSpeechTimeout!=null){audioUi.removeCallbacks(answerSpeechTimeout);answerSpeechTimeout=null;}
+        answerAudioLabel(answerSpeechButton,false);answerSpeechButton=null;
+    }
+    private void stopAnswerSpeech(){
+        boolean active=answerSpeech.active();
+        answerSpeech.stop();releaseAnswerSpeechUi();
+        if(active&&speech!=null){try{speech.stop();}catch(RuntimeException ignored){}}
+    }
+    private void answerSpeechEnded(String token,VoiceTransportPolicy.Playback.Event event){
+        VoiceTransportPolicy.Playback.End result=answerSpeech.finish(token,event);
+        if(result==VoiceTransportPolicy.Playback.End.STALE)return;
+        releaseAnswerSpeechUi();
+        if(!alive)return;
+        switch(result){
+            case COMPLETED: notice("Finished reading the answer.");break;
+            case STOPPED: notice("Android stopped reading the answer.");break;
+            default: notice("Answer playback could not be verified.");break;
+        }
+    }
+    private void readAnswer(AssistantConversation owner,AssistantConversation.Message message,TextView button){
+        if(!alive||session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;
+        if(answerSpeech.isFor(owner,message)){stopAnswerSpeech();notice("Stopped reading the answer.");return;}
         if(!speechReady){notice("Speech is not ready on this device.");return;}
+        if(dictation!=null||dictationOwner!=null||dictationPermissionPending){notice("Finish dictating before reading an answer.");return;}
+        if(VoiceDialogueService.active!=null){notice("Stop the live voice session before reading this answer aloud.");return;}
+        stopAnswerSpeech();
         String tag=VoiceLanguageSettings.locale(this);
         java.util.Locale language=java.util.Locale.forLanguageTag(tag);
-        int result=speech.setLanguage(language);
-        if(result==TextToSpeech.LANG_MISSING_DATA||result==TextToSpeech.LANG_NOT_SUPPORTED){
-            notice("Requested voice data is unavailable for "+tag+".");return;
-        }
         try{
+            int result=speech.setLanguage(language);
+            if(result==TextToSpeech.LANG_MISSING_DATA||result==TextToSpeech.LANG_NOT_SUPPORTED){
+                notice("Requested voice data is unavailable for "+tag+".");return;
+            }
             android.speech.tts.Voice best=null;
             java.util.Set<android.speech.tts.Voice> voices=speech.getVoices();
             if(voices!=null)for(android.speech.tts.Voice candidate:voices){
@@ -751,13 +796,36 @@ public final class AssistantActivity extends Activity {
                 notice("No permitted installed voice for "+tag+". Check speech packs and privacy settings.");return;
             }
             String content=message.text;
-            if(content.length()>TextToSpeech.getMaxSpeechInputLength()){
-                content=VoiceReplyPolicy.speech(content,false,tag);
-                notice("Speaking a preview; the full response remains in the conversation.");
+            boolean preview=content.length()>TextToSpeech.getMaxSpeechInputLength();
+            if(preview)content=VoiceReplyPolicy.speech(content,false,tag);
+            if(content.isBlank()){notice("No localized spoken preview is available. The full answer remains visible.");return;}
+            String token=answerSpeech.begin(owner,message,owner.revision);
+            int callbackResult=speech.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+                @Override public void onStart(String id){
+                    if(token.equals(id))audioUi.post(()->{
+                        if(alive&&answerSpeech.belongsTo(session.conversation,session.conversation.revision)&&answerSpeech.started(token))
+                            notice(preview?"Reading a preview. The full answer remains in the conversation.":"Reading the answer aloud.");
+                    });
+                }
+                @Override public void onDone(String id){postEnd(id,VoiceTransportPolicy.Playback.Event.DONE);}
+                @Override public void onStop(String id,boolean interrupted){postEnd(id,VoiceTransportPolicy.Playback.Event.STOP);}
+                @Override public void onError(String id){postEnd(id,VoiceTransportPolicy.Playback.Event.ERROR);}
+                @Override public void onError(String id,int code){onError(id);}
+                private void postEnd(String id,VoiceTransportPolicy.Playback.Event event){
+                    if(token.equals(id))audioUi.post(()->answerSpeechEnded(token,event));
+                }
+            });
+            if(callbackResult!=TextToSpeech.SUCCESS||speech.speak(content,TextToSpeech.QUEUE_FLUSH,null,token)!=TextToSpeech.SUCCESS){
+                stopAnswerSpeech();notice("Speech playback could not start.");return;
             }
-            if(speech.speak(content,TextToSpeech.QUEUE_FLUSH,null,message.id)!=TextToSpeech.SUCCESS)
-                notice("Speech playback could not start.");
-        }catch(RuntimeException failure){notice("Requested speech playback unavailable.");}
+            answerSpeechButton=button;answerAudioLabel(button,true);
+            notice("Starting answer playback.");
+            answerSpeechTimeout=()->{
+                if(!answerSpeech.current(token))return;
+                stopAnswerSpeech();notice("Answer playback timed out and was stopped.");
+            };
+            audioUi.postDelayed(answerSpeechTimeout,420_000L);
+        }catch(RuntimeException failure){stopAnswerSpeech();notice("Requested speech playback unavailable.");}
     }
     private void exportArtifact(AssistantArtifact artifact){
         if(!idle())return;
