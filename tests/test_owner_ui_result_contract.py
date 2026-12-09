@@ -37,8 +37,8 @@ def test_exit_country_label_is_historical_and_bound_to_the_actual_profile():
     assert 'new JSONObject().put("country",country).put("observed_ms",observedMillis)' in profile
     assert '"public_ipv4"' not in profile and '"public_ipv6"' not in profile
     picker=method(source("MainActivity.java"),"private void showSavedVpnExits()","private void showFreeVpnConfigSetup()")
-    assert "savedExitObservation(this,names[i])" in picker and "Exit country not measured" in picker
-    assert "selectExit(this,names[i])" in picker
+    assert "savedExitObservation(this,name)" in picker and "Exit country not measured" in picker
+    assert "selectExit(this,name)" in picker
 
 
 def test_sustained_observation_never_treats_an_unstable_address_family_as_replacement():
@@ -229,3 +229,17 @@ def test_control_home_keeps_main_tools_and_uses_native_remote_routing():
     assert '()->showRemoteSection("desktop")' in home
     assert 'this::showVpnDetails' in home
     assert 'homeThermal' not in home and 'homeMemory' not in home
+
+def test_requested_exit_is_not_inferred_from_historical_countries_or_vpn_connection():
+    main=source("MainActivity.java")
+    saved=method(main,"private void showSavedVpnExits()","private void showFreeVpnConfigSetup()")
+    assert "savedExitTarget(this,name)" in saved and "savedExitObservation(this,name)" in saved
+    assert "showVpnCountryTarget(true)" in saved and "beginVerifiedVpnExit(country)" not in saved
+    policy=source("ControlPrivateVpn.java")
+    assert '.remove("requested_exit_country")' in policy
+    assert '.putString("requested_exit_country",savedExitTarget(owner,name))' in policy
+    observer=source("ControlVpnVerification.java")
+    assert 'target.equals(ControlPrivateVpn.requestedExitCountry(context))' in observer
+    assert 'VpnEvidencePolicy.locationGoal(target,country,comparison' in observer
+    assert 'confirmed="foreign_exit_observed".equals(goal)' in main
+    assert 'putExtra("open_public_ip_settings",true)' in source("BrowserActivity.java")

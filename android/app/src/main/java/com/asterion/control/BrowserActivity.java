@@ -1561,6 +1561,11 @@ public final class BrowserActivity extends Activity {
                         }).setNegativeButton("Keep tabs",null).show();
                 }else{page.dialog.dismiss();setLocationBlocked(!blocked);}
             });
+        page.heading("Public IP");
+        page.row("globe","Public IP and exit country","Open connection settings without closing this tab",()->{
+            page.dialog.dismiss();
+            startActivity(new Intent(this,MainActivity.class).putExtra("open_public_ip_settings",true));
+        });
         page.show();
     }
     private void setLocationBlocked(boolean blocked){

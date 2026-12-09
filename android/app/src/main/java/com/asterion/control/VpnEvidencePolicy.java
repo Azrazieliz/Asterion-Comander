@@ -177,6 +177,13 @@ final class VpnEvidencePolicy {
             return "country_changed_without_address_replacement";
         return "different_country";
     }
+    static String locationGoal(String target,String observed,String comparison,String dualStack){
+        if(!validExitCountry(observed))return "country_unknown";
+        if(validExitCountry(target)&&!target.equals(observed))return "wrong_country";
+        if("same_country".equals(comparison))return "same_country";
+        if(!"different_country".equals(comparison))return "country_change_unverified";
+        return "both_public_addresses_changed".equals(dualStack)?"foreign_exit_observed":"address_replacement_unverified";
+    }
     static String observedExitTransition(boolean sameRoute,long age,String old4,String old6,String new4,String new6){
         if(!sameRoute||age<=0||age>24L*60*60*1000)return "no_comparable_previous_exit";
         String a4=observedPublicAddress(old4,false),b4=observedPublicAddress(new4,false);

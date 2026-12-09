@@ -531,7 +531,7 @@ final class ControlPrivateVpn {
     // Keep the existing Keystore and single encrypted configuration.
     String encrypted=encrypt(text);
     if(!pref(context).edit().putString("encrypted_configuration",encrypted)
-        .putBoolean("allow_full_tunnel",full).remove("provider_attempt")
+        .putBoolean("allow_full_tunnel",full).remove("provider_attempt").remove("requested_exit_country")
         .putString("provider_enrollment_state",enrollment).commit())
       throw new IllegalStateException("Could not save encrypted config");
   }
@@ -552,6 +552,28 @@ final class ControlPrivateVpn {
     SharedPreferences settings=pref(c);
     return exitProfileIdentity(settings.getString("encrypted_configuration",""),
                                settings.getBoolean("allow_full_tunnel",false));
+  }
+  static synchronized String requestedExitCountry(Context c){
+    SharedPreferences settings=pref(c);
+    String code=settings.getString("requested_exit_country","");
+    return settings.getBoolean("allow_full_tunnel",false)&&VpnEvidencePolicy.validExitCountry(code)?code:"";
+  }
+  static synchronized void setRequestedExitCountry(Activity owner,String profile,String country)throws Exception{
+    requireLocal(owner);
+    if(TRANSITION.get()||tunnelUp())throw new IllegalStateException("Disconnect before changing the country target");
+    SharedPreferences settings=pref(owner);
+    if(!settings.getBoolean("allow_full_tunnel",false)||
+        !VpnEvidencePolicy.sameExitProfile(profile,exitProfileIdentity(owner)))
+      throw new IllegalStateException("The selected provider profile changed");
+    if(!country.isEmpty()&&!VpnEvidencePolicy.validExitCountry(country))
+      throw new IllegalArgumentException("Invalid country target");
+    if(!settings.edit().putString("requested_exit_country",country).commit())
+      throw new java.io.IOException("Could not save the requested country");
+  }
+  static synchronized String savedExitTarget(Context c,String name)throws Exception{
+    JSONObject row=new JSONObject(pref(c).getString("saved_exits","{}")).optJSONObject(name);
+    String code=row==null?"":row.optString("target_country","");
+    return row!=null&&row.optBoolean("full")&&VpnEvidencePolicy.validExitCountry(code)?code:"";
   }
   // Store only the corroborated country and timestamp, never a public IP
   // or any key. Measuring a direct connection cannot label a tunnel.
@@ -596,6 +618,7 @@ final class ControlPrivateVpn {
     if(saved.length()>=32)throw new IllegalArgumentException("The saved exit list is full");
     saved.put(name,new JSONObject().put("profile",encrypted)
       .put("full",settings.getBoolean("allow_full_tunnel",false))
+      .put("target_country",requestedExitCountry(owner))
       .put("source",settings.getString("provider_enrollment_state","manual_profile")));
     if(!settings.edit().putString("saved_exits",saved.toString()).commit())
       throw new java.io.IOException("Could not save this exit");
@@ -607,6 +630,7 @@ final class ControlPrivateVpn {
     JSONObject row=new JSONObject(settings.getString("saved_exits","{}")).getJSONObject(name);
     if(!settings.edit().putString("encrypted_configuration",row.getString("profile"))
        .putBoolean("allow_full_tunnel",row.getBoolean("full")).remove("provider_attempt")
+       .putString("requested_exit_country",savedExitTarget(owner,name))
        .putString("provider_enrollment_state",row.getString("source")).commit())
       throw new java.io.IOException("Could not select this exit");
   }

@@ -86,6 +86,7 @@ final class ControlVpnVerification {
             if(tunnelBefore.optBoolean("transition_in_progress"))throw new IllegalStateException("VPN is changing; retry the measurement");
             boolean active=tunnelBefore.optBoolean("active");
             String profile=before.vpn&&active?ControlPrivateVpn.exitProfileIdentity(context):"";
+            String target=profile.isEmpty()?"":ControlPrivateVpn.requestedExitCountry(context);
             Egress first=readEgress(before.network);
             String ipv4=first.ipv4,ipv6=first.ipv6;
             if(!first.any())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
@@ -112,10 +113,13 @@ final class ControlVpnVerification {
             Egress afterEgress=readEgress(before.network);
             RouteSnapshot after=new RouteSnapshot(context);
             JSONObject tunnelAfter=ControlPrivateVpn.status(context);
-            if(!before.stable(after)||!first.stable(afterEgress)||!sameTunnel(tunnelBefore,tunnelAfter,active))
+            if(!before.stable(after)||!first.stable(afterEgress)||!sameTunnel(tunnelBefore,tunnelAfter,active)||
+                (!profile.isEmpty()&&(!profile.equals(ControlPrivateVpn.exitProfileIdentity(context))||
+                  !target.equals(ControlPrivateVpn.requestedExitCountry(context)))))
                 throw new IllegalStateException("Network, egress or tunnel changed during exit observation");
             JSONObject receipt=new JSONObject().put("ok",true).put("public_ipv4",ipv4).put("public_ipv6",ipv6)
                 .put("observed_country_code",country).put("country_observed_address_family",countryFamily)
+                .put("requested_country",target)
                 .put("exit_ip_agreement",matches)
                 .put("country_source",country.isEmpty()?JSONObject.NULL:"Cloudflare trace")
                 .put("vpn_route_observed",before.vpn)
@@ -184,7 +188,8 @@ final class ControlVpnVerification {
             String oldFamily=prefs.getString("exit_normal_family","");
             String comparison=VpnEvidencePolicy.countryChange(previous,country,oldFamily,countryFamily,
                 oldIpv4,oldIpv6,ipv4,ipv6);
-            return receipt.put("exit_comparison",comparison);
+            return receipt.put("exit_comparison",comparison).put("location_goal",
+                VpnEvidencePolicy.locationGoal(target,country,comparison,receipt.getString("dual_stack_egress")));
         }finally{MEASURING.set(false);}
     }
 

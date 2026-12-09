@@ -9,6 +9,12 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Current code-only checkpoint: requested region, observed exit and Browser entry
+
+- Importing a full-route WireGuard profile or selecting a saved profile now leads to explicit country selection. The goal stays distinct from a previous observed country and is restored only with its saved profile. Replacing the profile clears the old target. Control Browser links directly from device-location settings to the public-exit controls without closing the tab.
+- The quick and post-connect checks share the same strict outcome rule. Wrong, unchanged, missing or unverified countries are not success, including when both IPs otherwise changed. A foreign-exit success is evidence from the measured observer, not confirmation of another site's geo database, a countryless connection, system-wide leak protection or content access.
+- Regional provider credentials/profile, observed location on the paired phone, target-site access and physical UI acceptance remain open. No build, test, site probe or device operation ran.
+
 ### Current code-only checkpoint: public-location outcome and whole Control UI
 
 - VPN now leads with what sites see, separates WARP IP replacement from a foreign exit, and records the direct public observation before an owner-approved connect-and-verify attempt. It checks the same saved profile, tunnel generation, baseline and address family. An unchanged country, wrong requested country, unchanged public address, or inconclusive evidence is not presented as location success.
