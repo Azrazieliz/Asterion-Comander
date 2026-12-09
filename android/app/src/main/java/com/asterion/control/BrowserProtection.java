@@ -208,11 +208,12 @@ final class BrowserProtection {
         // with this view. A network referrer may be reduced by policy, and is
         // not equivalent to a committed frame address.
         if(rules.network.documentAllowed(tabPage))return false;
-        int decision=rules.network.decision(resource,rulePage,type,navigation);
+        boolean suppressGeneric=rules.network.genericBlocksDisabled(tabPage);
+        int decision=rules.network.decision(resource,rulePage,type,navigation,suppressGeneric);
         if(decision!=0)return decision>0;
         // The small bootstrap list remains third-party only.
         String canonical=BrowserSiteBoundary.canonicalHost(target);
-        return canonical!=null&&matchesRule(SEED,canonical)&&
+        return !suppressGeneric&&canonical!=null&&matchesRule(SEED,canonical)&&
             sites.canonicalParty(canonical,BrowserSiteBoundary.canonicalHost(origin))==BrowserSiteBoundary.Party.THIRD;
     }
     boolean blocks(String resource,String page){

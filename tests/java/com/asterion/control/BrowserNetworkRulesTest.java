@@ -196,6 +196,26 @@ public final class BrowserNetworkRulesTest {
         check(policies.accept("@@||publisher.test/ad.js$script"),"typed allow");
         check(!policies.accept("||publisher.test^$generichide"),"blocking cosmetic modifier rejected");
         BrowserNetworkRules.Book policy=policies.build();
+        BrowserNetworkRules.Builder generic=new BrowserNetworkRules.Builder(suffixes);
+        check(generic.accept("@@||publisher.test/members^$genericblock,generichide"),"combined page modifiers");
+        check(generic.accept("||generic-ad.test^"),"target-anchored generic filter");
+        check(generic.accept("||excluded-ad.test^$domain=~safe.test"),"exclusion-only generic filter");
+        check(generic.accept("||scoped-ad.test^$domain=publisher.test"),"publisher-specific filter");
+        check(generic.accept("||priority-ad.test^$important"),"important block");
+        check(!generic.accept("||wrong.test^$genericblock"),"genericblock never becomes a block itself");
+        check(!generic.accept("@@||wrong.test^$genericblock,script"),"genericblock never becomes an asset allow");
+        BrowserNetworkRules.Book genericBook=generic.build();
+        String members="https://publisher.test/members?one=1";
+        check(genericBook.genericBlocksDisabled(members),"exact page generic exception");
+        check(!genericBook.documentAllowed(members),"generic exception isn't a blanket allow");
+        check(genericBook.hideExceptions(members)==BrowserNetworkRules.GENERIC_HIDE,"cosmetic flags remain independent");
+        expect(genericBook,"https://generic-ad.test/a",members,"script",false,0);
+        expect(genericBook,"https://generic-ad.test/a","https://publisher.test/membership","script",false,1);
+        expect(genericBook,"https://excluded-ad.test/a",members,"script",false,0);
+        expect(genericBook,"https://scoped-ad.test/a",members,"script",false,1);
+        expect(genericBook,"https://priority-ad.test/a",members,"script",false,1);
+        check(genericBook.decision("https://generic-ad.test/a",members,"script",false,false)==1,
+            "a referrer cannot suppress rules without the top-document policy");
         check(policy.hideExceptions("https://publisher.test/home")==BrowserNetworkRules.GENERIC_HIDE,"generic only");
         check(policy.hideExceptions("https://publisher.test/private")==3,"combined exact document policy");
         check(policy.hideExceptions("https://other.test/")==3,"all hide");

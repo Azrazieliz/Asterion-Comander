@@ -11,6 +11,7 @@ import java.util.*;
 final class BrowserNetworkRules {
     private static final int MAX_RULES=120000, MAX_PATTERN=256, MAX_URL=8192, GRAM=5, MIN_GRAM=3;
     static final int GENERIC_HIDE=1,SPECIFIC_HIDE=2;
+    private static final int GENERIC_BLOCK=4;
     private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument","xmlhttprequest","document","object","ping","websocket","other");
     private static final java.util.regex.Pattern QUALITY=java.util.regex.Pattern.compile(
         "0(?:\\.[0-9]{0,3})?|1(?:\\.0{0,3})?");
@@ -121,7 +122,7 @@ final class BrowserNetworkRules {
     private static final class Rule {
         String domain="",pattern="",gram="";
         boolean exception,caseSensitive,start,end,important;
-        int hideException=0;
+        int documentPolicy=0;
         int party=0; // 0 any, 1 third-party, -1 first-party
         final Set<String> include=new HashSet<>(),exclude=new HashSet<>(),
             types=new HashSet<>(),excludedTypes=new HashSet<>();
@@ -214,10 +215,11 @@ final class BrowserNetworkRules {
                     r.party=n;
                 }else if("match-case".equals(opt))r.caseSensitive=true;
                 else if("important".equals(opt)){if(r.exception)return null;r.important=true;}
-                else if("elemhide".equals(opt)||"generichide".equals(opt)||"specifichide".equals(opt)){
+                else if("elemhide".equals(opt)||"generichide".equals(opt)||"specifichide".equals(opt)||
+                        "genericblock".equals(opt)){
                     if(!r.exception)return null;
-                    r.hideException|="elemhide".equals(opt)?GENERIC_HIDE|SPECIFIC_HIDE:
-                        "generichide".equals(opt)?GENERIC_HIDE:SPECIFIC_HIDE;
+                    r.documentPolicy|="elemhide".equals(opt)?GENERIC_HIDE|SPECIFIC_HIDE:
+                        "generichide".equals(opt)?GENERIC_HIDE:"specifichide".equals(opt)?SPECIFIC_HIDE:GENERIC_BLOCK;
                 }
                 else if(opt.startsWith("domain=")){
                     String[] domains=opt.substring(7).split("\\|",-1);
@@ -239,7 +241,7 @@ final class BrowserNetworkRules {
                 }
             }
         }
-        if(r.hideException!=0&&(!r.types.isEmpty()||!r.excludedTypes.isEmpty()))return null;
+        if(r.documentPolicy!=0&&(!r.types.isEmpty()||!r.excludedTypes.isEmpty()))return null;
         if(s.startsWith("||")){
             s=s.substring(2);int at=0;
             while(at<s.length()){
@@ -274,7 +276,7 @@ final class BrowserNetworkRules {
         Builder(){this(BrowserSiteBoundary.unavailable());}
         Builder(BrowserSiteBoundary sites){this.sites=Objects.requireNonNull(sites);}
         private static String identity(Rule r){
-            return r.domain+"|"+r.pattern+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+"|"+r.hideException+
+            return r.domain+"|"+r.pattern+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+"|"+r.documentPolicy+
                 "|"+new TreeSet<>(r.include)+"|"+new TreeSet<>(r.exclude)+"|"+new TreeSet<>(r.types)+"|"+new TreeSet<>(r.excludedTypes);
         }
         private static String removeBadfilter(String line){
@@ -321,7 +323,7 @@ final class BrowserNetworkRules {
         private final boolean threeGrams,fourGrams;
         // Document exceptions are evaluated for every resource of the same
         // page. Reuse the result in memory; no page URL is persisted here.
-        private final Map<String,Integer> hideCache=Collections.synchronizedMap(
+        private final Map<String,Integer> policyCache=Collections.synchronizedMap(
             new LinkedHashMap<String,Integer>(64,0.75f,true){
                 @Override protected boolean removeEldestEntry(Map.Entry<String,Integer> eldest){
                     return size()>64;
@@ -361,18 +363,21 @@ final class BrowserNetworkRules {
             documentCache.put(page,allowed);
             return allowed;
         }
-        /** Cosmetic exceptions are document policies, not resource allow rules. */
-        int hideExceptions(String page){
+        /** Cosmetic and generic-block exceptions change only the admitted
+         * document policy. Neither is an ordinary request allow rule. */
+        int hideExceptions(String page){return documentPolicies(page)&(GENERIC_HIDE|SPECIFIC_HIDE);}
+        boolean genericBlocksDisabled(String page){return (documentPolicies(page)&GENERIC_BLOCK)!=0;}
+        private int documentPolicies(String page){
             if(page==null||page.length()>MAX_URL)return 0;
-            Integer known=hideCache.get(page);
+            Integer known=policyCache.get(page);
             if(known!=null)return known;
             final Address a;
             try{a=new Address(page);}catch(IllegalArgumentException ex){return 0;}
             int mask=0;
             for(Rule r:candidates(a)){
-                if(r.hideException!=0&&r.applies(a,a,"document",false,BrowserSiteBoundary.Party.FIRST))mask|=r.hideException;
+                if(r.documentPolicy!=0&&r.applies(a,a,"document",false,BrowserSiteBoundary.Party.FIRST))mask|=r.documentPolicy;
             }
-            hideCache.put(page,mask);
+            policyCache.put(page,mask);
             return mask;
         }
         private Set<Rule> candidates(Address a){
@@ -404,6 +409,9 @@ final class BrowserNetworkRules {
         }
         // -1 exception, 0 no match, 1 block
         int decision(String resource,String page,String type,boolean navigation){
+            return decision(resource,page,type,navigation,genericBlocksDisabled(page));
+        }
+        int decision(String resource,String page,String type,boolean navigation,boolean skipGenericBlocks){
             if(resource==null||page==null||resource.length()>MAX_URL||page.length()>MAX_URL)return 0;
             final Address a,o;
             try{a=new Address(resource);o=new Address(page);}catch(IllegalArgumentException ex){return 0;}
@@ -412,7 +420,11 @@ final class BrowserNetworkRules {
             boolean blocked=false,excepted=false;
             BrowserSiteBoundary.Party relationship=sites.canonicalParty(a.host,o.host);
             for(Rule r:candidates){
-                if(r.hideException!=0)continue;
+                if(r.documentPolicy!=0)continue;
+                // A target-host anchor restricts the resource, not the
+                // website using it. Only a positive origin restriction
+                // makes an ordinary block specific.
+                if(skipGenericBlocks&&!r.exception&&!r.important&&r.include.isEmpty())continue;
                 if(!r.applies(a,o,effectiveType,navigation,relationship)){
                     if(possibleException(r,a,o,effectiveType,navigation,relationship))excepted=true;
                     continue;
