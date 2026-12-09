@@ -186,27 +186,6 @@ def test_desktop_capture_uses_same_capture_instance_to_check_exact_geometry(monk
     assert grabs==[dict(left=-1920,top=0,width=32,height=24)]
 
 
-def test_high_resolution_stream_is_bounded_but_native_screenshot_stays_exact(monkeypatch):
-    import sys
-    from types import SimpleNamespace
-    from asterion_remote import app as desktop
-    width,height=2560,1440
-    bounds=dict(left=0,top=0,width=width,height=height)
-    rgb=bytes([19,30,41])*(width*height)
-    class Screen:
-        monitors=[bounds]
-        def __enter__(self):return self
-        def __exit__(self,*args):pass
-        def grab(self,_):return SimpleNamespace(size=(width,height),rgb=rgb)
-    monkeypatch.setitem(sys.modules,"mss",SimpleNamespace(mss=Screen))
-    bound=desktop._desktop_bound_jpeg(0,{"index":0,**bounds})
-    preview=Image.open(io.BytesIO(bound))
-    assert preview.size==(1920,1080) and len(bound)<4_000_000
-    assert desktop._bound_preview_size(1440,2560)==(1080,1920)
-    original=desktop.screenshot(monitor=0,quality=67)
-    assert Image.open(io.BytesIO(original.body)).size==(width,height)
-
-
 def test_native_session_checks_monitor_after_bound_capture_before_exposing_pixels(monkeypatch):
     monkeypatch.setattr(live_stream,"configured_token",lambda:KEY)
     monkeypatch.setattr(live_stream,"is_authorized",lambda _:False)

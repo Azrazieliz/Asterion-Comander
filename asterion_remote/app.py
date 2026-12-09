@@ -566,15 +566,6 @@ def screenshot(monitor: Annotated[int, Query(ge=0, le=16)] = 1,
     return _capture_desktop(monitor,quality,format,(left,top,width,height))
 
 
-def _bound_preview_size(width,height):
-    # This limit is for continuous remote display only. Pixel evidence and the
-    # authorized screen/region API still return original native resolutions.
-    import math
-    cap=1920*1080
-    scale=min(1.,2560/max(width,height),math.sqrt(cap/(width*height)))
-    return max(1,int(width*scale)),max(1,int(height*scale))
-
-
 def _capture_desktop(monitor,quality,format,region,expected_binding=None):
     try:
         import mss
@@ -602,11 +593,6 @@ def _capture_desktop(monitor,quality,format,region,expected_binding=None):
                 raise HTTPException(413,'Select a smaller native screen region')
             shot = sct.grab(bounds)
             im = Image.frombytes('RGB', shot.size, shot.rgb)
-            if expected_binding is not None:
-                # The native remote client scales from the decoded preview
-                # to the independently bound monitor, never to preview dimensions.
-                size=_bound_preview_size(*im.size)
-                if size!=im.size:im=im.resize(size,resample=Image.Resampling.BILINEAR)
             buffer = io.BytesIO()
             if format=="png":
                 im.save(buffer,format="PNG",compress_level=3)
