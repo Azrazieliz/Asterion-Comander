@@ -121,9 +121,9 @@ public final class MainActivity extends Activity {
   private long lastRemoteStatusObservation;
   private int currentTab=0;
   private String pendingRemoteSection="desktop";
-  private boolean webStarted=false,remoteReady=false,hostRefreshing=false;
+  private boolean webStarted=false,remoteReady=false,hostRefreshing=false,remoteHostResumed=false;
   private String remoteLoadedOrigin="",remoteLoadedToken="";
-  private long remoteLastAttempt=0;
+  private long remoteLastAttempt=0,remotePageGeneration=0;
   private boolean fullRepairInProgress=false;
   private String fullRepairTicket="";
   private String workerPhoneState="Windows-to-phone connection not checked yet";
@@ -335,8 +335,9 @@ public final class MainActivity extends Activity {
         if(screenConnection!=null)screenConnection.setText("Dashboard loaded · verifying live stream");
         String css="header,footer,.headline,.authbar,.notice,.tabs{display:none!important}.app{padding:7px 9px!important}main{margin:0!important}.tabs{margin:0 0 12px!important}.tabs button{padding:9px 14px!important}.tabs button[data-page=files],.tabs button[data-page=processes],.tabs button[data-page=system]{display:none!important}.sectiontitle{flex-wrap:wrap!important}body{background:#13192b!important}.phone-viewer{min-height:270px!important}";
         String script="(function(){if(!document.getElementById('asterion-embedded')){const st=document.createElement('style');st.id='asterion-embedded';st.textContent="+JSONObject.quote(css)+";document.head.appendChild(st);}const t=document.querySelector('#token');const b=document.querySelector('#connect');if(t&&b){t.value="+JSONObject.quote(token)+";b.click();}})()";
+        updateEmbeddedScreenVisibility();
         view.evaluateJavascript(script,null);
-         view.evaluateJavascript("(function(){if(typeof showPage==='function')showPage("+
+        view.evaluateJavascript("(function(){if(typeof showPage==='function')showPage("+
            JSONObject.quote(pendingRemoteSection)+");})()",null);
       }
       @Override public void onReceivedError(WebView view,WebResourceRequest request,android.webkit.WebResourceError error){
@@ -3097,6 +3098,7 @@ public final class MainActivity extends Activity {
       tabLabels[i].setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);tabIcons[i].tint(selected?DesignSystem.PURPLE:DesignSystem.MUTED);
       if(selected)tabButtons[i].setBackground(DesignSystem.shape(this,0xFF292743,0,15));else tabButtons[i].setBackgroundColor(Color.TRANSPARENT);
     }
+    updateEmbeddedScreenVisibility();
     if(page==1){connectRemote(false);if(!hostRefreshing)checkHost();}if(page==0||page==2||page==3||page==4)updateHealth();
   }
   private void save(){prefs.edit().putString("url",serverUrl.getText().toString().trim())
@@ -3107,6 +3109,7 @@ public final class MainActivity extends Activity {
       remoteLoadedToken.equals(prefs.getString("token",""))&&ControlPrivateVpn.pairedLanStillValid(this)&&!useReverseWindowsRoute();
   }
   private void remoteUnavailable(String heading,String detail){
+    remotePageGeneration++;
     webStarted=false;remoteReady=false;lastRemoteStatusObservation=0;remoteLoadedOrigin="";remoteLoadedToken="";
     if(web!=null){web.stopLoading();web.loadUrl("about:blank");web.setVisibility(View.INVISIBLE);}
     if(remoteHeading!=null)remoteHeading.setText(heading);
@@ -3142,6 +3145,7 @@ public final class MainActivity extends Activity {
     }
     if(!force&&webStarted&&remoteBindingCurrent())return;
     remoteLastAttempt=android.os.SystemClock.elapsedRealtime();
+    remotePageGeneration++;
     remoteReady=false;webStarted=true;remoteLoadedOrigin=url;remoteLoadedToken=token;
     web.stopLoading();web.setVisibility(View.INVISIBLE);
     if(remoteHeading!=null)remoteHeading.setText("Opening paired dashboard");
@@ -3149,6 +3153,21 @@ public final class MainActivity extends Activity {
     if(screenConnection!=null)screenConnection.setText("Connecting to paired Windows worker…");
     if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);
     web.loadUrl(url+"/?embedded=1");
+  }
+  private void updateEmbeddedScreenVisibility(){
+    if(web==null||!remoteReady||!sameOrigin(web.getUrl(),remoteLoadedOrigin))return;
+    boolean active=remoteHostResumed&&currentTab==1&&remoteBindingCurrent();
+    final long generation=remotePageGeneration;
+    final String origin=remoteLoadedOrigin,token=remoteLoadedToken;
+    web.evaluateJavascript("(function(){return typeof setEmbeddedScreenVisible==='function'&&setEmbeddedScreenVisible("+
+      active+");})()",value->{
+        if(active||"true".equals(value)||destroyed||!remoteReady||generation!=remotePageGeneration||
+           !origin.equals(remoteLoadedOrigin)||!token.equals(remoteLoadedToken))return;
+        // An older paired Windows bundle cannot pause its viewer reliably.
+        // Retire that page instead of leaving a hidden screen stream running.
+        remoteUnavailable("Screen paused","Return to Screen to reopen the paired view.");
+        if(remoteHostResumed&&currentTab==1)connectRemote(false);
+    });
   }
   private void observeRemoteScreenStatus(){
     if(currentTab!=1||!remoteReady||!remoteBindingCurrent()||web==null||web.getVisibility()!=View.VISIBLE)return;
@@ -4348,6 +4367,7 @@ public final class MainActivity extends Activity {
   }
   @Override protected void onResume(){
     super.onResume();
+    remoteHostResumed=true;updateEmbeddedScreenVisibility();
     visibleActivity = new java.lang.ref.WeakReference<>(this);
     // Restore approved local reminder deadlines even when the owner has
     // deliberately stopped remote Control access.
@@ -4566,6 +4586,7 @@ public final class MainActivity extends Activity {
     super.onSaveInstanceState(out);
   }
   @Override protected void onPause(){
+    remoteHostResumed=false;updateEmbeddedScreenVisibility();
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();
   }

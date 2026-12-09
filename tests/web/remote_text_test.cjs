@@ -6,7 +6,7 @@ const region=app.split('// BEGIN acknowledged remote text submission')[1].split(
 function fixture(send,page='desktop'){
  const field={value:'entered text'},button={disabled:false},calls=[];
  const state={token:'authorized',device:'native',page};
- const ctx=vm.createContext({state,$:key=>key.endsWith('-text')?field:button,
+ const ctx=vm.createContext({state,screenVisible:()=>state.visible!==false,$:key=>key.endsWith('-text')?field:button,
    controlInput:async(...args)=>{calls.push(args);return send(...args);},
    request:async(...args)=>{calls.push(args);return send(...args);}});
  vm.runInContext(region+'\nglobalThis.submit=submitRemoteText;',ctx);
@@ -42,4 +42,12 @@ test('changed pairing does not consume a new context draft',async()=>{
  let finish;const f=fixture(()=>new Promise(r=>finish=r));
  const first=f.submit('desktop');f.state.token='different';finish({ok:true});
  await first;assert.equal(f.field.value,'entered text');
+});
+
+test('a hidden screen cannot send or consume the preserved draft',async()=>{
+ const f=fixture(()=>({ok:true}));
+ f.state.visible=false;
+ await assert.rejects(f.submit('desktop'),/No input was sent/);
+ assert.equal(f.calls.length,0);
+ assert.equal(f.field.value,'entered text');
 });

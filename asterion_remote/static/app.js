@@ -3,6 +3,7 @@ const $ = (q) => document.querySelector(q);
 const state = {token:'', page:'desktop', device:'', job:'', selectedFile:'', imageUrl:null, phoneUrl:null, desktopRight:false, busy:false, phoneInfo:null};
 const embedded = new URLSearchParams(location.search).get('embedded')==='1';
 if(embedded)document.body.classList.add('embedded');
+state.embeddedScreenVisible=!embedded;
 const api = '/api/v1';
 let frameTimer;let live=null;let liveRetry=null;
 let liveTarget=null,liveRequestId=0,liveStarted=0,screenEpoch=0;
@@ -14,6 +15,8 @@ function clearPendingInputs(error){
   livePending.clear();
 }
 async function controlInput(source,payload){
+  if(!screenVisible()||state.page!==(source==='desktop'?'desktop':'android'))
+    throw new Error('Remote screen is not active. No input was sent.');
   // A single live authenticated LAN socket carries frames and input acknowledgements.
   // Fall back to the existing authorized local REST route if WebSocket is unavailable.
   if(!live||live.readyState!==WebSocket.OPEN||liveTarget!==source){
@@ -93,12 +96,16 @@ async function connect(){
  }
 }
 // BEGIN authenticated frame admission
+function screenVisible(){
+ return !document.hidden&&state.embeddedScreenVisible!==false;
+}
 function frameQueue(img){
  let q=decodedQueues.get(img);
  if(!q){q={generation:0,active:false,pending:null,displayed:null,lastAt:-1};decodedQueues.set(img,q);}
  return q;
 }
 function freshFrame(img,now=performance.now()){
+ if(!screenVisible())return false;
  const stamp=img.dataset.frameAt;
  if(typeof stamp!=='string'||stamp==='')return false;
  const age=now-Number(stamp);
@@ -118,7 +125,7 @@ function screenContext(target){
   target,monitor:target==='desktop'?String($('#desktop-monitor').value):null};
 }
 function contextCurrent(ctx){
- return ctx.epoch===screenEpoch&&ctx.token===state.token&&!!ctx.token&&ctx.page===state.page&&
+ return screenVisible()&&ctx.epoch===screenEpoch&&ctx.token===state.token&&!!ctx.token&&ctx.page===state.page&&
   ctx.device===state.device&&(ctx.target!=='desktop'||ctx.monitor===String($('#desktop-monitor').value));
 }
 async function decodeWithinBudget(img){
@@ -178,7 +185,7 @@ function showDecodedFrame(img,blob,placeholder,key,current,at=performance.now())
  });
 }
 async function shot(url,img,placeholder,key){
- if(!state.token)return false;
+ if(!screenVisible()||!state.token)return false;
  const ctx=screenContext(key==='imageUrl'?'desktop':'phone'),at=performance.now();
  const generation=frameQueue(img).generation;
  const current=()=>contextCurrent(ctx)&&frameQueue(img).generation===generation;
@@ -188,14 +195,15 @@ async function shot(url,img,placeholder,key){
 }
 // END authenticated frame admission
 async function screen(){
- if(!state.token||state.busy)return;
+ if(!screenVisible()||!state.token||state.busy)return;
  state.busy=true;
  try{
    if(state.page==='android'&&state.device==='native'&&state.phoneInfo?.capture===false){
+     const route=screenContext('phone');
      // A cached paused flag must not permanently suppress capture after
      // the owner accepts Android's normal screen-sharing consent.
      const current=await request('/phone/health');
-     if(state.page!=='android'||state.device!=='native')return;
+     if(!contextCurrent(route))return;
      state.phoneInfo=current;
      if(!current.capture){phoneStatus('Phone connected · Screen sharing is paused. Start it in Control.');return;}
      if(!live)startLive();
@@ -648,8 +656,14 @@ function resetLiveScreen(){
  invalidateFrame($('#desktop-image'),'#desktop-empty','imageUrl','Waiting for fresh authorized Windows pixels.');
  invalidateFrame($('#android-image'),'#android-empty','phoneUrl','Waiting for fresh authorized phone pixels.');
 }
+function setEmbeddedScreenVisible(active){
+ if(state.embeddedScreenVisible===active)return true;
+ state.embeddedScreenVisible=active===true;
+ if(screenVisible())startLive();else resetLiveScreen();
+ return true;
+}
 function checkScreenRefresh(){
- if(!state.token)return;
+ if(!screenVisible()||!state.token)return;
  if(state.page==='android'&&!state.device&&!phoneDiscoveryPending&&performance.now()-phoneDiscoveryAt>=10000)
    discover().catch(e=>phoneStatus(friendlyError(e)));
  const target=state.page==='desktop'?'desktop':state.page==='android'&&state.device?'phone':null;
@@ -673,7 +687,7 @@ function checkScreenRefresh(){
 function startScreenRefresh(){clearInterval(frameTimer);frameTimer=setInterval(checkScreenRefresh,1600);}
 function startLive(){
  resetLiveScreen();
- if(!state.token)return;
+ if(!screenVisible()||!state.token)return;
  if(state.page==='android'&&state.device==='native'&&state.phoneInfo?.capture===false)return;
  const target=state.page==='desktop'?'desktop':state.page==='android'&&state.device==='native'?'phone':null;
  if(!target)return;
@@ -858,6 +872,7 @@ async function submitRemoteText(source){
  const field=$(source==='desktop'?'#desktop-text':'#android-text');
  const button=$(source==='desktop'?'#desktop-type':'#android-type');
  if(button.disabled)return false;
+ if(!screenVisible())throw Error('Remote screen is not active. No input was sent.');
  const draft=field.value;
  if(!draft)return false;
  const context={token:state.token,device:state.device,page:state.page};
@@ -1473,15 +1488,22 @@ function bindTransferUi(){
 }
 // END paired transfer workspace
 
+document.addEventListener('visibilitychange',()=>{
+ if(screenVisible())startLive();else resetLiveScreen();
+});
+function desktopKey(key){
+ if(!screenVisible()||state.page!=='desktop')throw Error('Remote screen is not active. No input was sent.');
+ return request('/input',{method:'POST',body:{action:'press',keys:[key]}});
+}
 function bind(id,fn){$(id).addEventListener('click',async()=>{try{await fn()}catch(e){toast(e.message)}})}
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 bind('#connect',connect);bind('#reconnect',connect);$('#token').addEventListener('keydown',e=>{if(e.key==='Enter')connect()});
 bind('#desktop-shot',screen);$('#desktop-monitor').addEventListener('change',startLive);bind('#android-shot',screen);bind('#refresh-devices',discover);
 $('#device-select').addEventListener('change',e=>{state.device=e.target.value;startLive();if(!live)screen()});
 $('#desktop-fps').addEventListener('change',startLive);
-bind('#desktop-backspace',()=>request('/input',{method:'POST',body:{action:'press',keys:['backspace']}}));
-bind('#desktop-enter',()=>request('/input',{method:'POST',body:{action:'press',keys:['enter']}}));
-bind('#desktop-escape',()=>request('/input',{method:'POST',body:{action:'press',keys:['esc']}}));
+bind('#desktop-backspace',()=>desktopKey('backspace'));
+bind('#desktop-enter',()=>desktopKey('enter'));
+bind('#desktop-escape',()=>desktopKey('esc'));
 bind('#desktop-right',()=>{state.desktopRight=!state.desktopRight;$('#desktop-right').textContent='Right-click mode: '+(state.desktopRight?'ON':'OFF')});
 bind('#desktop-type',()=>submitRemoteText('desktop'));
 document.querySelectorAll('[data-android-key]').forEach(b=>b.addEventListener('click',()=>androidAction({action:'key',key:b.dataset.androidKey}).catch(e=>toast(e.message))));

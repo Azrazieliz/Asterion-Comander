@@ -37,7 +37,7 @@ function fixture(){
   WebSocket:Socket,location:{protocol:'http:',host:'localhost:8765'},clearPendingInputs:()=>{},phoneStatus:()=>{},
   document:{querySelector:()=>null},toast:()=>{},screen:()=>{},friendlyError:e=>String(e)});
  vm.runInContext('let live=null,liveTarget=null,liveStarted=0,liveRetry=null,screenEpoch=0,frameTimer;const FRAME_MAX_AGE=5000,STREAM_START_GRACE=10000,decodedQueues=new WeakMap();'+frames+live+
-  ';globalThis.ui={showDecodedFrame,invalidateFrame,freshFrame,screenContext,contextCurrent,startLive,checkScreenRefresh,resetLiveScreen};',context);
+  ';globalThis.ui={showDecodedFrame,invalidateFrame,freshFrame,screenContext,contextCurrent,startLive,checkScreenRefresh,resetLiveScreen,setEmbeddedScreenVisible};',context);
  function blob(width=640,height=480,extra={}){return {size:200,type:'image/jpeg',width,height,...extra};}
  const img=$('#desktop-image');
  function submit(data,at=now,current=()=>true){return context.ui.showDecodedFrame(img,data,'#desktop-empty','imageUrl',current,at);}
@@ -134,4 +134,21 @@ test('a paired but temporarily unreachable phone remains eligible for display re
  assert.equal(pending.info,null);
  assert.equal(pending.reachable,false);
  assert.equal(context.selectPhone({paired:false,reachable:false}),null);
+});
+
+test('hiding the embedded viewer drops its socket and delayed decode, then opens a fresh lane',async()=>{
+ const f=fixture();f.ui.startLive();
+ const first=f.sockets[0];
+ const ctx=f.ui.screenContext('desktop');
+ const late=f.submit(f.blob(640,480,{hold:true}),f.now(),()=>f.ui.contextCurrent(ctx));
+ f.ui.setEmbeddedScreenVisible(false);
+ f.ui.checkScreenRefresh();
+ f.deferred.shift()();
+ assert.equal(await late,false);
+ assert.equal(first.closed,true);
+ assert.equal(f.sockets.length,1);
+ assert.equal(f.ui.freshFrame(f.img),false);
+ f.ui.setEmbeddedScreenVisible(true);
+ assert.equal(f.sockets.length,2);
+ assert.equal(f.ui.contextCurrent(ctx),false);
 });
