@@ -14,9 +14,12 @@ final class VoiceSessionTraceProbe {
             }
         };
         try{
-            PendingVoiceStore.save(context,"fixture command","en-US");
+            android.content.SharedPreferences record=context.getSharedPreferences("pending_voice_owner_v1",android.content.Context.MODE_PRIVATE);
+            PendingVoiceStore.save(context,"fixture command","en-US","chatgpt");
+            require("chatgpt".equals(PendingVoiceStore.restoreRoute(context)),"original recipient restored");
+            require(PendingVoiceStore.claimForDispatch(context,"fixture command","en-US","native").isEmpty(),"cannot retarget before either route claims");
             require(PendingVoiceStore.claimForDispatch(context,"different command","en-US","chatgpt").isEmpty(),"wrong text refused");
-            require(PendingVoiceStore.claimForDispatch(context,"fixture command","fr-FR","native").isEmpty(),"wrong locale refused");
+            require(PendingVoiceStore.claimForDispatch(context,"fixture command","fr-FR","chatgpt").isEmpty(),"wrong locale refused");
             String first=PendingVoiceStore.claimForDispatch(context,"fixture command","en-US","chatgpt");
             require(!first.isEmpty()&&PendingVoiceStore.claimCurrent(context,first),"actual encrypted chat dispatch claim");
             require(PendingVoiceStore.restore(context).isEmpty(),"claimed command cannot replay");
@@ -24,10 +27,27 @@ final class VoiceSessionTraceProbe {
             require(!PendingVoiceStore.releaseClaim(context,"unrelated")&&PendingVoiceStore.claimCurrent(context,first),"wrong release refused");
             require(PendingVoiceStore.releaseClaim(context,first),"exact not-dispatched release");
             require(PendingVoiceStore.restore(context).equals("fixture command"),"explicit release restores only original");
-            String second=PendingVoiceStore.claimForDispatch(context,"fixture command","en-US","native");
-            require(!second.isEmpty()&&!second.equals(first),"fresh exact native claim");
+            require(PendingVoiceStore.claimForDispatch(context,"fixture command","en-US","native").isEmpty(),"explicit release does not change recipient");
+            String second=PendingVoiceStore.claimForDispatch(context,"fixture command","en-US","chatgpt");
+            require(!second.isEmpty()&&!second.equals(first),"fresh exact route claim");
+            require(record.edit().putLong("created",1L).commit(),"simulate clock expiry");
+            require(PendingVoiceStore.restore(context).isEmpty()&&PendingVoiceStore.claimCurrent(context,second),"uncertain receipt does not expire or replay");
             require(!PendingVoiceStore.clearClaim(context,first)&&PendingVoiceStore.claimCurrent(context,second),"late callback cannot clear later claim");
             require(PendingVoiceStore.clearClaim(context,second)&&!PendingVoiceStore.hasSaved(context),"exact finalization");
+
+            PendingVoiceStore.save(context,"private fixture","en-US","native");
+            require(record.edit().putString("saved_route","chatgpt").commit(),"simulate modifying route metadata");
+            require(PendingVoiceStore.claimForDispatch(context,"private fixture","en-US","chatgpt").isEmpty(),"encrypted text rejects changed recipient metadata");
+            require(!PendingVoiceStore.hasSaved(context),"tampered data retired without dispatch");
+
+            PendingVoiceStore.save(context,"legacy fixture","en-US","native");
+            require(record.edit().putInt("format",2).remove("saved_route").commit(),"simulate legacy metadata");
+            require(PendingVoiceStore.restore(context).isEmpty()&&PendingVoiceStore.requiresReview(context),"unbound legacy record retained for explicit review only");
+            require(PendingVoiceStore.claimForDispatch(context,"legacy fixture","en-US","native").isEmpty(),"legacy cannot acquire guessed recipient");
+            PendingVoiceStore.clear(context);
+            PendingVoiceStore.save(context,"expired fixture","en-US","native");
+            require(record.edit().putLong("created",1L).commit(),"simulate pending expiry");
+            require(PendingVoiceStore.restore(context).isEmpty()&&!PendingVoiceStore.hasSaved(context),"expired unclaimed data cannot be dispatched");
         }finally{PendingVoiceStore.clear(context);}
     }
     static void run()throws Exception{

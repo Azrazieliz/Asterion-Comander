@@ -14,7 +14,8 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /** One encrypted owner voice command pending Android unlock; never stores raw audio.
- * Clear after verified or uncertain submission to prevent replay.
+ * Pending commands are bound to their recipient, language and admission time.
+ * An uncertain dispatch claim is retained to prevent replay until explicit review.
  */
 final class PendingVoiceStore {
   private PendingVoiceStore(){}
@@ -37,66 +38,78 @@ final class PendingVoiceStore {
       .setKeySize(256).build());
     return generator.generateKey();
   }
-  static synchronized void save(Context context,String message)throws Exception{
-    save(context,message,VoiceLanguageSettings.locale(context));
+  private static final int ROUTE_BOUND_FORMAT=3;
+  private static boolean validRoute(String route){return "native".equals(route)||"chatgpt".equals(route);}
+  private static byte[] authenticatedContext(String locale,String route,long created){
+    return ("voice-dispatch-v3:"+locale+":"+route+":"+created).getBytes(StandardCharsets.UTF_8);
   }
-  static synchronized void save(Context context,String message,String locale)throws Exception{
+  static synchronized void save(Context context,String message,String locale,String route)throws Exception{
     String language=VoiceReplyPolicy.canonicalLocale(locale);
-    if(hasNativeClaim(context))throw new IllegalStateException("Previous submission requires review");
+    if(!validRoute(route))throw new IllegalArgumentException("Invalid voice route");
+    if(requiresReview(context))throw new IllegalStateException("Previous submission requires review");
+    if(hasSaved(context))throw new IllegalStateException("An earlier spoken request is still retained");
     if(message==null||message.isBlank()||message.length()>MAX_TEXT)
       throw new IllegalArgumentException("Invalid voice command");
+    long created=System.currentTimeMillis();
     Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
     cipher.init(Cipher.ENCRYPT_MODE,key());
-    cipher.updateAAD(("voice-language-v2:"+language).getBytes(StandardCharsets.UTF_8));
-    byte[] encrypted=cipher.doFinal(message.getBytes(StandardCharsets.UTF_8));
+    cipher.updateAAD(authenticatedContext(language,route,created));
+    byte[] plain=message.getBytes(StandardCharsets.UTF_8),encrypted;
+    try{encrypted=cipher.doFinal(plain);}finally{Arrays.fill(plain,(byte)0);}
     byte[] nonce=cipher.getIV();
     if(nonce.length!=12)throw new IllegalStateException("Unexpected AES nonce");
     byte[] combined=new byte[nonce.length+encrypted.length];
-    System.arraycopy(nonce,0,combined,0,nonce.length);
-    System.arraycopy(encrypted,0,combined,nonce.length,encrypted.length);
-    if(!prefs(context).edit().putString("ciphertext",
-        Base64.encodeToString(combined,Base64.NO_WRAP))
-      .putString("locale",language).putInt("format",2)
-      .putLong("created",System.currentTimeMillis()).remove("dispatch_claimed").remove("claim_id").remove("claim_route").commit())
-      throw new IllegalStateException("Could not persist pending voice command");
-    Arrays.fill(combined,(byte)0);
+    try{
+      System.arraycopy(nonce,0,combined,0,nonce.length);
+      System.arraycopy(encrypted,0,combined,nonce.length,encrypted.length);
+      if(!prefs(context).edit().putString("ciphertext",Base64.encodeToString(combined,Base64.NO_WRAP))
+        .putString("locale",language).putString("saved_route",route).putInt("format",ROUTE_BOUND_FORMAT)
+        .putLong("created",created).commit())
+        throw new IllegalStateException("Could not persist pending voice command");
+    }finally{Arrays.fill(combined,(byte)0);Arrays.fill(encrypted,(byte)0);}
   }
   static synchronized String restore(Context context){
     SharedPreferences p=prefs(context);
-    long created=p.getLong("created",0L);
-    if(created<=0||System.currentTimeMillis()<created||
-       System.currentTimeMillis()-created>MAX_AGE_MS){
-      clear(context);return "";
-    }
-    if(p.getBoolean("dispatch_claimed",false))return ""; // uncertain submission is never replayed
+    // An uncertain send is review evidence, not an expiring pending job.
+    if(p.getBoolean("dispatch_claimed",false))return "";
+    String raw=p.getString("ciphertext","");
+    if(raw.isEmpty())return "";
+    // Old encrypted records did not authenticate any recipient. Never infer
+    // it from today's preference or upgrade and automatically send them.
+    if(p.getInt("format",1)!=ROUTE_BOUND_FORMAT)return "";
+    long created=p.getLong("created",0L),now=System.currentTimeMillis();
+    if(created<=0||now<created||now-created>MAX_AGE_MS){clearRecord(context);return "";}
     try{
-      String raw=p.getString("ciphertext","");
-      if(raw.isEmpty())return "";
+      String route=p.getString("saved_route","");
+      if(!validRoute(route))throw new IllegalArgumentException("Invalid stored voice route");
       byte[] bytes=Base64.decode(raw,Base64.NO_WRAP);
       if(bytes.length<=12||bytes.length>MAX_TEXT*4+64)throw new IllegalArgumentException("Invalid record");
-      byte[] iv=Arrays.copyOfRange(bytes,0,12);
-      byte[] ciphertext=Arrays.copyOfRange(bytes,12,bytes.length);
       Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-      cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,iv));
-      int format=p.getInt("format",1);
-      if(format==2)cipher.updateAAD(("voice-language-v2:"+restoreLocale(context)).getBytes(StandardCharsets.UTF_8));
-      else if(format!=1)throw new IllegalArgumentException("Invalid voice record format");
-      String message=new String(cipher.doFinal(ciphertext),StandardCharsets.UTF_8);
-      return message.length()<=MAX_TEXT?message:"";
+      cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,bytes,0,12));
+      cipher.updateAAD(authenticatedContext(restoreLocale(context),route,created));
+      byte[] plain=cipher.doFinal(bytes,12,bytes.length-12);
+      try{
+        String message=new String(plain,StandardCharsets.UTF_8);
+        if(message.isBlank()||message.length()>MAX_TEXT)throw new IllegalArgumentException("Invalid voice record text");
+        return message;
+      }finally{Arrays.fill(plain,(byte)0);Arrays.fill(bytes,(byte)0);}
     }catch(Exception invalid){
-      clear(context);return "";
+      clearRecord(context);return "";
     }
   }
   static synchronized String restoreLocale(Context context){
-    SharedPreferences p=prefs(context);
-    return p.getInt("format",1)==2?VoiceReplyPolicy.canonicalLocale(p.getString("locale","")):"en-US";
+    return VoiceReplyPolicy.canonicalLocale(prefs(context).getString("locale",""));
   }
-  /** One exact durable claim shared by both voice routes. */
+  static synchronized String restoreRoute(Context context){
+    SharedPreferences p=prefs(context);
+    return p.getInt("format",1)==ROUTE_BOUND_FORMAT?p.getString("saved_route",""):"";
+  }
+  /** One durable claim for the original authenticated recipient only. */
   static synchronized String claimForDispatch(Context context,String message,String locale,String route)throws Exception{
-    if(!"native".equals(route)&&!"chatgpt".equals(route))throw new IllegalArgumentException("Invalid voice route");
+    if(!validRoute(route))throw new IllegalArgumentException("Invalid voice route");
     SharedPreferences p=prefs(context);
     if(p.getBoolean("dispatch_claimed",false))return "";
-    if(message==null||message.isBlank()||!message.equals(restore(context))||
+    if(message==null||message.isBlank()||!route.equals(restoreRoute(context))||!message.equals(restore(context))||
         !VoiceReplyPolicy.canonicalLocale(locale).equals(restoreLocale(context)))return "";
     String id=java.util.UUID.randomUUID().toString();
     if(!p.edit().putBoolean("dispatch_claimed",true).putString("claim_id",id).putString("claim_route",route).commit())
@@ -119,12 +132,15 @@ final class PendingVoiceStore {
   static synchronized boolean hasNativeClaim(Context context){
     return prefs(context).getBoolean("dispatch_claimed",false);
   }
+  static synchronized boolean requiresReview(Context context){
+    return hasNativeClaim(context)||(hasSaved(context)&&prefs(context).getInt("format",1)!=ROUTE_BOUND_FORMAT);
+  }
   static synchronized boolean hasSaved(Context context){
     return !prefs(context).getString("ciphertext","").isEmpty();
   }
   private static boolean clearRecord(Context context){
     return prefs(context).edit().remove("ciphertext").remove("created").remove("dispatch_claimed")
-      .remove("claim_id").remove("claim_route").remove("locale").remove("format").commit();
+      .remove("claim_id").remove("claim_route").remove("locale").remove("saved_route").remove("format").commit();
   }
   static synchronized void clear(Context context){clearRecord(context);}
 }

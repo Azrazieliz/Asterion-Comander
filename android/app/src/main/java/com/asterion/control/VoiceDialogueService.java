@@ -113,7 +113,7 @@ public final class VoiceDialogueService extends Service {
   private static final long VOICE_WAKE_MAX_MS=150000L;
   private PowerManager.WakeLock speechWakeLock;
   private volatile boolean pendingOwnerTalk=false;
-  private volatile String pendingOwnerSpeech="",pendingSpeechLocale="en-US";
+  private volatile String pendingOwnerSpeech="",pendingSpeechLocale="en-US",pendingSpeechRoute="";
   private final AtomicBoolean voiceRequestDispatching=new AtomicBoolean(false);
   private volatile long lastVoiceDispatchAt=0L;
   private volatile long lastChatForegroundRequestAt=0L;
@@ -207,7 +207,7 @@ public final class VoiceDialogueService extends Service {
     return active==this&&ambientEnabled&&!audioPausedByOwner&&
       VoiceTransportPolicy.wakeMayStart(phase,consumed,ambientCapture||listener!=null||ownerCommandMode||
         pendingOwnerTalk||pendingLocalTest||!pendingTestId.isEmpty()||!pendingOwnerSpeech.isEmpty()||
-        nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.hasNativeClaim(this));
+        nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.requiresReview(this));
   }
   private synchronized void scheduleAmbient(long delayMs){
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
@@ -238,7 +238,7 @@ public final class VoiceDialogueService extends Service {
       scheduleAmbient(Math.min(30000L,1000L*(1L<<Math.min(5,ambientErrors))));
     }
   }
-  private void onAmbientTranscript(String heard){
+  private void onAmbientTranscript(String heard,String admittedRoute){
     final long now=android.os.SystemClock.elapsedRealtime();
     VoiceWakeWords.Decision parsed=VoiceWakeWords.decide(
       heard,ambientAwaitingCommand,lastWakePhraseAtMs,now);
@@ -251,20 +251,24 @@ public final class VoiceDialogueService extends Service {
       }
     }
     if(!parsed.command.isEmpty()){
-      ownerDispatchRetryCount=0;
-      pendingSpeechLocale=listeningLocale;
-      pendingOwnerSpeech=parsed.command;
-      try{PendingVoiceStore.save(this,parsed.command,pendingSpeechLocale);}
-      catch(Exception saveFailure){
-        lastVoiceDispatch="recognized_not_persisted";
-        state("awaiting_device","Voice command held in memory only");
-      }
-      lastVoiceDispatch="recognized_ambient_wake";
-      onChatWindowVisible();
+      retainOwnerSpeech(parsed.command,admittedRoute,"recognized_ambient_wake");
     }else if(ambientEnabled){
       state("ambient_ready","");
       scheduleAmbient(300L);
     }
+  }
+  private void retainOwnerSpeech(String spoken,String route,String observed){
+    String language=listeningLocale;
+    ownerDispatchRetryCount=0;
+    try{PendingVoiceStore.save(this,spoken,language,route);}
+    catch(Exception failure){
+      lastVoiceDispatch="recognized_not_persisted";
+      state("failed","Voice command was not submitted. Review any retained request or record again.");
+      return;
+    }
+    pendingSpeechLocale=language;pendingSpeechRoute=route;
+    pendingOwnerSpeech=spoken;lastVoiceDispatch=observed;
+    onChatWindowVisible();
   }
   static void ensureOwnerRequestedAlwaysOn(Context owner){
     if(owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
@@ -292,7 +296,7 @@ public final class VoiceDialogueService extends Service {
     pendingTestId="";
     try{
       if(!VoiceTransportPolicy.canInterrupt(!pendingOwnerSpeech.isEmpty(),voiceRequestDispatching.get(),
-          nativeVoiceBusy,PendingVoiceStore.hasNativeClaim(this))||ownerCommandMode||
+          nativeVoiceBusy,PendingVoiceStore.requiresReview(this))||ownerCommandMode||
           (!ambientCapture&&("speaking".equals(phase)||"processing".equals(phase)||"listening".equals(phase)||"fallback".equals(phase)))||
           ("answered".equals(phase)&&!consumed)){
         testReceipt(id,"rejected","Finish or review the active voice exchange first.");
@@ -380,9 +384,14 @@ public final class VoiceDialogueService extends Service {
     super.onCreate();
     pendingOwnerSpeech=PendingVoiceStore.restore(this);
     pendingRestored=!pendingOwnerSpeech.isEmpty();
-    if(pendingRestored)pendingSpeechLocale=PendingVoiceStore.restoreLocale(this);
-    if(pendingRestored)lastVoiceDispatch="restored_pending_voice";
-    else if(PendingVoiceStore.hasNativeClaim(this))lastVoiceDispatch="native_submission_uncertain_review_history";
+    if(pendingRestored){
+      pendingSpeechLocale=PendingVoiceStore.restoreLocale(this);
+      pendingSpeechRoute=PendingVoiceStore.restoreRoute(this);
+      lastVoiceDispatch="restored_pending_voice";
+    }else if(PendingVoiceStore.requiresReview(this)){
+      lastVoiceDispatch="pending_voice_requires_review";
+      state("failed","Retained voice record requires review. It will not be sent automatically.");
+    }
     unlockedReceiver=new BroadcastReceiver(){
       @Override public void onReceive(Context context,Intent intent){
         if(active==VoiceDialogueService.this)onChatWindowVisible();
@@ -482,7 +491,7 @@ public final class VoiceDialogueService extends Service {
     // microphone, speaker, outstanding answer or already admitted request.
     if(!ambientCapture&&!VoiceTransportPolicy.wakeMayStart(phase,consumed,
         listener!=null||ownerCommandMode||nativeVoiceBusy||voiceRequestDispatching.get()||
-        !pendingOwnerSpeech.isEmpty()||PendingVoiceStore.hasNativeClaim(this)))return;
+        !pendingOwnerSpeech.isEmpty()||PendingVoiceStore.requiresReview(this)))return;
     try{beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));}
     catch(Exception e){state("failed","Voice start failed: "+e.getMessage());}
   }
@@ -541,7 +550,7 @@ public final class VoiceDialogueService extends Service {
       if(!text.equals(question)||!languageTag.equals(listeningLocale))throw new IllegalStateException("Question ID was already used");
       return report();  // Safe retry: never speak a question twice.
     }
-    if(!pendingOwnerSpeech.isEmpty()||nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.hasNativeClaim(this))
+    if(!pendingOwnerSpeech.isEmpty()||nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.requiresReview(this))
       throw new IllegalStateException("Review or finish the admitted voice request first");
     if(ambientCapture)cancelAmbient();
     if("fallback".equals(phase)||"speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase))
@@ -751,6 +760,7 @@ public final class VoiceDialogueService extends Service {
       :SpeechRecognizer.createSpeechRecognizer(this);
     listener=source;
     final long generation=++recognitionGeneration;
+    final String commandRoute=nativeOwnerRoute(this)?"native":"chatgpt";
     scheduleDeadline(id,ambientCapture?20000L:ANSWER_TIMEOUT_MS);
     source.setRecognitionListener(new RecognitionListener(){
       @Override public void onReadyForSpeech(Bundle extras){
@@ -814,7 +824,7 @@ public final class VoiceDialogueService extends Service {
             String detected=transcript;
             transcript="";
             state("ambient_ready","");
-            onAmbientTranscript(detected);
+            onAmbientTranscript(detected,commandRoute);
             return;
           }
           boolean command=ownerCommandMode;
@@ -826,14 +836,7 @@ public final class VoiceDialogueService extends Service {
           if(command&&!transcript.isEmpty()){
             releaseAudioFocus();
             releaseCpuForExchange();
-            pendingSpeechLocale=listeningLocale;
-            pendingOwnerSpeech=transcript;
-            try{PendingVoiceStore.save(VoiceDialogueService.this,transcript,pendingSpeechLocale);}
-            catch(Exception failure){
-              state("awaiting_device","Voice command not persisted; device storage unavailable");
-            }
-            lastVoiceDispatch="recognized";
-            onChatWindowVisible();
+            retainOwnerSpeech(transcript,commandRoute,"recognized");
           }
         }
       }
@@ -881,7 +884,7 @@ public final class VoiceDialogueService extends Service {
   synchronized JSONObject beginOwnerVoiceControl(String locale)throws Exception{
     if(active!=this)throw new IllegalStateException("Enable voice session first");
     if(ownerCommandMode||nativeVoiceBusy)throw new IllegalStateException("Voice command already running");
-    if(PendingVoiceStore.hasNativeClaim(this))throw new IllegalStateException("Previous submission uncertain; review assistant history and stop/restart voice");
+    if(PendingVoiceStore.requiresReview(this))throw new IllegalStateException("Previous submission uncertain; review assistant history and stop/restart voice");
     if(!pendingOwnerSpeech.isEmpty())
       throw new IllegalStateException("Previous spoken instruction is waiting for dispatch");
     ownerCommandMode=true;
@@ -947,7 +950,10 @@ public final class VoiceDialogueService extends Service {
     lastVoiceDispatchAt=now;
     try{voiceControlWorker.execute(()->{
       try{dispatchOwnerVoiceRequest();}
-      finally{voiceRequestDispatching.set(false);}
+      finally{
+        voiceRequestDispatching.set(false);
+        if("failed".equals(phase)&&wakeMayStart())scheduleAmbient(800L);
+      }
     });}catch(java.util.concurrent.RejectedExecutionException stopped){voiceRequestDispatching.set(false);}
   }
   private void retryOwnerVoiceWhenChatReady(){
@@ -975,10 +981,26 @@ public final class VoiceDialogueService extends Service {
       if(manager!=null)manager.notify(NOTIFICATION_ID,notification());
     }catch(Exception ignored){}
   }
+  private boolean boundVoiceRequestAvailable(String route,String spoken){
+    if(active!=this||spoken.isEmpty())return false;
+    String currentRoute=nativeOwnerRoute(this)?"native":"chatgpt";
+    if(!route.equals(currentRoute)||!route.equals(pendingSpeechRoute)){
+      lastVoiceDispatch="saved_voice_route_changed";
+      state("awaiting_device","Voice request not sent: its recorded assistant route does not match the current setting.");
+      refreshVoiceNotification();return false;
+    }
+    if(!route.equals(PendingVoiceStore.restoreRoute(this))||!spoken.equals(PendingVoiceStore.restore(this))){
+      pendingOwnerSpeech="";pendingRestored=false;
+      lastVoiceDispatch="saved_voice_record_unavailable";
+      state("failed","Voice request expired or requires review. It was not submitted or re-queued.");
+      refreshVoiceNotification();return false;
+    }
+    return true;
+  }
   private void dispatchOwnerVoiceRequest(){
-    if(nativeOwnerRoute(this)){ui.post(this::dispatchNativeOwnerVoice);return;}
-    String spoken=pendingOwnerSpeech;
-    if(active!=this||spoken.isEmpty())return;
+    String spoken=pendingOwnerSpeech,route=pendingSpeechRoute;
+    if(!boundVoiceRequestAvailable(route,spoken))return;
+    if("native".equals(route)){ui.post(this::dispatchNativeOwnerVoice);return;}
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
     KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
     if(power==null||!power.isInteractive()||(lock!=null&&lock.isDeviceLocked())){
@@ -1026,7 +1048,6 @@ public final class VoiceDialogueService extends Service {
     String claim="";
     try{
       if(active!=this||nativeOwnerRoute(this)||!spoken.equals(pendingOwnerSpeech))return;
-      if(!PendingVoiceStore.hasSaved(this))PendingVoiceStore.save(this,spoken,pendingSpeechLocale);
       claim=PendingVoiceStore.claimForDispatch(this,spoken,pendingSpeechLocale,"chatgpt");
       if(claim.isEmpty()){
         lastVoiceDispatch="voice_claim_unavailable";
@@ -1063,7 +1084,9 @@ public final class VoiceDialogueService extends Service {
     refreshVoiceNotification();
   }
   private void dispatchNativeOwnerVoice(){
-    if(active!=this||!nativeOwnerRoute(this)||pendingOwnerSpeech.isEmpty()||nativeVoiceBusy)return;
+    if(active!=this||pendingOwnerSpeech.isEmpty()||nativeVoiceBusy)return;
+    String spoken=pendingOwnerSpeech;
+    if(!boundVoiceRequestAvailable("native",spoken))return;
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
     KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
     if(power==null||!power.isInteractive()||(lock!=null&&lock.isDeviceLocked())){
@@ -1076,16 +1099,17 @@ public final class VoiceDialogueService extends Service {
       state("awaiting_device","Native assistant is busy; spoken request retained");
       retryOwnerVoiceWhenChatReady();refreshVoiceNotification();return;
     }
-    String spoken=pendingOwnerSpeech;
     final String responseLocale=pendingSpeechLocale;
     String claim="";
     try{
-      if(!PendingVoiceStore.hasSaved(this))PendingVoiceStore.save(this,spoken,responseLocale);
       claim=PendingVoiceStore.claimForDispatch(this,spoken,responseLocale,"native");
       if(claim.isEmpty()){
         lastVoiceDispatch="native_submission_uncertain_review_history";
         state("failed","Review native assistant history before retrying");
         refreshVoiceNotification();return;
+      }
+      if(active!=this||!nativeOwnerRoute(this)){
+        PendingVoiceStore.releaseClaim(this,claim);return;
       }
       final String dispatchClaim=claim;
       nativeVoiceBusy=true;
@@ -1171,7 +1195,7 @@ public final class VoiceDialogueService extends Service {
     if(Looper.myLooper()!=Looper.getMainLooper()||active!=this)
       throw new IllegalStateException("Interrupt audio from the active phone interface");
     if(!VoiceTransportPolicy.canInterrupt(!pendingOwnerSpeech.isEmpty(),voiceRequestDispatching.get(),
-        nativeVoiceBusy,PendingVoiceStore.hasNativeClaim(this)))
+        nativeVoiceBusy,PendingVoiceStore.requiresReview(this)))
       throw new IllegalStateException("Review the pending or admitted request; audio interruption cannot cancel its execution");
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
     ambientRetry=null;ambientCapture=false;ambientAwaitingCommand=false;
@@ -1205,6 +1229,8 @@ public final class VoiceDialogueService extends Service {
       .put("voice_control_active",ownerCommandMode||nativeVoiceBusy)
       .put("owner_voice_route",nativeOwnerRoute(this)?"native":"chatgpt")
       .put("native_submission_claimed",PendingVoiceStore.hasNativeClaim(this))
+      .put("retained_voice_requires_review",PendingVoiceStore.requiresReview(this))
+      .put("pending_voice_route",pendingOwnerSpeech.isEmpty()?"":pendingSpeechRoute)
       .put("voice_dispatch_claim_route",PendingVoiceStore.claimRoute(this))
       .put("always_listening_enabled",ambientEnabled&&!audioPausedByOwner)
       .put("wake_requested",ambientEnabled)
