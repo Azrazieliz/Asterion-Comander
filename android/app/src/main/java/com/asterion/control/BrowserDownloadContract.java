@@ -73,6 +73,14 @@ final class BrowserDownloadContract {
         for(byte b:digest.digest())hash.append(Character.forDigit((b&255)>>>4,16)).append(Character.forDigit(b&15,16));
         return new DestinationEvidence(length,hash.toString());
     }
+    /** Decode only a modest thumbnail and reject implausible source bounds
+     * instead of reserving memory based on untrusted file dimensions. */
+    static int previewSampleSize(int width,int height){
+        if(width<=0||height<=0||width>24000||height>24000||(long)width*height>96_000_000L)return 0;
+        int sample=1,largest=Math.max(width,height);
+        while((largest+sample-1)/sample>1280)sample*=2;
+        return sample;
+    }
     static boolean terminal(String status){
         return "completed".equals(status)||"failed".equals(status)||"rejected".equals(status)||
             "cancelled".equals(status)||"canceled".equals(status);

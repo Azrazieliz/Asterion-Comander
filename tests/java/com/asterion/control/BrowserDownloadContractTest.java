@@ -52,6 +52,14 @@ public final class BrowserDownloadContractTest {
             "https://example.com@evil.example/file","https://evil.example/?example.com","data:text/plain,file","\\evil.example",""}){
             expect(BrowserDownloadContract.authenticatedRedirect(original,target,origin)==null,true);
         }
+        expect(BrowserDownloadContract.previewSampleSize(1280,720)==1,true);
+        expect(BrowserDownloadContract.previewSampleSize(1281,720)==2,true);
+        expect(BrowserDownloadContract.previewSampleSize(4000,3000)==4,true);
+        expect(BrowserDownloadContract.previewSampleSize(127,24000)==32,true);
+        expect(BrowserDownloadContract.previewSampleSize(24001,10)==0,true);
+        expect(BrowserDownloadContract.previewSampleSize(22000,22000)==0,true);
+        expect(BrowserDownloadContract.previewSampleSize(Integer.MAX_VALUE,Integer.MAX_VALUE)==0,true);
+        expect(BrowserDownloadContract.previewSampleSize(0,-1)==0,true);
         System.out.println("BrowserDownloadContract: "+checks+" assertions passed");
     }
 }
