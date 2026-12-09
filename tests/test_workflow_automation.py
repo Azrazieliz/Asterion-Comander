@@ -435,3 +435,53 @@ def test_paused_grant_revocation_expiry_and_cancellation(env):
     studio.revoke(entry["id"])
     assert auto.resume(d["id"])["state"]=="revoked"
     assert studio.details(entry["id"])["executions"]==0
+
+
+def test_replaced_directory_cannot_satisfy_an_existing_file_condition(env):
+    root,safe,skill,request=env
+    folder=root/"watch"
+    folder.mkdir()
+    target=folder/"finished"
+    entry=skill()
+    plan=request(entry,condition="path_present",path=str(target))
+    admitted=auto.create(plan,safe)
+    old=root/"original"
+    folder.rename(old)
+    folder.mkdir()
+    target.write_bytes(b"belongs to a different directory")
+    auto.tick(safe,now=admitted["next_ms"])
+    status=auto.status(plan.id)
+    assert status["state"]=="waiting" and status["receipt"]["observation"]=="unknown"
+    assert studio.details(entry["id"])["executions"]==0
+
+
+def test_status_is_accessible_while_condition_worker_is_stalled(env,monkeypatch):
+    root,safe,skill,request=env
+    entry=skill()
+    plan=request(entry)
+    admitted=auto.create(plan,safe)
+    entered=threading.Event()
+    release=threading.Event()
+    readback=threading.Event()
+    result={}
+    def wait_on_volume(*_):
+        entered.set()
+        release.wait(5)
+        return "unknown"
+    def read():
+        result.update(status=auto.status(plan.id),listing=auto.list_schedules())
+        readback.set()
+    monkeypatch.setattr(auto,"_observation",wait_on_volume)
+    worker=threading.Thread(target=auto.tick,args=(safe,),kwargs={"now":admitted["next_ms"]},daemon=True)
+    reader=threading.Thread(target=read,daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(1)
+        reader.start()
+        assert readback.wait(1)
+        assert result["status"]["state"]=="waiting"
+        assert result["listing"]["items"][0]["id"]==plan.id
+    finally:
+        release.set()
+        worker.join(2)
+        if reader.ident is not None:reader.join(2)

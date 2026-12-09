@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import threading
 import time
 from pathlib import Path
@@ -167,6 +168,28 @@ def _bound_path(path,safe_path):
     return str(p)
 
 
+def _directory_identity(path):
+    admitted=path.stat(follow_symlinks=False)
+    if not stat.S_ISDIR(admitted.st_mode) or not admitted.st_ino:
+        return None
+    return [admitted.st_dev,admitted.st_ino]
+
+
+def _condition_anchor(path,kind,safe_path):
+    # The leaf of a presence check can be created or removed. Bind the
+    # nearest existing authorized directory, not the current leaf inode.
+    start=path if kind=="disk_free_at_or_below" else path.parent
+    for candidate in (start,*start.parents):
+        if _bound_path(str(candidate),safe_path)!=str(candidate):
+            break
+        try:identity=_directory_identity(candidate)
+        except FileNotFoundError:continue
+        except NotADirectoryError:continue
+        if identity is not None:return {"path":str(candidate),"identity":identity}
+        break
+    raise ValueError("condition_directory_identity_unavailable")
+
+
 def create(data,safe_path):
     definition=data.model_dump(mode="json")
     # Keep old single-run request fingerprints identical, including receipts
@@ -191,7 +214,9 @@ def create(data,safe_path):
                 if digest is None:raise PermissionError("original_phone_pairing_unavailable")
                 definition["phone_pairing_digest"]=digest
             if data.path is not None:
-                definition["resolved_path"]=_bound_path(data.path,safe_path)
+                path=Path(_bound_path(data.path,safe_path))
+                definition["resolved_path"]=str(path)
+                definition["condition_anchor"]=_condition_anchor(path,data.condition,safe_path)
             if data.prerequisite_session is not None:
                 from . import interaction_sessions
                 prerequisite=interaction_sessions.status(data.prerequisite_session)
@@ -226,20 +251,20 @@ def create(data,safe_path):
 
 
 def list_schedules():
-    with _LOCK:
-        db=_db()
-        try:return {"items":[_public(_row(r)) for r in db.execute(
-            """SELECT * FROM workflow_automations ORDER BY
-                CASE WHEN state IN ('waiting','paused','dispatching','running') THEN 0 ELSE 1 END,rowid DESC LIMIT ?""",(MAX_LIST,))]}
-        finally:db.close()
+    # A separate WAL read must remain available while the worker is inside
+    # an OS volume observation. This is a snapshot, not dispatch authority.
+    db=_db()
+    try:return {"items":[_public(_row(r)) for r in db.execute(
+        """SELECT * FROM workflow_automations ORDER BY
+            CASE WHEN state IN ('waiting','paused','dispatching','running') THEN 0 ELSE 1 END,rowid DESC LIMIT ?""",(MAX_LIST,))]}
+    finally:db.close()
 
 
 def status(ident):
     if not _HEX.fullmatch(ident):raise ValueError("invalid_automation_id")
-    with _LOCK:
-        db=_db()
-        try:return _public(_get(db,ident))
-        finally:db.close()
+    db=_db()
+    try:return _public(_get(db,ident))
+    finally:db.close()
 
 
 def _observation(definition,safe_path):
@@ -250,18 +275,36 @@ def _observation(definition,safe_path):
         # substitute another path. A missing parent/device is unknown.
         path=Path(_bound_path(definition["path"],safe_path))
         if str(path)!=definition["resolved_path"]:return "unknown"
+        anchor=definition.get("condition_anchor")
+        anchor_path=None
+        if anchor is not None:
+            anchor_path=Path(anchor["path"])
+            if (_bound_path(str(anchor_path),safe_path)!=str(anchor_path) or
+                not path.is_relative_to(anchor_path) or
+                _directory_identity(anchor_path)!=anchor["identity"]):
+                return "unknown"
         if kind=="disk_free_at_or_below":
-            if not path.is_dir():return "unknown"
-            return "true" if shutil.disk_usage(path).free<=definition["free_bytes"] else "false"
-        try:
-            path.stat()
-            present=True
-        except FileNotFoundError:
-            if not path.parent.is_dir():return "unknown"
-            present=False
-        except OSError:
-            return "unknown"
-        return "true" if present==(kind=="path_present") else "false"
+            directory=_directory_identity(path)
+            if directory is None:return "unknown"
+            outcome=shutil.disk_usage(path).free<=definition["free_bytes"]
+            if _directory_identity(path)!=directory:return "unknown"
+            device=directory[0]
+        else:
+            parent=_directory_identity(path.parent)
+            if parent is None:return "unknown"
+            try:
+                observed=path.stat()
+                present=True
+            except FileNotFoundError:
+                observed=None
+                present=False
+            if _directory_identity(path.parent)!=parent:return "unknown"
+            device=parent[0]
+            if observed is not None and observed.st_dev!=device:return "unknown"
+            outcome=present==(kind=="path_present")
+        if anchor_path is not None and (device!=anchor["identity"][0] or
+            _directory_identity(anchor_path)!=anchor["identity"]):return "unknown"
+        return "true" if outcome else "false"
     except (OSError,ValueError,RuntimeError,PermissionError):
         return "unknown"
     except Exception:
