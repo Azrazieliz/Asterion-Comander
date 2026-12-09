@@ -175,9 +175,11 @@ function showDecodedFrame(img,blob,placeholder,key,current,at=performance.now())
 async function shot(url,img,placeholder,key){
  if(!state.token)return false;
  const ctx=screenContext(key==='imageUrl'?'desktop':'phone'),at=performance.now();
+ const generation=frameQueue(img).generation;
+ const current=()=>contextCurrent(ctx)&&frameQueue(img).generation===generation;
  const blob=await request(url,{blob:true});
- if(!contextCurrent(ctx))return false;
- return showDecodedFrame(img,blob,placeholder,key,()=>contextCurrent(ctx),at);
+ if(!current())return false;
+ return showDecodedFrame(img,blob,placeholder,key,current,at);
 }
 // END authenticated frame admission
 async function screen(){
@@ -671,7 +673,7 @@ function startLive(){
  live=ws;liveTarget=target;liveStarted=performance.now();ws.binaryType='blob';
  const ctx=screenContext(target),current=()=>live===ws&&contextCurrent(ctx);
  ws.onopen=()=>{if(current())ws.send(JSON.stringify({token:ctx.token,monitor:Number($('#desktop-monitor').value),fps:Number($('#desktop-fps').value)}));};
- let continuous=true;
+ let continuous=true,frameTransport=null;
  ws.onmessage=e=>{
    if(!current())return;
    if(typeof e.data==='string'){
@@ -690,6 +692,12 @@ function startLive(){
            }else entry.reject(new Error(data.error||'Input refused'));
          }
        }else if(data.type==='stream_transport'){
+         if(target==='phone'&&data.transport!==frameTransport){
+           frameTransport=data.transport;
+           // Preserve the live socket and pending input receipts, but no
+           // old decoded or in-flight pixels may authorize a new gesture.
+           invalidateFrame($('#android-image'),'#android-empty','phoneUrl','Phone screen route changed. Waiting for verified fresh pixels.');
+         }
          continuous=data.continuous===true;
        }else if(data.type==='error'){
          invalidateFrame(target==='desktop'?$('#desktop-image'):$('#android-image'),
@@ -745,7 +753,8 @@ function bindPointer(img,mode){
  img.addEventListener('pointerdown',ev=>{
    const point=screenCoords(img,ev);
    if(!point||!fresh()||!ev.isPrimary){pressed=null;return;}
-   pressed={...point,time:performance.now(),epoch:screenEpoch,pointer:ev.pointerId,w:img.naturalWidth,h:img.naturalHeight,
+   pressed={...point,time:performance.now(),epoch:screenEpoch,frameGeneration:frameQueue(img).generation,
+     pointer:ev.pointerId,w:img.naturalWidth,h:img.naturalHeight,
      monitor:Number($('#desktop-monitor').value),device:state.device,page:state.page};
    img.setPointerCapture(ev.pointerId);
  });
@@ -756,7 +765,8 @@ function bindPointer(img,mode){
    const begin=pressed;pressed=null;
    const end=screenCoords(img,ev);
    if(!end||!fresh()||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||
-      begin.epoch!==screenEpoch||begin.page!==state.page||begin.device!==state.device)return;
+      begin.epoch!==screenEpoch||begin.frameGeneration!==frameQueue(img).generation||
+      begin.page!==state.page||begin.device!==state.device)return;
    const elapsed=performance.now()-begin.time,distance=Math.hypot(end.x-begin.x,end.y-begin.y);
    try{
      if(mode==='desktop'){
@@ -768,7 +778,8 @@ function bindPointer(img,mode){
        let info=state.phoneInfo;
        if(info?.screen_preview_input_v1!==true){
          info=await request('/phone/health');
-         if(begin.epoch!==screenEpoch||state.page!==begin.page||state.device!==begin.device||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||!fresh())return;
+         if(begin.epoch!==screenEpoch||begin.frameGeneration!==frameQueue(img).generation||
+            state.page!==begin.page||state.device!==begin.device||begin.w!==img.naturalWidth||begin.h!==img.naturalHeight||!fresh())return;
          state.phoneInfo=info;
        }
        await androidAction(previewGesture(action,begin,end,elapsed,begin.w,begin.h,info));

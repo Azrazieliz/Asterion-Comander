@@ -104,3 +104,22 @@ test('an OPEN but stalled stream loses displayed pixels and reconnects without r
  assert.equal(f.ui.freshFrame(f.img),false);
  assert.equal(f.urls.size,0);
 });
+
+test('Android route recovery retires old frame decoding on the same socket',async()=>{
+ const f=fixture();f.state.page='android';f.state.device='native';
+ const img=f.$('#android-image');
+ f.ui.startLive();const socket=f.sockets[0];
+ socket.onmessage({data:JSON.stringify({type:'stream_transport',transport:'authenticated_snapshot_rpc',continuous:false})});
+ socket.onmessage({data:f.blob(640,480,{hold:true})});
+ assert.equal(f.deferred.length,1);
+ socket.onmessage({data:JSON.stringify({type:'stream_transport',transport:'private_lan_mjpeg',continuous:true})});
+ f.advance(1);
+ socket.onmessage({data:f.blob(1920,1080)});
+ f.deferred.shift()();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(socket.closed,false);
+ assert.equal(f.sockets.length,1);
+ assert.equal(img.naturalWidth,1920);
+ assert.equal(f.ui.freshFrame(img),true);
+ assert.equal(f.urls.size,1);
+});
