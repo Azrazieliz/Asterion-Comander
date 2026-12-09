@@ -144,7 +144,7 @@ final class BrowserOriginDownload {
             visible.put(MediaStore.MediaColumns.IS_PENDING,0);
             releaseAttempted=true;
             try{
-                if(files.update(scoped,visible,BrowserDownloadReceipts.EXACT_PENDING,BrowserDownloadReceipts.pendingArgs(context))!=1)
+                if(files.update(scoped,visible,BrowserDownloadReceipts.EXACT_PENDING,BrowserDownloadReceipts.pendingArgs(context,pending))!=1)
                     throw new IOException("Downloads publication not confirmed.");
                 BrowserDownloadReceipts.Destination output=BrowserDownloadReceipts.identity(context,destination);
                 if(output==null||output.pending()||!pending.name().equals(output.name()))
@@ -159,8 +159,8 @@ final class BrowserOriginDownload {
             // After a release request, never delete an already visible object.
             // Recovery will inspect the exact row and report what survived.
             if(!releaseAttempted){
-                try{files.delete(scoped,BrowserDownloadReceipts.EXACT_PENDING,BrowserDownloadReceipts.pendingArgs(context));}
-                catch(RuntimeException ignored){}
+                try{BrowserDownloadReceipts.dropStillPending(context,destination);}
+                catch(Exception ignored){}
             }
         }
     }

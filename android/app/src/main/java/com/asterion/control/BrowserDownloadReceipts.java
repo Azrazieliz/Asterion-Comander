@@ -28,12 +28,12 @@ final class BrowserDownloadReceipts {
     static final AtomicBoolean ACTIVE=new AtomicBoolean();
     private static final String ACTIVE_KEY="active_v1",SAVED_KEY="saved_v1";
     record Row(Uri uri,String name,long bytes,String sha256){}
-    record Destination(String name,boolean pending){}
+    record Destination(String name,boolean pending,String path){}
     private BrowserDownloadReceipts(){}
     private static SharedPreferences prefs(Context context){
         return context.getSharedPreferences("browser_origin_download_receipts",Context.MODE_PRIVATE);
     }
-    static String[] pendingArgs(Context context){return new String[]{"1",DIRECTORY,context.getPackageName()};}
+    static String[] pendingArgs(Context context,Destination pending){return new String[]{"1",pending.path(),context.getPackageName()};}
     private static boolean validUri(Uri uri){
         return uri!=null&&"content".equals(uri.getScheme())&&
             "media".equals(uri.getAuthority())&&uri.getQuery()==null&&uri.getFragment()==null&&
@@ -48,13 +48,19 @@ final class BrowserDownloadReceipts {
             if(row==null)throw new IOException("Downloads query unavailable.");
             if(!row.moveToFirst())return null;
             boolean pending=row.getInt(1)==1;
-            String name=row.getString(0);
+            String name=row.getString(0),path=row.getString(2);
             if(name==null||name.isBlank()||name.length()>512||row.isNull(1)||
-               (row.getInt(1)!=0&&!pending)||!DIRECTORY.equals(row.getString(2))||
+               (row.getInt(1)!=0&&!pending)||(!DIRECTORY.equals(path)&&!"Downloads/Asterion Browser/".equals(path))||
                !context.getPackageName().equals(row.getString(3))||row.moveToNext())
                 throw new IOException("Downloads destination ownership changed.");
-            return new Destination(name,pending);
+            return new Destination(name,pending,path);
         }
+    }
+    static void dropStillPending(Context context,Uri uri)throws IOException{
+        Destination pending=identity(context,uri);
+        if(pending==null||!pending.pending())return;
+        int removed=context.getContentResolver().delete(scoped(uri),EXACT_PENDING,pendingArgs(context,pending));
+        if(removed!=1&&identity(context,uri)!=null)throw new IOException("Pending Downloads cleanup not verified.");
     }
     static void admit(Context context,Uri uri)throws Exception{
         if(!validUri(uri))throw new IOException("Unrecognized pending Downloads destination.");
@@ -84,8 +90,7 @@ final class BrowserDownloadReceipts {
         Uri uri=Uri.parse(current.getString("uri"));
         Destination destination=identity(context,uri);
         if(destination!=null&&destination.pending()){
-            int removed=context.getContentResolver().delete(scoped(uri),EXACT_PENDING,pendingArgs(context));
-            if(removed!=1&&identity(context,uri)!=null)throw new IOException("Pending Downloads cleanup not verified.");
+            dropStillPending(context,uri);
         }else if(destination!=null){
             Row output=row(current.put("name",destination.name()));
             if(output!=null){recordVisible(context,output);return;}

@@ -290,13 +290,14 @@ def test_signed_in_browser_download_is_not_delegated_with_credentials():
     assert 'BrowserDownloadContract.authenticatedRedirect(' in transfer
     assert 'network.openConnection(new URL(source),Proxy.NO_PROXY)' in transfer
     assert transfer.index('IS_PENDING,1') < transfer.index('readDestination(saved,bytes,cancelled)') < transfer.index('IS_PENDING,0')
-    assert 'if(!releaseAttempted)' in transfer and 'files.delete(scoped,BrowserDownloadReceipts.EXACT_PENDING' in transfer
+    assert 'if(!releaseAttempted)' in transfer and 'BrowserDownloadReceipts.dropStillPending(context,destination)' in transfer
 
 def test_signed_in_download_recovers_exact_pending_or_visible_publication():
     receipts=source("BrowserDownloadReceipts.java")
     recovery=method(receipts,"static void recover(","static void recordVisible(")
     assert 'Destination destination=identity(context,uri)' in recovery
-    assert 'delete(scoped(uri),EXACT_PENDING,pendingArgs(context))' in recovery
+    assert 'dropStillPending(context,uri)' in recovery
+    assert 'delete(scoped(uri),EXACT_PENDING,pendingArgs(context,pending))' in receipts
     assert 'recordVisible(context,output)' in recovery
     ownership=method(receipts,"static Destination identity(","static void admit(")
     assert 'OWNER_PACKAGE_NAME' in ownership and 'context.getPackageName().equals(row.getString(3))' in ownership
