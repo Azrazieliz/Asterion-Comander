@@ -66,6 +66,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             result.putString("voice_audio_trace","exchange_bound_trace_passed");
             verifyIncidentSnapshot(context);
             verifyCaptureFreshness();
+            result.putString("browser_effectiveness",BrowserEffectivenessProbe.run(this,context).toString());
             android.util.Log.i("ControlInterfaceProbe","native interface");
             runOnMainSync(() -> {
                 try {

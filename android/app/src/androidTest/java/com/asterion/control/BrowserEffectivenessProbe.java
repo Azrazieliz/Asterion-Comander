@@ -1,0 +1,176 @@
+package com.asterion.control;
+
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import org.json.JSONObject;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Independent HTTP-origin and DOM observations of the actual Android interceptor.
+ * All requests remain on the emulator's loopback interface. This is a fixed
+ * experimental fixture, not a public-site or production-subscription benchmark. */
+final class BrowserEffectivenessProbe {
+    private static final String[] LISTS={"easylist.txt","easyprivacy.txt"};
+    private static final String AD="/advert-probe.js",APP="/app-probe.js",
+        TRACK="/tracker-probe.json",DATA="/data-probe.json";
+    private static void require(boolean valid,String message){
+        if(!valid)throw new AssertionError("Browser effectiveness: "+message);
+    }
+    private static final class Origin implements AutoCloseable {
+        final ServerSocket server;
+        final Thread worker;
+        final ConcurrentMap<String,Integer> hits=new ConcurrentHashMap<>();
+        volatile boolean closed=false;
+        Origin()throws IOException{
+            server=new ServerSocket(0,16,InetAddress.getByName("127.0.0.1"));
+            worker=new Thread(()->{
+                while(!closed){
+                    try(Socket socket=server.accept()){
+                        socket.setSoTimeout(2000);
+                        BufferedReader reader=new BufferedReader(new InputStreamReader(socket.getInputStream(),StandardCharsets.US_ASCII));
+                        String first=reader.readLine();
+                        if(first==null)continue;
+                        String[] parts=first.split(" ",3);
+                        if(parts.length!=3||!"GET".equals(parts[0]))continue;
+                        for(int i=0;i<64;i++){
+                            String header=reader.readLine();
+                            if(header==null||header.isEmpty())break;
+                        }
+                        String path=parts[1].split("\\?",2)[0];
+                        hits.merge(path,1,Integer::sum);
+                        String mime="text/plain",body="";
+                        if("/page".equals(path)){
+                            mime="text/html";
+                            body="<!doctype html><meta charset=utf-8><title>Fixture</title>"+
+                                "<div class=probe-ad id=ad>Advertisement</div>"+
+                                "<div class='probe-ad probe-excepted' id=excepted>Legitimate</div>"+
+                                "<div id=content>Content</div>"+
+                                "<script>window.obs={ad:false,app:false,tracker:0,data:0,done:false};</script>"+
+                                "<script src='"+AD+"'></script><script src='"+APP+"'></script>"+
+                                "<script>Promise.all(["+
+                                "fetch('"+TRACK+"').then(r=>obs.tracker=r.status).catch(()=>obs.tracker=-1),"+
+                                "fetch('"+DATA+"').then(r=>obs.data=r.status).catch(()=>obs.data=-1)"+
+                                "]).then(()=>obs.done=true);</script>";
+                        }else if(AD.equals(path)||APP.equals(path)){
+                            mime="application/javascript";
+                            body=AD.equals(path)?"window.obs.ad=true;":"window.obs.app=true;";
+                        }else if(TRACK.equals(path)||DATA.equals(path)){
+                            mime="application/json";body="{\"ok\":true}";
+                        }
+                        byte[] bytes=body.getBytes(StandardCharsets.UTF_8);
+                        OutputStream out=socket.getOutputStream();
+                        out.write(("HTTP/1.1 200 OK\r\nContent-Type: "+mime+"\r\nContent-Length: "+
+                            bytes.length+"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+                            .getBytes(StandardCharsets.US_ASCII));
+                        out.write(bytes);out.flush();
+                    }catch(IOException error){if(closed)return;}
+                }
+            },"control-browser-fixture");
+            worker.setDaemon(true);worker.start();
+        }
+        String url(){return "http://127.0.0.1:"+server.getLocalPort()+"/page";}
+        int count(String path){return hits.getOrDefault(path,0);}
+        @Override public void close()throws IOException{closed=true;server.close();}
+    }
+    private static JSONObject snapshot(Instrumentation instrument,WebView view)throws Exception{
+        CountDownLatch latch=new CountDownLatch(1);
+        AtomicReference<String> result=new AtomicReference<>();
+        instrument.runOnMainSync(()->view.evaluateJavascript(
+            "(function(){if(!window.obs||!obs.done)return null;"+
+            "return JSON.stringify({ad:obs.ad,app:obs.app,tracker:obs.tracker,data:obs.data,"+
+            "hidden:getComputedStyle(document.getElementById('ad')).display==='none',"+
+            "excepted:getComputedStyle(document.getElementById('excepted')).display==='none',"+
+            "content:getComputedStyle(document.getElementById('content')).display!=='none'});})()",
+            value->{result.set(value);latch.countDown();}));
+        if(!latch.await(3,TimeUnit.SECONDS))throw new IOException("Browser DOM response timed out");
+        String raw=result.get();
+        if(raw==null||"null".equals(raw))return null;
+        return new JSONObject((String)new org.json.JSONTokener(raw).nextValue());
+    }
+    private static JSONObject observe(Instrumentation instrument,WebView view,String url,
+                                      boolean hidden)throws Exception{
+        instrument.runOnMainSync(()->view.loadUrl(url));
+        long deadline=android.os.SystemClock.elapsedRealtime()+25000;
+        while(android.os.SystemClock.elapsedRealtime()<deadline){
+            JSONObject state=snapshot(instrument,view);
+            if(state!=null&&state.getBoolean("hidden")==hidden)return state;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Browser fixture did not reach expected DOM state");
+    }
+    private static void delete(File node){
+        File[] children=node.listFiles();if(children!=null)for(File child:children)delete(child);
+        node.delete();
+    }
+    static JSONObject run(Instrumentation instrument,Context context)throws Exception{
+        File root=Files.createTempDirectory(context.getCacheDir().toPath(),"shield-probe-").toFile();
+        String prefName="shield-probe-"+java.util.UUID.randomUUID();
+        SharedPreferences preferences=context.getSharedPreferences(prefName,Context.MODE_PRIVATE);
+        final WebView[] view={null};
+        try(Origin origin=new Origin()){
+            File stage=BrowserFilterCacheStore.newStagingDirectory(root);
+            StringBuilder list=new StringBuilder("[Adblock Plus 2.0]\n");
+            for(int i=0;i<1200;i++)list.append("||unused-probe-").append(i).append(".test^\n");
+            list.append(AD).append("\n").append(TRACK).append("\n")
+                .append("##.probe-ad\n127.0.0.1#@#.probe-ad.probe-excepted\n");
+            // Exceptions must match the selector being removed. Use a distinct
+            // targeted hide for the excepted element and an exact exception.
+            String rules=list.toString().replace("##.probe-ad\n","##.probe-ad:not(.probe-excepted)\n##.probe-ad.probe-excepted\n");
+            Files.write(new File(stage,LISTS[0]).toPath(),rules.getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(stage,LISTS[1]).toPath(),("! Fixture\n||unused-privacy.test^\n").getBytes(StandardCharsets.UTF_8));
+            BrowserFilterCacheStore.commit(root,stage,LISTS,10L*1024*1024);
+            BrowserProtection shield=new BrowserProtection(preferences,root);
+            require(shield.subscriptionsLoaded(),"verified subscription cache did not load");
+            String page=origin.url();
+            shield.setEnabled(false);
+            instrument.runOnMainSync(()->{
+                view[0]=new WebView(context);
+                view[0].getSettings().setJavaScriptEnabled(true);
+                view[0].getSettings().setCacheMode(android.webkit.WebSettings.LOAD_NO_CACHE);
+                view[0].setWebViewClient(new WebViewClient(){
+                    volatile String activePage=page;
+                    @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon){
+                        activePage=url;shield.invalidateCosmetic(w);
+                    }
+                    @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+                        return shield.intercept(r,activePage);
+                    }
+                    @Override public void onPageFinished(WebView w,String url){shield.applyCosmetic(w,url);}
+                });
+            });
+            JSONObject before=observe(instrument,view[0],page+"?run=baseline",false);
+            require(before.getBoolean("ad")&&before.getBoolean("app")&&before.getInt("tracker")==200&&
+                before.getInt("data")==200&&before.getBoolean("content")&&!before.getBoolean("excepted"),"baseline did not execute");
+            int adHits=origin.count(AD),trackerHits=origin.count(TRACK),
+                appHits=origin.count(APP),dataHits=origin.count(DATA);
+            require(adHits>0&&trackerHits>0&&appHits>0&&dataHits>0,"baseline server observations missing");
+            shield.setEnabled(true);
+            JSONObject after=observe(instrument,view[0],page+"?run=protected",true);
+            require(!after.getBoolean("ad")&&after.getBoolean("app")&&after.getInt("tracker")==403&&
+                after.getInt("data")==200&&after.getBoolean("content")&&!after.getBoolean("excepted"),"protected browser DOM/network behavior");
+            require(origin.count(AD)==adHits&&origin.count(TRACK)==trackerHits,"blocked resources reached the independent origin");
+            require(origin.count(APP)>appHits&&origin.count(DATA)>dataHits,"legitimate origin traffic interrupted");
+            shield.allowSite(page,true);
+            JSONObject allowed=observe(instrument,view[0],page+"?run=exception",false);
+            require(allowed.getBoolean("ad")&&allowed.getInt("tracker")==200&&allowed.getBoolean("app")&&
+                allowed.getBoolean("content")&&origin.count(AD)>adHits&&origin.count(TRACK)>trackerHits,"owner exception failed");
+            return new JSONObject().put("scope","isolated_loopback_fixture")
+                .put("baseline_ad_requests",2).put("blocked_ad_requests",2)
+                .put("allowed_resource_checks",2).put("cosmetic_hidden_checks",1)
+                .put("cosmetic_exception_checks",1).put("owner_site_exception_restored",true)
+                .put("production_effectiveness_claim",false);
+        }finally{
+            if(view[0]!=null)instrument.runOnMainSync(()->{view[0].stopLoading();view[0].destroy();});
+            context.deleteSharedPreferences(prefName);delete(root);
+        }
+    }
+}
