@@ -219,6 +219,24 @@ def test_cancel_before_dispatch_leaves_all_children_not_submitted(env,monkeypatc
     assert peer.started==[]
 
 
+@pytest.mark.parametrize("direction",["forward","reverse"])
+def test_cancel_while_dispatch_marker_is_saved_prevents_child_request(env,monkeypatch,direction):
+    peer,safe,_,_,forward,reverse=env
+    update=j.update_transfer_batch
+    def pause_at_durable_dispatch(record,revision):
+        retained=update(record,revision)
+        if any(c["state"]=="dispatching" for c in record["children"]):
+            assert b.cancel(BATCH)["ok"]
+        return retained
+    monkeypatch.setattr(j,"update_transfer_batch",pause_at_durable_dispatch)
+    b.start((forward if direction=="forward" else reverse)(),safe)
+    parent=b.status(BATCH)
+    assert parent["state"]=="cancelled" and parent["files_verified"]==0
+    assert {c["state"] for c in parent["children"]}=={"not_submitted"}
+    assert all(j.get_transfer_receipt(c["id"]) is None for c in parent["children"])
+    assert peer.started==[] and peer.reads==[]
+
+
 def test_source_changed_after_preflight_refused_without_dispatch(env,monkeypatch):
     peer,safe,source,_,forward,_=env
     queued=Deferred();monkeypatch.setattr(b,"_worker",queued)

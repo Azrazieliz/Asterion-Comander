@@ -271,6 +271,11 @@ def _run(record,revision,plans,safe_path,max_upload,event):
             # This write is the crash boundary. No exception after it may
             # cause a new automatic submission of this child or the rest.
             child["state"]="dispatching";persist()
+            # SQLite admission can block. An owner stop that arrived while
+            # this marker was being saved must not start a child afterward.
+            if event.is_set():
+                child.update(state="not_submitted",error="cancelled_before_child_dispatch")
+                failure="cancelled";break
             try:
                 if direction=="pc_to_phone":
                     ack=transfer.start_transfer(transfer.TransferRequest(pc_path=plan["raw"],
