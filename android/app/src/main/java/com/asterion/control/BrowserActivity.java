@@ -101,6 +101,8 @@ public final class BrowserActivity extends Activity {
     private static final int SITE_PERMISSION_CODE=4107;
     private static final int VAULT_AUTH_CODE=4108,HOME_WALLPAPER_CODE=4113;
     private final java.util.concurrent.ExecutorService appearanceIo=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService downloadReadbackIo=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean downloadReadbackInFlight=new java.util.concurrent.atomic.AtomicBoolean();
     private android.graphics.Bitmap homeWallpaper;
     private static final int VAULT_EXPORT_FILE=4110,VAULT_IMPORT_FILE=4111,VAULT_ARCHIVE_AUTH=4112;
     private Uri pendingArchive;
@@ -998,6 +1000,9 @@ public final class BrowserActivity extends Activity {
         pane.setPadding(dp(18),dp(16),dp(18),dp(14));
         TextView info=label("Checking Android Downloads...",12,DesignSystem.TEXT,false);
         add(pane,info);
+        List<SavedBrowserDownload> completed=new ArrayList<>();
+        TextView verify=control("Verify a saved file",()->chooseDownloadReadback(manager,completed));
+        verify.setEnabled(false);add(pane,verify);
         AlertDialog dialog=new AlertDialog.Builder(this)
             .setTitle("Browser downloads")
             .setView(pane)
@@ -1011,6 +1016,7 @@ public final class BrowserActivity extends Activity {
         final Runnable[] runner=new Runnable[1];
         runner[0]=()->{
             if(!dialog.isShowing())return;
+            completed.clear();verify.setEnabled(false);
             try{
                 JSONArray saved=new JSONArray(browserPrefs.getString("downloads","[]"));
                 List<Long> ids=new ArrayList<>();
@@ -1041,7 +1047,7 @@ public final class BrowserActivity extends Activity {
                                 DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                             long total=cursor.getLong(cursor.getColumnIndexOrThrow(
                                 DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
-                            String state=status==DownloadManager.STATUS_SUCCESSFUL?"Completed":
+                            String state=status==DownloadManager.STATUS_SUCCESSFUL?"Android reports saved":
                                 status==DownloadManager.STATUS_FAILED?"Failed":
                                 status==DownloadManager.STATUS_RUNNING?"Downloading":
                                 status==DownloadManager.STATUS_PAUSED?"Paused":"Pending";
@@ -1057,9 +1063,14 @@ public final class BrowserActivity extends Activity {
                                 if(status==DownloadManager.STATUS_RUNNING)
                                     rows.append(" • ").append(received*100/total).append("%");
                             }
+                            if(status==DownloadManager.STATUS_SUCCESSFUL){
+                                String name=cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE));
+                                completed.add(new SavedBrowserDownload(id,hosts.get(ix),name));
+                            }
                             displayed++;
                         }
                     }
+                    verify.setEnabled(!completed.isEmpty());
                     if(displayed==0)rows.append("No matching Android download receipts.");
                     info.setText(rows.toString());
                 }
@@ -1070,6 +1081,107 @@ public final class BrowserActivity extends Activity {
         dialog.setOnDismissListener(d->updater.removeCallbacks(runner[0]));
         dialog.show();
         updater.post(runner[0]);
+    }
+
+    private static final class SavedBrowserDownload {
+        final long id;
+        final String host,title;
+        SavedBrowserDownload(long id,String host,String title){
+            this.id=id;this.host=host;this.title=title;
+        }
+        String label(){return (title==null||title.isBlank()?"Saved file":title)+" • "+host;}
+    }
+    private static final class DownloadReadbackIdentity {
+        final Uri uri;
+        final long received,reported;
+        DownloadReadbackIdentity(Uri uri,long received,long reported){this.uri=uri;this.received=received;this.reported=reported;}
+        boolean same(DownloadReadbackIdentity later){
+            return uri.equals(later.uri)&&received==later.received&&reported==later.reported;
+        }
+    }
+    private static DownloadReadbackIdentity completedDownloadIdentity(DownloadManager manager,long id)throws java.io.IOException{
+        try(Cursor row=manager.query(new DownloadManager.Query().setFilterById(id))){
+            if(row==null||!row.moveToFirst()||row.getLong(row.getColumnIndexOrThrow(DownloadManager.COLUMN_ID))!=id||
+                row.getInt(row.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))!=DownloadManager.STATUS_SUCCESSFUL)
+                throw new java.io.IOException("Download is no longer available as a saved file");
+            Uri location=manager.getUriForDownloadedFile(id);
+            if(location==null||!"content".equals(location.getScheme()))throw new java.io.IOException("No readable Android download destination");
+            return new DownloadReadbackIdentity(location,
+                row.getLong(row.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                row.getLong(row.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)));
+        }
+    }
+    private void chooseDownloadReadback(DownloadManager manager,List<SavedBrowserDownload> recent){
+        List<SavedBrowserDownload> choices=new ArrayList<>(recent);
+        if(choices.isEmpty()){notice("No saved browser file is available to verify");return;}
+        CharSequence[] labels=new CharSequence[choices.size()];
+        for(int i=0;i<choices.size();i++)labels[i]=choices.get(i).label();
+        new AlertDialog.Builder(this).setTitle("Verify a saved browser file")
+            .setItems(labels,(d,which)->{if(which>=0&&which<choices.size())verifyBrowserDownload(manager,choices.get(which));})
+            .setNegativeButton("Cancel",null).show();
+    }
+    private static android.system.StructStat regularDownloadFile(android.os.ParcelFileDescriptor descriptor)throws Exception{
+        android.system.StructStat stat=android.system.Os.fstat(descriptor.getFileDescriptor());
+        if(!android.system.OsConstants.S_ISREG(stat.st_mode))throw new java.io.IOException("Destination is not a stable regular file");
+        return stat;
+    }
+    private static boolean sameDownloadFile(android.system.StructStat first,android.system.StructStat later){
+        return first.st_dev==later.st_dev&&first.st_ino==later.st_ino&&first.st_size==later.st_size&&
+            first.st_mtime==later.st_mtime&&first.st_ctime==later.st_ctime;
+    }
+    private void verifyBrowserDownload(DownloadManager manager,SavedBrowserDownload download){
+        if(!downloadReadbackInFlight.compareAndSet(false,true)){notice("Another saved file check is still closing");return;}
+        java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle("Verifying saved file")
+            .setMessage("Reading the downloaded file from its Android destination…")
+            .setNegativeButton("Cancel",(d,w)->cancelled.set(true)).create();
+        progress.setOnDismissListener(d->cancelled.set(true));
+        progress.show();
+        downloadReadbackIo.execute(()->{
+            BrowserDownloadContract.DestinationEvidence evidence=null;
+            long expected=-1;
+            String failure="";
+            try{
+                if(cancelled.get())return;
+                DownloadReadbackIdentity before=completedDownloadIdentity(manager,download.id);
+                expected=BrowserDownloadContract.completedLength(before.received,before.reported);
+                android.os.ParcelFileDescriptor descriptor=manager.openDownloadedFile(download.id);
+                if(descriptor==null)throw new java.io.IOException("Android could not open the saved file");
+                try(java.io.InputStream input=new android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)){
+                    android.system.StructStat first=regularDownloadFile(descriptor);
+                    evidence=BrowserDownloadContract.readDestination(input,expected,cancelled::get);
+                    if(first.st_size!=evidence.bytes||!sameDownloadFile(first,regularDownloadFile(descriptor))||
+                        !before.same(completedDownloadIdentity(manager,download.id)))
+                        throw new java.io.IOException("Saved file or download receipt changed during readback");
+                    try(android.os.ParcelFileDescriptor reopened=manager.openDownloadedFile(download.id)){
+                        if(reopened==null||!sameDownloadFile(first,regularDownloadFile(reopened)))
+                            throw new java.io.IOException("Android now points to a different saved file");
+                    }
+                }
+            }catch(java.util.concurrent.CancellationException stopped){return;}
+            catch(java.io.FileNotFoundException missing){failure="The saved file is missing or Android cannot reopen it";}
+            catch(java.io.IOException error){failure=error.getMessage();}
+            catch(Exception unavailable){failure="Android did not make the saved file available for verification";}
+            finally{downloadReadbackInFlight.set(false);}
+            final BrowserDownloadContract.DestinationEvidence result=evidence;
+            final String reason=failure==null?"Could not read the saved file":failure;
+            final long reportedLength=expected;
+            runOnUiThread(()->{
+                if(cancelled.get()||isFinishing()||isDestroyed()||!progress.isShowing())return;
+                progress.dismiss();
+                if(!reason.isEmpty()||result==null){
+                    new AlertDialog.Builder(this).setTitle("Saved file not verified")
+                        .setMessage(reason.isEmpty()?"Could not read the saved file":reason).setPositiveButton("Close",null).show();
+                    return;
+                }
+                String lengthCheck=reportedLength>=0?"Matches Android’s reported byte count.":"Android did not report an expected byte count.";
+                new AlertDialog.Builder(this).setTitle("Saved file read back")
+                    .setMessage(download.label()+"\n\n"+result.bytes+" bytes · "+lengthCheck+"\n\nSHA-256\n"+result.sha256+
+                        "\n\nThis checksum is for the saved file. No original-source checksum was supplied.")
+                    .setNeutralButton("Copy SHA-256",(d,w)->copy("Saved file SHA-256",result.sha256))
+                    .setPositiveButton("Close",null).show();
+            });
+        });
     }
 
     private void extractVisiblePage(){captureVisiblePage(false);}
@@ -2043,7 +2155,7 @@ public final class BrowserActivity extends Activity {
             tab.web.destroy();releasePrivate(tab);
         }
         tabs.clear();pendingArchive=null;
-        vaultArchiveIo.shutdown();appearanceIo.shutdownNow();homeWallpaper=null;
+        vaultArchiveIo.shutdown();appearanceIo.shutdownNow();downloadReadbackIo.shutdownNow();homeWallpaper=null;
         super.onDestroy();
     }
     private void releasePrivate(BrowserTab tab){
