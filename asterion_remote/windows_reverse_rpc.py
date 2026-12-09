@@ -26,6 +26,7 @@ _EXACT = {
     ("GET", "/api/v1/monitors"),
     ("GET", "/api/v1/phone"),
     ("GET", "/api/v1/phone/exports"),
+    ("GET", "/api/v1/v2/skills?limit=100"),
     ("POST", "/api/v1/phone/transfers"),
     ("POST", "/api/v1/phone/transfer-batches"),
     ("POST", "/api/v1/phone/exports/receive"),
@@ -35,6 +36,9 @@ _SCOPED = {
     "GET": (
         r"/api/v1/phone/transfers/[a-f0-9]{32}",
         r"/api/v1/phone/folder-operations/[a-f0-9]{32}",
+        r"/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}",
+        r"/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/runs\?limit=100(?:&request_id=phone-workflow-[a-f0-9]{32})?",
+        r"/api/v1/sessions/[a-f0-9]{32}",
     ),
     "POST": (
         r"/api/v1/phone/transfers/[a-f0-9]{32}/(?:resume|cancel)",
@@ -47,7 +51,7 @@ _SCOPED = {
 def allowed(method: Any, path: Any) -> bool:
     return (
         isinstance(method, str) and isinstance(path, str)
-        and len(path) <= 128 and
+        and len(path) <= 168 and
         ((method, path) in _EXACT or
          any(re.fullmatch(pattern, path) for pattern in _SCOPED.get(method, ())))
     )

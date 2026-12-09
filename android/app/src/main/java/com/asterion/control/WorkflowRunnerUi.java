@@ -39,11 +39,14 @@ final class WorkflowRunnerUi {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private LinearLayout panel;
-    private AlertDialog dialog;
+    private android.app.Dialog dialog;
+    private ScrollView scroll;
+    private TextView statusLine;
     private boolean closed,busy;
     private String selected="",notice="",receiptSnapshot;
     private JSONObject inspected;
     private long retryDelay=1800;
+    private String renderedKey=null;
     private JSONObject library,definition,history,pending,session;
     private boolean pendingMatched,receiptUnreadable;
     private final Runnable poll=()->refresh();
@@ -108,8 +111,23 @@ final class WorkflowRunnerUi {
             return value;
         }
     }
+    private boolean readOnlyRoute(){
+        try{
+            String network=TransportConnectivity.report(app).optString("network","");
+            return "cellular".equals(network)||ControlPrivateVpn.requiresNativeWindowsRoute()||
+                !ControlPrivateVpn.pairedLanStillValid(app);
+        }catch(Exception unavailable){return true;}
+    }
     private JSONObject request(String path,JSONObject body)throws Exception{
         if(!currentPairing())throw new IOException("Pairing changed");
+        if(readOnlyRoute()){
+            if(body!=null)throw new IOException("Workflow changes require the verified private Windows route");
+            JSONObject receipt=WindowsReverseRpc.requestWindows(app,"GET","/api/v1"+path,key,null);
+            if(!currentPairing())throw new IOException("Pairing changed");
+            int code=receipt.getInt("status");
+            if(code!=200)throw new IOException("Windows returned HTTP "+code);
+            return receipt.getJSONObject("body");
+        }
         // Every caller constructs one of the explicit existing workflow/session
         // routes below. No user-supplied URL, command or filesystem path.
         HttpURLConnection conn=ControlPrivateVpn.openPairedPc(app,new URL(origin+"/api/v1"+path));
@@ -218,7 +236,7 @@ final class WorkflowRunnerUi {
         final String id=selected;work(()->{readAll(id);notice="";});
     }
     private boolean canAdmit(){
-        if(receiptUnreadable)return false;
+        if(receiptUnreadable||readOnlyRoute())return false;
         if(pending==null)return true;
         return pendingMatched&&verifiedTerminal(session)&&!"outcome_unknown".equals(session.optString("state"));
     }
@@ -229,6 +247,7 @@ final class WorkflowRunnerUi {
                 "\nSHA-256: "+review.optString("sha256")+
                 "\n\nExecute the reviewed steps once. A lost reply will be reconciled, never replayed.")
             .setNegativeButton("Cancel",null).setPositiveButton("Execute once",(d,w)->work(()->{
+                if(readOnlyRoute())throw new IOException("Workflow execution requires the private Windows route");
                 JSONObject current=details(id);
                 if(!CONTRACT.equals(current.optString("manual_execution_contract"))||
                     !"approved".equals(current.optString("state"))||current.optInt("version")!=review.optInt("version")||
@@ -244,6 +263,7 @@ final class WorkflowRunnerUi {
                         if(!verifiedTerminal(prior)||"outcome_unknown".equals(prior.optString("state")))
                             throw new IOException("Previous execution still unresolved");
                     }
+                    if(readOnlyRoute())throw new IOException("Private Windows route changed before admission");
                     admitted=new JSONObject().put("skill",id).put("version",current.getInt("version"))
                         .put("sha256",current.getString("sha256")).put("approval_ms",current.getLong("approved_ms"))
                         .put("request_id","phone-workflow-"+UUID.randomUUID().toString().replace("-","")).put("pairing",binding);
@@ -299,17 +319,19 @@ final class WorkflowRunnerUi {
         });
     }
     private void open(){
-        panel=new LinearLayout(owner);panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(DesignSystem.dp(owner,16),DesignSystem.dp(owner,10),DesignSystem.dp(owner,16),DesignSystem.dp(owner,18));
-        ScrollView scroll=new ScrollView(owner);scroll.addView(panel);
-        dialog=new AlertDialog.Builder(owner).setTitle("Approved workflow execution").setView(scroll)
-            .setNegativeButton("Close",null).create();
+        OwnerWorkspace page=new OwnerWorkspace(owner,"Approved workflows");
+        dialog=page.dialog;scroll=page.scroll;
+        statusLine=page.text("",13,DesignSystem.MUTED,false);
+        statusLine.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        page.add(page.body,statusLine);
+        panel=DesignSystem.vertical(owner);page.add(page.body,panel);
+        page.bottomAction("Refresh",this::refresh);
         dialog.setOnDismissListener(d->{closed=true;main.removeCallbacks(poll);worker.shutdown();});
         try{
             receiptSnapshot=receipts.getString("pending",null);pending=readPending();
             if(pending!=null&&!binding.equals(pending.optString("pairing")))receiptUnreadable=true;
         }catch(Exception invalid){receiptUnreadable=true;}
-        dialog.show();refresh();
+        page.show();refresh();
     }
     private void text(String value,boolean title){
         TextView view=DesignSystem.text(owner,value,title?15:13,title?DesignSystem.TEXT:DesignSystem.MUTED,title);
@@ -319,45 +341,95 @@ final class WorkflowRunnerUi {
         TextView view=DesignSystem.text(owner,value,14,enabled?DesignSystem.TEXT:DesignSystem.MUTED,true);
         view.setPadding(DesignSystem.dp(owner,12),DesignSystem.dp(owner,12),DesignSystem.dp(owner,12),DesignSystem.dp(owner,12));
         DesignSystem.clickable(view,owner,DesignSystem.SURFACE2,DesignSystem.EDGE,12);
+        view.setMinHeight(DesignSystem.dp(owner,48));view.setFocusable(true);
         view.setEnabled(enabled);view.setOnClickListener(v->{if(enabled&&!busy)action.run();});panel.addView(view);
+    }
+    private static String phaseLabel(String state){
+        return switch(state){
+            case "queued"->"Waiting to start";
+            case "running"->"Running";
+            case "cancelling"->"Stopping";
+            case "completed"->"Completed";
+            case "cancelled"->"Stopped";
+            case "failed"->"Failed";
+            case "timed_out"->"Timed out";
+            case "outcome_unknown"->"Outcome not confirmed";
+            case "approved"->"Approved";
+            case "draft"->"Draft";
+            case "revoked"->"Approval revoked";
+            default->"Status unavailable";
+        };
+    }
+    private static String targetLabel(String target){
+        return switch(target){case "pc"->"Windows";case "phone"->"Phone";
+            case "mixed"->"Windows and phone";default->"Unspecified device";};
+    }
+    private static String operationLabel(String kind){
+        return switch(kind){
+            case "health"->"Check connection";
+            case "capture"->"Read screen";
+            case "input"->"Send approved input";
+            case "wait"->"Wait";
+            case "assert_text"->"Check visible text";
+            case "window"->"Read active Windows window";
+            case "assert_window"->"Check active Windows window";
+            case "assert_package","await_package"->"Check foreground app";
+            case "assert_view"->"Check a visible app control";
+            case "partner_invoke"->"Request approved app action";
+            case "await_partner_operation"->"Check app action result";
+            default->"Unknown operation";
+        };
     }
     private void render(){
         if(!visible())return;
+        String status=busy?"Checking Windows…":notice;
+        statusLine.setVisibility(status.isEmpty()?View.GONE:View.VISIBLE);
+        if(!status.contentEquals(statusLine.getText()))statusLine.setText(status);
+        // Keep the focused receipt and scroll position while an unchanged
+        // poll reads the host; do not rebuild its controls every 1.8 s.
+        if(busy)return;
+        boolean readOnly=readOnlyRoute();
+        String key=readOnly+"\n"+selected+"\n"+receiptUnreadable+"\n"+pendingMatched+"\n"+
+            String.valueOf(library)+"\n"+String.valueOf(definition)+"\n"+String.valueOf(history)+"\n"+
+            String.valueOf(pending)+"\n"+String.valueOf(session)+"\n"+String.valueOf(inspected);
+        if(key.equals(renderedKey))return;
+        renderedKey=key;
+        int previousY=scroll.getScrollY();
         panel.removeAllViews();
-        text("Review, execute and reconcile the existing signed-off workflow definition. Authoring and separate owner approval remain in the secure Windows workbench.",false);
-        if(!notice.isEmpty())text(notice,false);
-        if(busy)text("Reading exact host receipts…",false);
-        button("Refresh library and retained receipt",!busy,this::refresh);
+        scroll.post(()->{if(visible()&&key.equals(renderedKey))scroll.scrollTo(0,previousY);});
+        if(readOnly)text("Viewing receipts over the secure relay. To start or stop a run, reconnect to the paired private Windows route.",false);
         if(receiptUnreadable||pending!=null){
             text("Retained execution",true);
-            if(pending!=null)text(pending.optString("skill")+" · v"+pending.optInt("version")+" · "+pending.optString("request_id"),false);
+            if(pending!=null)text(pending.optString("skill")+" · v"+pending.optInt("version")+" · On this phone",false);
             if(receiptUnreadable||!pendingMatched)text("Admission or receipt unavailable. Do not repeat the operation.",false);
             else if(session!=null){
                 String phase=session.optString("state","unknown");
-                text("completed".equals(phase)?complete(session)?"Completed · all steps verified":"Completion evidence inconsistent":phase,false);
+                text("completed".equals(phase)?complete(session)?"Completed · all steps verified":"Completion evidence inconsistent":phaseLabel(phase),false);
                 text("Verified steps: "+session.optInt("completed_steps",0)+" / "+session.optInt("steps_total",0)+
                     " · Failed: "+session.optInt("failed_steps",0),false);
-                if(nativeId(session.optString("id")))button("Inspect exact session steps",!busy,()->inspect(session.optString("id")));
-                if(!terminal(phase)&&nativeId(session.optString("id")))button("Cancel exact active session",!busy,this::cancelCurrent);
+                if(nativeId(session.optString("id")))button("View step results",!busy,()->inspect(session.optString("id")));
+                if(!terminal(phase)&&nativeId(session.optString("id")))button("Stop this run",!busy&&!readOnly,this::cancelCurrent);
             }
             if(receiptUnreadable||!pendingMatched||session!=null&&terminal(session.optString("state"))&&
                 (!verifiedTerminal(session)||"outcome_unknown".equals(session.optString("state"))))
                 button("Review and dismiss unresolved local reference",!busy,this::clearUncertain);
         }
         if(inspected!=null){
-            text("Session evidence · "+inspected.optString("id"),true);
-            text("State: "+inspected.optString("state")+" · Step "+inspected.optInt("current_step",0)+
+            text("Step results",true);
+            text(phaseLabel(inspected.optString("state"))+" · Step "+inspected.optInt("current_step",0)+
                 " / "+inspected.optInt("steps_total",0),false);
             JSONArray results=inspected.optJSONArray("results");
             if(results==null)text("Only the durable receipt survives host restart. Private live observations are not retained.",false);
             else for(int i=0;i<results.length();i++){
                 JSONObject result=results.optJSONObject(i);if(result==null)continue;
-                text("Step "+(result.optInt("index",i)+1)+" · "+result.optString("kind")+" · "+
+                text("Step "+(result.optInt("index",i)+1)+" · "+operationLabel(result.optString("kind"))+" · "+
                     (result.optBoolean("ok")?"verified":result.optBoolean("skipped")?"skipped":"failed"),true);
                 JSONObject observation=result.optJSONObject("observation");
                 if(observation!=null){
-                    java.util.Iterator<String> names=observation.keys();
-                    while(names.hasNext()){String name=names.next();text(name+": "+observation.optString(name),false);}
+                    if(observation.has("status"))text("App result: "+phaseLabel(observation.optString("status")),false);
+                    if(observation.has("package"))text("App: "+observation.optString("package"),false);
+                    if(observation.has("title"))text("Window: "+observation.optString("title"),false);
+                    if(observation.optBoolean("completion_verified"))text("App completion verified.",false);
                 }
                 if(result.has("error"))text(result.optString("error"),false);
             }
@@ -367,26 +439,31 @@ final class WorkflowRunnerUi {
         if(selected.isEmpty()||reviewed==null||!selected.equals(reviewed.optString("id"))){
             text("Saved workflows",true);
             JSONArray items=library==null?null:library.optJSONArray("items");
-            if(items==null||items.length()==0)text("No verified inventory available.",false);
+            if(items==null||items.length()==0)text(library==null?"Could not read the Windows workflow library.":"No saved workflows.",false);
             else for(int i=0;i<items.length();i++){
                 JSONObject row=items.optJSONObject(i);if(row==null||!skillId(row.optString("id")))continue;
                 String id=row.optString("id");
-                button(id+" · v"+row.optInt("version")+" · "+row.optString("state"),!busy,()->{selected=id;inspected=null;refresh();});
+                button(id+" · v"+row.optInt("version")+" · "+phaseLabel(row.optString("state")),!busy,()->{selected=id;inspected=null;refresh();});
             }
             return;
         }
         button("Choose another workflow",!busy,()->{selected="";inspected=null;refresh();});
         JSONObject def=reviewed.optJSONObject("definition");
         text(reviewed.optString("id")+" · version "+reviewed.optInt("version"),true);
-        text(def.optString("description")+" · Target: "+def.optString("device")+" · Timeout "+def.optInt("timeout_s")+" seconds",false);
-        text("SHA-256 "+reviewed.optString("sha256")+" · "+reviewed.optString("state"),false);
+        text(def.optString("description")+" · Target: "+targetLabel(def.optString("device"))+" · Timeout "+def.optInt("timeout_s")+" seconds",false);
+        text(phaseLabel(reviewed.optString("state")),false);
         JSONArray steps=def.optJSONArray("steps");
         if(steps!=null)for(int i=0;i<steps.length();i++){
             JSONObject step=steps.optJSONObject(i);if(step==null)continue;
-            text((i+1)+". "+step.optString("kind")+" · "+step.optString("device",def.optString("device")),true);
+            text((i+1)+". "+operationLabel(step.optString("kind"))+" · "+targetLabel(step.optString("device",def.optString("device"))),true);
             if(step.has("text"))text("Expected: "+step.optString("text"),false);
             if(step.optInt("wait_ms")>0)text("Wait: "+step.optInt("wait_ms")+" ms",false);
-            if(step.has("depends_on"))text("Preceding step dependencies (zero-based): "+step.optJSONArray("depends_on"),false);
+            JSONArray dependencies=step.optJSONArray("depends_on");
+            if(dependencies!=null&&dependencies.length()>0){
+                java.util.List<String> preceding=new java.util.ArrayList<>();
+                for(int d=0;d<dependencies.length();d++)preceding.add(Integer.toString(dependencies.optInt(d)+1));
+                text("After steps "+String.join(", ",preceding),false);
+            }
             JSONObject payload=step.optJSONObject("payload");
             if(payload!=null&&payload.length()>0){
                 java.util.Iterator<String> names=payload.keys();
@@ -404,8 +481,7 @@ final class WorkflowRunnerUi {
             JSONObject row=runs.optJSONObject(i);if(row==null)continue;JSONObject observed=row.optJSONObject("session");
             if(observed==null)continue;
             String phase=observed.optString("state","unknown");
-            text("v"+row.optInt("version")+" · "+("completed".equals(phase)&&!complete(observed)?"completion unverified":phase)+
-                " · "+row.optString("request_id"),false);
+            text("v"+row.optInt("version")+" · "+("completed".equals(phase)&&!complete(observed)?"completion unverified":phaseLabel(phase)),false);
             String ident=observed.optString("id");
             if(nativeId(ident))button("Inspect this execution",!busy,()->inspect(ident));
         }

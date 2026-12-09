@@ -30,6 +30,22 @@ def test_reverse_allowlist_excludes_proxy_and_privilege_paths():
     assert not reverse.allowed("DELETE", "/api/v1/phone/transfers/" + "a"*32)
 
 
+def test_workflow_read_allowlist_cannot_approve_run_or_replace_a_definition():
+    name="a"+"b"*71
+    skill="/api/v1/v2/skills/"+name
+    history=skill+"/runs?limit=100"
+    retained=history+"&request_id=phone-workflow-"+"a"*32
+    session="/api/v1/sessions/"+"b"*32
+    for route in ["/api/v1/v2/skills?limit=100",skill,history,retained,session]:
+        assert reverse.allowed("GET",route)
+        assert not reverse.allowed("POST",route)
+    for route in [history+"&limit=100",history+"&request_id=random",skill+"/versions",
+                  session+"/partner-status/0",retained+"%0a","/api/v1/v2/skills?limit=100&debug=1"]:
+        assert not reverse.allowed("GET",route)
+    for route in [skill+"/run",skill+"/approve",skill+"/rollback",session+"/cancel"]:
+        assert not reverse.allowed("POST",route)
+
+
 def test_reverse_live_session_nested_callback_and_original_authorization(monkeypatch):
     state = {"token": PHONE}
     for key, value in {"_active": None, "_active_registration": None, "_pending": {},
@@ -53,6 +69,12 @@ def test_reverse_live_session_nested_callback_and_original_authorization(monkeyp
             raise HTTPException(401, "Denied")
         result = await live.invoke({"jsonrpc": "2.0", "id": "nested", "method": "ping"})
         return {"reachable": result["result"]["ok"], "transport": "native_wss"}
+
+    @worker.get("/api/v1/v2/skills/{skill}/runs")
+    async def workflow_runs(skill: str, limit: int, request_id: str, authorization: str = Header()):
+        if authorization != "Bearer " + WINDOWS:
+            raise HTTPException(401, "Denied")
+        return {"ok": True, "id": skill, "limit": limit, "request_id": request_id}
 
     @worker.post("/api/v1/phone/transfers")
     async def transfer(request: Request, authorization: str = Header()):
@@ -87,6 +109,12 @@ def test_reverse_live_session_nested_callback_and_original_authorization(monkeyp
             assert socket.receive_json()["body"] == {"reachable": True, "transport": "native_wss"}
             request("3"*32, command(bearer="invalid-windows-" + "x"*40))
             assert socket.receive_json()["status"] == 401
+            run_id="phone-workflow-"+"a"*32
+            route="/api/v1/v2/skills/gallery-review/runs?limit=100&request_id="+run_id
+            request("5"*32, command(route))
+            assert socket.receive_json()["body"]=={"ok":True,"id":"gallery-review","limit":100,"request_id":run_id}
+            request("6"*32, command(route,bearer="invalid-windows-"+"z"*40))
+            assert socket.receive_json()["status"]==401
             payload = {"request_id": "d"*32, "pc_path": "test.txt"}
             request("4"*32, command("/api/v1/phone/transfers", "POST", payload))
             assert socket.receive_json()["body"] == {"id": "d"*32}

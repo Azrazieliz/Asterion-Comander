@@ -32,7 +32,11 @@ final class WindowsReverseRpc {
   static boolean supportsWindowsOperation(String method,String path){
     if("GET".equals(method))return path.equals("/api/v1/device-health")||path.equals("/api/v1/monitors")||
       path.equals("/api/v1/phone")||path.equals("/api/v1/phone/exports")||
-      path.matches("/api/v1/phone/(transfers|folder-operations)/[a-f0-9]{32}");
+      path.matches("/api/v1/phone/(transfers|folder-operations)/[a-f0-9]{32}")||
+      path.equals("/api/v1/v2/skills?limit=100")||
+      path.matches("/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}")||
+      path.matches("/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/runs\\?limit=100(?:&request_id=phone-workflow-[a-f0-9]{32})?")||
+      path.matches("/api/v1/sessions/[a-f0-9]{32}");
     if(!"POST".equals(method))return false;
     return path.equals("/api/v1/phone/transfers")||path.equals("/api/v1/phone/transfer-batches")||
       path.equals("/api/v1/phone/exports/receive")||path.equals("/api/v1/phone/folder-operations")||
