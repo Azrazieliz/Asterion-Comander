@@ -45,8 +45,11 @@ public final class AssistantActivity extends Activity {
     private TextView answerSpeechButton;
     private Runnable answerSpeechTimeout;
     private android.speech.SpeechRecognizer dictation;
-    private long dictationGeneration;
-    private AssistantConversation dictationOwner;
+    private final AssistantDictation dictationAttempt=new AssistantDictation();
+    private Runnable dictationDeadline;
+    private long dictationFinalBy;
+    private LinearLayout dictationControls;
+    private TextView finishDictationAction;
     private boolean dictationPermissionPending;
     private AssistantConversation composerOwner;
     private boolean replacingComposer;
@@ -116,7 +119,10 @@ public final class AssistantActivity extends Activity {
     }
     private void updateStatus(String value){status.setText(value);status.setVisibility(value==null||value.isBlank()?View.GONE:View.VISIBLE);}
     @Override public void onCreate(Bundle state){super.onCreate(state);
-        if(state!=null)AssistantTextAttachment.restoreRequestFloor(state.getInt("draft_attachment_request_floor",0));
+        if(state!=null){
+            AssistantTextAttachment.restoreRequestFloor(state.getInt("draft_attachment_request_floor",0));
+            AssistantDictation.restoreRequestFloor(state.getInt("dictation_request_floor",0));
+        }
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         bg=dark?0xFF0D1015:0xFFF7F8FA;panel=dark?0xFF191D25:Color.WHITE;
         text=dark?0xFFF1F2F5:0xFF181D26;muted=dark?0xFFA7AFBD:0xFF566174;
@@ -173,7 +179,12 @@ public final class AssistantActivity extends Activity {
         send=control("↑",()->{if(session.conversation.running()||session.importingModel())session.cancel();else submit();});
         send.setTextColor(Color.WHITE);send.setTextSize(24);send.setPadding(0,0,0,0);send.setGravity(Gravity.CENTER);
         DesignSystem.clickable(send,this,0xFF6546C7,0,22);actions.addView(send,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        box.addView(actions);root.addView(box);
+        box.addView(actions);
+        dictationControls=DesignSystem.horizontal(this);
+        finishDictationAction=control("Finish dictation",this::finishDictation);
+        dictationControls.addView(finishDictationAction);
+        dictationControls.addView(control("Cancel dictation",()->{stopDictation();notice("Dictation cancelled. Draft unchanged.");}));
+        dictationControls.setVisibility(View.GONE);box.addView(dictationControls);root.addView(box);
         speech=new TextToSpeech(this,result->{speechReady=result==TextToSpeech.SUCCESS;});
         session.listeners.add(observer);render();
         Intent incoming=getIntent();
@@ -237,6 +248,7 @@ public final class AssistantActivity extends Activity {
         if(ControlAssistantPreferences.saveHistory(this)&&session.conversation.recoverable())
             state.putString("assistant_conversation_id",session.conversation.id);
         state.putInt("draft_attachment_request_floor",AssistantTextAttachment.requestFloor());
+        state.putInt("dictation_request_floor",AssistantDictation.requestFloor());
         super.onSaveInstanceState(state);
     }
     private void persistDraftOnLeave(){
@@ -245,15 +257,20 @@ public final class AssistantActivity extends Activity {
         session.save(this);
         if(session.persistenceIssue.isEmpty())rememberConversation(current);
     }
-    @Override protected void onPause(){stopAnswerSpeech();stopDictation();persistDraftOnLeave();super.onPause();}
+    @Override protected void onPause(){
+        stopAnswerSpeech();
+        if(dictationAttempt.active()==null||!dictationAttempt.active().system())stopDictation();
+        persistDraftOnLeave();super.onPause();
+    }
     @Override protected void onDestroy(){
         alive=false;cancelTextAttachment();attachmentReader.shutdownNow();
-        stopDictation();dictationOwner=null;session.listeners.remove(observer);
+        stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
     private void submit(){
         if(!idle())return;
         if(textAttachment.pending()){notice("Wait for the text attachment, or cancel it using Attach.");return;}
+        if(dictationAttempt.active()!=null){notice("Finish or cancel dictation before sending.");return;}
         String exactDraft=composer.getText().toString();String prompt=exactDraft.trim();if(prompt.isEmpty())return;
         AssistantConversation owner=session.conversation;
         if(composerOwner!=owner)return;
@@ -273,6 +290,8 @@ public final class AssistantActivity extends Activity {
         AssistantConversation c=session.conversation;
         if(textAttachment.pending()&&!textAttachment.owns(c,c.revision,c.project))cancelTextAttachment();
         if(answerSpeech.active()&&!answerSpeech.belongsTo(c,c.revision))stopAnswerSpeech();
+        AssistantDictation.Attempt capture=dictationAttempt.active();
+        if(capture!=null&&(!capture.belongsTo(c,c.revision,c.draftVersion(),VoiceLanguageSettings.locale(this))||session.busy()))stopDictation();
         syncComposer(c);
         if(ControlAssistantPreferences.saveHistory(this)&&c.recoverable()&&!c.unsavedDraftChange())rememberConversation(c);
         title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
@@ -656,18 +675,48 @@ public final class AssistantActivity extends Activity {
                 }).setNegativeButton("Cancel",null).show();
         }catch(Exception invalid){notice("Signed model profile unavailable.");}
     }
-    private void stopDictation(){
-        dictationGeneration++;
+    private void closeDictationRecognizer(boolean cancelEngine){
         android.speech.SpeechRecognizer current=dictation;dictation=null;
         if(current!=null){
-            try{current.cancel();}catch(RuntimeException ignored){}
-            current.destroy();
+            try{if(cancelEngine)current.cancel();}catch(RuntimeException ignored){}
+            try{current.destroy();}catch(RuntimeException ignored){}
         }
+    }
+    private void clearDictationDeadline(){
+        if(dictationDeadline!=null)audioUi.removeCallbacks(dictationDeadline);
+        dictationDeadline=null;dictationFinalBy=0L;
+    }
+    private void refreshDictationControls(){
+        AssistantDictation.Attempt active=dictationAttempt.active();
+        if(dictationControls==null)return;
+        dictationControls.setVisibility(active!=null&&!active.system()?View.VISIBLE:View.GONE);
+        finishDictationAction.setEnabled(!dictationAttempt.finishing());
+        finishDictationAction.setText(dictationAttempt.finishing()?"Finalizing speech…":"Finish dictation");
+        finishDictationAction.setContentDescription(dictationAttempt.finishing()?"Finalizing speech":"Finish dictation and use recognized text");
+    }
+    private void stopDictation(){
+        dictationAttempt.cancel();clearDictationDeadline();closeDictationRecognizer(true);refreshDictationControls();
+    }
+    private void deferDictationDeadline(AssistantDictation.Attempt capture,long delay){
+        clearDictationDeadline();dictationFinalBy=android.os.SystemClock.elapsedRealtime()+delay;
+        dictationDeadline=()->{
+            if(!alive||!dictationAttempt.current(capture))return;
+            stopDictation();notice("Dictation timed out. Draft unchanged.");
+        };
+        audioUi.postDelayed(dictationDeadline,delay);
+    }
+    private void finishDictation(){
+        android.speech.SpeechRecognizer current=dictation;
+        AssistantDictation.Attempt capture=dictationAttempt.active();
+        if(current==null||!dictationAttempt.requestFinal(capture))return;
+        refreshDictationControls();deferDictationDeadline(capture,15_000L);notice("Finalizing on-device speech…");
+        try{current.stopListening();}
+        catch(RuntimeException failure){stopDictation();notice("Android could not finish dictation. Draft unchanged.");}
     }
     private void voice(){
         if(!idle())return;
-        if(dictation!=null){stopDictation();notice("Dictation stopped.");return;}
-        if(dictationPermissionPending||dictationOwner!=null){notice("Finish the current speech request.");return;}
+        if(dictation!=null){finishDictation();return;}
+        if(dictationPermissionPending||dictationAttempt.active()!=null){notice("Finish the current speech request.");return;}
         if(VoiceDialogueService.active!=null){notice("Stop the active voice session before dictating.");return;}
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             dictationPermissionPending=true;
@@ -685,40 +734,64 @@ public final class AssistantActivity extends Activity {
             notice("Microphone permission granted. Tap Voice again to start dictation.");
         else notice("Microphone permission denied. Dictation has not started.");
     }
+    private void insertFinalDictation(AssistantDictation.Attempt capture,java.util.ArrayList<String> words){
+        AssistantConversation current=session.conversation;
+        boolean allowed=alive&&!session.busy()&&composerOwner==current&&VoiceDialogueService.active==null&&
+            android.os.SystemClock.elapsedRealtime()<=dictationFinalBy&&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED&&
+            (!capture.system()||VoiceDialogueService.systemSpeechAllowed(this));
+        AssistantDictation.Outcome outcome=dictationAttempt.takeFinal(capture,current,current.revision,current.draftVersion(),
+            VoiceLanguageSettings.locale(this),allowed);
+        if(outcome==AssistantDictation.Outcome.STALE)return;
+        clearDictationDeadline();closeDictationRecognizer(false);refreshDictationControls();
+        if(outcome==AssistantDictation.Outcome.DISCARD){notice("Dictation discarded: the draft, language or authorization changed.");return;}
+        String raw=words==null||words.isEmpty()?null:words.get(0);
+        if(raw==null||raw.isBlank()){notice("No speech was recognized. Draft unchanged.");return;}
+        String separator=composer.length()!=0&&!Character.isWhitespace(composer.getText().charAt(composer.length()-1))?" ":"";
+        if((long)composer.length()+separator.length()+raw.length()>AssistantConversation.MAX_DRAFT_CHARS){
+            notice("The complete dictation does not fit in this draft. Draft unchanged.");return;
+        }
+        composer.append(separator+raw);notice("Dictation added to this draft. Nothing sent.");
+    }
     private void beginDictation(){
-        if(!idle()||VoiceDialogueService.active!=null)return;
+        if(!idle()||VoiceDialogueService.active!=null||dictationAttempt.active()!=null)return;
         stopAnswerSpeech();
         final AssistantConversation owner=session.conversation;
+        final long revision=owner.revision,draftVersion=owner.draftVersion();
+        final String language=VoiceLanguageSettings.locale(this);
         try{
             Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE,VoiceLanguageSettings.locale(this));
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE,language);
             intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
             if(android.os.Build.VERSION.SDK_INT>=31&&android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
-                final long generation=++dictationGeneration;
+                final AssistantDictation.Attempt capture=dictationAttempt.open(owner,revision,draftVersion,language,false);
                 android.speech.SpeechRecognizer recognizer=android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
                 dictation=recognizer;
                 recognizer.setRecognitionListener(new android.speech.RecognitionListener(){
-                    private boolean current(){return alive&&dictation==recognizer&&dictationGeneration==generation;}
-                    public void onReadyForSpeech(Bundle p){if(current())notice("Listening on device. Tap Voice to stop.");}
+                    private boolean current(){return alive&&dictation==recognizer&&dictationAttempt.current(capture);}
+                    public void onReadyForSpeech(Bundle p){if(current()&&!dictationAttempt.finishing())notice("Listening on device. Finish to use the recognized text.");}
                     public void onBeginningOfSpeech(){}
                     public void onRmsChanged(float v){}
                     public void onBufferReceived(byte[] b){}
-                    public void onEndOfSpeech(){if(current())notice("Processing on-device dictation…");}
-                    public void onError(int code){if(current()){stopDictation();notice("On-device dictation failed ("+code+"). Check the installed language pack; no network fallback was used.");}}
+                    public void onEndOfSpeech(){
+                        if(current()&&dictationAttempt.requestFinal(capture)){
+                            refreshDictationControls();deferDictationDeadline(capture,15_000L);notice("Finalizing on-device speech…");
+                        }
+                    }
+                    public void onError(int code){
+                        if(current()){stopDictation();notice("On-device dictation failed ("+code+"). Draft unchanged; no network fallback was used.");}
+                    }
                     public void onResults(Bundle b){
-                        if(!current())return;
-                        java.util.ArrayList<String> words=b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
-                        stopDictation();
-                        if(owner!=session.conversation||session.busy()){notice("Dictation discarded: conversation changed or became busy.");return;}
-                        if(words!=null&&!words.isEmpty()){composer.append(words.get(0));notice("On-device dictation added to draft.");}
-                        else notice("No speech was recognized.");
+                        if(current())insertFinalDictation(capture,b==null?null:
+                            b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION));
                     }
                     public void onPartialResults(Bundle b){}
                     public void onEvent(int type,Bundle b){}
                 });
-                recognizer.startListening(intent);
+                refreshDictationControls();deferDictationDeadline(capture,60_000L);
                 notice("Starting on-device recognition…");
+                recognizer.startListening(intent);
                 return;
             }
             if(!VoiceDialogueService.systemSpeechAllowed(this)){
@@ -727,9 +800,14 @@ public final class AssistantActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("Android system speech")
                 .setMessage("The system speech service may use the network. Continue with this dictation? Text is added only to the current draft.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->{
-                    if(!alive||!idle()||owner!=session.conversation||!VoiceDialogueService.systemSpeechAllowed(this)||VoiceDialogueService.active!=null)return;
-                    try{dictationOwner=owner;startActivityForResult(intent,210);}
-                    catch(RuntimeException unavailable){dictationOwner=null;notice("System speech is unavailable.");}
+                    if(!alive||!idle()||owner!=session.conversation||owner.revision!=revision||owner.draftVersion()!=draftVersion||
+                       !language.equals(VoiceLanguageSettings.locale(this))||!VoiceDialogueService.systemSpeechAllowed(this)||
+                       VoiceDialogueService.active!=null||dictationAttempt.active()!=null)return;
+                    try{
+                        AssistantDictation.Attempt capture=dictationAttempt.open(owner,revision,draftVersion,language,true);
+                        deferDictationDeadline(capture,120_000L);
+                        startActivityForResult(intent,capture.requestCode);
+                    }catch(RuntimeException unavailable){stopDictation();notice("System speech is unavailable.");}
                 }).show();
         }catch(RuntimeException unavailable){
             stopDictation();notice("Speech recognition could not start. No automatic network fallback was used.");
@@ -771,7 +849,7 @@ public final class AssistantActivity extends Activity {
         if(!alive||session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;
         if(answerSpeech.isFor(owner,message)){stopAnswerSpeech();notice("Stopped reading the answer.");return;}
         if(!speechReady){notice("Speech is not ready on this device.");return;}
-        if(dictation!=null||dictationOwner!=null||dictationPermissionPending){notice("Finish dictating before reading an answer.");return;}
+        if(dictationAttempt.active()!=null||dictationPermissionPending){notice("Finish dictating before reading an answer.");return;}
         if(VoiceDialogueService.active!=null){notice("Stop the live voice session before reading this answer aloud.");return;}
         stopAnswerSpeech();
         String tag=VoiceLanguageSettings.locale(this);
@@ -1111,15 +1189,12 @@ public final class AssistantActivity extends Activity {
                 }).setNegativeButton("Cancel",null).show();
             return;
         }
-        if(request==210){
-            AssistantConversation owner=dictationOwner;dictationOwner=null;
-            if(result!=RESULT_OK||data==null)return;
-            if(owner==null||owner!=session.conversation||session.busy()||!VoiceDialogueService.systemSpeechAllowed(this)){
-                notice("System dictation discarded: original conversation or authorization changed.");return;
-            }
-            java.util.ArrayList<String> words=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if(words!=null&&!words.isEmpty())composer.append(words.get(0));
-            return;
+        if(AssistantDictation.isPickerRequest(request)){
+            AssistantDictation.Attempt capture=dictationAttempt.forPicker(request);
+            if(capture==null)return;
+            if(result!=RESULT_OK||data==null){stopDictation();return;}
+            try{insertFinalDictation(capture,data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS));}
+            catch(RuntimeException invalid){stopDictation();notice("Android returned invalid speech data. Draft unchanged.");}
         }
 
     }

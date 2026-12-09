@@ -35,7 +35,8 @@ def test_voice_permission_denial_is_visible():
     assert 'Voice test blocked: Android microphone permission denied' in main
     assert 'runVoiceTestAfterPermission=false' in main
     assert 'Offline recognition available: ' in main
-    assert 'Speaker completed: ' in main
+    assert 'r.optBoolean("speaker_active")?"Playing"' in main
+    assert 'r.optBoolean("speaker_finished")?"Completed"' in main
 
 def test_native_mcp_reports_real_package_version():
     mcp=read("AndroidMcp.java")
@@ -57,4 +58,7 @@ def test_multilingual_speech_uses_same_engine_and_preserves_encrypted_pending_lo
     assert 'cipher.updateAAD(authenticatedContext(restoreLocale(context),route,created))' in store
     assert 'session.sendVoice(context,text,locale)' in read("VoiceNativeAssistant.java")
     assert 'This is a spoken turn recognized in ' in read("OnDeviceLlm.java")
-    assert 'RecognizerIntent.EXTRA_LANGUAGE,VoiceLanguageSettings.locale(this)' in read("AssistantActivity.java")
+    assistant=read("AssistantActivity.java")
+    assert 'final String language=VoiceLanguageSettings.locale(this)' in assistant
+    assert 'RecognizerIntent.EXTRA_LANGUAGE,language' in assistant
+    assert 'draftVersion,language,false' in assistant and 'draftVersion,language,true' in assistant

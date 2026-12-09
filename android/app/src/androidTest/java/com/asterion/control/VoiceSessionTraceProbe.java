@@ -92,8 +92,31 @@ final class VoiceSessionTraceProbe {
         require(playback.finish(restarted,VoiceTransportPolicy.Playback.Event.DONE)==VoiceTransportPolicy.Playback.End.COMPLETED&&
             !playback.active(),"observed completion retires the native stop control");
     }
+    private static void verifyExactDictationFinal(){
+        AssistantDictation dictation=new AssistantDictation();
+        Object draft=new Object(),otherDraft=new Object();
+        AssistantDictation.Attempt first=dictation.open(draft,4,8,"fr-FR",false);
+        require(dictation.requestFinal(first)&&dictation.finishing(),"Finish waits for a final provider result");
+        require(!dictation.requestFinal(first),"duplicate Finish cannot call the provider twice");
+        require(dictation.takeFinal(first,draft,4,8,"fr-FR",true)==AssistantDictation.Outcome.INSERT,
+            "final result admitted only into its original composer");
+        require(dictation.takeFinal(first,draft,4,8,"fr-FR",true)==AssistantDictation.Outcome.STALE,
+            "duplicate final result cannot be inserted twice");
+        AssistantDictation.Attempt second=dictation.open(draft,4,8,"fr-FR",false);
+        require(dictation.takeFinal(second,draft,4,9,"fr-FR",true)==AssistantDictation.Outcome.DISCARD,
+            "locally edited draft must not receive stale speech");
+        AssistantDictation.Attempt picker=dictation.open(draft,4,8,"fr-FR",true);
+        require(dictation.forPicker(picker.requestCode)==picker,"Android picker result binds to exact request");
+        dictation.cancel();
+        AssistantDictation.Attempt next=dictation.open(otherDraft,4,8,"en-US",true);
+        require(dictation.forPicker(picker.requestCode)==null&&dictation.forPicker(next.requestCode)==next,
+            "late Android activity result cannot consume another draft's request");
+        require(dictation.takeFinal(next,otherDraft,4,8,"en-US",false)==AssistantDictation.Outcome.DISCARD,
+            "authorization failure or deadline refuses final insertion");
+    }
     static void run()throws Exception{
         verifyAnswerReadbackBinding();
+        verifyExactDictationFinal();
         VoiceSessionTrace trace=new VoiceSessionTrace();
         trace.admit("first",100);
         JSONObject row=trace.report("first",105);
