@@ -160,5 +160,20 @@ class DiagnosticTriageTests(unittest.TestCase):
         self.assertEqual(report["needs_fresh_state"][0]["last_state_sequence"],queued["sequence"])
 
 
+    def test_completion_cannot_replace_the_status_of_a_different_retry_trace(self):
+        core.record("job_created",app=self.pkg,state="queued",operation_id="reused",trace_id="original")
+        core.record("engine_failure",app=self.pkg,state="failed",operation_id="reused",trace_id="failed_retry")
+        core.record("job_completed",app=self.pkg,state="completed",operation_id="reused",trace_id="separate")
+        core.record("job_completed",app=self.pkg,state="completed",operation_id="reused")
+        report=analysis.inspect(app=self.pkg,now_ms=int(time.time()*1000)+180000,stale_after_seconds=30)
+        rows={row["trace_id"]:row for row in report["operations"]}
+        self.assertEqual(len(rows),4)
+        self.assertEqual(rows["original"]["review_reason"],"stale_nonterminal_observation")
+        self.assertEqual(rows["failed_retry"]["review_reason"],"reported_failure_requires_causal_evidence")
+        self.assertEqual(rows["separate"]["last_state"],"completed")
+        self.assertEqual(rows["unspecified"]["correlation_scope"],"operation_id_only")
+        self.assertEqual(report["needs_fresh_state"][0]["trace_id"],"original")
+
+
 if __name__ == "__main__":
     unittest.main()

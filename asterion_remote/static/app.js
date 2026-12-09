@@ -600,7 +600,9 @@ async function loadDiagnostics(){
      'No recent update in this journal. Check the app’s current queue; the job may have finished since.':
      'A failure was reported. Check this job’s engine logs for the actual cause.';
    const item=document.createElement('div');
-   diagnosticRecord(item,(op.app||'App')+' · Job '+(op.operation_id||'not identified'),
+   const attempt=op.attempts_observed>1?(op.trace_id&&op.trace_id!=='unspecified'?
+    ' · Trace '+op.trace_id:' · Unattributed attempt'):'';
+   diagnosticRecord(item,(op.app||'App')+' · Job '+(op.operation_id||'not identified')+attempt,
     'Last recorded state: '+last+(age===null?'':', '+age+' seconds before this snapshot')+'. '+cause,'warning');
    diagnosticAppAction(item,op.app);
    ops.append(item);

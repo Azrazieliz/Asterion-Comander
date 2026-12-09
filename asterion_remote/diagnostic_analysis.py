@@ -82,7 +82,8 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
     rows = core._query(query, tuple(args + [limit]))
     # Results are a recent bounded observation window, NOT a complete job ledger.
     rows.reverse()
-    operations: dict[tuple[str, str], dict] = {}
+    operations: dict[tuple[str, str, str], dict] = {}
+    operation_attempts: Counter[tuple[str,str]] = Counter()
     symptoms: Counter[str] = Counter()
     components: Counter[str] = Counter()
     providers: Counter[str] = Counter()
@@ -119,9 +120,14 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
         operation_id = row["operation_id"]
         if operation_id in {"", "unspecified"}:
             continue
-        key = (row["app"], operation_id)
+        # Operation IDs may recur after retries, database migration or
+        # producer restart. A terminal receipt for trace A cannot clear a
+        # failure/stall for trace B. Unscoped events stay their own evidence.
+        trace=row["trace_id"] or "unspecified"
+        key = (row["app"], operation_id, trace)
         item = operations.get(key)
         if item is None:
+            operation_attempts[key[:2]]+=1
             item = {
                 "app": row["app"], "operation_id": operation_id,
                 "first_observed_ms": row["recorded_utc_ms"],
@@ -131,7 +137,7 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
                 "last_state_sequence": None, "last_state_observed_ms": None,
                 "last_state_component": None,
                 "last_kind": row["kind"], "last_component": row["component"],
-                "trace_id": row["trace_id"], "stage": None,
+                "trace_id": trace, "stage": None,
                 "last_reported_queue_depth": None,
                 "last_reported_active_workers": None,
                 "last_reported_worker_limit": None,
@@ -143,8 +149,6 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
         item["last_sequence"] = row["seq"]
         item["last_kind"] = row["kind"]
         item["last_component"] = row["component"]
-        if row["trace_id"] != "unspecified":
-            item["trace_id"] = row["trace_id"]
         if row["state"] in _STATES:
             item["last_state"] = row["state"]
             item["last_state_sequence"] = row["seq"]
@@ -164,6 +168,8 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
     items: list[dict] = []
     suspected_idle: list[dict] = []
     for item in operations.values():
+        item["attempts_observed"]=operation_attempts[(item["app"],item["operation_id"])]
+        item["correlation_scope"]="exact_reported_trace" if item["trace_id"]!="unspecified" else "operation_id_only"
         age_seconds = max(0, (now_ms - item["last_observed_ms"]) // 1000)
         state = item["last_state"]
         state_ms=item["last_state_observed_ms"]
@@ -178,8 +184,8 @@ def inspect(*, app: str = "", lookback_minutes: int = 1440,
             # Counter snapshots are not real-time measurements and are not
             # enough to conclusively diagnose the queue's current state.
             suspected_idle.append({
-                "app": item["app"], "operation_id": item["operation_id"],
-                "last_state": state,
+                "app": item["app"], "operation_id": item["operation_id"], "trace_id":item["trace_id"],
+                "correlation_scope":item["correlation_scope"],"last_state": state,
                 "seconds_since_last_observation": age_seconds,
                 "seconds_since_last_state_observation": state_age,
                 "last_state_sequence": item["last_state_sequence"],
