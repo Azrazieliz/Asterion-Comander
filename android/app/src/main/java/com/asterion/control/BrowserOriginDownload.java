@@ -6,7 +6,6 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.Uri;
-import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.webkit.CookieManager;
@@ -40,6 +39,15 @@ final class BrowserOriginDownload {
     }
     static Saved save(Context context,String requested,String ownerOrigin,String filename,String agent,
                       String mime,BooleanSupplier cancelled)throws Exception{
+        if(!BrowserDownloadReceipts.ACTIVE.compareAndSet(false,true))
+            throw new SaveFailure("Another signed-in download is still closing.");
+        try{
+            BrowserDownloadReceipts.recover(context);
+            return saveAdmitted(context,requested,ownerOrigin,filename,agent,mime,cancelled);
+        }finally{BrowserDownloadReceipts.ACTIVE.set(false);}
+    }
+    private static Saved saveAdmitted(Context context,String requested,String ownerOrigin,String filename,String agent,
+                                      String mime,BooleanSupplier cancelled)throws Exception{
         if(ownerOrigin.isEmpty()||!ownerOrigin.equals(BrowserDownloadContract.httpsOriginOf(requested)))
             throw new SaveFailure("Open the download from its original HTTPS site.");
         ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
@@ -77,27 +85,32 @@ final class BrowserOriginDownload {
                     connection.getContentType()!=null&&connection.getContentType().toLowerCase(java.util.Locale.ROOT).startsWith("text/html")&&
                     !String.valueOf(connection.getHeaderField("Content-Disposition")).strip().toLowerCase(java.util.Locale.ROOT).startsWith("attachment"))
                     throw new SaveFailure("Site returned a web page instead of the selected file. Sign in again.");
-                return stage(context.getContentResolver(),connection,filename,mime,length,manager,network,cancelled);
+                return stage(context,connection,filename,mime,length,manager,network,cancelled);
             }finally{connection.disconnect();}
         }
         throw new SaveFailure("The download redirected too many times.");
     }
-    private static Saved stage(ContentResolver files,HttpURLConnection connection,String filename,String mime,long expected,
+    private static Saved stage(Context context,HttpURLConnection connection,String filename,String mime,long expected,
                                ConnectivityManager manager,Network network,BooleanSupplier cancelled)throws Exception{
         check(cancelled,manager,network);
+        ContentResolver files=context.getContentResolver();
         ContentValues meta=new ContentValues();
         meta.put(MediaStore.MediaColumns.DISPLAY_NAME,filename);
         meta.put(MediaStore.MediaColumns.MIME_TYPE,mime!=null&&mime.matches("[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+")?
             mime:"application/octet-stream");
-        meta.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Asterion Browser/");
+        meta.put(MediaStore.MediaColumns.RELATIVE_PATH,BrowserDownloadReceipts.DIRECTORY);
         meta.put(MediaStore.MediaColumns.IS_PENDING,1);
         Uri destination=files.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,meta);
         if(destination==null)throw new SaveFailure("Could not reserve a Downloads file.");
-        boolean published=false;
+        boolean releaseAttempted=false;
+        Uri scoped=MediaStore.setIncludePending(destination);
         try{
+            BrowserDownloadReceipts.admit(context,destination);
+            BrowserDownloadReceipts.Destination pending=BrowserDownloadReceipts.identity(context,destination);
+            if(pending==null||!pending.pending())throw new SaveFailure("Could not verify ownership of the pending file.");
             MessageDigest source=MessageDigest.getInstance("SHA-256");
             long bytes=0;
-            ParcelFileDescriptor fd=files.openFileDescriptor(destination,"w");
+            ParcelFileDescriptor fd=files.openFileDescriptor(scoped,"w");
             if(fd==null)throw new SaveFailure("Could not open the pending Downloads file.");
             try(ParcelFileDescriptor.AutoCloseOutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(fd);
                 InputStream in=connection.getInputStream()){
@@ -115,20 +128,40 @@ final class BrowserOriginDownload {
                 out.flush();fd.getFileDescriptor().sync();
             }
             byte[] digest=source.digest();
-            try(InputStream saved=files.openInputStream(destination)){
+            BrowserDownloadContract.DestinationEvidence readback;
+            try(InputStream saved=files.openInputStream(scoped)){
                 if(saved==null)throw new SaveFailure("Could not reopen the pending Downloads file.");
-                BrowserDownloadContract.DestinationEvidence readback=BrowserDownloadContract.readDestination(saved,bytes,cancelled);
+                readback=BrowserDownloadContract.readDestination(saved,bytes,cancelled);
                 if(!java.security.MessageDigest.isEqual(digest,hexBytes(readback.sha256)))
                     throw new SaveFailure("Downloaded bytes did not match the saved file.");
             }
+            if(!pending.equals(BrowserDownloadReceipts.identity(context,destination)))
+                throw new SaveFailure("The pending destination changed before publication.");
+            check(cancelled,manager,network);
+            BrowserDownloadReceipts.beforeRelease(context,destination,bytes,readback.sha256);
             check(cancelled,manager,network);
             ContentValues visible=new ContentValues();
             visible.put(MediaStore.MediaColumns.IS_PENDING,0);
-            if(files.update(destination,visible,null,null)!=1)throw new SaveFailure("Could not publish the Downloads file.");
-            published=true;
-            return new Saved(destination,bytes);
+            releaseAttempted=true;
+            try{
+                if(files.update(scoped,visible,BrowserDownloadReceipts.EXACT_PENDING,BrowserDownloadReceipts.pendingArgs(context))!=1)
+                    throw new IOException("Downloads publication not confirmed.");
+                BrowserDownloadReceipts.Destination output=BrowserDownloadReceipts.identity(context,destination);
+                if(output==null||output.pending()||!pending.name().equals(output.name()))
+                    throw new IOException("Visible Downloads destination could not be confirmed.");
+                BrowserDownloadReceipts.recordVisible(context,
+                    new BrowserDownloadReceipts.Row(destination,output.name(),bytes,readback.sha256));
+                return new Saved(destination,bytes);
+            }catch(Exception uncertain){
+                throw new SaveFailure("Publication outcome uncertain. Open Signed-in saves to reconcile it before retrying.");
+            }
         }finally{
-            if(!published){try{files.delete(destination,null,null);}catch(RuntimeException ignored){}}
+            // After a release request, never delete an already visible object.
+            // Recovery will inspect the exact row and report what survived.
+            if(!releaseAttempted){
+                try{files.delete(scoped,BrowserDownloadReceipts.EXACT_PENDING,BrowserDownloadReceipts.pendingArgs(context));}
+                catch(RuntimeException ignored){}
+            }
         }
     }
     private static byte[] hexBytes(String value){

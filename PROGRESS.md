@@ -12,7 +12,7 @@ Next: prove and extend physical VPN/Android/Windows continuity and native relay 
 ### Current code-only checkpoint: Browser downloads
 
 - Downloads now appears in the regular Browser menu and shows actual Android receipts with saved-file readback. For a confirmed current HTTPS origin, signed-in files use a separate same-origin Browser transfer. It never gives Browser cookies to Android Download Manager, Nexus, or a redirect on another origin. It stages the file in Downloads, verifies the destination bytes against the received stream, and then publishes it. Public and private-profile downloads continue without Browser credentials.
-- Foreground signed-in saves currently restart rather than resume after cancellation or process loss. Cross-origin authenticated provider redirects, device UI and actual source/destination verification remain subject to runtime qualification. Authored fixtures were not executed.
+- Signed-in receipt recovery reconciles an exact pending or visible MediaStore row across interruption, never deletes a visible file as rollback, and can reopen a saved file from Browser to compare its bytes to the transfer's retained digest. A process killed between reservation and journaling still relies on the OS pending-row expiry. Foreground signed-in saves currently restart rather than resume after cancellation or process loss. Cross-origin authenticated provider redirects, device UI and actual source/destination verification remain subject to runtime qualification. Authored fixtures were not executed.
 
 ### Current code-only checkpoint: searchable Assistant history
 

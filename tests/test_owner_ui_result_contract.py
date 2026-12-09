@@ -290,4 +290,21 @@ def test_signed_in_browser_download_is_not_delegated_with_credentials():
     assert 'BrowserDownloadContract.authenticatedRedirect(' in transfer
     assert 'network.openConnection(new URL(source),Proxy.NO_PROXY)' in transfer
     assert transfer.index('IS_PENDING,1') < transfer.index('readDestination(saved,bytes,cancelled)') < transfer.index('IS_PENDING,0')
-    assert 'if(!published){try{files.delete(destination,null,null);' in transfer
+    assert 'if(!releaseAttempted)' in transfer and 'files.delete(scoped,BrowserDownloadReceipts.EXACT_PENDING' in transfer
+
+def test_signed_in_download_recovers_exact_pending_or_visible_publication():
+    receipts=source("BrowserDownloadReceipts.java")
+    recovery=method(receipts,"static void recover(","static void recordVisible(")
+    assert 'Destination destination=identity(context,uri)' in recovery
+    assert 'delete(scoped(uri),EXACT_PENDING,pendingArgs(context))' in recovery
+    assert 'recordVisible(context,output)' in recovery
+    ownership=method(receipts,"static Destination identity(","static void admit(")
+    assert 'OWNER_PACKAGE_NAME' in ownership and 'context.getPackageName().equals(row.getString(3))' in ownership
+    save=source("BrowserOriginDownload.java")
+    assert save.index('BrowserDownloadReceipts.admit(context,destination)')<save.index('files.openFileDescriptor(scoped,"w")')
+    assert save.index('BrowserDownloadReceipts.beforeRelease(')<save.index('releaseAttempted=true')<save.index('files.update(scoped,visible')
+    assert "Publication outcome uncertain" in save
+    assert 'receipt.sha256().equals(check.sha256)' in receipts and 'sameFile(opened,regular(reopened))' in receipts
+    ui=source("BrowserActivity.java")
+    assert 'control("Signed-in saves",this::showSignedInSaves)' in ui
+    assert 'BrowserDownloadReceipts.verify(getApplicationContext(),row,cancelled::get)' in ui

@@ -1134,6 +1134,7 @@ public final class BrowserActivity extends Activity {
         List<SavedBrowserDownload> completed=new ArrayList<>();
         TextView verify=control("Verify a saved file",()->chooseDownloadReadback(manager,completed));
         verify.setEnabled(false);add(pane,verify);
+        add(pane,control("Signed-in saves",this::showSignedInSaves));
         AlertDialog dialog=new AlertDialog.Builder(this)
             .setTitle("Browser downloads")
             .setView(pane)
@@ -1212,6 +1213,55 @@ public final class BrowserActivity extends Activity {
         dialog.setOnDismissListener(d->updater.removeCallbacks(runner[0]));
         dialog.show();
         updater.post(runner[0]);
+    }
+
+    private void showSignedInSaves(){
+        OwnerWorkspace page=new OwnerWorkspace(this,"Signed-in saves");
+        TextView info=page.text("Opening local download receipts…",14,DesignSystem.MUTED,false);
+        page.add(page.body,info);page.show();
+        try{downloadReadbackIo.execute(()->{
+            List<BrowserDownloadReceipts.Row> rows;
+            try{
+                if(BrowserDownloadReceipts.ACTIVE.compareAndSet(false,true)){
+                    try{BrowserDownloadReceipts.recover(getApplicationContext());}
+                    finally{BrowserDownloadReceipts.ACTIVE.set(false);}
+                }
+                rows=BrowserDownloadReceipts.saved(getApplicationContext());
+            }catch(Exception unavailable){
+                runOnUiThread(()->{if(page.dialog.isShowing())info.setText("Could not reconcile saved files. Check Android Downloads before retrying.");});
+                return;
+            }
+            runOnUiThread(()->{
+                if(!page.dialog.isShowing()||isDestroyed()||isFinishing())return;
+                info.setText(rows.isEmpty()?"No signed-in save receipts.":"Verify a file against the bytes Browser received.");
+                for(BrowserDownloadReceipts.Row row:rows)
+                    page.row("storage",row.name(),row.bytes()+" bytes · Verify saved file",()->verifySignedInSave(row));
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){info.setText("Saved file receipts unavailable.");}
+    }
+    private void verifySignedInSave(BrowserDownloadReceipts.Row row){
+        if(!downloadReadbackInFlight.compareAndSet(false,true)){notice("Another Browser save or verification is in progress.");return;}
+        java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle("Verifying saved file")
+            .setMessage(row.name()).setNegativeButton("Cancel",(d,w)->cancelled.set(true)).create();
+        progress.setOnDismissListener(d->cancelled.set(true));progress.show();
+        try{downloadReadbackIo.execute(()->{
+            boolean matches=false;
+            try{BrowserDownloadReceipts.verify(getApplicationContext(),row,cancelled::get);matches=true;}
+            catch(java.util.concurrent.CancellationException stopped){return;}
+            catch(Exception unavailable){}
+            finally{downloadReadbackInFlight.set(false);}
+            final boolean verified=matches;
+            runOnUiThread(()->{
+                if(!progress.isShowing()||isFinishing()||isDestroyed())return;
+                progress.dismiss();
+                new AlertDialog.Builder(this).setTitle(verified?"Saved file verified":"Saved file not verified")
+                    .setMessage(verified?"The saved bytes match the original Browser transfer.":"The file is missing, unavailable, or no longer matches the original Browser transfer.")
+                    .setPositiveButton("Close",null).show();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){
+            downloadReadbackInFlight.set(false);progress.dismiss();notice("The saved file check could not start.");
+        }
     }
 
     private static final class SavedBrowserDownload {
