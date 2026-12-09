@@ -59,3 +59,35 @@ def test_static_success_claims_removed():
     assert 'ledger.optBoolean("enabled")' in cycle
     assert 'cycle.optBoolean("active")?"Active":"Not running"' in cycle
     assert 'Action performance targets' not in cycle
+
+
+def test_remote_view_never_displays_internal_error_document_as_dashboard():
+    page=MAIN.split("public void onPageFinished(WebView view,String url)",1)[1].split("@Override public void onReceivedError",1)[0]
+    guard='if(!"true".equals(verified))'
+    assert "document.querySelector('#token')" in page
+    assert "document.querySelector('#connect')" in page
+    assert "generation!=remotePageGeneration" in page
+    assert "!remoteBindingCurrent()" in page
+    assert page.index(guard)<page.index("remoteReady=true")
+    assert page.index(guard)<page.index("String token=remoteLoadedToken")
+    load=MAIN.split("private void connectRemote(boolean force){",1)[1].split("private void updateEmbeddedScreenVisibility()",1)[0]
+    assert "generation==remotePageGeneration&&webStarted&&!remoteReady" in load
+    assert 'remoteUnavailable("Dashboard timed out"' in load
+    assert "},12000);" in load
+
+def test_explicit_remote_view_retry_can_use_existing_native_pc_display():
+    retry=MAIN.split("private void retryRemoteView(){",1)[1].split("private void showRemoteSection(String section)",1)[0]
+    assert '!remoteReady&&!authenticatedNativeRoute().isEmpty()' in retry
+    assert 'showRemoteSection("desktop");return;' in retry
+    assert 'refresh.setOnClickListener(w->retryRemoteView())' in MAIN
+    assert 'this::retryRemoteView' in MAIN
+
+def test_unreachable_lan_health_uses_authenticated_read_only_fallback():
+    host=MAIN.split("private void checkHost(){",1)[1].split("private void startAgent()",1)[0]
+    assert 'catch(Exception lanFailure)' in host
+    assert 'if(effectiveReverse||authenticatedNativeRoute().isEmpty())throw lanFailure;' in host
+    assert '"/api/v1/device-health",true,2400,2600,500000' in host
+    assert '"/api/v1/phone",effectiveReverse,2800,4500,16384' in host
+    assert '(!effectiveReverse||"native_wss".equals(p.optString("transport")))' in host
+    assert 'verifiedReverse=effectiveReverse' in host
+    assert 'verifiedReverse?"Windows worker online via relay' in host
