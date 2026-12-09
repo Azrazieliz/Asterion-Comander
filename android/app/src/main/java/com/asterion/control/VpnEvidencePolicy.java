@@ -237,6 +237,14 @@ final class VpnEvidencePolicy {
         if("different_country".equals(v4)||"different_country".equals(v6))return "country_change_partial";
         return "country_unavailable";
     }
+    /** A locally declared target can be verified without a direct screen,
+     * but this cannot prove public IP replacement or a country change. */
+    static boolean importedCountryObserved(String target,String ipv4Country,String ipv6Country,String family,
+        boolean controlTunnel,boolean tunnelTraffic,boolean fullRoutes,boolean dnsCovered){
+        return controlTunnel&&tunnelTraffic&&fullRoutes&&dnsCovered&&validExitCountry(target)&&
+            "IPv4 and IPv6".equals(family)&&target.equals(ipv4Country)&&target.equals(ipv6Country);
+    }
+
     static String locationGoal(String target,String observed,String comparison,String dualStack){
         if("country_family_conflict".equals(comparison))return "country_family_conflict";
         if(!validExitCountry(observed))return "country_unknown";

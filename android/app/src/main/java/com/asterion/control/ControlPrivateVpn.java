@@ -648,6 +648,59 @@ final class ControlPrivateVpn {
     long now=System.currentTimeMillis(),expiry=prefs.getLong(MANAGED_EXPIRY,0L);
     return expiry>now&&expiry-now>=minimumRemaining&&expiry-now<=24L*60*60*1000;
   }
+  static synchronized DefaultRegionalConnection importedProviderConnection(Context c)throws Exception{
+    if(TRANSITION.get()||tunnelUp())return null;
+    ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+    Network net=cm==null?null:cm.getActiveNetwork();
+    NetworkCapabilities route=net==null?null:cm.getNetworkCapabilities(net);
+    if(route==null||route.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return null;
+    SharedPreferences settings=pref(c);
+    // This permission applies only to a locally imported full profile with
+    // an explicitly declared target, never a fetched managed lease.
+    String target=requestedExitCountry(c);
+    if(!currentManualFull(settings)||target.isEmpty())return null;
+    String profile=exitProfileIdentity(c);
+    JSONObject seen=new JSONObject(settings.getString("saved_exit_observations_v1","{}")).optJSONObject(profile);
+    if(profile.isEmpty()||seen!=null&&(seen.optBoolean("family_conflict")||
+        seen.optBoolean("dual_family")&&!target.equals(seen.optString("country",""))))return null;
+    return new DefaultRegionalConnection(profile,target);
+  }
+  static synchronized String importProviderDocument(Activity owner,String text,String declaredCountry)throws Exception{
+    requireLocal(owner);
+    if(TRANSITION.get()||tunnelUp())throw new IllegalStateException("Disconnect before importing");
+    if(!VpnEvidencePolicy.validExitCountry(declaredCountry))throw new IllegalArgumentException("Invalid country");
+    parseAndValidate(text,true); // No repair, DNS rewrite or IPv6 bypass for vendor files.
+    String encrypted=encrypt(text);
+    SharedPreferences settings=pref(owner);
+    JSONObject profiles=new JSONObject(settings.getString("saved_exits","{}"));
+    if(profiles.length()>=32)throw new IllegalStateException("No free saved profile slot");
+    String label="Provider "+declaredCountry;
+    for(int i=2;profiles.has(label);i++)label="Provider "+declaredCountry+" "+i;
+    profiles.put(label,new JSONObject().put("profile",encrypted).put("full",true)
+        .put("target_country",declaredCountry).put("source","manual_profile"));
+    if(!settings.edit().putString("saved_exits",profiles.toString())
+        .putString("encrypted_configuration",encrypted).putBoolean("allow_full_tunnel",true)
+        .putString("provider_enrollment_state","manual_profile").putString("requested_exit_country",declaredCountry)
+        .remove("provider_attempt").remove(LOCKDOWN_PROFILE).remove(MANAGED_EXPIRY).commit())
+      throw new java.io.IOException("Could not save encrypted provider profile");
+    ControlEventJournal.write(owner,"vpn_config_imported","owner_ui","completed","full_tunnel",0);
+    return label;
+  }
+  static synchronized String[] providerDocumentNames(Context c)throws Exception{
+    JSONObject profiles=new JSONObject(pref(c).getString("saved_exits","{}"));
+    java.util.List<String> names=new ArrayList<>();
+    for(String name:savedExitNames(c)){
+      JSONObject row=profiles.getJSONObject(name);
+      if("manual_profile".equals(row.optString("source"))&&row.optBoolean("full")&&
+          VpnEvidencePolicy.validExitCountry(row.optString("target_country")))names.add(name);
+    }
+    return names.toArray(new String[0]);
+  }
+  static synchronized void selectProviderDocument(Activity owner,String label)throws Exception{
+    if(!java.util.Arrays.asList(providerDocumentNames(owner)).contains(label))
+      throw new java.io.IOException("Saved provider profile no longer available");
+    selectExit(owner,label);
+  }
   static synchronized boolean hasSavedRegionalDefault(Context c)throws Exception{
     return currentManualFull(pref(c))||usableManagedLease(pref(c),120000L)||!regionCandidates(c).isEmpty();
   }
@@ -732,6 +785,8 @@ final class ControlPrivateVpn {
     if(!VpnEvidencePolicy.validExitCountry(directCountry)||TRANSITION.get()||tunnelUp())return null;
     SharedPreferences settings=pref(owner);
     String target=requestedExitCountry(owner);
+    DefaultRegionalConnection imported=importedProviderConnection(owner);
+    if(imported!=null&&!directCountry.equals(imported.country()))return imported;
     RegionalExit best=null;
     for(RegionalExit candidate:regionCandidates(owner)){
       if(VpnEvidencePolicy.betterDefaultRegion(directCountry,target,candidate.country(),candidate.observedMillis(),
@@ -743,7 +798,7 @@ final class ControlPrivateVpn {
     }
     boolean managed=usableManagedLease(settings,120000L);
     if(managed&&(!VpnEvidencePolicy.validExitCountry(target)||directCountry.equals(target)))return null;
-    if(!managed&&!currentManualFull(settings))return null;
+    if(!managed&&(!currentManualFull(settings)||VpnEvidencePolicy.validExitCountry(target)))return null;
     String profile=exitProfileIdentity(owner);
     JSONObject seen=new JSONObject(settings.getString("saved_exit_observations_v1","{}")).optJSONObject(profile);
     if(seen!=null&&(seen.optBoolean("family_conflict")||directCountry.equals(seen.optString("country"))))return null;

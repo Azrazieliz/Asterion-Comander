@@ -165,6 +165,14 @@ public final class VpnEvidencePolicyTest {
             "1.1.1.1","","1.1.1.1",""));
         expect("country_unavailable",VpnEvidencePolicy.countryChange("","JP","IPv4","IPv4",
             "1.1.1.1","","8.8.8.8",""));
+        expect(true,VpnEvidencePolicy.importedCountryObserved("JP","JP","JP","IPv4 and IPv6",true,true,true,true));
+        expect(false,VpnEvidencePolicy.importedCountryObserved("JP","JP","NL","conflict",true,true,true,true));
+        expect(false,VpnEvidencePolicy.importedCountryObserved("JP","JP","","IPv4",true,true,true,true));
+        expect(false,VpnEvidencePolicy.importedCountryObserved("JP","NL","NL","IPv4 and IPv6",true,true,true,true));
+        expect(false,VpnEvidencePolicy.importedCountryObserved("JP","JP","JP","IPv4 and IPv6",false,true,true,true));
+        expect(false,VpnEvidencePolicy.importedCountryObserved("JP","JP","JP","IPv4 and IPv6",true,false,true,true));
+        expect(false,VpnEvidencePolicy.importedCountryObserved("JP","JP","JP","IPv4 and IPv6",true,true,false,true));
+        expect(false,VpnEvidencePolicy.importedCountryObserved("JP","JP","JP","IPv4 and IPv6",true,true,true,false));
         expect("foreign_exit_observed",VpnEvidencePolicy.locationGoal("JP","JP","different_country","both_public_addresses_changed"));
         expect("foreign_exit_observed",VpnEvidencePolicy.locationGoal("","JP","different_country","both_public_addresses_changed"));
         expect("wrong_country",VpnEvidencePolicy.locationGoal("JP","NL","different_country","both_public_addresses_changed"));
