@@ -50,6 +50,32 @@ final class VoiceSessionTraceProbe {
             require(PendingVoiceStore.restore(context).isEmpty()&&!PendingVoiceStore.hasSaved(context),"expired unclaimed data cannot be dispatched");
         }finally{PendingVoiceStore.clear(context);}
     }
+    static void verifyExactOwnerReview(android.content.Context owner)throws Exception{
+        String prefix="voice_owner_review_probe_"+java.util.UUID.randomUUID()+"_";
+        android.content.Context context=new android.content.ContextWrapper(owner){
+            @Override public android.content.SharedPreferences getSharedPreferences(String name,int mode){
+                return super.getSharedPreferences(prefix+name,mode);
+            }
+        };
+        try{
+            PendingVoiceStore.save(context,"first unsent fixture","en-US","native");
+            PendingVoiceStore.ReviewSnapshot unsent=PendingVoiceStore.reviewSnapshot(context);
+            require(unsent!=null&&unsent.kind==PendingVoiceStore.ReviewSnapshot.Kind.UNSENT,
+                "review presents an unclaimed record without exposing its contents");
+            String claim=PendingVoiceStore.claimForDispatch(context,"first unsent fixture","en-US","native");
+            require(!claim.isEmpty(),"intervening send obtains an exact claim");
+            require(PendingVoiceStore.removeReviewedRecord(context,unsent)==PendingVoiceStore.ReviewRemoval.REPLACED&&
+                PendingVoiceStore.claimCurrent(context,claim),"stale unsent confirmation cannot erase new submission evidence");
+            PendingVoiceStore.ReviewSnapshot uncertain=PendingVoiceStore.reviewSnapshot(context);
+            require(uncertain.kind==PendingVoiceStore.ReviewSnapshot.Kind.CLAIMED&&uncertain.route.equals("native"),
+                "uncertainty belongs to the original destination");
+            require(PendingVoiceStore.removeReviewedRecord(context,uncertain)==PendingVoiceStore.ReviewRemoval.REMOVED&&
+                PendingVoiceStore.reviewSnapshot(context)==null,"exact owner review clears the local record only");
+            PendingVoiceStore.save(context,"later unsent fixture","en-US","native");
+            require(PendingVoiceStore.removeReviewedRecord(context,uncertain)==PendingVoiceStore.ReviewRemoval.REPLACED&&
+                "later unsent fixture".equals(PendingVoiceStore.restore(context)),"old review cannot clear a replacement record");
+        }finally{PendingVoiceStore.clear(context);}
+    }
     private static void verifyAnswerReadbackBinding(){
         AssistantAnswerSpeech playback=new AssistantAnswerSpeech();
         AssistantConversation original=new AssistantConversation(),replacement=new AssistantConversation();

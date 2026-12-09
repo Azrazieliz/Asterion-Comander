@@ -952,7 +952,7 @@ public final class VoiceDialogueService extends Service {
    * Only one recognized owner command may be outstanding. No resubmission after
    * an uncertain result, and never operate a locked or inactive display.
    */
-  void onChatWindowVisible(){
+  synchronized void onChatWindowVisible(){
     if(active!=this||pendingOwnerSpeech.isEmpty())return;
     long now=android.os.SystemClock.elapsedRealtime();
     if(now-lastVoiceDispatchAt<1100L||!voiceRequestDispatching.compareAndSet(false,true))return;
@@ -1217,6 +1217,30 @@ public final class VoiceDialogueService extends Service {
     refreshVoiceNotification();
     return report();
   }
+  private boolean canReviewRetainedVoice(){
+    return active==this&&!voiceRequestDispatching.get()&&!nativeVoiceBusy&&
+        (PendingVoiceStore.hasSaved(this)||PendingVoiceStore.hasNativeClaim(this));
+  }
+  synchronized PendingVoiceStore.ReviewSnapshot retainedVoiceForOwnerReview(){
+    return canReviewRetainedVoice()?PendingVoiceStore.reviewSnapshot(this):null;
+  }
+  /** Owner-confirmed local removal, never a remote cancellation or replay. */
+  synchronized PendingVoiceStore.ReviewRemoval removeReviewedVoiceFromOwner(PendingVoiceStore.ReviewSnapshot confirmed){
+    if(Looper.myLooper()!=Looper.getMainLooper()||!canReviewRetainedVoice())
+      return PendingVoiceStore.ReviewRemoval.REPLACED;
+    PendingVoiceStore.ReviewRemoval result=PendingVoiceStore.removeReviewedRecord(this,confirmed);
+    if(result!=PendingVoiceStore.ReviewRemoval.REMOVED)return result;
+    if(ownerDispatchRetry!=null)ui.removeCallbacks(ownerDispatchRetry);
+    ownerDispatchRetry=null;ownerDispatchRetryCount=0;
+    pendingOwnerSpeech="";pendingSpeechRoute="";pendingRestored=false;
+    lastVoiceDispatch="retained_voice_removed_by_owner";
+    if(listener==null&&!ownerCommandMode&&("awaiting_device".equals(phase)||"failed".equals(phase))){
+      transcript="";question="";consumed=true;
+      state("ready","Local voice record removed. Nothing was sent or replayed by this action.");
+    }
+    refreshVoiceNotification();
+    return result;
+  }
   private boolean canInterruptCurrentAudio(){
     boolean blocked=!VoiceTransportPolicy.canInterrupt(!pendingOwnerSpeech.isEmpty(),voiceRequestDispatching.get(),
         nativeVoiceBusy,PendingVoiceStore.requiresReview(this));
@@ -1263,6 +1287,7 @@ public final class VoiceDialogueService extends Service {
       .put("owner_voice_route",nativeOwnerRoute(this)?"native":"chatgpt")
       .put("native_submission_claimed",PendingVoiceStore.hasNativeClaim(this))
       .put("retained_voice_requires_review",PendingVoiceStore.requiresReview(this))
+      .put("retained_voice_review_available",canReviewRetainedVoice())
       .put("pending_voice_route",pendingOwnerSpeech.isEmpty()?"":pendingSpeechRoute)
       .put("voice_dispatch_claim_route",PendingVoiceStore.claimRoute(this))
       .put("always_listening_enabled",ambientEnabled&&!audioPausedByOwner)

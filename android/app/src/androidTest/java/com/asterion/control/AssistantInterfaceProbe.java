@@ -65,6 +65,7 @@ public final class AssistantInterfaceProbe extends Instrumentation {
             verifyEncryptedDraftRecovery(context);
             VoiceSessionTraceProbe.run();
             VoiceSessionTraceProbe.verifyDispatchClaims(context);
+            VoiceSessionTraceProbe.verifyExactOwnerReview(context);
             result.putString("voice_audio_trace","exchange_bound_trace_passed");
             verifyIncidentSnapshot(context);
             verifyCaptureFreshness();

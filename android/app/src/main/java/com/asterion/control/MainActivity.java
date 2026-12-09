@@ -3524,6 +3524,8 @@ public final class MainActivity extends Activity {
     settingRow(body,"globe","Language",VoiceLanguageSettings.locale(this),()->{dialog.dismiss();VoiceLanguageSettings.show(this,()->showVoiceSettingsWorkspace());});
     settingRow(body,"shield","Speech privacy",VoiceDialogueService.systemSpeechAllowed(this)?"System speech allowed":"On-device speech only",()->{dialog.dismiss();showVoicePrivacy();});
     settingRow(body,"activity","Live voice session","Current microphone and speech state",()->{dialog.dismiss();showVoiceAnswerStatus();});
+    if(PendingVoiceStore.hasSaved(this)||PendingVoiceStore.hasNativeClaim(this))
+      settingRow(body,"activity","Review saved voice request","Inspect the retained status or clear it locally",this::reviewRetainedVoiceRequest);
     boolean wakeRequested=VoiceDialogueService.wakeRequested(this),wakePaused=VoiceDialogueService.wakePaused(this);
     settingRow(body,"mic",wakeRequested&&!wakePaused?"Pause wake listening":wakePaused?"Resume wake listening":"Enable wake listening",
       wakeRequested&&!wakePaused?"Keep manual Talk and pending replies available":"Listen for Asterion when no voice turn is active",()->{
@@ -3555,6 +3557,36 @@ public final class MainActivity extends Activity {
     row.setContentDescription(title+", "+subtitle);row.setFocusable(true);row.setOnClickListener(w->action.run());wide(parent,row);
     parent.addView(line(),new LinearLayout.LayoutParams(-1,dp(1)));
   }
+  private void reviewRetainedVoiceRequest(){
+    VoiceDialogueService session=VoiceDialogueService.active;
+    PendingVoiceStore.ReviewSnapshot record=session==null?PendingVoiceStore.reviewSnapshot(this):session.retainedVoiceForOwnerReview();
+    if(record==null){toast("No retained voice request is ready for review.");return;}
+    String route="native".equals(record.route)?"Native Asterion assistant":
+      "chatgpt".equals(record.route)?"ChatGPT":"Unknown destination";
+    final String detail;
+    switch(record.kind){
+      case CLAIMED:
+        detail="Submission outcome is uncertain. Check the original conversation before repeating the instruction. "+
+          "Removing this local record does not cancel anything that may already have been submitted.";break;
+      case UNBOUND:
+        detail="This older voice request has no verified destination. It will not be sent automatically.";break;
+      default:
+        detail="This saved voice request has no active submission. Removing it prevents later delivery.";break;
+    }
+    new AlertDialog.Builder(this).setTitle("Review saved voice request")
+      .setMessage("Recorded destination: "+route+"\n\n"+detail)
+      .setNegativeButton("Keep record",null)
+      .setPositiveButton("Remove local record",(d,w)->{
+        VoiceDialogueService active=VoiceDialogueService.active;
+        PendingVoiceStore.ReviewRemoval result=active==null?PendingVoiceStore.removeReviewedRecord(this,record):
+          active.removeReviewedVoiceFromOwner(record);
+        switch(result){
+          case REMOVED: toast("Local voice record removed. Nothing was sent or cancelled.");break;
+          case STORAGE_FAILURE: toast("Voice record removal could not be saved.");break;
+          default: toast("Voice state changed. Reopen review before removing a record.");break;
+        }
+      }).show();
+  }
   private void showVoiceAnswerStatus(){
     VoiceDialogueService session=VoiceDialogueService.active;
     if(session==null){toast("Speech session not enabled");return;}
@@ -3565,13 +3597,26 @@ public final class MainActivity extends Activity {
         transcript=t("",15,DesignSystem.TEXT,false),error=t("",13,DesignSystem.WARNING,false);
     wide(content,phase);gap(content,8);wide(content,route);gap(content,12);wide(content,audio);
     gap(content,12);wide(content,timings);gap(content,12);wide(content,transcript);gap(content,8);wide(content,error);
+    LinearLayout acknowledgeRow=v(),reviewRow=v();
+    final String[] displayedAnswer={""};
+    button(acknowledgeRow,"Acknowledge this answer","check",false,()->{
+      if(VoiceDialogueService.active!=session||displayedAnswer[0].isEmpty())return;
+      try{session.acknowledge(displayedAnswer[0]);toast("Voice answer acknowledged.");}
+      catch(Exception stale){toast("This answer changed. Check its current status before acknowledging.");}
+    });
+    button(reviewRow,"Review saved voice request","activity",false,this::reviewRetainedVoiceRequest);
+    acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
+    wide(content,acknowledgeRow);wide(content,reviewRow);
     android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(content);
     AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Live voice session").setView(scroll)
       .setPositiveButton("Close",null).setNeutralButton("Interrupt audio",null).create();
     Runnable refresh=new Runnable(){public void run(){
       if(destroyed||!dialog.isShowing())return;
       VoiceDialogueService current=VoiceDialogueService.active;
-      if(current!=session){phase.setText("Session ended");dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);return;}
+      if(current!=session){
+        phase.setText("Session ended");dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);return;
+      }
       try{
         JSONObject r=session.report(),timing=r.optJSONObject("audio_timing");
         phase.setText(r.optString("phase").replace('_',' '));
@@ -3595,8 +3640,15 @@ public final class MainActivity extends Activity {
         transcript.setText("Spoken prompt / response\n"+r.optString("question","")+
           "\n\nRecognized transcript\n"+(r.optString("transcript").isEmpty()?"No transcript in this exchange":r.optString("transcript")));
         error.setText(r.optString("error",""));
+        displayedAnswer[0]=r.optBoolean("answer_pending_ack")?r.optString("question_id",""):"";
+        acknowledgeRow.setVisibility(displayedAnswer[0].isEmpty()?View.GONE:View.VISIBLE);
+        reviewRow.setVisibility(r.optBoolean("retained_voice_review_available")?View.VISIBLE:View.GONE);
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(r.optBoolean("audio_interruptible"));
-      }catch(Exception unavailable){error.setText("Live voice status temporarily unavailable");}
+      }catch(Exception unavailable){
+        displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        error.setText("Live voice status temporarily unavailable");
+      }
       handler.postDelayed(this,500);
     }};
     dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));

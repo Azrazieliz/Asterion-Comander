@@ -138,6 +138,29 @@ final class PendingVoiceStore {
   static synchronized boolean hasSaved(Context context){
     return !prefs(context).getString("ciphertext","").isEmpty();
   }
+  /** Local review only. The opaque snapshot prevents a confirmation from
+   * deleting a different command or an intervening dispatch claim. */
+  static final class ReviewSnapshot {
+    enum Kind {UNSENT, UNBOUND, CLAIMED}
+    private final java.util.Map<String,?> exact;
+    final Kind kind;
+    final String route;
+    private ReviewSnapshot(java.util.Map<String,?> exact,Kind kind,String route){
+      this.exact=exact;this.kind=kind;this.route=route;
+    }
+  }
+  enum ReviewRemoval {REMOVED, REPLACED, STORAGE_FAILURE}
+  static synchronized ReviewSnapshot reviewSnapshot(Context owner){
+    if(!hasSaved(owner)&&!hasNativeClaim(owner))return null;
+    ReviewSnapshot.Kind kind=hasNativeClaim(owner)?ReviewSnapshot.Kind.CLAIMED:
+        requiresReview(owner)?ReviewSnapshot.Kind.UNBOUND:ReviewSnapshot.Kind.UNSENT;
+    String route=kind==ReviewSnapshot.Kind.CLAIMED?claimRoute(owner):restoreRoute(owner);
+    return new ReviewSnapshot(new java.util.HashMap<>(prefs(owner).getAll()),kind,route);
+  }
+  static synchronized ReviewRemoval removeReviewedRecord(Context owner,ReviewSnapshot expected){
+    if(expected==null||!expected.exact.equals(prefs(owner).getAll()))return ReviewRemoval.REPLACED;
+    return clearRecord(owner)?ReviewRemoval.REMOVED:ReviewRemoval.STORAGE_FAILURE;
+  }
   private static boolean clearRecord(Context context){
     return prefs(context).edit().remove("ciphertext").remove("created").remove("dispatch_claimed")
       .remove("claim_id").remove("claim_route").remove("locale").remove("saved_route").remove("format").commit();
