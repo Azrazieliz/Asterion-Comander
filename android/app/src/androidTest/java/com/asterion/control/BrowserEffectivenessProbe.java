@@ -134,6 +134,8 @@ final class BrowserEffectivenessProbe {
         final AtomicReference<String> savedAddress=new AtomicReference<>();
         final AtomicReference<BrowserNavigationPolicy.NavigationFailure> lastFailure=new AtomicReference<>();
         final CountDownLatch failureSeen=new CountDownLatch(1);
+        final BrowserNavigationPolicy.NavigationFailures failures=new BrowserNavigationPolicy.NavigationFailures();
+        final AtomicReference<String> httpCallback=new AtomicReference<>("none");
         try(Origin origin=new Origin()){
             File stage=BrowserFilterCacheStore.newStagingDirectory(root);
             StringBuilder list=new StringBuilder("[Adblock Plus 2.0]\n");
@@ -159,6 +161,7 @@ final class BrowserEffectivenessProbe {
                     String committed;
                     @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon){
                         activePage=url;committed=null;lastFailure.set(null);shield.invalidateCosmetic(w);
+                        applyFailure(failures.start(url,android.os.SystemClock.elapsedRealtime()));
                     }
                     @Override public void doUpdateVisitedHistory(WebView w,String url,boolean reload){
                         if(!reload&&!observeCommittedHistory(w,url))w.post(()->observeCommittedHistory(w,url));
@@ -176,13 +179,29 @@ final class BrowserEffectivenessProbe {
                     }
                     @Override public void onReceivedHttpError(WebView w,WebResourceRequest request,WebResourceResponse response){
                         if(request.isForMainFrame()){
-                            BrowserNavigationPolicy.NavigationFailure actual=BrowserNavigationPolicy.mainFrameFailure(
-                                activePage,request.getUrl().toString(),request.getMethod(),
-                                BrowserNavigationPolicy.FailureKind.HTTP,response.getStatusCode());
-                            if(actual!=null){lastFailure.set(actual);savedAddress.set(BrowserNavigationPolicy.HOME);failureSeen.countDown();}
+                            String url=request.getUrl().toString();
+                            httpCallback.set(response.getStatusCode()+" "+url+" (started: "+activePage+")");
+                            applyFailure(failures.response(activePage,url,request.getMethod(),
+                                BrowserNavigationPolicy.FailureKind.HTTP,response.getStatusCode(),android.os.SystemClock.elapsedRealtime()));
+                        }
+                    }
+                    private void applyFailure(BrowserNavigationPolicy.NavigationFailure actual){
+                        if(actual==null||!actual.url.equals(activePage))return;
+                        lastFailure.set(actual);savedAddress.set(BrowserNavigationPolicy.HOME);failureSeen.countDown();
+                    }
+                    @Override public void onPageCommitVisible(WebView w,String url){
+                        if(url.equals(w.getUrl())){
+                            activePage=url;
+                            applyFailure(failures.commit(url,android.os.SystemClock.elapsedRealtime()));
                         }
                     }
                     @Override public void onPageFinished(WebView w,String url){
+                        if(url.equals(w.getUrl())){
+                            android.webkit.WebHistoryItem item=w.copyBackForwardList().getCurrentItem();
+                            if(url.equals(activePage)||item!=null&&url.equals(item.getUrl())){
+                                activePage=url;applyFailure(failures.finish(url,android.os.SystemClock.elapsedRealtime()));
+                            }
+                        }
                         if(committed==null&&lastFailure.get()==null&&url.equals(w.getUrl())){
                             committed=url;
                             savedAddress.set(BrowserNavigationPolicy.committedSessionUrl(url,committed,null));
@@ -222,13 +241,14 @@ final class BrowserEffectivenessProbe {
             awaitSavedAddress(savedAddress,replaced);
             require(origin.count("/page")==pageRequests,"same-document actions made a new document request");
             String maintenance=origin.address("/maintenance");
-            instrument.runOnMainSync(()->view[0].loadUrl(maintenance));
-            require(failureSeen.await(8,TimeUnit.SECONDS),"the fixture's real main-frame HTTP failure did not arrive");
+            instrument.runOnMainSync(()->{failures.prepare();view[0].loadUrl(maintenance);});
+            require(failureSeen.await(8,TimeUnit.SECONDS),"the fixture's real main-frame HTTP failure did not arrive (origin requests="+
+                origin.count("/maintenance")+", observed HTTP callback="+httpCallback.get()+")");
             BrowserNavigationPolicy.NavigationFailure observedFailure=lastFailure.get();
             require(observedFailure!=null&&observedFailure.status==503&&observedFailure.retryable&&maintenance.equals(observedFailure.url),
                 "main-frame failure could not be tied to the exact GET");
             require(BrowserNavigationPolicy.HOME.equals(savedAddress.get()),"the failed page was retained as a committed location");
-            instrument.runOnMainSync(()->view[0].loadUrl(observedFailure.url));
+            instrument.runOnMainSync(()->{failures.prepare();view[0].loadUrl(observedFailure.url);});
             awaitSavedAddress(savedAddress,maintenance);
             require(lastFailure.get()==null&&origin.count("/maintenance")==2,"explicit exact GET did not recover once");
             return new JSONObject().put("scope","isolated_loopback_fixture")

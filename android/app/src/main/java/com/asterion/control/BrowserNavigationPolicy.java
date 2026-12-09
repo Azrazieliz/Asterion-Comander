@@ -155,6 +155,35 @@ final class BrowserNavigationPolicy {
         // or an unknown request might cause the operation to happen twice.
         return new NavigationFailure(callback,kind,status,"GET".equals(method)&&kind!=FailureKind.CERTIFICATE);
     }
+    /** Main-frame response errors can arrive before WebView posts the start
+     * notification. The response is staged only until the next exact start
+     * or completion, and never survives an explicit new dispatch. */
+    static final class NavigationFailures {
+        private static final long EARLY_WINDOW_MS=5000;
+        private NavigationFailure pending;
+        private long receivedAt;
+        private boolean started;
+        void prepare(){started=false;pending=null;}
+        NavigationFailure response(String active,String callback,String method,FailureKind kind,int status,long now){
+            NavigationFailure evidence=mainFrameFailure(callback,callback,method,kind,status);
+            if(evidence==null)return null;
+            if(started&&sameDocument(active,callback))return evidence;
+            if(pending==null||!pending.url.equals(evidence.url)||
+                pending.kind!=FailureKind.CERTIFICATE||now-receivedAt>EARLY_WINDOW_MS){
+                pending=evidence;receivedAt=now;
+            }
+            return null;
+        }
+        NavigationFailure start(String url,long now){started=true;return match(url,now,true,true);}
+        NavigationFailure commit(String url,long now){return match(url,now,false,started);}
+        NavigationFailure finish(String url,long now){started=false;return match(url,now,false,true);}
+        private NavigationFailure match(String url,long now,boolean discardMismatch,boolean consume){
+            if(pending==null)return null;
+            if(now<receivedAt||now-receivedAt>EARLY_WINDOW_MS){pending=null;return null;}
+            if(!pending.url.equals(url)){if(discardMismatch)pending=null;return null;}
+            NavigationFailure previous=pending;if(consume)pending=null;return previous;
+        }
+    }
     static String committedSessionUrl(String current,String committed,String failed){
         return sameDocument(committed,current)&&!current.equals(failed)?sessionUrl(current):HOME;
     }

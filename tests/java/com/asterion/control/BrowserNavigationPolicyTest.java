@@ -143,6 +143,41 @@ public final class BrowserNavigationPolicyTest {
         equal(false,certificate.retryable);
         equal("Secure connection blocked: certificate verification failed",certificate.message());
         equal(false,BrowserNavigationPolicy.mainFrameFailure(secret,secret,null,BrowserNavigationPolicy.FailureKind.DNS,0).message().contains("hidden"));
+        BrowserNavigationPolicy.NavigationFailures failures=new BrowserNavigationPolicy.NavigationFailures();
+        BrowserNavigationPolicy.FailureKind http=BrowserNavigationPolicy.FailureKind.HTTP;
+        BrowserNavigationPolicy.FailureKind tls=BrowserNavigationPolicy.FailureKind.CERTIFICATE;
+        // WebView implementations may post the network response callback
+        // ahead of the start callback, including on an app-initiated URL.
+        failures.prepare();
+        equal(true,failures.response(route,route,"GET",http,503,100)==null);
+        equal(503,failures.start(route,101).status);
+        equal(true,failures.finish(route,102)==null);
+        equal(true,failures.response(oldPage,route,"GET",http,503,200)==null);
+        equal(true,failures.finish(oldPage,201)==null);
+        equal(503,failures.start(route,202).status);
+        equal(404,failures.response(route,route,"GET",http,404,203).status);
+        equal(true,failures.finish(route,204)==null);
+        // The commit can also be the first callback admitting the URL.
+        equal(true,failures.response(oldPage,route,"GET",http,503,300)==null);
+        equal(true,failures.commit(oldPage,301)==null);
+        equal(503,failures.commit(route,302).status);
+        equal(503,failures.start(route,303).status);
+        equal(true,failures.finish(route,304)==null);
+        failures.prepare();
+        equal(true,failures.response(oldPage,route,"GET",http,503,400)==null);
+        equal(true,failures.start(oldPage,401)==null);
+        equal(true,failures.start(route,402)==null);
+        failures.prepare();
+        equal(true,failures.response(route,route,"GET",http,503,500)==null);
+        failures.prepare();
+        equal(true,failures.start(route,501)==null);
+        failures.prepare();
+        equal(true,failures.response(oldPage,route,"GET",http,503,600)==null);
+        equal(true,failures.start(route,5700)==null);
+        failures.prepare();
+        equal(true,failures.response(route,route,null,tls,0,6000)==null);
+        equal(true,failures.response(route,route,"GET",http,503,6001)==null);
+        equal(tls,failures.start(route,6002).kind);
         System.out.println("BrowserNavigationPolicy: "+assertions+" assertions passed");
     }
 }

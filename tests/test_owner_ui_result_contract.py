@@ -58,7 +58,9 @@ def test_home_single_address_control_and_private_previews_not_retained():
 def test_browser_failure_is_visible_and_retry_does_not_repeat_unknown_work():
     browser=source("BrowserActivity.java")
     failure=method(browser,"private void recordFailedNavigation(","private void showTab(")
-    assert "mainFrameFailure(tab.pageUrl,failed,method,kind,status)" in failure
+    assert "tab.failures.response(tab.pageUrl,failed,method,kind,status," in failure
+    assert "applyNavigationFailure(tab,tab.failures.start(url," in browser
+    assert "applyNavigationFailure(tab,tab.failures.finish(url," in browser
     assert "tab.committedUrl=null" in failure and "tab.savedUrl=START" in failure
     assert "if(!failure.retryable){focusSearch();return;}" in failure
     assert "if(failure.url.equals(tab.pageUrl))navigateResolved(failure.url);" in failure

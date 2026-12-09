@@ -246,7 +246,7 @@ public final class BrowserActivity extends Activity {
         root.addView(progress,new LinearLayout.LayoutParams(-1,dp(2)));
         viewport=new FrameLayout(this);root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
         navigation=DesignSystem.horizontal(this);navigation.setBackgroundColor(DesignSystem.SURFACE);
-        back=navButton("back","Back",()->{BrowserTab t=current();if(t!=null&&t.web.canGoBack()){leaveAddressEdit();t.web.goBack();}});
+        back=navButton("back","Back",()->{BrowserTab t=current();if(t!=null&&t.web.canGoBack())traverseHistory(t,-1);});
         navButton("home","Home",()->navigate(""));
         navButton("menu","Browser menu",this::showBrowserMenu);
         navButton("download","Downloads",this::showDownloadProgress);
@@ -393,6 +393,7 @@ public final class BrowserActivity extends Activity {
                 tab.preview=null;tab.previewUrl=null;
                 tab.pageUrl=url;
                 if(START.equals(url))tab.savedUrl=START;
+                applyNavigationFailure(tab,tab.failures.start(url,android.os.SystemClock.elapsedRealtime()));
                 tab.blocked.set(0);
                 if(current()==tab){
                     if(!START.equals(url)&&tab.web.getParent()!=viewport)showTab(active);
@@ -415,10 +416,12 @@ public final class BrowserActivity extends Activity {
                 web.post(()->{if(tab.navigationEpoch==epoch)commitHistoryNavigation(tab,web,url);});
             }
             @Override public void onPageCommitVisible(WebView web,String url){
-                if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl())&&
-                    !url.equals(tab.failedUrl())){
+                if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl())){
+                    tab.pageUrl=url;
+                    applyNavigationFailure(tab,tab.failures.commit(url,android.os.SystemClock.elapsedRealtime()));
+                    if(url.equals(tab.failedUrl()))return;
                     tab.navigationEpoch++;
-                    tab.committedUrl=url;tab.pageUrl=url;
+                    tab.committedUrl=url;
                     tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
                     rememberCommittedPage(tab);
                     protection.applyCosmetic(web,url);
@@ -436,7 +439,12 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onPageFinished(WebView web, String url) {
                 if(!tabs.contains(tab)||!url.equals(web.getUrl()))return;
+                if(!url.equals(tab.pageUrl)&&url.equals(currentHistoryUrl(web))){
+                    BrowserNavigationPolicy.NavigationFailure pending=tab.failures.commit(url,android.os.SystemClock.elapsedRealtime());
+                    if(pending!=null){tab.pageUrl=url;applyNavigationFailure(tab,pending);}
+                }
                 if(!url.equals(tab.pageUrl)&&!commitHistoryNavigation(tab,web,url))return;
+                applyNavigationFailure(tab,tab.failures.finish(url,android.os.SystemClock.elapsedRealtime()));
                 // Cached or same-document navigations can finish without a
                 // new visual-commit callback. Require the exact WebView
                 // history entry and a nonfailed main document before saving.
@@ -535,8 +543,10 @@ public final class BrowserActivity extends Activity {
     }
     private void recordFailedNavigation(BrowserTab tab,String failed,String method,BrowserNavigationPolicy.FailureKind kind,int status){
         if(!tabs.contains(tab))return;
-        BrowserNavigationPolicy.NavigationFailure evidence=BrowserNavigationPolicy.mainFrameFailure(tab.pageUrl,failed,method,kind,status);
-        if(evidence==null)return;
+        applyNavigationFailure(tab,tab.failures.response(tab.pageUrl,failed,method,kind,status,android.os.SystemClock.elapsedRealtime()));
+    }
+    private void applyNavigationFailure(BrowserTab tab,BrowserNavigationPolicy.NavigationFailure evidence){
+        if(evidence==null||!evidence.url.equals(tab.pageUrl))return;
         // WebView may report a second generic load failure after we cancel a
         // bad certificate. Preserve the observed certificate block.
         if(tab.failure!=null&&tab.failure.kind==BrowserNavigationPolicy.FailureKind.CERTIFICATE)return;
@@ -727,8 +737,12 @@ public final class BrowserActivity extends Activity {
     private void reloadCurrentPage(){
         BrowserTab tab=current();
         if(tab!=null&&tab.failure!=null){actOnNavigationFailure();return;}
-        if(tab!=null&&!START.equals(tab.pageUrl)){tab.navigationEpoch++;leaveAddressEdit();tab.web.reload();}
-        else focusSearch();
+        if(tab!=null&&!START.equals(tab.pageUrl)){
+            tab.navigationEpoch++;tab.failures.prepare();leaveAddressEdit();tab.web.reload();
+        }else focusSearch();
+    }
+    private void traverseHistory(BrowserTab tab,int step){
+        tab.navigationEpoch++;tab.failures.prepare();leaveAddressEdit();tab.web.goBackOrForward(step);
     }
     private void refreshToolbar() {
         BrowserTab tab=current();
@@ -799,6 +813,7 @@ public final class BrowserActivity extends Activity {
         if(!START.equals(url)&&!BrowserNavigationPolicy.isWeb(url)){notice("Invalid destination");return;}
         if(pendingSiteRequest!=null)finishSiteRequest(false);
         tab.navigationEpoch++;
+        tab.failures.prepare();
         if(BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl())&&
             BrowserNavigationPolicy.fragmentOnlyNavigation(tab.committedUrl,url)){
             // Do not discard the accepted document before WebView has told
@@ -1212,7 +1227,7 @@ public final class BrowserActivity extends Activity {
             menuAction(panel,dialog,"storage","Bookmarks & history",null,this::showSavedPages);
             menuAction(panel,dialog,"storage","Save current bookmark",null,this::bookmarkCurrent);
         }
-        if(tab!=null&&tab.web.canGoForward())menuAction(panel,dialog,"arrow","Forward",null,()->{BrowserTab now=current();if(now!=null&&now.web.canGoForward()){leaveAddressEdit();now.web.goForward();}});
+        if(tab!=null&&tab.web.canGoForward())menuAction(panel,dialog,"arrow","Forward",null,()->{BrowserTab now=current();if(now!=null&&now.web.canGoForward())traverseHistory(now,1);});
         menuAction(panel,dialog,"copy","Copy current link",null,this::copyCurrentPageLink);
         menuAction(panel,dialog,"shield","New private tab",null,this::newPrivateTab);
         menuAction(panel,dialog,"shield","Shields",protection.isEnabled()?(protection.subscriptionsLoaded()?"On":"Limited · filters not loaded"):"Off",this::showProtectionDetails);
@@ -1996,7 +2011,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override public void onBackPressed() {
         BrowserTab tab=current();
-        if(tab!=null&&tab.web.canGoBack())tab.web.goBack();
+        if(tab!=null&&tab.web.canGoBack())traverseHistory(tab,-1);
         else super.onBackPressed();
     }
     @Override protected void onStart(){
@@ -2047,6 +2062,7 @@ public final class BrowserActivity extends Activity {
         boolean desktop,popup;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
         String committedUrl,previewUrl;
+        final BrowserNavigationPolicy.NavigationFailures failures=new BrowserNavigationPolicy.NavigationFailures();
         BrowserNavigationPolicy.NavigationFailure failure;
         String failedUrl(){return failure==null?null:failure.url;}
         long navigationEpoch;
