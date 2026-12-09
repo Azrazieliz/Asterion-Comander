@@ -530,3 +530,13 @@ def test_revoking_saved_approval_stops_remaining_steps_without_replaying_the_fir
     receipt=record["receipt"]["session"]
     assert receipt["completed_steps"]==1 and receipt["failure_class"]=="WorkflowApprovalChanged"
     assert calls==[("health","pc")]
+
+
+def test_expired_scheduled_authority_cannot_admit_a_fresh_session(env):
+    _,_,skill,_=env
+    entry=skill()
+    request_id="automation-"+"f"*32
+    with pytest.raises(TimeoutError,match="WorkflowAuthorizationExpired"):
+        studio.execute(entry["id"],entry["sha256"],request_id,expected_version=entry["version"],
+            expected_approval_ms=entry["approved_ms"],authority_expires_ms=1)
+    assert studio.execution_receipt(entry["id"],entry["sha256"],request_id) is None

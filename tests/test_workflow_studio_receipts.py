@@ -50,7 +50,7 @@ def test_uncertain_admission_is_not_replayed(monkeypatch):
     saved=draft()
     studio.approve(saved["id"],saved["sha256"])
     calls=[]
-    def lost(_):
+    def lost(_,**_authority):
         calls.append(True)
         raise OSError("simulated admission failure")
     monkeypatch.setattr(sessions,"start",lost)
