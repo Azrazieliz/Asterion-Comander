@@ -45,6 +45,22 @@ public final class BrowserNavigationPolicyTest {
         equal(routeQuery,BrowserNavigationPolicy.sessionUrl(routeQuery));
         equal(routeQuery,BrowserNavigationPolicy.committedSessionUrl(routeQuery,routeQuery,null));
         equal(routeQuery,BrowserNavigationPolicy.resolve(BrowserNavigationPolicy.sessionUrl(routeQuery),P));
+        equal("reader.example.test/book?view_mode=continuous#/books/12/chapter-42?chapter_id=42&lang=fr",
+            BrowserNavigationPolicy.compactAddress(routeQuery,true));
+        equal("www.bing.com/images/search?q=huile%20d%27olive%20%26%20citron&FORM=HDRSC3#results",
+            BrowserNavigationPolicy.compactAddress(encoded,true));
+        equal("www.bing.com",BrowserNavigationPolicy.compactAddress(encoded,false));
+        equal("example.com",BrowserNavigationPolicy.compactAddress("https://example.com/oauth/callback?token=sample",true));
+        equal("example.com:8443",BrowserNavigationPolicy.compactAddress("https://example.com:8443/",true));
+        equal("",BrowserNavigationPolicy.compactAddress(home,true));
+        BrowserNavigationPolicy.AddressDraft firstDraft=new BrowserNavigationPolicy.AddressDraft();
+        BrowserNavigationPolicy.AddressDraft secondDraft=new BrowserNavigationPolicy.AddressDraft();
+        equal(routeQuery,firstDraft.display(routeQuery));equal(true,firstDraft.typed()==null);
+        firstDraft.edit("unsent query");firstDraft.selection(4,6);
+        equal("unsent query",firstDraft.display(encoded));equal(4,firstDraft.start());equal(6,firstDraft.end());
+        equal(encoded,secondDraft.display(encoded));equal(true,secondDraft.typed()==null);
+        firstDraft.edit("");equal("",firstDraft.typed());equal(0,firstDraft.start());
+        firstDraft.clear();equal(encoded,firstDraft.display(encoded));equal(true,firstDraft.typed()==null);
         String hashbangQuery="https://reader.example.test/#!/library/volume-3?tag=Fate%20Grand%20Order&page=2";
         equal(hashbangQuery,BrowserNavigationPolicy.sessionUrl(hashbangQuery));
         equal(home,BrowserNavigationPolicy.sessionUrl("https://reader.example.test/#/auth/callback?page=1"));

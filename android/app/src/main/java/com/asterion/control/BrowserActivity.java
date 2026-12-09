@@ -99,6 +99,8 @@ public final class BrowserActivity extends Activity {
     private static boolean webDirectoryConfigured;
     private FrameLayout viewport;
     private EditText address;
+    private BrowserTab addressEditingTab;
+    private boolean updatingAddressText;
     private TextView status, counter, site, failureText, failureAction;
     private LinearLayout failureBanner;
     private static final int SITE_PERMISSION_CODE=4107;
@@ -226,23 +228,31 @@ public final class BrowserActivity extends Activity {
 
         address.setOnEditorActionListener((view,action,event)->{
             if(action==EditorInfo.IME_ACTION_GO||(event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN)){
-                navigate(address.getText().toString());return true;
+                submitAddressEdit();return true;
             }return false;
         });
         LinearLayout.LayoutParams addressLp=new LinearLayout.LayoutParams(0,dp(48),1);
         addressLp.leftMargin=dp(4);search.addView(address,addressLp);
         // One contextual action replaces separate permanent Go and Reload buttons.
         FrameLayout addressAction=new FrameLayout(this);
-        View go=iconButton("go","Open address or search",()->navigate(address.getText().toString()));
+        View go=iconButton("go","Open address or search",this::submitAddressEdit);
         View reload=iconButton("reload","Reload current page",this::reloadCurrentPage);
         addressAction.addView(go,new FrameLayout.LayoutParams(-1,-1));
         addressAction.addView(reload,new FrameLayout.LayoutParams(-1,-1));
         go.setVisibility(View.GONE);
         search.addView(addressAction,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        address.setOnFocusChangeListener((view,focused)->{
-            if(focused&&current()!=null&&!START.equals(current().pageUrl)){
-                address.setText(current().pageUrl);address.selectAll();
+        address.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        address.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+            public void onTextChanged(CharSequence value,int start,int before,int count){
+                if(!updatingAddressText&&addressEditingTab!=null&&addressEditingTab==current()&&address.hasFocus())
+                    addressEditingTab.addressDraft.edit(value.toString());
             }
+            public void afterTextChanged(android.text.Editable value){}
+        });
+        address.setOnFocusChangeListener((view,focused)->{
+            if(focused)beginAddressEdit(current());
+            else endAddressFocus();
             go.setVisibility(focused?View.VISIBLE:View.GONE);
             reload.setVisibility(focused?View.GONE:View.VISIBLE);
             if(!focused&&status!=null)refreshToolbar();
@@ -635,7 +645,7 @@ public final class BrowserActivity extends Activity {
             regularSelectionOrder.remove(selected);
             regularSelectionOrder.add(selected);
         }
-        leaveAddressEdit();
+        if(before!=selected)leaveAddressEdit();
         if(selected.rendererRecovery){
             attachAddressToPage();
             viewport.addView(createRendererRecovery(selected),new FrameLayout.LayoutParams(-1,-1));
@@ -678,6 +688,8 @@ public final class BrowserActivity extends Activity {
         workerShield.detach(web,tab.privateProfile);
         if(web.getParent() instanceof android.view.ViewGroup)
             ((android.view.ViewGroup)web.getParent()).removeView(web);
+        boolean stopAddressEditor=addressEditingTab==tab;
+        if(stopAddressEditor)endAddressFocus();
         tabs.remove(index);
         regularSelectionOrder.remove(tab);
         try{web.destroy();}
@@ -692,6 +704,10 @@ public final class BrowserActivity extends Activity {
                 BrowserTab replacement=restoreTab(tab.completedRestoreUrl,true);
                 tabs.remove(tabs.size()-1);tabs.add(index,replacement);
                 replacement.desktop=tab.desktop;
+                if(tab.addressDraft.typed()!=null){
+                    replacement.addressDraft.edit(tab.addressDraft.typed());
+                    replacement.addressDraft.selection(tab.addressDraft.start(),tab.addressDraft.end());
+                }
                 if(selection>=0)regularSelectionOrder.add(selection,replacement);
                 replaced=true;
             }catch(RuntimeException unavailable){
@@ -706,6 +722,7 @@ public final class BrowserActivity extends Activity {
             rendererRecoveryIndex=index;
             active=replaced?index:-1;
         }
+        if(stopAddressEditor)leaveAddressEdit();
         persistTabs();
         if(rendererRefreshQueued||isFinishing()||isDestroyed())return true;
         rendererRefreshQueued=true;
@@ -869,6 +886,40 @@ public final class BrowserActivity extends Activity {
             .setPositiveButton("Shields",(d,w)->showProtectionDetails())
             .setNeutralButton("Permissions",(d,w)->showSitePermissions()).setNegativeButton("Close",null).show();
     }
+    private String addressEditorLocation(BrowserTab tab){
+        if(tab.failure!=null)return tab.failure.url;
+        if(tab.rendererRecovery)return tab.completedRestoreUrl;
+        if(BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return tab.committedUrl;
+        return tab.pageUrl;
+    }
+    private void beginAddressEdit(BrowserTab tab){
+        addressEditingTab=tab;
+        if(tab==null)return;
+        BrowserNavigationPolicy.AddressDraft draft=tab.addressDraft;
+        setAddressText(draft.display(addressEditorLocation(tab)));
+        if(draft.typed()==null)address.selectAll();
+        else address.setSelection(draft.start(),draft.end());
+    }
+    private void endAddressFocus(){
+        if(addressEditingTab!=null)
+            addressEditingTab.addressDraft.selection(address.getSelectionStart(),address.getSelectionEnd());
+        addressEditingTab=null;
+    }
+    private void setAddressText(String value){
+        if(value.contentEquals(address.getText()))return;
+        updatingAddressText=true;
+        try{address.setText(value);}
+        finally{updatingAddressText=false;}
+    }
+    private void submitAddressEdit(){
+        BrowserTab submitted=addressEditingTab;
+        if(!address.hasFocus()||submitted==null||submitted!=current())return;
+        String direct=submitted.addressDraft.typed();
+        // Merely opening the exact URL for inspection is not an explicit
+        // request to redispatch it, especially if the tab just navigated.
+        if(direct==null){leaveAddressEdit();return;}
+        if(navigate(direct)){submitted.addressDraft.clear();leaveAddressEdit();}
+    }
     private void leaveAddressEdit(){
         if(address==null||root==null)return;
         address.clearFocus();root.requestFocus();
@@ -892,11 +943,20 @@ public final class BrowserActivity extends Activity {
         String url=tab.pageUrl;
         address.setHint("Search with "+providerName()+" or enter URL");
         address.setImeOptions(EditorInfo.IME_ACTION_GO|(tab.privateProfile!=null?EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING:0));
-        if(url!=null&&!address.hasFocus()){
-            Uri location=Uri.parse(url);String host=location.getHost();
-            address.setText(START.equals(url)?"":host==null?url:host+(location.getPort()>0?":"+location.getPort():""));
-        }
         boolean committed=BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl());
+        if(!address.hasFocus()){
+            setAddressText(BrowserNavigationPolicy.compactAddress(committed?tab.committedUrl:url,committed));
+            address.setSelection(0);
+        }else if(addressEditingTab==tab&&tab.addressDraft.typed()==null){
+            String reviewed=tab.addressDraft.display(addressEditorLocation(tab));
+            if(!reviewed.contentEquals(address.getText())){
+                boolean all=address.getSelectionStart()==0&&address.getSelectionEnd()==address.length();
+                int start=Math.max(0,address.getSelectionStart()),end=Math.max(0,address.getSelectionEnd());
+                setAddressText(reviewed);
+                if(all)address.selectAll();
+                else address.setSelection(Math.min(start,address.length()),Math.min(end,address.length()));
+            }
+        }
         showNavigationFailure(tab);
         site.setText(tab.rendererRecovery?"Stopped":tab.privateProfile!=null?"Private":(START.equals(url)?"Site":tab.failure!=null?"Failed":
             ("https".equalsIgnoreCase(Uri.parse(url).getScheme())?
@@ -934,15 +994,14 @@ public final class BrowserActivity extends Activity {
                 if(choice==0)openEmbeddedTor(null);else ControlTorRoute.panel(this);
             }).setNegativeButton("Cancel",null).show();
     }
-    private void navigate(String value) {
-        BrowserTab tab=current();
-        if(tab==null) return;
+    private boolean navigate(String value) {
+        if(current()==null)return false;
         String onion=TorRoutePolicy.onionAddress(value);
-        if(onion!=null){openEmbeddedTor(onion);return;}
-        if(TorAddressPolicy.looksOnion(value)){notice("Invalid onion address; not sent to search");return;}
+        if(onion!=null){openEmbeddedTor(onion);return true;}
+        if(TorAddressPolicy.looksOnion(value)){notice("Invalid onion address; not sent to search");return false;}
         String url=safeAddress(value);
-        if(START.equals(url)&&value!=null&&!value.trim().isEmpty()&&!START.equals(value.trim())){notice("Unsupported or invalid address");return;}
-        navigateResolved(url);
+        if(START.equals(url)&&value!=null&&!value.trim().isEmpty()&&!START.equals(value.trim())){notice("Unsupported or invalid address");return false;}
+        navigateResolved(url);return true;
     }
     /** Saved destinations never enter search interpretation or a remote/Windows action. */
     private void openSavedPage(String stored){
@@ -2588,6 +2647,9 @@ public final class BrowserActivity extends Activity {
     }
     @Override public void onBackPressed() {
         BrowserTab tab=current();
+        if(address.hasFocus()&&tab!=null&&addressEditingTab==tab){
+            tab.addressDraft.clear();leaveAddressEdit();return;
+        }
         if(tab!=null&&tab.web.canGoBack())traverseHistory(tab,-1);
         else super.onBackPressed();
     }
@@ -2636,6 +2698,7 @@ public final class BrowserActivity extends Activity {
     private BrowserWorkerShield workerShield;
     private static final class BrowserTab {
         final WebView web;
+        final BrowserNavigationPolicy.AddressDraft addressDraft=new BrowserNavigationPolicy.AddressDraft();
         volatile String pageUrl="";
         final AtomicInteger blocked=new AtomicInteger(0);
         final AtomicInteger popups=new AtomicInteger(0);

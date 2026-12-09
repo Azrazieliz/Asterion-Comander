@@ -240,6 +240,35 @@ final class BrowserNavigationPolicy {
         String document(){return conflict?null:document;}
         T uniqueSource(){return !conflict&&matches==1?first:null;}
     }
+    /** Raw, ephemeral owner input. Null is intentionally distinct from an
+     * explicitly edited empty field (which opens Browser Home). This value
+     * is not a navigation receipt and must never be serialized. */
+    static final class AddressDraft {
+        private String typed;
+        private int anchor=-1,extent=-1;
+        String typed(){return typed;}
+        String display(String observed){return typed!=null?typed:isWeb(observed)?observed:"";}
+        void edit(String value){typed=value;}
+        void selection(int start,int end){
+            if(typed!=null){anchor=start;extent=end;}
+        }
+        int start(){return bounded(anchor);}
+        int end(){return bounded(extent);}
+        private int bounded(int boundary){return typed==null?0:boundary<0?typed.length():Math.min(boundary,typed.length());}
+        void clear(){typed=null;anchor=-1;extent=-1;}
+    }
+    /** Represent the real committed web address, without passively exposing
+     * paths or arguments classified as sensitive/unrestorable. Do not decode,
+     * normalize, or reconstruct the raw search and hash-route delimiters. */
+    static String compactAddress(String raw,boolean committed){
+        if(!isWeb(raw))return "";
+        URI uri=URI.create(raw);
+        String authority=uri.getRawAuthority();
+        if(!committed||!raw.equals(sessionUrl(raw)))return authority;
+        String path=uri.getRawPath(),query=uri.getRawQuery(),fragment=uri.getRawFragment();
+        return authority+(path==null||"/".equals(path)&&query==null&&fragment==null?"":path)+
+            (query==null?"":"?"+query)+(fragment==null?"":"#"+fragment);
+    }
     static boolean allowPopup(boolean gesture,boolean foreground,boolean hasRoom){
         return gesture&&foreground&&hasRoom;
     }

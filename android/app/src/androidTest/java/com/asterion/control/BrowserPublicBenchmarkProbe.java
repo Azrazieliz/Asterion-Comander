@@ -302,6 +302,7 @@ public final class BrowserPublicBenchmarkProbe extends Instrumentation {
     private static void enter(BrowserActivity activity,String url){
         EditText address=findAddress(activity.getWindow().getDecorView());
         require(address!=null,"owner_address_control_missing");
+        require(address.requestFocus(),"owner_address_editor_not_focused");
         address.setText(url);address.onEditorAction(EditorInfo.IME_ACTION_GO);
     }
     private static EditText findAddress(View view){
