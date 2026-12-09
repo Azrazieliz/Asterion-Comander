@@ -92,6 +92,7 @@ for key in ('shield_off', 'shield_on'):
         'filter_update_error': filters.get('update_error'),
     }, ensure_ascii=True))
 PY
+  python scripts/analyze_control_browser_benchmark.py "$receipt"
 else
   echo 'No valid Android Control benchmark receipt; see instrumentation and receipt-retrieval logs.' >&2
 fi
