@@ -184,6 +184,12 @@ public final class VpnEvidencePolicyTest {
         expect("country_change_partial",VpnEvidencePolicy.dualCountryChange("FR","","JP","JP",
             "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2001:4860:4860::8888"));
         expect("country_family_conflict",VpnEvidencePolicy.locationGoal("JP","","country_family_conflict","both_public_addresses_changed"));
+        expect(18L,VpnEvidencePolicy.uniquePhysicalNetwork(1,new long[]{18,19},new int[]{1,2},new boolean[]{true,true}));
+        expect(0L,VpnEvidencePolicy.uniquePhysicalNetwork(1,new long[]{18,19},new int[]{1,1},new boolean[]{true,false}));
+        expect(0L,VpnEvidencePolicy.uniquePhysicalNetwork(0,new long[]{18,19},new int[]{1,2},new boolean[]{true,true}));
+        expect(0L,VpnEvidencePolicy.uniquePhysicalNetwork(3,new long[]{18,19},new int[]{1,2},new boolean[]{true,true}));
+        expect(0L,VpnEvidencePolicy.uniquePhysicalNetwork(1,new long[]{18,19},new int[]{1,2},new boolean[]{false,true}));
+        expect(19L,VpnEvidencePolicy.uniquePhysicalNetwork(0,new long[]{19},new int[]{2},new boolean[]{true}));
         System.out.println("VpnEvidencePolicy: "+n+" assertions passed");
     }
 }

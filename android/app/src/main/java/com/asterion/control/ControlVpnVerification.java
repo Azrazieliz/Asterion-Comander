@@ -137,7 +137,7 @@ final class ControlVpnVerification {
         try{
             latestExit=null;
             RouteSnapshot before=new RouteSnapshot(context);
-            long firstPhysicalHandle=before.physicalHandle(context);
+            long firstPhysicalHandle=before.physicalHandle();
             JSONObject tunnelBefore=ControlPrivateVpn.status(context);
             if(tunnelBefore.optBoolean("transition_in_progress"))throw new IllegalStateException("VPN is changing; retry the measurement");
             boolean active=tunnelBefore.optBoolean("active");
@@ -170,7 +170,7 @@ final class ControlVpnVerification {
                 .put("provider_country_verified",false).put("gps_location_measured",false);
             SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
             long now=android.os.SystemClock.elapsedRealtime();
-            long handle=after.physicalHandle(context);
+            long handle=after.physicalHandle();
             if(handle!=firstPhysicalHandle)throw new IllegalStateException("Physical network changed during exit observation");
             int boot=android.provider.Settings.Global.getInt(context.getContentResolver(),
                 android.provider.Settings.Global.BOOT_COUNT,-1);
@@ -310,19 +310,16 @@ final class ControlVpnVerification {
         final Network network;final long underlay;final boolean vpn,validated,default4,default6,covered4,covered6,privateDns,dnsRoutesCovered;
         final String transport,privateDnsServer;final int dns;final byte[] pairedException;
         final java.util.List<String> routeIdentity,dnsIdentity;
-        long physicalHandle(Context context){
-            if(!vpn)return network.getNetworkHandle();
-            ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
-            long candidate=0;
-            for(Network n:cm.getAllNetworks()){
-                NetworkCapabilities c=cm.getNetworkCapabilities(n);
-                if(c==null||c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||
-                   !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))continue;
-                if(candidate!=0)return 0;
-                candidate=n.getNetworkHandle();
-            }
-            return candidate;
+        final long physicalNetwork;
+        private static int physicalTransport(NetworkCapabilities caps){
+            return (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?1:0)|
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?2:0)|
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)?4:0);
         }
+        private static String transportName(int transport){
+            return switch(transport){case 1->"wifi";case 2->"cellular";case 4->"ethernet";default->"unknown";};
+        }
+        long physicalHandle(){return physicalNetwork;}
         RouteSnapshot(Context context)throws Exception{
             underlay=ControlPrivateVpn.underlayGeneration();
             ConnectivityManager cm=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -332,26 +329,30 @@ final class ControlVpnVerification {
             if(caps==null||link==null)throw new IllegalStateException("Network route evidence unavailable");
             vpn=caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
             validated=caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-            boolean wifi=caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),cell=caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),ethernet=caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
-            int physical=(wifi?1:0)+(cell?1:0)+(ethernet?1:0);
-            // VPN capabilities may omit underlying transport information.
-            // Never guess a comparable baseline when multiple physical
-            // networks remain eligible.
-            if(vpn&&physical==0){
-                int eligible=0;
-                for(Network other:cm.getAllNetworks()){
-                    NetworkCapabilities candidate=cm.getNetworkCapabilities(other);
-                    if(candidate==null||candidate.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||
-                       !candidate.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))continue;
-                    boolean w=candidate.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-                        m=candidate.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-                        e=candidate.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
-                    if((w?1:0)+(m?1:0)+(e?1:0)!=1)continue;
-                    eligible++;wifi=w;cell=m;ethernet=e;
+            int advertised=physicalTransport(caps),resolved=advertised;
+            if(!vpn){
+                physicalNetwork=network.getNetworkHandle();
+            }else{
+                Network[] known=cm.getAllNetworks();
+                long[] handles=new long[known.length];int[] transports=new int[known.length];
+                boolean[] validations=new boolean[known.length];
+                int seen=0;
+                for(Network candidate:known){
+                    NetworkCapabilities underlying=cm.getNetworkCapabilities(candidate);
+                    if(underlying==null||underlying.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||
+                        !underlying.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))continue;
+                    handles[seen]=candidate.getNetworkHandle();
+                    transports[seen]=physicalTransport(underlying);
+                    validations[seen]=underlying.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                    seen++;
                 }
-                physical=eligible==1?1:0;
+                physicalNetwork=VpnEvidencePolicy.uniquePhysicalNetwork(advertised,Arrays.copyOf(handles,seen),
+                    Arrays.copyOf(transports,seen),Arrays.copyOf(validations,seen));
+                if(advertised==0&&physicalNetwork!=0){
+                    for(int i=0;i<seen;i++)if(handles[i]==physicalNetwork){resolved=transports[i];break;}
+                }
             }
-            transport=physical!=1?"unknown":wifi?"wifi":cell?"cellular":"ethernet";
+            transport=transportName(resolved);
             pairedException=vpn?ControlPrivateVpn.pairedLanException():null;
             boolean v4=false,v6=false;
             java.util.List<VpnRouteScope.Prefix> routes=new java.util.ArrayList<>();
@@ -381,7 +382,7 @@ final class ControlVpnVerification {
         }
         boolean stable(RouteSnapshot other){return VpnEvidencePolicy.sameUnderlay(underlay,other.underlay)&&
             VpnEvidencePolicy.sameUnderlay(underlay,ControlPrivateVpn.underlayGeneration())&&
-            network.equals(other.network)&&vpn==other.vpn&&validated==other.validated&&
+            network.equals(other.network)&&physicalNetwork==other.physicalNetwork&&vpn==other.vpn&&validated==other.validated&&
             transport.equals(other.transport)&&default4==other.default4&&default6==other.default6&&
             covered4==other.covered4&&covered6==other.covered6&&Arrays.equals(pairedException,other.pairedException)&&
             dns==other.dns&&dnsRoutesCovered==other.dnsRoutesCovered&&privateDns==other.privateDns&&java.util.Objects.equals(privateDnsServer,other.privateDnsServer)&&routeIdentity.equals(other.routeIdentity)&&dnsIdentity.equals(other.dnsIdentity);}
@@ -405,7 +406,7 @@ final class ControlVpnVerification {
         RouteSnapshot beforeRoute=new RouteSnapshot(context);
         JSONObject vpn=ControlPrivateVpn.status(context);
         boolean active=vpn.optBoolean("active",false);
-        long physicalHandle=beforeRoute.physicalHandle(context);
+        long physicalHandle=beforeRoute.physicalHandle();
         if(vpn.optBoolean("transition_in_progress"))throw new IllegalStateException("vpn_transition_in_progress");
         if(baseline&&(active||beforeRoute.vpn))throw new IllegalStateException("Disconnect active VPN before baseline");
         if(!baseline&&(!active||!beforeRoute.vpn))throw new IllegalStateException("No active Asterion WireGuard network route");
@@ -427,7 +428,7 @@ final class ControlVpnVerification {
         Egress end=readEgress(beforeRoute.network);
         RouteSnapshot afterRoute=new RouteSnapshot(context);
         JSONObject afterVpn=ControlPrivateVpn.status(context);
-        if(!beforeRoute.stable(afterRoute)||physicalHandle!=afterRoute.physicalHandle(context)||
+        if(!beforeRoute.stable(afterRoute)||physicalHandle!=afterRoute.physicalHandle()||
             !first.stable(end)||!sameTunnel(vpn,afterVpn,active))
             throw new IllegalStateException("Network, egress or tunnel changed during measurement; repeat the test");
         long now=System.currentTimeMillis();
@@ -518,7 +519,7 @@ final class ControlVpnVerification {
     private static JSONObject measureUploadLocked(Context context,boolean baseline,boolean sustained)throws Exception{
         VpnUploadObservation.Config observer=ControlPrivateVpn.uploadObserver(context);
         RouteSnapshot before=new RouteSnapshot(context);
-        long handle=before.physicalHandle(context);
+        long handle=before.physicalHandle();
         JSONObject tunnel=ControlPrivateVpn.status(context);
         boolean active=tunnel.optBoolean("active");
         if(tunnel.optBoolean("transition_in_progress")||!before.validated||
@@ -534,7 +535,7 @@ final class ControlVpnVerification {
         java.util.function.BooleanSupplier authority=()->{
             try{
                 RouteSnapshot route=new RouteSnapshot(context);
-                return before.stable(route)&&handle==route.physicalHandle(context)&&
+                return before.stable(route)&&handle==route.physicalHandle()&&
                     sameTunnel(tunnel,ControlPrivateVpn.status(context),active)&&
                     ControlPrivateVpn.uploadObserverCurrent(context,observer.revision);
             }catch(Exception unavailable){return false;}
@@ -548,7 +549,7 @@ final class ControlVpnVerification {
         Egress finalEgress=readEgress(before.network);
         RouteSnapshot after=new RouteSnapshot(context);
         JSONObject tunnelAfter=ControlPrivateVpn.status(context);
-        if(!before.stable(after)||handle!=after.physicalHandle(context)||!first.stable(finalEgress)||
+        if(!before.stable(after)||handle!=after.physicalHandle()||!first.stable(finalEgress)||
             !sameTunnel(tunnel,tunnelAfter,active)||!ControlPrivateVpn.uploadObserverCurrent(context,observer.revision))
             throw new IllegalStateException("Observer, route, or egress changed during the upload");
         String family=ipv6?"IPv6":"IPv4";
@@ -592,7 +593,7 @@ final class ControlVpnVerification {
         try{
             VpnUploadObservation.Config observer=ControlPrivateVpn.uploadObserver(context);
             RouteSnapshot before=new RouteSnapshot(context);
-            long handle=before.physicalHandle(context);
+            long handle=before.physicalHandle();
             JSONObject tunnel=ControlPrivateVpn.status(context);
             boolean active=tunnel.optBoolean("active");
             if(tunnel.optBoolean("transition_in_progress")||!before.validated||
@@ -607,7 +608,7 @@ final class ControlVpnVerification {
             VpnDnsObservation.Sample trace=VpnDnsObservation.observe(before.network,observer,()->{
                 try{
                     RouteSnapshot route=new RouteSnapshot(context);
-                    return before.stable(route)&&handle==route.physicalHandle(context)&&
+                    return before.stable(route)&&handle==route.physicalHandle()&&
                         sameTunnel(tunnel,ControlPrivateVpn.status(context),active)&&
                         ControlPrivateVpn.uploadObserverCurrent(context,observer.revision);
                 }catch(Exception unavailable){return false;}
@@ -617,7 +618,7 @@ final class ControlVpnVerification {
             Egress afterEgress=readEgress(before.network);
             RouteSnapshot after=new RouteSnapshot(context);
             JSONObject tunnelAfter=ControlPrivateVpn.status(context);
-            if(!before.stable(after)||handle!=after.physicalHandle(context)||!first.stable(afterEgress)||
+            if(!before.stable(after)||handle!=after.physicalHandle()||!first.stable(afterEgress)||
                 !sameTunnel(tunnel,tunnelAfter,active)||!ControlPrivateVpn.uploadObserverCurrent(context,observer.revision))
                 throw new IllegalStateException("Observer, route, or egress changed during the DNS check");
             java.util.Set<String> marks=new java.util.HashSet<>();
@@ -671,7 +672,7 @@ final class ControlVpnVerification {
         RouteSnapshot initial=new RouteSnapshot(context);
         JSONObject vpn=ControlPrivateVpn.status(context);
         boolean active=vpn.optBoolean("active",false);
-        long physicalHandle=initial.physicalHandle(context);
+        long physicalHandle=initial.physicalHandle();
         if(vpn.optBoolean("transition_in_progress"))throw new IllegalStateException("vpn_transition_in_progress");
         if(!initial.validated||!VpnEvidencePolicy.knownTransport(initial.transport))
             throw new IllegalStateException("validated_known_network_required");
@@ -689,7 +690,7 @@ final class ControlVpnVerification {
         int attempts=0,finished=0;
         while(SystemClock.elapsedRealtimeNanos()-began<SUSTAINED_NS&&bytes<SUSTAINED_CAP){
             RouteSnapshot current=new RouteSnapshot(context);
-            if(!initial.stable(current)||physicalHandle!=current.physicalHandle(context)||
+            if(!initial.stable(current)||physicalHandle!=current.physicalHandle()||
                 !sameTunnel(vpn,ControlPrivateVpn.status(context),active))throw new IllegalStateException("network_or_tunnel_changed");
             int wanted=(int)Math.min(SUSTAINED_CHUNK,SUSTAINED_CAP-bytes);
             HttpURLConnection conn=(HttpURLConnection)initial.network.openConnection(new URL(
@@ -720,7 +721,7 @@ final class ControlVpnVerification {
         Egress end=readEgress(initial.network);
         RouteSnapshot finalRoute=new RouteSnapshot(context);
         JSONObject after=ControlPrivateVpn.status(context);
-        boolean stable=initial.stable(finalRoute)&&first.stable(end)&&physicalHandle==finalRoute.physicalHandle(context)&&
+        boolean stable=initial.stable(finalRoute)&&first.stable(end)&&physicalHandle==finalRoute.physicalHandle()&&
             sameTunnel(vpn,after,active);
         boolean peer=measuredPeer(vpn,after);
         boolean complete=VpnEvidencePolicy.completeWindow(bytes,elapsed,SUSTAINED_NS,SUSTAINED_CAP,finished,stable);
@@ -775,7 +776,7 @@ final class ControlVpnVerification {
             VpnUploadObservation.Config observer=ControlPrivateVpn.uploadObserver(context);
             SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
             RouteSnapshot before=new RouteSnapshot(context);
-            long handle=before.physicalHandle(context);
+            long handle=before.physicalHandle();
             JSONObject tunnel=ControlPrivateVpn.status(context);
             boolean active=tunnel.optBoolean("active");
             if(handle==0||bootCount(context)<0)
@@ -788,13 +789,13 @@ final class ControlVpnVerification {
             }
             JSONObject down=measureSustainedLocked(context,baseline);
             RouteSnapshot between=new RouteSnapshot(context);
-            if(!before.stable(between)||handle!=between.physicalHandle(context)||
+            if(!before.stable(between)||handle!=between.physicalHandle()||
                 !sameTunnel(tunnel,ControlPrivateVpn.status(context),active)||
                 !ControlPrivateVpn.uploadObserverCurrent(context,observer.revision))
                 throw new IllegalStateException("Network or receiver changed between download and upload");
             JSONObject up=measureUploadLocked(context,baseline,true);
             RouteSnapshot after=new RouteSnapshot(context);
-            if(!before.stable(after)||handle!=after.physicalHandle(context)||!down.optBoolean("route_and_egress_stable")||
+            if(!before.stable(after)||handle!=after.physicalHandle()||!down.optBoolean("route_and_egress_stable")||
                 !sameTunnel(tunnel,ControlPrivateVpn.status(context),active)||
                 !ControlPrivateVpn.uploadObserverCurrent(context,observer.revision)||
                 !down.optString("public_ipv4").equals(up.optString("public_ipv4"))||

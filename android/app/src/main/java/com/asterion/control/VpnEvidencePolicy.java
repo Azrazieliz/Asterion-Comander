@@ -131,6 +131,21 @@ final class VpnEvidencePolicy {
     static boolean comparable(String before,String after,long age,long maxAge){
         return knownTransport(before)&&before.equals(after)&&age>=0&&age<maxAge;
     }
+    /** A single Android-advertised transport may resolve Wi-Fi plus
+     * cellular inventory, but not two plausible networks of that type. */
+    static long uniquePhysicalNetwork(int advertised,long[] handles,int[] transports,boolean[] validated){
+        if(handles.length!=transports.length||handles.length!=validated.length||
+           (advertised!=0&&Integer.bitCount(advertised)!=1))return 0;
+        long handle=0;
+        boolean verified=false;
+        for(int i=0;i<handles.length;i++){
+            int candidate=transports[i];
+            if(advertised!=0&&(candidate&advertised)==0)continue;
+            if(handles[i]==0||Integer.bitCount(candidate)!=1||handle!=0)return 0;
+            handle=handles[i];verified=validated[i];
+        }
+        return verified?handle:0;
+    }
     static boolean sameBaseline(long activeNetwork,long savedNetwork,int boot,int savedBoot,long age,long maxAge){
         return activeNetwork!=0&&activeNetwork==savedNetwork&&boot>=0&&boot==savedBoot&&age>=0&&age<maxAge;
     }
