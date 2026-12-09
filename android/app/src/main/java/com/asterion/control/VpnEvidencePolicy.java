@@ -177,7 +177,31 @@ final class VpnEvidencePolicy {
             return "country_changed_without_address_replacement";
         return "different_country";
     }
+    static String observedCountry(String ipv4,String ipv6){
+        boolean a=validExitCountry(ipv4),b=validExitCountry(ipv6);
+        if(a&&b)return ipv4.equals(ipv6)?ipv4:"";
+        return a?ipv4:b?ipv6:"";
+    }
+    static String countryFamilyEvidence(String ipv4,String ipv6){
+        boolean a=validExitCountry(ipv4),b=validExitCountry(ipv6);
+        if(a&&b)return ipv4.equals(ipv6)?"IPv4 and IPv6":"conflict";
+        return a?"IPv4":b?"IPv6":"";
+    }
+    static String dualCountryChange(String old4,String old6,String new4,String new6,
+                                    String ipOld4,String ipOld6,String ipNew4,String ipNew6){
+        if("conflict".equals(countryFamilyEvidence(new4,new6)))return "country_family_conflict";
+        if("conflict".equals(countryFamilyEvidence(old4,old6)))return "baseline_country_family_conflict";
+        String v4=countryChange(old4,new4,"IPv4","IPv4",ipOld4,ipOld6,ipNew4,ipNew6);
+        String v6=countryChange(old6,new6,"IPv6","IPv6",ipOld4,ipOld6,ipNew4,ipNew6);
+        if("different_country".equals(v4)&&"different_country".equals(v6))return "different_country";
+        if("same_country".equals(v4)||"same_country".equals(v6))return "same_country";
+        if("country_changed_without_address_replacement".equals(v4)||"country_changed_without_address_replacement".equals(v6))
+            return "country_changed_without_address_replacement";
+        if("different_country".equals(v4)||"different_country".equals(v6))return "country_change_partial";
+        return "country_unavailable";
+    }
     static String locationGoal(String target,String observed,String comparison,String dualStack){
+        if("country_family_conflict".equals(comparison))return "country_family_conflict";
         if(!validExitCountry(observed))return "country_unknown";
         if(validExitCountry(target)&&!target.equals(observed))return "wrong_country";
         if("same_country".equals(comparison))return "same_country";

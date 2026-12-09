@@ -25,6 +25,8 @@ Next: prove and extend physical VPN/Android/Windows continuity and native relay 
 
 ### Current code-only checkpoint: requested region, observed exit and Browser entry
 
+- The country check now observes IPv4 and IPv6 independently on the exact Android network. Each short TLS trace is hostname-verified and matched to the corresponding independently observed public IP. Different countries on the two families are shown as a conflict; one missing or inconclusive family never establishes a verified regional change. Older one-family direct baselines require a fresh measurement rather than being promoted to dual-stack evidence. No live probes were sent.
+
 - Regional WireGuard import now accepts complete IPv4/IPv6 prefix partitions as well as a literal default for each family. Gaps, missing DNS and app exclusions still fail, and the actual installed Android route remains a separate activation gate.
 
 - An activation admitted through the paired LAN can now finish on a real authenticated VPN-bound relay roundtrip if the LAN return no longer responds but its exact host exception remains valid. The final gate checks the proof actually used, the original pairing and the installed routes; if neither return works, existing rollback remains. No physical coexistence finding is closed.

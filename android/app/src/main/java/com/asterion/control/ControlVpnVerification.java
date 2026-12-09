@@ -109,6 +109,26 @@ final class ControlVpnVerification {
         return new Egress(ipv4,ipv6);
     }
 
+    private record Countries(String ipv4,String ipv6){}
+    private static Countries readCountries(Network network,Egress first)throws InterruptedException{
+        final InetAddress[] addresses;
+        try{addresses=network.getAllByName(VpnFamilyTrace.hostname());}
+        catch(java.net.UnknownHostException unavailable){return new Countries("","");}
+        java.util.concurrent.ExecutorService probes=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try{
+            var v4=probes.submit(()->VpnFamilyTrace.observe(network,addresses,false,first.ipv4));
+            var v6=probes.submit(()->VpnFamilyTrace.observe(network,addresses,true,first.ipv6));
+            return new Countries(countryResult(v4),countryResult(v6));
+        }finally{probes.shutdownNow();}
+    }
+
+    private static String countryResult(java.util.concurrent.Future<String> observation)throws InterruptedException{
+        try{return observation.get(6500,java.util.concurrent.TimeUnit.MILLISECONDS);}
+        catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException unavailable){
+            observation.cancel(true);return "";
+        }
+    }
+
     /** Separate, quick owner-triggered egress observation. Cloudflare's
      * reported country is useful evidence, not proof of city/GPS location or
      * a guaranteed provider country. No speed or provider trust claim. */
@@ -126,26 +146,10 @@ final class ControlVpnVerification {
             Egress first=readEgress(before.network);
             String ipv4=first.ipv4,ipv6=first.ipv6;
             if(!first.any())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
-            String country="",traceIp="";
-            HttpURLConnection connection=null;
-            try{
-                connection=(HttpURLConnection)before.network.openConnection(new URL("https://www.cloudflare.com/cdn-cgi/trace"),java.net.Proxy.NO_PROXY);
-                connection.setConnectTimeout(5000);connection.setReadTimeout(6000);
-                connection.setInstanceFollowRedirects(false);connection.setUseCaches(false);
-                if(connection.getResponseCode()==200){
-                    try(InputStream in=connection.getInputStream()){
-                        byte[] raw=in.readNBytes(4097);
-                        if(raw.length<=4096){
-                            String[] observed=VpnEvidencePolicy.traceObservation(new String(raw,StandardCharsets.UTF_8));
-                            traceIp=observed[0];country=observed[1];
-                        }
-                    }
-                }
-            }catch(Exception unavailable){country="";}
-            finally{if(connection!=null)connection.disconnect();}
-            boolean matches=!traceIp.isEmpty()&&(traceIp.equals(ipv4)||traceIp.equals(ipv6));
-            if(!matches)country="";
-            String countryFamily=matches?(traceIp.contains(":")?"IPv6":"IPv4"):"";
+            Countries locations=readCountries(before.network,first);
+            String country=VpnEvidencePolicy.observedCountry(locations.ipv4(),locations.ipv6());
+            String countryFamily=VpnEvidencePolicy.countryFamilyEvidence(locations.ipv4(),locations.ipv6());
+            boolean matches=!locations.ipv4().isEmpty()||!locations.ipv6().isEmpty();
             Egress afterEgress=readEgress(before.network);
             RouteSnapshot after=new RouteSnapshot(context);
             JSONObject tunnelAfter=ControlPrivateVpn.status(context);
@@ -155,6 +159,7 @@ final class ControlVpnVerification {
                 throw new IllegalStateException("Network, egress or tunnel changed during exit observation");
             JSONObject receipt=new JSONObject().put("ok",true).put("public_ipv4",ipv4).put("public_ipv6",ipv6)
                 .put("observed_country_code",country).put("country_observed_address_family",countryFamily)
+                .put("observed_ipv4_country",locations.ipv4()).put("observed_ipv6_country",locations.ipv6())
                 .put("requested_country",target)
                 .put("exit_ip_agreement",matches)
                 .put("country_source",country.isEmpty()?JSONObject.NULL:"Cloudflare trace")
@@ -171,7 +176,7 @@ final class ControlVpnVerification {
                 android.provider.Settings.Global.BOOT_COUNT,-1);
             if(!before.vpn){
                 if(active||handle==0||boot<0)return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
-                if(!prefs.edit().putString("exit_normal_country",country).putString("exit_normal_family",countryFamily)
+                if(!prefs.edit().putString("exit_normal_ipv4_country",locations.ipv4()).putString("exit_normal_ipv6_country",locations.ipv6())
                     .putString("exit_normal_ipv4",ipv4)
                     .putString("exit_normal_ipv6",ipv6)
                     .putLong("exit_normal_time",now).putLong("exit_normal_network",handle)
@@ -211,12 +216,14 @@ final class ControlVpnVerification {
                     before.underlay,country,receipt.getLong("measurement_timestamp_ms"));}catch(Exception unavailable){}
                 receipt.put("profile_country_observation_saved",retained);
             }
-            String previous=prefs.getString("exit_normal_country","");
+            String oldCountry4=prefs.getString("exit_normal_ipv4_country",""),oldCountry6=prefs.getString("exit_normal_ipv6_country","");
+            String previous=VpnEvidencePolicy.observedCountry(oldCountry4,oldCountry6);
             if(!ourTunnel||!fullRoute)
                 return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
             long exactGeneration=tunnelAfter.optLong("tunnel_generation",-1);
             if(!comparable)
-                return summarizeExit(context,receipt,after,profile,exactGeneration,now,target,"no_comparable_baseline_or_tunnel");
+                return summarizeExit(context,receipt,after,profile,exactGeneration,now,target,
+                    "conflict".equals(countryFamily)?"country_family_conflict":"no_comparable_baseline_or_tunnel");
             receipt.put("baseline_country_code",previous).put("direct_evidence_epoch",prefs.getLong("exit_normal_time",-1));
             String oldIpv4=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv4",""),false);
             String oldIpv6=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv6",""),true);
@@ -224,9 +231,8 @@ final class ControlVpnVerification {
                 comparable,fullRoute,ourTunnel,oldIpv4,oldIpv6,ipv4,ipv6));
             if(!ipv4.isEmpty()&&!oldIpv4.isEmpty())receipt.put("ipv4_changed",!ipv4.equals(oldIpv4));
             if(!ipv6.isEmpty()&&!oldIpv6.isEmpty())receipt.put("ipv6_changed",!ipv6.equals(oldIpv6));
-            String oldFamily=prefs.getString("exit_normal_family","");
-            String comparison=VpnEvidencePolicy.countryChange(previous,country,oldFamily,countryFamily,
-                oldIpv4,oldIpv6,ipv4,ipv6);
+            String comparison=VpnEvidencePolicy.dualCountryChange(oldCountry4,oldCountry6,locations.ipv4(),
+                locations.ipv6(),oldIpv4,oldIpv6,ipv4,ipv6);
             return summarizeExit(context,receipt,after,profile,exactGeneration,now,target,comparison);
         }finally{MEASURING.set(false);}
     }

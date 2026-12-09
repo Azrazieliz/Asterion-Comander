@@ -928,7 +928,10 @@ public final class MainActivity extends Activity {
           String countryName=code.isEmpty()?"Not established":new Locale("",code).getDisplayCountry();
           ipv4.setText(ip.isEmpty()?"Unavailable":ip);
           ipv6.setText(v6.isEmpty()?"Unavailable":v6);
-          country.setText(code.isEmpty()?countryName:countryName+" ("+code+")");
+          String c4=row.optString("observed_ipv4_country",""),c6=row.optString("observed_ipv6_country","");
+          if("conflict".equals(row.optString("country_observed_address_family")))
+            country.setText("Different exits · IPv4 "+c4+" / IPv6 "+c6);
+          else country.setText(code.isEmpty()?countryName:countryName+" ("+code+")");
           route.setText((row.optBoolean("vpn_route_observed")?"VPN":"Direct")+" · "+row.optString("physical_transport","unknown")+
             (row.optBoolean("vpn_route_observed")?(row.optBoolean("public_route_coverage")?" · IPv4/IPv6 routes covered":" · Partial/unverified public routes"):"")+
             (row.optBoolean("vpn_route_observed")&&!row.optBoolean("configured_dns_routes_covered")?
@@ -959,6 +962,7 @@ public final class MainActivity extends Activity {
           String observation=!row.optBoolean("vpn_route_observed")?"Direct connection measured":
               foreignExit?"Public country changed to "+countryName:
               "wrong_country".equals(goal)?"Requested country not reached":
+              "country_family_conflict".equals(goal)?"IPv4 and IPv6 report different countries":
               "same_country".equals(goal)?"Public country stayed the same":
               "Country change not established";
           String target=row.optString("requested_country","");
@@ -1317,6 +1321,7 @@ public final class MainActivity extends Activity {
       case "foreign_exit_observed"->"Foreign exit observed: "+where;
       case "wrong_country"->"Requested country not reached";
       case "same_country"->"Public country stayed the same";
+      case "country_family_conflict"->"IPv4 and IPv6 report different countries";
       case "address_replacement_unverified"->"Foreign exit observed · IP replacement incomplete";
       default->"Country change not established";
     });
@@ -1630,12 +1635,17 @@ public final class MainActivity extends Activity {
           case "foreign_exit_observed"->"Public country changed to "+where;
           case "wrong_country"->"Requested country not reached";
           case "same_country"->"Public country stayed the same";
+          case "country_family_conflict"->"IPv4 and IPv6 report different countries";
           case "address_replacement_unverified"->"Foreign exit observed · IP replacement incomplete";
           default->"Country change not established";
         };
         String family=observed.optString("country_observed_address_family","");
+        String location="conflict".equals(family)?
+          "IPv4: "+exitCountryName(observed.optString("observed_ipv4_country"))+
+            ". IPv6: "+exitCountryName(observed.optString("observed_ipv6_country")):
+          "Observed: "+where+(family.isEmpty()?"":" ("+family+")");
         description=(target.isEmpty()?"":"Requested: "+exitCountryName(target)+". ")+
-          "Observed: "+where+(family.isEmpty()?"":" ("+family+")")+". "+vpnAddressComparison(observed);
+          location+". "+vpnAddressComparison(observed);
       }
     }catch(Exception ignored){}
     final String headline=line,note=description;final boolean verified=confirmed;

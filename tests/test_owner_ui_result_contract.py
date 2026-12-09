@@ -332,3 +332,15 @@ def test_schedule_controls_have_persistent_labels_and_only_use_relevant_values()
     assert 'relevantOnly(condition,battery,0)' in conditional
     assert 'if(selected==0){level=boundedNumber(threshold,1,100' in conditional
     assert 'AssistantSchedules.createConditional' in conditional
+
+def test_exit_country_checks_both_ip_families_independently_on_the_admitted_network():
+    trace=source("VpnFamilyTrace.java")
+    assert 'network.getSocketFactory().createSocket()' in trace
+    assert 'address instanceof Inet6Address' in trace and 'expected.equals(trace[0])' in trace
+    assert 'setEndpointIdentificationAlgorithm("HTTPS")' in trace
+    assert 'HEADER_LIMIT' in trace and 'BODY_LIMIT' in trace and 'Ambiguous trace extent' in trace
+    verify=source("ControlVpnVerification.java")
+    assert 'network.getAllByName(VpnFamilyTrace.hostname())' in verify
+    assert 'false,first.ipv4' in verify and 'true,first.ipv6' in verify
+    assert 'VpnEvidencePolicy.dualCountryChange(oldCountry4,oldCountry6' in verify
+    assert 'IPv4 and IPv6 report different countries' in source("MainActivity.java")

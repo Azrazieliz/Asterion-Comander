@@ -173,6 +173,17 @@ public final class VpnEvidencePolicyTest {
         expect("country_unknown",VpnEvidencePolicy.locationGoal("JP","","country_unavailable","both_public_addresses_changed"));
         expect("address_replacement_unverified",VpnEvidencePolicy.locationGoal("JP","JP","different_country","one_or_more_families_unobserved"));
         expect("country_change_unverified",VpnEvidencePolicy.locationGoal("JP","JP","country_address_family_mismatch","both_public_addresses_changed"));
+        expect("JP",VpnEvidencePolicy.observedCountry("JP","JP"));
+        expect("",VpnEvidencePolicy.observedCountry("JP","NL"));
+        expect("conflict",VpnEvidencePolicy.countryFamilyEvidence("JP","NL"));
+        expect("IPv6",VpnEvidencePolicy.countryFamilyEvidence("","JP"));
+        expect("different_country",VpnEvidencePolicy.dualCountryChange("FR","FR","JP","JP",
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2001:4860:4860::8888"));
+        expect("country_family_conflict",VpnEvidencePolicy.dualCountryChange("FR","FR","JP","NL",
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2001:4860:4860::8888"));
+        expect("country_change_partial",VpnEvidencePolicy.dualCountryChange("FR","","JP","JP",
+            "1.1.1.1","2606:4700:4700::1111","8.8.8.8","2001:4860:4860::8888"));
+        expect("country_family_conflict",VpnEvidencePolicy.locationGoal("JP","","country_family_conflict","both_public_addresses_changed"));
         System.out.println("VpnEvidencePolicy: "+n+" assertions passed");
     }
 }
