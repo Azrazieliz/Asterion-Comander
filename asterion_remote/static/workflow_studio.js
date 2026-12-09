@@ -215,6 +215,31 @@ function wfShowReceipt(receipt){
   const node=wfElement('details');node.append(wfElement('summary','Step '+(item.index+1)+' · '+item.kind+' · '+(item.ok?'verified':item.skipped?'skipped':'failed')),
     wfElement('pre',JSON.stringify(item,null,2),'detail-pre'));box.append(node);
  }
+ const retainedEnd=new Set(['completed','failed','rejected','cancelled','not_dispatched']);
+ for(const ref of receipt.partner_operations||[]){
+  if(!receipt.id||!Number.isSafeInteger(ref.step_index)||ref.step_index<0||ref.step_index>=80||
+     !/^ctl-[A-Za-z0-9_.-]+-[0-9]+$/.test(ref.request_id||''))continue;
+  const row=wfElement('article',undefined,'wf-step');
+  row.append(wfElement('strong','App operation · step '+(ref.step_index+1)),
+    wfElement('p',ref.package+' · '+(ref.state==='reserved'?'Awaiting a confirmed result':wfText(ref.state))));
+  if(!retainedEnd.has(ref.state)){
+   const observe=wfElement('button','Check this operation');observe.type='button';
+   observe.addEventListener('click',()=>wfOperation(async(g,t)=>{
+    if(wf.receipt?.id!==receipt.id)return;
+    const evidence=await request('/sessions/'+encodeURIComponent(receipt.id)+
+       '/partner-status/'+ref.step_index,{method:'POST'});
+    if(!wfLive(g,t)||wf.receipt?.id!==receipt.id)return;
+    if(evidence.request_id!==ref.request_id||evidence.package!==ref.package||evidence.workflow_resumed!==false)
+     throw Error('App operation identity changed.');
+    await wfReadReceipt(g,t);
+    if(wfLive(g,t))wfMessage(evidence.verification==='exact_partner_observation'?
+      'App reported '+wfText(evidence.last_retained_state)+'. The workflow was not resumed.':
+      'No new verified result for this app operation. It was not retried.');
+   }));
+   row.append(observe);
+  }
+  box.append(row);
+ }
  if(!box.children.length&&receipt.source==='durable_worker_receipt')box.append(wfElement('p','After restart, only retained counts and terminal state are available; private step observations are not persisted.'));
  wfControls();
 }
