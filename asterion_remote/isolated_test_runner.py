@@ -8,47 +8,91 @@ from __future__ import annotations
 
 import hashlib
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import json
 import tempfile
 import subprocess
-import tarfile
+import threading
 import uuid
 
 
+SNAPSHOT_MAX_BYTES=512*1024*1024
+SNAPSHOT_MAX_FILES=40_000
+
+
+def _snapshot_entries(git,tree,destination):
+    # Archive filters (export-ignore/export-subst) must not act on the
+    # staged tree that the receipt claims was independently tested.
+    listing=git("ls-tree","-r","-l","-z",tree)
+    total=0;entries=[];case_paths=set()
+    for entry in listing.split(b"\0"):
+        if not entry:continue
+        metadata,raw_path=entry.split(b"\t",1)
+        mode,kind,digest,extent=metadata.decode("ascii").split()
+        path=raw_path.decode("utf-8")
+        parts=PurePosixPath(path)
+        case_key=parts.as_posix().casefold()
+        if (kind!="blob" or mode not in ("100644","100755") or len(digest)!=len(tree) or
+            not re.fullmatch(r"[a-f0-9]+",digest) or parts.is_absolute() or parts.as_posix()!=path or
+            case_key in case_paths or not parts.parts or any(
+                piece in (".","..") or piece.casefold()==".git" or
+                ":" in piece or "\\" in piece or piece.endswith((" ",".")) or
+                any(ord(c)<32 or ord(c)==127 for c in piece) or
+                re.fullmatch(r"(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?",piece)
+                for piece in parts.parts)):
+            raise RuntimeError("unsafe_candidate_snapshot_entry")
+        target=destination.joinpath(*parts.parts)
+        if not target.resolve().is_relative_to(destination):
+            raise RuntimeError("unsafe_candidate_snapshot_entry")
+        size=int(extent);total+=size
+        if size<0 or total>SNAPSHOT_MAX_BYTES or len(entries)>=SNAPSHOT_MAX_FILES:
+            raise RuntimeError("candidate_snapshot_size_exceeded")
+        case_paths.add(case_key)
+        entries.append((target,digest,size,mode))
+    return entries
+
+
 def _snapshot(worktree: Path, destination: Path) -> str:
-    """Export the exact staged tree, not live files, Git metadata or credentials."""
+    """Materialize exact admitted index bytes, without archive rewrite or Git metadata."""
     def git(*args):
         return subprocess.run(["git","-C",str(worktree),*args],check=True,
                               capture_output=True,timeout=60).stdout
     tree=git("write-tree").decode("ascii").strip()
-    if not re.fullmatch(r"[a-f0-9]{40,64}",tree):
+    if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}",tree):
         raise RuntimeError("invalid_candidate_tree")
-    archive=destination.parent/"candidate.tar"
-    with archive.open("wb") as stream:
-        subprocess.run(["git","-C",str(worktree),"archive","--format=tar",tree],
-                       check=True,stdout=stream,stderr=subprocess.PIPE,timeout=90)
-    total=0
-    with tarfile.open(archive,"r:") as bundle:
-        for entry in bundle:
-            target=destination/entry.name
-            if (not target.resolve().is_relative_to(destination) or
-                ".git" in Path(entry.name).parts or
-                not (entry.isfile() or entry.isdir())):
-                raise RuntimeError("unsafe_candidate_snapshot_entry")
-            total+=entry.size
-            if total>512*1024*1024:
-                raise RuntimeError("candidate_snapshot_size_exceeded")
-            if entry.isdir():
-                target.mkdir(parents=True,exist_ok=True)
-            else:
+    entries=_snapshot_entries(git,tree,destination)
+    algorithm="sha1" if len(tree)==40 else "sha256"
+    with subprocess.Popen(["git","-C",str(worktree),"cat-file","--batch"],
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as reader:
+        def stop():
+            try:reader.kill()
+            except OSError:pass
+        cutoff=threading.Timer(90,stop);cutoff.daemon=True;cutoff.start()
+        try:
+            for target,digest,size,mode in entries:
+                command=digest.encode("ascii")
+                reader.stdin.write(command+b"\n");reader.stdin.flush()
+                expected=command+b" blob "+str(size).encode("ascii")+b"\n"
+                if reader.stdout.readline(128)!=expected:raise RuntimeError("candidate_snapshot_source_mismatch")
+                verifier=hashlib.new(algorithm,b"blob "+str(size).encode("ascii")+b"\0",usedforsecurity=False)
                 target.parent.mkdir(parents=True,exist_ok=True)
-                with bundle.extractfile(entry) as source,target.open("xb") as output:
-                    shutil.copyfileobj(source,output)
-                target.chmod(0o644)
-    archive.unlink()
+                with target.open("xb") as output:
+                    remaining=size
+                    while remaining:
+                        data=reader.stdout.read(min(65536,remaining))
+                        if not data:raise RuntimeError("candidate_snapshot_content_incomplete")
+                        output.write(data);verifier.update(data);remaining-=len(data)
+                if reader.stdout.read(1)!=b"\n" or verifier.hexdigest()!=digest:
+                    raise RuntimeError("candidate_snapshot_source_mismatch")
+                target.chmod(0o755 if mode=="100755" else 0o644)
+            reader.stdin.close()
+            if reader.wait(timeout=5):raise RuntimeError("candidate_snapshot_reader_failed")
+        except BaseException:
+            stop()
+            raise
+        finally:cutoff.cancel()
     return tree
 
 

@@ -45,3 +45,15 @@ def test_real_container_accepts_pass_and_rejects_failure(tmp_path):
     failed=runner(root,"fixture1")
     assert failed["exit_code"]==1,failed
     assert passed["receipt_sha256"]!=failed["receipt_sha256"]
+
+
+def test_snapshot_does_not_apply_checkout_archival_rewrite_or_omit_tracked_files(tmp_path):
+    root=tmp_path/"work";fixture(root)
+    (root/".gitattributes").write_bytes(b"hidden.py export-ignore\nversion.txt export-subst\n")
+    (root/"hidden.py").write_bytes(b"necessary_for_scope = True\n")
+    (root/"version.txt").write_bytes(b"$Format:%H$\n")
+    git(root,"add",".")
+    destination=tmp_path/"snapshot";destination.mkdir()
+    assert _snapshot(root,destination)==git(root,"write-tree")
+    assert (destination/"hidden.py").read_bytes()==b"necessary_for_scope = True\n"
+    assert (destination/"version.txt").read_bytes()==b"$Format:%H$\n"
