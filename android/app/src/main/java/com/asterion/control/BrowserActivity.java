@@ -96,7 +96,8 @@ public final class BrowserActivity extends Activity {
     private static boolean webDirectoryConfigured;
     private FrameLayout viewport;
     private EditText address;
-    private TextView status, counter, site;
+    private TextView status, counter, site, failureText, failureAction;
+    private LinearLayout failureBanner;
     private static final int SITE_PERMISSION_CODE=4107;
     private static final int VAULT_AUTH_CODE=4108,HOME_WALLPAPER_CODE=4113;
     private final java.util.concurrent.ExecutorService appearanceIo=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -257,6 +258,14 @@ public final class BrowserActivity extends Activity {
         status.setBackgroundColor(DesignSystem.SURFACE);
         status.setVisibility(View.GONE);
         root.addView(status,root.indexOfChild(viewport),new LinearLayout.LayoutParams(-1,-2));
+        failureBanner=DesignSystem.horizontal(this);failureBanner.setGravity(Gravity.CENTER_VERTICAL);
+        failureBanner.setBackgroundColor(DesignSystem.SURFACE2);failureBanner.setPadding(dp(12),0,dp(6),0);
+        failureText=label("",13,DesignSystem.TEXT,false);failureText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        failureBanner.addView(failureText,new LinearLayout.LayoutParams(0,-2,1));
+        failureAction=control("Retry",this::actOnNavigationFailure);
+        failureAction.setMinHeight(dp(48));failureBanner.addView(failureAction,new LinearLayout.LayoutParams(-2,-2));
+        failureBanner.setVisibility(View.GONE);
+        root.addView(failureBanner,root.indexOfChild(viewport),new LinearLayout.LayoutParams(-1,-2));
         add(root,navigation);root.requestFocus();root.requestApplyInsets();
 
         if(saved != null) {
@@ -380,7 +389,7 @@ public final class BrowserActivity extends Activity {
                 if(pendingSiteRequest!=null&&pendingSiteRequest.tab==tab)finishSiteRequest(false);
                 tab.siteGrants.clear();
                 tab.committedUrl=null;
-                tab.failedUrl=null;
+                tab.failure=null;
                 tab.preview=null;tab.previewUrl=null;
                 tab.pageUrl=url;
                 if(START.equals(url))tab.savedUrl=START;
@@ -393,9 +402,8 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onReceivedSslError(WebView web, SslErrorHandler handler, SslError error) {
                 handler.cancel();
-                if(error!=null&&error.getUrl()!=null&&error.getUrl().equals(tab.pageUrl))
-                    recordFailedNavigation(tab,error.getUrl());
-                if(current()==tab) notice("Certificate verification failed; page blocked");
+                if(error!=null)recordFailedNavigation(tab,error.getUrl(),null,
+                    BrowserNavigationPolicy.FailureKind.CERTIFICATE,0);
             }
             @Override public void doUpdateVisitedHistory(WebView web,String url,boolean reload){
                 if(reload||url==null||!tabs.contains(tab))return;
@@ -408,10 +416,10 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onPageCommitVisible(WebView web,String url){
                 if(tabs.contains(tab)&&BrowserNavigationPolicy.isWeb(url)&&url.equals(web.getUrl())&&
-                    !url.equals(tab.failedUrl)){
+                    !url.equals(tab.failedUrl())){
                     tab.navigationEpoch++;
                     tab.committedUrl=url;tab.pageUrl=url;
-                    tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
+                    tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
                     rememberCommittedPage(tab);
                     protection.applyCosmetic(web,url);
                     if(current()==tab)refreshToolbar();
@@ -419,16 +427,12 @@ public final class BrowserActivity extends Activity {
                 }
             }
             @Override public void onReceivedError(WebView web,WebResourceRequest request,android.webkit.WebResourceError error){
-                if(request.isForMainFrame()){
-                    recordFailedNavigation(tab,request.getUrl().toString());
-                    if(current()==tab)notice("Page could not load: "+error.getDescription());
-                }
+                if(request.isForMainFrame())recordFailedNavigation(tab,request.getUrl().toString(),request.getMethod(),
+                    webFailureKind(error.getErrorCode()),0);
             }
             @Override public void onReceivedHttpError(WebView web,WebResourceRequest request,WebResourceResponse error){
-                if(request.isForMainFrame()&&error.getStatusCode()>=400){
-                    recordFailedNavigation(tab,request.getUrl().toString());
-                    if(current()==tab)notice("Page returned HTTP "+error.getStatusCode());
-                }
+                if(request.isForMainFrame())recordFailedNavigation(tab,request.getUrl().toString(),request.getMethod(),
+                    BrowserNavigationPolicy.FailureKind.HTTP,error.getStatusCode());
             }
             @Override public void onPageFinished(WebView web, String url) {
                 if(!tabs.contains(tab)||!url.equals(web.getUrl()))return;
@@ -436,11 +440,11 @@ public final class BrowserActivity extends Activity {
                 // Cached or same-document navigations can finish without a
                 // new visual-commit callback. Require the exact WebView
                 // history entry and a nonfailed main document before saving.
-                if(tab.committedUrl==null&&url.equals(tab.pageUrl)&&BrowserNavigationPolicy.isWeb(url)&&!url.equals(tab.failedUrl)){
+                if(tab.committedUrl==null&&url.equals(tab.pageUrl)&&BrowserNavigationPolicy.isWeb(url)&&!url.equals(tab.failedUrl())){
                     if(url.equals(currentHistoryUrl(web))){
                         tab.navigationEpoch++;
                         tab.committedUrl=url;
-                        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
+                        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
                     }
                 }
                 protection.applyCosmetic(web,url);
@@ -508,27 +512,56 @@ public final class BrowserActivity extends Activity {
     }
     private boolean commitHistoryNavigation(BrowserTab tab,WebView web,String url){
         if(!tabs.contains(tab)||tab.committedUrl==null||!BrowserNavigationPolicy.confirmsHistoryNavigation(
-            tab.committedUrl,url,web.getUrl(),currentHistoryUrl(web),tab.failedUrl,false))return false;
+            tab.committedUrl,url,web.getUrl(),currentHistoryUrl(web),tab.failedUrl(),false))return false;
         if(url.equals(tab.committedUrl))return true;
         tab.navigationEpoch++;
         tab.preview=null;tab.previewUrl=null;
         tab.committedUrl=url;tab.pageUrl=url;
-        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl);
+        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
         rememberCommittedPage(tab);
         protection.applyCosmetic(web,url);
         if(current()==tab)refreshToolbar();
         persistTabs();
         return true;
     }
-    private void recordFailedNavigation(BrowserTab tab,String failed){
-        if(!tabs.contains(tab)||failed==null||!failed.equals(tab.pageUrl))return;
+    private static BrowserNavigationPolicy.FailureKind webFailureKind(int code){
+        switch(code){
+            case WebViewClient.ERROR_FAILED_SSL_HANDSHAKE: return BrowserNavigationPolicy.FailureKind.CERTIFICATE;
+            case WebViewClient.ERROR_HOST_LOOKUP: return BrowserNavigationPolicy.FailureKind.DNS;
+            case WebViewClient.ERROR_CONNECT: case WebViewClient.ERROR_IO: return BrowserNavigationPolicy.FailureKind.NETWORK;
+            case WebViewClient.ERROR_TIMEOUT: return BrowserNavigationPolicy.FailureKind.TIMEOUT;
+            default: return BrowserNavigationPolicy.FailureKind.OTHER;
+        }
+    }
+    private void recordFailedNavigation(BrowserTab tab,String failed,String method,BrowserNavigationPolicy.FailureKind kind,int status){
+        if(!tabs.contains(tab))return;
+        BrowserNavigationPolicy.NavigationFailure evidence=BrowserNavigationPolicy.mainFrameFailure(tab.pageUrl,failed,method,kind,status);
+        if(evidence==null)return;
+        // WebView may report a second generic load failure after we cancel a
+        // bad certificate. Preserve the observed certificate block.
+        if(tab.failure!=null&&tab.failure.kind==BrowserNavigationPolicy.FailureKind.CERTIFICATE)return;
         tab.navigationEpoch++;
-        tab.failedUrl=failed;
+        tab.failure=evidence;
         tab.preview=null;tab.previewUrl=null;
         tab.committedUrl=null;
         tab.savedUrl=START;
         persistTabs();
         if(current()==tab)refreshToolbar();
+    }
+    private void actOnNavigationFailure(){
+        BrowserTab tab=current();
+        if(tab==null||tab.failure==null)return;
+        BrowserNavigationPolicy.NavigationFailure failure=tab.failure;
+        if(!failure.retryable){focusSearch();return;}
+        if(failure.url.equals(tab.pageUrl))navigateResolved(failure.url);
+    }
+    private void showNavigationFailure(BrowserTab tab){
+        BrowserNavigationPolicy.NavigationFailure failure=tab.failure;
+        if(failure==null){failureBanner.setVisibility(View.GONE);return;}
+        String message=failure.message(),action=failure.retryable?"Retry":"Edit address";
+        if(!message.contentEquals(failureText.getText()))failureText.setText(message);
+        if(!action.contentEquals(failureAction.getText()))failureAction.setText(action);
+        failureBanner.setVisibility(View.VISIBLE);
     }
     private void showTab(int index) {
         if(index<0||index>=tabs.size()) return;
@@ -693,6 +726,7 @@ public final class BrowserActivity extends Activity {
     }
     private void reloadCurrentPage(){
         BrowserTab tab=current();
+        if(tab!=null&&tab.failure!=null){actOnNavigationFailure();return;}
         if(tab!=null&&!START.equals(tab.pageUrl)){tab.navigationEpoch++;leaveAddressEdit();tab.web.reload();}
         else focusSearch();
     }
@@ -707,7 +741,8 @@ public final class BrowserActivity extends Activity {
             address.setText(START.equals(url)?"":host==null?url:host+(location.getPort()>0?":"+location.getPort():""));
         }
         boolean committed=BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl());
-        site.setText(tab.privateProfile!=null?"Private":(START.equals(url)?"Site":
+        showNavigationFailure(tab);
+        site.setText(tab.privateProfile!=null?"Private":(START.equals(url)?"Site":tab.failure!=null?"Failed":
             ("https".equalsIgnoreCase(Uri.parse(url).getScheme())?
               (committed&&tab.web.getCertificate()!=null?"HTTPS":"Loading"):"HTTP")));
         site.setContentDescription("Site information and protection");
@@ -771,10 +806,11 @@ public final class BrowserActivity extends Activity {
             tab.web.loadUrl(url);leaveAddressEdit();return;
         }
         tab.committedUrl=null;
-        tab.failedUrl=null;
+        tab.failure=null;
         tab.preview=null;tab.previewUrl=null;
         tab.restorePending=false;
         tab.pageUrl=url;
+        applyViewportMode(tab);
         if(START.equals(url)){
             tab.savedUrl=START;
             tab.web.stopLoading();tab.web.loadUrl(START);tab.title="New tab";showTab(active);
@@ -1152,14 +1188,19 @@ public final class BrowserActivity extends Activity {
         row.setFocusable(true);row.setContentDescription(title+(sub==null?"":", "+sub));
         row.setOnClickListener(v->{dialog.dismiss();action.run();});add(panel,row);
     }
+    private void applyViewportMode(BrowserTab t){
+        WebSettings settings=t.web.getSettings();
+        String agent=t.desktop?"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36":t.mobileUserAgent;
+        if(!agent.equals(settings.getUserAgentString()))settings.setUserAgentString(agent);
+        settings.setUseWideViewPort(t.desktop);settings.setLoadWithOverviewMode(t.desktop);
+    }
     private void toggleDesktopSite(){
         BrowserTab t=current();if(t==null)return;
-        WebSettings settings=t.web.getSettings();
-        boolean desktop=!t.desktop;t.desktop=desktop;
-        settings.setUserAgentString(desktop?"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36":t.mobileUserAgent);
-        settings.setUseWideViewPort(desktop);settings.setLoadWithOverviewMode(desktop);
-        notice(desktop?"Desktop viewport enabled":"Mobile viewport enabled");
-        if(!START.equals(t.pageUrl))t.web.reload();
+        t.desktop=!t.desktop;
+        if(t.failure!=null){notice(t.desktop?"Desktop viewport selected for the next page":"Mobile viewport selected for the next page");return;}
+        applyViewportMode(t);
+        notice(t.desktop?"Desktop viewport enabled":"Mobile viewport enabled");
+        if(!START.equals(t.pageUrl))reloadCurrentPage();
     }
     private void showBrowserMenu(){
         BrowserTab tab=current();boolean priv=tab!=null&&tab.privateProfile!=null;
@@ -2005,7 +2046,9 @@ public final class BrowserActivity extends Activity {
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
-        String committedUrl,failedUrl,previewUrl;
+        String committedUrl,previewUrl;
+        BrowserNavigationPolicy.NavigationFailure failure;
+        String failedUrl(){return failure==null?null:failure.url;}
         long navigationEpoch;
         android.graphics.Bitmap preview;
         String savedUrl=START;

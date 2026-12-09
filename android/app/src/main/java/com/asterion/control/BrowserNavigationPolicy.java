@@ -128,6 +128,33 @@ final class BrowserNavigationPolicy {
                 return false;
         return true;
     }
+    enum FailureKind { HTTP, CERTIFICATE, DNS, NETWORK, TIMEOUT, OTHER }
+    static final class NavigationFailure {
+        final String url;
+        final FailureKind kind;
+        final int status;
+        final boolean retryable;
+        private NavigationFailure(String url,FailureKind kind,int status,boolean retryable){
+            this.url=url;this.kind=kind;this.status=status;this.retryable=retryable;
+        }
+        String message(){
+            switch(kind){
+                case HTTP:return "Page returned HTTP "+status;
+                case CERTIFICATE:return "Secure connection blocked: certificate verification failed";
+                case DNS:return "Browser could not find this site";
+                case NETWORK:return "Browser could not connect to this site";
+                case TIMEOUT:return "The page took too long to respond";
+                default:return "The page could not load";
+            }
+        }
+    }
+    static NavigationFailure mainFrameFailure(String attempted,String callback,String method,FailureKind kind,int status){
+        if(kind==null||!sameDocument(attempted,callback)||
+            (kind==FailureKind.HTTP&&(status<400||status>599)))return null;
+        // WebView's SSL callback has no request method, and repeating a form
+        // or an unknown request might cause the operation to happen twice.
+        return new NavigationFailure(callback,kind,status,"GET".equals(method)&&kind!=FailureKind.CERTIFICATE);
+    }
     static String committedSessionUrl(String current,String committed,String failed){
         return sameDocument(committed,current)&&!current.equals(failed)?sessionUrl(current):HOME;
     }

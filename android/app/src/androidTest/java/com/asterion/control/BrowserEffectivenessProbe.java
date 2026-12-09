@@ -46,9 +46,12 @@ final class BrowserEffectivenessProbe {
                             if(header==null||header.isEmpty())break;
                         }
                         String path=parts[1].split("\\?",2)[0];
-                        hits.merge(path,1,Integer::sum);
-                        String mime="text/plain",body="";
-                        if("/page".equals(path)){
+                        int attempt=hits.merge(path,1,Integer::sum);
+                        String mime="text/plain",body="",status="200 OK";
+                        if("/maintenance".equals(path)){
+                            if(attempt==1){status="503 Service Unavailable";body="Temporarily unavailable";}
+                            else body="Recovered";
+                        }else if("/page".equals(path)){
                             mime="text/html";
                             body="<!doctype html><meta charset=utf-8><title>Fixture</title>"+
                                 "<div class=probe-ad id=ad>Advertisement</div>"+
@@ -68,7 +71,7 @@ final class BrowserEffectivenessProbe {
                         }
                         byte[] bytes=body.getBytes(StandardCharsets.UTF_8);
                         OutputStream out=socket.getOutputStream();
-                        out.write(("HTTP/1.1 200 OK\r\nContent-Type: "+mime+"\r\nContent-Length: "+
+                        out.write(("HTTP/1.1 "+status+"\r\nContent-Type: "+mime+"\r\nContent-Length: "+
                             bytes.length+"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
                             .getBytes(StandardCharsets.US_ASCII));
                         out.write(bytes);out.flush();
@@ -77,7 +80,8 @@ final class BrowserEffectivenessProbe {
             },"control-browser-fixture");
             worker.setDaemon(true);worker.start();
         }
-        String url(){return "http://127.0.0.1:"+server.getLocalPort()+"/page";}
+        String address(String path){return "http://127.0.0.1:"+server.getLocalPort()+path;}
+        String url(){return address("/page");}
         int count(String path){return hits.getOrDefault(path,0);}
         @Override public void close()throws IOException{closed=true;server.close();}
     }
@@ -128,6 +132,8 @@ final class BrowserEffectivenessProbe {
         SharedPreferences preferences=context.getSharedPreferences(prefName,Context.MODE_PRIVATE);
         final WebView[] view={null};
         final AtomicReference<String> savedAddress=new AtomicReference<>();
+        final AtomicReference<BrowserNavigationPolicy.NavigationFailure> lastFailure=new AtomicReference<>();
+        final CountDownLatch failureSeen=new CountDownLatch(1);
         try(Origin origin=new Origin()){
             File stage=BrowserFilterCacheStore.newStagingDirectory(root);
             StringBuilder list=new StringBuilder("[Adblock Plus 2.0]\n");
@@ -152,7 +158,7 @@ final class BrowserEffectivenessProbe {
                     volatile String activePage=page;
                     String committed;
                     @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon){
-                        activePage=url;committed=null;shield.invalidateCosmetic(w);
+                        activePage=url;committed=null;lastFailure.set(null);shield.invalidateCosmetic(w);
                     }
                     @Override public void doUpdateVisitedHistory(WebView w,String url,boolean reload){
                         if(!reload&&!observeCommittedHistory(w,url))w.post(()->observeCommittedHistory(w,url));
@@ -168,8 +174,16 @@ final class BrowserEffectivenessProbe {
                     @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
                         return shield.intercept(r,activePage);
                     }
+                    @Override public void onReceivedHttpError(WebView w,WebResourceRequest request,WebResourceResponse response){
+                        if(request.isForMainFrame()){
+                            BrowserNavigationPolicy.NavigationFailure actual=BrowserNavigationPolicy.mainFrameFailure(
+                                activePage,request.getUrl().toString(),request.getMethod(),
+                                BrowserNavigationPolicy.FailureKind.HTTP,response.getStatusCode());
+                            if(actual!=null){lastFailure.set(actual);savedAddress.set(BrowserNavigationPolicy.HOME);failureSeen.countDown();}
+                        }
+                    }
                     @Override public void onPageFinished(WebView w,String url){
-                        if(committed==null&&url.equals(w.getUrl())){
+                        if(committed==null&&lastFailure.get()==null&&url.equals(w.getUrl())){
                             committed=url;
                             savedAddress.set(BrowserNavigationPolicy.committedSessionUrl(url,committed,null));
                         }
@@ -207,8 +221,19 @@ final class BrowserEffectivenessProbe {
             instrument.runOnMainSync(()->view[0].goBack());
             awaitSavedAddress(savedAddress,replaced);
             require(origin.count("/page")==pageRequests,"same-document actions made a new document request");
+            String maintenance=origin.address("/maintenance");
+            instrument.runOnMainSync(()->view[0].loadUrl(maintenance));
+            require(failureSeen.await(8,TimeUnit.SECONDS),"the fixture's real main-frame HTTP failure did not arrive");
+            BrowserNavigationPolicy.NavigationFailure observedFailure=lastFailure.get();
+            require(observedFailure!=null&&observedFailure.status==503&&observedFailure.retryable&&maintenance.equals(observedFailure.url),
+                "main-frame failure could not be tied to the exact GET");
+            require(BrowserNavigationPolicy.HOME.equals(savedAddress.get()),"the failed page was retained as a committed location");
+            instrument.runOnMainSync(()->view[0].loadUrl(observedFailure.url));
+            awaitSavedAddress(savedAddress,maintenance);
+            require(lastFailure.get()==null&&origin.count("/maintenance")==2,"explicit exact GET did not recover once");
             return new JSONObject().put("scope","isolated_loopback_fixture")
                 .put("exact_committed_history_checks",4)
+                .put("http_failure_exact_get_recovery",true)
                 .put("baseline_ad_requests",2).put("blocked_ad_requests",2)
                 .put("allowed_resource_checks",2).put("cosmetic_hidden_checks",1)
                 .put("cosmetic_exception_checks",1).put("owner_site_exception_restored",true)

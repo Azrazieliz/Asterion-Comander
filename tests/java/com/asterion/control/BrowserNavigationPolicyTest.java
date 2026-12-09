@@ -126,6 +126,23 @@ public final class BrowserNavigationPolicyTest {
         equal(false,BrowserNavigationPolicy.fragmentOnlyNavigation(oldPage,route));
         equal(false,BrowserNavigationPolicy.fragmentOnlyNavigation(oldPage,"http://reader.example.test:8080/other?page=1#intro"));
         equal(false,BrowserNavigationPolicy.fragmentOnlyNavigation(null,route));
+        BrowserNavigationPolicy.NavigationFailure unavailable=BrowserNavigationPolicy.mainFrameFailure(
+            route,route,"GET",BrowserNavigationPolicy.FailureKind.HTTP,503);
+        equal(true,unavailable.retryable);
+        equal(route,unavailable.url);
+        equal("Page returned HTTP 503",unavailable.message());
+        equal(home,BrowserNavigationPolicy.committedSessionUrl(route,route,unavailable.url));
+        equal(true,BrowserNavigationPolicy.mainFrameFailure(route,oldPage,"GET",BrowserNavigationPolicy.FailureKind.HTTP,503)==null);
+        equal(true,BrowserNavigationPolicy.mainFrameFailure(route,route,"GET",BrowserNavigationPolicy.FailureKind.HTTP,200)==null);
+        equal(true,BrowserNavigationPolicy.mainFrameFailure(route,route,"GET",BrowserNavigationPolicy.FailureKind.HTTP,612)==null);
+        equal(true,BrowserNavigationPolicy.mainFrameFailure(home,home,"GET",BrowserNavigationPolicy.FailureKind.NETWORK,0)==null);
+        for(String unsafeMethod:new String[]{"POST","PUT","HEAD","get","",null})
+            equal(false,BrowserNavigationPolicy.mainFrameFailure(route,route,unsafeMethod,BrowserNavigationPolicy.FailureKind.TIMEOUT,0).retryable);
+        BrowserNavigationPolicy.NavigationFailure certificate=BrowserNavigationPolicy.mainFrameFailure(
+            route,route,"GET",BrowserNavigationPolicy.FailureKind.CERTIFICATE,0);
+        equal(false,certificate.retryable);
+        equal("Secure connection blocked: certificate verification failed",certificate.message());
+        equal(false,BrowserNavigationPolicy.mainFrameFailure(secret,secret,null,BrowserNavigationPolicy.FailureKind.DNS,0).message().contains("hidden"));
         System.out.println("BrowserNavigationPolicy: "+assertions+" assertions passed");
     }
 }

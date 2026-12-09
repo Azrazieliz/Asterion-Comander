@@ -41,6 +41,20 @@ def test_home_single_address_control_and_private_previews_not_retained():
     assert "navigateResolved(exact)" in browser
 
 
+def test_browser_failure_is_visible_and_retry_does_not_repeat_unknown_work():
+    browser=source("BrowserActivity.java")
+    failure=method(browser,"private void recordFailedNavigation(","private void showTab(")
+    assert "mainFrameFailure(tab.pageUrl,failed,method,kind,status)" in failure
+    assert "tab.committedUrl=null" in failure and "tab.savedUrl=START" in failure
+    assert "if(!failure.retryable){focusSearch();return;}" in failure
+    assert "if(failure.url.equals(tab.pageUrl))navigateResolved(failure.url);" in failure
+    assert "showNavigationFailure(tab);" in browser and "setAccessibilityLiveRegion" in browser
+    ssl=method(browser,"public void onReceivedSslError(","public void doUpdateVisitedHistory(")
+    assert "handler.cancel()" in ssl and "handler.proceed()" not in ssl
+    desktop=method(browser,"private void toggleDesktopSite()","private void showBrowserMenu()")
+    assert desktop.index("if(t.failure!=null)")<desktop.index("applyViewportMode(t)")
+
+
 def test_control_preserving_vpn_is_the_only_owner_connect_flow():
     main=source("MainActivity.java")
     entry=method(main,"private void requestVpnConsentAndConnect(){","private TextView serviceLine(")
