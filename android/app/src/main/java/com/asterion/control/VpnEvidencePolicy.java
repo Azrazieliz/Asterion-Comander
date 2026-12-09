@@ -166,6 +166,17 @@ final class VpnEvidencePolicy {
     static boolean sampleFitsWindow(long elapsed,long target){
         return elapsed>=0&&elapsed<target;
     }
+    static String countryChange(String direct,String tunnel,String directFamily,String tunnelFamily,
+                                String direct4,String direct6,String vpn4,String vpn6){
+        if(!validExitCountry(direct)||!validExitCountry(tunnel))return "country_unavailable";
+        if(!directFamily.equals(tunnelFamily)||!("IPv4".equals(tunnelFamily)||"IPv6".equals(tunnelFamily)))
+            return "country_address_family_mismatch";
+        if(direct.equals(tunnel))return "same_country";
+        boolean v6="IPv6".equals(tunnelFamily);
+        if(!exitReplaced(true,true,true,v6?direct6:direct4,v6?vpn6:vpn4))
+            return "country_changed_without_address_replacement";
+        return "different_country";
+    }
     static String observedExitTransition(boolean sameRoute,long age,String old4,String old6,String new4,String new6){
         if(!sameRoute||age<=0||age>24L*60*60*1000)return "no_comparable_previous_exit";
         String a4=observedPublicAddress(old4,false),b4=observedPublicAddress(new4,false);

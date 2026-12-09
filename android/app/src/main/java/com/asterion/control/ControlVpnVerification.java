@@ -108,13 +108,15 @@ final class ControlVpnVerification {
             finally{if(connection!=null)connection.disconnect();}
             boolean matches=!traceIp.isEmpty()&&(traceIp.equals(ipv4)||traceIp.equals(ipv6));
             if(!matches)country="";
+            String countryFamily=matches?(traceIp.contains(":")?"IPv6":"IPv4"):"";
             Egress afterEgress=readEgress(before.network);
             RouteSnapshot after=new RouteSnapshot(context);
             JSONObject tunnelAfter=ControlPrivateVpn.status(context);
             if(!before.stable(after)||!first.stable(afterEgress)||!sameTunnel(tunnelBefore,tunnelAfter,active))
                 throw new IllegalStateException("Network, egress or tunnel changed during exit observation");
             JSONObject receipt=new JSONObject().put("ok",true).put("public_ipv4",ipv4).put("public_ipv6",ipv6)
-                .put("observed_country_code",country).put("exit_ip_agreement",matches)
+                .put("observed_country_code",country).put("country_observed_address_family",countryFamily)
+                .put("exit_ip_agreement",matches)
                 .put("country_source",country.isEmpty()?JSONObject.NULL:"Cloudflare trace")
                 .put("vpn_route_observed",before.vpn)
                 .put("public_route_coverage",before.covered4&&before.covered6)
@@ -129,11 +131,12 @@ final class ControlVpnVerification {
                 android.provider.Settings.Global.BOOT_COUNT,-1);
             if(!before.vpn){
                 if(active||handle==0||boot<0)return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
-                if(!prefs.edit().putString("exit_normal_country",country).putString("exit_normal_ipv4",ipv4)
+                if(!prefs.edit().putString("exit_normal_country",country).putString("exit_normal_family",countryFamily)
+                    .putString("exit_normal_ipv4",ipv4)
                     .putString("exit_normal_ipv6",ipv6)
                     .putLong("exit_normal_time",now).putLong("exit_normal_network",handle)
                     .putInt("exit_normal_boot",boot).commit())return receipt.put("exit_comparison","baseline_not_saved");
-                return receipt.put("exit_comparison","normal_baseline");
+                return receipt.put("exit_comparison","normal_baseline").put("direct_evidence_epoch",now);
             }
             long age=now-prefs.getLong("exit_normal_time",-1);
             boolean comparable=VpnEvidencePolicy.sameBaseline(handle,prefs.getLong("exit_normal_network",0),
@@ -171,15 +174,16 @@ final class ControlVpnVerification {
             String previous=prefs.getString("exit_normal_country","");
             if(!comparable||!ourTunnel||!fullRoute)
                 return receipt.put("exit_comparison","no_comparable_baseline_or_tunnel");
-            receipt.put("baseline_country_code",previous);
+            receipt.put("baseline_country_code",previous).put("direct_evidence_epoch",prefs.getLong("exit_normal_time",-1));
             String oldIpv4=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv4",""),false);
             String oldIpv6=VpnEvidencePolicy.observedPublicAddress(prefs.getString("exit_normal_ipv6",""),true);
             receipt.put("dual_stack_egress",VpnEvidencePolicy.dualStackAssessment(
                 comparable,fullRoute,ourTunnel,oldIpv4,oldIpv6,ipv4,ipv6));
             if(!ipv4.isEmpty()&&!oldIpv4.isEmpty())receipt.put("ipv4_changed",!ipv4.equals(oldIpv4));
             if(!ipv6.isEmpty()&&!oldIpv6.isEmpty())receipt.put("ipv6_changed",!ipv6.equals(oldIpv6));
-            String comparison=previous.isEmpty()||country.isEmpty()?"country_unavailable":
-                previous.equals(country)?"same_country":"different_country";
+            String oldFamily=prefs.getString("exit_normal_family","");
+            String comparison=VpnEvidencePolicy.countryChange(previous,country,oldFamily,countryFamily,
+                oldIpv4,oldIpv6,ipv4,ipv6);
             return receipt.put("exit_comparison",comparison);
         }finally{MEASURING.set(false);}
     }
