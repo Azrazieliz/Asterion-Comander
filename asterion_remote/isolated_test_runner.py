@@ -26,7 +26,7 @@ def _snapshot_entries(git,tree,destination):
     # Archive filters (export-ignore/export-subst) must not act on the
     # staged tree that the receipt claims was independently tested.
     listing=git("ls-tree","-r","-l","-z",tree)
-    total=0;entries=[];case_paths=set()
+    total=0;entries=[];case_paths=set();prefix_spelling={}
     for entry in listing.split(b"\0"):
         if not entry:continue
         metadata,raw_path=entry.split(b"\t",1)
@@ -43,6 +43,10 @@ def _snapshot_entries(git,tree,destination):
                 re.fullmatch(r"(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?",piece)
                 for piece in parts.parts)):
             raise RuntimeError("unsafe_candidate_snapshot_entry")
+        for end in range(1,len(parts.parts)):
+            prefix="/".join(parts.parts[:end]);folded=prefix.casefold()
+            if prefix_spelling.setdefault(folded,prefix)!=prefix:
+                raise RuntimeError("candidate_snapshot_directory_spelling_conflict")
         target=destination.joinpath(*parts.parts)
         if not target.resolve().is_relative_to(destination):
             raise RuntimeError("unsafe_candidate_snapshot_entry")
@@ -94,6 +98,54 @@ def _snapshot(worktree: Path, destination: Path) -> str:
             raise
         finally:cutoff.cancel()
     return tree
+
+
+TEST_OUTPUT_TAIL=50_000
+TEST_OUTPUT_LIMIT=8*1024*1024
+
+
+def _run_bounded_gate(argv,environment,timeout_s):
+    # Candidate processes may write arbitrary output. Keep only the
+    # diagnostic tail and authenticate all admitted bytes without capturing
+    # unbounded output in host RAM. An incomplete transcript isn't evidence.
+    records={}
+    stop_reason=[]
+    with subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                          env=environment) as process:
+        def stop(reason):
+            stop_reason.append(reason)
+            try:process.kill()
+            except OSError:pass
+
+        def drain(label,channel):
+            tail=bytearray();count=0;digest=hashlib.sha256()
+            try:
+                while data:=channel.read(32768):
+                    count+=len(data)
+                    if count>TEST_OUTPUT_LIMIT:
+                        stop("isolated_test_output_limit_exceeded")
+                        return
+                    digest.update(data)
+                    tail.extend(data)
+                    if len(tail)>TEST_OUTPUT_TAIL:del tail[:-TEST_OUTPUT_TAIL]
+                records[label]=(bytes(tail),count,digest.hexdigest())
+            except OSError:
+                stop("isolated_test_output_incomplete")
+
+        readers=[threading.Thread(target=drain,args=(label,channel),daemon=True)
+                 for label,channel in (("stdout",process.stdout),("stderr",process.stderr))]
+        for reader in readers:reader.start()
+        try:
+            code=process.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            stop("isolated_test_deadline_exhausted")
+            process.wait(timeout=5)
+            raise RuntimeError("isolated_test_deadline_exhausted") from None
+        finally:
+            for reader in readers:reader.join(timeout=5)
+        if stop_reason or len(records)!=2 or any(reader.is_alive() for reader in readers):
+            raise RuntimeError(stop_reason[0] if stop_reason else "isolated_test_output_incomplete")
+        return code,records
 
 
 def pytest_failure_progress(stdout, suite_sha256):
@@ -218,25 +270,26 @@ class IsolatedContainerTests:
                 self.image,"python","-m","pytest","-q","-p","no:cacheprovider",*test_paths
             ]
             try:
-                process=subprocess.run(argv,stdin=subprocess.DEVNULL,capture_output=True,
-                    env=environment,timeout=self.timeout_s,check=False)
+                return_code,records=_run_bounded_gate(argv,environment,self.timeout_s)
             finally:
                 # A timed-out Docker client does not prove its container died.
                 subprocess.run(["docker","--context","default","rm","-f",name],
                                env=environment,capture_output=True,timeout=20,check=False)
+            stdout,_,_=records["stdout"]
+            transcript={label:{"bytes":value[1],"sha256":value[2]} for label,value in records.items()}
             receipt=hashlib.sha256(
-                b"ASTERION-ISOLATED-TEST-V3\0"+json.dumps({"image":self.image,"task":task_id,
-                    "tree":tree,"test_sha256":test_hashes,"timeout":self.timeout_s},sort_keys=True).encode()+b"\0"+str(process.returncode).encode()+
-                b"\0"+process.stdout[-50000:]+b"\0"+process.stderr[-50000:]).hexdigest()
+                b"ASTERION-ISOLATED-TEST-V4\0"+json.dumps({"image":self.image,"task":task_id,
+                    "tree":tree,"test_sha256":test_hashes,"timeout":self.timeout_s,
+                    "exit_code":return_code,"transcript":transcript},sort_keys=True).encode()).hexdigest()
             suite_digest = hashlib.sha256(json.dumps({
                 "image":self.image, "task":task_id, "tests":test_hashes,
-                "runner":"pytest-v3", "timeout":self.timeout_s,
+                "runner":"pytest-v4", "timeout":self.timeout_s,
             },sort_keys=True).encode("utf-8")).hexdigest()
-            progress = (pytest_failure_progress(process.stdout, suite_digest)
-                        if process.returncode == 1 else None)
-            return {"exit_code":process.returncode,"tree_sha":tree,
-                    "receipt_sha256":receipt,"runner_kind":"isolated_container",
-                    "output_tail":process.stdout[-1000:].decode("utf-8","replace"),
+            progress = (pytest_failure_progress(stdout, suite_digest)
+                        if return_code == 1 else None)
+            return {"exit_code":return_code,"tree_sha":tree,
+                    "receipt_sha256":receipt,"runner_kind":"isolated_container","transcript":transcript,
+                    "output_tail":stdout[-1000:].decode("utf-8","replace"),
                     **({"diagnostic_progress":progress} if progress is not None else {}),
-                    **({"failed_test_nodes":pytest_failed_nodes(process.stdout, test_paths)}
-                       if process.returncode == 1 else {})}
+                    **({"failed_test_nodes":pytest_failed_nodes(stdout, test_paths)}
+                       if return_code == 1 else {})}
