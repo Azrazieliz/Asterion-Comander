@@ -28,6 +28,9 @@ final class PartnerDispatchPolicy {
       "failed","rejected","unavailable","not_found","not_dispatched","outcome_unknown","status_unknown",
       "request_id_collision","permission_denied","unsupported","cancelled","busy");
   private static final java.util.Set<String> TERMINAL=java.util.Set.of("completed","failed","rejected","cancelled");
+  static boolean exactReceiptIdentity(String requested,Object reported){
+    return requested!=null&&!requested.isEmpty()&&reported instanceof String&&requested.equals(reported);
+  }
   static boolean validReceipt(boolean ok,String status){
     return status!=null&&(ok?SUCCESS:FAILURE).contains(status);
   }

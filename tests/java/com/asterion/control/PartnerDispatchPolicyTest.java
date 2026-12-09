@@ -24,6 +24,10 @@ public final class PartnerDispatchPolicyTest {
     check(!PartnerDispatchPolicy.sameOperationAuthority("grant",5,15,"grant",5,16));
     check(!PartnerDispatchPolicy.sameOperationAuthority("",-1,0,"grant",5,15));
     check(!PartnerDispatchPolicy.sameOperationAuthority("legacy",5,0,"legacy",5,0));
+    check(PartnerDispatchPolicy.exactReceiptIdentity("job-001","job-001"));
+    check(!PartnerDispatchPolicy.exactReceiptIdentity("job-001","job-002"));
+    check(!PartnerDispatchPolicy.exactReceiptIdentity("job-001",null));
+    check(!PartnerDispatchPolicy.exactReceiptIdentity("8",8));
     check(PartnerDispatchPolicy.validReceipt(true,"completed"));
     check(!PartnerDispatchPolicy.validReceipt(true,"failed"));
     check(!PartnerDispatchPolicy.validReceipt(false,"completed"));

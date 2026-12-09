@@ -430,7 +430,7 @@ final class AppBridge {
     Object ok=value.opt("ok"),status=value.opt("status");
     if(!(ok instanceof Boolean)||!(status instanceof String)||
        !PartnerDispatchPolicy.validReceipt((Boolean)ok,(String)status)||
-       (value.has("request_id")&&!requestId.equals(value.opt("request_id"))))
+       !PartnerDispatchPolicy.exactReceiptIdentity(requestId,value.opt("request_id")))
       throw new IllegalStateException("Invalid partner receipt identity or state");
     return value;
   }
