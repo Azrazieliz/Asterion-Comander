@@ -83,3 +83,26 @@ def test_machine_callable_exact_repository_revision_and_branch(tmp_path,monkeypa
         assert call().status_code==422
         assert call(branch=None).json()["commit"]==revision
     assert (tmp_path/"src/service.py").read_text()=="dirty worktree\n"
+
+
+def test_symbol_pages_continue_across_broken_source_and_multiple_same_file_declarations(tmp_path,monkeypatch):
+    from asterion_remote import repository_context
+    def git(*args):
+        return subprocess.check_output(["git","-C",str(tmp_path),*args],text=True).strip()
+    git("init","-q")
+    src=tmp_path/"src";src.mkdir()
+    (src/"a.py").write_text("def unsupported(:\n")
+    (src/"b.py").write_text("def owned():\n    pass\n\ndef owned():\n    pass\n")
+    (src/"c.c").write_text("struct owned { int member; };\n")
+    git("add",".")
+    git("-c","user.name=Test","-c","user.email=test@localhost","commit","-qm","reviewed")
+    ctx=RepositoryContext(tmp_path,"fixture",git("rev-parse","HEAD"),("src",))
+    monkeypatch.setattr(repository_context,"MAX_SYMBOL_FILES",1)
+    first=ctx.find_symbol_page("owned",1)
+    assert first["items"]==[] and first["unread_sources"][0]["path"]=="src/a.py"
+    second=ctx.find_symbol_page("owned",1,**first["next_cursor"])
+    assert second["items"][0]["line"]==1 and second["next_cursor"]["after_line"]==1
+    third=ctx.find_symbol_page("owned",1,**second["next_cursor"])
+    assert third["items"][0]["line"]==4 and third["next_cursor"]["after_line"]==0
+    fourth=ctx.find_symbol_page("owned",1,**third["next_cursor"])
+    assert fourth["items"][0]["path"]=="src/c.c" and fourth["next_cursor"] is None

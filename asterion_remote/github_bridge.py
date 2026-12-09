@@ -408,7 +408,7 @@ def run(request,key):
     method,path=ALLOWED[op]
     if op=='pc_repository_context':
         required={'root','project','revision','scopes','operation'}
-        optional={'branch','path','first_line','last_line','symbol','after','category','limit'}
+        optional={'branch','path','first_line','last_line','symbol','after','after_line','category','limit'}
         if not required<=set(args) or set(args)-required-optional:
             raise ValueError('Exact repository context arguments required')
         if not isinstance(args['revision'],str) or not re.fullmatch(r'[a-f0-9]{40}',args['revision']):

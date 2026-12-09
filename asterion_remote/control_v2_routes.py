@@ -145,6 +145,7 @@ class RepositoryContextRequest(BaseModel):
     last_line:StrictInt|None=Field(default=None,ge=1)
     symbol:str|None=Field(default=None,max_length=120)
     after:str=Field(default="",max_length=1024)
+    after_line:StrictInt=Field(default=0,ge=0)
     category:Literal["source","documentation","build","other"]|None=None
     limit:StrictInt=Field(default=50,ge=1,le=100)
 
@@ -158,8 +159,11 @@ class RepositoryContextRequest(BaseModel):
             raise ValueError("exact_source_page_required")
         if (self.symbol is not None)!=(self.operation=="find_symbol"):
             raise ValueError("exact_symbol_required")
-        if self.operation!="catalog" and (self.after or self.category is not None):
+        if self.operation!="catalog" and self.category is not None:
             raise ValueError("catalog_parameters_not_applicable")
+        if (self.after and self.operation not in ("catalog","find_symbol")) or (
+                self.after_line and (self.operation!="find_symbol" or not self.after)):
+            raise ValueError("repository_cursor_not_applicable")
         return self
 
 
@@ -180,7 +184,7 @@ def engineering_repository_context(body:RepositoryContextRequest):
             result=context.read(body.path,body.first_line,body.last_line)
         elif body.operation=="symbols":
             result={"items":context.symbols(body.path)[:body.limit]}
-        else:result={"items":context.find_symbol(body.symbol,body.limit)}
+        else:result=context.find_symbol_page(body.symbol,body.limit,body.after,body.after_line)
         if body.branch:context.verify_branch(body.branch)
         return {**result,"project":body.project,"commit":context.commit,"branch_ref":ref,
                 "operation":body.operation,"working_tree_modified":False}
