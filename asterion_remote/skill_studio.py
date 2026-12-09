@@ -211,9 +211,26 @@ def revoke(skill_id:str)->dict:
     return {"ok":True,"id":skill_id,"state":"revoked"}
 
 
-def _run_receipt(row):
+class WorkflowRunReceiptConflict(ValueError):
+    """The skill admission and its native receipt disagree on identity."""
+
+
+def _bound_session_receipt(row):
     from . import session_journal
     receipt=session_journal.reserve_if_new(row["session_request_id"])
+    if receipt is not None and (receipt.get("client_request_id")!=row["session_request_id"] or
+            row["session_id"] is not None and receipt.get("id")!=row["session_id"]):
+        raise WorkflowRunReceiptConflict("workflow_session_identity_conflict")
+    return receipt
+
+
+def _run_receipt(row,*,strict=False):
+    try:
+        receipt=_bound_session_receipt(row)
+    except WorkflowRunReceiptConflict:
+        if strict:raise
+        return {"id":None,"state":"outcome_unknown","source":"durable_skill_admission",
+                "replay_allowed":False,"reason":"Native receipt conflicts with the original workflow admission"}
     if receipt is not None:
         return receipt
     return {"id":row["session_id"],"state":"outcome_unknown","source":"durable_skill_admission",
@@ -254,10 +271,14 @@ def cancel_exact_run(skill_id:str,request_id:str,sha256:str,version:int,approval
         try:
             row=db.execute("SELECT * FROM skill_runs WHERE skill_id=? AND request_id=?",(skill_id,request_id)).fetchone()
             if row is None:raise KeyError(request_id)
-            if (row["sha256"],row["version"],row["approval_ms"],row["session_id"])!=(sha256,version,approval_ms,session_id):
+            if ((row["sha256"],row["version"],row["approval_ms"])!=(sha256,version,approval_ms) or
+                    row["session_id"] is not None and row["session_id"]!=session_id):
                 raise ValueError("workflow_stop_binding_changed")
-            retained=_run_receipt(row)
-            if retained.get("id")!=session_id or retained.get("client_request_id")!=row["session_request_id"]:
+            # Losing the skill-to-session link write doesn't erase a native
+            # admission. Recover only by the unique internal key reserved
+            # before launch, never by the client-supplied session ID alone.
+            retained=_bound_session_receipt(row)
+            if retained is None or retained.get("id")!=session_id:
                 raise ValueError("workflow_session_identity_unverified")
         finally:db.close()
     # A workflow cannot inherit a different session ID; no current version
@@ -268,7 +289,8 @@ def cancel_exact_run(skill_id:str,request_id:str,sha256:str,version:int,approval
             "approval_ms":approval_ms,"session_id":session_id,"cancellation":result}
 
 
-def execution_receipt(skill_id:str,expected_sha256:str,request_id:str)->dict|None:
+def execution_receipt(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:int|None=None,
+                      expected_approval_ms:int|None=None)->dict|None:
     """Read an existing admission only; never reserve or dispatch a new run."""
     _valid_id(skill_id)
     with _LOCK:
@@ -276,9 +298,11 @@ def execution_receipt(skill_id:str,expected_sha256:str,request_id:str)->dict|Non
         try:
             row=db.execute("SELECT * FROM skill_runs WHERE request_id=?",(request_id,)).fetchone()
             if row is None:return None
-            if row["skill_id"]!=skill_id or row["sha256"]!=expected_sha256:
-                raise ValueError("request_identity_conflict")
-            return dict(_run_receipt(row))
+            if (row["skill_id"]!=skill_id or row["sha256"]!=expected_sha256 or
+                    expected_version is not None and row["version"]!=expected_version or
+                    expected_approval_ms is not None and row["approval_ms"]!=expected_approval_ms):
+                raise WorkflowRunReceiptConflict("request_identity_conflict")
+            return dict(_run_receipt(row,strict=True))
         finally:db.close()
 
 

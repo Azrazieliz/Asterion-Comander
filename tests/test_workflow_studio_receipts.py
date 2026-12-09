@@ -203,3 +203,69 @@ def test_preexisting_skill_run_table_migrates_without_replaying(tmp_path,monkeyp
         row=db.execute("SELECT * FROM skill_runs WHERE request_id='old-request'").fetchone()
         assert row["approval_ms"]==0 and row["session_request_id"]=="legacy-native-request"
     finally:db.close()
+
+
+def test_exact_stop_recovers_native_admission_after_lost_skill_link(monkeypatch):
+    worker=[]
+    class HeldPool:
+        def submit(self,*job):worker.append(job)
+    monkeypatch.setattr(sessions,"_pool",HeldPool())
+    monkeypatch.setattr(sessions,"_jobs",{})
+    monkeypatch.setattr(sessions,"_cancels",{})
+    saved=draft()
+    studio.approve(saved["id"],saved["sha256"])
+    approved=studio.details(saved["id"])
+    req="phone-workflow-"+"a"*32
+    actual=sessions.start
+
+    def lose_link(data,**authority):
+        actual(data,**authority)
+        raise OSError("native admission retained, skill link acknowledgement lost")
+
+    monkeypatch.setattr(sessions,"start",lose_link)
+    with pytest.raises(OSError):
+        studio.execute(saved["id"],saved["sha256"],req,expected_version=saved["version"],
+            expected_approval_ms=approved["approved_ms"])
+    db=studio._db()
+    try:
+        row=db.execute("SELECT session_id,session_request_id FROM skill_runs WHERE request_id=?",(req,)).fetchone()
+        assert row["session_id"] is None
+        internal=row["session_request_id"]
+    finally:db.close()
+    bound=studio.runs(saved["id"],request_id=req)["items"][0]["session"]
+    assert bound["client_request_id"]==internal and bound["state"]=="queued"
+    assert studio.execute(saved["id"],saved["sha256"],req)["session"]["id"]==bound["id"]
+    assert len(worker)==1
+    unrelated=actual(sessions.SessionRequest(device="pc",steps=[{"kind":"wait","wait_ms":10}],timeout_s=5))
+    with pytest.raises(ValueError,match="workflow_session_identity_unverified"):
+        studio.cancel_exact_run(saved["id"],req,saved["sha256"],saved["version"],approved["approved_ms"],unrelated["id"])
+    result=studio.cancel_exact_run(saved["id"],req,saved["sha256"],saved["version"],approved["approved_ms"],bound["id"])
+    assert result["cancellation"]=={"ok":True,"state":"cancelling"}
+    fn,*args=worker[0]
+    fn(*args)
+    assert sessions.status(bound["id"])["state"]=="cancelled"
+    assert sessions.status(unrelated["id"])["state"]=="queued"
+
+
+def test_conflicting_nonempty_workflow_link_never_retargets_receipt_or_cancellation(monkeypatch):
+    class HeldPool:
+        def submit(self,*job):pass
+    monkeypatch.setattr(sessions,"_pool",HeldPool())
+    monkeypatch.setattr(sessions,"_jobs",{})
+    monkeypatch.setattr(sessions,"_cancels",{})
+    saved=draft()
+    studio.approve(saved["id"],saved["sha256"])
+    approval=studio.details(saved["id"])["approved_ms"]
+    requests=["phone-workflow-"+letter*32 for letter in ("a","b")]
+    ids=[studio.execute(saved["id"],saved["sha256"],req)["session"]["id"] for req in requests]
+    db=studio._db()
+    try:db.execute("UPDATE skill_runs SET session_id=? WHERE request_id=?",(ids[1],requests[0]))
+    finally:db.close()
+    receipt=studio.runs(saved["id"],request_id=requests[0])["items"][0]["session"]
+    assert receipt["state"]=="outcome_unknown" and receipt["id"] is None and not receipt["replay_allowed"]
+    with pytest.raises(studio.WorkflowRunReceiptConflict):
+        studio.execution_receipt(saved["id"],saved["sha256"],requests[0])
+    for ident in ids:
+        with pytest.raises(ValueError):
+            studio.cancel_exact_run(saved["id"],requests[0],saved["sha256"],saved["version"],approval,ident)
+        assert sessions.status(ident)["state"]=="queued"

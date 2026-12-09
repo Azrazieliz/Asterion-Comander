@@ -412,7 +412,12 @@ def _occurrence_authority(claimed):
 def _reconcile(db,row):
     definition=row["definition"]
     request_id=row["receipt"]["execution_request_id"]
-    result=skill_studio.execution_receipt(definition["skill_id"],definition["sha256"],request_id)
+    try:
+        result=skill_studio.execution_receipt(definition["skill_id"],definition["sha256"],request_id,
+            expected_version=definition["version"],expected_approval_ms=definition["approval_ms"])
+    except skill_studio.WorkflowRunReceiptConflict:
+        _finish_occurrence(db,row,"outcome_unknown",error="workflow_receipt_binding_conflict")
+        return
     if result is None:
         # Another live host may be between durable claim and admission.
         # Read only; cancellation must not extend the uncertainty window.

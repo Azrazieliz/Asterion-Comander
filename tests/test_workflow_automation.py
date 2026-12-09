@@ -620,3 +620,21 @@ def test_unexpired_reserved_skill_run_requires_live_occurrence_authority(env):
         studio.execute(entry["id"],entry["sha256"],request_id,expected_version=entry["version"],
             expected_approval_ms=entry["approved_ms"],authority_expires_ms=auto._now()+60000)
     assert studio.execution_receipt(entry["id"],entry["sha256"],request_id) is None
+
+
+def test_recurring_automation_cannot_adopt_receipt_from_different_approval(env,monkeypatch):
+    _,safe,skill,request=env
+    entry=skill()
+    plan=request(entry,max_runs=2,repeat_seconds=60)
+    admitted=auto.create(plan,safe)
+    auto.tick(safe,now=admitted["next_ms"])
+    run=auto.status(plan.id)["receipt"]
+    assert run["session"] is not None
+    db=studio._db()
+    try:db.execute("UPDATE skill_runs SET approval_ms=approval_ms+1 WHERE request_id=?",(run["execution_request_id"],))
+    finally:db.close()
+    stopped=finish(plan.id,safe)
+    assert stopped["state"]=="outcome_unknown" and stopped["receipt"]["session"] is None
+    assert stopped["receipt"]["error"]=="workflow_receipt_binding_conflict"
+    assert len(stopped["receipt"]["occurrences"])==1
+    assert studio.details(entry["id"])["executions"]==1
