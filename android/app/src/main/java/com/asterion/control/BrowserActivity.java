@@ -92,6 +92,9 @@ public final class BrowserActivity extends Activity {
     private static final int MAX_TABS = 8;
     private static final String START = "about:blank";
     private final List<BrowserTab> tabs = new ArrayList<>();
+    // Only actually selected regular tabs participate; private tab ordering
+    // must not implicitly change which regular tab reopens after a restart.
+    private final List<BrowserTab> regularSelectionOrder=new ArrayList<>();
     private LinearLayout root, navigation, addressBar;
     private static boolean webDirectoryConfigured;
     private FrameLayout viewport;
@@ -270,18 +273,17 @@ public final class BrowserActivity extends Activity {
         root.addView(failureBanner,root.indexOfChild(viewport),new LinearLayout.LayoutParams(-1,-2));
         add(root,navigation);root.requestFocus();root.requestApplyInsets();
 
-        if(saved != null) {
-            ArrayList<String> urls = saved.getStringArrayList("urls");
-            if(urls != null) {
-                for(String url : urls) {
-                    if(tabs.size() >= MAX_TABS) break;
-                    restoreTab(url);
-                }
-                if(!tabs.isEmpty()) showTab(Math.min(tabs.size()-1,
-                    Math.max(0, saved.getInt("current",0))));
+        ArrayList<String> restoredUrls=saved==null?null:saved.getStringArrayList("urls");
+        if(restoredUrls==null)restorePersistedTabs();
+        else{
+            // Explicitly empty means no regular tabs remained. A missing
+            // bundle entry instead falls back to the durable regular session.
+            for(String url:restoredUrls){
+                if(tabs.size()>=MAX_TABS)break;
+                restoreTab(url);
             }
+            if(!tabs.isEmpty())showTab(Math.min(tabs.size()-1,Math.max(0,saved.getInt("current",0))));
         }
-        if(tabs.isEmpty() && saved==null) restorePersistedTabs();
         if(tabs.isEmpty()) newTab();
         loadHomeWallpaper();
         if(saved==null)consumeAssistantSearch(getIntent());
@@ -391,6 +393,8 @@ public final class BrowserActivity extends Activity {
                 if(pendingSiteRequest!=null&&pendingSiteRequest.tab==tab)finishSiteRequest(false);
                 tab.siteGrants.clear();
                 tab.committedUrl=null;
+                tab.historyVisitKey=null;
+                tab.visitPending=false;
                 tab.failure=null;
                 tab.preview=null;tab.previewUrl=null;
                 tab.pageUrl=url;
@@ -422,10 +426,7 @@ public final class BrowserActivity extends Activity {
                     tab.pageUrl=url;
                     applyNavigationFailure(tab,tab.failures.commit(url,android.os.SystemClock.elapsedRealtime()));
                     if(url.equals(tab.failedUrl()))return;
-                    tab.navigationEpoch++;
-                    tab.committedUrl=url;
-                    tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
-                    rememberCommittedPage(tab);
+                    if(!url.equals(tab.committedUrl))commitNewBrowserLocation(tab,url);
                     protection.applyCosmetic(web,url);
                     if(current()==tab)refreshToolbar();
                     persistTabs();
@@ -451,14 +452,15 @@ public final class BrowserActivity extends Activity {
                 // new visual-commit callback. Require the exact WebView
                 // history entry and a nonfailed main document before saving.
                 if(tab.committedUrl==null&&url.equals(tab.pageUrl)&&BrowserNavigationPolicy.isWeb(url)&&!url.equals(tab.failedUrl())){
-                    if(url.equals(currentHistoryUrl(web))){
-                        tab.navigationEpoch++;
-                        tab.committedUrl=url;
-                        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
-                    }
+                    if(url.equals(currentHistoryUrl(web)))commitNewBrowserLocation(tab,url);
                 }
                 protection.applyCosmetic(web,url);
-                if(tab.privateProfile==null){CookieManager.getInstance().flush();rememberCommittedPage(tab);rememberBookmarkIcon(tab);}
+                if(tab.privateProfile==null){
+                    CookieManager.getInstance().flush();
+                    rememberCommittedPage(tab);
+                    updateExistingVisitTitle(tab,web.getTitle());
+                    rememberBookmarkIcon(tab);
+                }
                 if(current()==tab) refreshToolbar();
                 refreshTabs();persistTabs();
             }
@@ -504,7 +506,7 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onReceivedTitle(WebView web, String title) {
                 tab.title=title==null||title.isBlank()?"New tab":title;
-                if(tabs.contains(tab))rememberCommittedPage(tab);
+                if(tabs.contains(tab)&&title!=null&&title.equals(web.getTitle()))updateExistingVisitTitle(tab,title);
                 refreshTabs();
             }
         });
@@ -524,15 +526,23 @@ public final class BrowserActivity extends Activity {
         if(!tabs.contains(tab)||tab.committedUrl==null||!BrowserNavigationPolicy.confirmsHistoryNavigation(
             tab.committedUrl,url,web.getUrl(),currentHistoryUrl(web),tab.failedUrl(),false))return false;
         if(url.equals(tab.committedUrl))return true;
-        tab.navigationEpoch++;
         tab.preview=null;tab.previewUrl=null;
-        tab.committedUrl=url;tab.pageUrl=url;
-        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
+        commitNewBrowserLocation(tab,url);
+        // A confirmed same-document history change has no new HTTP load
+        // to finish. Reserve completed-load evidence for full navigations.
         rememberCommittedPage(tab);
         protection.applyCosmetic(web,url);
         if(current()==tab)refreshToolbar();
         persistTabs();
         return true;
+    }
+    private void commitNewBrowserLocation(BrowserTab tab,String url){
+        tab.navigationEpoch++;
+        tab.committedUrl=url;tab.pageUrl=url;
+        tab.priorSavedUrl=tab.savedUrl;
+        tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
+        tab.historyVisitKey=null;
+        tab.visitPending=tab.privateProfile==null;
     }
     private static BrowserNavigationPolicy.FailureKind webFailureKind(int code){
         switch(code){
@@ -555,8 +565,13 @@ public final class BrowserActivity extends Activity {
         tab.navigationEpoch++;
         tab.failure=evidence;
         tab.preview=null;tab.previewUrl=null;
+        // A failed attempt never overwrites the last accepted restore point.
+        // If a terminal error arrived after the provisional visual commit,
+        // roll back that route while leaving the failure visible in this tab.
+        if(evidence.url.equals(tab.committedUrl))tab.savedUrl=tab.priorSavedUrl;
         tab.committedUrl=null;
-        tab.savedUrl=START;
+        tab.historyVisitKey=null;
+        tab.visitPending=false;
         persistTabs();
         if(current()==tab)refreshToolbar();
     }
@@ -587,6 +602,10 @@ public final class BrowserActivity extends Activity {
         viewport.removeAllViews();
         active=index;
         BrowserTab selected=current();
+        if(selected.privateProfile==null){
+            regularSelectionOrder.remove(selected);
+            regularSelectionOrder.add(selected);
+        }
         leaveAddressEdit();
         if(START.equals(selected.pageUrl)){
             viewport.addView(createNativeHome(),new FrameLayout.LayoutParams(-1,-1));
@@ -613,6 +632,7 @@ public final class BrowserActivity extends Activity {
         if(pendingSiteRequest!=null&&pendingSiteRequest.tab==old)finishSiteRequest(false);
         viewport.removeView(old.web);
         tabs.remove(index);
+        regularSelectionOrder.remove(old);
         workerShield.detach(old.web,old.privateProfile);
         old.preview=null;old.previewUrl=null;
         protection.invalidateCosmetic(old.web);
@@ -1577,7 +1597,15 @@ public final class BrowserActivity extends Activity {
         browserPrefs.edit().putString("tabs",saved.toString())
             .putInt("active",normalActiveIndex()).apply();
     }
-    private int normalActiveIndex(){int index=0,selected=0;for(int i=0;i<tabs.size();i++)if(tabs.get(i).privateProfile==null){if(i<=active)selected=index;index++;}return selected;}
+    private int normalActiveIndex(){
+        BrowserTab selected=regularSelectionOrder.isEmpty()?null:regularSelectionOrder.get(regularSelectionOrder.size()-1);
+        int index=0;
+        for(BrowserTab tab:tabs)if(tab.privateProfile==null){
+            if(tab==selected)return index;
+            index++;
+        }
+        return 0;
+    }
     private void restorePersistedTabs(){
         try{
             JSONArray stored=new JSONArray(browserPrefs.getString("tabs","[]"));
@@ -1611,25 +1639,51 @@ public final class BrowserActivity extends Activity {
         notice("Current page link copied");
     }
     private void rememberCommittedPage(BrowserTab tab){
-        if(tab.privateProfile!=null||!BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return;
+        if(tab.privateProfile!=null||!tab.visitPending||tab.failure!=null||
+            !BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return;
+        tab.visitPending=false;
         String title=tab.web.getTitle();
-        rememberPage(tab.committedUrl,title==null||title.isBlank()?tab.committedUrl:title);
+        tab.historyVisitKey=rememberPage(tab.committedUrl,title==null||title.isBlank()?tab.committedUrl:title);
     }
-    private void rememberPage(String url,String title){
+    /** A repeated callback can refine the metadata of an existing visit,
+     * but must never recreate a removed visit, reorder it or make it newer. */
+    private void updateExistingVisitTitle(BrowserTab tab,String title){
+        String visitKey=tab.historyVisitKey;
+        if(tab.privateProfile!=null||visitKey==null||title==null||title.isBlank()||
+            !BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return;
+        String url=safeSessionUrl(tab.committedUrl);
+        if(START.equals(url))return;
+        try{
+            JSONArray history=storedPages("history");
+            for(int i=0;i<history.length()&&i<180;i++){
+                JSONObject row=history.optJSONObject(i);
+                if(row!=null&&url.equals(row.optString("url"))&&visitKey.equals(row.optString("visit_key"))){
+                    if(!title.equals(row.optString("title"))){
+                        row.put("title",title);
+                        browserPrefs.edit().putString("history",history.toString()).apply();
+                    }
+                    return;
+                }
+            }
+        }catch(Exception ignored){}
+    }
+    private String rememberPage(String url,String title){
         String safe=safeSessionUrl(url);
-        if(safe.equals(START)||safe.isEmpty())return;
+        if(safe.equals(START)||safe.isEmpty())return null;
         try{
             JSONArray old=new JSONArray(browserPrefs.getString("history","[]"));
             JSONArray now=new JSONArray();
+            String key=UUID.randomUUID().toString();
             JSONObject fresh=new JSONObject().put("url",safe)
-                .put("title",title).put("at",System.currentTimeMillis()).put("url_format",2);
+                .put("title",title).put("at",System.currentTimeMillis()).put("url_format",2).put("visit_key",key);
             now.put(fresh);
             for(int i=0;i<old.length()&&now.length()<180;i++){
                 JSONObject entry=old.optJSONObject(i);
                 if(entry!=null&&!safe.equals(entry.optString("url")))now.put(entry);
             }
             browserPrefs.edit().putString("history",now.toString()).apply();
-        }catch(Exception ignored){}
+            return key;
+        }catch(Exception ignored){return null;}
     }
     private void addHomeBookmark(){
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(8),dp(20),0);
@@ -2154,7 +2208,7 @@ public final class BrowserActivity extends Activity {
             tab.web.stopLoading();
             tab.web.destroy();releasePrivate(tab);
         }
-        tabs.clear();pendingArchive=null;
+        tabs.clear();regularSelectionOrder.clear();pendingArchive=null;
         vaultArchiveIo.shutdown();appearanceIo.shutdownNow();downloadReadbackIo.shutdownNow();homeWallpaper=null;
         super.onDestroy();
     }
@@ -2174,14 +2228,14 @@ public final class BrowserActivity extends Activity {
         boolean desktop,popup;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
         volatile String committedUrl; // worker interception reads the accepted document off the UI thread
-        String previewUrl;
+        String previewUrl,historyVisitKey;
         final BrowserNavigationPolicy.NavigationFailures failures=new BrowserNavigationPolicy.NavigationFailures();
         BrowserNavigationPolicy.NavigationFailure failure;
         String failedUrl(){return failure==null?null:failure.url;}
         long navigationEpoch;
         android.graphics.Bitmap preview;
-        String savedUrl=START;
-        boolean restorePending;
+        String savedUrl=START,priorSavedUrl=START;
+        boolean restorePending,visitPending;
         BrowserTab(WebView view,String profile){web=view;privateProfile=profile;mobileUserAgent=view.getSettings().getUserAgentString();}
     }
 }

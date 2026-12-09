@@ -75,7 +75,8 @@ def test_browser_failure_is_visible_and_retry_does_not_repeat_unknown_work():
     assert "tab.failures.response(tab.pageUrl,failed,method,kind,status," in failure
     assert "applyNavigationFailure(tab,tab.failures.start(url," in browser
     assert "applyNavigationFailure(tab,tab.failures.finish(url," in browser
-    assert "tab.committedUrl=null" in failure and "tab.savedUrl=START" in failure
+    assert "tab.committedUrl=null" in failure and "tab.savedUrl=tab.priorSavedUrl" in failure
+    assert "tab.savedUrl=evidence.url" not in failure
     assert "if(!failure.retryable){focusSearch();return;}" in failure
     assert "if(failure.url.equals(tab.pageUrl))navigateResolved(failure.url);" in failure
     assert "showNavigationFailure(tab);" in browser and "setAccessibilityLiveRegion" in browser
