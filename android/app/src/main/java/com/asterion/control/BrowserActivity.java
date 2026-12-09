@@ -966,18 +966,51 @@ public final class BrowserActivity extends Activity {
         }
     }
     private void showSitePermissions(){
-        BrowserTab tab=current();String origin=verifiedActiveHttpsOrigin();
-        String grants=tab==null||tab.siteGrants.isEmpty()?"None granted on this page":String.join(", ",tab.siteGrants);
-        String message=(origin==null?"No verified HTTPS site":origin)+"\n\nPage access: "+grants+
-            "\nAndroid microphone: "+(ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.RECORD_AUDIO)?"allowed":"not granted")+
-            "\nAndroid camera: "+(ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.CAMERA)?"allowed":"not granted")+
-            "\nAndroid location: "+((ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.ACCESS_COARSE_LOCATION)||ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.ACCESS_FINE_LOCATION))?"allowed":"not granted")+
-            "\n\nWebsite access is requested for each page. Closing a site destroys its WebView and ends its access.";
-        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Site permissions").setMessage(message)
-            .setNeutralButton("Android settings",(d,w)->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))))
-            .setNegativeButton("Close",null);
-        if(tab!=null&&!START.equals(tab.pageUrl))builder.setPositiveButton("Close site",(d,w)->{if(tabs.contains(tab))closeTab(tabs.indexOf(tab));});
-        builder.show();
+        BrowserTab tab=current();
+        String url=currentCommittedPageLink();
+        if(tab==null||url==null){notice("Open a page to review its permissions.");return;}
+        long epoch=tab.navigationEpoch;
+        String host=Uri.parse(url).getHost();
+        OwnerWorkspace page=new OwnerWorkspace(this,"Site permissions");
+        page.add(page.body,page.text(host==null?"Current page":host,20,DesignSystem.TEXT,true));
+        page.heading("Access granted to this page");
+        if(tab.siteGrants.isEmpty())
+            page.add(page.body,page.text("No access granted to this page.",14,DesignSystem.MUTED,false));
+        else for(String grant:tab.siteGrants){
+            String name=grant.equals(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE)?"Microphone":
+                grant.equals(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE)?"Camera":
+                grant.equals("location")?"Location":grant;
+            page.add(page.body,page.text(name+" · Allowed for this page",14,DesignSystem.TEXT,true));
+            page.gap(8);
+        }
+        page.heading("Android permissions");
+        page.add(page.body,page.text("These device settings allow the browser to ask. They do not grant access to this site.",13,DesignSystem.MUTED,false));
+        page.gap(10);
+        addBrowserPermission(page,"Microphone",ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.RECORD_AUDIO));
+        addBrowserPermission(page,"Camera",ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.CAMERA));
+        addBrowserPermission(page,"Location",tab.privateProfile!=null?"Off in private tabs":
+            ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.ACCESS_COARSE_LOCATION)||
+            ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.ACCESS_FINE_LOCATION)?"Allowed":"Not granted");
+        page.row("settings","Android app settings","Change permission grants on this phone",()->{
+            page.dialog.dismiss();
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
+        });
+        page.heading("End this page’s access");
+        page.row("shield","Close this site","Close its tab and stop its active access",()->{
+            page.dialog.dismiss();
+            if(current()!=tab||tab.navigationEpoch!=epoch||!url.equals(currentCommittedPageLink())){
+                notice("The page changed. Review permissions again.");return;
+            }
+            closeTab(tabs.indexOf(tab));
+        });
+        page.show();
+    }
+    private void addBrowserPermission(OwnerWorkspace page,String label,boolean allowed){
+        addBrowserPermission(page,label,allowed?"Allowed":"Not granted");
+    }
+    private void addBrowserPermission(OwnerWorkspace page,String label,String state){
+        page.add(page.body,page.text(label+" · "+state,14,DesignSystem.TEXT,false));
+        page.gap(7);
     }
 
     private void confirmDownload(String url, String agent, String disposition, String mime, long length,boolean privateDownload) {
