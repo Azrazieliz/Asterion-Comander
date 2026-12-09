@@ -8,6 +8,17 @@ def aiPackPython = System.getenv('ASTERION_CONTROL_PACK_PYTHON') ?: 'python'
 def ownerApkSigner = System.getenv('ASTERION_CONTROL_APKSIGNER')
 def ownerAapt = System.getenv('ASTERION_CONTROL_AAPT')
 def aiPackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_ai_release_pack.py')
+// Deliberately separate private owner-only maintenance artifact. Production
+// still requires its production delivery and independent qualification.
+def maintenancePath = System.getenv('ASTERION_CONTROL_MAINTENANCE_ROOT')
+def maintenance = maintenancePath ? file(maintenancePath) : null
+def maintenanceDonor = System.getenv('ASTERION_CONTROL_MAINTENANCE_DONOR')
+def maintenanceReceipt = System.getenv('ASTERION_CONTROL_MAINTENANCE_DONOR_RECEIPT')
+def maintenanceRevision = System.getenv('ASTERION_CONTROL_MAINTENANCE_REVISION')
+def maintenanceTool = new File(rootProject.projectDir.parentFile, 'scripts/control_owner_maintenance.py')
+if (maintenance != null && aiDelivery != null) {
+  throw new GradleException('Private maintenance and production stage must be built separately')
+}
 def ownerVersionCode = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_CODE')
 def ownerVersionName = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_NAME')
 if ((ownerVersionCode == null) != (ownerVersionName == null)) {
@@ -79,6 +90,18 @@ android {
       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
       signingConfig signingConfigs.ownerRelease
     }
+    if (maintenance != null) {
+      ownerMaintenance {
+        initWith release
+        matchingFallbacks = ['release']
+      }
+    }
+  }
+  if (maintenance != null) {
+    sourceSets.ownerMaintenance {
+      assets.setSrcDirs([new File(maintenance, 'assets')])
+      jniLibs.setSrcDirs([new File(maintenance, 'jniLibs')])
+    }
   }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17; coreLibraryDesugaringEnabled true }
 }
@@ -111,6 +134,47 @@ def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk', Exec) {
 }
 tasks.matching { it.name == 'assembleRelease' }.configureEach {
   dependsOn verifyOwnerApk
+}
+
+if (maintenance != null) {
+  androidComponents {
+    onVariants(selector().withBuildType('ownerMaintenance')) { variant ->
+      variant.outputs.each { output ->
+        output.versionCode.set(943)
+        output.versionName.set('0.9.43')
+      }
+    }
+  }
+  def maintenanceArgs = [
+    '--revision', maintenanceRevision ?: 'missing-revision',
+    '--donor', maintenanceDonor ?: 'missing-incumbent-apk',
+    '--donor-receipt', maintenanceReceipt ?: 'missing-incumbent-receipt',
+    '--apksigner', ownerApkSigner ?: 'missing-apksigner',
+    '--aapt', ownerAapt ?: 'missing-aapt',
+    '--staged', maintenance.absolutePath
+  ]
+  def verifyMaintenanceStage = tasks.register('verifyOwnerMaintenanceStage', Exec) {
+    commandLine([aiPackPython, maintenanceTool.absolutePath, 'verify-stage'] + maintenanceArgs)
+    doFirst {
+      if (!maintenanceDonor || !maintenanceReceipt || !maintenanceRevision || !ownerApkSigner ||
+          !ownerAapt || !System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
+        throw new GradleException('Private maintenance requires exact incumbent receipt, exact source and original signer')
+      }
+    }
+  }
+  tasks.matching { it.name == 'mergeOwnerMaintenanceAssets' ||
+    it.name == 'mergeOwnerMaintenanceJniLibFolders' || it.name == 'packageOwnerMaintenance' }.configureEach {
+    dependsOn verifyMaintenanceStage
+  }
+  def verifyMaintenanceApk = tasks.register('verifyOwnerMaintenanceApk', Exec) {
+    dependsOn 'packageOwnerMaintenance'
+    commandLine([aiPackPython, maintenanceTool.absolutePath, 'verify-apk'] + maintenanceArgs + [
+      '--apk', layout.buildDirectory.file('outputs/apk/ownerMaintenance/app-ownerMaintenance.apk').get().asFile.absolutePath
+    ])
+  }
+  tasks.matching { it.name == 'assembleOwnerMaintenance' }.configureEach {
+    dependsOn verifyMaintenanceApk
+  }
 }
 
 // Official audited WireGuard GoBackend. VPN remains OFF until owner approval
