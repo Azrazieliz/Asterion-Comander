@@ -27,6 +27,14 @@ def test_observation_survives_single_address_family_failure():
     assert 'if(!ipv6.isEmpty()&&!oldIpv6.isEmpty())' in vpn
     assert '!before.stable(after)||!first.stable(afterEgress)||!sameTunnel(tunnelBefore,tunnelAfter,active)' in vpn
 
+def test_sustained_observation_never_treats_an_unstable_address_family_as_replacement():
+    vpn=source("ControlVpnVerification.java").split("static JSONObject measureSustained(",1)[1]
+    assert "first.stable(end)" in vpn and "sameTunnel(vpn,after,active)" in vpn
+    assert "boolean route=stable&&VpnEvidencePolicy.fullRoute" in vpn
+    assert 'putString("long_ipv6",first.ipv6)' in vpn
+    assert "VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous6,first.ipv6)" in vpn
+    assert "complete&&comparable&&(replaced||replaced6)" in vpn
+
 def test_no_stale_vpn_off_label_and_screen_uses_fresh_pixels():
     main=source("MainActivity.java")
     assert "optional Asterion VPN is not active" not in main

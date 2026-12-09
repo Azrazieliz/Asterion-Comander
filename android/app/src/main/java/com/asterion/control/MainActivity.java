@@ -995,6 +995,7 @@ public final class MainActivity extends Activity {
           else if(evidence.optBoolean("baseline_available")){
             out.append("\nMeasured ratio: ").append(Math.round(evidence.optDouble("speed_ratio")*100)).append("%")
               .append("\nPublic IPv4 replacement: ").append(evidence.optBoolean("ip_replacement_verified")?"observed":"not verified")
+              .append("\nPublic IPv6 replacement: ").append(evidence.optBoolean("ipv6_replacement_verified")?"observed":"not verified")
               .append("\nMatched sample meets 75% target: ").append(evidence.optBoolean("matched_30_second_sample_threshold_met")?"yes":"not established");
           }else out.append("\nNo comparable recent baseline.");
           report=out+"\n\nThis is scoped 30-second evidence, not proof of indefinite performance or leak-free routing.";

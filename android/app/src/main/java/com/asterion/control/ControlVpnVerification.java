@@ -443,7 +443,8 @@ final class ControlVpnVerification {
             SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
             if(baseline&&!prefs.edit().remove("long_timestamp_ms").remove("long_elapsed_ms").commit())
                 throw new IllegalStateException("old_baseline_invalidation_failed");
-            String ip=fetchPublicIp(initial.network,false);
+            Egress first=readEgress(initial.network);
+            if(!first.any())throw new IllegalStateException("Neither public IPv4 nor IPv6 could be observed");
             byte[] buffer=new byte[32768];
             long began=SystemClock.elapsedRealtimeNanos(),bytes=0;
             int attempts=0,finished=0;
@@ -476,10 +477,10 @@ final class ControlVpnVerification {
                 }finally{conn.disconnect();}
             }
             long elapsed=SystemClock.elapsedRealtimeNanos()-began;
-            String endIp=fetchPublicIp(initial.network,false);
+            Egress end=readEgress(initial.network);
             RouteSnapshot finalRoute=new RouteSnapshot(context);
             JSONObject after=ControlPrivateVpn.status(context);
-            boolean stable=initial.stable(finalRoute)&&ip.equals(endIp)&&physicalHandle==finalRoute.physicalHandle(context)&&
+            boolean stable=initial.stable(finalRoute)&&first.stable(end)&&physicalHandle==finalRoute.physicalHandle(context)&&
                 sameTunnel(vpn,after,active);
             boolean peer=measuredPeer(vpn,after);
             boolean complete=VpnEvidencePolicy.completeWindow(bytes,elapsed,SUSTAINED_NS,SUSTAINED_CAP,finished,stable);
@@ -490,7 +491,9 @@ final class ControlVpnVerification {
                 .put("phase",baseline?"untunnelled_sustained_baseline":"tunnel_sustained_check")
                 .put("sample_bytes",bytes).put("sample_seconds",elapsed/1e9)
                 .put("complete_window",complete).put("completed_payloads",finished)
-                .put("public_ipv4",ip).put("route_and_ipv4_stable",stable)
+                .put("public_ipv4",first.ipv4).put("public_ipv6",first.ipv6)
+                .put("route_and_egress_stable",stable).put("route_and_ipv4_stable",stable&&!first.ipv4.isEmpty())
+                .put("measurement_timestamp_ms",now)
                 .put("physical_transport",initial.transport)
                 .put("peer_reachability_verified",peer).put("sample_mbps",mbps)
                 .put("external_dns_leak_test_verified",false)
@@ -500,21 +503,22 @@ final class ControlVpnVerification {
             if(baseline){
                 boolean saved=complete&&physicalHandle!=0&&bootCount(context)>=0;
                 if(saved&&!bindBaseline(context,prefs.edit().putString("long_transport",initial.transport)
-                    .putString("long_ipv4",ip).putString("long_mbps",Double.toString(mbps))
+                    .putString("long_ipv4",first.ipv4).putString("long_ipv6",first.ipv6).putString("long_mbps",Double.toString(mbps))
                     .putLong("long_timestamp_ms",now),"long",physicalHandle).commit())throw new IllegalStateException("baseline_persistence_failed");
                 return result.put("baseline_saved",saved);
             }
-            String previous=prefs.getString("long_ipv4","");
+            String previous4=prefs.getString("long_ipv4",""),previous6=prefs.getString("long_ipv6","");
             double old=Double.parseDouble(prefs.getString("long_mbps","0"));
             boolean comparable=comparableBaseline(context,prefs,"long",initial,physicalHandle,SUSTAINED_BASELINE_AGE)&&
-                !previous.isEmpty()&&Double.isFinite(old)&&old>0;
-            boolean replaced=VpnEvidencePolicy.exitReplaced(comparable,
-                VpnEvidencePolicy.fullRoute(initial.vpn,initial.validated,initial.covered4,initial.covered6,initial.dns),
-                peer,previous,ip);
+                (!previous4.isEmpty()||!previous6.isEmpty())&&Double.isFinite(old)&&old>0;
+            boolean route=stable&&VpnEvidencePolicy.fullRoute(initial.vpn,initial.validated,initial.covered4,initial.covered6,initial.dns);
+            boolean replaced=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous4,first.ipv4);
+            boolean replaced6=VpnEvidencePolicy.exitReplaced(comparable,route,peer,previous6,first.ipv6);
             double ratio=VpnEvidencePolicy.ratio(old,mbps);
             return result.put("baseline_available",comparable).put("ip_replacement_verified",replaced)
+                .put("ipv6_replacement_verified",replaced6)
                 .put("speed_ratio",comparable?ratio:JSONObject.NULL)
-                .put("matched_30_second_sample_threshold_met",complete&&comparable&&replaced&&ratio>=0.75);
+                .put("matched_30_second_sample_threshold_met",complete&&comparable&&(replaced||replaced6)&&ratio>=0.75);
         }finally{MEASURING.set(false);}
     }
 }
