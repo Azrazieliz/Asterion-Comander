@@ -92,6 +92,79 @@ def test_lan_outage_uses_native_screen_and_native_input_once(monkeypatch):
             ("rpc","/input","POST",{"action":"back"})]
 
 
+def test_phone_gestures_require_recent_admitted_pixels_and_are_never_replayed(monkeypatch):
+    app,pixels,calls,_=setup(monkeypatch,None)
+    original=live.phone_request
+    allow_first=threading.Event()
+    entered=threading.Event()
+    now=[100.0]
+    nscreen=[0]
+    def request(path,*args,**kwargs):
+        if path=="/screen":
+            nscreen[0]+=1
+            if nscreen[0]!=1:raise HTTPException(503,"waiting for another frame")
+            entered.set()
+            assert allow_first.wait(3)
+        return original(path,*args,**kwargs)
+    monkeypatch.setattr(live,"phone_request",request)
+    monkeypatch.setattr(live,"_monotonic",lambda:now[0])
+    payload={"action":"tap","x":4,"y":7,"preview_width":20,"preview_height":30}
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        assert entered.wait(2)
+        try:
+            ws.send_json({"type":"input","id":"before","payload":payload})
+            denied=receive_ack(ws,"before")
+            assert not denied["ok"] and "fresh Android screen pixels" in denied["error"]
+            assert not any(c[:2]==("rpc","/input") for c in calls)
+        finally:
+            allow_first.set()
+        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
+        assert ws.receive_bytes()==pixels
+        time.sleep(.035) # Do not exercise the separate 25 ms input limiter.
+        ws.send_json({"type":"input","id":"current","payload":payload})
+        assert receive_ack(ws,"current")["ok"]
+        now[0]+=live.BOUND_FRAME_MAX_AGE+1
+        time.sleep(.035)
+        ws.send_json({"type":"input","id":"stale","payload":payload})
+        denied=receive_ack(ws,"stale")
+        assert not denied["ok"] and "fresh Android screen pixels" in denied["error"]
+        assert [c for c in calls if c[:2]==("rpc","/input")]==[("rpc","/input","POST",payload)]
+
+
+def test_uncertain_phone_dispatch_retires_socket_and_does_not_run_queued_input(monkeypatch):
+    app,pixels,calls,_=setup(monkeypatch,None)
+    original=live.phone_request
+    mutations=[]
+    def request(path,method="GET",payload=None,timeout=5,**kwargs):
+        if path=="/input":
+            mutations.append(payload["action"])
+            raise HTTPException(503,"Phone command outcome unknown")
+        return original(path,method,payload,timeout,**kwargs)
+    monkeypatch.setattr(live,"phone_request",request)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
+        assert ws.receive_bytes()==pixels
+        ws.send_json({"type":"input","id":"unknown","payload":{"action":"back"}})
+        ws.send_json({"type":"input","id":"queued","payload":{"action":"home"}})
+        ack=receive_ack(ws,"unknown")
+        assert not ack["ok"] and "outcome unknown" in ack["error"]
+        for _ in range(5):
+            if ws.receive()["type"]=="websocket.close":break
+        else:pytest.fail("An uncertain device input did not retire the stream")
+    assert mutations==["back"]
+
+
+def test_gateway_timeout_of_video_route_keeps_verified_snapshot_recovery(monkeypatch):
+    app,pixels,calls,_=setup(monkeypatch,504,502)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
+        assert ws.receive_bytes()==pixels
+    assert ("lan","/stream") in calls
+
+
 @pytest.mark.parametrize("status",[401,403])
 def test_explicit_lan_authorization_denial_cannot_fallback(monkeypatch,status):
     app,_,calls,_=setup(monkeypatch,status)
