@@ -18,6 +18,8 @@ import subprocess
 import tempfile
 from typing import Callable
 
+from .isolated_test_runner import _snapshot
+
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SAFE_ID = re.compile(r"^[a-zA-Z0-9_.-]{8,100}$")
@@ -202,8 +204,17 @@ class CandidateExecutor:
             prior=_committed_source(self.canonical,baseline,name)
             if _sha(prior)!=expected:raise ValueError("candidate_outdated_source_sha")
             if prior==replacement:raise CandidateRejected("candidate_has_no_changes")
-        _candidate_git(self.canonical,self.isolated,"worktree","add","--detach",
+        # Checkout filters belong to the canonical Git configuration and
+        # are not part of reviewed source or sandbox authorization. Populate
+        # the detached index only, then use the same verified blob
+        # materializer as the actual independent test runner.
+        _candidate_git(self.canonical,self.isolated,"worktree","add","--detach","--no-checkout",
                        str(candidate_dir),baseline,timeout=90)
+        _candidate_git(candidate_dir,self.isolated,"-c","core.sparseCheckout=false",
+                       "-c","core.sparseCheckoutCone=false","read-tree","--reset",baseline,timeout=60)
+        baseline_tree=_git(self.canonical,"rev-parse",baseline+"^{tree}")
+        if _snapshot(candidate_dir,candidate_dir)!=baseline_tree:
+            raise RuntimeError("candidate_baseline_tree_not_bound")
         for rel in changes:
             target=candidate_dir/rel
             if target.is_symlink() or not target.is_file() or candidate_dir not in target.resolve().parents:
@@ -213,7 +224,7 @@ class CandidateExecutor:
             _stage_exact_source(candidate_dir,rel.as_posix(),modes[rel],replacement)
         changed_paths=sorted(rel.as_posix() for rel in changes)
         formatting = subprocess.run(
-            ["git","-C",str(candidate_dir),"diff","--cached","--check"],
+            ["git","-C",str(candidate_dir),"diff","--cached","--no-ext-diff","--no-textconv","--check"],
             capture_output=True,text=True,errors="replace",timeout=60,check=False,
             env={**os.environ,"GIT_TERMINAL_PROMPT":"0"})
         if formatting.returncode == 2 and formatting.stdout.strip():
@@ -235,14 +246,21 @@ class CandidateExecutor:
             raise CandidateRejected("candidate_functional_tests_failed",test)
         if test.get("exit_code")!=0:
             raise RuntimeError("candidate_test_runner_did_not_complete")
-        _candidate_git(candidate_dir,self.isolated,"-c","user.name=Asterion Control Candidate",
-                       "-c","user.email=control-candidate@localhost.invalid",
-                       "commit","-m","AI candidate: "+task["task_id"],timeout=70)
-        commit=_git(candidate_dir,"rev-parse","HEAD")
+        # Seal precisely the tested tree without the worktree refresh or
+        # host signing side effects of porcelain commit. Updating only the
+        # already-detached HEAD never promotes the canonical branch.
+        if _git(candidate_dir,"rev-parse","HEAD")!=baseline:
+            raise RuntimeError("candidate_head_changed_during_test")
+        commit=_candidate_git(candidate_dir,self.isolated,"-c","user.name=Asterion Control Candidate",
+                       "-c","user.email=control-candidate@localhost.invalid","-c","commit.gpgSign=false",
+                       "commit-tree",queued_tree,"-p",baseline,"-m","AI candidate: "+task["task_id"],timeout=70)
         verified_commit(candidate_dir,commit)
         tree=_git(candidate_dir,"rev-parse",commit+"^{tree}")
         if tree!=queued_tree:
             raise RuntimeError("candidate_commit_differs_from_tested_tree")
+        _candidate_git(candidate_dir,self.isolated,"update-ref","--no-deref","HEAD",commit,baseline,timeout=30)
+        if _git(candidate_dir,"rev-parse","HEAD")!=commit:
+            raise RuntimeError("candidate_commit_not_preserved")
         sources = [{"path": name, "file_sha256": _sha(_committed_source(candidate_dir, commit, name))}
                    for name in changed_paths]
         proof={

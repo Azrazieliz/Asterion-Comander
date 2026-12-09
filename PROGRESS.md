@@ -9,6 +9,10 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Current code-only checkpoint: isolated development source integrity
+
+- Candidate preparation now materializes verified Git blobs without executing canonical checkout filters. It seals the exact tested tree into a detached commit without refreshing through working-tree filters or signing, compares the reviewed parent before advancing detached HEAD, and leaves the original branch unchanged. New fixtures are authored for exact unchanged bytes and candidate-parent replacement; no candidate execution or tests were run.
+
 ### Current code-only checkpoint: recovery and owner workflows
 
 - Android transfer recovery can finish only the exact, fully rehashed hidden destination when the durable journal proves publishing had not started. A lost release acknowledgement is resolved by destination readback, not a second release. Windows can retry the same admitted Android source range through both paired routes after a brief outage, preserving confirmed offsets and stopping on cancellation or replaced pairing.

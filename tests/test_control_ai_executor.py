@@ -308,3 +308,37 @@ def test_single_file_candidate_does_not_infer_the_runners_tested_tree(prepared):
     with pytest.raises(RuntimeError,match="candidate_test_tree_not_bound"):
         executor.run(proposal(task,target),"testcycle01","ambiguous-runner-tree",task)
     assert git(scratch/"ambiguous-runner-tree","rev-parse","HEAD")==git(repo,"rev-parse","HEAD")
+
+def test_candidate_materializes_unchanged_files_from_reviewed_blobs(prepared):
+    repo,scratch,task,target=prepared
+    dependent=target.with_name("dependent.py")
+    dependent.write_bytes(b"dependency = 1\n")
+    (repo/".gitattributes").write_text("*.py text eol=crlf\n")
+    git(repo,"add",".")
+    git(repo,"commit","-m","Reviewed tree with checkout conversion")
+    baseline=git(repo,"rev-parse","HEAD")
+    expected=subprocess.run(["git","-C",str(repo),"show",baseline+":asterion_remote/dependent.py"],
+                            check=True,capture_output=True).stdout
+    def gate(path,identity):
+        assert (path/"asterion_remote/dependent.py").read_bytes()==expected
+        assert (path/"asterion_remote/trial.py").read_bytes()==b"value = 2\n"
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,
+                "tree_sha":git(path,"write-tree")}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    result=executor.run(proposal(task,target),"testcycle01","raw-reviewed-tree",task,baseline=baseline)
+    assert git(repo,"rev-parse","HEAD")==baseline
+    assert git(scratch/"raw-reviewed-tree","rev-parse","HEAD^1")==baseline
+    assert git(scratch/"raw-reviewed-tree","rev-parse","HEAD^{tree}")==result["proof"]["tested_tree"]
+
+
+def test_candidate_refuses_changed_detached_parent_even_with_matching_tree(prepared):
+    repo,scratch,task,target=prepared
+    def gate(path,identity):
+        before=git(path,"write-tree")
+        other=git(path,"commit-tree",git(path,"rev-parse","HEAD^{tree}"),"-m","Separate synthetic parent")
+        git(path,"update-ref","--no-deref","HEAD",other)
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,"tree_sha":before}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    with pytest.raises(RuntimeError,match="candidate_head_changed_during_test"):
+        executor.run(proposal(task,target),"testcycle01","detached-parent-changed",task)
+    assert target.read_text()=="value = 1\n"
