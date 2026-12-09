@@ -9,6 +9,12 @@ Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`
 
 Next: prove and extend physical VPN/Android/Windows continuity and native relay video where admitted, expand independent browser filtering/exception measurements, continue signed partner and authorized workflow/laboratory infrastructure, and reconcile each unaccepted CTL against the verified work order. None of the 85 physical findings is closed by this continuation.
 
+### Current code-only checkpoint: recovery and owner workflows
+
+- Android transfer recovery can finish only the exact, fully rehashed hidden destination when the durable journal proves publishing had not started. A lost release acknowledgement is resolved by destination readback, not a second release. Windows can retry the same admitted Android source range through both paired routes after a brief outage, preserving confirmed offsets and stopping on cancellation or replaced pairing.
+- Browser retires the exact affected Android renderer/tab and offers a regular-tab reopen only to the last completed safe location. The private failed tab closes without persisting an address. Network subscriptions keep initiating-site and destination scopes separate, including exclusions and protective exceptions.
+- Assistant text/PDF/image picker results are bound to their originating conversation and a one-use review; stale results, revoked grants and rejected images no longer change another draft. No test runner, provider session, build or connected device was used. No physical verdicts changed.
+
 ### Current code-only checkpoint: Browser downloads
 
 - Downloads now appears in the regular Browser menu and shows actual Android receipts with saved-file readback. For a confirmed current HTTPS origin, signed-in files use a separate same-origin Browser transfer. It never gives Browser cookies to Android Download Manager, Nexus, or a redirect on another origin. It stages the file in Downloads, verifies the destination bytes against the received stream, and then publishes it. Public and private-profile downloads continue without Browser credentials.
