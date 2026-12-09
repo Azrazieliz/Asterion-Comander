@@ -122,4 +122,4 @@ jobs:
           test -s "$SDK/platforms/android-37.0/android.jar"
       - name: Integrate Browser Java compilation without APK creation or installation
         working-directory: android
-        run: gradle --no-daemon --console=plain :app:compileDebugJavaWithJavac :app:processDebugMainManifest :app:mergeExtDexDebug
+        run: bash ../scripts/run_gradle_with_maven_retry.sh :app:compileDebugJavaWithJavac :app:processDebugMainManifest :app:mergeExtDexDebug

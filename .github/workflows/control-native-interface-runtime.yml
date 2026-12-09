@@ -34,7 +34,7 @@ jobs:
           test -s "$SDK/platforms/android-37.0/android.jar"
       - name: Build isolated debug packages
         working-directory: android
-        run: gradle --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+        run: bash ../scripts/run_gradle_with_maven_retry.sh :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify rendered values, encrypted restoration and explicit review on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:

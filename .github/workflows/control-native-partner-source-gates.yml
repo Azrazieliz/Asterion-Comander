@@ -153,23 +153,4 @@ jobs:
           test -s "$SDK/platforms/android-37.0/android.jar"
       - name: Compile integrated Android source
         working-directory: android
-        shell: bash
-        run: |
-          set -o pipefail
-          # Retry only explicit upstream dependency-rate limiting. A compiler,
-          # SDK, dependency-version or other failure must still fail immediately.
-          log="$(mktemp)"
-          trap 'rm -f "$log"' EXIT
-          for attempt in 1 2 3; do
-            if gradle --no-daemon --console=plain :app:compileDebugJavaWithJavac 2>&1 | tee "$log"; then
-              exit 0
-            fi
-            if ! grep -Eiq 'Could not (GET|HEAD).*https://repo\.maven\.apache\.org/.*(429|Too Many Requests)|Received status code 429 from server: Too Many Requests' "$log"; then
-              exit 1
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "Maven dependency rate limit persisted after three attempts" >&2
-              exit 1
-            fi
-            sleep "$((attempt * 30))"
-          done
+        run: bash ../scripts/run_gradle_with_maven_retry.sh :app:compileDebugJavaWithJavac
