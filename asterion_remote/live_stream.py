@@ -25,6 +25,8 @@ _monotonic=time.monotonic
 BOUND_FRAME_MAX_AGE=2.5
 PHONE_LAN_RETRY_SECONDS=10.0
 PHONE_RELAY_RETRY_SECONDS=3.0
+PHONE_VIDEO_IDLE_SECONDS=6.0
+PHONE_FIRST_ROUTE_GRACE=.35
 PHONE_DISPLAY_FEED="http://127.0.0.1:8995/phone/display/feed"
 
 
@@ -139,6 +141,16 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 transport=""
                 lan="private_lan_mjpeg"
                 relay="native_wss_mjpeg"
+                lan_admitted_or_unreachable=asyncio.Event()
+
+                async def wait_for_route_admission():
+                    # Give LAN a short lead to report explicit authorization
+                    # denial. A path that never answers must not block cellular
+                    # or the separately authenticated snapshot route.
+                    try:
+                        await asyncio.wait_for(lan_admitted_or_unreachable.wait(),PHONE_FIRST_ROUTE_GRACE)
+                    except asyncio.TimeoutError:
+                        pass
 
                 async def set_transport(name,continuous):
                     nonlocal transport,transport_epoch,video_live
@@ -159,18 +171,26 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             async with stream_client.stream('GET',url,headers=headers) as response:
                                 if response.status_code in (401,403):
                                     raise HTTPException(response.status_code,'Phone stream denied')
-                                if response.status_code in ({404,503,409} if name==relay else {404,503}):return
+                                if response.status_code in ({404,503,409} if name==relay else {404,503}):
+                                    if name==lan:lan_admitted_or_unreachable.set()
+                                    return
                                 response.raise_for_status()
+                                if name==lan:lan_admitted_or_unreachable.set()
                                 if not response.headers.get('content-type','').lower().startswith('multipart/x-mixed-replace'):
                                     raise ValueError('Invalid native stream media type')
                                 buf=bytearray()
-                                opened=time.perf_counter()
+                                chunks=response.aiter_bytes()
+                                deadline=time.perf_counter()+PHONE_VIDEO_IDLE_SECONDS
                                 last_push=0.0
-                                async for chunk in response.aiter_bytes():
+                                while not closed.is_set():
+                                    remaining=deadline-time.perf_counter()
+                                    if remaining<=0:return
+                                    try:
+                                        chunk=await asyncio.wait_for(anext(chunks),remaining)
+                                    except (StopAsyncIteration,asyncio.TimeoutError):
+                                        return
                                     if closed.is_set() or name==relay and transport==lan and video_live:return
                                     verify_session()
-                                    if not last_push and time.perf_counter()-opened>6.0:
-                                        return  # admit only a promptly observed first frame
                                     for offset in range(0,len(chunk),65536):
                                         buf.extend(chunk[offset:offset+65536])
                                         if len(buf)>4_100_000:raise ValueError('Native stream buffer exceeded')
@@ -178,6 +198,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                             frame=_take_mjpeg_frame(buf)
                                             if frame is None:break
                                             now=time.perf_counter()
+                                            deadline=now+PHONE_VIDEO_IDLE_SECONDS
                                             if now-last_push>=interval*0.95:
                                                 async with outgoing:
                                                     verify_session()
@@ -187,13 +208,14 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                                 last_push=now
                     except httpx.TransportError:
                         # Not a license to retry explicit authorization denial.
-                        pass
+                        if name==lan:lan_admitted_or_unreachable.set()
                     finally:
                         if video_live and transport==name:
                             video_live=False
                             transport_epoch+=1
 
                 async def snapshots():
+                    await wait_for_route_admission()
                     snapshot_interval=max(.5,interval)
                     transient_failures=0
                     while not closed.is_set():
@@ -203,7 +225,6 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             async with outgoing:
                                 if video_live:continue
                                 verify_session()
-                                await set_transport('authenticated_snapshot_rpc',False)
                                 epoch=transport_epoch
                             try:
                                 response=await asyncio.to_thread(phone_request,'/screen',timeout=5,
@@ -232,6 +253,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                             not 4<=len(frame)<=4_000_000 or
                                             not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9')):
                                             raise ValueError('Invalid authenticated phone screen pixels')
+                                        await set_transport('authenticated_snapshot_rpc',False)
                                         await websocket.send_bytes(frame)
                         else:
                             transient_failures=0
@@ -239,17 +261,16 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
 
                 async def recover_lan(url):
                     while not closed.is_set():
+                        await video_once(lan,url)
                         await asyncio.sleep(PHONE_LAN_RETRY_SECONDS)
-                        if not closed.is_set():await video_once(lan,url)
 
                 async def recover_relay():
+                    await wait_for_route_admission()
                     while not closed.is_set():
                         await video_once(relay,PHONE_DISPLAY_FEED)
                         await asyncio.sleep(PHONE_RELAY_RETRY_SECONDS)
 
                 lan_url=phone['base_url']+'/stream'
-                await video_once(lan,lan_url)
-                if closed.is_set():return
                 routes={asyncio.create_task(snapshots()),asyncio.create_task(recover_lan(lan_url)),
                         asyncio.create_task(recover_relay())}
                 try:

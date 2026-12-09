@@ -220,7 +220,6 @@ def test_transient_snapshot_failure_does_not_cancel_live_relay_start(monkeypatch
     monkeypatch.setattr(live,"phone_request",unavailable)
     with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
         ws.send_json({"token":TOKEN,"fps":10})
-        assert ws.receive_json()["transport"]=="authenticated_snapshot_rpc"
         assert ws.receive_json()=={"type":"stream_transport","transport":"native_wss_mjpeg","continuous":True}
         assert ws.receive_bytes()==pixels
 
@@ -283,3 +282,44 @@ def test_dashboard_consumes_actual_loopback_relay_from_paired_phone_sender(monke
                 finally:
                     if not request.done():request.cancel()
     asyncio.run(case())
+
+
+def test_stalled_lan_does_not_hold_up_separately_admitted_continuous_relay(monkeypatch):
+    import asyncio
+    import json
+    pixels=jpeg()
+    lan_closed=threading.Event()
+
+    class StalledLan(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            try:
+                # The connection is active but never completes a frame.
+                while True:
+                    yield b"metadata or partial bytes"
+                    await asyncio.sleep(.01)
+            finally:lan_closed.set()
+
+    class Cellular(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield (b"--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+
+                   str(len(pixels)).encode()+b"\r\n\r\n"+pixels+b"\r\n")
+            await asyncio.sleep(10)
+
+    media={"content-type":"multipart/x-mixed-replace; boundary=asterionframe"}
+    app,_,_,_=setup(monkeypatch,
+        lambda _:httpx.Response(200,headers=media,stream=StalledLan()),
+        lambda _:httpx.Response(200,headers=media,stream=Cellular()))
+    monkeypatch.setattr(live,"PHONE_VIDEO_IDLE_SECONDS",.25)
+    monkeypatch.setattr(live,"PHONE_LAN_RETRY_SECONDS",10.0)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/stream/phone") as ws:
+        ws.send_json({"token":TOKEN,"fps":10})
+        for _ in range(6):
+            item=ws.receive()
+            if "text" not in item:continue
+            row=json.loads(item["text"])
+            assert row.get("type")!="error"
+            if row.get("transport")=="native_wss_mjpeg":
+                assert row["continuous"] and ws.receive_bytes()==pixels
+                break
+        else:pytest.fail("Stalled LAN blocked the cellular route")
+        assert lan_closed.wait(2), "Partial HTTP chunks must not extend the frame deadline"
