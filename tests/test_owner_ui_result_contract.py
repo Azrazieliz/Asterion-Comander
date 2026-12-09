@@ -17,9 +17,15 @@ def test_ip_button_runs_observation_and_shows_values_not_instructions():
 
 def test_observation_survives_single_address_family_failure():
     vpn=method(source("ControlVpnVerification.java"),"static JSONObject observeExit(","private static final class SpeedSample")
-    assert 'if(ipv4.isEmpty()&&ipv6.isEmpty())' in vpn
-    assert 'if(!ipv4.isEmpty()&&!prefs.getString("exit_normal_ipv4","").isEmpty())' in vpn
-    assert 'before.stable(new RouteSnapshot(context))' in vpn
+    verify=source("ControlVpnVerification.java")
+    egress=method(verify,"private static final class Egress","static JSONObject observeExit(")
+    assert 'return !ipv4.isEmpty()||!ipv6.isEmpty();' in egress
+    assert 'try{ipv4=fetchPublicIp(network,false);}catch(Exception unavailable){}' in egress
+    assert 'try{ipv6=fetchPublicIp(network,true);}catch(Exception unavailable){}' in egress
+    assert 'if(!first.any())' in vpn
+    assert 'if(!ipv4.isEmpty()&&!oldIpv4.isEmpty())' in vpn
+    assert 'if(!ipv6.isEmpty()&&!oldIpv6.isEmpty())' in vpn
+    assert '!before.stable(after)||!first.stable(afterEgress)||!sameTunnel(tunnelBefore,tunnelAfter,active)' in vpn
 
 def test_no_stale_vpn_off_label_and_screen_uses_fresh_pixels():
     main=source("MainActivity.java")
