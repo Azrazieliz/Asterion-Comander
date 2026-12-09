@@ -292,6 +292,20 @@ final class BrowserEffectivenessProbe {
             require(origin.count("/page")==beforeAllowDocuments&&
                 firstLive.getInt("tracker")==403&&secondLive.getInt("tracker")==403,
                 "live rule change replaced a document rather than removing obsolete styles");
+            instrument.runOnMainSync(()->{
+                for(int i=0;i<32;i++){
+                    shield.allowSite(page,(i&1)==0);
+                    shield.applyCosmetic(view[0],view[0].getUrl());
+                    shield.applyCosmetic(second[0],second[0].getUrl());
+                }
+            });
+            observeCurrent(instrument,view[0],true);
+            observeCurrent(instrument,second[0],true);
+            shield.allowSite(page,true);
+            observeCurrent(instrument,view[0],false);
+            observeCurrent(instrument,second[0],false);
+            require(origin.count("/page")==beforeAllowDocuments,
+                "successive cosmetic policies reloaded or retired a real document");
             JSONObject allowed=observe(instrument,view[0],page+"?q=exception",false);
             require(allowed.getBoolean("ad")&&allowed.getInt("tracker")==200&&allowed.getBoolean("app")&&
                 allowed.getBoolean("content")&&origin.count(AD)>adHits&&origin.count(TRACK)>trackerHits,"owner exception failed");
@@ -324,6 +338,8 @@ final class BrowserEffectivenessProbe {
                 .put("exact_committed_history_checks",4)
                 .put("http_failure_exact_get_recovery",true)
                 .put("embedded_scope_assertions",6)
+                .put("genericblock_scope_assertions",3)
+                .put("rapid_cosmetic_updates_without_reload",true)
                 .put("baseline_ad_requests",2).put("blocked_ad_requests",2)
                 .put("allowed_resource_checks",2).put("cosmetic_hidden_checks",1)
                 .put("cosmetic_exception_checks",1).put("owner_site_exception_restored",true)
