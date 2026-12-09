@@ -25,7 +25,7 @@ def test_supervisor_recovers_provisioning_dns_and_address_loss(monkeypatch, tmp_
     def read_identity():
         if step == 5:
             raise ValueError("stored_cellular_pin_mismatch")
-        return "owner.example", object(), False
+        return "owner.example", object(), False, None
 
     async def resolve(host):
         assert host == "owner.example"
@@ -119,7 +119,7 @@ def test_opt_in_v4_and_v6_keep_independent_exact_listener_lifetimes(monkeypatch)
     open_routes=set()
     tasks=[]
     monkeypatch.setattr(ingress,"_identity_revision",lambda:("same",))
-    monkeypatch.setattr(ingress,"_read_listener_identity",lambda:("owner.example",object(),True))
+    monkeypatch.setattr(ingress,"_read_listener_identity",lambda:("owner.example",object(),True,None))
     monkeypatch.setattr(ingress,"_address_assigned",lambda address:address in assigned)
 
     async def resolve(host,*,ipv4=False):
@@ -173,3 +173,15 @@ def test_ipv4_cannot_expand_a_legacy_literal_or_accept_private_targets():
     for wrong in ("127.0.0.1","192.168.1.20","100.64.1.50","224.2.3.4","192.0.2.10"):
         with pytest.raises(ValueError):ingress.global_v4(wrong)
     assert ingress.global_v4("1.1.1.1")=="1.1.1.1"
+
+
+def test_nat_binding_stays_exact_and_requires_an_admitted_public_dns_record():
+    config={"version":2,"hostname":"owner.example","port":ingress.PORT,
+            "allow_ipv4":True,"windows_ipv4_bind":"192.168.1.11"}
+    assert ingress.configured_host(config)=="owner.example"
+    assert ingress.configured_nat_binding(config)=="192.168.1.11"
+    assert ingress.local_bind_addresses(("2001:4860::1","1.1.1.1"),"192.168.1.11")==("2001:4860::1","192.168.1.11")
+    assert ingress.local_bind_addresses(("2001:4860::1",),"192.168.1.11")==("2001:4860::1",)
+    for wrong in ("0.0.0.0","127.0.0.1","100.64.1.50","1.1.1.1","192.168.1.0/24"):
+        with pytest.raises(ValueError):ingress.configured_host({**config,"windows_ipv4_bind":wrong})
+    with pytest.raises(ValueError):ingress.configured_host({**config,"allow_ipv4":False})

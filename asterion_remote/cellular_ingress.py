@@ -49,6 +49,32 @@ def allow_ipv4(config: dict) -> bool:
     return enabled
 
 
+_NAT_PREFIXES=tuple(ipaddress.IPv4Network(prefix) for prefix in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+
+
+def exact_nat_binding(value):
+    ip=ipaddress.IPv4Address(value)
+    if not any(ip in prefix for prefix in _NAT_PREFIXES):
+        raise ValueError("A NAT listener requires one exact owner-authorized RFC1918 address")
+    return ip.compressed
+
+
+def configured_nat_binding(config):
+    if "windows_ipv4_bind" not in config:return None
+    if not allow_ipv4(config) or not isinstance(config["windows_ipv4_bind"],str):
+        raise ValueError("A NAT listener requires an explicitly enabled owner DNS identity")
+    return exact_nat_binding(config["windows_ipv4_bind"])
+
+
+def local_bind_addresses(public_addresses,nat_bind=None):
+    if nat_bind is None:return tuple(public_addresses)
+    addresses=[address for address in public_addresses if ":" in address]
+    # A host-only binding is eligible only while the owner DNS has a
+    # globally admitted A record. It is not a new TLS authority.
+    if any(":" not in address for address in public_addresses):addresses.append(nat_bind)
+    return tuple(addresses)
+
+
 def pairing_token() -> str:
     record = load_registered_phone()
     token = record.get("token") if record else None
@@ -70,6 +96,7 @@ def configured_host(config: dict) -> str:
     if config["port"] != PORT:
         raise ValueError("Invalid cellular port")
     allow_ipv4(config)
+    configured_nat_binding(config)
     if config["version"] == 1:
         return global_v6(config["ipv6"])
     if config["version"] == 2:
@@ -216,9 +243,14 @@ def write_config(path: Path, config: dict) -> None:
             pending.unlink(missing_ok=True)
 
 
-def provision(locator, asset, *, hostname=False, ipv4=None):
+def provision(locator, asset, *, hostname=False, ipv4=None, ipv4_bind=None, clear_ipv4_bind=False):
     if ipv4 is not None and (type(ipv4) is not bool or not hostname):
         raise ValueError("IPv4 requires an owner DNS identity")
+    if (ipv4_bind is not None or clear_ipv4_bind) and not hostname:
+        raise ValueError("A NAT listener requires an owner DNS identity")
+    if ipv4_bind is not None:
+        if ipv4 is not True:raise ValueError("Explicitly enable IPv4 before configuring its private bind address")
+        ipv4_bind=exact_nat_binding(ipv4_bind)
     host = owner_name(locator) if hostname else global_v6(locator)
     asset = Path(asset)
     if asset.name != "control-cellular-endpoint.json":
@@ -233,9 +265,12 @@ def provision(locator, asset, *, hostname=False, ipv4=None):
         if not hmac.compare_digest(base64.b64encode(public_der).decode("ascii"),
                                    config["certificate_der_b64"]):
             raise RuntimeError("Pinned cellular certificate differs from the stored certificate")
-        if ipv4 is not None and ipv4!=allow_ipv4(config):
-            config["allow_ipv4"]=ipv4
-            write_config(IDENTITY/"endpoint.json",config)
+        previous=dict(config)
+        if ipv4 is not None:config["allow_ipv4"]=ipv4
+        if clear_ipv4_bind or ipv4 is False:config.pop("windows_ipv4_bind",None)
+        if ipv4_bind is not None:config["windows_ipv4_bind"]=ipv4_bind
+        configured_host(config)
+        if config!=previous:write_config(IDENTITY/"endpoint.json",config)
     else:
         with tempfile.TemporaryDirectory(dir=IDENTITY.parent, prefix=".cellular-provision-") as work:
             pending = Path(work) / "identity"
@@ -257,10 +292,11 @@ def provision(locator, asset, *, hostname=False, ipv4=None):
                       "hostname" if hostname else "ipv6": host,
                       "certificate_der_b64": base64.b64encode(public_der).decode("ascii")}
             if ipv4 is not None:config["allow_ipv4"]=ipv4
+            if ipv4_bind is not None:config["windows_ipv4_bind"]=ipv4_bind
             write_config(pending / "endpoint.json", config)
             pending.rename(IDENTITY)
     asset.parent.mkdir(parents=True, exist_ok=True)
-    write_config(asset, config)
+    write_config(asset,{key:value for key,value in config.items() if key!="windows_ipv4_bind"})
     print("OWNER_CELLULAR_IDENTITY_PROVISIONED")
 
 
@@ -299,7 +335,7 @@ def _read_listener_identity():
     pin=config.get("certificate_der_b64")
     if not isinstance(pin,str) or not hmac.compare_digest(base64.b64encode(certificate).decode("ascii"),pin):
         raise ValueError("stored_cellular_pin_mismatch")
-    return host,tls_context(IDENTITY),allow_ipv4(config)
+    return host,tls_context(IDENTITY),allow_ipv4(config),configured_nat_binding(config)
 
 
 def _address_assigned(address: str) -> bool:
@@ -320,6 +356,7 @@ async def maintain_listener(state: dict) -> None:
     revision=None
     host,context,handler=None,None,None
     ipv4=False
+    nat_bind=None
 
     def connection_callback(address,cohort,selected_handler):
         async def route(reader,writer):
@@ -352,11 +389,11 @@ async def maintain_listener(state: dict) -> None:
                 # recoverable state, not permanent termination of the supervisor.
                 observed=await asyncio.to_thread(_identity_revision)
                 if observed!=revision:
-                    next_host,next_context,next_ipv4=await asyncio.to_thread(_read_listener_identity)
+                    next_host,next_context,next_ipv4,next_bind=await asyncio.to_thread(_read_listener_identity)
                     if await asyncio.to_thread(_identity_revision)!=observed:
                         raise ValueError("cellular_identity_changed_during_read")
                     await close_listeners(tuple(servers))
-                    host,context,ipv4=next_host,next_context,next_ipv4
+                    host,context,ipv4,nat_bind=next_host,next_context,next_ipv4,next_bind
                     handler=make_handler(host)
                     revision=observed
             except FileNotFoundError:
@@ -379,12 +416,14 @@ async def maintain_listener(state: dict) -> None:
                 state.update(state="listening_dns_unverified" if servers else "lookup_failed",
                              listener_active=bool(servers))
             else:
-                await close_listeners(retired_addresses(addresses))
+                candidates=local_bind_addresses(addresses,nat_bind)
+                await close_listeners(retired_addresses(candidates))
                 # Retain healthy bindings across address changes. There is
-                # never a wildcard listener or an address absent from owner DNS.
+                # never a wildcard listener; a NAT binding is separately
+                # approved and driven by the existing public DNS name.
                 # All listeners share the same handshake admission budget.
                 serving_families={_address_family(address) for address in servers}
-                for address in addresses:
+                for address in candidates:
                     family=_address_family(address)
                     if family in serving_families or not _address_assigned(address):continue
                     cohort=sessions[address]=set()
@@ -415,10 +454,14 @@ def main():
     family.add_argument("--allow-ipv4",dest="ipv4",action="store_true")
     family.add_argument("--ipv6-only",dest="ipv4",action="store_false")
     parser.set_defaults(ipv4=None)
+    nat=parser.add_mutually_exclusive_group()
+    nat.add_argument("--ipv4-bind")
+    nat.add_argument("--clear-ipv4-bind",action="store_true")
     args = parser.parse_args()
     try:
         provision(args.hostname or args.address, args.asset,
-                  hostname=args.hostname is not None,ipv4=args.ipv4)
+                  hostname=args.hostname is not None,ipv4=args.ipv4,ipv4_bind=args.ipv4_bind,
+                  clear_ipv4_bind=args.clear_ipv4_bind)
     except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Cellular provisioning failed ({type(exc).__name__})\n")
 
