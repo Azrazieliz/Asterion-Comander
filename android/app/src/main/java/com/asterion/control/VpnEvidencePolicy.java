@@ -195,6 +195,10 @@ final class VpnEvidencePolicy {
             return "country_changed_without_address_replacement";
         return "different_country";
     }
+    static boolean eligibleRegionalExit(String requested,String observed,boolean dualFamily,long measured,long now){
+        return dualFamily&&validExitCountry(requested)&&requested.equals(observed)&&measured>0&&now>=measured&&
+            now-measured<=24L*60*60*1000;
+    }
     static String observedCountry(String ipv4,String ipv6){
         boolean a=validExitCountry(ipv4),b=validExitCountry(ipv6);
         if(a&&b)return ipv4.equals(ipv6)?ipv4:"";

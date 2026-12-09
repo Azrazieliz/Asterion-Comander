@@ -1281,7 +1281,11 @@ public final class MainActivity extends Activity {
       }
       page.add(page.body,privacy);
       page.heading("Exit and connection");
-      if(configured&&full&&!active&&!tunnel.optBoolean("transition_in_progress"))
+      if(!active&&!systemVpn&&!tunnel.optBoolean("transition_in_progress"))
+        page.row("globe","Connect by country","Pick the destination; Control selects a recently checked saved profile",()->{
+          page.dialog.dismiss();showRegionalExits();
+        });
+      if(configured&&full&&!active&&!systemVpn&&!tunnel.optBoolean("transition_in_progress"))
         page.row("globe","Set target country","Check this provider profile against the country you need",()->{
           page.dialog.dismiss();showVpnCountryTarget(false);
         });
@@ -1438,6 +1442,35 @@ public final class MainActivity extends Activity {
   private void clearPendingExitCheck(){
     pendingExitProfile="";pendingExitCountry="";pendingDirectExitEpoch=-1L;
   }
+  private void showRegionalExits(){
+    try{
+      if(activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("transition_in_progress")){
+        toast("Finish or disconnect the current VPN before changing regions.");showVpnDetails();return;
+      }
+      java.util.List<ControlPrivateVpn.RegionalExit> choices=new java.util.ArrayList<>(ControlPrivateVpn.regionCandidates(this));
+      java.text.Collator order=java.text.Collator.getInstance();
+      choices.sort((a,b)->order.compare(exitCountryName(a.country()),exitCountryName(b.country())));
+      OwnerWorkspace page=new OwnerWorkspace(this,"Connect by country");
+      page.add(page.body,page.text("Each suggestion is the most recently checked saved provider profile for that country. Control will recheck the exit after you approve connecting.",14,DesignSystem.MUTED,false));
+      if(choices.isEmpty())
+        page.add(page.body,page.text("No saved profile matched on both IPv4 and IPv6 in the last day. Import or check a saved profile first. No country will be guessed.",14,DesignSystem.TEXT,true));
+      for(ControlPrivateVpn.RegionalExit choice:choices){
+        String checked=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
+          .format(new java.util.Date(choice.observedMillis()));
+        page.row("globe",exitCountryName(choice.country()),choice.name()+" · Checked "+checked,()->{
+          try{
+            ControlPrivateVpn.selectRegionalExit(this,choice);
+            page.dialog.dismiss();beginVerifiedVpnExit(choice.country());
+          }catch(Exception changed){toast("This match changed. Reopen Connect by country to see current profiles.");}
+        });
+      }
+      page.row("storage","Saved VPN profiles","Manually choose or check a provider profile",()->{page.dialog.dismiss();showSavedVpnExits();});
+      page.row("settings","Import a country profile","Use an existing WireGuard profile from your provider",()->{
+        page.dialog.dismiss();showVpnImportType(true);
+      });
+      page.show();
+    }catch(Exception unavailable){toast("Regional profiles could not be opened.");}
+  }
   private void showSavedVpnExits(){
     try{
       String[] names=ControlPrivateVpn.savedExitNames(this);
@@ -1451,7 +1484,10 @@ public final class MainActivity extends Activity {
         JSONObject observed=ControlPrivateVpn.savedExitObservation(this,name);
         final String country=observed==null?"":observed.optString("country","");
         String target=ControlPrivateVpn.savedExitTarget(this,name);
-        String where=VpnEvidencePolicy.validExitCountry(country)?"Last observed: "+exitCountryName(country):"Exit country not measured";
+        String where=observed!=null&&observed.optBoolean("family_conflict")?"IPv4 and IPv6 disagree":
+          VpnEvidencePolicy.validExitCountry(country)?"Last observed: "+exitCountryName(country)+
+            (observed.optBoolean("dual_family")?" · IPv4 and IPv6":" · not checked on both families"):
+          "Exit country not measured";
         String summary=target.isEmpty()?where:"Requested: "+exitCountryName(target)+" · "+where;
         page.row("globe",name,summary,()->{
           try{

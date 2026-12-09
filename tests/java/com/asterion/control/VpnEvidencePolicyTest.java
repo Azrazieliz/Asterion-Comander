@@ -190,6 +190,12 @@ public final class VpnEvidencePolicyTest {
         expect(0L,VpnEvidencePolicy.uniquePhysicalNetwork(3,new long[]{18,19},new int[]{1,2},new boolean[]{true,true}));
         expect(0L,VpnEvidencePolicy.uniquePhysicalNetwork(1,new long[]{18,19},new int[]{1,2},new boolean[]{false,true}));
         expect(19L,VpnEvidencePolicy.uniquePhysicalNetwork(0,new long[]{19},new int[]{2},new boolean[]{true}));
+        expect(true,VpnEvidencePolicy.eligibleRegionalExit("JP","JP",true,1000,2000));
+        expect(false,VpnEvidencePolicy.eligibleRegionalExit("JP","FR",true,1000,2000));
+        expect(false,VpnEvidencePolicy.eligibleRegionalExit("JP","JP",false,1000,2000));
+        expect(false,VpnEvidencePolicy.eligibleRegionalExit("XX","XX",true,1000,2000));
+        expect(false,VpnEvidencePolicy.eligibleRegionalExit("JP","JP",true,2000,1999));
+        expect(false,VpnEvidencePolicy.eligibleRegionalExit("JP","JP",true,1000,86_401_001));
         System.out.println("VpnEvidencePolicy: "+n+" assertions passed");
     }
 }

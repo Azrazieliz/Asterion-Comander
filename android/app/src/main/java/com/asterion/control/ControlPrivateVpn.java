@@ -575,9 +575,11 @@ final class ControlPrivateVpn {
   // Store only the corroborated country and timestamp, never a public IP
   // or any key. Measuring a direct connection cannot label a tunnel.
   static synchronized boolean recordExitObservation(Context c,String observedProfile,long tunnelGeneration,
-      long observedUnderlay,String country,long observedMillis)throws Exception{
+      long observedUnderlay,String country,long observedMillis,String familyEvidence)throws Exception{
+    boolean dualFamily="IPv4 and IPv6".equals(familyEvidence);
     if(!VpnEvidencePolicy.sameExitProfile(observedProfile,exitProfileIdentity(c))||
-       !VpnEvidencePolicy.validExitCountry(country)||observedMillis<=0||TRANSITION.get()||!tunnelUp()||
+       (!country.isEmpty()&&!VpnEvidencePolicy.validExitCountry(country))||
+       (dualFamily&&country.isEmpty())||observedMillis<=0||TRANSITION.get()||!tunnelUp()||
        tunnelGeneration!=TUNNEL_GENERATION.get()||observedUnderlay!=underlayGeneration())return false;
     SharedPreferences settings=pref(c);
     JSONObject stored=new JSONObject(settings.getString("saved_exit_observations_v1","{}"));
@@ -590,7 +592,8 @@ final class ControlPrivateVpn {
       JSONObject known=stored.optJSONObject(id);
       if(known!=null)keep.put(id,known);
     }
-    keep.put(observedProfile,new JSONObject().put("country",country).put("observed_ms",observedMillis));
+    keep.put(observedProfile,new JSONObject().put("country",country).put("observed_ms",observedMillis)
+      .put("dual_family",dualFamily).put("family_conflict","conflict".equals(familyEvidence)));
     return settings.edit().putString("saved_exit_observations_v1",keep.toString()).commit();
   }
   static synchronized JSONObject savedExitObservation(Context c,String name)throws Exception{
@@ -599,8 +602,49 @@ final class ControlPrivateVpn {
     if(row==null)return null;
     String id=exitProfileIdentity(row.getString("profile"),row.getBoolean("full"));
     JSONObject stored=new JSONObject(settings.getString("saved_exit_observations_v1","{}")).optJSONObject(id);
-    return stored!=null&&VpnEvidencePolicy.validExitCountry(stored.optString("country"))&&stored.optLong("observed_ms")>0?
-        new JSONObject().put("country",stored.getString("country")).put("observed_ms",stored.getLong("observed_ms")):null;
+    return stored!=null&&stored.optLong("observed_ms")>0?new JSONObject()
+        .put("country",stored.optString("country")).put("observed_ms",stored.getLong("observed_ms"))
+        .put("dual_family",stored.optBoolean("dual_family")).put("family_conflict",stored.optBoolean("family_conflict")):null;
+  }
+  record RegionalExit(String name,String profile,String country,long observedMillis){}
+  static synchronized List<RegionalExit> regionCandidates(Context c)throws Exception{
+    SharedPreferences settings=pref(c);
+    JSONObject profiles=new JSONObject(settings.getString("saved_exits","{}"));
+    JSONObject observations=new JSONObject(settings.getString("saved_exit_observations_v1","{}"));
+    long now=System.currentTimeMillis();
+    java.util.Map<String,RegionalExit> recent=new java.util.TreeMap<>();
+    for(String name:savedExitNames(c)){
+      JSONObject row=profiles.getJSONObject(name);
+      // Opt-in saved full-phone provider profiles only. WARP is not a country selector.
+      if(!row.optBoolean("full")||!"manual_profile".equals(row.optString("source")))continue;
+      String id=exitProfileIdentity(row.getString("profile"),true);
+      JSONObject observation=observations.optJSONObject(id);
+      if(observation==null||observation.optBoolean("family_conflict"))continue;
+      String country=observation.optString("country","");
+      long when=observation.optLong("observed_ms",-1);
+      if(!VpnEvidencePolicy.eligibleRegionalExit(country,country,observation.optBoolean("dual_family"),when,now))continue;
+      RegionalExit preceding=recent.get(country);
+      if(preceding==null||when>preceding.observedMillis())
+        recent.put(country,new RegionalExit(name,id,country,when));
+    }
+    return List.copyOf(recent.values());
+  }
+  static synchronized void selectRegionalExit(Activity owner,RegionalExit expected)throws Exception{
+    requireLocal(owner);
+    if(TRANSITION.get()||tunnelUp())throw new IllegalStateException("Disconnect before switching exits");
+    ConnectivityManager cm=owner.getSystemService(ConnectivityManager.class);
+    Network current=cm==null?null:cm.getActiveNetwork();
+    NetworkCapabilities caps=current==null?null:cm.getNetworkCapabilities(current);
+    if(caps==null||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+      throw new IllegalStateException("A direct Android connection is required before switching exits");
+    if(!regionCandidates(owner).contains(expected))throw new IllegalStateException("The saved regional evidence changed");
+    SharedPreferences settings=pref(owner);
+    JSONObject row=new JSONObject(settings.getString("saved_exits","{}")).getJSONObject(expected.name());
+    if(!settings.edit().putString("encrypted_configuration",row.getString("profile"))
+       .putBoolean("allow_full_tunnel",true).remove("provider_attempt")
+       .putString("requested_exit_country",expected.country())
+       .putString("provider_enrollment_state",row.getString("source")).commit())
+      throw new java.io.IOException("Could not select this regional exit");
   }
   static synchronized void rememberExit(Activity owner,String label)throws Exception{
     requireLocal(owner);

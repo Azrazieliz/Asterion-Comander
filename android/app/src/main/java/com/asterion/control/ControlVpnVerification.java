@@ -211,10 +211,10 @@ final class ControlVpnVerification {
                         receipt.put("vpn_exit_observation_interval_ms",elapsed);
                 }
             }
-            if(!profile.isEmpty()&&ourTunnel&&fullRoute&&!country.isEmpty()){
+            if(!profile.isEmpty()&&ourTunnel&&fullRoute){
                 boolean retained=false;
                 try{retained=ControlPrivateVpn.recordExitObservation(context,profile,tunnelAfter.optLong("tunnel_generation",-1),
-                    before.underlay,country,receipt.getLong("measurement_timestamp_ms"));}catch(Exception unavailable){}
+                    before.underlay,country,receipt.getLong("measurement_timestamp_ms"),countryFamily);}catch(Exception unavailable){}
                 receipt.put("profile_country_observation_saved",retained);
             }
             String oldCountry4=prefs.getString("exit_normal_ipv4_country",""),oldCountry6=prefs.getString("exit_normal_ipv6_country","");

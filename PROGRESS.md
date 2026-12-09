@@ -31,6 +31,8 @@ Next: prove and extend physical VPN/Android/Windows continuity and native relay 
 
 ### Current code-only checkpoint: requested region, observed exit and Browser entry
 
+- Connect by country now ranks owner-saved full-route profiles by the most recent matching IPv4/IPv6 country observation. Stale, partial, contradicted, and WARP profiles never become country suggestions. Choosing one only prepares that profile and target; the existing consent, baseline, exact-profile connection and fresh post-connect observations still apply. No new provider is enrolled and no active tunnel is rotated.
+
 - Public IP and location now distinguishes another Android VPN from a direct connection and can use the same explicit country observation even for an owner-supplied provider app. It does not activate or replace that VPN and does not infer a verified Control tunnel, provider privacy, or Windows coexistence from the public observation. Where Android supplies exactly one physical transport, the comparison can distinguish Wi-Fi from cellular standby; ambiguous underlays still cannot establish a direct-baseline comparison.
 
 - The country check now observes IPv4 and IPv6 independently on the exact Android network. Each short TLS trace is hostname-verified and matched to the corresponding independently observed public IP. Different countries on the two families are shown as a conflict; one missing or inconclusive family never establishes a verified regional change. Older one-family direct baselines require a fresh measurement rather than being promoted to dual-stack evidence. No live probes were sent.

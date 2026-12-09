@@ -29,7 +29,7 @@ def test_observation_survives_single_address_family_failure():
 
 def test_exit_country_label_is_historical_and_bound_to_the_actual_profile():
     vpn=method(source("ControlVpnVerification.java"),"static JSONObject observeExit(","private static final class SpeedSample")
-    assert "ourTunnel&&fullRoute&&!country.isEmpty()" in vpn
+    assert "if(!profile.isEmpty()&&ourTunnel&&fullRoute)" in vpn
     assert "recordExitObservation(context,profile" in vpn
     profile=method(source("ControlPrivateVpn.java"),"static synchronized boolean recordExitObservation(","static synchronized void rememberExit(")
     assert "sameExitProfile(observedProfile,exitProfileIdentity(c))" in profile
@@ -350,7 +350,7 @@ def test_other_android_vpn_can_measure_country_without_adopting_control_authorit
     assert '"control_vpn":"system_vpn"' in verify
     assert 'externalVpn?VpnEvidencePolicy.observedAddressReplacement(' in verify
     assert 'if(externalVpn)return receipt.put("exit_comparison",comparison)' in verify
-    assert '!profile.isEmpty()&&ourTunnel&&fullRoute&&!country.isEmpty()' in verify
+    assert 'if(!profile.isEmpty()&&ourTunnel&&fullRoute)' in verify
     main=source("MainActivity.java")
     assert 'boolean systemVpn=!active&&activeVpnRoute()' in main
     assert 'if(active||systemVpn)' in main
@@ -370,3 +370,21 @@ def test_stop_screen_sharing_is_bound_to_the_actual_capture_session():
     hub=source("MainActivity.java")
     assert 'currentShare!=expectedShareSession' in hub
     assert 'CaptureService.stopIntent(this,expectedShareSession)' in hub
+
+def test_regional_profile_picker_uses_recent_authenticated_dual_family_history_only():
+    vpn=source("ControlPrivateVpn.java")
+    choices=method(vpn,"static synchronized List<RegionalExit> regionCandidates(","static synchronized void selectRegionalExit(")
+    assert '"manual_profile".equals(row.optString("source"))' in choices
+    assert 'observation.optBoolean("family_conflict")' in choices
+    assert 'VpnEvidencePolicy.eligibleRegionalExit(' in choices and 'observation.optBoolean("dual_family")' in choices
+    assert 'when>preceding.observedMillis()' in choices
+    action=method(vpn,"static synchronized void selectRegionalExit(","static synchronized void rememberExit(")
+    assert 'caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)' in action
+    assert 'regionCandidates(owner).contains(expected)' in action
+    assert '.putString("requested_exit_country",expected.country())' in action
+    assert "connect(" not in action
+    page=source("MainActivity.java")
+    workflow=method(page,"private void showRegionalExits(){","private void showSavedVpnExits(){")
+    assert 'ControlPrivateVpn.selectRegionalExit(this,choice)' in workflow
+    assert 'beginVerifiedVpnExit(choice.country())' in workflow
+    assert 'No country will be guessed.' in workflow
