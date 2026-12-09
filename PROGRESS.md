@@ -25,6 +25,8 @@ Next: prove and extend physical VPN/Android/Windows continuity and native relay 
 
 ### Current code-only checkpoint: requested region, observed exit and Browser entry
 
+- Public IP and location now distinguishes another Android VPN from a direct connection and can use the same explicit country observation even for an owner-supplied provider app. It does not activate or replace that VPN and does not infer a verified Control tunnel, provider privacy, or Windows coexistence from the public observation. Where Android supplies exactly one physical transport, the comparison can distinguish Wi-Fi from cellular standby; ambiguous underlays still cannot establish a direct-baseline comparison.
+
 - The country check now observes IPv4 and IPv6 independently on the exact Android network. Each short TLS trace is hostname-verified and matched to the corresponding independently observed public IP. Different countries on the two families are shown as a conflict; one missing or inconclusive family never establishes a verified regional change. Older one-family direct baselines require a fresh measurement rather than being promoted to dual-stack evidence. No live probes were sent.
 
 - Regional WireGuard import now accepts complete IPv4/IPv6 prefix partitions as well as a literal default for each family. Gaps, missing DNS and app exclusions still fail, and the actual installed Android route remains a separate activation gate.

@@ -169,6 +169,9 @@ final class VpnEvidencePolicy {
     static String dualStackAssessment(boolean comparable,boolean route,boolean peer,
                                       String before4,String before6,String after4,String after6){
         if(!comparable||!route||!peer)return "inconclusive";
+        return observedAddressReplacement(before4,before6,after4,after6);
+    }
+    static String observedAddressReplacement(String before4,String before6,String after4,String after6){
         String original4=observedPublicAddress(before4,false),observed4=observedPublicAddress(after4,false);
         String original6=observedPublicAddress(before6,true),observed6=observedPublicAddress(after6,true);
         boolean compared4=!original4.isEmpty()&&!observed4.isEmpty();

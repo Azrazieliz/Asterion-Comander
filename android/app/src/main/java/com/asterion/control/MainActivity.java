@@ -932,7 +932,8 @@ public final class MainActivity extends Activity {
           if("conflict".equals(row.optString("country_observed_address_family")))
             country.setText("Different exits · IPv4 "+c4+" / IPv6 "+c6);
           else country.setText(code.isEmpty()?countryName:countryName+" ("+code+")");
-          route.setText((row.optBoolean("vpn_route_observed")?"VPN":"Direct")+" · "+row.optString("physical_transport","unknown")+
+          boolean systemVpn="system_vpn".equals(row.optString("route_kind"));
+          route.setText((systemVpn?"Other Android VPN":row.optBoolean("vpn_route_observed")?"Control VPN":"Direct")+" · "+row.optString("physical_transport","unknown")+
             (row.optBoolean("vpn_route_observed")?(row.optBoolean("public_route_coverage")?" · IPv4/IPv6 routes covered":" · Partial/unverified public routes"):"")+
             (row.optBoolean("vpn_route_observed")&&!row.optBoolean("configured_dns_routes_covered")?
               " · Configured DNS routing not confirmed":""));
@@ -970,6 +971,7 @@ public final class MainActivity extends Activity {
             compare.append("\nRequested: "+exitCountryName(target)+".");
           state.setText(observation);state.setTextColor(foreignExit?DesignSystem.TEAL:DesignSystem.WARNING);
           if(row.optBoolean("vpn_route_observed"))compare.append("\n"+vpnAddressComparison(row)+" GPS not assessed.");
+          if(systemVpn)compare.append("\nPublic observations only. Control did not verify this provider’s privacy, GPS or Windows link.");
           holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!ip.isEmpty()||!v6.isEmpty());
         });
       });}catch(java.util.concurrent.RejectedExecutionException stopped){running[0]=false;}
@@ -1241,22 +1243,24 @@ public final class MainActivity extends Activity {
       JSONObject tunnel=ControlPrivateVpn.status(this);
       boolean active=tunnel.optBoolean("active"),configured=tunnel.optBoolean("configuration_present");
       boolean full=tunnel.optBoolean("full_tunnel_owner_approved");
+      boolean systemVpn=!active&&activeVpnRoute();
       String target=ControlPrivateVpn.requestedExitCountry(this);
       OwnerWorkspace page=new OwnerWorkspace(this,"Public IP and location");
       LinearLayout privacy=card();
       rowTitle(privacy,"Public IP and location",null,icon("globe",DesignSystem.TEAL,23));
       gap(privacy,12);
-      String current=active?(full?"VPN connected. Public exit not checked.":"Private routes only. Public location is not protected."):
+      String current=systemVpn?"Another Android VPN is active. Its public exit has not been checked here.":
+        active?(full?"VPN connected. Public exit not checked.":"Private routes only. Public location is not protected."):
         "VPN off. Sites can see your direct IP.";
       TextView publicStatus=t(current,19,DesignSystem.TEXT,true);wide(privacy,publicStatus);
       TextView exitEvidence=t("",13,DesignSystem.MUTED,false);
       exitEvidence.setVisibility(View.GONE);wide(privacy,exitEvidence);
       gap(privacy,9);
       wide(privacy,t("Sites can infer a country from the public IP. Control Browser blocks device location by default; that does not change the IP country.",13,DesignSystem.MUTED,false));
-      if(!target.isEmpty()){
+      if(!target.isEmpty()&&!systemVpn){
         gap(privacy,6);wide(privacy,t("Requested exit: "+exitCountryName(target),13,DesignSystem.TEXT,true));
       }
-      if(active){
+      if(active||systemVpn){
         gap(privacy,12);button(privacy,"Check public exit","globe",true,()->{page.dialog.dismiss();showVpnVerification();});
       }else if(configured){
         gap(privacy,12);
@@ -1279,7 +1283,11 @@ public final class MainActivity extends Activity {
         });
       });
       page.heading("More");
-      if(!active)page.row("shield","Free VPN for IP privacy","WARP replaces your direct IP but is designed to keep your approximate location.",
+      if(systemVpn)page.row("settings","Android VPN settings","Change the provider in Android; Control will not replace it",()->{
+        try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}
+        catch(Exception unavailable){toast("Android VPN settings unavailable.");}
+      });
+      if(!active&&!systemVpn)page.row("shield","Free VPN for IP privacy","WARP replaces your direct IP but is designed to keep your approximate location.",
         ()->{page.dialog.dismiss();showFreeVpnConfigSetup();});
       page.row("settings","Android location settings","Manage actual location access separately from the VPN",()->{
         try{startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));}

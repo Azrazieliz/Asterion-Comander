@@ -344,3 +344,15 @@ def test_exit_country_checks_both_ip_families_independently_on_the_admitted_netw
     assert 'false,first.ipv4' in verify and 'true,first.ipv6' in verify
     assert 'VpnEvidencePolicy.dualCountryChange(oldCountry4,oldCountry6' in verify
     assert 'IPv4 and IPv6 report different countries' in source("MainActivity.java")
+
+def test_other_android_vpn_can_measure_country_without_adopting_control_authority():
+    verify=source("ControlVpnVerification.java")
+    assert '"control_vpn":"system_vpn"' in verify
+    assert 'externalVpn?VpnEvidencePolicy.observedAddressReplacement(' in verify
+    assert 'if(externalVpn)return receipt.put("exit_comparison",comparison)' in verify
+    assert '!profile.isEmpty()&&ourTunnel&&fullRoute&&!country.isEmpty()' in verify
+    main=source("MainActivity.java")
+    assert 'boolean systemVpn=!active&&activeVpnRoute()' in main
+    assert 'if(active||systemVpn)' in main
+    assert 'Change the provider in Android; Control will not replace it' in main
+    assert 'Public observations only. Control did not verify this provider’s privacy, GPS or Windows link.' in main
