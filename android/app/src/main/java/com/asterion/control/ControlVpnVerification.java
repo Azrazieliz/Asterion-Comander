@@ -515,6 +515,79 @@ final class ControlVpnVerification {
         }finally{MEASURING.set(false);}
     }
 
+    /** Bound Android DNS with a fresh authoritative challenge. Resolver
+     * equality is not a leak: a correctly tunneled path may use the same
+     * public recursive service as the direct connection. */
+    static JSONObject observeDns(Context context,boolean baseline)throws Exception{
+        if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
+        try{
+            VpnUploadObservation.Config observer=ControlPrivateVpn.uploadObserver(context);
+            RouteSnapshot before=new RouteSnapshot(context);
+            long handle=before.physicalHandle(context);
+            JSONObject tunnel=ControlPrivateVpn.status(context);
+            boolean active=tunnel.optBoolean("active");
+            if(tunnel.optBoolean("transition_in_progress")||!before.validated||
+                !VpnEvidencePolicy.knownTransport(before.transport)||
+                (baseline?(active||before.vpn):(!active||!before.fullTunnelRoute())))
+                throw new IllegalStateException("Incorrect network or tunnel phase for DNS observation");
+            SharedPreferences prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
+            if(baseline&&!prefs.edit().remove("dns_elapsed_ms").commit())
+                throw new IllegalStateException("Previous DNS baseline could not be retired");
+            Egress first=readEgress(before.network);
+            if(!first.any())throw new IllegalStateException("Independent public egress unavailable");
+            VpnDnsObservation.Sample trace=VpnDnsObservation.observe(before.network,observer,()->{
+                try{
+                    RouteSnapshot route=new RouteSnapshot(context);
+                    return before.stable(route)&&handle==route.physicalHandle(context)&&
+                        sameTunnel(tunnel,ControlPrivateVpn.status(context),active)&&
+                        ControlPrivateVpn.uploadObserverCurrent(context,observer.revision);
+                }catch(Exception unavailable){return false;}
+            });
+            if(!trace.peer.equals(trace.peer.contains(":")?first.ipv6:first.ipv4))
+                throw new IllegalStateException("DNS observer did not agree with public egress");
+            Egress afterEgress=readEgress(before.network);
+            RouteSnapshot after=new RouteSnapshot(context);
+            JSONObject tunnelAfter=ControlPrivateVpn.status(context);
+            if(!before.stable(after)||handle!=after.physicalHandle(context)||!first.stable(afterEgress)||
+                !sameTunnel(tunnel,tunnelAfter,active)||!ControlPrivateVpn.uploadObserverCurrent(context,observer.revision))
+                throw new IllegalStateException("Observer, route, or egress changed during the DNS check");
+            java.util.Set<String> marks=new java.util.HashSet<>();
+            for(String resolver:trace.resolvers){
+                byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(
+                    (observer.revision+"\n"+resolver).getBytes(StandardCharsets.UTF_8));
+                marks.add(android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP));
+            }
+            boolean peer=measuredPeer(tunnel,tunnelAfter);
+            String family=trace.peer.contains(":")?"IPv6":"IPv4";
+            byte[] egressHash=java.security.MessageDigest.getInstance("SHA-256").digest(
+                (observer.revision+"\n"+trace.peer).getBytes(StandardCharsets.UTF_8));
+            String egressMark=android.util.Base64.encodeToString(egressHash,android.util.Base64.NO_WRAP);
+            JSONObject result=new JSONObject().put("ok",true).put("scope","active_android_network_authoritative_probe")
+                .put("observed_resolvers",new org.json.JSONArray(trace.resolvers))
+                .put("a_query_observed",trace.ipv4QueryObserved).put("aaaa_query_observed",trace.ipv6QueryObserved)
+                .put("control_tunnel_peer_traffic_observed",peer).put("external_resolver_observation",true)
+                .put("whole_device_leak_free_verified",false);
+            if(baseline){
+                boolean saved=handle!=0&&bootCount(context)>=0;
+                if(saved&&!bindBaseline(context,prefs.edit()
+                    .putString("dns_transport",before.transport).putString("dns_observer_revision",observer.revision)
+                    .putString("dns_egress_family",family).putString("dns_egress_mark",egressMark)
+                    .putStringSet("dns_resolver_marks",marks),"dns",handle).commit())
+                    throw new IllegalStateException("DNS baseline could not be saved");
+                return result.put("baseline_saved",saved);
+            }
+            boolean comparable=peer&&comparableBaseline(context,prefs,"dns",before,handle,SUSTAINED_BASELINE_AGE)&&
+                observer.revision.equals(prefs.getString("dns_observer_revision",""))&&
+                family.equals(prefs.getString("dns_egress_family",""))&&
+                !prefs.getString("dns_egress_mark","").isEmpty()&&!egressMark.equals(prefs.getString("dns_egress_mark",""));
+            java.util.Set<String> previous=prefs.getStringSet("dns_resolver_marks",java.util.Collections.emptySet());
+            if(!comparable||previous.isEmpty())return result.put("resolver_comparison","inconclusive");
+            if(previous.equals(marks))return result.put("resolver_comparison","same_observed_resolver_set");
+            return result.put("resolver_comparison",java.util.Collections.disjoint(previous,marks)?
+                "different_observed_resolver_set":"partially_shared_resolvers");
+        }finally{MEASURING.set(false);}
+    }
+
     static JSONObject measureSustained(Context context,boolean baseline)throws Exception{
         if(!MEASURING.compareAndSet(false,true))throw new IllegalStateException("vpn_measurement_already_active");
         try{

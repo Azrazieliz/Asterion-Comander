@@ -973,7 +973,7 @@ public final class MainActivity extends Activity {
       holder[0].dismiss();showVpnSustainedMeasurement(!activeVpnRoute());
     });
     gap(speeds,7);
-    button(speeds,"Acknowledged upload test","activity",false,()->{
+    button(speeds,"Upload and DNS checks","activity",false,()->{
       if(running[0]){toast("Current IP measurement is still running");return;}
       holder[0].dismiss();showVpnUploadActions();
     });
@@ -1009,7 +1009,7 @@ public final class MainActivity extends Activity {
       android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
   }
   private void showVpnUploadActions(){
-    OwnerWorkspace page=new OwnerWorkspace(this,"VPN upload measurement");
+    OwnerWorkspace page=new OwnerWorkspace(this,"Independent VPN checks");
     boolean configured=ControlPrivateVpn.hasUploadObserver(this);
     page.add(page.body,page.text(configured?"Independent receiver configured.":"An independent HTTPS receiver is required.",15,DesignSystem.TEXT,true));
     page.gap(8);
@@ -1018,6 +1018,10 @@ public final class MainActivity extends Activity {
     if(configured)page.row("activity",activeVpnRoute()?"Compare VPN upload":"Record direct upload baseline",
       "Three 4 MiB samples on this connection",()->{
         page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute());
+      });
+    if(configured)page.row("globe",activeVpnRoute()?"Observe VPN DNS resolvers":"Record direct DNS resolvers",
+      "Fresh challenge in your delegated test zone",()->{
+        page.dialog.dismiss();confirmVpnDns(!activeVpnRoute());
       });
     page.heading("Receiver");
     page.row("settings",configured?"Replace receiver":"Configure receiver","Use an independent HTTPS observer you trust",()->{
@@ -1040,15 +1044,19 @@ public final class MainActivity extends Activity {
     credential.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     credential.setSaveEnabled(false);
     page.add(page.body,credential);page.gap(9);
+    page.heading("Optional DNS test zone");
+    EditText dnsZone=input("",false,"probe.example (delegated to this observer)");
+    page.add(page.body,dnsZone);page.gap(9);
     TextView feedback=page.text("Do not enter your pairing token or WireGuard private key.",13,DesignSystem.MUTED,false);
     feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     page.add(page.body,feedback);
     page.bottomAction("Save receiver",()->{
       try{
-        ControlPrivateVpn.configureUploadObserver(this,endpoint.getText().toString().strip(),credential.getText().toString().strip());
+        ControlPrivateVpn.configureUploadObserver(this,endpoint.getText().toString().strip(),
+            credential.getText().toString().strip(),dnsZone.getText().toString().strip());
         credential.setText("");page.dialog.dismiss();showVpnUploadActions();
       }catch(IllegalArgumentException invalid){
-        feedback.setText("Enter the HTTPS receiver URL ending in /vpn-upload/v1 and its separate observer key.");
+        feedback.setText("Check the HTTPS receiver URL, its separate key, and the optional delegated DNS zone.");
       }catch(Exception unavailable){feedback.setText("Could not save the receiver securely.");}
     });
     page.show();
@@ -1082,6 +1090,41 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Close",null).show();
           });
         });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Upload measurement unavailable.");}
+      }).show();
+  }
+  private void confirmVpnDns(boolean baseline){
+    new AlertDialog.Builder(this).setTitle(baseline?"Observe direct DNS":"Observe VPN DNS")
+      .setMessage("Use Android DNS on this connection to look up a random name in your delegated test zone. "+
+        "Your observer will see which recursive resolvers reach it. This cannot certify every app or prove there are no leaks.")
+      .setNegativeButton("Cancel",null).setPositiveButton("Check DNS",(dialog,which)->{
+        final android.content.Context app=getApplicationContext();
+        try{vpnObservationIo.execute(()->{
+          String summary;
+          try{
+            JSONObject row=ControlVpnVerification.observeDns(app,baseline);
+            JSONArray list=row.getJSONArray("observed_resolvers");
+            java.util.List<String> resolvers=new java.util.ArrayList<>();
+            for(int i=0;i<list.length();i++)resolvers.add(list.getString(i));
+            summary="Observed recursive resolvers: "+String.join(", ",resolvers);
+            summary+="\nDNS records requested: "+
+                (row.optBoolean("a_query_observed")?(row.optBoolean("aaaa_query_observed")?"A and AAAA":"A"):"AAAA");
+            if(baseline)summary+=row.optBoolean("baseline_saved")?
+                "\nDirect baseline saved for this connection.":"\nDirect baseline not saved.";
+            else summary+=switch(row.optString("resolver_comparison","")){
+              case "same_observed_resolver_set"->"\nThe same resolvers reached the observer. That does not establish a leak.";
+              case "different_observed_resolver_set"->"\nDifferent resolvers reached the observer. That does not establish leak-free routing.";
+              case "partially_shared_resolvers"->"\nSome resolvers were shared with the direct sample.";
+              default->"\nNo matched direct sample or verified tunnel evidence.";
+            };
+          }catch(Exception unavailable){
+            summary="No authoritative DNS observation. Check the delegated zone, observer and current network.";
+          }
+          final String message=summary;
+          runOnUiThread(()->{
+            if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("DNS evidence").setMessage(message)
+                .setPositiveButton("Close",null).show();
+          });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("DNS observation unavailable.");}
       }).show();
   }
   private static String vpnAddressComparison(JSONObject evidence){

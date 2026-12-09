@@ -42,9 +42,10 @@ final class VpnUploadObservation {
     }
     static final class Config {
         final URI uri;
-        final String key,revision;
-        Config(String uri,String key,String revision){
+        final String key,revision,dnsZone;
+        Config(String uri,String key,String revision,String dnsZone){
             this.uri=endpoint(uri);validateKey(key);this.key=key;this.revision=revision;
+            this.dnsZone=VpnDnsObservation.zone(dnsZone);
         }
     }
     static final class Sample{
