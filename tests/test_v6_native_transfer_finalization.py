@@ -116,6 +116,13 @@ class PublicationAcceptance(unittest.TestCase):
             self.run_case(client)
         self.assertEqual(client.posts,1)
 
+    def test_pre_release_readback_receipt_has_an_exact_boolean_contract(self):
+        marked={**LEGACY,"verified_before_release":True}
+        reply,_=self.run_case(FakeClient(marked))
+        self.assertIs(reply["verified_before_release"],True)
+        with self.assertRaisesRegex(RuntimeError,"pre_release_proof_receipt_invalid"):
+            self.run_case(FakeClient({**LEGACY,"verified_before_release":"true"}))
+
     def test_mismatched_status_identity_refused(self):
         client=FakeClient({"phase":"verifying"},[
             {"phase":"completed","sha256":"b"*64,"size":SIZE,

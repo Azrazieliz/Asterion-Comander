@@ -274,6 +274,8 @@ def finalize_verified_android_transfer(
     if not isinstance(receipt.get("uri"),str) or not \
        receipt["uri"].startswith("content://"):
         raise RuntimeError("android_download_uri_not_verified")
+    if "verified_before_release" in receipt and type(receipt["verified_before_release"]) is not bool:
+        raise RuntimeError("android_pre_release_proof_receipt_invalid")
     return receipt
 
 
@@ -482,10 +484,13 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                     publish_state=lambda phase: _update(key,state=phase),
                     cancel=cancel,initial_phase=init.get("phase","receiving"),
                 )
-                _update(key,state="completed",result={
+                result={
                     "name":done["name"],"size":done["size"],"sha256":done["sha256"],
                     "location":done["location"],"android_uri":done["uri"],
-                    "transport":client.route,"verified":True})
+                    "transport":client.route,"verified":True}
+                if "verified_before_release" in done:
+                    result["verified_before_release"]=done["verified_before_release"]
+                _update(key,state="completed",result=result)
     except Exception as e:
         aborted=isinstance(e,(InterruptedError,_AndroidPublicationCancelRequested))
         cancelled=isinstance(e,_AndroidPublicationCancelled)
@@ -693,13 +698,17 @@ def _reconcile_receipt(job: dict) -> dict:
                 done.get("sha256")!=checksum or int(done.get("size",-1))!=job["size"] or
                 offset!=job["size"] or not isinstance(done.get("name"),str) or
                 done.get("location")!="Downloads/Asterion Control/"+done["name"] or
-                not isinstance(done.get("uri"),str) or not done["uri"].startswith("content://")):
+                not isinstance(done.get("uri"),str) or not done["uri"].startswith("content://") or
+                ("verified_before_release" in done and type(done["verified_before_release"]) is not bool)):
                 return job
             _name(done["name"])
-            observed.update(state="completed",error=None,cancellation_requested=False,result={
+            result={
                 "name":done["name"],"size":done["size"],"sha256":checksum,
                 "location":done["location"],"android_uri":done["uri"],
-                "transport":route.route,"verified":True})
+                "transport":route.route,"verified":True}
+            if "verified_before_release" in done:
+                result["verified_before_release"]=done["verified_before_release"]
+            observed.update(state="completed",error=None,cancellation_requested=False,result=result)
         elif phase=="failed":
             observed.update(state="failed",error="Android reported publication failure",cancellation_requested=False)
         elif phase=="cancelled":

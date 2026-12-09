@@ -2,12 +2,20 @@ package com.asterion.control;
 
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.MatrixCursor;
+import android.net.Uri;
+import android.provider.MediaStore;
 import android.util.AtomicFile;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -107,6 +115,84 @@ final class TransferIdentityProbe {
         PhoneExportStore.revoke(c,id);
         require(!snapshot.exists()&&!proof.exists(),"exact revoke removes snapshot and its proof");
     }
+    /** A disposable provider fixture, never a real MediaStore row. */
+    private static final class PendingMedia implements TransferStore.MediaAccess {
+        private final Uri uri=Uri.parse("content://media/external/downloads/42");
+        private final String owner;
+        private final boolean corrupt;
+        private final ByteArrayOutputStream stored=new ByteArrayOutputStream();
+        private boolean pending=true,removed=false;
+        int pendingReads,visibleReads,releases,deletes;
+        PendingMedia(String owner,boolean corrupt){this.owner=owner;this.corrupt=corrupt;}
+        private void exact(Uri target){require(uri.getPath().equals(target.getPath())&&
+            uri.getAuthority().equals(target.getAuthority()),"only the original provider row is observed");}
+        @Override public Uri insert(ContentValues values){
+            require(values.getAsInteger(MediaStore.MediaColumns.IS_PENDING)==1,"initially hidden row");
+            return uri;
+        }
+        @Override public OutputStream write(Uri target){exact(target);return stored;}
+        @Override public InputStream read(Uri target){
+            exact(target);byte[] bytes=stored.toByteArray();
+            if(pending){
+                pendingReads++;
+                if(corrupt)bytes[0]^=1; // valid extent, wrong destination bytes
+            }else visibleReads++;
+            return new ByteArrayInputStream(bytes);
+        }
+        @Override public Cursor query(Uri target,String[] projection){
+            exact(target);
+            MatrixCursor cursor=new MatrixCursor(projection);
+            if(removed)return cursor;
+            Object[] row=new Object[projection.length];
+            for(int i=0;i<row.length;i++){
+                switch(projection[i]){
+                    case MediaStore.MediaColumns.DISPLAY_NAME: row[i]="fixture.bin";break;
+                    case MediaStore.MediaColumns.RELATIVE_PATH: row[i]="Download/Asterion Control/";break;
+                    case MediaStore.MediaColumns.IS_PENDING: row[i]=pending?1:0;break;
+                    case MediaStore.MediaColumns.OWNER_PACKAGE_NAME: row[i]=owner;break;
+                    default:throw new AssertionError("unexpected provider column");
+                }
+            }
+            cursor.addRow(row);return cursor;
+        }
+        private void exactGuard(Uri target,String where,String[] arguments){
+            exact(target);
+            require(pending&&!removed&&where.contains(MediaStore.MediaColumns.IS_PENDING)&&
+                where.contains(MediaStore.MediaColumns.RELATIVE_PATH)&&where.contains(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)&&
+                Arrays.equals(arguments,new String[]{"1","Download/Asterion Control/",owner}),
+                "provider mutation is conditional on the exact pending owned row");
+        }
+        @Override public int update(Uri target,ContentValues values,String where,String[] arguments){
+            exactGuard(target,where,arguments);
+            require(pendingReads==1&&values.getAsInteger(MediaStore.MediaColumns.IS_PENDING)==0,
+                "visibility is changed only after one pending byte readback");
+            pending=false;releases++;return 1;
+        }
+        @Override public int delete(Uri target,String where,String[] arguments){
+            exactGuard(target,where,arguments);
+            removed=true;deletes++;return 1;
+        }
+    }
+    private static void checkPublicationReadback(Context c,boolean corrupt)throws Exception{
+        PendingMedia pending=new PendingMedia(c.getPackageName(),corrupt);
+        String id=identity();
+        byte[] source={11,12,13,14};
+        TransferStore store=new TransferStore(c,Runnable::run,pending);
+        store.start(request(id,source));store.append(id,0,new ByteArrayInputStream(source),source.length);
+        JSONObject finalStatus=store.finish(id);
+        require(pending.pendingReads==1,"actual provider destination was independently read");
+        if(corrupt){
+            require("failed".equals(finalStatus.getString("phase"))&&
+                "pending_destination_not_verified".equals(finalStatus.getString("error_code"))&&
+                pending.releases==0&&pending.visibleReads==0&&pending.deletes==1,
+                "same-size content corruption is removed before publication");
+        }else{
+            require("completed".equals(finalStatus.getString("phase"))&&pending.releases==1&&
+                pending.visibleReads==1&&pending.deletes==0&&
+                finalStatus.getJSONObject("result").getBoolean("verified_before_release"),
+                "valid bytes are checked before and after the single release");
+        }
+    }
     static void run(Context context)throws Exception{
         File root=new File(context.getCacheDir(),"transfer-id-probe-"+identity());
         require(root.mkdir(),"isolated transfer fixture");
@@ -204,6 +290,8 @@ final class TransferIdentityProbe {
             require(!new File(cacheRoot,"incoming-asterion/"+finalizing+".part").exists(),
                 "staging is retired only after terminal cancellation");
             checkPrivateExportRanges(isolated);
+            checkPublicationReadback(isolated,true);
+            checkPublicationReadback(isolated,false);
         }finally{
             context.deleteSharedPreferences(root.getName()+"-agent");
             removeFixture(root);

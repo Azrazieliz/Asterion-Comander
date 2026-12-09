@@ -1,6 +1,7 @@
 package com.asterion.control;
 
 import android.content.ContentValues;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Environment;
@@ -44,6 +45,32 @@ final class TransferStore {
     return thread;
   });}
   private final Executor publisher;
+  private final MediaAccess media;
+
+  /** Narrow provider seam; production always uses system MediaStore. */
+  interface MediaAccess {
+    Uri insert(ContentValues values)throws Exception;
+    OutputStream write(Uri target)throws Exception;
+    InputStream read(Uri target)throws Exception;
+    Cursor query(Uri target,String[] projection)throws Exception;
+    int update(Uri target,ContentValues values,String where,String[] arguments)throws Exception;
+    int delete(Uri target,String where,String[] arguments)throws Exception;
+  }
+  private static MediaAccess systemMedia(Context app){
+    ContentResolver resolver=app.getContentResolver();
+    return new MediaAccess(){
+      public Uri insert(ContentValues values){
+        return resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+      }
+      public OutputStream write(Uri target)throws Exception{return resolver.openOutputStream(target,"w");}
+      public InputStream read(Uri target)throws Exception{return resolver.openInputStream(target);}
+      public Cursor query(Uri target,String[] projection){return resolver.query(target,projection,null,null,null);}
+      public int update(Uri target,ContentValues values,String where,String[] arguments){
+        return resolver.update(target,values,where,arguments);
+      }
+      public int delete(Uri target,String where,String[] arguments){return resolver.delete(target,where,arguments);}
+    };
+  }
 
   private static final class Job {
     String id, name, expected;
@@ -57,12 +84,15 @@ final class TransferStore {
     boolean commitStarted=false;
     volatile boolean cancelRequested=false;
     boolean releaseStarted=false;
+    boolean pendingVerified=false;
   }
 
   TransferStore(Context context){this(context,commitWorker());}
-  TransferStore(Context context,Executor publisher){
+  TransferStore(Context context,Executor publisher){this(context,publisher,systemMedia(context.getApplicationContext()));}
+  TransferStore(Context context,Executor publisher,MediaAccess media){
     app=context.getApplicationContext();
     this.publisher=publisher;
+    this.media=media;
     journalDir=new File(app.getNoBackupFilesDir(),"transfer-receipts-v1");
     stagingDir=new File(app.getCacheDir(),"incoming-asterion");
     restoreJournal();
@@ -80,7 +110,7 @@ final class TransferStore {
       .put("written",job.written).put("created",job.created).put("phase",job.phase)
       .put("publication_uri",job.publicationUri).put("error_code",job.failureCode)
       .put("completed_at",job.completedAt).put("cancel_requested",cancelRequested)
-      .put("release_started",job.releaseStarted);
+      .put("release_started",job.releaseStarted).put("pending_verified",job.pendingVerified);
     if(job.finalReceipt!=null)value.put("result",job.finalReceipt);
     byte[] encoded=value.toString().getBytes(StandardCharsets.UTF_8);
     AtomicFile disk=record(job);FileOutputStream stream=disk.startWrite();
@@ -126,11 +156,16 @@ final class TransferStore {
         // Treat it as possibly visible; never infer permission to delete.
         job.releaseStarted=saved.optBoolean("release_started",
           "publishing".equals(job.phase)||"outcome_unknown".equals(job.phase)||"completed".equals(job.phase));
+        job.pendingVerified=saved.optBoolean("pending_verified",false);
+        if(job.pendingVerified&&!job.releaseStarted)
+          throw new IllegalStateException("Prepared publication release receipt is inconsistent");
         job.finalReceipt=saved.optJSONObject("result");
         if(job.finalReceipt!=null&&(!job.finalReceipt.optBoolean("ok")||
            !job.expected.equals(job.finalReceipt.optString("sha256"))||
            job.size!=job.finalReceipt.optLong("size",-1)||
-           !job.publicationUri.equals(job.finalReceipt.optString("uri"))))
+           !job.publicationUri.equals(job.finalReceipt.optString("uri"))||
+           (job.finalReceipt.has("verified_before_release")&&
+            !Boolean.valueOf(job.pendingVerified).equals(job.finalReceipt.opt("verified_before_release")))))
           throw new IllegalStateException("Persisted completion receipt identity mismatch");
         job.path=new File(stagingDir,id+".part");
         if(job.size<0||job.size>FILE_MAX||job.written<0||job.written>job.size||
@@ -170,33 +205,55 @@ final class TransferStore {
     }
   }
 
-  private JSONObject verifiedPublication(Job job,Uri uri)throws Exception{
+  private static final String PENDING_SELECTION=MediaStore.MediaColumns.IS_PENDING+"=? AND "+
+    MediaStore.MediaColumns.RELATIVE_PATH+"=? AND "+MediaStore.MediaColumns.OWNER_PACKAGE_NAME+"=?";
+  private static final class PublicationIdentity {
+    final String name,relative,owner;
+    PublicationIdentity(String name,String relative,String owner){
+      this.name=name;this.relative=relative;this.owner=owner;
+    }
+    boolean matches(PublicationIdentity other){
+      return name.equals(other.name)&&relative.equals(other.relative)&&java.util.Objects.equals(owner,other.owner);
+    }
+    String[] pendingArguments(){return new String[]{"1",relative,owner};}
+  }
+  private PublicationIdentity publicationIdentity(Uri uri,boolean pending)throws Exception{
     if(!mediaUri(uri))
       throw new IllegalStateException("Invalid MediaStore receipt URI");
-    String actualName,relative;
-    try(Cursor row=app.getContentResolver().query(uri,new String[]{
+    try(Cursor row=media.query(uri,new String[]{
       MediaStore.MediaColumns.DISPLAY_NAME,MediaStore.MediaColumns.RELATIVE_PATH,
-      MediaStore.MediaColumns.IS_PENDING},null,null,null)){
-      if(row==null||!row.moveToFirst()||row.getInt(2)!=0)
+      MediaStore.MediaColumns.IS_PENDING,MediaStore.MediaColumns.OWNER_PACKAGE_NAME})){
+      if(row==null||!row.moveToFirst()||row.isNull(2)||row.getInt(2)!=(pending?1:0))
         throw new IllegalStateException("MediaStore publication not verified");
-      actualName=filename(row.getString(0));relative=row.getString(1);
-      if(!isTransferDirectory(relative))
-        throw new IllegalStateException("Unexpected publication directory");
+      String name=filename(row.getString(0)),relative=row.getString(1),owner=row.getString(3);
+      if(!isTransferDirectory(relative)||(pending&&!app.getPackageName().equals(owner))||row.moveToNext())
+        throw new IllegalStateException("Unexpected publication identity");
+      return new PublicationIdentity(name,relative,owner);
     }
+  }
+  private PublicationIdentity verifiedBytes(Job job,Uri scoped,boolean pending)throws Exception{
+    PublicationIdentity before=publicationIdentity(scoped,pending);
     MessageDigest digest=MessageDigest.getInstance("SHA-256");long size=0;
-    try(InputStream input=app.getContentResolver().openInputStream(uri)){
-      if(input==null)throw new IllegalStateException("Published file unavailable");
+    try(InputStream input=media.read(scoped)){
+      if(input==null)throw new IllegalStateException("Publication bytes unavailable");
       byte[] block=new byte[256*1024];int count;
       while((count=input.read(block))!=-1){
-        size+=count;if(size>job.size)throw new IllegalStateException("Published file size changed");
+        if(pending)checkCancellation(job);
+        size+=count;
+        if(count==0||size>job.size)throw new IllegalStateException("Publication extent changed");
         digest.update(block,0,count);
       }
     }
-    if(size!=job.size||!job.expected.equals(hex(digest.digest())))
-      throw new IllegalStateException("Published file integrity mismatch");
-    return new JSONObject().put("ok",true).put("name",actualName)
-      .put("size",size).put("sha256",job.expected)
-      .put("location","Downloads/Asterion Control/"+actualName).put("uri",uri.toString());
+    if(pending)checkCancellation(job);
+    if(size!=job.size||!job.expected.equals(hex(digest.digest()))||!before.matches(publicationIdentity(scoped,pending)))
+      throw new IllegalStateException("Publication integrity or identity changed");
+    return before;
+  }
+  private JSONObject verifiedPublication(Job job,Uri uri)throws Exception{
+    PublicationIdentity visible=verifiedBytes(job,uri,false);
+    return new JSONObject().put("ok",true).put("name",visible.name)
+      .put("size",job.size).put("sha256",job.expected).put("verified_before_release",job.pendingVerified)
+      .put("location","Downloads/Asterion Control/"+visible.name).put("uri",uri.toString());
   }
   private static boolean mediaUri(Uri uri){
     return "content".equals(uri.getScheme())&&"media".equals(uri.getAuthority());
@@ -207,21 +264,11 @@ final class TransferStore {
   private boolean deleteStillPending(Uri uri)throws Exception{
     if(!mediaUri(uri))return false;
     Uri scoped=MediaStore.setIncludePending(uri);
-    String relative;
-    String owner=app.getPackageName();
-    try(Cursor row=app.getContentResolver().query(scoped,new String[]{
-      MediaStore.MediaColumns.IS_PENDING,MediaStore.MediaColumns.RELATIVE_PATH,
-      MediaStore.MediaColumns.OWNER_PACKAGE_NAME},null,null,null)){
-      if(row==null||!row.moveToFirst()||row.getInt(0)!=1||
-          !isTransferDirectory(row.getString(1))||!owner.equals(row.getString(2)))return false;
-      relative=row.getString(1);
-    }
+    PublicationIdentity pending=publicationIdentity(scoped,true);
     // Both the observation and the provider mutation are conditional.
     // An unsupported selection, changed ownership, or a now-visible row
     // must not fall through to an unqualified delete.
-    String where=MediaStore.MediaColumns.IS_PENDING+"=? AND "+
-      MediaStore.MediaColumns.RELATIVE_PATH+"=? AND "+MediaStore.MediaColumns.OWNER_PACKAGE_NAME+"=?";
-    return app.getContentResolver().delete(scoped,where,new String[]{"1",relative,owner})==1;
+    return media.delete(scoped,PENDING_SELECTION,pending.pendingArguments())==1;
   }
   private void recoverCancelledPublication(Job job){
     boolean removed=false;
@@ -528,16 +575,17 @@ final class TransferStore {
       values.put(MediaStore.MediaColumns.IS_PENDING,1);
       checkCancellation(job);
       insertionAttempted=true;
-      uri=app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+      uri=media.insert(values);
       if(uri==null){
         failure="downloads_insert_denied";
         return;
       }
+      if(!mediaUri(uri))throw new IllegalStateException("MediaStore returned an unbound publication URI");
       synchronized(this){job.publicationUri=uri.toString();persist(job);}
       checkCancellation(job);
       long count=0;
       try(InputStream source=new FileInputStream(job.path);
-          OutputStream dest=app.getContentResolver().openOutputStream(uri,"w")){
+          OutputStream dest=media.write(uri)){
         if(dest==null){
           failure="downloads_write_denied";
           return;
@@ -556,17 +604,27 @@ final class TransferStore {
         failure="publication_size_mismatch";
         return;
       }
+      Uri scoped=MediaStore.setIncludePending(uri);
+      PublicationIdentity pending;
+      try{
+        pending=verifiedBytes(job,scoped,true);
+      }catch(InterruptedException cancelled){throw cancelled;}
+      catch(Exception integrity){
+        failure="pending_destination_not_verified";
+        return;
+      }
       ContentValues release=new ContentValues();
       release.put(MediaStore.MediaColumns.IS_PENDING,0);
       synchronized(this){
         checkCancellation(job);
         // Serialize the last cancellable check with the durable release
         // gate. A lost provider reply after this point cannot prove abort.
+        job.pendingVerified=true;
         job.releaseStarted=true;
         persist(job);
         releaseAttempted=true;
       }
-      if(app.getContentResolver().update(uri,release,null,null)!=1){
+      if(media.update(scoped,release,PENDING_SELECTION,pending.pendingArguments())!=1){
         failure="downloads_commit_denied";
         return;
       }
