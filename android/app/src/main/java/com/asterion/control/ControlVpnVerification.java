@@ -53,21 +53,9 @@ final class ControlVpnVerification {
                         throw new IllegalStateException("ip_result_too_large");
                     bytes.write(chunk,0,n);
                 }
-                String ip=new JSONObject(
-                    new String(bytes.toByteArray(),StandardCharsets.UTF_8))
-                    .getString("ip");
-                if(ipv6){
-                    if(!ip.matches("[0-9a-fA-F:]+")||!ip.contains(":"))throw new IllegalStateException("invalid_ipv6_response");
-                    InetAddress addr=InetAddress.getByName(ip);
-                    if(!(addr instanceof Inet6Address))throw new IllegalStateException("invalid_ipv6_family");
-                    return addr.getHostAddress();
-                }
-                if(!ip.matches("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}"))
-                    throw new IllegalStateException("invalid_ipv4_response");
-                for(String piece:ip.split("\\.")){
-                    int octet=Integer.parseInt(piece);
-                    if(octet>255)throw new IllegalStateException("invalid_ipv4_octet");
-                }
+                String ip=VpnEvidencePolicy.observedPublicAddress(new JSONObject(
+                    new String(bytes.toByteArray(),StandardCharsets.UTF_8)).getString("ip"),ipv6);
+                if(ip.isEmpty())throw new IllegalStateException("public_ip_response_not_global");
                 return ip;
             }
         }finally{if(conn!=null)conn.disconnect();}
@@ -111,25 +99,15 @@ final class ControlVpnVerification {
                     try(InputStream in=connection.getInputStream()){
                         byte[] raw=in.readNBytes(4097);
                         if(raw.length<=4096){
-                            String report=new String(raw,StandardCharsets.UTF_8);
-                            for(String line:report.split("\\R")){
-                                if(line.startsWith("ip="))traceIp=line.substring(3).strip();
-                                if(line.startsWith("loc="))country=line.substring(4).strip();
-                            }
+                            String[] observed=VpnEvidencePolicy.traceObservation(new String(raw,StandardCharsets.UTF_8));
+                            traceIp=observed[0];country=observed[1];
                         }
                     }
                 }
             }catch(Exception unavailable){country="";}
             finally{if(connection!=null)connection.disconnect();}
-            boolean matches=false;
-            try{
-                if(traceIp.matches("[0-9a-fA-F:.]+")){
-                    InetAddress reported=android.net.InetAddresses.parseNumericAddress(traceIp);
-                    matches=(!ipv4.isEmpty()&&reported.equals(android.net.InetAddresses.parseNumericAddress(ipv4)))||
-                        (!ipv6.isEmpty()&&reported.equals(android.net.InetAddresses.parseNumericAddress(ipv6)));
-                }
-            }catch(Exception invalid){}
-            if(!matches||!VpnEvidencePolicy.validExitCountry(country))country="";
+            boolean matches=!traceIp.isEmpty()&&(traceIp.equals(ipv4)||traceIp.equals(ipv6));
+            if(!matches)country="";
             Egress afterEgress=readEgress(before.network);
             RouteSnapshot after=new RouteSnapshot(context);
             JSONObject tunnelAfter=ControlPrivateVpn.status(context);
@@ -159,7 +137,8 @@ final class ControlVpnVerification {
             long age=now-prefs.getLong("exit_normal_time",-1);
             boolean comparable=VpnEvidencePolicy.sameBaseline(handle,prefs.getLong("exit_normal_network",0),
                 boot,prefs.getInt("exit_normal_boot",-1),age,BASELINE_MAX_AGE_MS);
-            boolean ourTunnel=tunnelAfter.optBoolean("verified_active_tunnel");
+            boolean ourTunnel=measuredPeer(tunnelBefore,tunnelAfter);
+            receipt.put("tunnel_traffic_observed_during_measurement",ourTunnel);
             boolean fullRoute=VpnEvidencePolicy.fullRoute(before.vpn,before.validated,before.covered4,before.covered6,before.dns);
             if(!profile.isEmpty()&&ourTunnel&&fullRoute&&!country.isEmpty()){
                 boolean retained=false;
@@ -251,7 +230,7 @@ final class ControlVpnVerification {
 
     private static final class RouteSnapshot{
         final Network network;final long underlay;final boolean vpn,validated,default4,default6,covered4,covered6,privateDns;
-        final String transport;final int dns;final byte[] pairedException;
+        final String transport,privateDnsServer;final int dns;final byte[] pairedException;
         final java.util.List<String> routeIdentity,dnsIdentity;
         long physicalHandle(Context context){
             if(!vpn)return network.getNetworkHandle();
@@ -310,6 +289,7 @@ final class ControlVpnVerification {
             covered4=VpnRouteScope.coversExcept(routes,4,pairedException!=null&&pairedException.length==4?pairedException:null);
             covered6=VpnRouteScope.coversExcept(routes,16,pairedException!=null&&pairedException.length==16?pairedException:null);
             dns=link.getDnsServers().size();privateDns=link.isPrivateDnsActive();
+            privateDnsServer=link.getPrivateDnsServerName();
             routeIdentity=new java.util.ArrayList<>();for(RouteInfo r:link.getRoutes())routeIdentity.add(r.toString());
             java.util.Collections.sort(routeIdentity);
             dnsIdentity=new java.util.ArrayList<>();for(InetAddress addr:link.getDnsServers())dnsIdentity.add(addr.getHostAddress());
@@ -319,7 +299,7 @@ final class ControlVpnVerification {
             network.equals(other.network)&&vpn==other.vpn&&validated==other.validated&&
             transport.equals(other.transport)&&default4==other.default4&&default6==other.default6&&
             covered4==other.covered4&&covered6==other.covered6&&Arrays.equals(pairedException,other.pairedException)&&
-            dns==other.dns&&privateDns==other.privateDns&&routeIdentity.equals(other.routeIdentity)&&dnsIdentity.equals(other.dnsIdentity);}
+            dns==other.dns&&privateDns==other.privateDns&&java.util.Objects.equals(privateDnsServer,other.privateDnsServer)&&routeIdentity.equals(other.routeIdentity)&&dnsIdentity.equals(other.dnsIdentity);}
     }
 
     /** Must run off UI thread and only after an explicit owner button press. */

@@ -65,6 +65,53 @@ final class VpnEvidencePolicy {
         return code!=null&&code.matches("[A-Z]{2}")&&
             java.util.Arrays.asList(java.util.Locale.getISOCountries()).contains(code);
     }
+    static String observedPublicAddress(String value,boolean ipv6){
+        if(value==null||value.isEmpty()||value.length()>45)return "";
+        try {
+            if(ipv6){
+                if(!value.matches("[0-9A-Fa-f:]+")||!value.contains(":"))return "";
+                java.net.InetAddress address=java.net.InetAddress.getByName(value);
+                if(!(address instanceof java.net.Inet6Address))return "";
+                byte[] b=address.getAddress();
+                // Only global-unicast observations; not local, transition
+                // mapped, documentation or deprecated 6to4 values.
+                if((b[0]&0xe0)!=0x20||(b[0]==0x20&&b[1]==2)||
+                   (b[0]==0x20&&b[1]==1&&b[2]==0x0d&&(b[3]&255)==0xb8)||
+                   (b[0]==0x3f&&(b[1]&0xf0)==0xf0))return "";
+                return address.getHostAddress();
+            }
+            String[] parts=value.split("\\.",-1);
+            if(parts.length!=4)return "";
+            int[] b=new int[4];
+            for(int i=0;i<4;i++){
+                if(!parts[i].matches("0|[1-9][0-9]{0,2}"))return "";
+                b[i]=Integer.parseInt(parts[i]);if(b[i]>255)return "";
+            }
+            int x=b[0],y=b[1],z=b[2];
+            if(x==0||x==10||x==127||x>=224||(x==100&&y>=64&&y<=127)||
+               (x==169&&y==254)||(x==172&&y>=16&&y<=31)||
+               (x==192&&((y==168)||(y==0&&(z==0||z==2))||(y==88&&z==99)))||
+               (x==198&&(y==18||y==19||(y==51&&z==100)))||(x==203&&y==0&&z==113))return "";
+            return value;
+        }catch(java.net.UnknownHostException|NumberFormatException invalid){return "";}
+    }
+
+    static String[] traceObservation(String body){
+        String address=null,country=null;
+        if(body==null)return new String[]{"",""};
+        for(String line:body.split("\\R")){
+            if(line.startsWith("ip=")){
+                if(address!=null)return new String[]{"",""};
+                String raw=line.substring(3);
+                address=observedPublicAddress(raw,raw.contains(":"));
+            }else if(line.startsWith("loc=")){
+                if(country!=null)return new String[]{"",""};
+                country=line.substring(4);
+            }
+        }
+        if(address==null||address.isEmpty()||!validExitCountry(country))return new String[]{"",""};
+        return new String[]{address,country};
+    }
     static boolean sameExitProfile(String observed,String current){
         return observed!=null&&!observed.isEmpty()&&observed.equals(current);
     }

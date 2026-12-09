@@ -69,6 +69,16 @@ public final class VpnEvidencePolicyTest {
         expect(false,VpnEvidencePolicy.validExitCountry("ZZ"));
         expect(false,VpnEvidencePolicy.validExitCountry("jp"));
         expect(false,VpnEvidencePolicy.validExitCountry("JP\n"));
+        expect("1.1.1.1",VpnEvidencePolicy.observedPublicAddress("1.1.1.1",false));
+        for(String invalid:java.util.List.of("010.0.0.1","127.0.0.1","100.64.1.2","192.0.2.1",
+            "198.18.0.1","203.0.113.1","8.8.8.256","8.8.8.8\n","::ffff:8.8.8.8"))
+            expect("",VpnEvidencePolicy.observedPublicAddress(invalid,false));
+        for(String invalid:java.util.List.of("::1","fc00::1","2001:db8::1","3fff::1","2002::1","fe80::1%12"))
+            expect("",VpnEvidencePolicy.observedPublicAddress(invalid,true));
+        expect("2606:4700:4700:0:0:0:0:1111",VpnEvidencePolicy.observedPublicAddress("2606:4700:4700::1111",true));
+        expect("JP",VpnEvidencePolicy.traceObservation("ip=1.1.1.1\nloc=JP\n")[1]);
+        expect("",VpnEvidencePolicy.traceObservation("ip=1.1.1.1\nloc=JP\nloc=US\n")[1]);
+        expect("",VpnEvidencePolicy.traceObservation("ip=192.168.0.1\nloc=JP\n")[1]);
         expect(false,VpnEvidencePolicy.sameExitProfile("",""));
         expect(false,VpnEvidencePolicy.sameExitProfile("observed","changed"));
         expect(true,VpnEvidencePolicy.sameExitProfile("observed","observed"));
