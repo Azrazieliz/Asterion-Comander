@@ -10,6 +10,13 @@ final class PartnerDispatchPolicy {
   static boolean approved(String expected,String current,String signer){
     return expected!=null&&!expected.isEmpty()&&expected.equals(current)&&expected.equals(signer);
   }
+  static String routeConflict(boolean available,boolean versionMatches,boolean selectedRoute,int advertisedNames){
+    if(!available)return "signed_capabilities_unavailable";
+    if(!versionMatches)return "signed_partner_contract_changed";
+    if(advertisedNames>1)return "ambiguous_partner_action_name";
+    if(advertisedNames!=1||!selectedRoute)return "action_not_advertised";
+    return null;
+  }
   static boolean sameOperationAuthority(String savedEpoch,long savedVersion,long savedUpdate,
       String currentEpoch,long currentVersion,long currentUpdate){
     return savedEpoch!=null&&!savedEpoch.isEmpty()&&savedEpoch.equals(currentEpoch)&&

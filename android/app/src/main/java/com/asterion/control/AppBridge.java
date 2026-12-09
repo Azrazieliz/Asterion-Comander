@@ -322,19 +322,25 @@ final class AppBridge {
           .put("status",old.substring(binding.length()+1)).put("request_id",requestId);
     }
     JSONObject pack=capabilities(ctx,pkg,expected);
-    boolean advertised=false;
+    boolean matchingRoute=false;
+    int routesWithAction=0;
     JSONArray actions=pack.optJSONArray("actions");
-    if(pack.optBoolean("ok",false)&&pack.optBoolean("capabilities_available",false)&&actions!=null&&
-       (selectedIntent==null||pack.optInt("pack_version",0)==selectedPack))
+    boolean available=pack.optBoolean("ok",false)&&pack.optBoolean("capabilities_available",false)&&actions!=null;
+    boolean currentContract=selectedIntent==null||pack.optInt("pack_version",0)==selectedPack;
+    if(available)
       for(int i=0;i<actions.length();i++){
         JSONObject offered=actions.optJSONObject(i);
-        if(offered!=null&&action.equals(offered.optString("name",""))&&
-           (selectedIntent==null||(selectedIntent.equals(offered.optString("intent",""))&&
-             selectedModule.equals(offered.optString("module","")))))advertised=true;
+        if(offered==null||!action.equals(offered.optString("name","")))continue;
+        routesWithAction++;
+        if(selectedIntent==null||(selectedIntent.equals(offered.optString("intent",""))&&
+            java.util.Objects.equals(selectedModule,offered.optString("module",""))))matchingRoute=true;
       }
-    if(!advertised)return new JSONObject().put("ok",false).put("package",pkg)
-      .put("request_id",requestId).put("status","not_dispatched")
-      .put("reason",pack.optBoolean("capabilities_available",false)?"action_not_advertised":"signed_capabilities_unavailable")
+    // Binder v1 receives just the action name. Owner selection does not
+    // disambiguate a partner pack that maps that name to different routes,
+    // because the receiver cannot see which route was selected.
+    String reason=PartnerDispatchPolicy.routeConflict(available,currentContract,matchingRoute,routesWithAction);
+    if(reason!=null)return new JSONObject().put("ok",false).put("package",pkg)
+      .put("request_id",requestId).put("status","not_dispatched").put("reason",reason)
       .put("dispatch_attempted",false).put("retry_safe",true);
     requireCurrentApproval(ctx,pkg,expected);
     synchronized(LOCK){

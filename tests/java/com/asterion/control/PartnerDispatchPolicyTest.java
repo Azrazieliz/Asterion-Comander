@@ -13,6 +13,11 @@ public final class PartnerDispatchPolicyTest {
     check(!PartnerDispatchPolicy.approved("a","b","a"));
     check(!PartnerDispatchPolicy.approved("a","a","b"));
     check(!PartnerDispatchPolicy.approved("","",""));
+    check(PartnerDispatchPolicy.routeConflict(true,true,true,1)==null);
+    check("ambiguous_partner_action_name".equals(PartnerDispatchPolicy.routeConflict(true,true,true,2)));
+    check("signed_partner_contract_changed".equals(PartnerDispatchPolicy.routeConflict(true,false,true,1)));
+    check("action_not_advertised".equals(PartnerDispatchPolicy.routeConflict(true,true,false,1)));
+    check("signed_capabilities_unavailable".equals(PartnerDispatchPolicy.routeConflict(false,true,true,1)));
     check(PartnerDispatchPolicy.sameOperationAuthority("grant",5,15,"grant",5,15));
     check(!PartnerDispatchPolicy.sameOperationAuthority("grant",5,15,"new-grant",5,15));
     check(!PartnerDispatchPolicy.sameOperationAuthority("grant",5,15,"grant",6,15));
