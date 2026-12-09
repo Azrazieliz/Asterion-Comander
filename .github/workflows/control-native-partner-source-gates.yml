@@ -10,6 +10,7 @@ on:
     paths:
       - 'requirements.txt'
       - 'asterion_remote/static/**'
+      - 'asterion_remote/app.py'
       - 'tests/web/transfer_ui_test.cjs'
       - 'tests/web/screen_frame_test.cjs'
       - 'tests/web/nexus_original_test.cjs'
@@ -52,6 +53,7 @@ on:
     paths:
       - 'requirements.txt'
       - 'asterion_remote/static/**'
+      - 'asterion_remote/app.py'
       - 'tests/web/transfer_ui_test.cjs'
       - 'tests/web/screen_frame_test.cjs'
       - 'tests/web/nexus_original_test.cjs'
