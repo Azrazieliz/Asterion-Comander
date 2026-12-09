@@ -193,7 +193,7 @@ def save_transfer_receipt(row: dict) -> dict:
     fields=("id","state","pc_name","android_name","bytes_sent","size",
             "created_at","updated_at","result","error","transport","recovered_bytes",
             "phone_transfer_id","sha256","direction","export_id","destination_key","pairing_key",
-            "publication_pending","source_key","transfer_protocol",
+            "publication_pending","staging_file_key","prefix_sha256","source_key","transfer_protocol",
             "expected_export_name","expected_export_size","expected_export_sha256")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):
@@ -217,7 +217,7 @@ def save_transfer_receipt(row: dict) -> dict:
                     # every update; neither a restart nor a stale caller may
                     # silently replace the authorized source or phone.
                     for field in ("direction","source_key","pairing_key","destination_key","export_id",
-                                  "phone_transfer_id","sha256","transfer_protocol",
+                                  "phone_transfer_id","sha256","transfer_protocol","staging_file_key",
                                   "expected_export_name","expected_export_size","expected_export_sha256"):
                         if field in previous and previous[field]!=record.get(field):
                             raise ValueError("Transfer receipt identity changed")
@@ -227,6 +227,11 @@ def save_transfer_receipt(row: dict) -> dict:
                         record.get("bytes_sent",0)<previous.get("bytes_sent",0)):
                         db.execute("COMMIT")
                         return previous
+                    if ("prefix_sha256" in previous and
+                        (not record.get("prefix_sha256") or
+                         (record.get("bytes_sent",0)==previous.get("bytes_sent",0) and
+                          record["prefix_sha256"]!=previous["prefix_sha256"]))):
+                        raise ValueError("Verified transfer prefix changed")
                 db.execute("INSERT INTO transfer_receipts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET worker_epoch=excluded.worker_epoch,receipt=excluded.receipt",
                            (ident,_EPOCH,encoded))
                 db.execute("COMMIT")

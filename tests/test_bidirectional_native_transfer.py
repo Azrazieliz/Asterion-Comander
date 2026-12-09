@@ -286,6 +286,105 @@ def test_local_publication_recovery_never_accepts_modified_destination(receiver,
     assert resumed["state"]=="outcome_unknown"
     assert peer.routes==[] and dest.read_bytes()==b"x"*len(DATA)
 
+def test_local_publication_recovery_rejects_identical_external_target_after_intent(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"identical-external-target.bin"
+    def interrupt_before_publication(part,target):
+        raise OSError("lost process after recording intent, before publication")
+    monkeypatch.setattr(t,"_publish_export",interrupt_before_publication)
+    row=receive(dest)
+    assert row["state"]=="outcome_unknown" and row["publication_pending"] is True
+    assert journal.get_transfer_receipt(row["id"])["staging_file_key"]==row["staging_file_key"]
+    assert not dest.exists()
+    dest.write_bytes(DATA)  # Work performed independently, on a different file.
+    peer.routes.clear()
+    monkeypatch.setattr(t,"_jobs",{})
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="outcome_unknown"
+    assert "verified staged transfer object" in resumed["error"]
+    assert peer.routes==[] and dest.read_bytes()==DATA
+
+def test_recovery_replays_flushed_but_uncommitted_suffix_from_exact_offset(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"receipt-lost-after-fsync.bin"
+    update=t._update
+    checkpoint=512*1024
+    def interrupt_checkpoint(key,**values):
+        if values.get("bytes_sent")==checkpoint*2:
+            raise OSError("lost receipt after stage flush")
+        return update(key,**values)
+    monkeypatch.setattr(t,"_update",interrupt_checkpoint)
+    row=receive(dest)
+    part=next(tmp_path.glob(".asterion-export-*.part"))
+    assert row["state"]=="outcome_unknown" and row["bytes_sent"]==checkpoint
+    assert part.read_bytes()==DATA[:checkpoint*2]
+    with part.open("r+b") as output:
+        output.seek(checkpoint)
+        output.write(b"changed uncommitted data")
+    monkeypatch.setattr(t,"_update",update)
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.offsets.clear()
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="completed" and resumed["recovered_bytes"]==checkpoint
+    assert peer.offsets==[checkpoint,2*checkpoint] and dest.read_bytes()==DATA
+
+def test_recovery_repairs_corrupt_committed_prefix_on_same_staged_object(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"repaired-partial.bin"
+    checkpoint=512*1024
+    peer.fail_at=checkpoint
+    row=receive(dest)
+    assert row["bytes_sent"]==checkpoint
+    part=next(tmp_path.glob(".asterion-export-*.part"))
+    with part.open("r+b") as output:
+        output.write(b"damaged")
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.fail_at=None
+    peer.offsets.clear()
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="completed" and resumed["recovered_bytes"]==checkpoint
+    assert peer.offsets==[0,checkpoint,checkpoint*2] and dest.read_bytes()==DATA
+
+def test_recovery_never_writes_to_substituted_staging_file(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"substituted-partial.bin"
+    peer.fail_at=512*1024
+    row=receive(dest)
+    part=next(tmp_path.glob(".asterion-export-*.part"))
+    independent=tmp_path/"independent.partial"
+    independent.write_bytes(part.read_bytes())
+    independent.replace(part)
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.fail_at=None
+    peer.offsets.clear()
+    resumed=receive(dest,expected_id=row["id"])
+    assert resumed["state"]=="outcome_unknown" and "staging receipt" in resumed["error"]
+    assert not dest.exists() and peer.offsets==[] and part.read_bytes()==DATA[:512*1024]
+
+def test_legacy_partial_checks_original_prefix_before_upgrading_receipt(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"legacy-partial.bin"
+    checkpoint=512*1024
+    peer.fail_at=checkpoint
+    row=receive(dest)
+    db=journal._connection()
+    try:
+        encoded=db.execute("SELECT receipt FROM transfer_receipts WHERE id=?",(row["id"],)).fetchone()[0]
+        old=json.loads(encoded)
+        old.pop("staging_file_key");old.pop("prefix_sha256")
+        db.execute("UPDATE transfer_receipts SET receipt=? WHERE id=?",(json.dumps(old),row["id"]))
+        db.commit()
+    finally:
+        db.close()
+    monkeypatch.setattr(t,"_jobs",{})
+    peer.fail_at=None
+    peer.offsets.clear()
+    result=receive(dest,expected_id=row["id"])
+    assert result["state"]=="completed" and dest.read_bytes()==DATA
+    assert peer.offsets==[0,checkpoint,checkpoint*2]
+    saved=journal.get_transfer_receipt(row["id"])
+    assert saved["staging_file_key"] and saved["prefix_sha256"]==SHA
+
 def test_repeat_receive_does_not_resume_after_uncertain_reply(receiver,tmp_path,monkeypatch):
     peer,receive=receiver
     dest=tmp_path/"interrupted.bin"

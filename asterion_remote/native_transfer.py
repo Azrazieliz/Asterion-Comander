@@ -754,12 +754,21 @@ def _read_export_chunk(client,meta,offset,length):
         raise ValueError("Export chunk checksum mismatch")
     return chunk
 
-def _digest_file(path,expected_size,cancel):
+def _file_object_key(info):
+    """Private, rename-stable identity for a regular staged file."""
+    if not stat.S_ISREG(info.st_mode) or info.st_ino<=0:
+        raise ValueError("File system cannot identify the staged transfer object")
+    key=(info.st_dev,info.st_ino,getattr(info,"st_birthtime_ns",None))
+    return hashlib.sha256(repr(key).encode("ascii")).hexdigest()
+
+def _digest_file(path,expected_size,cancel,*,file_key=None):
     digest=hashlib.sha256()
     total=0
     before=path.lstat()
     if not stat.S_ISREG(before.st_mode) or before.st_size!=expected_size:
         raise ValueError("Destination is not the expected regular file")
+    if file_key is not None and _file_object_key(before)!=file_key:
+        raise ValueError("Destination is not the verified staged transfer object")
     with path.open("rb") as f:
         opened=os.fstat(f.fileno())
         if _source_signature(opened)!=_source_signature(before):
@@ -771,6 +780,50 @@ def _digest_file(path,expected_size,cancel):
     if total!=expected_size or _source_signature(path.lstat())!=_source_signature(before):
         raise ValueError("Destination changed during verification")
     return digest.hexdigest()
+
+def _resume_export_prefix(output,route,meta,row,offset,stage_key,cancel):
+    """Hash the durable prefix; repair damage in our own staged object only."""
+    expected,retained_key=row.get("prefix_sha256"),row.get("staging_file_key")
+    if (retained_key is not None or expected is not None) and (
+        retained_key!=stage_key or not isinstance(expected,str)
+        or not re.fullmatch(r"[a-f0-9]{64}",expected)):
+        raise ValueError("Invalid retained staging receipt")
+    checksum=hashlib.sha256()
+    remaining=offset
+    while remaining:
+        if cancel.is_set():raise InterruptedError("Cancelled")
+        chunk=output.read(min(1024*1024,remaining))
+        if not chunk:raise ValueError("Partial file truncated")
+        checksum.update(chunk);remaining-=len(chunk)
+    if expected is not None and checksum.hexdigest()==expected:
+        return checksum
+    if offset==0:
+        if expected is not None:raise ValueError("Invalid empty-prefix checksum")
+        return checksum
+
+    # Older receipts did not record a prefix digest. Check every retained
+    # byte directly against the original before adopting that staged file.
+    # For new, already-bound objects, repair corrupt chunks in place.
+    repaired=False
+    checksum=hashlib.sha256()
+    for start in range(0,offset,meta["chunk_max"]):
+        if cancel.is_set():raise InterruptedError("Cancelled")
+        length=min(meta["chunk_max"],offset-start)
+        chunk=_read_export_chunk(route,meta,start,length)
+        if cancel.is_set():raise InterruptedError("Cancelled")
+        output.seek(start)
+        if output.read(length)!=chunk:
+            if expected is None:
+                raise ValueError("Legacy partial differs from the original; no repair attempted")
+            output.seek(start)
+            output.write(chunk)
+            repaired=True
+        checksum.update(chunk)
+    if expected is not None and checksum.hexdigest()!=expected:
+        raise ValueError("Recovered prefix differs from its durable original checksum")
+    if repaired:
+        output.flush();os.fsync(output.fileno())
+    return checksum
 
 def _publish_export(part,dest):
     # No overwrite, including a race after admission. Windows rename fails
@@ -795,20 +848,20 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 if expected_export is not None and retained!=expected_export:
                     raise ValueError("Batch export snapshot binding changed")
                 expected_export=retained
-            # A durable publication-intent receipt proves that all selected
-            # bytes were staged and verified before the no-clobber rename.
-            # If the process died after publication, reconcile that exact
-            # destination locally even if the phone is currently unavailable.
+            # A durable publication-intent receipt binds the verified bytes
+            # AND the exact staged object. Matching content alone cannot prove
+            # that finalization published an independently created target.
             # Never initiate a new transfer, overwrite or publish on this path.
             if row.get("publication_pending") is True and (dest.exists() or dest.is_symlink()):
-                size,digest=row.get("size"),row.get("sha256")
+                size,digest,stage_key=row.get("size"),row.get("sha256"),row.get("staging_file_key")
                 if (type(size) is not int or not 0<=size<=TRANSFER_LIMIT or
                     row.get("bytes_sent")!=size or not isinstance(digest,str) or
-                    not re.fullmatch(r"[a-f0-9]{64}",digest)):
+                    not re.fullmatch(r"[a-f0-9]{64}",digest) or
+                    not isinstance(stage_key,str) or not re.fullmatch(r"[a-f0-9]{64}",stage_key)):
                     raise ValueError("Invalid publication recovery receipt")
                 if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
                     raise ValueError("Destination or phone authorization changed")
-                if _digest_file(dest,size,cancel)!=digest:
+                if _digest_file(dest,size,cancel,file_key=stage_key)!=digest:
                     raise ValueError("Existing destination checksum differs")
                 if cancel.is_set():
                     raise InterruptedError("Cancelled")
@@ -854,29 +907,29 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                         raise ValueError("Retained partial bytes unavailable")
                     fd=os.open(part,flags,0o600)
                 with os.fdopen(fd,"r+b") as output:
-                    offset=os.fstat(output.fileno()).st_size
-                    if size-offset>shutil.disk_usage(dest.parent).free:
-                        raise OSError("Insufficient Windows storage to finish receiving this file")
-                    if not row.get("bytes_sent",0)<=offset<=size:
+                    opened=os.fstat(output.fileno())
+                    stage_key=_file_object_key(opened)
+                    offset=row.get("bytes_sent",0)
+                    if not 0<=offset<=opened.st_size<=size:
                         raise ValueError("Retained partial offset changed")
-                    # Re-hash all locally retained bytes before resuming.
-                    checksum=hashlib.sha256()
-                    output.seek(0)
-                    remaining=offset
-                    while remaining:
-                        if cancel.is_set():raise InterruptedError("Cancelled")
-                        chunk=output.read(min(1024*1024,remaining))
-                        if not chunk:raise ValueError("Partial file truncated")
-                        checksum.update(chunk);remaining-=len(chunk)
+                    if size-opened.st_size>shutil.disk_usage(dest.parent).free:
+                        raise OSError("Insufficient Windows storage to finish receiving this file")
+                    checksum=_resume_export_prefix(output,route,meta,row,offset,stage_key,cancel)
+                    _update(key,bytes_sent=offset,recovered_bytes=offset,transport=route.route,
+                            staging_file_key=stage_key,prefix_sha256=checksum.hexdigest())
+                    # Bytes past the retained checkpoint were not committed
+                    # to the journal. Recover from the exact durable offset.
+                    if opened.st_size>offset:
+                        output.truncate(offset);output.flush();os.fsync(output.fileno())
                     output.seek(offset)
-                    _update(key,bytes_sent=offset,recovered_bytes=offset,transport=route.route)
                     while offset<size:
                         if cancel.is_set():raise InterruptedError("Cancelled")
                         length=min(meta["chunk_max"],size-offset)
                         chunk=_read_export_chunk(route,meta,offset,length)
+                        if cancel.is_set():raise InterruptedError("Cancelled")
                         output.write(chunk);output.flush();os.fsync(output.fileno())
                         checksum.update(chunk);offset+=len(chunk)
-                        _update(key,bytes_sent=offset,transport=route.route)
+                        _update(key,bytes_sent=offset,transport=route.route,prefix_sha256=checksum.hexdigest())
                     if checksum.hexdigest()!=digest:
                         raise ValueError("Complete export checksum mismatch")
                 _update(key,state="verifying",bytes_sent=size)
@@ -884,7 +937,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
                     raise ValueError("Destination or phone authorization changed")
                 # Recheck the staged file itself, not just the streamed hash.
-                if _digest_file(part,size,cancel)!=digest:
+                if _digest_file(part,size,cancel,file_key=stage_key)!=digest:
                     raise ValueError("Staged Windows file checksum mismatch")
                 # Persist verified intent before the only publication step.
                 # A crash at any later instruction can be reconciled without
@@ -893,8 +946,10 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 if cancel.is_set():raise InterruptedError("Cancelled")
                 if safe_path(str(dest))!=dest or (phone_pairing() or {}).get("token")!=paired["token"]:
                     raise ValueError("Destination or phone authorization changed")
+                if _file_object_key(part.lstat())!=stage_key:
+                    raise ValueError("Staged Windows file changed before publication")
                 _publish_export(part,dest)
-                if _digest_file(dest,size,threading.Event())!=digest:
+                if _digest_file(dest,size,threading.Event(),file_key=stage_key)!=digest:
                     raise ValueError("Published Windows checksum mismatch")
             _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
                 "name":dest.name,"size":size,"sha256":digest,"verified":True,
