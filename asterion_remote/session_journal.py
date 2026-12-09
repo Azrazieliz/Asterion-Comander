@@ -174,7 +174,7 @@ def progress(ident: str, *, state: str, current_step: int = 0,
 
 def record_partner_reference(ident,index,package,operation_id,state):
     admitted={"reserved","accepted","queued","running","in_progress","paused","ready",
-              "cancel_requested","completed","outcome_unknown","not_dispatched"}
+              "cancel_requested","completed","failed","rejected","cancelled","outcome_unknown","not_dispatched"}
     if (not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80 or
         not isinstance(package,str) or len(package)>180 or
         not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){1,12}",package) or
@@ -198,7 +198,7 @@ def record_partner_reference(ident,index,package,operation_id,state):
             else:
                 if not existing or existing[:2]!=(package,operation_id):
                     raise ValueError("Original partner operation does not match")
-                if existing[2] not in ("completed","not_dispatched"):
+                if existing[2] not in ("completed","failed","rejected","cancelled","not_dispatched"):
                     db.execute("UPDATE session_partner_operations SET state=?,updated_at_ms=? WHERE session_id=? AND step_index=?",
                                (state,now,ident,index))
             db.commit()

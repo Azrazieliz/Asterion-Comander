@@ -31,6 +31,12 @@ class PartnerOutcomeUnknown(RuntimeError):
     """The original operation may have been submitted. Never send it again."""
 
 
+class PartnerDisposition(ValueError):
+    def __init__(self,state):
+        super().__init__("Partner operation "+state.replace("_"," "))
+        self.state=state
+
+
 def _valid_partner_package(value):
     return isinstance(value,str) and len(value)<=180 and _PARTNER_PACKAGE.fullmatch(value) is not None
 
@@ -247,13 +253,13 @@ def _exact_partner_receipt(response,package,operation_id):
         raise PartnerOutcomeUnknown("Partner receipt identity could not be verified")
     status=row.get("status")
     if row.get("dispatch_attempted") is False and row.get("retry_safe") is True:
-        raise ValueError("Partner action was not admitted")
+        raise PartnerDisposition("not_dispatched")
     detail=row.get("result")
     if (row.get("ok") is not True or not isinstance(detail,dict) or
         detail.get("request_id")!=operation_id or detail.get("status")!=status):
         if (isinstance(detail,dict) and detail.get("request_id")==operation_id and
             detail.get("status")==status and status in ("failed","rejected","cancelled")):
-            raise ValueError("The exact partner operation did not succeed")
+            raise PartnerDisposition(status)
         raise PartnerOutcomeUnknown("Partner did not confirm the exact requested operation")
     return status
 
@@ -286,7 +292,12 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
             if status!="completed" and status not in _PARTNER_PENDING:
                 raise PartnerOutcomeUnknown("Partner did not confirm an admitted action")
             session_journal.record_partner_reference(key,index,package,operation_id,status)
-        except (HTTPException,OSError,PartnerOutcomeUnknown) as exc:
+        except PartnerDisposition as exc:
+            try:session_journal.record_partner_reference(key,index,package,operation_id,exc.state)
+            except Exception as journal_error:
+                raise PartnerOutcomeUnknown("Partner disposition could not be made durable") from journal_error
+            raise
+        except Exception as exc:
             try:session_journal.record_partner_reference(key,index,package,operation_id,"outcome_unknown")
             except Exception:pass  # The earlier durable claim remains.
             raise PartnerOutcomeUnknown("Partner dispatch acknowledgement unavailable") from exc
@@ -305,7 +316,11 @@ def _perform_partner(step,key,index,results,pairing,cancel,deadline,authority_ch
         response=phone_request("/app-bridge/operation","POST",
             {"package":package,"request_id":operation_id,"cancel":False},
             timeout=min(6.0,max(.5,remaining)),expected_pairing=pairing)
-        status=_exact_partner_receipt(response,package,operation_id)
+        try:status=_exact_partner_receipt(response,package,operation_id)
+        except PartnerDisposition as exc:
+            if "from_step" in p and exc.state!="not_dispatched":
+                session_journal.record_partner_reference(key,p["from_step"],package,operation_id,exc.state)
+            raise
         if cancel.is_set():raise InterruptedError("Workflow cancelled during observation")
         if time.monotonic()>end:raise TimeoutError("Partner reply arrived after the observation deadline")
         if status=="completed":
