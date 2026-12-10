@@ -39,7 +39,7 @@ final class PhoneDisplayRelay implements AutoCloseable {
   }
   void networkChanged(){
     Socket sock=active;Network source=boundNetwork;
-    if(sock!=null&&source!=null&&!source.equals(networkManager.getActiveNetwork()))closeSocket(sock);
+    if(sock!=null&&source!=null&&!source.equals(PhoneDirectMcp.authenticatedNetwork(owner)))closeSocket(sock);
   }
   void retireCapture(){authenticated=false;closeSocket(active);}
   org.json.JSONObject status()throws Exception{
@@ -78,15 +78,14 @@ final class PhoneDisplayRelay implements AutoCloseable {
     return !closed&&CaptureService.active&&owner.authenticatedSessionActive(pairing)&&
         ControlSecurityPolicy.canRemote(owner,"GET","/stream")&&
         ControlSecurityPolicy.canTool(owner,"control_phone_screen")&&
-        network!=null&&network.equals(networkManager.getActiveNetwork())&&
-        !route.isEmpty()&&PhoneDirectMcp.boundToNetwork(owner,network,route);
+        network!=null&&!route.isEmpty()&&PhoneDirectMcp.boundToNetwork(owner,network,route);
   }
   private void run(){
     long retry=500L;
     while(!closed&&!Thread.currentThread().isInterrupted()){
       try{
         String pairing=existingPairing();
-        Network network=networkManager.getActiveNetwork();
+        Network network=PhoneDirectMcp.authenticatedNetwork(owner);
         String route=PhoneDirectMcp.eligibleRoute(networkManager,network);
         if(!authorized(network,route,pairing)||CaptureService.currentFrame(2500L)==null){
           retry=500L;Thread.sleep(retry);continue;

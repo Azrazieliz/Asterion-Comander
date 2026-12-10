@@ -135,13 +135,13 @@ public final class AgentService extends Service {
         private final java.util.Map<android.net.Network,Boolean> validated=new java.util.HashMap<>();
         @Override public void onAvailable(android.net.Network network){
           ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
-          if(lanRefresh!=null)lanRefresh.networkChanged();
+          wakePrivateBridge();
         }
         @Override public void onLost(android.net.Network network){
           validated.remove(network);
           ControlPrivateVpn.observedPhysicalLanLoss(network);
           ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
-          if(lanRefresh!=null)lanRefresh.networkChanged();
+          wakePrivateBridge();
         }
         @Override public void onLinkPropertiesChanged(android.net.Network network,android.net.LinkProperties properties){
           if(lanRefresh!=null)lanRefresh.networkChanged();
@@ -150,7 +150,7 @@ public final class AgentService extends Service {
           boolean next=caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
           Boolean prior=validated.put(network,next);
           if(prior!=null&&prior!=next)ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
-          if(lanRefresh!=null)lanRefresh.networkChanged();
+          wakePrivateBridge();
         }
       };
       networkManager.registerNetworkCallback(new android.net.NetworkRequest.Builder()

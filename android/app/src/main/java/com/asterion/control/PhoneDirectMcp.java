@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 
-/** RPC over the active network, using the provisioned TLS pin and existing pairing. */
+/** RPC over an admitted, actually reachable network using the existing TLS pin and pairing. */
 final class PhoneDirectMcp {
   private static final String PATH="/phone/live";
   private static final String GUID="258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -46,6 +46,53 @@ final class PhoneDirectMcp {
     if(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))return "self_hosted_ethernet";
     return CellularEndpoint.isCellular(manager,network)?"self_hosted_cellular":"";
   }
+  /** Only the OS default route, or an already-visible validated physical
+   * alternative when no VPN is present or being established. No network
+   * requests, process binding, VPN bypass, or credential changes. */
+  static boolean routeAllowed(ConnectivityManager manager,Network network){
+    if(manager==null||network==null||eligibleRoute(manager,network).isEmpty())return false;
+    Network current=manager.getActiveNetwork();
+    if(current==null)return false;
+    if(network.equals(current))return true;
+    try{
+      android.net.NetworkCapabilities primary=manager.getNetworkCapabilities(current);
+      android.net.NetworkCapabilities candidate=manager.getNetworkCapabilities(network);
+      if(primary==null||candidate==null)return false;
+      boolean anyVpn=false,visible=false;
+      for(Network existing:manager.getAllNetworks()){
+        if(existing.equals(network))visible=true;
+        android.net.NetworkCapabilities caps=manager.getNetworkCapabilities(existing);
+        if(caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))
+          anyVpn=true;
+      }
+      return visible&&NativeRoutePolicy.alternativeAllowed(
+        primary.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+          &&!primary.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN),
+        anyVpn,ControlPrivateVpn.nativePhysicalFailoverAllowed(),
+        candidate.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+        candidate.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+          &&!candidate.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN));
+    }catch(Exception unavailable){return false;}
+  }
+  private static java.util.List<Network> candidateNetworks(ConnectivityManager manager){
+    java.util.List<Network> routes=new java.util.ArrayList<>();
+    if(manager==null)return routes;
+    Network primary=manager.getActiveNetwork();
+    if(!routeAllowed(manager,primary))return routes;
+    routes.add(primary);
+    try{
+      for(Network alternative:manager.getAllNetworks()){
+        if(!routes.contains(alternative)&&routeAllowed(manager,alternative))
+          routes.add(alternative);
+      }
+    }catch(Exception unavailable){/* keep only the original route */}
+    return routes;
+  }
+  static Network authenticatedNetwork(Context context){
+    ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
+    Network candidate=socketNetwork;
+    return boundToNetwork(context,candidate,eligibleRoute(manager,candidate))?candidate:null;
+  }
   private static volatile Context appContext;
   private static volatile long lastSuccess=0;
   private static volatile long lastWireResponseMs=0;
@@ -57,8 +104,7 @@ final class PhoneDirectMcp {
   private static final long HEARTBEAT_GRACE_MS=35000L;
   private static final Object RETRY=new Object();
   private static volatile long networkRevision=0;
-  private static Network observedNetwork;
-  private static String observedRoute="";
+  private static java.util.List<Network> observedNetworks=java.util.Collections.emptyList();
   private static Thread worker;
   private static AgentService requestedOwner;
   private PhoneDirectMcp(){}
@@ -77,17 +123,16 @@ final class PhoneDirectMcp {
     if(context!=null){
       ConnectivityManager manager=(ConnectivityManager)context.getSystemService(
         Context.CONNECTIVITY_SERVICE);
-      Network current=manager==null?null:manager.getActiveNetwork();
-      String route=eligibleRoute(manager,current);
+      java.util.List<Network> candidates=candidateNetworks(manager);
       synchronized(RETRY){
-        if(java.util.Objects.equals(current,observedNetwork)&&route.equals(observedRoute))return;
-        observedNetwork=current;observedRoute=route;
+        boolean invalid=socketNetwork!=null&&
+          (!routeAllowed(manager,socketNetwork)||!socketRoute.equals(eligibleRoute(manager,socketNetwork)));
+        if(candidates.equals(observedNetworks)&&!invalid)return;
+        observedNetworks=candidates;
         networkRevision++;
-        if(!route.isEmpty()&&current.equals(socketNetwork)&&route.equals(socketRoute)){
-          RETRY.notifyAll();return;
-        }
-        connected=false;
-        closeActiveSocket();
+        // Keep the successful alternative when the failing default reappears.
+        // A VPN transition, revocation or route loss still retires it immediately.
+        if(invalid){connected=false;closeActiveSocket();}
         RETRY.notifyAll();
       }
     }
@@ -111,12 +156,14 @@ final class PhoneDirectMcp {
     long age=android.os.SystemClock.elapsedRealtime()-lastWireElapsed;
     return !stop&&connected&&VpnEvidencePolicy.freshNativeWire(lastWireResponseMs,age,HEALTHY_WSS_WINDOW_MS)&&
         expected!=null&&expected.equals(socketNetwork)&&route.equals(socketRoute)&&
-        manager!=null&&expected.equals(manager.getActiveNetwork())&&route.equals(eligibleRoute(manager,expected));
+        routeAllowed(manager,expected)&&route.equals(eligibleRoute(manager,expected));
   }
   static JSONObject status()throws Exception{
     long age=android.os.SystemClock.elapsedRealtime()-lastWireElapsed;
+    Context context=appContext;
+    ConnectivityManager manager=context==null?null:context.getSystemService(ConnectivityManager.class);
     boolean fresh=connected&&lastWireResponseMs>0&&
-      age>=0&&age<=HEALTHY_WSS_WINDOW_MS;
+      age>=0&&age<=HEALTHY_WSS_WINDOW_MS&&routeAllowed(manager,socketNetwork);
     return new JSONObject().put("transport","direct_wss")
       .put("connected",fresh).put("socket_open",connected).put("phase",phase)
       .put("route",fresh?socketRoute:"")
@@ -130,16 +177,15 @@ final class PhoneDirectMcp {
   }
   private static void loop(AgentService owner){
     ConnectivityManager manager=(ConnectivityManager)owner.getSystemService(Context.CONNECTIVITY_SERVICE);
-    long retry=2800;
+    long retry=1000;
     try{
       while(!stop){
         long revision=networkRevision;
-        Network network=manager==null?null:manager.getActiveNetwork();
-        String route=eligibleRoute(manager,network);
-        if(route.isEmpty()){
+        java.util.List<Network> candidates=candidateNetworks(manager);
+        if(candidates.isEmpty()){
           phase="waiting_for_network";lastStage="network";lastError="";lastErrorDetail="";
-          retry=2800;
-          pause(15000,revision);
+          retry=1000;
+          pause(5000,revision);
           continue;
         }
         // Same Android-owned bearer credential registered with the Windows
@@ -149,8 +195,11 @@ final class PhoneDirectMcp {
         if(key==null||key.length()<32){
           phase="unpaired";pause(7000,revision);continue;
         }
-        long previousSuccess=lastSuccess;
-        try{
+        for(Network network:candidates){
+          if(stop||!routeAllowed(manager,network))break;
+          String route=eligibleRoute(manager,network);
+          long previousSuccess=lastSuccess;
+          try{
           phase="connecting";
           lastStage="endpoint";
           CellularEndpoint endpoint=CellularEndpoint.load(owner);
@@ -170,10 +219,16 @@ final class PhoneDirectMcp {
               "disconnected",name,0);
             Log.w("AsterionDirectMcp","Direct cellular relay disconnected: "+name);
           }
-        }finally{connected=false;closeActiveSocket();active=null;socketNetwork=null;socketRoute="";}
-        if(previousSuccess!=lastSuccess)retry=2800;
+          }finally{connected=false;closeActiveSocket();active=null;socketNetwork=null;socketRoute="";}
+          boolean established=previousSuccess!=lastSuccess;
+          if(established)retry=1000;
+          // Switch only on pre-authentication reachability failure. TLS,
+          // authorization and ambiguous command outcomes are never retried
+          // automatically against another route.
+          if(!NativeRoutePolicy.retryAlternate(lastStage,established))break;
+        }
         pause(retry,revision);
-        retry=Math.min(30000,retry*2);
+        retry=Math.min(10000,retry*2);
       }
     }finally{
       synchronized(PhoneDirectMcp.class){
@@ -313,7 +368,7 @@ final class PhoneDirectMcp {
     for(InetAddress address:endpoint.addresses(network)){
       Socket plain=null;
       try{
-        if(stop||!network.equals(manager.getActiveNetwork()))
+        if(stop||!routeAllowed(manager,network))
           throw new IOException("Authenticated native route changed");
         lastStage="tcp";
         plain=network.getSocketFactory().createSocket();
@@ -342,7 +397,7 @@ final class PhoneDirectMcp {
   private static void session(AgentService owner,ConnectivityManager manager,Network network,
       CellularEndpoint endpoint,String pairedToken)throws Exception{
     try(SSLSocket sock=openBoundTlsSocket(manager,network,endpoint)){
-      if(stop||!network.equals(manager.getActiveNetwork()))
+      if(stop||!routeAllowed(manager,network))
         throw new IOException("Authenticated native route changed");
       sock.setSoTimeout(20000);
       lastStage="wss_upgrade";handshake(sock,pairedToken,endpoint.authority());
@@ -354,12 +409,12 @@ final class PhoneDirectMcp {
       ControlEventJournal.write(owner,"transport_connected","wss_upgrade","connected","authenticated",0);
       InputStream in=sock.getInputStream();OutputStream out=sock.getOutputStream();
       WindowsReverseRpc.Session reverse=WindowsReverseRpc.attach(owner,sock,out,
-        ()->!stop&&connected&&active==sock&&network.equals(manager.getActiveNetwork())&&owner.authenticatedSessionActive(pairedToken));
+        ()->!stop&&connected&&active==sock&&routeAllowed(manager,network)&&owner.authenticatedSessionActive(pairedToken));
       try{while(!stop){
         Frame frame;
         try{frame=readFrame(in);}
         catch(SocketTimeoutException timeout){
-          if(stop||!owner.authenticatedSessionActive(pairedToken))break;
+          if(stop||!routeAllowed(manager,network)||!owner.authenticatedSessionActive(pairedToken))break;
           long now=android.os.SystemClock.elapsedRealtime();
           if(outstandingPingAtMs>0 &&
              now-unansweredSinceElapsed>HEARTBEAT_GRACE_MS)
@@ -371,7 +426,7 @@ final class PhoneDirectMcp {
           }
           continue;
         }
-        if(stop||!owner.authenticatedSessionActive(pairedToken))break;
+        if(stop||!routeAllowed(manager,network)||!owner.authenticatedSessionActive(pairedToken))break;
         if(frame.opcode==8)break;
         if(frame.opcode==9){
           lastWireResponseMs=System.currentTimeMillis();
@@ -394,10 +449,10 @@ final class PhoneDirectMcp {
         String id=event.optString("id","");
         JSONObject rpc=event.optJSONObject("rpc");
         if(!id.matches("[a-f0-9]{32}")||rpc==null)continue;
-        if(stop||!owner.authenticatedSessionActive(pairedToken))break;
+        if(stop||!routeAllowed(manager,network)||!owner.authenticatedSessionActive(pairedToken))break;
         JSONObject answer=AndroidMcp.handle(owner,rpc);
         // Never release a result through a stopped or rotated pairing.
-        if(stop||!owner.authenticatedSessionActive(pairedToken))break;
+        if(stop||!routeAllowed(manager,network)||!owner.authenticatedSessionActive(pairedToken))break;
         if(answer==null)answer=new JSONObject().put("jsonrpc","2.0")
           .put("id",rpc.opt("id")).put("result",new JSONObject());
         JSONObject response=new JSONObject().put("id",id).put("rpc",answer);

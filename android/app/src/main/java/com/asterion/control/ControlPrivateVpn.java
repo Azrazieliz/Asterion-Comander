@@ -1249,6 +1249,12 @@ final class ControlPrivateVpn {
   }
   /** A VPN established without a LAN exception must not send saved HTTP
    * credentials to an unverified private address through the tunnel. */
+  /** Alternative physical links may not bypass an active, starting,
+   * stopping or unobservable Asterion VPN. */
+  static boolean nativePhysicalFailoverAllowed(){
+    if(TRANSITION.get())return false;
+    try{return !tunnelUp();}catch(Exception|LinkageError unavailable){return false;}
+  }
   static boolean requiresNativeWindowsRoute(){
     try{return tunnelUp()&&(activeLan==null||activeLan.invalidated);}
     catch(Exception unavailable){return activeLan==null&&TRANSITION.get();}

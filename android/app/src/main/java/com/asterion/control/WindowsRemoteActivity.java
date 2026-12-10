@@ -150,7 +150,7 @@ public final class WindowsRemoteActivity extends Activity {
     return remoteEnabled()&&sessionWindows.length()>=32&&sessionPhone.length()>=32&&
         sessionWindows.equals(savedPc())&&sessionPhone.equals(savedPhone());
   }
-  private Network activeNetwork(){return manager==null?null:manager.getActiveNetwork();}
+  private Network activeNetwork(){return manager==null?null:PhoneDirectMcp.authenticatedNetwork(this);}
   private void loadMonitors(){
     if(!visible)return;
     generation++;stopCurrent();selectionRequired=false;
