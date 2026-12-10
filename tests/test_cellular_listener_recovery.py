@@ -69,6 +69,10 @@ def test_supervisor_recovers_provisioning_dns_and_address_loss(monkeypatch, tmp_
     monkeypatch.setattr(ingress, "_identity_revision", revision)
     monkeypatch.setattr(ingress, "_read_listener_identity", read_identity)
     monkeypatch.setattr(ingress, "_address_assigned", assigned)
+    async def probe(address, host):
+        return True
+
+    monkeypatch.setattr(ingress, "_probe_listener", probe)
     monkeypatch.setattr(ingress, "resolve_addresses", resolve)
     monkeypatch.setattr(ingress.asyncio, "start_server", start)
     monkeypatch.setattr(ingress.asyncio, "sleep", tick)
@@ -155,6 +159,10 @@ def test_opt_in_v4_and_v6_keep_independent_exact_listener_lifetimes(monkeypatch)
             assert state=={"state":"listening","listener_active":True}
             raise asyncio.CancelledError()
 
+    async def probe(address, host):
+        return True
+
+    monkeypatch.setattr(ingress,"_probe_listener",probe)
     monkeypatch.setattr(ingress,"resolve_addresses",resolve)
     monkeypatch.setattr(ingress,"make_handler",lambda _:handler)
     monkeypatch.setattr(ingress.asyncio,"start_server",start)
@@ -185,3 +193,103 @@ def test_nat_binding_stays_exact_and_requires_an_admitted_public_dns_record():
     for wrong in ("0.0.0.0","127.0.0.1","100.64.1.50","1.1.1.1","192.168.1.0/24"):
         with pytest.raises(ValueError):ingress.configured_host({**config,"windows_ipv4_bind":wrong})
     with pytest.raises(ValueError):ingress.configured_host({**config,"allow_ipv4":False})
+
+
+def test_false_green_listener_is_detected_and_rebound_without_identity_change(monkeypatch):
+    state={}
+    observations=[]
+    servers=[]
+    address="2001:4860::1234"
+    monkeypatch.setattr(ingress,"_identity_revision",lambda:("same",))
+    monkeypatch.setattr(ingress,"_read_listener_identity",lambda:("owner.example",object(),False,None))
+    monkeypatch.setattr(ingress,"_address_assigned",lambda _:True)
+
+    async def resolve(_):
+        return (address,)
+
+    class Server:
+        closed=False
+        def is_serving(self):return True  # reproduce Windows' stale green flag
+        def close(self):self.closed=True
+        async def wait_closed(self):assert self.closed
+
+    async def start(_callback,**kwargs):
+        assert kwargs["host"]==address
+        result=Server()
+        servers.append(result)
+        return result
+
+    async def probe(selected,host):
+        assert selected==address and host=="owner.example"
+        return len(servers)>1
+
+    async def tick(seconds):
+        assert seconds==10
+        observations.append(dict(state))
+        if len(observations)==3:
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(ingress,"resolve_addresses",resolve)
+    monkeypatch.setattr(ingress,"_probe_listener",probe)
+    monkeypatch.setattr(ingress.asyncio,"start_server",start)
+    monkeypatch.setattr(ingress.asyncio,"sleep",tick)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(ingress.maintain_listener(state))
+    assert observations==[
+        {"state":"listener_probe_failed","listener_active":False},
+        {"state":"listener_probe_failed","listener_active":False},
+        {"state":"listening","listener_active":True},
+    ]
+    assert len(servers)==2 and all(server.closed for server in servers)
+
+
+def test_transient_probe_failure_does_not_restart_the_listener(monkeypatch):
+    state={}
+    observations=[]
+    starts=[]
+    address="2001:4860::1234"
+    monkeypatch.setattr(ingress,"_identity_revision",lambda:("same",))
+    monkeypatch.setattr(ingress,"_read_listener_identity",lambda:("owner.example",object(),False,None))
+    monkeypatch.setattr(ingress,"_address_assigned",lambda _:True)
+
+    async def resolve(_):return (address,)
+    class Server:
+        def is_serving(self):return True
+        def close(self):pass
+        async def wait_closed(self):pass
+    async def start(_callback,**kwargs):
+        starts.append(kwargs["host"])
+        return Server()
+    async def probe(_address,_host):return len(observations) not in (0,2)
+    async def tick(_):
+        observations.append(state["listener_active"])
+        if len(observations)==4:raise asyncio.CancelledError()
+    monkeypatch.setattr(ingress,"resolve_addresses",resolve)
+    monkeypatch.setattr(ingress,"_probe_listener",probe)
+    monkeypatch.setattr(ingress.asyncio,"start_server",start)
+    monkeypatch.setattr(ingress.asyncio,"sleep",tick)
+    with pytest.raises(asyncio.CancelledError):asyncio.run(ingress.maintain_listener(state))
+    assert starts==[address]
+    assert observations==[False,True,False,True]
+
+
+def test_local_probe_checks_actual_tls_peer_and_closed_socket(monkeypatch,tmp_path):
+    identity=tmp_path/"identity"
+    monkeypatch.setattr(ingress,"IDENTITY",identity)
+    monkeypatch.setattr(ingress,"pairing_token",lambda:"x"*40)
+    ingress.provision("control.owner.example",tmp_path/"control-cellular-endpoint.json",hostname=True)
+    async def exercise():
+        async def handler(reader,writer):
+            try:await reader.read(1024)
+            finally:await ingress.close(writer)
+        server=await asyncio.start_server(handler,"127.0.0.1",0,
+                                          ssl=ingress.tls_context(identity))
+        monkeypatch.setattr(ingress,"PORT",server.sockets[0].getsockname()[1])
+        try:
+            assert await ingress._probe_listener("127.0.0.1","control.owner.example")
+            assert not await ingress._probe_listener("127.0.0.1","unrelated.owner.example")
+        finally:
+            server.close()
+            await server.wait_closed()
+        assert not await ingress._probe_listener("127.0.0.1","control.owner.example")
+    asyncio.run(exercise())

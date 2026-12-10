@@ -350,9 +350,37 @@ def _address_assigned(address: str) -> bool:
         return False
 
 
+async def _probe_listener(address: str, host: str) -> bool:
+    """Prove the exact admitted socket accepts a pinned TLS handshake.
+
+    asyncio's is_serving() and an assigned address do not establish that
+    Windows still accepts connections after a network transition. This is
+    a local handshake only: no bearer, RPC, HTTP or user data is sent.
+    """
+    writer = None
+    try:
+        pem = (IDENTITY / "server.pem").read_text(encoding="ascii")
+        expected = ssl.PEM_cert_to_DER_cert(pem)
+        client = ssl.create_default_context(cadata=pem)
+        client.minimum_version = ssl.TLSVersion.TLSv1_2
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(address, PORT, family=_address_family(address),
+                                    ssl=client, server_hostname=host,
+                                    ssl_handshake_timeout=2, limit=1024), 3)
+        tls = writer.get_extra_info("ssl_object")
+        return tls is not None and hmac.compare_digest(
+            tls.getpeercert(binary_form=True) or b"", expected)
+    except (OSError, ValueError, TimeoutError, ssl.SSLError):
+        return False
+    finally:
+        if writer is not None:
+            await close(writer)
+
+
 async def maintain_listener(state: dict) -> None:
     servers={}
     sessions={}
+    failed_probes={}
     revision=None
     host,context,handler=None,None,None
     ipv4=False
@@ -370,6 +398,8 @@ async def maintain_listener(state: dict) -> None:
         return route
 
     async def close_listeners(addresses):
+        addresses=tuple(addresses)
+        for address in addresses:failed_probes.pop(address,None)
         retired=[servers.pop(address) for address in addresses if address in servers]
         tasks=[task for address in addresses for task in sessions.pop(address,())]
         for server in retired:server.close()
@@ -381,6 +411,26 @@ async def maintain_listener(state: dict) -> None:
         return [address for address,server in servers.items()
                 if not server.is_serving() or not _address_assigned(address)
                 or (addresses is not None and address not in addresses)]
+
+    async def qualify_listeners():
+        # A first failed check is immediately reflected in health. Rebinding
+        # requires two consecutive failures and an idle cohort so temporary
+        # CPU pressure does not destroy a valid in-flight native operation.
+        candidates=tuple(servers)
+        outcomes=await asyncio.gather(*(_probe_listener(address,host)
+                                        for address in candidates))
+        verified=False
+        unhealthy=False
+        for address,ok in zip(candidates,outcomes):
+            if ok:
+                failed_probes.pop(address,None)
+                verified=True
+                continue
+            unhealthy=True
+            failed_probes[address]=failed_probes.get(address,0)+1
+            if failed_probes[address]>=2 and not sessions.get(address):
+                await close_listeners((address,))
+        return verified,unhealthy
 
     try:
         while True:
@@ -413,8 +463,10 @@ async def maintain_listener(state: dict) -> None:
                 addresses=await (resolve_addresses(host,ipv4=True) if ipv4 else resolve_addresses(host))
             except (OSError,TimeoutError):
                 await close_listeners(retired_addresses())
-                state.update(state="listening_dns_unverified" if servers else "lookup_failed",
-                             listener_active=bool(servers))
+                verified,unhealthy=await qualify_listeners()
+                state.update(state="listening_dns_unverified" if verified else
+                             "listener_probe_failed" if unhealthy else "lookup_failed",
+                             listener_active=verified)
             else:
                 candidates=local_bind_addresses(addresses,nat_bind)
                 await close_listeners(retired_addresses(candidates))
@@ -435,8 +487,10 @@ async def maintain_listener(state: dict) -> None:
                         await close_listeners((address,))
                         continue
                     serving_families.add(family)
-                state.update(state="listening" if servers else "bind_unavailable",
-                             listener_active=bool(servers))
+                verified,unhealthy=await qualify_listeners()
+                state.update(state="listening" if verified else
+                             "listener_probe_failed" if unhealthy else "bind_unavailable",
+                             listener_active=verified)
             await asyncio.sleep(10)
     finally:
         await close_listeners(tuple(sessions))

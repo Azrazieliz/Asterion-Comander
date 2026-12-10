@@ -97,6 +97,7 @@ class EndpointRecovery(unittest.IsolatedAsyncioTestCase):
                         self.fail("Supervisor did not reach the bounded DNS fixture")
                 with (patch.object(ingress, "resolve_addresses", resolve),
                       patch.object(ingress, "_address_assigned", return_value=True),
+                      patch.object(ingress, "_probe_listener", new=AsyncMock(return_value=True)),
                       patch.object(ingress.asyncio, "start_server", bind),
                       patch.object(ingress.asyncio, "sleep", tick)):
                     with self.assertRaises(asyncio.CancelledError):
