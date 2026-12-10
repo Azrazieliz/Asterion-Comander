@@ -4,7 +4,7 @@ public final class BrowserDownloadContractTest {
     private static void expect(boolean actual,boolean expected){
         checks++;if(actual!=expected)throw new AssertionError("case "+checks);
     }
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
         String id="browser-12345678-1234-1234-1234-123456789abc";
         for(String pkg:new String[]{BrowserDownloadContract.NEXUS}){
             expect(BrowserDownloadContract.canDispatch(pkg,"download","https://example.com/file",id),true);
@@ -25,6 +25,41 @@ public final class BrowserDownloadContractTest {
         expect(BrowserDownloadContract.canReadReceipt(null),false);
         for(String s:new String[]{"completed","failed","rejected","cancelled","canceled"})expect(BrowserDownloadContract.terminal(s),true);
         for(String s:new String[]{"accepted","running","cancel_requested","outcome_unknown","unavailable",null})expect(BrowserDownloadContract.terminal(s),false);
+        expect(BrowserDownloadContract.completedLength(3,3)==3,true);
+        expect(BrowserDownloadContract.completedLength(3,-1)==3,true);
+        expect(BrowserDownloadContract.completedLength(-1,0)==0,true);
+        expect(BrowserDownloadContract.completedLength(-1,-1)==-1,true);
+        try{BrowserDownloadContract.completedLength(2,3);throw new AssertionError("Accepted inconsistent completed count");}
+        catch(java.io.IOException expected){checks++;}
+        byte[] abc="abc".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        BrowserDownloadContract.DestinationEvidence exact=BrowserDownloadContract.readDestination(new java.io.ByteArrayInputStream(abc),3,()->false);
+        expect(exact.bytes==3&&exact.sha256.equals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),true);
+        BrowserDownloadContract.DestinationEvidence unknown=BrowserDownloadContract.readDestination(new java.io.ByteArrayInputStream(abc),-1,()->false);
+        expect(unknown.bytes==exact.bytes&&unknown.sha256.equals(exact.sha256),true);
+        for(int wrong:new int[]{2,4}){
+            try{BrowserDownloadContract.readDestination(new java.io.ByteArrayInputStream(abc),wrong,()->false);throw new AssertionError("Accepted wrong destination length");}
+            catch(java.io.IOException expected){checks++;}
+        }
+        try{BrowserDownloadContract.readDestination(new java.io.ByteArrayInputStream(abc),3,()->true);throw new AssertionError("Accepted canceled readback");}
+        catch(java.util.concurrent.CancellationException expected){checks++;}
+        BrowserDownloadContract.DestinationEvidence empty=BrowserDownloadContract.readDestination(new java.io.ByteArrayInputStream(new byte[0]),0,()->false);
+        expect(empty.bytes==0&&empty.sha256.equals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),true);
+        String origin="https://example.com",original=origin+"/dir/request";
+        expect(origin.equals(BrowserDownloadContract.httpsOriginOf("https://EXAMPLE.COM:443/file")),true);
+        expect((origin+"/dir/file").equals(BrowserDownloadContract.authenticatedRedirect(original,"file",origin)),true);
+        expect((origin+":443/file").equals(BrowserDownloadContract.authenticatedRedirect(original,"https://example.com:443/file",origin)),true);
+        for(String target:new String[]{"//cdn.example.com/file","https://example.com:8443/file","http://example.com/file",
+            "https://example.com@evil.example/file","https://evil.example/?example.com","data:text/plain,file","\\evil.example",""}){
+            expect(BrowserDownloadContract.authenticatedRedirect(original,target,origin)==null,true);
+        }
+        expect(BrowserDownloadContract.previewSampleSize(1280,720)==1,true);
+        expect(BrowserDownloadContract.previewSampleSize(1281,720)==2,true);
+        expect(BrowserDownloadContract.previewSampleSize(4000,3000)==4,true);
+        expect(BrowserDownloadContract.previewSampleSize(127,24000)==32,true);
+        expect(BrowserDownloadContract.previewSampleSize(24001,10)==0,true);
+        expect(BrowserDownloadContract.previewSampleSize(22000,22000)==0,true);
+        expect(BrowserDownloadContract.previewSampleSize(Integer.MAX_VALUE,Integer.MAX_VALUE)==0,true);
+        expect(BrowserDownloadContract.previewSampleSize(0,-1)==0,true);
         System.out.println("BrowserDownloadContract: "+checks+" assertions passed");
     }
 }

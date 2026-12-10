@@ -1,4 +1,37 @@
 plugins { id 'com.android.application' }
+
+// A real owner candidate must use the exact staged model/runtime delivery.
+// Debug/source-only CI retains its existing test fixture assets.
+def aiDeliveryPath = System.getenv('ASTERION_CONTROL_AI_DELIVERY_ROOT')
+def aiDelivery = aiDeliveryPath ? file(aiDeliveryPath) : null
+def aiPackPython = System.getenv('ASTERION_CONTROL_PACK_PYTHON') ?: 'python'
+def ownerApkSigner = System.getenv('ASTERION_CONTROL_APKSIGNER')
+def ownerAapt = System.getenv('ASTERION_CONTROL_AAPT')
+def aiPackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_ai_release_pack.py')
+// Deliberately separate private owner-only maintenance artifact. Production
+// still requires its production delivery and independent qualification.
+def maintenancePath = System.getenv('ASTERION_CONTROL_MAINTENANCE_ROOT')
+def maintenance = maintenancePath ? file(maintenancePath) : null
+def maintenanceDonor = System.getenv('ASTERION_CONTROL_MAINTENANCE_DONOR')
+def maintenanceReceipt = System.getenv('ASTERION_CONTROL_MAINTENANCE_DONOR_RECEIPT')
+def maintenanceRevision = System.getenv('ASTERION_CONTROL_MAINTENANCE_REVISION')
+def maintenanceTool = new File(rootProject.projectDir.parentFile, 'scripts/control_owner_maintenance.py')
+if (maintenance != null && aiDelivery != null) {
+  throw new GradleException('Private maintenance and production stage must be built separately')
+}
+def ownerVersionCode = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_CODE')
+def ownerVersionName = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_NAME')
+if ((ownerVersionCode == null) != (ownerVersionName == null)) {
+  throw new GradleException('Both owner release version values must be supplied together')
+}
+if (ownerVersionCode != null && (!(ownerVersionCode ==~ /[0-9]{1,9}/) ||
+    ownerVersionCode.toInteger() <= 941 || !(ownerVersionName ==~ /[0-9]+\.[0-9]+\.[0-9]+/))) {
+  throw new GradleException('Owner candidate needs a new, explicit upgrade version')
+}
+// AGP generates one test instrumentation runner and overrides the manifest
+// name. Select the benchmark at build time instead of adding a second entry
+// that the test manifest merger overwrites with the default runner.
+def publicBrowserBenchmark = providers.gradleProperty('controlPublicBrowserBenchmark').orElse('false').get() == 'true'
 android {
   namespace 'com.asterion.control'
   compileSdk 37
@@ -6,11 +39,30 @@ android {
     applicationId 'com.asterion.control'
     minSdk 29
     targetSdk 35
-    versionCode 938
-    versionName '0.9.38'
-    testInstrumentationRunner 'com.asterion.control.AssistantInterfaceProbe'
+    versionCode 941
+    versionName '0.9.41'
+    if (ownerVersionCode != null) {
+      versionCode ownerVersionCode.toInteger()
+      versionName ownerVersionName
+    }
+    testInstrumentationRunner(publicBrowserBenchmark ? 'com.asterion.control.BrowserPublicBenchmarkProbe' : 'com.asterion.control.AssistantInterfaceProbe')
+  }
+  if (publicBrowserBenchmark) {
+    sourceSets.androidTest.manifest.srcFile 'src/androidTest/AndroidManifest.public-benchmark.xml'
+  }
+  sourceSets {
+    main {
+      // Owner staging replaces the ordinary asset tree; it never overlays
+      // donor weights. Reviewed browser data is independent of that delivery.
+      assets.setSrcDirs([aiDelivery != null ? new File(aiDelivery, 'assets') : file('src/main/assets'),
+                        file('src/browserData/assets')])
+      if (aiDelivery != null) {
+        jniLibs.setSrcDirs([new File(aiDelivery, 'jniLibs')])
+      }
+    }
   }
   androidResources { noCompress += ['gguf'] }
+  packaging { jniLibs { keepDebugSymbols += ['**/libasterion_llm.so'] } }
   // CI must explicitly use the original installed application's signing key.
   // Never silently substitute a runner-generated debug identity.
   signingConfigs {
@@ -38,8 +90,91 @@ android {
       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
       signingConfig signingConfigs.ownerRelease
     }
+    if (maintenance != null) {
+      ownerMaintenance {
+        initWith release
+        matchingFallbacks = ['release']
+      }
+    }
+  }
+  if (maintenance != null) {
+    sourceSets.ownerMaintenance {
+      assets.setSrcDirs([new File(maintenance, 'assets')])
+      jniLibs.setSrcDirs([new File(maintenance, 'jniLibs')])
+    }
   }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17; coreLibraryDesugaringEnabled true }
+}
+
+// Owner release packaging must never silently select the legacy baseline.
+def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery', Exec) {
+  commandLine aiPackPython, aiPackTool.absolutePath, 'verify-stage',
+    aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath, '--purpose', 'production'
+  doFirst {
+    if (aiDelivery == null || ownerVersionCode == null || !ownerApkSigner || !ownerAapt ||
+        !System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
+      throw new GradleException('Owner packaging requires verified AI delivery, original signer, apksigner and explicit upgrade version')
+    }
+  }
+}
+// Preflight is evaluated only when the actual release assets/package are
+// requested. Pure debug source checks do not imply a release or installation.
+tasks.matching { it.name == 'mergeReleaseAssets' || it.name == 'packageRelease' ||
+  it.name == 'bundleRelease' }.configureEach {
+  dependsOn verifyOwnerAiDelivery
+}
+def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk', Exec) {
+  dependsOn 'packageRelease'
+  commandLine aiPackPython, aiPackTool.absolutePath, 'verify-apk',
+    layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath,
+    aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath,
+    '--purpose', 'production', '--apksigner', ownerApkSigner ?: 'missing-apksigner',
+    '--aapt', ownerAapt ?: 'missing-aapt', '--version-code', ownerVersionCode ?: '0',
+    '--version-name', ownerVersionName ?: 'missing-version'
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+  dependsOn verifyOwnerApk
+}
+
+if (maintenance != null) {
+  androidComponents {
+    onVariants(selector().withBuildType('ownerMaintenance')) { variant ->
+      variant.outputs.each { output ->
+        output.versionCode.set(943)
+        output.versionName.set('0.9.43')
+      }
+    }
+  }
+  def maintenanceArgs = [
+    '--revision', maintenanceRevision ?: 'missing-revision',
+    '--donor', maintenanceDonor ?: 'missing-incumbent-apk',
+    '--donor-receipt', maintenanceReceipt ?: 'missing-incumbent-receipt',
+    '--apksigner', ownerApkSigner ?: 'missing-apksigner',
+    '--aapt', ownerAapt ?: 'missing-aapt',
+    '--staged', maintenance.absolutePath
+  ]
+  def verifyMaintenanceStage = tasks.register('verifyOwnerMaintenanceStage', Exec) {
+    commandLine([aiPackPython, maintenanceTool.absolutePath, 'verify-stage'] + maintenanceArgs)
+    doFirst {
+      if (!maintenanceDonor || !maintenanceReceipt || !maintenanceRevision || !ownerApkSigner ||
+          !ownerAapt || !System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
+        throw new GradleException('Private maintenance requires exact incumbent receipt, exact source and original signer')
+      }
+    }
+  }
+  tasks.matching { it.name == 'mergeOwnerMaintenanceAssets' ||
+    it.name == 'mergeOwnerMaintenanceJniLibFolders' || it.name == 'packageOwnerMaintenance' }.configureEach {
+    dependsOn verifyMaintenanceStage
+  }
+  def verifyMaintenanceApk = tasks.register('verifyOwnerMaintenanceApk', Exec) {
+    dependsOn 'packageOwnerMaintenance'
+    commandLine([aiPackPython, maintenanceTool.absolutePath, 'verify-apk'] + maintenanceArgs + [
+      '--apk', layout.buildDirectory.file('outputs/apk/ownerMaintenance/app-ownerMaintenance.apk').get().asFile.absolutePath
+    ])
+  }
+  tasks.matching { it.name == 'assembleOwnerMaintenance' }.configureEach {
+    dependsOn verifyMaintenanceApk
+  }
 }
 
 // Official audited WireGuard GoBackend. VPN remains OFF until owner approval

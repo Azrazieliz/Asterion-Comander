@@ -45,7 +45,8 @@ def test_recovery_starts_fixed_script_once_and_persists_receipt(tmp_path, monkey
 
 def test_stale_recovery_is_not_claimed_successful(tmp_path, monkeypatch):
     monkeypatch.setattr(recovery, "REPORT", tmp_path / "report.json")
-    recovery.REPORT.write_text(json.dumps({"id": "old", "phase": "running",
+    recovery.REPORT.write_text(json.dumps({"id": "a"*32, "phase": "running",
+                                            "mode":"auto", "steps":{},
                                             "updated": time.time()-200, "ok": False}))
     with TestClient(app) as client:
         receipt = client.get("/api/v1/recovery/status", headers=AUTH).json()

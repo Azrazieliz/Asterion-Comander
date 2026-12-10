@@ -34,28 +34,230 @@ public final class AssistantInterfaceProbe extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
-        runOnMainSync(() -> {
-            try {
-                verify();
-                result.putString("stream", "native_interface_passed");
-            } catch (Exception | AssertionError failure) {
-                result.putString("stream", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+        try {
+            Context context=getTargetContext();
+            // The production paths run file preparation and computation off the UI
+            // thread. Mirror that contract; emulator disk I/O must not starve
+            // Android's main looper during a cold boot.
+            android.util.Log.i("ControlInterfaceProbe","adaptive admission");
+            verifyAdaptiveAdmission(context);
+            android.util.Log.i("ControlInterfaceProbe","symbolic computation");
+            verifySymbolicComputation(context);
+            android.util.Log.i("ControlInterfaceProbe","phone export");
+            verifyPhoneExport(context);
+            TransferIdentityProbe.run(context);
+            result.putString("transfer_identity","durable_identity_passed");
+            TransferBatchReceiptProbe.run();
+            result.putString("transfer_batch_receipt","bounded_batch_receipt_passed");
+            FolderBundleProbe.run(context);
+            result.putString("folder_bundle","verified_folder_roundtrip_passed");
+            FolderOperationProbe.run(context);
+            result.putString("folder_operation","durable_folder_operation_passed");
+            ObservationIsolationProbe.run(context);
+            result.putString("observation_isolation","session_isolation_passed");
+            ReminderScheduleProbe.run(context);
+            result.putString("reminder_lifecycle","durable_reminder_passed");
+            ConditionalScheduleProbe.run(context);
+            result.putString("conditional_schedule","durable_condition_dependency_passed");
+            WorkflowRunnerProbe.run();
+            result.putString("workflow_runner","exact_approval_receipt_passed");
+            verifyDraftAttachmentBinding();
+            verifyPrivateArtifactExportBinding();
+            verifyPrivateSourceIntakeBinding();
+            verifyEncryptedDraftRecovery(context);
+            verifyGuardedConversationManagement(context);
+            VoiceSessionTraceProbe.run();
+            VoiceSessionTraceProbe.verifyDispatchClaims(context);
+            VoiceSessionTraceProbe.verifyExactOwnerReview(context);
+            result.putString("voice_audio_trace","exchange_bound_trace_passed");
+            verifyIncidentSnapshot(context);
+            verifyCaptureFreshness();
+            VpnObserverReceiptProbe.verify();
+            ManagedRegionalLeaseProbe.verify();
+            result.putString("vpn_observer_receipts","isolated_receipt_contract_passed");
+            result.putString("browser_effectiveness",BrowserEffectivenessProbe.run(this,context).toString());
+            android.util.Log.i("ControlInterfaceProbe","native interface");
+            runOnMainSync(() -> {
+                try {
+                    verify();
+                    result.putString("stream", "native_interface_passed");
+                } catch (Exception | AssertionError | LinkageError failure) {
+                    android.util.Log.e("ControlInterfaceProbe","Native interface assertion",failure);
+                    result.putString("stream", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+                }
+            });
+            if("native_interface_passed".equals(result.getString("stream"))){
+                android.util.Log.i("ControlInterfaceProbe","indexed project memory");
+                result.putString("memory_scale",verifyIndexedProjectMemory(context).toString());
             }
-        });
-        if("native_interface_passed".equals(result.getString("stream"))){
-            try{
-                result.putString("memory_scale",verifyIndexedProjectMemory(getTargetContext()).toString());
-            }catch(Exception|AssertionError failure){
-                result.putString("stream",failure.getClass().getSimpleName()+": "+failure.getMessage());
-            }
+        } catch(Exception | AssertionError | LinkageError failure){
+            android.util.Log.e("ControlInterfaceProbe","Integration assertion",failure);
+            result.putString("stream",failure.getClass().getSimpleName()+": "+failure.getMessage());
         }
         finish("native_interface_passed".equals(result.getString("stream")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+    private static void verifyDraftAttachmentBinding()throws Exception{
+        AssistantTextAttachment attachment=new AssistantTextAttachment();
+        AssistantConversation original=new AssistantConversation(),replacement=new AssistantConversation();
+        int request=attachment.open(original,original.revision,original.project);
+        AssistantTextAttachment.Ticket ticket=attachment.selection(request,original,original.revision,original.project,false);
+        require(ticket!=null,"original text picker admitted");
+        String exact="Asterion attachment — français";
+        byte[] source=exact.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String read=AssistantTextAttachment.read(new java.io.ByteArrayInputStream(source));
+        require(read.equals(exact),"literal UTF-8 draft attachment");
+        require(attachment.complete(ticket,replacement,replacement.revision,replacement.project,false)==
+            AssistantTextAttachment.Finish.DISCARDED,"changed conversation cannot receive completed attachment");
+        require(attachment.complete(ticket,original,original.revision,original.project,false)==
+            AssistantTextAttachment.Finish.STALE,"late result cannot append after returning to original conversation");
+    }
+
+    private static void verifyPrivateArtifactExportBinding(){
+        AssistantConversation original=new AssistantConversation(),different=new AssistantConversation();
+        AssistantConversation.Message answer=new AssistantConversation.Message("artifact-source","assistant","Private result","completed");
+        original.messages.add(answer);
+        AssistantArtifact artifact=AssistantArtifact.create("text","Private bytes");
+        AssistantArtifactExport export=new AssistantArtifactExport();
+        AssistantArtifactExport.Attempt abandoned=export.open(original,answer,artifact);
+        require(export.abandonPickerIfMoved(different)&&!export.active(),"switching conversations retires unaccepted picker scope");
+        AssistantArtifactExport.Attempt replacement=export.open(original,answer,artifact);
+        require(export.pendingPicker(abandoned.requestCode)==null&&export.pendingPicker(replacement.requestCode)==replacement,
+            "stale Android picker cannot consume replacement artifact");
+        require(!export.confirmOutcome(replacement,AssistantArtifactExport.Outcome.VERIFIED),"cannot certify before opening owner destination");
+        require(!export.selectDestination(replacement,original,false)&&!export.active(),"unverified document grant cannot start writing");
+        AssistantArtifactExport.Attempt admitted=export.open(original,answer,artifact);
+        require(export.selectDestination(admitted,original,true)&&export.writing(),"exact source and owner document can proceed once");
+        require(!export.selectDestination(admitted,original,true)&&!export.abandonPickerIfMoved(different),
+            "grant is single use and an admitted transfer is not silently cancelled by navigation");
+        require(!artifact.verified(new byte[artifact.size()])&&artifact.verified(artifact.data()),"readback is exact, not size-only");
+        require(export.confirmOutcome(admitted,AssistantArtifactExport.Outcome.VERIFIED)&&!export.active()&&
+            export.receiptFor(different).isEmpty()&&export.receiptFor(original).contains("read-back verified"),
+            "verified result is visible only in its owning conversation");
+    }
+
+    private static void verifyPrivateSourceIntakeBinding(){
+        AssistantConversation original=new AssistantConversation(),sameProject=new AssistantConversation();
+        AssistantSourceIntake intake=new AssistantSourceIntake();
+        AssistantSourceIntake.Attempt text=intake.open(original,AssistantSourceIntake.Kind.TEXT);
+        require(intake.pendingPicker(text.requestCode)==text&&!text.takeAdmission(AssistantSourceIntake.Kind.TEXT,original),
+            "file picker receipt alone cannot start importing");
+        require(!intake.enterReview(text,sameProject,true),"same project is not the selected conversation");
+        AssistantSourceIntake.Attempt pdf=intake.open(original,AssistantSourceIntake.Kind.PDF);
+        require(intake.pendingPicker(text.requestCode)==null,"late Android text picker cannot select a newer PDF");
+        require(intake.enterReview(pdf,original,true)&&!intake.admit(pdf,original,false),"revoked document grant prevents approval");
+        AssistantSourceIntake.Attempt image=intake.open(original,AssistantSourceIntake.Kind.IMAGE);
+        require(intake.enterReview(image,original,true),"exact current image is reviewable");
+        original.replaceDraft("new draft after the picker returned");
+        require(!intake.admit(image,original,true)&&original.draft().equals("new draft after the picker returned"),
+            "image review cannot consume a changed draft");
+        AssistantSourceIntake.Attempt admitted=intake.open(original,AssistantSourceIntake.Kind.TEXT);
+        require(intake.enterReview(admitted,original,true)&&intake.admit(admitted,original,true),"explicit current review admits exact source");
+        require(!admitted.takeAdmission(AssistantSourceIntake.Kind.PDF,original)&&
+            admitted.takeAdmission(AssistantSourceIntake.Kind.TEXT,original)&&
+            !admitted.takeAdmission(AssistantSourceIntake.Kind.TEXT,original),"approved source kind can be used once");
+    }
+
+    private static void verifyEncryptedDraftRecovery(Context context)throws Exception{
+        AssistantConversation notebook=new AssistantConversation();
+        String draft="  Private pending text — français 日本語  ";
+        try{
+            notebook.replaceDraft(draft);
+            ControlAssistantMemory.saveConversation(context,notebook);
+            AssistantConversation reopened=ControlAssistantMemory.loadConversation(context,notebook.id);
+            require(reopened.messages.isEmpty()&&reopened.draft().equals(draft),"recover encrypted draft-only conversation");
+            reopened.beginDraft(draft);
+            ControlAssistantMemory.saveConversation(context,reopened);
+            AssistantConversation interrupted=ControlAssistantMemory.loadConversation(context,notebook.id);
+            require(interrupted.draft().isEmpty()&&interrupted.messages.get(0).text.equals(draft.trim()),
+                "accepted prompt and cleared draft recover from one record");
+            require(interrupted.messages.get(1).state.equals("interrupted"),"recover without replaying unfinished answer");
+        }finally{ControlAssistantMemory.deleteConversation(context,notebook.id);}
+    }
+
+    private void verifyGuardedConversationManagement(Context context)throws Exception{
+        AssistantSession scoped=new AssistantSession();
+        AssistantConversation original=scoped.conversation,neighbor=new AssistantConversation();
+        String project="Private Management "+java.util.UUID.randomUUID();
+        String body="Private source not removed with conversation history.";
+        ProjectSourceText source=new ProjectSourceText("reviewed.txt",body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String sourceId=ControlAssistantMemory.importProjectSource(context,project,source);
+        try{
+            AssistantConversation.Review beforeDraft=original.review();
+            original.replaceDraft("Private unsent text");
+            require(!scoped.updateConversationMetadata(context,beforeDraft,"wrong title",null)&&
+                !scoped.deleteReviewedConversation(context,beforeDraft),"stale draft review cannot change or remove local history");
+            require(!scoped.updateConversationMetadata(context,neighbor.review(),"wrong conversation",null),
+                "different conversation in the same project cannot use a review");
+            require(scoped.updateConversationMetadata(context,original.review(),"Owner chosen title",project),
+                "owner title and project can be stored before first send");
+            original.selectSource(sourceId,"reviewed.txt");
+            require(scoped.updateConversationMetadata(context,original.review(),null,"Other private project"),
+                "reviewed project move should save");
+            AssistantConversation loaded=ControlAssistantMemory.loadConversation(context,original.id);
+            require(loaded.title.equals("Owner chosen title")&&loaded.project.equals("Other private project")&&
+                loaded.draft().equals("Private unsent text")&&loaded.pendingSourceId.isEmpty(),
+                "reopen exact private title, project and draft without moving the pending source");
+            loaded.begin("First question");
+            require(loaded.title.equals("Owner chosen title"),"first send preserves explicit title");
+            neighbor.replaceDraft("Neighbor is retained");
+            ControlAssistantMemory.saveConversation(context,neighbor);
+            require(!ControlAssistantMemory.deleteProjectSource(context,project,sourceId,"0".repeat(64)),
+                "wrong reviewed digest cannot delete matching source id");
+            java.util.concurrent.CountDownLatch completed=new java.util.concurrent.CountDownLatch(1);
+            scoped.listeners.add(()->{if(!scoped.deletingConversation())completed.countDown();});
+            boolean[] admitted={false},repeated={false};
+            runOnMainSync(()->{
+                AssistantConversation.Review exact=original.review();
+                admitted[0]=scoped.deleteReviewedConversation(context,exact);
+                repeated[0]=scoped.deleteReviewedConversation(context,exact);
+                scoped.save(context); // A pause/rotation during deletion must not recreate the row.
+            });
+            require(admitted[0]&&!repeated[0]&&completed.await(10,java.util.concurrent.TimeUnit.SECONDS),
+                "one exact removal completes asynchronously even if the view detaches");
+            require(scoped.conversation!=original&&scoped.status.equals("Conversation removed."),
+                "switch away only after durable removal");
+            try{ControlAssistantMemory.loadConversation(context,original.id);throw new AssertionError("deleted row survives");}
+            catch(IllegalArgumentException expected){require("conversation_missing".equals(expected.getMessage()),"exact absence verified");}
+            require(ControlAssistantMemory.loadConversation(context,neighbor.id).draft().equals("Neighbor is retained")&&
+                ControlAssistantMemory.readProjectSource(context,project,sourceId).equals(body),
+                "removal leaves other conversations and independently imported files untouched");
+            require(ControlAssistantMemory.deleteProjectSource(context,project,sourceId,source.digest),"exact reviewed source digest allows removal");
+        }finally{
+            scoped.work.shutdownNow();scoped.artifactExportWork.shutdownNow();
+            ControlAssistantMemory.deleteConversation(context,original.id);
+            ControlAssistantMemory.deleteConversation(context,neighbor.id);
+            ControlAssistantMemory.deleteProjectSource(context,project,sourceId);
+        }
+    }
+
+    private static void verifyIncidentSnapshot(Context context)throws Exception{
+        long before=ControlEventJournal.snapshot(context,1).getLong("retained_count");
+        ControlEventJournal.write(context,"probe_event","isolated_test","failed","fixture_failure",23);
+        ControlEventJournal.write(context,"probe_event","isolated_test","completed","fixture_success",42);
+        JSONObject snap=ControlEventJournal.snapshot(context,2);
+        org.json.JSONArray rows=snap.getJSONArray("events");
+        require(rows.length()==2&&snap.getLong("retained_count")>=2,"bounded retained count");
+        require(rows.getJSONObject(0).getLong("seq")>rows.getJSONObject(1).getLong("seq"),"newest first evidence");
+        require(rows.getJSONObject(0).getLong("utc_ms")>0,"recorded timestamp");
+        require("completed".equals(rows.getJSONObject(0).getString("state"))&&"fixture_failure".equals(rows.getJSONObject(1).getString("reason_code")),"observed state and reason");
+        if(before<4900)require(snap.getLong("retained_count")==before+2,"retained count is not sequence");
+    }
+
+    private static void verifyCaptureFreshness(){
+        // This is a timestamp/availability test, not a MediaProjection grant.
+        CaptureService.Frame frame=new CaptureService.Frame(new byte[]{1,2,3},100000L,2000L,900,1950);
+        require(frame.fresh(2000L,5000L),"new frame available");
+        require(frame.fresh(6999L,5000L),"frame just before expiry");
+        require(!frame.fresh(7000L,5000L),"expired frame unavailable");
+        require(!frame.fresh(1999L,5000L),"future elapsed time rejected");
+        require(frame.ageMs(3000L)==1000L,"freshness independent of wall clock");
+        require(frame.width==900&&frame.height==1950,"dimensions attached to frame");
+        require(!new CaptureService.Frame(new byte[0],100000L,2000L,900,1950)
+            .fresh(2000L,5000L),"empty pixels not available");
     }
 
     private void verify() throws Exception {
         Context context = getTargetContext();
-        verifyAdaptiveAdmission(context);
-        verifySymbolicComputation(context);
         AssistantConversation conversation = new AssistantConversation();
         long revision = conversation.begin("Estimate a transfer");
         conversation.update(revision, "```asterion_ui\n" + DOCUMENT + "```", "completed");
@@ -217,8 +419,91 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         JSONObject metrics=OnDeviceLlm.status(context).getJSONObject("last_completed_generation");
         require("native_symbolic".equals(metrics.getString("engine"))&&!metrics.getBoolean("model_used")
             &&metrics.getBoolean("local_compute_verified"),"truthful model-free telemetry");
+        InferenceGate.Request arithmetic=new InferenceGate.Request();
+        String calculated=OnDeviceLlm.generate(context,
+            "What's √64/0.125+1.11 and is it bigger than 65.9?",arithmetic);
+        require(calculated.contains("No. 65.11 < 65.9")&&"end_of_generation".equals(arithmetic.finishReason()),
+            "owner audit arithmetic end-to-end regression");
+        JSONObject calculationMetrics=OnDeviceLlm.status(context).getJSONObject("last_completed_generation");
+        require("native_calculator".equals(calculationMetrics.getString("engine"))&&
+            !calculationMetrics.getBoolean("model_used")&&calculationMetrics.getBoolean("local_compute_verified"),
+            "verified deterministic calculation without model inference");
     }
 
+
+    private static void verifyPhoneExport(Context context)throws Exception{
+        // Actual Android document provider, private staging and random-access
+        // read, on the disposable emulator only. Never touch an owner device.
+        byte[] source=new byte[PhoneExportStore.CHUNK_MAX*2+37];
+        new java.util.Random(6511).nextBytes(source);
+        android.content.ContentValues values=new android.content.ContentValues();
+        values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"control-export-fixture.bin");
+        values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream");
+        values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"Download/Asterion Control Test");
+        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+        android.content.ContentResolver resolver=context.getContentResolver();
+        android.net.Uri uri=resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+        require(uri!=null,"emulator fixture creation");
+        try{
+            try(java.io.OutputStream out=resolver.openOutputStream(uri)){out.write(source);}
+            android.content.ContentValues published=new android.content.ContentValues();
+            published.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);
+            resolver.update(uri,published,null,null);
+            require(PhoneExportStore.list(context).getJSONArray("exports").length()==0,"no implicit phone export");
+            JSONObject export=PhoneExportStore.prepare(context,uri);
+            String id=export.getString("id");
+            String sha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(source));
+            require(sha.equals(export.getString("sha256"))&&export.getLong("size")==source.length,"actual Android snapshot SHA-256");
+            require(PhoneExportStore.list(context).getJSONArray("exports").getJSONObject(0).getString("id").equals(id),"durable export identity");
+            java.io.ByteArrayOutputStream combined=new java.io.ByteArrayOutputStream();
+            for(int offset=0;offset<source.length;){
+                int length=Math.min(PhoneExportStore.CHUNK_MAX,source.length-offset);
+                JSONObject args=new JSONObject().put("export_id",id).put("offset",offset).put("length",length);
+                JSONObject row=PhoneExportStore.chunk(context,args);
+                byte[] raw=java.util.Base64.getDecoder().decode(row.getString("data"));
+                require(java.util.Arrays.equals(raw,java.util.Arrays.copyOfRange(source,offset,offset+length)),"exact exported range");
+                require(row.getString("data").equals(PhoneExportStore.chunk(context,args).getString("data")),"idempotent export retry");
+                combined.write(raw);offset+=length;
+            }
+            require(java.util.Arrays.equals(source,combined.toByteArray()),"Android multichunk reconstruction");
+            for(JSONObject invalid:new JSONObject[]{
+                new JSONObject().put("export_id","../private").put("offset",0).put("length",1),
+                new JSONObject().put("export_id",id).put("offset",source.length).put("length",1),
+                new JSONObject().put("export_id",id).put("offset",0).put("length",1).put("path","/sdcard")
+            }){
+                try{PhoneExportStore.chunk(context,invalid);throw new AssertionError("unapproved export range accepted");}
+                catch(IllegalArgumentException expected){}
+            }
+            // Simulate an existing 0.9.41 prepared receipt, then add a second file.
+            java.io.File folder=new java.io.File(context.getNoBackupFilesDir(),"native-phone-export-v1");
+            require(new java.io.File(folder,id+".json").renameTo(new java.io.File(folder,"active.json")),"retained legacy receipt");
+            JSONObject second=PhoneExportStore.prepare(context,uri);
+            require(!id.equals(second.getString("id"))&&PhoneExportStore.list(context).getJSONArray("exports").length()==2,"independent prepared files");
+            // A damaged independent record cannot prevent listing/reading
+            // the valid sibling, or cause automatic deletion of its bytes.
+            String broken="a".repeat(32);
+            // Use Android-supported stream I/O, not Java SE Files.writeString.
+            // Deliberately retain invalid JSON to exercise damaged-receipt isolation.
+            try (java.io.FileOutputStream invalid = new java.io.FileOutputStream(new java.io.File(folder, broken + ".json"))) {
+                invalid.write("{invalid".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                invalid.getFD().sync();
+            }
+            JSONObject inventory=PhoneExportStore.list(context);
+            require(inventory.getInt("unavailable_count")==1&&inventory.getJSONArray("exports").length()==2,"damaged receipt isolated");
+            require(PhoneExportStore.chunk(context,new JSONObject().put("export_id",second.getString("id")).put("offset",0).put("length",1)).getString("sha256").equals(sha),"valid sibling remains readable");
+            PhoneExportStore.revoke(context,second.getString("id"));
+            require(PhoneExportStore.chunk(context,new JSONObject().put("export_id",id).put("offset",0).put("length",1)).getString("sha256").equals(sha),"revoking sibling preserves original");
+            PhoneExportStore.revoke(context);
+            require(PhoneExportStore.list(context).getJSONArray("exports").length()==0,"revocation removes export");
+            try{PhoneExportStore.chunk(context,new JSONObject().put("export_id",id).put("offset",0).put("length",1));throw new AssertionError("revoked export still readable");}
+            catch(IllegalArgumentException expected){}
+            try(java.io.InputStream in=resolver.openInputStream(uri)){
+                require(java.util.Arrays.equals(source,in.readAllBytes()),"original document unchanged by revocation");
+            }
+        }finally{
+            PhoneExportStore.revoke(context);resolver.delete(uri,null,null);
+        }
+    }
 
     private static long metric(String report,String label){
         java.util.regex.Matcher m=java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label)+": ([0-9]+)").matcher(report);

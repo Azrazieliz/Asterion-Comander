@@ -9,6 +9,7 @@ final class AssistantConversation {
     static final class Message {
         final String id,role;
         String text,state;
+        String sourceId="",sourceName="",sourceProject="";
         int omittedContextMessages=0,omittedReferenceBlocks=0;
         AssistantActionRecord actionRecord;
         AssistantInterfaceState interfaceState;
@@ -21,7 +22,41 @@ final class AssistantConversation {
     }
     final String id;
     String title="New conversation",project="General";
+    boolean titleCustomized;
+    /** Exact in-memory state observed by a management or draft-discard dialog. */
+    record Review(AssistantConversation owner,long revision,long draftVersion) {
+        boolean matches(AssistantConversation current) {
+            return owner==current&&revision==current.revision&&draftVersion==current.draftVersion();
+        }
+    }
+    Review review(){return new Review(this,revision,draftVersion);}
+    String pendingSourceId="",pendingSourceName="";
     AssistantResearchSelection researchSelection;
+    void selectSource(String id,String name){
+        if(running())throw new IllegalStateException("conversation_busy");
+        pendingSourceId=id;pendingSourceName=name;revision++;
+    }
+    static final int MAX_DRAFT_CHARS=98_304; // Maximum admitted signed profile input, not a model change.
+    private String draft="";
+    private long draftVersion=0;
+    private boolean draftDirty=false;
+    String draft(){return draft;}
+    long draftVersion(){return draftVersion;}
+    boolean unsavedDraftChange(){return draftDirty;}
+    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null;}
+    void replaceDraft(String value){
+        if(value==null||value.length()>MAX_DRAFT_CHARS)throw new IllegalArgumentException("draft_size");
+        if(!value.equals(draft)){draft=value;draftVersion++;draftDirty=true;}
+    }
+    void restoreDraft(String value){replaceDraft(value);draftDirty=false;}
+    void markDraftSaved(long persistedVersion){if(draftVersion==persistedVersion)draftDirty=false;}
+    boolean stillEmptyForRestore(long observedRevision,long observedDraftVersion){
+        return revision==observedRevision&&draftVersion==observedDraftVersion&&!recoverable();
+    }
+    private void restoreSource(Message message){
+        if(!message.sourceId.isEmpty()&&!project.equals(message.sourceProject))throw new IllegalStateException("selected_document_scope");
+        selectSource(message.sourceId,message.sourceName);
+    }
     final List<Message> messages=new ArrayList<>();
     long revision=0;
     AssistantConversation(){this(UUID.randomUUID().toString());}
@@ -29,15 +64,27 @@ final class AssistantConversation {
     long begin(String text){
         if(text==null||text.isBlank())throw new IllegalArgumentException("empty_message");
         if(running())throw new IllegalStateException("conversation_busy");
-        if(messages.isEmpty())title=text.strip().replace('\n',' ').substring(0,Math.min(64,text.strip().replace('\n',' ').length()));
-        messages.add(new Message(UUID.randomUUID().toString(),"user",text,"completed"));
+        if(messages.isEmpty()&&!titleCustomized)title=text.strip().replace('\n',' ').substring(0,Math.min(64,text.strip().replace('\n',' ').length()));
+        Message question=new Message(UUID.randomUUID().toString(),"user",text,"completed");
+        question.sourceId=pendingSourceId;question.sourceName=pendingSourceName;
+        question.sourceProject=pendingSourceId.isEmpty()?"":project;
+        pendingSourceId="";pendingSourceName="";
+        messages.add(question);
         messages.add(new Message(UUID.randomUUID().toString(),"assistant","","running"));
         return ++revision;
     }
+    long beginDraft(String exact){
+        if(!draft.equals(exact)||exact.trim().isEmpty())return -1;
+        long generation=begin(exact.trim());
+        replaceDraft("");
+        return generation;
+    }
     AssistantConversation fork(){
         AssistantConversation copy=new AssistantConversation();
+        copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
+            cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;
             cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;copy.messages.add(cloned);}
         return copy;
     }
@@ -54,6 +101,7 @@ final class AssistantConversation {
     void editFrom(int index,String text){
         if(running()||index<0||index>=messages.size()||!messages.get(index).role.equals("user"))
             throw new IllegalStateException("invalid_edit");
+        restoreSource(messages.get(index));
         messages.subList(index,messages.size()).clear();
         revision++;
     }
@@ -61,6 +109,7 @@ final class AssistantConversation {
         if(running()||messages.size()<2)throw new IllegalStateException("invalid_retry");
         int at=messages.size()-2;
         if(!messages.get(at).role.equals("user"))throw new IllegalStateException("invalid_retry");
+        restoreSource(messages.get(at));
         String prompt=messages.get(at).text;
         messages.subList(at,messages.size()).clear();revision++;
         return prompt;
@@ -82,6 +131,14 @@ final class AssistantConversation {
                         String observed=answer.text.replace("<","\\u003c").replace(">","\\u003e");
                         out.add(new Message(answer.id,answer.role,"Historical local visual model observation (unverified interpretation):\n"+
                             evidence+"\n"+observed,answer.state));
+                    }else if(!m.sourceId.isEmpty()){
+                        // The document itself was supplied only for that turn.
+                        // Preserve conversational continuity, but do not elevate
+                        // a prior generated interpretation into current evidence.
+                        String observed=answer.text.replace("<","\\u003c").replace(">","\\u003e");
+                        out.add(new Message(answer.id,answer.role,
+                            "Historical document-bound model answer (not a retrieved source; use only if relevant):\n"+
+                            observed,answer.state));
                     }else out.add(answer);
                 }
             }

@@ -64,3 +64,101 @@ body.embedded #desktop-shot,body.embedded #refresh-devices{display:none!importan
 
 /* No data is not a card; hide vacant diagnostics panels on small screens. */
 .diagnostic-panel[hidden]{display:none!important}
+
+/* Functional paired-transfer workspace. No additional backend or file engine. */
+.tabs:has([data-page="transfers"]){max-width:760px}
+.transfer-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.transfer-card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:20px;min-width:0;display:grid;gap:12px;align-content:start}
+.transfer-card h4,.transfer-picker h4{font-size:16px;line-height:1.35;margin:0;font-weight:650;overflow-wrap:anywhere}
+.transfer-card p{color:var(--muted);font-size:13px;line-height:1.6;margin:0}
+.transfer-card label,.transfer-picker label{font-size:12px;color:#cad3e9;font-weight:600}
+.transfer-field{display:flex;gap:8px;align-items:stretch}
+.transfer-field input{width:0;flex:1}
+.transfer-field button{flex:none}
+.transfer-card button.primary{justify-self:start}
+.transfer-card button:disabled,.transfer-picker button:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.transfer-offer{background:#10182b;border:1px solid #35435e;border-radius:12px;color:#c5d4ee;font-size:13px;padding:12px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-line}
+.transfer-monitor{margin-top:16px}
+.transfer-monitor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.transfer-monitor-head .overline{margin-bottom:5px}
+.transfer-phase{font-size:12px;color:#c8d7f0;border-radius:999px;border:1px solid #42506d;padding:7px 12px;flex:none}
+.transfer-phase[data-kind="success"]{background:#10372e;color:#a6f2d5;border-color:#24614c}
+.transfer-phase[data-kind="warning"]{background:#392c28;color:#ffcf9f;border-color:#745744}
+.transfer-monitor progress{width:100%;height:13px;accent-color:#65dfd4}
+.transfer-monitor-detail{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.transfer-status{line-height:1.55;font-size:13px;overflow-wrap:anywhere}
+.transfer-checksum{font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;color:#b9c9e6;background:#0e1526;padding:10px;border-radius:8px}
+.transfer-actions,.transfer-picker-tools{display:flex;gap:8px;flex-wrap:wrap}
+.transfer-picker{width:min(590px,calc(100% - 32px));max-height:85vh;background:var(--surface);color:#f3f5ff;border:1px solid var(--border);border-radius:18px;padding:20px}
+.transfer-picker[open]{display:grid;gap:12px}
+.transfer-picker::backdrop{background:#020713c0}
+.transfer-picker-header{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.transfer-files{display:grid;gap:5px;max-height:42vh;overflow:auto}
+.transfer-files button{display:flex;justify-content:space-between;text-align:left;gap:10px;overflow-wrap:anywhere;min-width:0;align-items:center}
+.transfer-files button span:first-child{min-width:0;overflow-wrap:anywhere}
+.transfer-files button span:last-child{flex:none;color:var(--muted);font-size:11px}
+#transfer-folder-state{font-size:12px;color:var(--muted);min-height:18px;line-height:1.5;overflow-wrap:anywhere}
+body.embedded .transfer-intro{display:block!important}
+@media(max-width:700px){.tabs:has([data-page="transfers"]){max-width:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.transfer-layout{grid-template-columns:1fr;gap:12px}.transfer-card{padding:15px}.transfer-picker{padding:15px}.transfer-monitor-head{flex-wrap:wrap}.transfer-field button{padding:9px 10px}}
+
+/* Private Nexus original viewer: true decoded detail remains scrollable,
+   while overview fits the available workspace. */
+.tabs:has([data-page="nexus"]){max-width:900px}
+.nexus-layout{display:grid;grid-template-columns:minmax(230px,.7fr) minmax(0,1.3fr);gap:16px;align-items:start}
+.nexus-items{max-height:62vh;overflow-y:auto;display:grid;gap:6px;align-content:start}
+.nexus-item{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:5px;width:100%;overflow-wrap:anywhere;white-space:normal}
+.nexus-item small{font-weight:400;color:var(--muted)}
+.nexus-raster{background:#0b1220;border:1px solid var(--border);border-radius:12px;min-height:220px;max-height:65vh;overflow:auto;text-align:center;padding:8px}
+.nexus-raster img{display:block;width:auto;height:auto;margin:0 auto}
+.nexus-raster img[hidden],.nexus-raster video[hidden],.nexus-raster audio[hidden],#nexus-region[hidden],#nexus-pixel-actions[hidden],#nexus-play[hidden]{display:none}
+.nexus-raster video{max-width:100%;max-height:58vh;object-fit:contain}
+.nexus-raster audio{max-width:100%;width:100%;margin:12px auto}
+.nexus-raster img[data-mode="overview"]{max-width:100%;max-height:58vh;object-fit:contain;cursor:crosshair}
+.nexus-raster img[data-mode="detail"]{max-width:none;max-height:none;object-fit:initial}
+.nexus-region{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.nexus-region label{display:grid;gap:5px}
+.nexus-region input{width:100%;min-width:0;padding:8px}
+.nexus-tags{display:flex;gap:5px;flex-wrap:wrap}
+.nexus-tags span{font-size:12px;border:1px solid var(--border);border-radius:7px;padding:4px 7px;overflow-wrap:anywhere}
+#nexus-evidence,#nexus-metadata,#nexus-knowledge{overflow-wrap:anywhere}
+#nexus-metadata{white-space:pre-wrap;max-height:280px}
+@media(max-width:850px){.nexus-layout{grid-template-columns:1fr}.nexus-items{max-height:33vh}.nexus-region{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Deterministic owner workflow workspace */
+.workbench-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px;align-items:start}
+#workflows .transfer-panel{border:1px solid var(--edge,#374151);padding:16px;border-radius:12px;min-width:0;margin:12px 0}
+#workflows label{display:grid;gap:6px;min-width:0;margin:8px 0;font-size:13px}
+#workflows input:not([type=checkbox]),#workflows select,#workflows textarea{width:100%;min-width:0;box-sizing:border-box}
+#workflows .wf-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:center}
+#workflows label.wf-check{display:flex;align-items:center;gap:8px}
+.wf-step{border:1px solid var(--edge,#374151);border-radius:8px;padding:12px;margin:9px 0}
+.wf-step-head,.wf-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.wf-actions{justify-content:flex-start;margin:12px 0}
+.wf-library{display:grid;gap:7px;max-height:420px;overflow:auto}
+.wf-list-item{display:flex;flex-direction:column;align-items:flex-start;text-align:left;overflow-wrap:anywhere;white-space:normal;width:100%;min-height:44px}
+.wf-list-item small{opacity:.8;margin-top:4px}
+#workflows .detail-pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+#workflows [hidden]{display:none!important}
+#workflows button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:680px){.workbench-grid{grid-template-columns:1fr}#workflows .wf-fields{grid-template-columns:1fr}.wf-library{max-height:240px}}
+
+/* Internal service views are retained for machine/developer qualification, not ordinary navigation. */
+.tabs button[hidden]{display:none!important}
+
+/* Refined remote workspace: full-width expandable composer and local zoom. */
+#desktop-viewport{isolation:isolate;touch-action:none}
+#desktop-image{transform-origin:center center;will-change:transform;touch-action:none;max-width:100%;max-height:100%}
+#desktop-viewport .screen-meta{pointer-events:none}
+#desktop-viewport .placeholder{pointer-events:none}
+#desktop .screen-settings{margin-bottom:4px;gap:8px}
+#desktop .screen-settings .zoom-level{display:inline-flex;align-items:center;padding:6px 9px;border-radius:20px;background:#232d46;color:var(--violet);font-size:12px;font-variant-numeric:tabular-nums}
+#desktop .screen-settings .zoom-reset{padding:7px 12px;min-height:34px;border-radius:12px;font-size:12px}
+#desktop .desktop-gesture-hint{margin:0 0 14px;font-size:11px;color:var(--muted);line-height:1.5}
+#desktop .desktop-composer{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:14px;background:#0d1426}
+#desktop #desktop-text{width:100%;min-height:114px;max-height:44vh;resize:vertical;overflow:auto;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box;font-size:15px;padding:12px;border-radius:10px}
+#desktop .desktop-composer-footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#desktop .desktop-composer-footer .primary{min-width:100px;min-height:42px}
+#desktop #desktop-draft-status{font-size:11px;line-height:1.4;margin:0;color:var(--muted)}
+body.embedded #desktop .desktop-composer{padding:8px}
+body.embedded #desktop #desktop-text{min-height:108px}
+body.embedded #desktop .screen-settings .minor:last-child{display:inline}

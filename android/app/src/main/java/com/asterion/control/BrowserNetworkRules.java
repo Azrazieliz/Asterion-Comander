@@ -1,0 +1,477 @@
+package com.asterion.control;
+
+import java.net.URI;
+import java.util.*;
+
+/**
+ * Bounded network-rule subset for BrowserProtection's existing subscriptions.
+ * Does not execute subscription code or regular expressions. Rules whose
+ * required context WebView cannot establish are not treated as host blocks.
+ */
+final class BrowserNetworkRules {
+    private static final int MAX_RULES=120000, MAX_PATTERN=256, MAX_URL=8192, GRAM=5, MIN_GRAM=3;
+    static final int GENERIC_HIDE=1,SPECIFIC_HIDE=2;
+    private static final int GENERIC_BLOCK=4, MAX_TARGET_INDEX_ENTRIES=MAX_RULES;
+    private static final Set<String> TYPES=Set.of("script","image","stylesheet","font","media","subdocument","xmlhttprequest","document","object","ping","websocket","other");
+    private static final java.util.regex.Pattern QUALITY=java.util.regex.Pattern.compile(
+        "0(?:\\.[0-9]{0,3})?|1(?:\\.0{0,3})?");
+    private BrowserNetworkRules(){}
+
+    private static String lower(String s){return s.toLowerCase(Locale.ROOT);}
+    private static String scopeHost(String raw){
+        // Keep host scopes literal. Do not turn malformed scopes, wildcard
+        // domains, entity scopes, or regular expressions into broad rules.
+        if(!raw.contains(".")||raw.indexOf(':')>=0||raw.endsWith("."))return null;
+        return BrowserSiteBoundary.canonicalHost(raw);
+    }
+    private static boolean under(String h,String d){return h.equals(d)||h.endsWith("."+d);}
+    private static boolean withinScope(String host,Set<String> include,Set<String> exclude){
+        // An explicit exclusion is protective; exact labels are required
+        // rather than string suffixes such as notexample.test.
+        for(String d:exclude)if(under(host,d))return false;
+        if(include.isEmpty())return true;
+        for(String d:include)if(under(host,d))return true;
+        return false;
+    }
+    private static boolean readScope(String option,Set<String> include,Set<String> exclude){
+        String[] domains=option.substring(option.indexOf('=')+1).split("\\|",-1);
+        if(domains.length>64)return false;
+        for(String d:domains){
+            boolean excluded=d.startsWith("~");
+            String host=scopeHost(excluded?d.substring(1):d);
+            if(host==null)return false;
+            (excluded?exclude:include).add(host);
+        }
+        return true;
+    }
+    private static final class Address {
+        final String raw,folded,host,tail;
+        Address(String value){
+            URI u=URI.create(value);
+            if(value.length()>MAX_URL||u.getHost()==null||u.getRawUserInfo()!=null||
+               !("http".equalsIgnoreCase(u.getScheme())||"https".equalsIgnoreCase(u.getScheme())))
+                throw new IllegalArgumentException("Invalid web address");
+            // Fragments are not sent to the origin. A local anchor change
+            // must not lose an exact document exception or start matching an
+            // unanchored network rule whose needle appears only after '#'.
+            String fragment=u.getRawFragment();
+            raw=fragment==null?value:value.substring(0,value.length()-fragment.length()-1);
+            folded=lower(raw);host=BrowserSiteBoundary.canonicalHost(u.getHost());
+            if(host==null)throw new IllegalArgumentException("Invalid web hostname");
+            String path=u.getRawPath();
+            tail=(u.getPort()<0?"":":"+u.getPort())+(path==null?"":path)+
+                (u.getRawQuery()==null?"":"?"+u.getRawQuery());
+        }
+    }
+    /** Use explicit destination metadata, or a single unambiguous Accept category.
+     * Never infer a script, XHR or beacon from a filename or generic MIME header. */
+    static String requestType(Map<String,String> headers){
+        if(headers==null)return "";
+        String dest=null,mode=null,accept=null;
+        boolean acceptValid=true;
+        for(Map.Entry<String,String> e:headers.entrySet()){
+            String name=e.getKey(),value=e.getValue();
+            if(name==null)continue;
+            boolean accepts="accept".equalsIgnoreCase(name);
+            if(!accepts&&!"sec-fetch-dest".equalsIgnoreCase(name)&&!"sec-fetch-mode".equalsIgnoreCase(name))continue;
+            if(value==null||value.length()>(accepts?4096:64)||value.isBlank()){
+                if(!accepts)return "";
+                acceptValid=false;continue;
+            }
+            value=lower(value.trim());
+            // HTTP field names are case-insensitive. A Map can still contain
+            // two spellings; never make a security/content decision depend on
+            // which spelling happens to iterate last.
+            if("sec-fetch-dest".equalsIgnoreCase(name)){
+                if(dest!=null&&!dest.equals(value))return "";
+                dest=value;
+            }else if("sec-fetch-mode".equalsIgnoreCase(name)){
+                if(mode!=null&&!mode.equals(value))return "";
+                mode=value;
+            }else{
+                if(accept!=null&&!accept.equals(value))acceptValid=false;
+                accept=value;
+            }
+        }
+        if(dest==null)return !acceptValid||"navigate".equals(mode)?"":acceptType(accept);
+        switch(dest){
+            case "script":case "worker":case "sharedworker":case "serviceworker":return "script";
+            case "image":return "image";
+            case "style":return "stylesheet";
+            case "font":return "font";
+            case "audio":case "video":case "track":return "media";
+            case "iframe":case "frame":return "subdocument";
+            case "document":return "document";
+            case "object":case "embed":return "object";
+            // Fetch/XHR request metadata. An absent destination is not the
+            // literal "empty" destination. No-cors empty also covers beacons
+            // and ping requests; do not guess a type there.
+            case "empty":return "cors".equals(mode)||"same-origin".equals(mode)?"xmlhttprequest":"";
+            default:return "";
+        }
+    }
+    private static String acceptType(String accept){
+        if(accept==null||accept.length()>4096)return "";
+        String found="";
+        for(String entry:accept.split(",",-1)){
+            String[] fields=entry.split(";",-1);
+            String mime=fields[0].trim();
+            boolean hasQuality=false,excluded=false;
+            for(int i=1;i<fields.length;i++){
+                String[] param=fields[i].trim().split("=",2);
+                if(!"q".equals(param[0].trim()))continue;
+                if(hasQuality||param.length!=2)return "";
+                String q=param[1].trim();
+                // Reject malformed weights. Keep multiple non-zero types
+                // ambiguous regardless of which one is preferred.
+                if(!QUALITY.matcher(q).matches())return "";
+                hasQuality=true;
+                excluded=q.charAt(0)=='0'&&q.substring(1).chars().noneMatch(c->c>='1'&&c<='9');
+            }
+            if(excluded||mime.equals("*/*"))continue;
+            String candidate=mime.startsWith("image/")?"image":
+                mime.equals("text/css")?"stylesheet":
+                Set.of("application/javascript","text/javascript","application/ecmascript","text/ecmascript","application/x-javascript").contains(mime)?"script":
+                mime.startsWith("font/")||mime.equals("application/font-woff")?"font":
+                mime.startsWith("audio/")||mime.startsWith("video/")?"media":"";
+            // Mixed HTML/image or generic application requests are ambiguous.
+            if(candidate.isEmpty()||(!found.isEmpty()&&!found.equals(candidate)))return "";
+            found=candidate;
+        }
+        return found;
+    }
+    private static final class Rule {
+        String domain="",pattern="",gram="",primaryHost="";
+        boolean exception,caseSensitive,start,end,important;
+        int documentPolicy=0;
+        int party=0; // 0 any, 1 third-party, -1 first-party
+        final Set<String> include=new HashSet<>(),exclude=new HashSet<>(),
+            targets=new HashSet<>(),excludedTargets=new HashSet<>(),
+            types=new HashSet<>(),excludedTypes=new HashSet<>();
+        boolean applies(Address a,Address page,String type,boolean navigation,BrowserSiteBoundary.Party relationship){
+            if(navigation){
+                // Automatic main-frame redirect protection is deliberately
+                // narrower than resource interception. Do not treat arbitrary
+                // path/asset filters as document-navigation policy.
+                if(!exception){
+                    if(relationship!=BrowserSiteBoundary.Party.THIRD)return false;
+                    boolean explicitDocument=types.size()==1&&types.contains("document")&&
+                        !excludedTypes.contains("document");
+                    boolean hostOnly=!domain.isEmpty()&&"^".equals(pattern)&&
+                        types.isEmpty()&&excludedTypes.isEmpty()&&party!=-1;
+                    if(!explicitDocument&&!hostOnly)return false;
+                }
+            }
+            if(!domain.isEmpty()&&!under(a.host,domain))return false;
+            if(!withinScope(page.host,include,exclude)||!withinScope(a.host,targets,excludedTargets))return false;
+            if(party!=0&&relationship!=(party==1?BrowserSiteBoundary.Party.THIRD:BrowserSiteBoundary.Party.FIRST))return false;
+            if((!types.isEmpty()||!excludedTypes.isEmpty())&&type.isEmpty())return false;
+            if(!types.isEmpty()&&!types.contains(type)||excludedTypes.contains(type))return false;
+            String value=domain.isEmpty()?a.raw:a.tail;
+            if(!caseSensitive)value=domain.isEmpty()?a.folded:lower(value);
+            return glob(value,pattern,start||!domain.isEmpty(),end);
+        }
+    }
+
+    /** Linear-space wildcard NFA: '*' matches any sequence and '^' matches
+     * an ABP separator (or end of URL). No regex backtracking on network data. */
+    private static boolean glob(String value,String pattern,boolean start,boolean end){
+        if(pattern.isEmpty()||pattern.equals("*"))return true;
+        if(pattern.indexOf('*')<0&&pattern.indexOf('^')<0){
+            if(start&&end)return value.equals(pattern);
+            if(start)return value.startsWith(pattern);
+            if(end)return value.endsWith(pattern);
+            return value.contains(pattern);
+        }
+        int m=pattern.length();
+        boolean[] state=new boolean[m+1],next=new boolean[m+1];
+        state[0]=true;
+        for(int i=0;i<=value.length();i++){
+            if(!start)state[0]=true;
+            for(int j=0;j<m;j++)if(state[j]&&(pattern.charAt(j)=='*'||
+                (i==value.length()&&pattern.charAt(j)=='^')))state[j+1]=true;
+            if(state[m]&&(!end||i==value.length()))return true;
+            if(i==value.length())break;
+            Arrays.fill(next,false);
+            char c=value.charAt(i);
+            for(int j=0;j<m;j++)if(state[j]){
+                char p=pattern.charAt(j);
+                if(p=='*')next[j]=true;
+                else if(p=='^'?separator(c):p==c)next[j+1]=true;
+            }
+            boolean[] swap=state;state=next;next=swap;
+        }
+        return false;
+    }
+    private static boolean separator(char c){
+        return !((c>='a'&&c<='z')||(c>='A'&&c<='Z')||
+            (c>='0'&&c<='9')||c=='_'||c=='-'||c=='.'||c=='%');
+    }
+    private static String gram(String pattern){
+        String best="";
+        for(String literal:pattern.split("[*^]",-1))
+            if(literal.length()>best.length())best=literal;
+        return best.length()<MIN_GRAM?"":lower(best.substring(Math.max(0,best.length()-GRAM)));
+    }
+    private static Rule parse(String raw){
+        if(raw==null)return null;
+        String s=raw.trim();
+        if(s.isEmpty()||s.length()>1000||s.startsWith("!")||s.startsWith("[")||
+            s.startsWith("#")||s.contains("##")||s.contains("#@#")||
+            s.contains("#?#")||s.contains("#$#"))return null;
+        Rule r=new Rule();
+        if(s.startsWith("@@")){r.exception=true;s=s.substring(2);}
+        int dollar=s.indexOf('$');
+        if(dollar>=0){
+            String options=s.substring(dollar+1);s=s.substring(0,dollar);
+            if(options.isEmpty())return null;
+            boolean sourceScope=false,targetScope=false;
+            for(String option:options.split(",",-1)){
+                String opt=lower(option);
+                if("3p".equals(opt))opt="third-party";
+                else if("~3p".equals(opt)||"1p".equals(opt))opt="~third-party";
+                else if("~1p".equals(opt))opt="third-party";
+                if("third-party".equals(opt)||"~third-party".equals(opt)){
+                    int n=opt.startsWith("~")?-1:1;
+                    if(r.party!=0&&r.party!=n)return null;
+                    r.party=n;
+                }else if("match-case".equals(opt))r.caseSensitive=true;
+                else if("important".equals(opt)){if(r.exception)return null;r.important=true;}
+                else if("elemhide".equals(opt)||"generichide".equals(opt)||"specifichide".equals(opt)||
+                        "genericblock".equals(opt)){
+                    if(!r.exception)return null;
+                    r.documentPolicy|="elemhide".equals(opt)?GENERIC_HIDE|SPECIFIC_HIDE:
+                        "generichide".equals(opt)?GENERIC_HIDE:"specifichide".equals(opt)?SPECIFIC_HIDE:GENERIC_BLOCK;
+                }
+                else if(opt.startsWith("domain=")||opt.startsWith("from=")){
+                    if(sourceScope||!readScope(option,r.include,r.exclude))return null;
+                    sourceScope=true;
+                }else if(opt.startsWith("to=")){
+                    if(targetScope||!readScope(option,r.targets,r.excludedTargets))return null;
+                    targetScope=true;
+                }else{
+                    boolean excluded=opt.startsWith("~");
+                    String type=excluded?opt.substring(1):opt;
+                    if(type.equals("xhr"))type="xmlhttprequest";
+                    else if(type.equals("css"))type="stylesheet";
+                    else if(type.equals("frame"))type="subdocument";
+                    if(!TYPES.contains(type))return null;
+                    (excluded?r.excludedTypes:r.types).add(type);
+                }
+            }
+        }
+        if(r.documentPolicy!=0&&(!r.types.isEmpty()||!r.excludedTypes.isEmpty()))return null;
+        if(s.startsWith("||")){
+            s=s.substring(2);int at=0;
+            while(at<s.length()){
+                char c=s.charAt(at);
+                if((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='.'||c=='-')at++;
+                else break;
+            }
+            r.domain=scopeHost(s.substring(0,at));
+            if(r.domain==null)return null;
+            r.primaryHost=r.domain;
+            s=s.substring(at);
+            // Do not mistake a partial domain glob for a whole hostname.
+            if(!s.isEmpty()&&s.charAt(0)!='^'&&s.charAt(0)!='/'&&s.charAt(0)!=':'&&s.charAt(0)!='|')return null;
+            if(s.isEmpty())s="^";
+            r.start=true;
+        }else if(s.startsWith("|")){r.start=true;s=s.substring(1);}
+        if(s.endsWith("|")){r.end=true;s=s.substring(0,s.length()-1);}
+        if(s.isEmpty()||s.length()>MAX_PATTERN||s.indexOf('|')>=0||s.indexOf('\\')>=0||
+            (r.domain.isEmpty()&&s.startsWith("/")&&s.endsWith("/"))||
+            s.chars().anyMatch(c->c<33||c>126))return null;
+        r.pattern=r.caseSensitive?s:lower(s);
+        if(r.domain.isEmpty()){
+            r.gram=gram(s);
+            if(r.gram.isEmpty()){
+                // A wildcard restricted to positive destination suffixes
+                // has an exact host index even without a lexical needle.
+                if(!"*".equals(s)||r.targets.isEmpty()||r.start||r.end)return null;
+                r.primaryHost=Collections.min(r.targets);
+            }
+        }
+        return r;
+    }
+    static final class Builder {
+        private final Map<String,List<Rule>> byHost=new HashMap<>(),byGram=new HashMap<>();
+        private final Set<String> seen=new HashSet<>(),disabled=new HashSet<>();
+        private int count=0,targetIndexEntries=0;
+        private final BrowserSiteBoundary sites;
+        Builder(){this(BrowserSiteBoundary.unavailable());}
+        Builder(BrowserSiteBoundary sites){this.sites=Objects.requireNonNull(sites);}
+        private static String identity(Rule r){
+            return r.domain+"|"+r.pattern+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+"|"+r.documentPolicy+
+                "|"+new TreeSet<>(r.include)+"|"+new TreeSet<>(r.exclude)+"|"+new TreeSet<>(r.targets)+"|"+
+                new TreeSet<>(r.excludedTargets)+"|"+new TreeSet<>(r.types)+"|"+new TreeSet<>(r.excludedTypes);
+        }
+        private static String removeBadfilter(String line){
+            int dollar=line.indexOf('$');if(dollar<0)return null;
+            List<String> options=new ArrayList<>(Arrays.asList(line.substring(dollar+1).split(",",-1)));
+            if(!options.remove("badfilter")||options.contains("badfilter"))return null;
+            return line.substring(0,dollar)+(options.isEmpty()?"":"$"+String.join(",",options));
+        }
+        boolean accept(String line){
+            if(line==null)return false;
+            String cleaned=removeBadfilter(line.trim());
+            if(cleaned!=null){
+                Rule target=parse(cleaned);
+                if(target!=null&&disabled.size()<MAX_RULES)disabled.add(identity(target));
+                return false;
+            }
+            if(count>=MAX_RULES||seen.contains(line))return false;
+            Rule r=parse(line);
+            if(r==null)return false;
+            if(r.domain.isEmpty()&&r.gram.isEmpty()){
+                // Bound host-index amplification separately from rule count;
+                // do not admit a partially indexed multi-host rule.
+                if(r.targets.size()>MAX_TARGET_INDEX_ENTRIES-targetIndexEntries)return false;
+                targetIndexEntries+=r.targets.size();
+            }
+            seen.add(line);
+            if(!r.domain.isEmpty()){
+                byHost.computeIfAbsent(r.domain,k->new ArrayList<>()).add(r);
+            }else if(!r.gram.isEmpty()){
+                byGram.computeIfAbsent(r.gram,k->new ArrayList<>()).add(r);
+            }else{
+                for(String host:r.targets)byHost.computeIfAbsent(host,k->new ArrayList<>()).add(r);
+            }
+            count++;return true;
+        }
+        Book build(){
+            Map<String,List<Rule>> h=withoutDisabled(byHost),g=withoutDisabled(byGram);
+            int total=g.values().stream().mapToInt(List::size).sum();
+            for(Map.Entry<String,List<Rule>> entry:h.entrySet())
+                for(Rule r:entry.getValue())if(r.primaryHost.equals(entry.getKey()))total++;
+            return new Book(h,g,total,sites);
+        }
+        private Map<String,List<Rule>> withoutDisabled(Map<String,List<Rule>> source){
+            Map<String,List<Rule>> result=new HashMap<>();
+            source.forEach((key,values)->{
+                List<Rule> kept=new ArrayList<>();
+                for(Rule rule:values)if(disabled.isEmpty()||!disabled.contains(identity(rule)))kept.add(rule);
+                if(!kept.isEmpty())result.put(key,kept);
+            });
+            return result;
+        }
+    }
+    static final class Book {
+        private final Map<String,List<Rule>> hosts,grams;
+        private final int count;
+        private final BrowserSiteBoundary sites;
+        private final boolean threeGrams,fourGrams;
+        // Document exceptions are evaluated for every resource of the same
+        // page. Reuse the result in memory; no page URL is persisted here.
+        private final Map<String,Integer> policyCache=Collections.synchronizedMap(
+            new LinkedHashMap<String,Integer>(64,0.75f,true){
+                @Override protected boolean removeEldestEntry(Map.Entry<String,Integer> eldest){
+                    return size()>64;
+                }
+            });
+        private final Map<String,Boolean> documentCache=Collections.synchronizedMap(
+            new LinkedHashMap<String,Boolean>(64,0.75f,true){
+                @Override protected boolean removeEldestEntry(Map.Entry<String,Boolean> eldest){
+                    return size()>64;
+                }
+            });
+        Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n,BrowserSiteBoundary sites){
+            hosts=copy(h);grams=copy(g);count=n;this.sites=sites;
+            threeGrams=grams.keySet().stream().anyMatch(k->k.length()==3);
+            fourGrams=grams.keySet().stream().anyMatch(k->k.length()==4);
+        }
+        private static Map<String,List<Rule>> copy(Map<String,List<Rule>> from){
+            Map<String,List<Rule>> out=new HashMap<>();
+            from.forEach((k,v)->out.put(k,Collections.unmodifiableList(new ArrayList<>(v))));
+            return Collections.unmodifiableMap(out);
+        }
+        int count(){return count;}
+        /** Explicit document allow rules disable shielding for the admitted
+         * document itself. They are not inferred from arbitrary resource
+         * exceptions or a cross-origin redirect. */
+        boolean documentAllowed(String page){
+            if(page==null||page.length()>MAX_URL)return false;
+            Boolean known=documentCache.get(page);
+            if(known!=null)return known;
+            final Address a;
+            try{a=new Address(page);}catch(IllegalArgumentException ex){return false;}
+            boolean allowed=false;
+            for(Rule rule:candidates(a)){
+                if(rule.exception&&rule.types.contains("document")&&
+                   rule.applies(a,a,"document",false,BrowserSiteBoundary.Party.FIRST)){allowed=true;break;}
+            }
+            documentCache.put(page,allowed);
+            return allowed;
+        }
+        /** Cosmetic and generic-block exceptions change only the admitted
+         * document policy. Neither is an ordinary request allow rule. */
+        int hideExceptions(String page){return documentPolicies(page)&(GENERIC_HIDE|SPECIFIC_HIDE);}
+        boolean genericBlocksDisabled(String page){return (documentPolicies(page)&GENERIC_BLOCK)!=0;}
+        private int documentPolicies(String page){
+            if(page==null||page.length()>MAX_URL)return 0;
+            Integer known=policyCache.get(page);
+            if(known!=null)return known;
+            final Address a;
+            try{a=new Address(page);}catch(IllegalArgumentException ex){return 0;}
+            int mask=0;
+            for(Rule r:candidates(a)){
+                if(r.documentPolicy!=0&&r.applies(a,a,"document",false,BrowserSiteBoundary.Party.FIRST))mask|=r.documentPolicy;
+            }
+            policyCache.put(page,mask);
+            return mask;
+        }
+        private Set<Rule> candidates(Address a){
+            Set<Rule> candidates=new LinkedHashSet<>();
+            for(String h=a.host;;){
+                List<Rule> rules=hosts.get(h);if(rules!=null)candidates.addAll(rules);
+                int dot=h.indexOf('.');if(dot<0)break;h=h.substring(dot+1);
+            }
+            for(int length=MIN_GRAM;length<=GRAM;length++){
+                if(length==3&&!threeGrams||length==4&&!fourGrams)continue;
+                for(int i=0;i+length<=a.folded.length();i++){
+                    List<Rule> rules=grams.get(a.folded.substring(i,i+length));
+                    if(rules!=null)candidates.addAll(rules);
+                }
+            }
+            return candidates;
+        }
+        private boolean possibleException(Rule r,Address a,Address o,String type,boolean nav,
+                                          BrowserSiteBoundary.Party relationship){
+            if(nav||!r.exception)return false;
+            BrowserSiteBoundary.Party assumed=relationship;
+            if(relationship==BrowserSiteBoundary.Party.UNKNOWN&&r.party!=0)
+                assumed=r.party==1?BrowserSiteBoundary.Party.THIRD:BrowserSiteBoundary.Party.FIRST;
+            if(!type.isEmpty())return assumed!=relationship&&r.applies(a,o,type,false,assumed);
+            // A missing destination or party classification cannot turn a
+            // narrowly excepted request into an unconditional generic block.
+            for(String possible:TYPES)if(r.applies(a,o,possible,false,assumed))return true;
+            return false;
+        }
+        // -1 exception, 0 no match, 1 block
+        int decision(String resource,String page,String type,boolean navigation){
+            return decision(resource,page,type,navigation,genericBlocksDisabled(page));
+        }
+        int decision(String resource,String page,String type,boolean navigation,boolean skipGenericBlocks){
+            if(resource==null||page==null||resource.length()>MAX_URL||page.length()>MAX_URL)return 0;
+            final Address a,o;
+            try{a=new Address(resource);o=new Address(page);}catch(IllegalArgumentException ex){return 0;}
+            Set<Rule> candidates=candidates(a);
+            String effectiveType=navigation?"document":type==null?"":type;
+            boolean blocked=false,excepted=false;
+            BrowserSiteBoundary.Party relationship=sites.canonicalParty(a.host,o.host);
+            for(Rule r:candidates){
+                if(r.documentPolicy!=0)continue;
+                // A target-host anchor restricts the resource, not the
+                // website using it. Only a positive origin restriction
+                // makes an ordinary block specific.
+                if(skipGenericBlocks&&!r.exception&&!r.important&&r.include.isEmpty())continue;
+                if(!r.applies(a,o,effectiveType,navigation,relationship)){
+                    if(possibleException(r,a,o,effectiveType,navigation,relationship))excepted=true;
+                    continue;
+                }
+                if(r.important&&!r.exception)return 1;
+                if(r.exception)excepted=true;else blocked=true;
+            }
+            return excepted?-1:blocked?1:0;
+        }
+    }
+}

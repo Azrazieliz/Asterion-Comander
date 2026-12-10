@@ -24,7 +24,7 @@ def test_versions_rollback_and_reapproval(tmp_path,monkeypatch):
         skill_studio.execute(first["id"],first["sha256"],"skill-test-001")
     skill_studio.approve(first["id"],first["sha256"])
     calls=[]
-    def start(session):
+    def start(session,**_):
         calls.append(session)
         return {"ok":True,"id":"actual-session-test","reused":False}
     monkeypatch.setattr(interaction_sessions,"start",start)

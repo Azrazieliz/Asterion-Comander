@@ -3,6 +3,7 @@ import os
 import tempfile
 import threading
 import unittest
+import pytest
 from unittest.mock import patch
 
 from asterion_remote import session_journal
@@ -98,6 +99,94 @@ class SessionReceiptTests(unittest.TestCase):
             perform.assert_called_once()
         self.assertEqual(session_journal.get(ident)["state"],"outcome_unknown")
 
+    def test_terminal_receipt_cannot_regress(self):
+        ident="session-terminal-proof"
+        session_journal.reserve(ident,"pc",1)
+        session_journal.progress(ident,state="completed",current_step=1,completed_steps=1)
+        late=session_journal.progress(ident,state="running",current_step=0)
+        self.assertEqual((late["state"],late["completed_steps"]),("completed",1))
+
+    def test_cancel_during_final_step_is_durable_and_retains_result(self):
+        req=interaction_sessions.SessionRequest(device="pc",steps=[{"kind":"health"}])
+        ident="session-cancel-last"
+        session_journal.reserve(ident,"pc",1)
+        entered=threading.Event()
+        release=threading.Event()
+        stop=threading.Event()
+        def admitted(*_):
+            entered.set()
+            if not release.wait(5):raise RuntimeError("test release timeout")
+            return {"ok":True}
+        with patch.object(interaction_sessions,"_jobs",{ident:{"state":"queued"}}), \
+                patch.object(interaction_sessions,"_cancels",{ident:stop}), \
+                patch.object(interaction_sessions,"perform",side_effect=admitted):
+            worker=threading.Thread(target=interaction_sessions.worker,args=(ident,req,stop))
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertEqual(interaction_sessions.cancel(ident)["state"],"cancelling")
+                self.assertEqual(session_journal.get(ident)["state"],"cancelling")
+                self.assertEqual(interaction_sessions.status(ident)["state"],"cancelling")
+                self.assertEqual(interaction_sessions.cancel(ident)["state"],"cancelling")
+            finally:
+                release.set();worker.join(5)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(interaction_sessions.status(ident)["state"],"cancelled")
+            receipt=session_journal.get(ident)
+            self.assertEqual(receipt["state"],"cancelled")
+            self.assertEqual(receipt["completed_steps"],1)
+
+    def test_already_cancelled_session_does_not_dispatch(self):
+        req=interaction_sessions.SessionRequest(device="pc",steps=[{"kind":"health"}])
+        ident="session-stop-before-start"
+        session_journal.reserve(ident,"pc",1)
+        stop=threading.Event()
+        with patch.object(interaction_sessions,"_jobs",{ident:{"state":"queued"}}), \
+                patch.object(interaction_sessions,"_cancels",{ident:stop}), \
+                patch.object(interaction_sessions,"perform") as perform:
+            interaction_sessions.cancel(ident)
+            interaction_sessions.worker(ident,req,stop)
+            perform.assert_not_called()
+        self.assertEqual(session_journal.get(ident)["state"],"cancelled")
+
 
 if __name__=="__main__":
     unittest.main()
+
+
+def test_exact_session_plan_binding_is_atomic_and_legacy_receipts_are_read_only(tmp_path,monkeypatch):
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    request="owner-exact-session"
+    first,_=session_journal.reserve("session-hmac-original","pc",1,request,plan_mac="a"*64)
+    same,reused=session_journal.reserve("session-hmac-repeat","pc",1,request,plan_mac="a"*64)
+    assert reused and same["id"]==first["id"]
+    assert session_journal.reserve_if_new(request)["id"]==first["id"]
+    with pytest.raises(session_journal.SessionIdentityConflict):
+        session_journal.reserve_if_new(request,plan_mac="b"*64)
+    with pytest.raises(session_journal.SessionIdentityConflict):
+        session_journal.reserve("session-hmac-wrong","pc",1,request,plan_mac="b"*64)
+    legacy,_=session_journal.reserve("session-hmac-legacy","pc",1,"owner-legacy-session")
+    with pytest.raises(session_journal.SessionIdentityConflict):
+        session_journal.reserve_if_new("owner-legacy-session",plan_mac="a"*64)
+    assert session_journal.get(legacy["id"])["state"]=="queued"
+    assert "plan_mac" not in first
+
+
+def test_http_session_repeat_does_not_confuse_distinct_action_plans(tmp_path,monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from asterion_remote.native_routes import router
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    auth="owner-private-"+"a"*32
+    monkeypatch.setenv("ASTERION_API_TOKEN",auth)
+    app=FastAPI();app.include_router(router)
+    with TestClient(app,headers={"Authorization":"Bearer "+auth}) as client:
+        body={"device":"pc","request_id":"caller-session-exact","steps":[{"kind":"wait","wait_ms":10}]}
+        first=client.post("/api/v1/sessions",json=body)
+        assert first.status_code==200,first.text
+        same=client.post("/api/v1/sessions",json=body)
+        assert same.json()["id"]==first.json()["id"] and same.json()["reused"]
+        changed=client.post("/api/v1/sessions",json={**body,"steps":[{"kind":"wait","wait_ms":11}]})
+        assert changed.status_code==409
+        reserved=client.post("/api/v1/sessions",json={**body,"request_id":"skill-"+"a"*32})
+        assert reserved.status_code==403

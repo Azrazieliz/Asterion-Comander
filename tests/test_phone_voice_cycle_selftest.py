@@ -9,7 +9,13 @@ def test_owner_can_run_local_voice_test_without_remote_plugin():
     activity=java("MainActivity.java")
     voice=java("VoiceDialogueService.java")
     assert '"Test speaker and microphone now"' in activity
-    assert 'this::testVoiceDialogue' in activity
+    support=activity.split("private void showSupportWorkspace(){",1)[1].split("private void showPhoneAiPreferences()",1)[0]
+    assert 'settingRow(advanced,"activity","Test speaker and microphone now","Run the local audio self-test",this::testVoiceDialogue);' in support
+    assert "advanced.setVisibility(View.GONE)" in support
+    assert "wide(advanced,voiceTestStatus)" in support
+    tools=activity.split("private View scrollTools(){",1)[1].split("private void showWorkflowWorkspace(){",1)[0]
+    assert "Test speaker and microphone now" not in tools
+    assert 'row.setOnClickListener(w->action.run())' in activity
     assert '.setAction("TEST")' in activity
     assert 'runVoiceTestAfterPermission' in activity
     assert 'pendingLocalTest' in voice

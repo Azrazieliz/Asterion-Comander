@@ -1,0 +1,55 @@
+"""Browser history/session ownership contracts; physical Android remains separate."""
+from pathlib import Path
+
+
+SRC = (Path(__file__).resolve().parents[1] /
+       "android/app/src/main/java/com/asterion/control/BrowserActivity.java")
+
+
+def area(source, start, end):
+    return source.split(start, 1)[1].split(end, 1)[0]
+
+
+def test_history_metadata_never_recreates_an_erased_or_other_tabs_visit():
+    source = SRC.read_text(encoding="utf-8")
+    title_callback = area(source, "public void onReceivedTitle(", "view.setDownloadListener")
+    assert "updateExistingVisitTitle(tab,title)" in title_callback
+    assert "rememberCommittedPage" not in title_callback
+    metadata = area(source, "private void updateExistingVisitTitle(", "private String rememberPage(")
+    assert 'url.equals(row.optString("url"))&&visitKey.equals(row.optString("visit_key"))' in metadata
+    assert 'row.put("title",title)' in metadata
+    assert 'row.put("at"' not in metadata and "rememberPage(" not in metadata
+    assert "new JSONObject" not in metadata and "new JSONArray" not in metadata
+    visual = area(source, "public void onPageCommitVisible(", "public void onReceivedError(")
+    assert "rememberCommittedPage(tab);" not in visual
+    finish = area(source, "public void onPageFinished(", "view.setWebChromeClient(")
+    assert "rememberCommittedPage(tab);" in finish
+    same_document = area(source, "private boolean commitHistoryNavigation(", "private void commitNewBrowserLocation(")
+    assert "rememberCommittedPage(tab);" in same_document
+    visit = area(source, "private void rememberCommittedPage(", "private void updateExistingVisitTitle(")
+    assert "!tab.visitPending||tab.failure!=null" in visit and "tab.visitPending=false;" in visit
+
+
+def test_restored_selection_tracks_the_last_visible_regular_tab_not_private_tab_order():
+    source = SRC.read_text(encoding="utf-8")
+    selection = area(source, "private void showTab(", "private void closeTab(")
+    assert "if(selected.privateProfile==null){" in selection
+    assert "regularSelectionOrder.remove(selected);" in selection
+    assert "regularSelectionOrder.add(selected);" in selection
+    persistence = area(source, "private int normalActiveIndex()", "private void restorePersistedTabs()")
+    assert "regularSelectionOrder.get(regularSelectionOrder.size()-1)" in persistence
+    assert "if(tab==selected)return index;" in persistence
+    assert "i<=active" not in persistence
+    restore = area(source, "ArrayList<String> restoredUrls=", "loadHomeWallpaper();")
+    assert "if(restoredUrls==null)restorePersistedTabs();" in restore
+    assert "for(String url:restoredUrls)" in restore
+
+
+def test_failed_navigation_preserves_the_previous_safe_checkpoint():
+    source = SRC.read_text(encoding="utf-8")
+    commit = area(source, "private void commitNewBrowserLocation(", "private static BrowserNavigationPolicy.FailureKind")
+    assert "tab.priorSavedUrl=tab.savedUrl;" in commit
+    failure = area(source, "private void applyNavigationFailure(", "private void actOnNavigationFailure()")
+    assert "if(evidence.url.equals(tab.committedUrl))tab.savedUrl=tab.priorSavedUrl;" in failure
+    assert "tab.committedUrl=null;" in failure and "persistTabs();" in failure
+    assert "tab.savedUrl=START" not in failure and "tab.savedUrl=evidence.url" not in failure

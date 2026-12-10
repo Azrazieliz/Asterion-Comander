@@ -2,6 +2,7 @@ package com.asterion.control;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
@@ -183,12 +184,16 @@ final class ControlAssistantMemory {
         }
     }
     static boolean deleteProjectSource(Context c,String project,String id){
+        return deleteProjectSource(c,project,id,null);
+    }
+    static boolean deleteProjectSource(Context c,String project,String id,String reviewedDigest){
         synchronized(LOCK){
             Database helper=new Database(c.getApplicationContext());
             try(SQLiteDatabase db=helper.getWritableDatabase()){
                 db.beginTransaction();
                 try{
-                    if(db.delete("project_source","id=? AND project=?",new String[]{id,project})!=1)return false;
+                    if(db.delete("project_source",reviewedDigest==null?"id=? AND project=?":"id=? AND project=? AND sha256=?",
+                        reviewedDigest==null?new String[]{id,project}:new String[]{id,project,reviewedDigest})!=1)return false;
                     db.delete("project_source_passage","source_id=?",new String[]{id});
                     db.delete("project_source_index","source_id=?",new String[]{id});
                     db.setTransactionSuccessful();return true;
@@ -355,7 +360,8 @@ final class ControlAssistantMemory {
             for(AssistantConversation.Message m:conversation.messages){
                 JSONObject entry=new JSONObject().put("id",m.id).put("role",m.role).put("text",m.text).put("state",m.state)
                     .put("omitted_context_messages",m.omittedContextMessages).put("omitted_reference_blocks",m.omittedReferenceBlocks)
-                    .put("visual",m.visual).put("visual_evidence",m.visualEvidence);
+                    .put("visual",m.visual).put("visual_evidence",m.visualEvidence)
+                    .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 AssistantActionRecord record=m.actionRecord;
                 if(record!=null)entry.put("action_receipt",new JSONObject().put("id",record.requestId)
@@ -363,26 +369,31 @@ final class ControlAssistantMemory {
                     .put("submission",record.submission).put("observation",record.observation).put("data",record.data));
                 messages.put(entry);
             }
-            JSONObject record=new JSONObject().put("title",conversation.title).put("project",conversation.project)
-                .put("messages",messages);
+            long draftVersion=conversation.draftVersion();
+            JSONObject record=new JSONObject().put("title",conversation.title).put("title_customized",conversation.titleCustomized).put("project",conversation.project)
+                .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
+                .put("draft",conversation.draft()).put("messages",messages);
             if(conversation.researchSelection!=null&&BrowserResearchText.PROJECT.equals(conversation.project)){
                 AssistantResearchSelection selection=conversation.researchSelection;
                 record.put("research_selection",new JSONObject().put("term",selection.term)
                     .put("ids",new JSONArray(selection.ids)).put("digests",new JSONArray(selection.digests)));
             }
             byte[] plain=record.toString().getBytes(StandardCharsets.UTF_8);
-            if(plain.length>1_000_000)throw new IllegalStateException("conversation_storage_budget_exceeded");
-            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE,key());
-            cipher.updateAAD(conversation.id.getBytes(StandardCharsets.UTF_8));
-            ContentValues row=new ContentValues();row.put("id",conversation.id);
-            row.put("nonce",cipher.getIV());row.put("payload",cipher.doFinal(plain));
-            row.put("updated_ms",System.currentTimeMillis());
-            Database helper=new Database(context.getApplicationContext());
-            try(SQLiteDatabase db=helper.getWritableDatabase()){
-                if(db.insertWithOnConflict("conversation",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
-                    throw new IllegalStateException("conversation_not_saved");
-            }finally{helper.close();}
+            try{
+                if(plain.length>1_000_000)throw new IllegalStateException("conversation_storage_budget_exceeded");
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE,key());
+                cipher.updateAAD(conversation.id.getBytes(StandardCharsets.UTF_8));
+                ContentValues row=new ContentValues();row.put("id",conversation.id);
+                row.put("nonce",cipher.getIV());row.put("payload",cipher.doFinal(plain));
+                row.put("updated_ms",System.currentTimeMillis());
+                Database helper=new Database(context.getApplicationContext());
+                try(SQLiteDatabase db=helper.getWritableDatabase()){
+                    if(db.insertWithOnConflict("conversation",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
+                        throw new IllegalStateException("conversation_not_saved");
+                    conversation.markDraftSaved(draftVersion);
+                }finally{helper.close();}
+            }finally{java.util.Arrays.fill(plain,(byte)0);}
         }
     }
     static AssistantConversation loadConversation(Context context,String id)throws Exception{
@@ -394,9 +405,15 @@ final class ControlAssistantMemory {
                 Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,cursor.getBlob(0)));
                 cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
-                JSONObject saved=new JSONObject(new String(cipher.doFinal(cursor.getBlob(1)),StandardCharsets.UTF_8));
+                byte[] plain=cipher.doFinal(cursor.getBlob(1));
+                JSONObject saved;
+                try{saved=new JSONObject(new String(plain,StandardCharsets.UTF_8));}
+                finally{java.util.Arrays.fill(plain,(byte)0);}
                 AssistantConversation out=new AssistantConversation(id);
                 out.title=saved.getString("title");out.project=saved.getString("project");
+                out.titleCustomized=saved.optBoolean("title_customized",!"New conversation".equals(out.title)&&saved.getJSONArray("messages").length()==0);
+                out.restoreDraft(saved.optString("draft",""));
+                out.pendingSourceId=saved.optString("pending_source");out.pendingSourceName=saved.optString("pending_source_name");
                 JSONObject selection=saved.optJSONObject("research_selection");
                 if(selection!=null&&BrowserResearchText.PROJECT.equals(out.project)){
                     ArrayList<String> ids=new ArrayList<>(),digests=new ArrayList<>();
@@ -416,6 +433,7 @@ final class ControlAssistantMemory {
                     out.messages.get(out.messages.size()-1).omittedContextMessages=m.optInt("omitted_context_messages",0);
                     out.messages.get(out.messages.size()-1).omittedReferenceBlocks=m.optInt("omitted_reference_blocks",0);
                     AssistantConversation.Message loaded=out.messages.get(out.messages.size()-1);
+                    loaded.sourceId=m.optString("source_id");loaded.sourceName=m.optString("source_name");loaded.sourceProject=m.optString("source_project");
                     loaded.visual=m.optBoolean("visual",false);
                     loaded.visualEvidence=m.optString("visual_evidence","");
                     if(loaded.visualEvidence.length()>2048)throw new IllegalStateException("invalid_visual_evidence");
@@ -430,21 +448,54 @@ final class ControlAssistantMemory {
             }finally{helper.close();}
         }
     }
-    static JSONArray conversations(Context context)throws Exception{return conversations(context,0,100);}
-    static JSONArray conversations(Context context,int offset,int limit)throws Exception{
-        if(offset<0||limit<1||limit>101)throw new IllegalArgumentException("Invalid history page");
-        synchronized(LOCK){
-            ArrayList<String> ids=new ArrayList<>();
-            Database helper=new Database(context.getApplicationContext());
-            try(SQLiteDatabase db=helper.getReadableDatabase();Cursor c=db.rawQuery(
-                "SELECT id FROM conversation ORDER BY updated_ms DESC,id LIMIT ? OFFSET ?",new String[]{Integer.toString(limit),Integer.toString(offset)})){
-                while(c.moveToNext())ids.add(c.getString(0));
-            }finally{helper.close();}
-            JSONArray result=new JSONArray();
-            for(String id:ids){AssistantConversation c=loadConversation(context,id);
-                result.put(new JSONObject().put("id",id).put("title",c.title).put("project",c.project));}
-            return result;
-        }
+    record HistoryCursor(long updatedMs,String id){}
+    record HistoryPage(JSONArray rows,HistoryCursor nextCursor,int unreadable){}
+    /** Search encrypted titles and projects without persisting plaintext or
+     * reconstructing the conversation. Return a continuation even when the
+     * bounded scan saw no matching rows. */
+    static HistoryPage searchHistory(Context context,String query,HistoryCursor after)throws Exception{
+        if(query.length()>256)
+            throw new IllegalArgumentException("Invalid history page");
+        String term=query.strip().toLowerCase(java.util.Locale.ROOT);
+        int examined=0,unreadable=0;
+        long bytes=0;
+        HistoryCursor last=null;
+        JSONArray result=new JSONArray();
+        Database helper=new Database(context.getApplicationContext());
+        String projection="SELECT id,updated_ms,length(payload),"+
+            "CASE WHEN length(nonce)=12 THEN nonce END,"+
+            "CASE WHEN length(payload) BETWEEN 16 AND 1000016 THEN payload END FROM conversation ";
+        String where=after==null?"":"WHERE updated_ms<? OR (updated_ms=? AND id>?) ";
+        String[] params=after==null?null:new String[]{
+            Long.toString(after.updatedMs()),Long.toString(after.updatedMs()),after.id()};
+        try(SQLiteDatabase db=helper.getReadableDatabase();Cursor c=db.rawQuery(
+            projection+where+"ORDER BY updated_ms DESC,id LIMIT 257",params)){
+            while(c.moveToNext()){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+                int size=c.getInt(2);
+                if(result.length()>=50||examined>=256||(examined>0&&size>0&&bytes+size>16_000_000))
+                    return new HistoryPage(result,last,unreadable);
+                examined++;
+                String id=c.getString(0);
+                last=new HistoryCursor(c.getLong(1),id);
+                if(size<16||size>1_000_016||c.isNull(3)){unreadable++;continue;}
+                bytes+=size;
+                try{
+                    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                    cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,c.getBlob(3)));
+                    cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
+                    byte[] plain=cipher.doFinal(c.getBlob(4));
+                    try{
+                        JSONObject saved=new JSONObject(new String(plain,StandardCharsets.UTF_8));
+                        String title=saved.getString("title"),project=saved.getString("project");
+                        if(term.isEmpty()||(title+" "+project).toLowerCase(java.util.Locale.ROOT).contains(term))
+                            result.put(new JSONObject().put("id",id).put("title",title).put("project",project)
+                                .put("updated_ms",c.getLong(1)).put("has_draft",!saved.optString("draft","").isEmpty()));
+                    }finally{java.util.Arrays.fill(plain,(byte)0);}
+                }catch(java.security.GeneralSecurityException|org.json.JSONException damaged){unreadable++;}
+            }
+        }finally{helper.close();}
+        return new HistoryPage(result,null,unreadable);
     }
     /** Existing encrypted history, scoped to the current project. Old answers
      * are historical records only, never current authorization or verified results.
@@ -520,22 +571,37 @@ final class ControlAssistantMemory {
     // The entire bounded task collection is sealed before any background dispatch.
     private static final String SCHEDULE_PREFS="control_assistant_schedules_v1";
     private static final byte[] SCHEDULE_AAD="Asterion.Control.Schedules.v1".getBytes(StandardCharsets.UTF_8);
+    // Cache the authenticated plaintext only for the exact preference store
+    // and exact persisted ciphertext. A different Context/store or changed
+    // ciphertext must never inherit another collection's mutable rows.
+    private static SharedPreferences scheduleStore;
+    private static String scheduleCiphertext,schedulePlaintext;
     static JSONArray loadSchedules(Context c)throws Exception{
         synchronized(LOCK){
-            String sealed=c.getSharedPreferences(SCHEDULE_PREFS,Context.MODE_PRIVATE).getString("sealed",null);
-            if(sealed==null)return new JSONArray();
+            SharedPreferences store=c.getSharedPreferences(SCHEDULE_PREFS,Context.MODE_PRIVATE);
+            String sealed=store.getString("sealed",null);
+            if(sealed==null){
+                if(scheduleStore==store){scheduleStore=null;scheduleCiphertext=null;schedulePlaintext=null;}
+                return new JSONArray();
+            }
+            if(scheduleStore==store&&sealed.equals(scheduleCiphertext)&&schedulePlaintext!=null)
+                return new JSONArray(schedulePlaintext);
             if(sealed.length()>2_000_000)throw new IllegalStateException("schedule_storage_budget");
             byte[] bytes=android.util.Base64.decode(sealed,android.util.Base64.NO_WRAP);
             if(bytes.length<28)throw new IllegalStateException("invalid_schedule_ciphertext");
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,java.util.Arrays.copyOf(bytes,12)));
             cipher.updateAAD(SCHEDULE_AAD);
-            return new JSONArray(new String(cipher.doFinal(bytes,12,bytes.length-12),StandardCharsets.UTF_8));
+            String plain=new String(cipher.doFinal(bytes,12,bytes.length-12),StandardCharsets.UTF_8);
+            JSONArray parsed=new JSONArray(plain);
+            scheduleStore=store;scheduleCiphertext=sealed;schedulePlaintext=plain;
+            return parsed;
         }
     }
     static void saveSchedules(Context c,JSONArray rows)throws Exception{
         synchronized(LOCK){
-            byte[] plain=rows.toString().getBytes(StandardCharsets.UTF_8);
+            String serialized=rows.toString();
+            byte[] plain=serialized.getBytes(StandardCharsets.UTF_8);
             if(rows.length()>32||plain.length>1_000_000)throw new IllegalStateException("schedule_storage_budget");
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE,key());
@@ -546,8 +612,12 @@ final class ControlAssistantMemory {
             System.arraycopy(nonce,0,sealed,0,nonce.length);
             System.arraycopy(payload,0,sealed,nonce.length,payload.length);
             String encoded=android.util.Base64.encodeToString(sealed,android.util.Base64.NO_WRAP);
-            if(!c.getSharedPreferences(SCHEDULE_PREFS,Context.MODE_PRIVATE).edit().putString("sealed",encoded).commit())
+            SharedPreferences store=c.getSharedPreferences(SCHEDULE_PREFS,Context.MODE_PRIVATE);
+            if(!store.edit().putString("sealed",encoded).commit()){
+                scheduleStore=null;scheduleCiphertext=null;schedulePlaintext=null;
                 throw new IllegalStateException("schedule_receipt_not_persisted");
+            }
+            scheduleStore=store;scheduleCiphertext=encoded;schedulePlaintext=serialized;
         }
     }
     private static SecretKey key() throws Exception {

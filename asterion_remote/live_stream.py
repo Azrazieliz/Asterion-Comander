@@ -9,13 +9,34 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
+import struct
 import time
 import httpx
 from fastapi import WebSocket, WebSocketDisconnect
 
 from .security import configured_token
 from .pairing import is_authorized
-from .phone_bridge import load as load_phone_pairing
+from .phone_bridge import (load as load_phone_pairing, request as phone_request,
+                           require_current_pairing)
+from fastapi import HTTPException
+
+
+_monotonic=time.monotonic
+BOUND_FRAME_MAX_AGE=2.5
+PHONE_LAN_RETRY_SECONDS=10.0
+PHONE_RELAY_RETRY_SECONDS=3.0
+PHONE_VIDEO_IDLE_SECONDS=6.0
+PHONE_FIRST_ROUTE_GRACE=.35
+PHONE_SNAPSHOT_RETRY_UNIT_SECONDS=1.0
+PHONE_DISPLAY_FEED="http://127.0.0.1:8995/phone/display/feed"
+PHONE_VIDEO_TRANSIENT={404,408,429,500,502,503,504}
+PHONE_SNAPSHOT_TRANSIENT={408,429,500,502,503,504}
+PHONE_COORDINATE_ACTIONS={"tap","swipe","long_press"}
+
+
+def _frame_current(captured):
+    age=_monotonic()-captured
+    return 0<=age<=BOUND_FRAME_MAX_AGE
 
 
 def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
@@ -31,20 +52,31 @@ def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
     if end<0:
         if len(buffer)>4096:raise ValueError('Invalid MJPEG frame headers')
         return None
-    match=re.search(rb'(?i)content-length:\s*(\d+)',bytes(buffer[len(marker):end]))
-    if not match:raise ValueError('Missing MJPEG frame length')
-    length=int(match.group(1))
+    if end-len(marker)>4096:raise ValueError('Native MJPEG frame headers exceed limit')
+    headers={}
+    for line in bytes(buffer[len(marker):end]).split(b'\r\n'):
+        name,colon,value=line.partition(b':')
+        name=name.lower()
+        if (not colon or not re.fullmatch(rb'[a-z0-9-]+',name) or name in headers or
+            any(c<32 and c!=9 or c>126 for c in value)):
+            raise ValueError('Ambiguous native MJPEG frame header')
+        headers[name]=value.strip(b' \t')
+    extent=headers.get(b'content-length',b'')
+    if headers.get(b'content-type',b'').lower()!=b'image/jpeg' or not re.fullmatch(rb'[0-9]{1,7}',extent):
+        raise ValueError('Invalid native MJPEG frame media type or extent')
+    length=int(extent)
     if not 4<=length<=4_000_000:raise ValueError('MJPEG frame size exceeded')
     done=end+4+length+2
     if len(buffer)<done:return None
     frame=bytes(buffer[end+4:end+4+length])
-    if not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9'):
+    if buffer[done-2:done]!=b'\r\n' or not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9'):
         raise ValueError('Malformed JPEG frame')
     del buffer[:done]
     return frame
 
 
-def install_stream(app, desktop_capture, desktop_input):
+def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *, desktop_capture_bound=None,
+                   desktop_input_bound=None):
     @app.websocket('/api/v1/stream/{source}')
     async def stream(websocket: WebSocket, source: str):
         if source not in ('desktop', 'phone'):
@@ -70,50 +102,278 @@ def install_stream(app, desktop_capture, desktop_input):
             with contextlib.suppress(Exception): await websocket.close(code=1008)
             return
 
+        phone_frame_input=source=='phone' and initial.get('frame_input_v1') is True
+        binding=initial.get('monitor_binding')
+        if binding is not None:
+            if (source!='desktop' or desktop_monitors is None or
+                    type(binding) is not dict or set(binding)!={'index','left','top','width','height'} or
+                    any(type(v) is not int for v in binding.values()) or binding['index']!=monitor or
+                    not 1<=binding['width']<=16384 or not 1<=binding['height']<=16384 or
+                    binding['width']*binding['height']>32_000_000):
+                await websocket.close(code=1008)
+                return
+
         phone=load_phone_pairing() if source=='phone' else None
         if source=='phone' and phone is None:
             await websocket.send_json({'type':'error','error':'Phone agent is not paired'})
             await websocket.close(code=1011)
             return
 
-        connection=httpx.Client(timeout=3.5,trust_env=False,follow_redirects=False) if phone else None
         headers={'Authorization':'Bearer '+phone['token']} if phone else None
         outgoing=asyncio.Lock()
         closed=asyncio.Event()
         last_action=0.0
+        # Bound per-session input IDs; when exhausted, a new authenticated
+        # stream is required. Never replay a command after an uncertain ACK.
+        seen_inputs=set()
+        recent_frames={}
+        frame_sequence=0
+        phone_route_epoch=0
+        phone_frame_stamp=None
+        phone_frame_tickets={}
+        next_phone_frame_id=0
+
+        def retire_phone_pixels():
+            nonlocal phone_route_epoch,phone_frame_stamp
+            phone_route_epoch+=1
+            phone_frame_stamp=None
+            phone_frame_tickets.clear()
+
+        def require_phone_pixels(epoch,frame_id):
+            stamp=(phone_frame_tickets.get(frame_id) if type(frame_id) is int else None) if phone_frame_input else phone_frame_stamp
+            if (stamp is None or stamp[0]!=epoch or epoch!=phone_route_epoch or
+                    not _frame_current(stamp[1])):
+                raise HTTPException(409,'Wait for fresh Android screen pixels before touching the preview')
+
+        async def send_phone_frame(frame,captured):
+            nonlocal phone_frame_stamp,next_phone_frame_id
+            epoch=phone_route_epoch
+            frame_id=None
+            if phone_frame_input:
+                next_phone_frame_id+=1
+                frame_id=next_phone_frame_id
+                # These consecutive messages are serialized with route
+                # changes and input acknowledgements by the outgoing lock.
+                await websocket.send_json({'type':'stream_frame','frame_id':frame_id})
+            await websocket.send_bytes(frame)
+            # If a route retired while this write awaited the socket, its
+            # old image can never establish a fresh input window again.
+            if epoch==phone_route_epoch and _frame_current(captured):
+                stamp=(epoch,captured)
+                phone_frame_stamp=stamp
+                if frame_id is not None:
+                    for expired,(_,at) in list(phone_frame_tickets.items()):
+                        if not _frame_current(at):phone_frame_tickets.pop(expired,None)
+                    if len(phone_frame_tickets)>=64:
+                        phone_frame_tickets.pop(next(iter(phone_frame_tickets)))
+                    phone_frame_tickets[frame_id]=stamp
+
+        def verify_session():
+            if closed.is_set():
+                raise HTTPException(409,'Display session closed before dispatch')
+            if not (secrets.compare_digest(key,configured_token()) or is_authorized(key)):
+                raise HTTPException(401,'Stream authorization revoked')
+            if phone is not None:
+                require_current_pairing(phone)
+
+        async def verify_monitor():
+            if binding is not None:
+                rows=await asyncio.to_thread(desktop_monitors)
+                if binding not in rows.get('items',[]):
+                    raise HTTPException(409,'Selected Windows monitor changed; reopen the display')
 
         async def report(payload):
             async with outgoing:
                 await websocket.send_json(payload)
 
         async def push_frames():
+            nonlocal frame_sequence
             interval=1/fps
             if source=='phone':
-                # Preserve one owner-authorized LAN connection for the native
-                # continuous stream. Avoid a new stale screenshot GET per frame.
-                async with httpx.AsyncClient(timeout=httpx.Timeout(6.0,read=6.0),
-                                            trust_env=False,follow_redirects=False) as stream_client:
-                    async with stream_client.stream('GET',phone['base_url']+'/stream',headers=headers) as response:
-                        response.raise_for_status()
-                        buf=bytearray()
-                        last_push=0.0
-                        async for chunk in response.aiter_bytes():
-                            if closed.is_set():break
-                            buf.extend(chunk)
-                            while True:
-                                frame=_take_mjpeg_frame(buf)
-                                if frame is None:break
-                                now=time.perf_counter()
-                                if now-last_push>=interval*0.95:
-                                    async with outgoing:await websocket.send_bytes(frame)
-                                    last_push=now
+                # Keep the paired LAN, authenticated continuous relay and
+                # legacy snapshot RPC separate. Prefer actual LAN video when
+                # it returns; no display transition repeats an input action.
+                video_live=False
+                transport_epoch=0
+                transport=""
+                lan="private_lan_mjpeg"
+                relay="native_wss_mjpeg"
+                lan_admitted_or_unreachable=asyncio.Event()
+
+                async def wait_for_route_admission():
+                    # Give LAN a short lead to report explicit authorization
+                    # denial. A path that never answers must not block cellular
+                    # or the separately authenticated snapshot route.
+                    try:
+                        await asyncio.wait_for(lan_admitted_or_unreachable.wait(),PHONE_FIRST_ROUTE_GRACE)
+                    except asyncio.TimeoutError:
+                        pass
+
+                async def set_transport(name,continuous):
+                    nonlocal transport,transport_epoch,video_live
+                    if transport!=name or video_live!=continuous:
+                        retire_phone_pixels()
+                        transport=name
+                        transport_epoch+=1
+                        video_live=continuous
+                        await websocket.send_json({'type':'stream_transport',
+                                                   'transport':name,'continuous':continuous})
+
+                async def video_once(name,url):
+                    nonlocal video_live,transport_epoch
+                    verify_session()
+                    if name==relay and transport==lan and video_live:return
+                    try:
+                        async with httpx.AsyncClient(timeout=httpx.Timeout(6.0,connect=2.5),
+                                                      trust_env=False,follow_redirects=False) as stream_client:
+                            async with stream_client.stream('GET',url,headers=headers) as response:
+                                if response.status_code in (401,403):
+                                    raise HTTPException(response.status_code,'Phone stream denied')
+                                if response.status_code in PHONE_VIDEO_TRANSIENT or (name==relay and response.status_code==409):
+                                    if name==lan:lan_admitted_or_unreachable.set()
+                                    return
+                                response.raise_for_status()
+                                if name==lan:lan_admitted_or_unreachable.set()
+                                if not response.headers.get('content-type','').lower().startswith('multipart/x-mixed-replace'):
+                                    raise ValueError('Invalid native stream media type')
+                                buf=bytearray()
+                                chunks=response.aiter_bytes()
+                                deadline=time.perf_counter()+PHONE_VIDEO_IDLE_SECONDS
+                                last_push=0.0
+                                while not closed.is_set():
+                                    remaining=deadline-time.perf_counter()
+                                    if remaining<=0:return
+                                    try:
+                                        chunk=await asyncio.wait_for(anext(chunks),remaining)
+                                    except (StopAsyncIteration,asyncio.TimeoutError):
+                                        return
+                                    if closed.is_set() or name==relay and transport==lan and video_live:return
+                                    verify_session()
+                                    for offset in range(0,len(chunk),65536):
+                                        buf.extend(chunk[offset:offset+65536])
+                                        if len(buf)>4_100_000:raise ValueError('Native stream buffer exceeded')
+                                        while True:
+                                            frame=_take_mjpeg_frame(buf)
+                                            if frame is None:break
+                                            now=time.perf_counter()
+                                            deadline=now+PHONE_VIDEO_IDLE_SECONDS
+                                            if now-last_push>=interval*0.95:
+                                                captured=_monotonic()
+                                                async with outgoing:
+                                                    verify_session()
+                                                    if name==relay and transport==lan and video_live:return
+                                                    await set_transport(name,True)
+                                                    await send_phone_frame(frame,captured)
+                                                last_push=now
+                    except (httpx.TransportError,ValueError):
+                        # A broken display transport does not terminate other
+                        # independently authorized routes. Explicit denial is
+                        # HTTPException and intentionally not caught here.
+                        if name==lan:lan_admitted_or_unreachable.set()
+                    finally:
+                        if video_live and transport==name:
+                            retire_phone_pixels()
+                            video_live=False
+                            transport_epoch+=1
+
+                async def snapshots():
+                    await wait_for_route_admission()
+                    snapshot_interval=max(.5,interval)
+                    transient_failures=0
+                    while not closed.is_set():
+                        started=time.perf_counter()
+                        verify_session()
+                        if not video_live:
+                            async with outgoing:
+                                if video_live:continue
+                                verify_session()
+                                epoch=transport_epoch
+                            captured=_monotonic()
+                            try:
+                                response=await asyncio.to_thread(phone_request,'/screen',timeout=5,
+                                                                  expected_pairing=phone)
+                            except HTTPException as error:
+                                # Authorization denial stays terminal. A read
+                                # from a retired transport cannot end a newer
+                                # currently authenticated live stream.
+                                if error.status_code in (401,403):raise
+                                if epoch==transport_epoch:
+                                    # A display relay can be completing its
+                                    # handshake while the older snapshot RPC
+                                    # is unavailable. Leave live recovery a
+                                    # bounded chance, without replaying input.
+                                    transient_failures=min(4,transient_failures+1)
+                                    if error.status_code not in PHONE_SNAPSHOT_TRANSIENT:raise
+                                    await asyncio.sleep(PHONE_SNAPSHOT_RETRY_UNIT_SECONDS*transient_failures)
+                                    continue
+                            else:
+                                transient_failures=0
+                                async with outgoing:
+                                    verify_session()
+                                    if epoch==transport_epoch and not video_live:
+                                        frame=response.content
+                                        if (response.headers.get('content-type','').split(';',1)[0]!='image/jpeg' or
+                                            not 4<=len(frame)<=4_000_000 or
+                                            not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9')):
+                                            raise ValueError('Invalid authenticated phone screen pixels')
+                                        await set_transport('authenticated_snapshot_rpc',False)
+                                        await send_phone_frame(frame,captured)
+                        else:
+                            transient_failures=0
+                        await asyncio.sleep(max(.005,snapshot_interval-(time.perf_counter()-started)))
+
+                async def recover_lan(url):
+                    while not closed.is_set():
+                        await video_once(lan,url)
+                        await asyncio.sleep(PHONE_LAN_RETRY_SECONDS)
+
+                async def recover_relay():
+                    await wait_for_route_admission()
+                    while not closed.is_set():
+                        await video_once(relay,PHONE_DISPLAY_FEED)
+                        await asyncio.sleep(PHONE_RELAY_RETRY_SECONDS)
+
+                lan_url=phone['base_url']+'/stream'
+                routes={asyncio.create_task(snapshots()),asyncio.create_task(recover_lan(lan_url)),
+                        asyncio.create_task(recover_relay())}
+                try:
+                    done,_=await asyncio.wait(routes,return_when=asyncio.FIRST_COMPLETED)
+                    for route in done:await route
+                finally:
+                    for route in routes:route.cancel()
+                    await asyncio.gather(*routes,return_exceptions=True)
                 return
+            if binding is not None:
+                verify_session();await verify_monitor()
+                await report({'type':'stream_binding','monitor':binding})
             while not closed.is_set():
+                verify_session()
                 start=time.perf_counter()
-                frame=await asyncio.to_thread(desktop_capture,monitor)
+                if binding is not None and desktop_capture_bound is not None:
+                    captured=_monotonic()
+                    frame=await asyncio.to_thread(desktop_capture_bound,monitor,dict(binding))
+                else:
+                    await verify_monitor()
+                    captured=_monotonic()
+                    frame=await asyncio.to_thread(desktop_capture,monitor)
+                # Revalidate separately after encoding: matching capture
+                # bounds alone cannot establish that the monitor remains bound.
+                await verify_monitor()
+                verify_session()
                 if not frame or len(frame)>4_000_000:
                     raise ValueError('Invalid frame payload')
-                async with outgoing:await websocket.send_bytes(frame)
+                async with outgoing:
+                    if binding is None:
+                        await websocket.send_bytes(frame)
+                    else:
+                        # Freshness starts at capture admission, not after
+                        # encoding, monitor revalidation, or socket queuing.
+                        for key_ in list(recent_frames):
+                            if not _frame_current(recent_frames[key_]):recent_frames.pop(key_)
+                        if _frame_current(captured):
+                            frame_sequence+=1
+                            recent_frames[frame_sequence]=captured
+                            await websocket.send_bytes(struct.pack('>Q',frame_sequence)+frame)
                 await asyncio.sleep(max(.005,interval-(time.perf_counter()-start)))
 
         async def pull_actions():
@@ -127,26 +387,63 @@ def install_stream(app, desktop_capture, desktop_input):
                 if not isinstance(ident,str) or not 1<=len(ident)<=64:
                     await report({'type':'error','error':'Invalid input request ID'})
                     continue
+                if ident in seen_inputs:
+                    await report({'type':'input_ack','id':ident,'ok':False,'error':'Duplicate input ID; not dispatched'})
+                    continue
+                if len(seen_inputs)>=16384:
+                    raise ValueError('Input ID ledger full; reconnect explicitly')
+                seen_inputs.add(ident)
                 started=time.perf_counter()
                 now=time.monotonic()
                 if now-last_action<0.025:
                     await report({'type':'input_ack','id':ident,'ok':False,'error':'Input rate limited'})
                     continue
                 last_action=now
+                phone_dispatched=False
                 try:
+                    verify_session()
                     payload=request.get('payload')
                     if not isinstance(payload,dict):
                         raise ValueError('Input payload must be an object')
                     if source=='desktop':
-                        result=await asyncio.to_thread(desktop_input,payload)
+                        if binding is not None:
+                            frame_id=request.get('frame_id')
+                            if (type(frame_id) is not int or frame_id not in recent_frames or
+                                    not _frame_current(recent_frames[frame_id]) or
+                                    payload.get('monitor')!=monitor or payload.get('action') in ('mouse_down','mouse_up')):
+                                raise HTTPException(409,'Fresh displayed frame and selected monitor required')
+                            captured=recent_frames[frame_id]
+                            await verify_monitor()
+                            payload=dict(payload,expected_monitor=binding)
+                            def preflight():
+                                verify_session()
+                                if not _frame_current(captured):
+                                    raise HTTPException(409,'Displayed frame expired before input dispatch')
+                            def dispatch_bound():
+                                if desktop_input_bound is not None:
+                                    return desktop_input_bound(payload,preflight)
+                                preflight()
+                                return desktop_input(payload)
+                            result=await asyncio.to_thread(dispatch_bound)
+                        else:
+                            result=await asyncio.to_thread(desktop_input,payload)
                     else:
                         from .phone_bridge import PhoneInput
                         action=PhoneInput(**payload)
-                        response=await asyncio.to_thread(
-                            connection.post,phone['base_url']+'/input',
-                            json=action.model_dump(exclude_none=True),headers=headers)
-                        response.raise_for_status()
-                        result=response.json()
+                        epoch=phone_route_epoch
+                        frame_id=request.get('frame_id')
+                        if action.action in PHONE_COORDINATE_ACTIONS:
+                            require_phone_pixels(epoch,frame_id)
+                        def dispatch_phone_input():
+                            nonlocal phone_dispatched
+                            verify_session()
+                            if action.action in PHONE_COORDINATE_ACTIONS:
+                                require_phone_pixels(epoch,frame_id)
+                            phone_dispatched=True
+                            return phone_request('/input','POST',action.model_dump(exclude_none=True),9,
+                                                 expected_pairing=phone)
+                        result=(await asyncio.to_thread(dispatch_phone_input)).json()
+                    verify_session()
                     if not isinstance(result,dict) or result.get('ok') is not True:
                         raise ValueError('Device did not confirm the requested input')
                     await report({'type':'input_ack','id':ident,'ok':True,
@@ -154,6 +451,11 @@ def install_stream(app, desktop_capture, desktop_input):
                 except Exception as exc:
                     await report({'type':'input_ack','id':ident,'ok':False,
                                   'error':type(exc).__name__+': '+str(exc)[:160]})
+                    if binding is not None or phone_dispatched:
+                        # An uncertain dispatch cannot be followed by queued
+                        # gestures intended for the screen before that action.
+                        # Require a fresh stream; never send those inputs again.
+                        return
 
         first=None
         second=None
@@ -174,5 +476,4 @@ def install_stream(app, desktop_capture, desktop_input):
             for task in (first,second):
                 if task:
                     with contextlib.suppress(Exception,asyncio.CancelledError):await task
-            if connection:connection.close()
             with contextlib.suppress(Exception):await websocket.close()

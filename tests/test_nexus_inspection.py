@@ -1,0 +1,536 @@
+"""Actual image bytes through the owner-only Nexus inspection API.
+The Nexus provider is an isolated contract fixture; no owner's media or grant.
+"""
+import hashlib
+import io
+import threading
+
+import pytest
+from PIL import Image
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from asterion_remote import nexus_inspection as n
+
+TOKEN="owner-fixture-"+("x"*40)
+ACCOUNT="fixture-account"
+ASSET="terabox:"+ACCOUNT+":42"
+REV="a"*64
+PATH="/approved/original.png"
+
+
+class Backend:
+    def __init__(self):
+        self.original=Image.new("RGB",(93,87))
+        self.original.putdata([(x*17%256,y*13%256,(x+y)*3%256)
+                                for y in range(87) for x in range(93)])
+        buffer=io.BytesIO();self.original.save(buffer,format="PNG")
+        self.raw=buffer.getvalue()
+        self.grant="grant-v1";self.revoked=False;self.deny=False;self.bad_range=False
+        self.bad_digest=False;self.no_checksum=False;self.registry=False;self.calls=[]
+        self.asset={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV,
+            "object_id":42,"size_bytes":len(self.raw),"folder":False,"mime":"image/png",
+            "provider_md5":hashlib.md5(self.raw,usedforsecurity=False).hexdigest(),
+            "sha256":None,"knowledge":{"knowledge_status":"not_authorized"}}
+    def token(self):return "fixture-machine-token"
+    def authorize(self,token,asset=None):
+        assert token==self.token()
+        if self.revoked:raise HTTPException(401,"revoked fixture grant")
+        if asset is not None and (self.deny or asset["account"]!=ACCOUNT or asset["path"]!=PATH):
+            raise HTTPException(403,"outside authorized fixture")
+        return self.grant
+    def identity(self,asset):
+        assert asset["asset_id"]==ASSET and asset["account"]==ACCOUNT and asset["revision"]==REV
+        return {k:asset[k] for k in ("account","asset_id","revision","size_bytes","provider_md5","sha256")}
+    def run(self,token,route,body):
+        self.authorize(token);self.calls.append((route,dict(body)))
+        if route=="/v1/scopes":
+            return {"roots":[{"account":ACCOUNT,"path":"/approved","permissions":["read"]}],
+                    "knowledge_revision":None,"grant_expires_at":123456789}
+        if route=="/v1/list":
+            if body["root"]!="/approved":raise HTTPException(403,"outside approved fixture")
+            return {"items":[self.asset,{"account":ACCOUNT,"path":"/approved/sub","folder":True},
+                             {"account":ACCOUNT,"path":"/approved/movie.mp4","folder":False,"mime":"video/mp4"}],
+                    "next_cursor":"signed-cursor","state":"page","knowledge_revision":None}
+        self.authorize(token,body)
+        if any(body.get(k)!=self.asset[k] for k in ("account","asset_id","path","revision")):
+            raise HTTPException(409,"identity changed")
+        row=dict(self.asset)
+        if self.bad_digest:row["provider_md5"]="f"*32
+        if self.no_checksum:row["provider_md5"]=None
+        if self.registry:
+            row["sha256"]=hashlib.sha256(self.raw).hexdigest()
+            row["knowledge"]={"knowledge_status":"indexed_binding","knowledge_revision":"actual-fixture-revision",
+                "ratings":{"owner":{"score":0,"source":"fixture.owner"},"status":"rated"},
+                "canonical_tags":[{"tag_id":"fixture-tag","tag_name":"fixture","source":"fixture.owner"}]}
+        if route=="/v1/asset":return row
+        assert route=="/v1/original"
+        offset,length=body["offset"],body["length"]
+        return self.raw[offset:offset+length],row,offset+1 if self.bad_range else offset
+
+
+@pytest.fixture
+def env(monkeypatch):
+    backend=Backend()
+    inspector=n.Inspector(lambda:backend)
+    monkeypatch.setattr(n,"inspector",inspector)
+    monkeypatch.setenv("ASTERION_API_TOKEN",TOKEN)
+    app=FastAPI();app.include_router(n.router)
+    with TestClient(app,client=("127.0.0.1",12345),headers={"Authorization":"Bearer "+TOKEN}) as client:
+        yield backend,inspector,client
+    with inspector.lock:inspector._clear()
+
+
+def open_original(client):
+    return client.post("/api/v1/nexus-inspection/open",json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+
+
+def pixels(client,ident,**kw):
+    return client.post("/api/v1/nexus-inspection/pixels",json={"inspection_id":ident,**kw})
+
+
+def test_actual_original_and_exact_native_crop_over_authenticated_routes(env):
+    backend,inspector,client=env
+    scopes=client.post("/api/v1/nexus-inspection/scopes").json()
+    assert scopes["read_only"] is True and scopes["knowledge_revision"] is None
+    page=client.post("/api/v1/nexus-inspection/list",json={"account":ACCOUNT,"root":"/approved"}).json()
+    assert page["next_cursor"]=="signed-cursor" and len(page["items"])==3
+    assert page["items"][2]["mime"]=="video/mp4"
+    opened=open_original(client)
+    assert opened.status_code==200,opened.text
+    r=opened.json()
+    assert r["provider_checksum_verified"] and not r["registry_checksum_verified"]
+    assert r["bytes"]==len(backend.raw) and r["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    assert (r["width"],r["height"])==backend.original.size
+    assert opened.headers["cache-control"]=="no-store" and r["phone_relay_used"] is False
+    assert r["knowledge"]=={"knowledge_status":"not_authorized"}
+    result=pixels(client,r["inspection_id"],mode="detail",left=7,top=9,width=51,height=33)
+    assert result.status_code==200,result.text
+    assert result.headers["content-type"]=="image/png"
+    assert result.headers["x-nexus-inspection"]==r["inspection_id"]
+    assert result.headers["x-nexus-pixel-width"]=="51" and result.headers["cache-control"]=="no-store"
+    assert result.headers["x-nexus-source-revision"]==REV
+    assert result.headers["x-nexus-sha256"]==r["sha256"]
+    assert result.headers["x-nexus-pixel-sha256"]==hashlib.sha256(result.content).hexdigest()
+    assert result.headers["x-nexus-pixel-left"]=="7" and result.headers["x-nexus-pixel-top"]=="9"
+    assert result.headers["x-nexus-source-width"]==str(r["width"])
+    assert result.headers["x-nexus-source-height"]==str(r["height"])
+    with Image.open(io.BytesIO(result.content)) as actual:
+        assert actual.size==(51,33)
+        assert actual.tobytes()==backend.original.crop((7,9,58,42)).tobytes()
+    overview=pixels(client,r["inspection_id"],mode="overview")
+    with Image.open(io.BytesIO(overview.content)) as actual:
+        assert actual.tobytes()==backend.original.tobytes()
+    # Crop navigation performs no new provider reads.
+    assert sum(route=="/v1/original" for route,_ in backend.calls)==1
+    assert pixels(client,r["inspection_id"],mode="detail",left=92,top=1,width=2,height=2).status_code==422
+    assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":r["inspection_id"]}).json()["closed"]
+    assert pixels(client,r["inspection_id"]).status_code==404
+
+
+@pytest.mark.parametrize("defect",["bad_range","bad_digest"])
+def test_failed_original_integrity_never_admits_pixel_session(env,defect):
+    backend,inspector,client=env
+    setattr(backend,defect,True)
+    result=open_original(client)
+    assert result.status_code==502,result.text
+    assert inspector.selected is None
+
+
+def test_unknown_checksum_and_knowledge_are_not_fabricated(env):
+    backend,inspector,client=env
+    backend.no_checksum=True
+    result=open_original(client).json()
+    assert not result["provider_checksum_verified"] and not result["registry_checksum_verified"]
+    assert not result["independent_checksum_verified"]
+    assert result["knowledge"]["knowledge_status"]=="not_authorized"
+
+
+def test_real_registry_verification_and_explicit_zero_preserved(env):
+    backend,inspector,client=env
+    backend.registry=True
+    r=open_original(client).json()
+    assert r["registry_checksum_verified"] and r["knowledge"]["ratings"]["owner"]["score"]==0
+    assert r["knowledge"]["canonical_tags"][0]["tag_id"]=="fixture-tag"
+
+
+@pytest.mark.parametrize("change",["revoked","grant","deny"])
+def test_every_pixel_delivery_rechecks_grant_and_scope(env,change):
+    backend,inspector,client=env
+    result=open_original(client).json()
+    if change=="grant":backend.grant="grant-v2"
+    else:setattr(backend,change,True)
+    response=pixels(client,result["inspection_id"])
+    assert response.status_code in (401,403,404)
+    assert inspector.selected is None
+    assert response.headers["content-type"].startswith("application/json")
+
+
+def test_owner_only_rejects_pairing_keys_and_unencrypted_lan(env):
+    backend,inspector,client=env
+    assert client.post("/api/v1/nexus-inspection/scopes",headers={"Authorization":"Bearer pair-fixture"}).status_code==401
+    with TestClient(client.app,client=("192.168.10.2",10000),headers={"Authorization":"Bearer "+TOKEN}) as lan:
+        assert lan.post("/api/v1/nexus-inspection/scopes").status_code==403
+    assert not backend.calls
+    assert client.post("/api/v1/nexus-inspection/list",json={"account":ACCOUNT,"root":"/other"}).status_code==403
+
+
+def test_expiry_never_serves_cached_pixels(env):
+    backend,inspector,client=env
+    r=open_original(client).json()
+    with inspector.lock:inspector.selected["expires"]=inspector.clock()-1
+    assert pixels(client,r["inspection_id"]).status_code==404
+    assert inspector.selected is None
+
+
+def test_throttled_original_resumes_exact_prefix_and_honors_provider_deadline(env,monkeypatch):
+    backend,inspector,client=env
+    chunk=max(1,len(backend.raw)//3)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",chunk)
+    clock=[100.]
+    inspector.clock=lambda:clock[0]
+    actual=backend.run;offsets=[];interrupted=False
+    def run(token,route,body):
+        nonlocal interrupted
+        if route=="/v1/original":
+            offsets.append(body["offset"])
+            if body["offset"]==chunk and not interrupted:
+                interrupted=True
+                raise HTTPException(429,"provider rate limit",headers={"Retry-After":"5"})
+        return actual(token,route,body)
+    monkeypatch.setattr(backend,"run",run)
+    first=open_original(client)
+    assert first.status_code==429 and first.headers["retry-after"]=="5"
+    assert inspector.selected is None and len(inspector.partial["raw"])==chunk
+    assert offsets==[0,chunk]
+    before=len(backend.calls)
+    assert open_original(client).status_code==429
+    assert len(backend.calls)==before and offsets==[0,chunk]
+    clock[0]+=6
+    result=open_original(client)
+    assert result.status_code==200,result.text
+    r=result.json()
+    assert r["resumed_from_bytes"]==chunk and r["provider_checksum_verified"]
+    assert offsets.count(0)==1 and offsets.count(chunk)==2
+    assert r["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    with Image.open(io.BytesIO(pixels(client,r["inspection_id"]).content)) as image:
+        assert image.tobytes()==backend.original.tobytes()
+    assert inspector.partial is None
+
+
+@pytest.mark.parametrize("change",["grant","digest","scope","no_checksum"])
+def test_original_resume_cannot_mix_source_or_authorization(env,monkeypatch,change):
+    backend,inspector,client=env
+    chunk=max(1,len(backend.raw)//3)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",chunk)
+    if change=="no_checksum":backend.no_checksum=True
+    clock=[100.]
+    inspector.clock=lambda:clock[0]
+    actual=backend.run;offsets=[];interrupted=False
+    def run(token,route,body):
+        nonlocal interrupted
+        if route=="/v1/original":
+            offsets.append(body["offset"])
+            if body["offset"]==chunk and not interrupted:
+                interrupted=True
+                raise HTTPException(503,"provider read interrupted")
+        return actual(token,route,body)
+    monkeypatch.setattr(backend,"run",run)
+    assert open_original(client).status_code==503
+    assert inspector.partial is not None
+    if change=="grant":backend.grant="new-grant"
+    if change=="digest":backend.bad_digest=True
+    if change=="scope":backend.deny=True
+    clock[0]+=2
+    result=open_original(client)
+    if change in ("grant","no_checksum"):
+        assert result.status_code==200 and result.json()["resumed_from_bytes"]==0
+        assert offsets.count(0)==2
+    else:
+        assert result.status_code in (403,409)
+        assert inspector.partial is None and inspector.selected is None
+        assert offsets==[0,chunk]
+
+
+@pytest.mark.parametrize("mime,kind", [("audio/wav","audio"),("video/mp4","video"),
+                                      ("application/pdf","attachment"),("text/html","attachment"),
+                                      ("image/svg+xml","attachment")])
+def test_nonraster_original_bytes_delivered_inertly_and_exactly(env,mime,kind):
+    backend,inspector,client=env
+    # The fixture tests original bytes, not a claim that arbitrary bytes are
+    # playable. A browser media decoder must independently open the container.
+    backend.raw=b"fixture-original-content"
+    backend.asset.update(mime=mime,size_bytes=len(backend.raw),
+                         provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    r=open_original(client)
+    assert r.status_code==200,r.text
+    result=r.json()
+    assert result["preview_kind"]==kind and result["original_ready"]
+    assert result["width"] is None and result["height"] is None
+    assert result["provider_checksum_verified"] and result["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    got=client.post("/api/v1/nexus-inspection/original",json={"inspection_id":result["inspection_id"]})
+    assert got.status_code==200 and got.content==backend.raw
+    assert got.headers["content-type"]=="application/octet-stream"
+    assert got.headers["content-disposition"]=="attachment"
+    assert got.headers["x-nexus-sha256"]==result["sha256"]
+    assert got.headers["cache-control"]=="no-store"
+    assert pixels(client,result["inspection_id"]).status_code==422
+    backend.revoked=True
+    assert client.post("/api/v1/nexus-inspection/original",json={"inspection_id":result["inspection_id"]}).status_code==401
+    assert inspector.selected is None
+
+
+def test_large_original_metadata_does_not_read_or_certify_unretrieved_bytes(env):
+    backend,inspector,client=env
+    backend.asset.update(mime="video/mp4",size_bytes=n.MAX_ORIGINAL+1)
+    backend.registry=True
+    response=open_original(client)
+    assert response.status_code==200,response.text
+    row=response.json()
+    assert row["preview_kind"]=="metadata" and not row["original_ready"]
+    assert row["sha256"] is None and not row["provider_checksum_verified"]
+    assert not row["registry_checksum_verified"] and not row["independent_checksum_verified"]
+    assert row["knowledge"]["ratings"]["owner"]["score"]==0
+    assert all(route!="/v1/original" for route,_ in backend.calls)
+    assert client.post("/api/v1/nexus-inspection/original",json={"inspection_id":row["inspection_id"]}).status_code==413
+    assert pixels(client,row["inspection_id"]).status_code==422
+
+
+def test_original_download_cannot_reuse_closed_inspection(env):
+    backend,inspector,client=env
+    row=open_original(client).json()
+    ident={"inspection_id":row["inspection_id"]}
+    client.post("/api/v1/nexus-inspection/close",json=ident)
+    assert client.post("/api/v1/nexus-inspection/original",json=ident).status_code==404
+
+
+def test_explicit_large_original_uses_temporary_handle_and_verified_ranges(env,monkeypatch):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",7)
+    backend.raw=b"actual staged fixture original bytes"
+    backend.asset.update(mime="video/mp4",size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    meta=open_original(client).json()
+    assert meta["delivery_mode"]=="metadata" and meta["staged_original_available"]
+    assert not any(route=="/v1/original" for route,_ in backend.calls)
+    response=client.post("/api/v1/nexus-inspection/open-large",json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+    assert response.status_code==200,response.text
+    r=response.json()
+    assert r["delivery_mode"]=="bounded_ranges" and r["provider_checksum_verified"]
+    assert r["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    retained=inspector.selected["raw"]
+    assert retained.file is not None and retained.memory is None
+    ident={"inspection_id":r["inspection_id"]}
+    assert client.post("/api/v1/nexus-inspection/original",json=ident).status_code==413
+    parts=[]
+    for offset in range(0,len(backend.raw),5):
+        length=min(5,len(backend.raw)-offset)
+        part=client.post("/api/v1/nexus-inspection/original-range",json={**ident,"offset":offset,"length":length})
+        assert part.status_code==200,part.text
+        assert part.headers["x-nexus-range-offset"]==str(offset)
+        assert part.headers["x-nexus-range-sha256"]==hashlib.sha256(part.content).hexdigest()
+        assert part.headers["x-nexus-sha256"]==r["sha256"]
+        parts.append(part.content)
+    assert b"".join(parts)==backend.raw
+    assert client.post("/api/v1/nexus-inspection/original-range",json={**ident,"offset":len(backend.raw),"length":1}).status_code==416
+    backend.revoked=True
+    assert client.post("/api/v1/nexus-inspection/original-range",json={**ident,"offset":0,"length":1}).status_code==401
+    assert retained.file.closed and inspector.selected is None
+
+
+def test_staged_prefix_resumes_and_closes_on_replacement(env,monkeypatch):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",7)
+    backend.raw=b"private complete original fixture bytes"
+    backend.asset.update(mime="audio/wav",size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    actual=backend.run;offsets=[]
+    def run(token,route,body):
+        if route=="/v1/original":
+            offsets.append(body["offset"])
+            if offsets==[0,7]:raise HTTPException(503,"temporary provider interruption")
+        return actual(token,route,body)
+    monkeypatch.setattr(backend,"run",run)
+    clock=[100.]
+    inspector.clock=lambda:clock[0]
+    body={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}
+    assert client.post("/api/v1/nexus-inspection/open-large",json=body).status_code==503
+    retained=inspector.partial["raw"]
+    assert retained.file is not None and len(retained)==7
+    clock[0]+=2
+    response=client.post("/api/v1/nexus-inspection/open-large",json=body)
+    assert response.status_code==200,response.text
+    r=response.json()
+    assert r["resumed_from_bytes"]==7 and offsets.count(0)==1
+    assert inspector.selected["raw"] is retained
+    assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":r["inspection_id"]}).status_code==200
+    assert retained.file.closed
+
+
+def test_acquisition_above_old_256_mib_ceiling_uses_real_bounded_disk_ranges(env,monkeypatch):
+    backend,inspector,client=env
+    # Exercise the former production boundary without allocating a complete
+    # original in fixture memory. Every real provider chunk is at most 8 MiB.
+    size=257*1024*1024
+    block=b"R"*n.ORIGINAL_RANGE
+    digest=hashlib.sha256();md5=hashlib.md5(usedforsecurity=False)
+    for offset in range(0,size,n.ORIGINAL_RANGE):
+        data=block[:min(len(block),size-offset)]
+        digest.update(data);md5.update(data)
+    backend.asset.update(mime="video/mp4",size_bytes=size,provider_md5=md5.hexdigest(),sha256=digest.hexdigest())
+    actual=backend.run;offsets=[]
+    def run(token,route,body):
+        if route!="/v1/original":return actual(token,route,body)
+        backend.authorize(token,body)
+        offsets.append(body["offset"])
+        assert body["length"]<=n.ORIGINAL_RANGE
+        return block[:body["length"]],dict(backend.asset),body["offset"]
+    monkeypatch.setattr(backend,"run",run)
+    monkeypatch.setattr(n,"staging_space",lambda:size+1)
+    body={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}
+    meta=open_original(client).json()
+    assert meta["staged_original_available"] and not meta["original_ready"]
+    pending_ids=[];received=0
+    for _ in range(16):
+        response=client.post("/api/v1/nexus-inspection/open-large",json=body)
+        assert response.status_code in (200,202),response.text
+        row=response.json()
+        if response.status_code==200:break
+        assert row["delivery_mode"]=="acquiring" and not row["original_ready"]
+        assert row["sha256"] is None and not row["independent_checksum_verified"]
+        assert received<row["acquired_bytes"]<size
+        received=row["acquired_bytes"];pending_ids.append(row["inspection_id"])
+        assert inspector.partial["raw"].memory is None
+        assert client.post("/api/v1/nexus-inspection/original-range",json={
+            "inspection_id":row["inspection_id"],"offset":0,"length":1}).status_code==404
+    else:pytest.fail("Large original did not reach verified admission")
+    assert len(pending_ids)>=1 and len(set(pending_ids))==1
+    assert row["original_ready"] and row["independent_checksum_verified"]
+    assert row["sha256"]==digest.hexdigest()
+    assert offsets==list(range(0,size,n.ORIGINAL_RANGE))
+    offset=256*1024*1024+100
+    got=client.post("/api/v1/nexus-inspection/original-range",json={
+        "inspection_id":row["inspection_id"],"offset":offset,"length":47})
+    assert got.status_code==200 and got.content==b"R"*47
+    assert got.headers["x-nexus-range-offset"]==str(offset)
+    assert got.headers["x-nexus-sha256"]==digest.hexdigest()
+    handle=inspector.selected["raw"].file
+    assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":row["inspection_id"]}).status_code==200
+    assert handle.closed
+
+
+def test_partial_large_acquisition_cancels_and_checks_space_before_provider_reads(env,monkeypatch):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",7)
+    monkeypatch.setattr(n,"STAGED_STEP_BYTES",7)
+    backend.raw=b"private range fixture"
+    backend.asset.update(mime="audio/wav",size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    body={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}
+    monkeypatch.setattr(n,"staging_space",lambda:0)
+    assert not open_original(client).json()["staged_original_available"]
+    assert client.post("/api/v1/nexus-inspection/open-large",json=body).status_code==507
+    assert not any(route=="/v1/original" for route,_ in backend.calls)
+    monkeypatch.setattr(n,"staging_space",lambda:1024)
+    pending=client.post("/api/v1/nexus-inspection/open-large",json=body)
+    assert pending.status_code==202 and pending.json()["acquired_bytes"]==7
+    handle=inspector.partial["raw"].file
+    assert client.post("/api/v1/nexus-inspection/close",json={"inspection_id":pending.json()["inspection_id"]}).status_code==200
+    assert handle.closed and inspector.partial is None
+    pending=client.post("/api/v1/nexus-inspection/open-large",json=body)
+    assert pending.status_code==202 and pending.json()["acquired_bytes"]==7
+    handle=inspector.partial["raw"].file
+    backend.revoked=True
+    assert client.post("/api/v1/nexus-inspection/open-large",json=body).status_code==401
+    assert handle.closed and inspector.partial is None
+
+
+def _staged_stream_fixture(env,monkeypatch,mime="video/mp4"):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",7)
+    monkeypatch.setattr(n,"STREAM_BLOCK",5)
+    backend.raw=b"fixture staged original for range media"
+    backend.asset.update(mime=mime,size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    response=client.post("/api/v1/nexus-inspection/open-large",
+        json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+    assert response.status_code==200,response.text
+    return backend,inspector,client,response.json()
+
+
+def test_private_stream_range_and_complete_download(env,monkeypatch):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch)
+    body={"inspection_id":record["inspection_id"],"mode":"media"}
+    assert client.post("/api/v1/nexus-inspection/stream-open",json=body,
+        headers={"Authorization":"Bearer not-owner"}).status_code==401
+    opened=client.post("/api/v1/nexus-inspection/stream-open",json=body)
+    assert opened.status_code==200,opened.text
+    row=opened.json();url=row["url"]
+    assert row["sha256"]==record["sha256"] and row["bytes"]==len(backend.raw)
+    assert "httponly" in opened.headers["set-cookie"].lower()
+    assert "samesite=strict" in opened.headers["set-cookie"].lower()
+    assert "path="+url in opened.headers["set-cookie"].lower()
+    assert client.get(url,headers={"Sec-Fetch-Site":"cross-site"}).status_code==403
+    assert client.get(url,headers={"Origin":"https://unrelated.example"}).status_code==403
+    assert client.head(url).headers["content-length"]==str(len(backend.raw))
+    for value,expected in [("bytes=3-17",backend.raw[3:18]),("bytes=-6",backend.raw[-6:]),
+                           ("bytes=4-",backend.raw[4:]),("bytes=0-999",backend.raw)]:
+        got=client.get(url,headers={"Range":value,"Authorization":""})
+        assert got.status_code==206 and got.content==expected
+        assert got.headers["content-type"]=="video/mp4"
+        assert int(got.headers["content-length"])==len(expected)
+        assert got.headers["x-nexus-sha256"]==record["sha256"]
+    for value in ("bytes=999-","bytes=4-2","bytes=0-1,4-5","bytes=-0","items=1-2"):
+        got=client.get(url,headers={"Range":value})
+        assert got.status_code==416 and got.headers["content-range"]=="bytes */"+str(len(backend.raw))
+    full=client.get(url,headers={"Range":"bytes=0-1","If-Range":'"old"'})
+    assert full.status_code==200 and full.content==backend.raw
+    download=client.post("/api/v1/nexus-inspection/stream-open",json={**body,"mode":"download"}).json()
+    got=client.get(download["url"],headers={"Authorization":""})
+    assert got.status_code==200 and got.content==backend.raw
+    assert hashlib.sha256(got.content).hexdigest()==record["sha256"]
+    assert got.headers["content-type"]=="application/octet-stream"
+    assert got.headers["content-disposition"].startswith("attachment;")
+    client.cookies.clear()
+    assert client.get(url).status_code==401
+
+
+def test_private_stream_revokes_on_replacement_scope_owner_and_close(env,monkeypatch):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch)
+    body={"inspection_id":record["inspection_id"],"mode":"media"}
+    old=client.post("/api/v1/nexus-inspection/stream-open",json=body).json()["url"]
+    url=client.post("/api/v1/nexus-inspection/stream-open",json=body).json()["url"]
+    assert client.get(old).status_code==401
+    secret=client.cookies.get(n.STREAM_COOKIE,path=url)
+    chunks=inspector.stream_chunks(url.rsplit("/",1)[1],secret,0,len(backend.raw)-1,record["inspection_id"])
+    assert next(chunks)==backend.raw[:5]
+    backend.deny=True
+    with pytest.raises(HTTPException):next(chunks)
+    assert inspector.selected is None
+    backend.deny=False
+    assert client.get(url).status_code==404
+    # Renew the original only via the owner-authorized acquisition path.
+    renewed=client.post("/api/v1/nexus-inspection/open-large",
+        json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}).json()
+    new_body={"inspection_id":renewed["inspection_id"],"mode":"media"}
+    url=client.post("/api/v1/nexus-inspection/stream-open",json=new_body).json()["url"]
+    monkeypatch.setenv("ASTERION_API_TOKEN","changed-owner-"+("x"*40))
+    assert client.get(url).status_code==401
+    monkeypatch.setenv("ASTERION_API_TOKEN",TOKEN)
+    client.post("/api/v1/nexus-inspection/close",json={"inspection_id":renewed["inspection_id"]})
+    assert client.get(url).status_code==404
+
+
+def test_stream_never_embeds_active_document(env,monkeypatch):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch,"text/html")
+    body={"inspection_id":record["inspection_id"],"mode":"media"}
+    assert client.post("/api/v1/nexus-inspection/stream-open",json=body).status_code==415
+    url=client.post("/api/v1/nexus-inspection/stream-open",json={**body,"mode":"download"}).json()["url"]
+    got=client.get(url)
+    assert got.status_code==200 and got.content==backend.raw
+    assert got.headers["content-type"]=="application/octet-stream"
+    assert got.headers["content-security-policy"]=="default-src 'none'; sandbox"

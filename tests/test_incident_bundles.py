@@ -53,10 +53,22 @@ class IncidentBundleTests(unittest.TestCase):
         core.record("transport_error",app="asterion.control",
                     trace_id="trace123",component="phone_wss_relay",
                     severity="error",state="failed",
-                    attributes={"stage":"upgrade","error_class":"HandshakeRejected"})
+                    attributes={"stage":"upgrade","error_class":"HandshakeRejected","status_code":403})
         updated=core.incident_bundle(failure["incident_id"])
         self.assertEqual(bundle["evidence_sha256"],updated["evidence_sha256"])
         self.assertEqual(updated["occurrences"],2)
+        self.assertTrue(updated["latest_evidence_available"])
+        self.assertNotEqual(updated["latest_evidence_sha256"],updated["evidence_sha256"])
+        # An absent status is not evidence that the later failure was 403.
+        # Preserve its independent observation instead of attributing it to
+        # the previous exact failure signature.
+        unknown=core.record("transport_error",app="asterion.control",
+                    trace_id="trace123",component="phone_wss_relay",
+                    severity="error",state="failed",
+                    attributes={"stage":"upgrade","error_class":"HandshakeRejected"})
+        self.assertNotEqual(unknown["incident_id"],failure["incident_id"])
+        self.assertEqual(core.incident_bundle(failure["incident_id"])["occurrences"],2)
+        self.assertEqual(core.incident_bundle(unknown["incident_id"])["occurrences"],1)
 
     def test_signed_export_is_authenticated(self):
         fail=core.record("exception",component="on_device",incident=True,

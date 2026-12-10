@@ -600,15 +600,26 @@ public final class ControlAccessibilityService extends AccessibilityService {
   @Override public void onDestroy() { if(active == this) active = null; super.onDestroy(); }
   public boolean action(JSONObject a) {
     final String cmd = a.optString("action", "");
-    final CountDownLatch done = new CountDownLatch(1);
-    final boolean[] result = { false };
-    main.post(() -> { try {
+    if(Looper.myLooper()==Looper.getMainLooper())
+      throw new IllegalStateException("Remote input must run off the accessibility main thread");
+    final RemoteInputTicket ticket=new RemoteInputTicket();
+    final android.content.SharedPreferences pairing=getSharedPreferences("agent",MODE_PRIVATE);
+    final String authorizedToken=pairing.getString("token","");
+    Runnable dispatch=()->{
+      if(!ticket.begin())return;
+      if(active!=this||!AgentService.running||!pairing.getBoolean(AgentService.PREF_REMOTE_ENABLED,false)||
+         authorizedToken.length()<=32||!authorizedToken.equals(pairing.getString("token",""))||
+         !ControlSecurityPolicy.canRemote(this,"POST","/input")){
+        ticket.complete(false);return;
+      }
+      try {
       switch(cmd) {
-        case "back": result[0] = performGlobalAction(GLOBAL_ACTION_BACK); done.countDown(); return;
-        case "home": result[0] = performGlobalAction(GLOBAL_ACTION_HOME); done.countDown(); return;
-        case "recents": result[0] = performGlobalAction(GLOBAL_ACTION_RECENTS); done.countDown(); return;
-        case "notifications": result[0] = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); done.countDown(); return;
+        case "back": ticket.complete(performGlobalAction(GLOBAL_ACTION_BACK)); return;
+        case "home": ticket.complete(performGlobalAction(GLOBAL_ACTION_HOME)); return;
+        case "recents": ticket.complete(performGlobalAction(GLOBAL_ACTION_RECENTS)); return;
+        case "notifications": ticket.complete(performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)); return;
         case "type": {
+          boolean result=false;
           AccessibilityNodeInfo root = getRootInActiveWindow();
           AccessibilityNodeInfo target = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
           InputMethod.AccessibilityInputConnection nativeKeyboard=chatKeyboard();
@@ -617,45 +628,143 @@ public final class ControlAccessibilityService extends AccessibilityService {
             String intended=a.optString("text");
             if(current!=null&&current.isEmpty()&&!intended.isEmpty()&&intended.length()<=3800){
               nativeKeyboard.commitText(intended,1,null);
-              result[0]=intended.equals(inputText(nativeKeyboard));
+              result=intended.equals(inputText(nativeKeyboard));
             }
           }else if (target != null && target.isEditable() && !"com.openai.chatgpt".equals(
               root==null||root.getPackageName()==null?"":root.getPackageName().toString())) {
             Bundle b = new Bundle();
             b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,a.optString("text"));
-            result[0]=target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);
+            result=target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);
           }
-          done.countDown(); return;
+          ticket.complete(result); return;
         }
         case "tap": case "swipe": case "long_press": {
-          float x = (float)a.optDouble("x",0), y = (float)a.optDouble("y",0);
+          DisplayMetrics metrics=new DisplayMetrics();
+          android.view.WindowManager manager=getSystemService(android.view.WindowManager.class);
+          if(manager==null){ticket.complete(false);return;}
+          manager.getDefaultDisplay().getRealMetrics(metrics);
+          int sourceW=metrics.widthPixels,sourceH=metrics.heightPixels;
+          if(a.has("preview_width")||a.has("preview_height")){
+            int requestedW=exactDimension(a,"preview_width"),requestedH=exactDimension(a,"preview_height");
+            CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+            if(frame==null||!ScreenGesturePolicy.compatible(requestedW,requestedH,frame.width,frame.height,
+                frame.nativeWidth,frame.nativeHeight,metrics.widthPixels,metrics.heightPixels)){
+              ticket.complete(false);return;
+            }
+            sourceW=requestedW;sourceH=requestedH;
+          }
+          float x=validatedCoordinate(a,"x",sourceW,metrics.widthPixels),
+                y=validatedCoordinate(a,"y",sourceH,metrics.heightPixels);
           Path p = new Path(); p.moveTo(x,y);
           long duration = 55;
-          if(cmd.equals("swipe")) { p.lineTo((float)a.optDouble("x2",x),(float)a.optDouble("y2",y)); duration = Math.max(100,Math.min(5000,a.optLong("duration_ms",400))); }
+          if(cmd.equals("swipe")){
+            p.lineTo(validatedCoordinate(a,"x2",sourceW,metrics.widthPixels),
+                     validatedCoordinate(a,"y2",sourceH,metrics.heightPixels));
+            duration=Math.max(100,Math.min(5000,a.optLong("duration_ms",400)));
+          }
           if(cmd.equals("long_press")) duration = Math.max(550,Math.min(2500,a.optLong("duration_ms",900)));
           GestureDescription gd = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,duration)).build();
-          dispatchGesture(gd,new GestureResultCallback() {
-            @Override public void onCompleted(GestureDescription g){result[0]=true;done.countDown();}
-            @Override public void onCancelled(GestureDescription g){done.countDown();}
+          boolean dispatched=dispatchGesture(gd,new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription g){ticket.complete(true);}
+            @Override public void onCancelled(GestureDescription g){ticket.complete(false);}
           },main);
+          // dispatchGesture can return false without delivering a callback.
+          // Return a real rejection immediately instead of blocking for 7s.
+          if(!dispatched)ticket.complete(false);
           return;
         }
+        case "click_view": case "observe_view":
+          ticket.complete(exactViewAction(a,"click_view".equals(cmd)));return;
         case "click_text": {
+          boolean result=false;
           AccessibilityNodeInfo root=getRootInActiveWindow(); String text=a.optString("text");
           if(root != null && !text.isEmpty()) {
             for(AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(text)) {
               AccessibilityNodeInfo clickable=n;
               while(clickable!=null && !clickable.isClickable()) clickable=clickable.getParent();
-              if(clickable!=null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {result[0]=true;break;}
+              if(clickable!=null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {result=true;break;}
             }
           }
-          done.countDown();return;
+          ticket.complete(result);return;
         }
-        default: done.countDown();
+        default: ticket.complete(false);
       }
-    } catch(Exception e) { done.countDown(); } });
-    try { done.await(7,TimeUnit.SECONDS); } catch(InterruptedException e) {Thread.currentThread().interrupt();}
-    return result[0];
+    }catch(Exception e){ticket.complete(false);}
+    };
+    if(!main.post(dispatch))ticket.rejectBeforeDispatch();
+    try{return ticket.await(7,TimeUnit.SECONDS);}
+    finally{main.removeCallbacks(dispatch);}
+  }
+  /** Exact semantic view action, without global gestures, parent walk,
+   * coordinate fallback or system permission UI. */
+  private JSONObject foregroundTargetIdentity(String pkg)throws Exception{
+    if(pkg.isEmpty()||pkg.equals(getPackageName()))return null;
+    android.content.pm.PackageManager pm=getPackageManager();
+    android.content.pm.PackageInfo installed=pm.getPackageInfo(pkg,0);
+    if(installed.applicationInfo==null||(installed.applicationInfo.flags&
+      (android.content.pm.ApplicationInfo.FLAG_SYSTEM|android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0)
+      return null;
+    return new JSONObject().put("package",pkg).put("signer",AppBridge.signer(this,pkg))
+      .put("version_code",installed.getLongVersionCode()).put("update_ms",installed.lastUpdateTime);
+  }
+  private boolean targetIdentityMatches(JSONObject expected)throws Exception{
+    JSONObject installed=foregroundTargetIdentity(expected.getString("expected_package"));
+    return installed!=null&&TargetedInputPolicy.identity(
+      expected.getString("expected_package"),expected.getString("expected_signer"),
+      expected.getLong("expected_version_code"),expected.getLong("expected_update_ms"),
+      installed.getString("package"),installed.getString("signer"),installed.getLong("version_code"),installed.getLong("update_ms"));
+  }
+  private static boolean targetWindow(AccessibilityNodeInfo root,String pkg,int windowId){
+    if(root==null||root.getWindowId()!=windowId||!pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName()))return false;
+    AccessibilityWindowInfo window=root.getWindow();
+    return window!=null&&window.getType()==AccessibilityWindowInfo.TYPE_APPLICATION&&window.isActive()&&window.isFocused();
+  }
+  private static boolean exactNode(AccessibilityNodeInfo node,String pkg,int windowId,String id,String text,boolean click){
+    return node!=null&&TargetedInputPolicy.node(pkg,windowId,id,text,
+      node.getPackageName()==null?"":node.getPackageName().toString(),node.getWindowId(),
+      node.getViewIdResourceName(),node.getText()==null?"":node.getText().toString(),
+      node.getContentDescription()==null?"":node.getContentDescription().toString(),
+      node.isVisibleToUser(),node.isEnabled(),node.isClickable(),click);
+  }
+  private boolean exactViewAction(JSONObject a,boolean click)throws Exception{
+    if(a.length()!=7)return false;
+    for(String key:new String[]{"action","expected_package","expected_signer","view_id","text"})
+      if(!(a.opt(key) instanceof String))return false;
+    for(String key:new String[]{"expected_version_code","expected_update_ms"})
+      if(!(a.opt(key) instanceof Integer)&&!(a.opt(key) instanceof Long))return false;
+    String pkg=a.getString("expected_package"),id=a.getString("view_id"),text=a.getString("text");
+    if(!TargetedInputPolicy.valid(pkg,a.getString("expected_signer"),a.getLong("expected_version_code"),
+      a.getLong("expected_update_ms"),id,text)||!targetIdentityMatches(a))return false;
+    AccessibilityNodeInfo root=getRootInActiveWindow();if(root==null)return false;
+    int windowId=root.getWindowId();if(!targetWindow(root,pkg,windowId))return false;
+    List<AccessibilityNodeInfo> found=root.findAccessibilityNodeInfosByViewId(id);
+    if(found==null||found.size()>128)return false;
+    AccessibilityNodeInfo target=null;
+    for(AccessibilityNodeInfo node:found){
+      if(node==null||!pkg.contentEquals(node.getPackageName()==null?"":node.getPackageName())||
+         node.getWindowId()!=windowId||!id.equals(node.getViewIdResourceName()))continue;
+      if(!text.contentEquals(node.getText()==null?"":node.getText())&&
+         !text.contentEquals(node.getContentDescription()==null?"":node.getContentDescription()))continue;
+      if(target!=null)return false;
+      target=node;
+    }
+    if(target==null||!targetIdentityMatches(a)||!targetWindow(getRootInActiveWindow(),pkg,windowId)||
+       !target.refresh()||!exactNode(target,pkg,windowId,id,text,click))return false;
+    if(!targetWindow(getRootInActiveWindow(),pkg,windowId)||!ControlSecurityPolicy.canRemote(this,"POST","/input"))return false;
+    return !click||target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+  }
+  private static int exactDimension(JSONObject value,String name)throws Exception{
+    Object raw=value.get(name);
+    if(!(raw instanceof Integer)&&!(raw instanceof Long))
+      throw new IllegalArgumentException("Preview geometry must use integer pixels");
+    long n=((Number)raw).longValue();
+    if(n<1||n>8192)throw new IllegalArgumentException("Invalid preview geometry");
+    return (int)n;
+  }
+  private static float validatedCoordinate(JSONObject value,String name,int source,int destination)throws Exception{
+    Object raw=value.get(name);
+    if(!(raw instanceof Number))throw new IllegalArgumentException("Invalid remote gesture coordinate");
+    return ScreenGesturePolicy.coordinate(((Number)raw).doubleValue(),source,destination);
   }
   /** Current visible package, sampled on Accessibility's main thread.
    * Used only to prevent screen evidence from crossing application boundaries.
@@ -680,6 +789,15 @@ public final class ControlAccessibilityService extends AccessibilityService {
       AccessibilityNodeInfo root=getRootInActiveWindow();
       result.put("available",root!=null);
       result.put("foreground_package",root==null||root.getPackageName()==null?"":root.getPackageName().toString());
+      result.put("exact_view_binding_v1",true);
+      if(root!=null){
+        String pkg=result.optString("foreground_package");
+        try{
+          JSONObject identity=foregroundTargetIdentity(pkg);
+          if(identity!=null&&targetWindow(getRootInActiveWindow(),pkg,root.getWindowId()))
+            result.put("foreground_identity",identity);
+        }catch(Exception unavailable){/* No verified identity, no target binding. */}
+      }
       InputMethod ime=Build.VERSION.SDK_INT>=33?getInputMethod():null;
       EditorInfo editor=ime==null?null:ime.getCurrentInputEditorInfo();
       result.put("keyboard",new JSONObject().put("active",ime!=null&&ime.getCurrentInputStarted())

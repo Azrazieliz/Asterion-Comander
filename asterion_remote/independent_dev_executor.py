@@ -15,7 +15,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 from typing import Callable
+
+from .isolated_test_runner import _isolated_git_env, _snapshot
 
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -31,10 +34,16 @@ def _git(root: Path, *args: str, timeout: int = 60) -> str:
     result = subprocess.run(["git", "-C", str(root), *args],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         errors="replace", timeout=timeout, check=False,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        env=_isolated_git_env())
     if result.returncode:
         raise RuntimeError("git_" + args[0] + "_failed: " + result.stderr[-400:])
     return result.stdout.strip()
+
+
+def _candidate_git(root: Path, isolated: Path, *args: str, timeout: int) -> str:
+    """Candidate worktrees share canonical Git config; never run its hooks."""
+    with tempfile.TemporaryDirectory(prefix=".candidate-hooks-",dir=isolated) as empty_hooks:
+        return _git(root,"-c","core.hooksPath="+Path(empty_hooks).as_posix(),*args,timeout=timeout)
 
 
 def verified_commit(root, commit=None):
@@ -44,15 +53,33 @@ def verified_commit(root, commit=None):
     return commit
 
 
-def _committed_source(root, commit, relative):
-    entry=_git(root,"ls-tree",commit,"--",relative)
-    if not entry.startswith(("100644 blob ","100755 blob ")) or "\n" in entry:
+def _committed_entry(root,commit,relative):
+    value=_git(root,"ls-tree","-z",commit,"--",f":(literal){relative}")
+    if value.count("\0")!=1 or not value.endswith("\0"):
         raise ValueError("source_not_safely_readable")
-    reference=commit+":"+relative
-    if int(_git(root,"cat-file","-s",reference))>200000:
+    metadata,separator,path=value[:-1].partition("\t")
+    fields=metadata.split()
+    if (not separator or path!=relative or len(fields)!=3 or fields[0] not in {"100644","100755"} or
+        fields[1]!="blob" or not _COMMIT.fullmatch(fields[2])):
+        raise ValueError("source_not_safely_readable")
+    return fields[0],fields[2]
+
+
+def _committed_source(root, commit, relative):
+    _,blob=_committed_entry(root,commit,relative)
+    if int(_git(root,"cat-file","-s",blob))>200000:
         raise ValueError("source_exceeds_model_context_budget")
-    return subprocess.run(["git","-C",str(root),"cat-file","blob",reference],
-        check=True,capture_output=True,timeout=30).stdout
+    return subprocess.run(["git","-C",str(root),"cat-file","blob",blob],
+        check=True,capture_output=True,timeout=30,env=_isolated_git_env()).stdout
+
+
+def _stage_exact_source(root,relative,mode,data):
+    # Worktree-specific attributes and autocrlf must not substitute a
+    # transformed candidate for the exact bytes admitted before testing.
+    staged=subprocess.run(["git","-C",str(root),"hash-object","-w","--no-filters","--stdin"],
+        input=data,capture_output=True,check=True,timeout=30,env=_isolated_git_env()).stdout.decode("ascii").strip()
+    if not _COMMIT.fullmatch(staged):raise RuntimeError("candidate_source_blob_unverified")
+    _git(root,"update-index","--cacheinfo",mode,staged,relative)
 
 
 class CandidateRejected(ValueError):
@@ -167,52 +194,73 @@ class CandidateExecutor:
             raise ValueError("invalid_unique_turn_id")
         changes, next_work = self._check_candidate(content, task)
         candidate_dir = self.isolated / request_id
-        if candidate_dir.exists():
+        if candidate_dir.exists() or candidate_dir.is_symlink():
             raise RuntimeError("candidate_worktree_exists_outcome_uncertain")
-        exact_baseline=baseline is not None
         baseline=verified_commit(self.canonical,baseline)
-        _git(self.canonical,"worktree","add","--detach",
-             str(candidate_dir),baseline,timeout=90)
-        for rel, (replacement, expected) in changes.items():
-            target = candidate_dir / rel
+        modes={}
+        for rel,(replacement,expected) in changes.items():
+            name=rel.as_posix()
+            modes[rel]=_committed_entry(self.canonical,baseline,name)[0]
+            prior=_committed_source(self.canonical,baseline,name)
+            if _sha(prior)!=expected:raise ValueError("candidate_outdated_source_sha")
+            if prior==replacement:raise CandidateRejected("candidate_has_no_changes")
+        # Checkout filters belong to the canonical Git configuration and
+        # are not part of reviewed source or sandbox authorization. Populate
+        # the detached index only, then use the same verified blob
+        # materializer as the actual independent test runner.
+        _candidate_git(self.canonical,self.isolated,"worktree","add","--detach","--no-checkout",
+                       str(candidate_dir),baseline,timeout=90)
+        _candidate_git(candidate_dir,self.isolated,"-c","core.sparseCheckout=false",
+                       "-c","core.sparseCheckoutCone=false","read-tree","--reset",baseline,timeout=60)
+        baseline_tree=_git(self.canonical,"rev-parse",baseline+"^{tree}")
+        if _snapshot(candidate_dir,candidate_dir)!=baseline_tree:
+            raise RuntimeError("candidate_baseline_tree_not_bound")
+        for rel in changes:
+            target=candidate_dir/rel
             if target.is_symlink() or not target.is_file() or candidate_dir not in target.resolve().parents:
                 raise ValueError("candidate_target_missing_or_unsafe")
-            prior = _committed_source(self.canonical, baseline, rel.as_posix()) if exact_baseline else target.read_bytes()
-            if _sha(prior) != expected:
-                raise ValueError("candidate_outdated_source_sha")
-            if prior == replacement:
-                raise CandidateRejected("candidate_has_no_changes")
-        for rel, (replacement, _) in changes.items():
-            (candidate_dir / rel).write_bytes(replacement)
-        changed_paths = sorted(rel.as_posix() for rel in changes)
-        _git(candidate_dir,"add","--",*changed_paths)
+        for rel,(replacement,_) in changes.items():
+            (candidate_dir/rel).write_bytes(replacement)
+            _stage_exact_source(candidate_dir,rel.as_posix(),modes[rel],replacement)
+        changed_paths=sorted(rel.as_posix() for rel in changes)
         formatting = subprocess.run(
-            ["git","-C",str(candidate_dir),"diff","--cached","--check"],
+            ["git","-C",str(candidate_dir),"diff","--cached","--no-ext-diff","--no-textconv","--check"],
             capture_output=True,text=True,errors="replace",timeout=60,check=False,
-            env={**os.environ,"GIT_TERMINAL_PROMPT":"0"})
+            env=_isolated_git_env())
         if formatting.returncode == 2 and formatting.stdout.strip():
             raise CandidateRejected("candidate_formatting_failed",diagnostic=formatting.stdout[-1000:])
         if formatting.returncode:
             raise RuntimeError("candidate_git_diff_check_failed:"+formatting.stderr[-400:])
         if self.sandbox_test is None:
             raise RuntimeError("independent_test_sandbox_not_verified")
+        queued_tree=_git(candidate_dir,"write-tree")
         test = self.sandbox_test(candidate_dir,task["task_id"])
-        if (not isinstance(test,dict) or
+        if (not isinstance(test,dict) or type(test.get("exit_code")) is not int or
             not _HASH.fullmatch(str(test.get("receipt_sha256",""))) or
             test.get("runner_kind") not in {"isolated_container","isolated_vm"}):
             raise RuntimeError("candidate_functional_tests_not_verified")
+        if (_git(candidate_dir,"write-tree")!=queued_tree or
+                test.get("tree_sha")!=queued_tree):
+            raise RuntimeError("candidate_test_tree_not_bound_to_staged_source")
         if test.get("exit_code")==1:
             raise CandidateRejected("candidate_functional_tests_failed",test)
         if test.get("exit_code")!=0:
             raise RuntimeError("candidate_test_runner_did_not_complete")
-        _git(candidate_dir,"-c","user.name=Asterion Control Candidate",
-             "-c","user.email=control-candidate@localhost.invalid",
-             "commit","-m","AI candidate: "+task["task_id"],timeout=70)
-        commit=_git(candidate_dir,"rev-parse","HEAD")
+        # Seal precisely the tested tree without the worktree refresh or
+        # host signing side effects of porcelain commit. Updating only the
+        # already-detached HEAD never promotes the canonical branch.
+        if _git(candidate_dir,"rev-parse","HEAD")!=baseline:
+            raise RuntimeError("candidate_head_changed_during_test")
+        commit=_candidate_git(candidate_dir,self.isolated,"-c","user.name=Asterion Control Candidate",
+                       "-c","user.email=control-candidate@localhost.invalid","-c","commit.gpgSign=false",
+                       "commit-tree",queued_tree,"-p",baseline,"-m","AI candidate: "+task["task_id"],timeout=70)
         verified_commit(candidate_dir,commit)
         tree=_git(candidate_dir,"rev-parse",commit+"^{tree}")
-        if test.get("tree_sha", None if "target_paths" in task else tree)!=tree:
+        if tree!=queued_tree:
             raise RuntimeError("candidate_commit_differs_from_tested_tree")
+        _candidate_git(candidate_dir,self.isolated,"update-ref","--no-deref","HEAD",commit,baseline,timeout=30)
+        if _git(candidate_dir,"rev-parse","HEAD")!=commit:
+            raise RuntimeError("candidate_commit_not_preserved")
         sources = [{"path": name, "file_sha256": _sha(_committed_source(candidate_dir, commit, name))}
                    for name in changed_paths]
         proof={
@@ -263,19 +311,12 @@ class CandidateExecutor:
 def source_context(canonical_root, task, *, max_chars=20000, baseline=None) -> str:
     """Ground model work in the exact reviewed sources."""
     root = Path(canonical_root).resolve(strict=True)
-    baseline = verified_commit(root, baseline) if baseline is not None else None
-    sources = []
+    baseline=verified_commit(root,baseline)
+    sources=[]
     for relative in _reviewed_paths(task):
-        if baseline is not None:
-            data = _committed_source(root, baseline, relative)
-        else:
-            path = root / relative
-            if (path.is_symlink() or not path.is_file() or root not in path.resolve().parents
-                    or path.stat().st_size > 200000):
-                raise ValueError("source_not_safely_readable")
-            data = path.read_bytes()
-        sources.append({"file": relative, "sha256": _sha(data), "source": data.decode("utf-8")})
+        data=_committed_source(root,baseline,relative)
+        sources.append({"file":relative,"sha256":_sha(data),"source":data.decode("utf-8")})
     if sum(len(item["source"]) for item in sources) > max_chars:
         raise ValueError("source_exceeds_model_context_budget")
-    return json.dumps({"task_id": task["task_id"], "goal": task["goal"],
+    return json.dumps({"task_id": task["task_id"], "goal": task["goal"],"baseline":baseline,
         **({"files": sources} if "target_paths" in task else sources[0])}, ensure_ascii=False)

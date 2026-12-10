@@ -32,6 +32,13 @@ class Validation(unittest.TestCase):
         self.assertIn(b"Host: 127.0.0.1:8995\r\n", actual)
         self.assertIn(b"Authorization: Bearer " + TOKEN.encode(), actual)
 
+    def test_exact_phone_display_upgrade_not_public_feed(self):
+        actual=ingress.allowed_upgrade(request("/phone/display"),TOKEN,HOST)
+        self.assertIn(b"GET /phone/display HTTP/1.1\r\n",actual)
+        for path in ("/phone/display/feed","/phone/display/","/phone/display?mode=push"):
+            with self.subTest(path=path),self.assertRaises(ValueError):
+                ingress.allowed_upgrade(request(path),TOKEN,HOST)
+
     def test_no_public_rpc_or_general_proxy(self):
         for path in ["/phone/rpc", "/healthz", "/docs", "/phone/live?foo=bar", "/phone/live/"]:
             with self.subTest(path=path), self.assertRaises(ValueError):
@@ -69,23 +76,34 @@ class Validation(unittest.TestCase):
 class EndpointRecovery(unittest.IsolatedAsyncioTestCase):
     async def test_owner_dns_change_rebinds_original_listener(self):
         state = {}
-        first = Mock(wait_closed=AsyncMock())
-        second = Mock(wait_closed=AsyncMock())
+        first = Mock(wait_closed=AsyncMock(), is_serving=Mock(return_value=True))
+        second = Mock(wait_closed=AsyncMock(), is_serving=Mock(return_value=True))
         resolve = AsyncMock(side_effect=[("2001:4860:abcd::1",), ("2001:4860:abcd::2",),
                                         asyncio.CancelledError()])
         bind = AsyncMock(side_effect=[first, second])
-        config = {"version": 2, "hostname": "control.owner.example", "port": 8996}
         with tempfile.TemporaryDirectory() as work:
-            identity = pathlib.Path(work)
-            (identity / "endpoint.json").write_text(json.dumps(config), encoding="utf-8")
-            with (patch.object(ingress, "IDENTITY", identity),
-                  patch.object(ingress, "tls_context"),
-                  patch.object(ingress, "resolve_addresses", resolve),
-                  patch.object(ingress.asyncio, "start_server", bind),
-                  patch.object(ingress.asyncio, "sleep", AsyncMock())):
-                with self.assertRaises(asyncio.CancelledError):
-                    await ingress.maintain_listener(state)
-        self.assertEqual(state["state"], "listening")
+            identity = pathlib.Path(work) / "identity"
+            asset = pathlib.Path(work) / "control-cellular-endpoint.json"
+            # Exercise the actual persisted identity and pin loader. The old
+            # test supplied only endpoint.json; the newer fail-closed loader
+            # correctly waited forever for the absent certificate/key.
+            with patch.object(ingress, "IDENTITY", identity), patch.object(ingress, "pairing_token", lambda: TOKEN):
+                ingress.provision("control.owner.example", asset, hostname=True)
+                observed=[]
+                async def tick(seconds):
+                    self.assertEqual(seconds,10)
+                    observed.append(dict(state))
+                    if len(observed)>2:
+                        self.fail("Supervisor did not reach the bounded DNS fixture")
+                with (patch.object(ingress, "resolve_addresses", resolve),
+                      patch.object(ingress, "_address_assigned", return_value=True),
+                      patch.object(ingress, "_probe_listener", new=AsyncMock(return_value=True)),
+                      patch.object(ingress.asyncio, "start_server", bind),
+                      patch.object(ingress.asyncio, "sleep", tick)):
+                    with self.assertRaises(asyncio.CancelledError):
+                        await asyncio.wait_for(ingress.maintain_listener(state),timeout=10)
+        self.assertEqual(observed,[{"state":"listening","listener_active":True}]*2)
+        self.assertEqual(state,{"state":"stopped","listener_active":False})
         self.assertEqual([x.kwargs["host"] for x in bind.await_args_list],
                          ["2001:4860:abcd::1", "2001:4860:abcd::2"])
         first.close.assert_called_once()
@@ -136,6 +154,23 @@ class Tunnel(unittest.IsolatedAsyncioTestCase):
             await writer.drain()
             self.assertEqual(await asyncio.wait_for(reader.readexactly(4), 5), b"dcba")
             self.assertEqual(len(self.upstream_calls), 1)
+        finally:
+            await ingress.close(writer)
+
+    async def test_paired_phone_display_passes_private_upgrade_but_never_public_feed(self):
+        forbidden, rejected=await self.connect(request(path="/phone/display/feed"))
+        try:
+            self.assertEqual(await asyncio.wait_for(forbidden.read(),5),b"")
+            self.assertEqual(self.upstream_calls,[])
+        finally:
+            await ingress.close(rejected)
+        reader,writer=await self.connect(request(path="/phone/display"))
+        try:
+            self.assertTrue((await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"),5)).startswith(b"HTTP/1.1 101 "))
+            self.assertIn(b"GET /phone/display HTTP/1.1\r\n",self.upstream_calls[0])
+            writer.write(b"abcd")
+            await writer.drain()
+            self.assertEqual(await asyncio.wait_for(reader.readexactly(4),5),b"dcba")
         finally:
             await ingress.close(writer)
 

@@ -7,5 +7,7 @@ public final class ControlApplication extends Application {
     @Override public void onCreate(){
         super.onCreate();
         ControlCrashRecorder.install(this);
+        if(android.os.Build.VERSION.SDK_INT>=28&&getPackageName().equals(Application.getProcessName()))
+            ControlPrivateVpn.registerAndroidAlwaysOn(this);
     }
 }

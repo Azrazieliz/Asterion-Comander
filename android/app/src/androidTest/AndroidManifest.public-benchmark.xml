@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Dedicated opt-in runner in the real BrowserActivity process. This
+         manifest is packaged only in the isolated Android test APK. -->
+    <instrumentation
+        android:name="com.asterion.control.BrowserPublicBenchmarkProbe"
+        android:targetPackage="com.asterion.control"
+        android:targetProcesses="com.asterion.control:asterion_browser" />
+</manifest>

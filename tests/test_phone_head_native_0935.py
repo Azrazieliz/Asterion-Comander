@@ -51,15 +51,36 @@ class PhoneHeadTests(unittest.TestCase):
         code=int(re.search(r"versionCode (\d+)",GRADLE).group(1))
         version=re.search(r"versionName '([0-9.]+)'",GRADLE).group(1)
         self.assertGreaterEqual(code,938)
-        build=(ROOT/f"scripts/build_owner_signed_control_{version.replace('.', '')}.ps1").read_text("utf8")
-        for required in ("actual bundled GGUF is missing","actual bundled GGUF SHA mismatch",
-                         "native inference library not compiled"):
-            self.assertIn(required,build)
-        self.assertIn(f"$code={code}",build)
-        self.assertIn(f"$version='{version}'",build)
-        self.assertIn(PROFILE["file"],build)
-        self.assertIn(str(PROFILE["bytes"]),build)
-        self.assertIn(PROFILE["sha256"],build)
+        import hashlib, os, tempfile, zipfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,LOCALAPPDATA=folder):
+            from scripts import build_owner_corrective_0941 as builder
+            build=Path(builder.__file__).read_text("utf8")
+            self.assertIn(f"versionCode='{code}'",build)
+            self.assertIn(f"versionName='{version}'",build)
+            self.assertEqual(builder.MODEL,"assets/models/"+PROFILE["file"])
+            self.assertEqual(builder.MODEL_SHA,PROFILE["sha256"])
+            self.assertIn("verify_packaged_runtime(apk,profile,native_sha,endpoint_sha)",build)
+            # Exercise the actual streaming gate without a signing key or device.
+            parts={builder.MODEL:b"GGUF fixture",builder.ENDPOINT:b"endpoint fixture",
+                   "lib/arm64-v8a/libasterion_llm.so":b"native fixture"}
+            digest=lambda value:hashlib.sha256(value).hexdigest()
+            native=digest(parts["lib/arm64-v8a/libasterion_llm.so"])
+            endpoint=digest(parts[builder.ENDPOINT])
+            model=digest(parts[builder.MODEL]);apk=Path(folder)/"test.apk"
+            profile={**PROFILE,"bytes":len(parts[builder.MODEL]),"sha256":model}
+            def write(entries):
+                with zipfile.ZipFile(apk,"w") as archive:
+                    for name,data in entries.items():archive.writestr(name,data)
+            with patch.object(builder,"MODEL_SHA",model):
+                write(parts);builder.verify_packaged_runtime(apk,profile,native,endpoint)
+                for name in parts:
+                    write({k:v for k,v in parts.items() if k!=name})
+                    with self.assertRaises(RuntimeError):builder.verify_packaged_runtime(apk,profile,native,endpoint)
+                    write({**parts,name:b"x"*len(parts[name])})
+                    with self.assertRaises(RuntimeError):builder.verify_packaged_runtime(apk,profile,native,endpoint)
+                write(parts)
+                with self.assertRaises(RuntimeError):builder.verify_packaged_runtime(apk,{**profile,"bytes":1},native,endpoint)
     def test_real_vpn_measurement(self):
         net=(ROOT/"android/app/src/main/java/com/asterion/control/ControlVpnVerification.java").read_text("utf8")
         self.assertIn("https://api.ipify.org?format=json",net)
@@ -78,16 +99,16 @@ class PhoneHeadTests(unittest.TestCase):
             "android/app/src/main/java/com/asterion/control/ControlPrivateVpn.java"
             ).read_text("utf8"))
 
-    def test_vpn_file_picker_stays_owner_consent_only(self):
-        self.assertIn("Intent.ACTION_OPEN_DOCUMENT",MAIN)
-        self.assertIn("VPN_IMPORT_REQUEST",MAIN)
-        self.assertIn("seen>16000",MAIN)
-        self.assertIn("ControlPrivateVpn.importLocally(this,cleartext,fullTunnel)",MAIN)
-        self.assertIn("Android VPN permission is still required",MAIN)
+    def test_vpn_defaults_are_owner_consent_only_with_no_profile_picker(self):
+        self.assertNotIn("VPN_IMPORT_REQUEST",MAIN)
+        self.assertNotIn("showVpnImportType",MAIN)
+        self.assertIn("ControlPrivateVpn.prepareRegionalDefault(this,",MAIN)
+        self.assertIn("ControlPrivateVpn.consentIntent(this)",MAIN)
+        self.assertIn("startActivityForResult(permission,VPN_REQUEST)",MAIN)
 
     def test_phone_ai_can_cancel_expensive_decode(self):
         self.assertIn("session.cancel()",WORKSPACE)
-        self.assertIn('c.running()||session.importingModel()?"Stop":"Send"',WORKSPACE)
+        self.assertIn('c.running()||session.importingModel()?"Stop response":"Send message"',WORKSPACE)
         self.assertIn("OnDeviceLlm.cancel(activeRequest)",SESSION)
         self.assertIn("OnDeviceLlm.cancel(job.request)",JOBS)
         self.assertIn("nativeCancel()",LOCAL)

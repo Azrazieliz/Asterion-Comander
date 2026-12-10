@@ -34,6 +34,7 @@ def _db():
     db=sqlite3.connect(str(root/"skills.sqlite3"),timeout=5,isolation_level=None)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA busy_timeout=5000")
+    db.execute("PRAGMA synchronous=FULL")
     db.execute("""CREATE TABLE IF NOT EXISTS skills(
       id TEXT PRIMARY KEY,version INTEGER NOT NULL,
       sha256 TEXT NOT NULL, definition TEXT NOT NULL,
@@ -44,6 +45,14 @@ def _db():
       id TEXT NOT NULL,version INTEGER NOT NULL,sha256 TEXT NOT NULL,
       definition TEXT NOT NULL,created_ms INTEGER NOT NULL,
       PRIMARY KEY(id,version))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS skill_runs(
+      request_id TEXT PRIMARY KEY,skill_id TEXT NOT NULL,sha256 TEXT NOT NULL,
+      version INTEGER NOT NULL,session_request_id TEXT NOT NULL UNIQUE,
+      session_id TEXT,created_ms INTEGER NOT NULL,approval_ms INTEGER NOT NULL DEFAULT 0)""")
+    if "approval_ms" not in {row[1] for row in db.execute("PRAGMA table_info(skill_runs)")}:
+        try:db.execute("ALTER TABLE skill_runs ADD COLUMN approval_ms INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            if "approval_ms" not in {row[1] for row in db.execute("PRAGMA table_info(skill_runs)")}:raise
     db.row_factory=sqlite3.Row
     return db
 
@@ -58,14 +67,15 @@ def _valid_id(skill_id:str):
 
 
 def create(skill_id:str, description:str, device:str,
-           steps:list[dict],timeout_s:int=120)->dict:
+           steps:list[dict],timeout_s:int=120,expected_version:int|None=None,
+           stop_on_error:bool=True)->dict:
     _valid_id(skill_id)
     if not isinstance(description,str) or not 4<=len(description)<=180:
         raise ValueError("invalid_skill_description")
     if not isinstance(steps,list) or not 1<=len(steps)<=80:
         raise ValueError("invalid_skill_steps")
     try:
-        req=SessionRequest(device=device,steps=steps,timeout_s=timeout_s)
+        req=SessionRequest(device=device,steps=steps,timeout_s=timeout_s,stop_on_error=stop_on_error)
     except ValidationError as exc:
         raise ValueError("invalid_native_workflow") from exc
     clean=req.model_dump(mode="json",exclude_none=True)
@@ -81,6 +91,8 @@ def create(skill_id:str, description:str, device:str,
         try:
             db.execute("BEGIN IMMEDIATE")
             old=db.execute("SELECT * FROM skills WHERE id=?",(skill_id,)).fetchone()
+            if expected_version is not None and (old["version"] if old else 0)!=expected_version:
+                raise ValueError("definition_changed_before_save")
             if old:
                 db.execute("INSERT OR IGNORE INTO skill_versions VALUES(?,?,?,?,?)",
                            (skill_id,old["version"],old["sha256"],old["definition"],old["created_ms"]))
@@ -121,7 +133,7 @@ def details(skill_id:str)->dict:
             row=dict(x)
         finally:db.close()
     row["definition"]=json.loads(row["definition"])
-    return {"ok":True,**row}
+    return {"ok":True,**row,"manual_execution_contract":"exact_version_approval_v1"}
 
 
 def versions(skill_id:str)->dict:
@@ -175,13 +187,13 @@ def approve(skill_id:str,expected_sha256:str)->dict:
     with _LOCK:
         db=_db()
         try:
-            entry=db.execute("SELECT sha256 FROM skills WHERE id=?",
+            entry=db.execute("SELECT sha256,approved_ms FROM skills WHERE id=?",
                              (skill_id,)).fetchone()
             if not entry:raise KeyError(skill_id)
             if entry["sha256"]!=expected_sha256:
                 raise ValueError("definition_changed_before_approval")
             db.execute("""UPDATE skills SET state='approved',approved_ms=?
-              WHERE id=?""",(time.time_ns()//1000000,skill_id))
+              WHERE id=?""",(max(time.time_ns()//1000000,entry["approved_ms"]+1),skill_id))
         finally:db.close()
     return {"ok":True,"id":skill_id,"state":"approved",
             "sha256":expected_sha256}
@@ -199,28 +211,173 @@ def revoke(skill_id:str)->dict:
     return {"ok":True,"id":skill_id,"state":"revoked"}
 
 
-def execute(skill_id:str,expected_sha256:str,request_id:str)->dict:
-    """Submit a locally approved, frozen workflow; return real session receipt."""
+class WorkflowRunReceiptConflict(ValueError):
+    """The skill admission and its native receipt disagree on identity."""
+
+
+def _bound_session_receipt(row):
+    from . import session_journal
+    receipt=session_journal.reserve_if_new(row["session_request_id"])
+    if receipt is not None and (receipt.get("client_request_id")!=row["session_request_id"] or
+            row["session_id"] is not None and receipt.get("id")!=row["session_id"]):
+        raise WorkflowRunReceiptConflict("workflow_session_identity_conflict")
+    return receipt
+
+
+def _run_receipt(row,*,strict=False):
+    try:
+        receipt=_bound_session_receipt(row)
+    except WorkflowRunReceiptConflict:
+        if strict:raise
+        return {"id":None,"state":"outcome_unknown","source":"durable_skill_admission",
+                "replay_allowed":False,"reason":"Native receipt conflicts with the original workflow admission"}
+    if receipt is not None:
+        return receipt
+    return {"id":row["session_id"],"state":"outcome_unknown","source":"durable_skill_admission",
+            "replay_allowed":False,"reason":"Session admission not established; review before starting a new run"}
+
+
+def runs(skill_id:str,limit:int=40,request_id:str|None=None)->dict:
+    _valid_id(skill_id)
+    if not 1<=limit<=100:raise ValueError("invalid_limit")
+    if request_id is not None and (not isinstance(request_id,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}",request_id)):
+        raise ValueError("invalid_request_id")
+    with _LOCK:
+        db=_db()
+        try:
+            if db.execute("SELECT 1 FROM skills WHERE id=?",(skill_id,)).fetchone() is None:raise KeyError(skill_id)
+            if request_id is None:
+                rows=db.execute("SELECT * FROM skill_runs WHERE skill_id=? ORDER BY created_ms DESC LIMIT ?",(skill_id,limit))
+            else:
+                # A retained admission must remain recoverable after later
+                # occurrences have displaced it from the bounded history view.
+                rows=db.execute("SELECT * FROM skill_runs WHERE skill_id=? AND request_id=?",(skill_id,request_id))
+            records=[dict(row) for row in rows]
+        finally:db.close()
+        return {"ok":True,"id":skill_id,"items":[{"request_id":row["request_id"],"version":row["version"],
+            "sha256":row["sha256"],"approval_ms":row["approval_ms"],"created_ms":row["created_ms"],
+            "session":_run_receipt(row)} for row in records]}
+
+
+def cancel_exact_run(skill_id:str,request_id:str,sha256:str,version:int,approval_ms:int,session_id:str)->dict:
+    """Stop only the admitted run whose complete identity was reviewed."""
+    _valid_id(skill_id)
+    if (not re.fullmatch(r"phone-workflow-[a-f0-9]{32}",request_id) or not _SHA.fullmatch(sha256)
+            or not re.fullmatch(r"[a-f0-9]{32}",session_id) or type(version) is not int or version<1
+            or type(approval_ms) is not int or approval_ms<1):
+        raise ValueError("invalid_workflow_stop_identity")
+    with _LOCK:
+        db=_db()
+        try:
+            row=db.execute("SELECT * FROM skill_runs WHERE skill_id=? AND request_id=?",(skill_id,request_id)).fetchone()
+            if row is None:raise KeyError(request_id)
+            if ((row["sha256"],row["version"],row["approval_ms"])!=(sha256,version,approval_ms) or
+                    row["session_id"] is not None and row["session_id"]!=session_id):
+                raise ValueError("workflow_stop_binding_changed")
+            # Losing the skill-to-session link write doesn't erase a native
+            # admission. Recover only by the unique internal key reserved
+            # before launch, never by the client-supplied session ID alone.
+            retained=_bound_session_receipt(row)
+            if retained is None or retained.get("id")!=session_id:
+                raise ValueError("workflow_session_identity_unverified")
+        finally:db.close()
+    # A workflow cannot inherit a different session ID; no current version
+    # or current approval can redirect the already admitted cancellation.
+    from .interaction_sessions import cancel
+    result=cancel(session_id)
+    return {"ok":True,"skill":skill_id,"request_id":request_id,"sha256":sha256,"version":version,
+            "approval_ms":approval_ms,"session_id":session_id,"cancellation":result}
+
+
+def execution_receipt(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:int|None=None,
+                      expected_approval_ms:int|None=None)->dict|None:
+    """Read an existing admission only; never reserve or dispatch a new run."""
+    _valid_id(skill_id)
+    with _LOCK:
+        db=_db()
+        try:
+            row=db.execute("SELECT * FROM skill_runs WHERE request_id=?",(request_id,)).fetchone()
+            if row is None:return None
+            if (row["skill_id"]!=skill_id or row["sha256"]!=expected_sha256 or
+                    expected_version is not None and row["version"]!=expected_version or
+                    expected_approval_ms is not None and row["approval_ms"]!=expected_approval_ms):
+                raise WorkflowRunReceiptConflict("request_identity_conflict")
+            return dict(_run_receipt(row,strict=True))
+        finally:db.close()
+
+
+def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:int|None=None,
+            expected_approval_ms:int|None=None,expected_phone_pairing:dict|None=None,
+            authority_expires_ms:int|None=None,occurrence_authority=None)->dict:
+    """Reserve one exact approved version before submitting its native session.
+
+    An uncertain admission is retained, not replayed. A repeated request for a
+    different skill or definition must not inherit another operation's receipt.
+    """
     _valid_id(skill_id)
     if not _SHA.fullmatch(expected_sha256):raise ValueError("invalid_sha256")
-    entry=details(skill_id)
-    if entry["state"]!="approved" or entry["sha256"]!=expected_sha256:
-        raise PermissionError("skill_not_approved_or_changed")
-    request=entry["definition"]
-    if hashlib.sha256(_canonical(request).encode("utf8")).hexdigest()!=expected_sha256:
-        raise PermissionError("skill_definition_integrity_failed")
+    if not isinstance(request_id,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}",request_id):
+        raise ValueError("invalid_request_id")
+    if request_id.startswith("automation-") and (expected_version is None or expected_approval_ms is None or
+            type(authority_expires_ms) is not int):
+        raise PermissionError("reserved_automation_identity")
     from .interaction_sessions import start
-    # The same request ID must preserve the prior execution across retries.
-    session=SessionRequest(device=request["device"],
-        steps=request["steps"],timeout_s=request["timeout_s"],
-        stop_on_error=request.get("stop_on_error",True),
-        request_id=request_id)
-    result=start(session)
-    if not result.get("reused",False):
-        with _LOCK:
-            db=_db()
-            try:db.execute("UPDATE skills SET executions=executions+1 WHERE id=?",
-                           (skill_id,))
-            finally:db.close()
-    return {"ok":True,"skill":skill_id,"sha256":expected_sha256,
-            "session":result,"verification":"session_outcome_pending"}
+    from . import session_journal
+    with _LOCK:
+        db=_db()
+        try:
+            prior=db.execute("SELECT * FROM skill_runs WHERE request_id=?",(request_id,)).fetchone()
+            if prior:
+                if (prior["skill_id"]!=skill_id or prior["sha256"]!=expected_sha256 or
+                    expected_version is not None and prior["version"]!=expected_version or
+                    expected_approval_ms is not None and prior["approval_ms"]!=expected_approval_ms):
+                    raise ValueError("request_identity_conflict")
+                return {"ok":True,"skill":skill_id,"sha256":expected_sha256,
+                        "request_id":request_id,"approval_ms":prior["approval_ms"],
+                        "version":prior["version"],"session":dict(_run_receipt(prior),reused=True),"reused":True,
+                        "verification":"session_receipt_only"}
+            entry=details(skill_id)
+            if (entry["state"]!="approved" or entry["sha256"]!=expected_sha256 or
+                (expected_version is not None and entry["version"]!=expected_version) or
+                (expected_approval_ms is not None and entry["approved_ms"]!=expected_approval_ms)):
+                raise PermissionError("skill_not_approved_or_changed")
+            request=entry["definition"]
+            if hashlib.sha256(_canonical(request).encode("utf8")).hexdigest()!=expected_sha256:
+                raise PermissionError("skill_definition_integrity_failed")
+            pinned_version,pinned_approval=entry["version"],entry["approved_ms"]
+
+            def authorize_step():
+                if authority_expires_ms is not None and time.time_ns()//1000000>=authority_expires_ms:
+                    raise TimeoutError("WorkflowAuthorizationExpired")
+                # Defer to the same authority as initial admission. A reapprove
+                # of the same content is a different approval, not a renewal.
+                current=details(skill_id)
+                if (current["state"]!="approved" or current["version"]!=pinned_version or
+                    current["sha256"]!=expected_sha256 or current["approved_ms"]!=pinned_approval):
+                    raise PermissionError("WorkflowApprovalChanged")
+                if request_id.startswith("automation-") and not callable(occurrence_authority):
+                    raise PermissionError("WorkflowOccurrenceAuthorityRequired")
+                if occurrence_authority is not None:occurrence_authority()
+                if authority_expires_ms is not None and time.time_ns()//1000000>=authority_expires_ms:
+                    raise TimeoutError("WorkflowAuthorizationExpired")
+
+            authorize_step()
+            internal="skill-"+uuid.uuid4().hex
+            # Do not silently repeat legacy runs that used unscoped request IDs.
+            if session_journal.reserve_if_new(request_id) or session_journal.reserve_if_new(internal):
+                raise ValueError("prior_unbound_session_review_required")
+            session=SessionRequest(device=request["device"],steps=request["steps"],timeout_s=request["timeout_s"],
+                stop_on_error=request.get("stop_on_error",True),request_id=internal)
+            db.execute("""INSERT INTO skill_runs(request_id,skill_id,sha256,version,session_request_id,session_id,created_ms,approval_ms)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                (request_id,skill_id,expected_sha256,entry["version"],internal,None,time.time_ns()//1000000,entry["approved_ms"]))
+            # The durable admission precedes execution. Approval, edit, revoke
+            # and dispatch are serialized under the existing skill lock.
+            result=start(session,expected_phone_pairing=expected_phone_pairing,authority_check=authorize_step)
+            db.execute("UPDATE skill_runs SET session_id=? WHERE request_id=?",(result["id"],request_id))
+            if not result.get("reused",False):
+                db.execute("UPDATE skills SET executions=executions+1 WHERE id=?",(skill_id,))
+            return {"ok":True,"skill":skill_id,"sha256":expected_sha256,"version":entry["version"],
+                "request_id":request_id,"approval_ms":entry["approved_ms"],
+                "session":result,"verification":"session_outcome_pending"}
+        finally:db.close()

@@ -31,23 +31,155 @@ public final class CaptureService extends Service {
   public static volatile int width = 0, height = 0;
   public static volatile boolean active = false;
   public static volatile long framesEncoded=0L, framesSkipped=0L, lastEncodeDurationMs=0L;
-  private ImageReader reader;
+  private static long totalEncodeMillis=0L;
+  static final class Metrics {
+    final boolean active;
+    final long generation,frames,skipped,encodeMillis,lastEncodeMs,elapsed;
+    Metrics(boolean active,long generation,long frames,long skipped,long encodeMillis,long lastEncodeMs,long elapsed){
+      this.active=active;this.generation=generation;this.frames=frames;this.skipped=skipped;
+      this.encodeMillis=encodeMillis;this.lastEncodeMs=lastEncodeMs;this.elapsed=elapsed;
+    }
+  }
+  static Metrics metrics(){
+    synchronized(FRAME_LOCK){
+      return new Metrics(active,captureGeneration,framesEncoded,framesSkipped,totalEncodeMillis,
+        lastEncodeDurationMs,android.os.SystemClock.elapsedRealtime());
+    }
+  }
+  /** One immutable publication: bytes, time and dimensions describe the same frame. */
+  static final class Frame {
+    final byte[] jpeg;
+    final long capturedAtMs, capturedElapsedMs,generation;
+    final int width, height,nativeWidth,nativeHeight;
+    Frame(byte[] jpeg,long capturedAtMs,long capturedElapsedMs,int width,int height){
+      this(jpeg,capturedAtMs,capturedElapsedMs,width,height,width,height);
+    }
+    Frame(byte[] jpeg,long capturedAtMs,long capturedElapsedMs,int width,int height,int nativeWidth,int nativeHeight){
+      this(jpeg,capturedAtMs,capturedElapsedMs,width,height,nativeWidth,nativeHeight,-1);
+    }
+    Frame(byte[] jpeg,long capturedAtMs,long capturedElapsedMs,int width,int height,int nativeWidth,int nativeHeight,long generation){
+      this.jpeg=jpeg;this.capturedAtMs=capturedAtMs;this.capturedElapsedMs=capturedElapsedMs;this.generation=generation;
+      this.width=width;this.height=height;this.nativeWidth=nativeWidth;this.nativeHeight=nativeHeight;
+    }
+    long ageMs(long elapsed){
+      return elapsed<capturedElapsedMs?-1L:elapsed-capturedElapsedMs;
+    }
+    boolean fresh(long elapsed,long limit){
+      long age=ageMs(elapsed);
+      return jpeg!=null&&jpeg.length>0&&age>=0&&age<limit;
+    }
+  }
+  private static final Object FRAME_LOCK=new Object();
+  private static volatile Frame published;
+  // Retain precisely one native-resolution raster. Only the small preview is
+  // JPEG-compressed. Detail reads crop the original pixels, not that preview.
+  private static Bitmap nativePixels;
+  // Two native buffers and one preview buffer, reused across frames. No
+  // whole-screen Bitmap allocation or full-resolution crop on every tick.
+  // The capture callback borrows only buffers that are not published.
+  private static Bitmap sparePixels,sparePreview;
+  private static ByteBuffer spareAlignment;
+  private static CaptureService captureOwner;
+  private static long captureGeneration;
+  private static long captureSession;
+  private static final String STOP_SESSION="capture_stop_session";
+  static long activeSession(){
+    synchronized(FRAME_LOCK){return active?captureSession:0L;}
+  }
+  static Intent stopIntent(android.content.Context context,long session){
+    if(session<=0)throw new IllegalArgumentException("Invalid sharing session");
+    return new Intent(context,CaptureService.class).setAction("STOP")
+      .setData(android.net.Uri.parse("asterion-control://capture/stop/"+session)).putExtra(STOP_SESSION,session);
+  }
+  static boolean sameStopSession(long requested,long active){return requested>0&&requested==active;}
+
+  private static void clearFrameLocked(){
+    published=null;latest=null;latestAtMs=0L;width=0;height=0;
+    if(nativePixels!=null){nativePixels.recycle();nativePixels=null;}
+    if(sparePixels!=null){sparePixels.recycle();sparePixels=null;}
+    if(sparePreview!=null){sparePreview.recycle();sparePreview=null;}
+    spareAlignment=null;
+    captureGeneration++;
+  }
+  static boolean detailBounds(int left,int top,int w,int h,int fullW,int fullH){
+    return left>=0&&top>=0&&w>0&&h>0&&(long)w*h<=131072L&&
+      (long)left+w<=fullW&&(long)top+h<=fullH;
+  }
+  /** Pixel-exact lossless region from the current consented raster.
+   * 128Ki pixels cap bounds CPU, memory and the existing inline transport. */
+  static byte[] detailPng(int left,int top,int w,int h)throws Exception{
+    Bitmap crop=null;
+    long generation;
+    CaptureService owner;
+    synchronized(FRAME_LOCK){
+      Frame frame=currentFrame(5000L);
+      if(frame==null||nativePixels==null)throw new IllegalStateException("No fresh authorized native raster");
+      if(!detailBounds(left,top,w,h,frame.nativeWidth,frame.nativeHeight))
+        throw new IllegalArgumentException("Invalid native-pixel region (maximum 131072 pixels)");
+      owner=captureOwner;generation=captureGeneration;
+      // Copy the exact selected pixels while the publication is locked.
+      // No shared Bitmap storage can be reused by the next frame while
+      // the PNG encoder is running outside the lock.
+      int[] pixels=new int[w*h];
+      nativePixels.getPixels(pixels,0,w,left,top,w,h);
+      crop=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
+    }
+    try{
+      ByteArrayOutputStream out=new ByteArrayOutputStream(w*h*4);
+      if(!crop.compress(Bitmap.CompressFormat.PNG,100,out))
+        throw new IllegalStateException("Lossless screen encode failed");
+      byte[] png=out.toByteArray();
+      if(png.length>640*1024)throw new IllegalStateException("Detail exceeds inline budget; select a smaller region");
+      synchronized(FRAME_LOCK){
+        if(!active||owner!=captureOwner||generation!=captureGeneration)
+          throw new IllegalStateException("Screen sharing ended or geometry changed");
+      }
+      return png;
+    }finally{crop.recycle();}
+  }
+  /** A stale frame must not be reported as a successful current screen read. */
+  static Frame currentFrame(long maxAgeMs){
+    synchronized(FRAME_LOCK){
+      Frame frame=published;
+      return active&&frame!=null&&frame.fresh(android.os.SystemClock.elapsedRealtime(),maxAgeMs)?frame:null;
+    }
+  }
+  static boolean currentCaptureGeneration(Frame frame){
+    synchronized(FRAME_LOCK){
+      return active&&frame!=null&&frame.generation==captureGeneration;
+    }
+  }
+  static Frame lastFrameMetadata(){
+    synchronized(FRAME_LOCK){return active?published:null;}
+  }
+  private volatile ImageReader reader;
   private VirtualDisplay display;
-  private MediaProjection projection;
+  private volatile MediaProjection projection;
   private HandlerThread thread;
-  private long lastFrame;
-  private Notification notification(){
+  private volatile long lastFrame;
+  private int densityDpi;
+  private int rasterW,rasterH;
+  private Notification notification(long session){
     NotificationManager mgr=getSystemService(NotificationManager.class);
     mgr.createNotificationChannel(new NotificationChannel("asterion_capture","Asterion screen sharing",NotificationManager.IMPORTANCE_LOW));
+    android.app.PendingIntent stop=android.app.PendingIntent.getService(this,0,stopIntent(this,session),
+        android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_ONE_SHOT);
     return new Notification.Builder(this,"asterion_capture").setSmallIcon(android.R.drawable.ic_menu_camera)
-      .setContentTitle("Asterion Control").setContentText("Screen sharing active — stop in Asterion Control").setOngoing(true).build();
+      .setContentTitle("Asterion Control").setContentText("Screen sharing active").setOngoing(true)
+      .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_close_clear_cancel),"Stop sharing",stop).build()).build();
   }
   @Override public int onStartCommand(Intent intent,int flags,int startId){
     if(intent==null){stopSelf();return START_NOT_STICKY;}
-    if("STOP".equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
-    startForeground(2102,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+    if("STOP".equals(intent.getAction())){
+      long current=activeSession();
+      if(sameStopSession(intent.getLongExtra(STOP_SESSION,0L),current)){stopCapture();stopSelf();}
+      else if(current==0)stopSelf();
+      return START_NOT_STICKY;
+    }
+    long requestedSession=java.util.concurrent.ThreadLocalRandom.current().nextLong(1,Long.MAX_VALUE);
+    startForeground(2102,notification(requestedSession),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
     try {
-      if(active) stopCapture();
+      if(projection!=null||reader!=null||display!=null)stopCapture();
       Intent result;
       if(Build.VERSION.SDK_INT>=33) result=intent.getParcelableExtra("data",Intent.class);
       else result=(Intent)intent.getParcelableExtra("data");
@@ -55,49 +187,193 @@ public final class CaptureService extends Service {
       MediaProjectionManager manager=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);
       projection=manager.getMediaProjection(intent.getIntExtra("result",0),result);
       if(projection==null)throw new IllegalStateException("Permission denied");
-      projection.registerCallback(new MediaProjection.Callback(){@Override public void onStop(){
+      final MediaProjection session=projection;
+      projection.registerCallback(new MediaProjection.Callback(){
+      @Override public void onCapturedContentResize(int newWidth,int newHeight){
+        if(projection!=session||display==null)return;
+        try{resizeCapture(session,newWidth,newHeight);}
+        catch(Exception failure){
+          ConnectionDiagnostics.failure(CaptureService.this,"capture_resize_failed",
+            "Android changed capture geometry: "+failure.getClass().getSimpleName());
+          stopCapture();stopSelf();
+        }
+      }
+      @Override public void onStop(){
+        // A callback queued by a previous session must never stop its successor.
+        if(projection!=session)return;
         if(active)ConnectionDiagnostics.failure(CaptureService.this,"capture_revoked",
           "Android ended screen sharing; new MediaProjection approval is required");
         stopCapture();stopSelf();}},new Handler(getMainLooper()));
       DisplayMetrics metrics=new DisplayMetrics();((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
-      int nativeW=metrics.widthPixels,nativeH=metrics.heightPixels;
-      width=Math.max(360,Math.min(900,nativeW));height=(int)Math.max(1,Math.round((double)nativeH*width/nativeW));
-      reader=ImageReader.newInstance(width,height,PixelFormat.RGBA_8888,2);
+      densityDpi=metrics.densityDpi;
       thread=new HandlerThread("asterion-capture");thread.start();
-      reader.setOnImageAvailableListener(r->{Image im=null;try {
-        im=r.acquireLatestImage();if(im==null)return;
-        long now=System.currentTimeMillis();
-        if(now-lastFrame<PerformanceManager.captureIntervalMs()){
-          framesSkipped++;return;
-        }
-        lastFrame=now;
-        long encodeStart=android.os.SystemClock.elapsedRealtime();
-        Image.Plane plane=im.getPlanes()[0];ByteBuffer buf=plane.getBuffer();
-        int padded=plane.getRowStride()/plane.getPixelStride();
-        Bitmap raw=Bitmap.createBitmap(padded,height,Bitmap.Config.ARGB_8888);
-        raw.copyPixelsFromBuffer(buf);
-        Bitmap cropped=Bitmap.createBitmap(raw,0,0,width,height);
-        ByteArrayOutputStream bytes=new ByteArrayOutputStream(width*height/4);
-        boolean encoded=cropped.compress(Bitmap.CompressFormat.JPEG,
-          PerformanceManager.jpegQuality(),bytes);
-        if(!encoded)throw new IllegalStateException("Capture JPEG encode failed");
-        latest=bytes.toByteArray();latestAtMs=now;
-        framesEncoded++;
-        lastEncodeDurationMs=android.os.SystemClock.elapsedRealtime()-encodeStart;
-        cropped.recycle();raw.recycle();
-      }catch(Exception ignored){}finally {if(im!=null)im.close();}},new Handler(thread.getLooper()));
-      display=projection.createVirtualDisplay("AsterionScreen",width,height,metrics.densityDpi,
-        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,new Handler(thread.getLooper()));
-      active=true;
+      ImageReader initial=createReader(session,metrics.widthPixels,metrics.heightPixels);
+      reader=initial;rasterW=metrics.widthPixels;rasterH=metrics.heightPixels;
+      // Set the owner before the first image can arrive. Readiness still
+      // requires a real fresh publication, not just an active permission.
+      synchronized(FRAME_LOCK){
+        clearFrameLocked();captureOwner=this;captureSession=requestedSession;active=true;lastFrame=0;
+      }
+      display=projection.createVirtualDisplay("AsterionScreen",rasterW,rasterH,densityDpi,
+        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,initial.getSurface(),null,new Handler(thread.getLooper()));
     }catch(Exception e){
       ConnectionDiagnostics.failure(this,"capture_failed","Screen capture failed: "+e.getClass().getSimpleName());
       android.util.Log.e("AsterionCapture","Capture failed",e);stopCapture();stopSelf();}
     return START_NOT_STICKY;
   }
-  private void stopCapture(){active=false;latest=null;latestAtMs=0L;try{if(display!=null)display.release();}catch(Exception ignored){}display=null;
-    try{if(reader!=null)reader.close();}catch(Exception ignored){}reader=null;
-    try{if(thread!=null)thread.quitSafely();}catch(Exception ignored){}thread=null;
-    MediaProjection old=projection;projection=null;try{if(old!=null)old.stop();}catch(Exception ignored){}
+  private static void validateRaster(int w,int h){
+    if(w<1||h<1||w>8192||h>8192||(long)w*h>16000000L)
+      throw new IllegalArgumentException("Unsupported native capture geometry");
+  }
+  private static Bitmap ensureBuffer(Bitmap bitmap,int w,int h){
+    if(bitmap!=null){
+      if(!bitmap.isRecycled()&&bitmap.getWidth()==w&&bitmap.getHeight()==h)return bitmap;
+      if(!bitmap.isRecycled())bitmap.recycle();
+    }
+    return Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+  }
+  private boolean currentReader(MediaProjection session,ImageReader source){
+    // Called with FRAME_LOCK held.
+    return active&&captureOwner==this&&reader==source&&projection==session;
+  }
+  private ImageReader createReader(MediaProjection session,int frameW,int frameH){
+    validateRaster(frameW,frameH);
+    // Keep the VirtualDisplay at actual captured content size. Scaling
+    // occurs only when generating the low-bandwidth live JPEG preview.
+    final int[] previewSize=PhoneDisplayPolicy.previewSize(frameW,frameH);
+    final int previewW=previewSize[0],previewH=previewSize[1];
+    ImageReader next=ImageReader.newInstance(frameW,frameH,PixelFormat.RGBA_8888,2);
+    next.setOnImageAvailableListener(r->{
+      Image im=null;Bitmap raw=null,preview=null;
+      ByteBuffer aligned=null;
+      try{
+        im=r.acquireLatestImage();if(im==null)return;
+        long elapsed=android.os.SystemClock.elapsedRealtime();
+        synchronized(FRAME_LOCK){
+          if(!currentReader(session,r))return;
+          if(lastFrame>0&&elapsed-lastFrame<PerformanceManager.captureIntervalMs()){
+            framesSkipped++;return;
+          }
+          lastFrame=elapsed;
+          raw=sparePixels;sparePixels=null;
+          preview=sparePreview;sparePreview=null;
+          aligned=spareAlignment;spareAlignment=null;
+        }
+        long wall=System.currentTimeMillis();
+        Image.Plane plane=im.getPlanes()[0];ByteBuffer buf=plane.getBuffer();
+        int stride=plane.getPixelStride(),rowStride=plane.getRowStride();
+        if(stride!=4||rowStride<frameW*stride||rowStride%stride!=0)
+          throw new IllegalStateException("Unsupported capture row layout");
+        int padded=rowStride/stride;
+        long expected=(long)rowStride*frameH;
+        long required=(long)rowStride*(frameH-1)+(long)frameW*stride;
+        if(buf.remaining()<required||expected>Integer.MAX_VALUE)
+          throw new IllegalStateException("Truncated capture pixels");
+        if(buf.remaining()<expected){
+          if(aligned==null||aligned.capacity()!=(int)expected)
+            aligned=ByteBuffer.allocateDirect((int)expected);
+          aligned.clear();aligned.put(buf);aligned.position(0);buf=aligned;
+        }
+        // Keep row padding in the reusable native raster. The published
+        // geometry and detail extraction expose only the real pixel width.
+        raw=ensureBuffer(raw,padded,frameH);
+        raw.copyPixelsFromBuffer(buf);
+        preview=ensureBuffer(preview,previewW,previewH);
+        android.graphics.Canvas canvas=new android.graphics.Canvas(preview);
+        android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC));
+        canvas.drawBitmap(raw,new android.graphics.Rect(0,0,frameW,frameH),
+          new android.graphics.Rect(0,0,previewW,previewH),paint);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream(previewW*previewH/4);
+        if(!preview.compress(Bitmap.CompressFormat.JPEG,PerformanceManager.jpegQuality(),bytes))
+          throw new IllegalStateException("Capture JPEG encode failed");
+        byte[] jpeg=bytes.toByteArray();
+        synchronized(FRAME_LOCK){
+          if(!currentReader(session,r))return;
+          Frame frame=new Frame(jpeg,wall,elapsed,previewW,previewH,frameW,frameH,captureGeneration);
+          // Swap the previous immutable publication into the scratch slot.
+          // All detail copies finish under this same lock before reuse.
+          Bitmap previous=nativePixels;
+          nativePixels=raw;raw=previous;
+          published=frame;latest=frame.jpeg;latestAtMs=frame.capturedAtMs;
+          width=previewW;height=previewH;framesEncoded++;
+          lastEncodeDurationMs=android.os.SystemClock.elapsedRealtime()-elapsed;
+          totalEncodeMillis+=lastEncodeDurationMs;
+        }
+      }catch(Exception failure){
+        android.util.Log.w("AsterionCapture","Frame encoding failed: "+failure.getClass().getSimpleName());
+      }finally{
+        synchronized(FRAME_LOCK){
+          if(currentReader(session,r)){
+            if(raw!=null&&sparePixels==null){sparePixels=raw;raw=null;}
+            if(preview!=null&&sparePreview==null){sparePreview=preview;preview=null;}
+            if(aligned!=null&&spareAlignment==null)spareAlignment=aligned;
+          }
+        }
+        if(raw!=null&&!raw.isRecycled())raw.recycle();
+        if(preview!=null&&!preview.isRecycled())preview.recycle();
+        if(im!=null)im.close();
+      }
+    },new Handler(thread.getLooper()));
+    return next;
+  }
+  private void resizeCapture(MediaProjection session,int w,int h){
+    if(projection!=session||display==null||(w==rasterW&&h==rasterH))return;
+    ImageReader next=createReader(session,w,h),old=reader;
+    try{
+      // One virtual display per MediaProjection consent on Android 14+.
+      // Replace its surface; do not make a new display or reuse the grant.
+      synchronized(FRAME_LOCK){
+        clearFrameLocked();reader=next;lastFrame=0;
+      }
+      display.setSurface(null);
+      display.resize(w,h,densityDpi);
+      display.setSurface(next.getSurface());
+      rasterW=w;rasterH=h;
+    }catch(RuntimeException failure){
+      if(reader!=next)next.close();
+      throw failure;
+    }finally{retireReader(old,thread);}
+  }
+  // Release ImageReader only after its executing image callback returns.
+  // Closing a reader on the main thread while its plane buffer is being
+  // copied can invalidate native storage underneath that callback.
+  private static void retireReader(ImageReader old,HandlerThread owner){
+    if(old==null)return;
+    try{
+      if(owner!=null&&owner.isAlive()&&new Handler(owner.getLooper()).post(()->{
+        try{old.close();}catch(Exception ignored){}
+      }))return;
+    }catch(Exception ignored){}
+    try{old.close();}catch(Exception ignored){}
+  }
+  @Override public void onConfigurationChanged(android.content.res.Configuration config){
+    super.onConfigurationChanged(config);
+    if(Build.VERSION.SDK_INT>=34||projection==null)return;
+    try{
+      DisplayMetrics metrics=new DisplayMetrics();
+      ((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
+      densityDpi=metrics.densityDpi;
+      resizeCapture(projection,metrics.widthPixels,metrics.heightPixels);
+    }catch(Exception failure){stopCapture();stopSelf();}
+  }
+  private void stopCapture(){
+    MediaProjection old;
+    ImageReader oldReader;
+    boolean stoppedCurrent=false;
+    synchronized(FRAME_LOCK){
+      old=projection;projection=null;
+      oldReader=reader;reader=null;
+      if(captureOwner==this){
+        captureOwner=null;captureSession=0L;active=false;clearFrameLocked();stoppedCurrent=true;
+      }
+    }
+    if(stoppedCurrent)AgentService.retirePhoneDisplayCapture();
+    try{if(display!=null)display.release();}catch(Exception ignored){}display=null;
+    HandlerThread oldThread=thread;thread=null;
+    retireReader(oldReader,oldThread);
+    try{if(oldThread!=null)oldThread.quitSafely();}catch(Exception ignored){}
+    try{if(old!=null)old.stop();}catch(Exception ignored){}
   }
   @Override public void onDestroy(){stopCapture();super.onDestroy();}
   @Override public IBinder onBind(Intent i){return null;}

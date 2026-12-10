@@ -11,6 +11,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 import platform
 import importlib.metadata
 import sys
@@ -28,6 +29,16 @@ ROLES = {"system","user","assistant"}
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,
                          separators=(",",":")).encode("utf-8")).hexdigest()
+
+def prompt_key(value):
+    normalized=unicodedata.normalize("NFKC",value).casefold()
+    return digest(" ".join(normalized.split()))
+
+
+def all_user_prompts(rows):
+    return {prompt_key(message["content"]) for _,row in rows
+            for message in row["messages"] if message["role"]=="user"}
+
 
 def read_examples(path):
     rows = []
@@ -59,8 +70,7 @@ def read_examples(path):
         # Compare final user prompt independently of system or earlier context.
         # Exact normalized matches are rejected; semantic near-duplicates still
         # require a separate contamination audit before maturity certification.
-        prompt=" ".join(messages[-2]["content"].casefold().split())
-        key=digest(prompt)
+        key=prompt_key(messages[-2]["content"])
         if key in seen:
             raise ValueError(f"{path}:{number}: duplicate final user prompt")
         seen.add(key)
@@ -71,8 +81,15 @@ def read_examples(path):
 
 def validate(train_path,holdout_path):
     train,holdout=read_examples(train_path),read_examples(holdout_path)
-    if {k for k,_ in train}&{k for k,_ in holdout}:
-        raise ValueError("training/holdout prompt contamination")
+    if all_user_prompts(train)&all_user_prompts(holdout):
+        raise ValueError("training/holdout prompt contamination, including earlier conversation turns")
+    # Final prompt uniqueness alone is not independence. When a corpus has
+    # workflow-family provenance, keep each entire family in one split.
+    train_families={r.get("workflow_family") for _,r in train}
+    holdout_families={r.get("workflow_family") for _,r in holdout}
+    if (train_families-{None})&(holdout_families-{None}):
+        raise ValueError("training/holdout workflow-family contamination")
+    family_checked=all(isinstance(x,str) and x.strip() for x in train_families|holdout_families)
     def summarize(rows):
         counts={}
         for _,r in rows:
@@ -81,23 +98,41 @@ def validate(train_path,holdout_path):
                 "sha256":digest([r for _,r in rows])}
     return train,holdout,{"training":summarize(train),"holdout":summarize(holdout),
                          "holdout_minimum_met":len(holdout)>=50000,
+                         "all_user_turn_overlap_checked":True,
+                         "workflow_family_disjoint_verified":family_checked,
                          "semantic_contamination_audited":False,
                          "maturity_certified":False}
 
-def encode(tokenizer,messages,max_tokens):
-    # Model's own chat template: no Qwen-specific tokens.
-    prefix=tokenizer.apply_chat_template(messages[:-1],tokenize=True,
-                                          add_generation_prompt=True)
+def encode(tokenizer,messages,max_tokens,*,supervise_all=False):
+    # The model's actual chat template establishes token boundaries. SFT
+    # learns every verified assistant turn; preference optimization must
+    # still compare only the final chosen/rejected answer.
     full=tokenizer.apply_chat_template(messages,tokenize=True,
-                                        add_generation_prompt=False)
-    if not isinstance(prefix,list) or not isinstance(full,list):
+                                       add_generation_prompt=False)
+    if not isinstance(full,list) or not full:
         raise ValueError("chat template did not return token IDs")
-    if full[:len(prefix)]!=prefix or len(full)<=len(prefix):
-        raise ValueError("incompatible template: assistant-only masking not proven")
     if len(full)>max_tokens:
         raise ValueError("sample exceeds context budget; curate, do not silently truncate")
-    return {"input_ids":full,"attention_mask":[1]*len(full),
-            "labels":[-100]*len(prefix)+full[len(prefix):]}
+    turns=[i for i,m in enumerate(messages) if m["role"]=="assistant"]
+    if not turns or turns[-1]!=len(messages)-1:
+        raise ValueError("assistant_target_required")
+    if not supervise_all:
+        turns=turns[-1:]
+    labels=[-100]*len(full)
+    previous_end=0
+    for index in turns:
+        prefix=tokenizer.apply_chat_template(messages[:index],tokenize=True,
+                                             add_generation_prompt=True)
+        end=full if index==len(messages)-1 else tokenizer.apply_chat_template(
+            messages[:index+1],tokenize=True,add_generation_prompt=False)
+        if not isinstance(prefix,list) or not isinstance(end,list):
+            raise ValueError("chat template did not return token IDs")
+        if (len(prefix)<previous_end or len(end)<=len(prefix) or
+                full[:len(prefix)]!=prefix or full[:len(end)]!=end):
+            raise ValueError("incompatible template: assistant-only masking not proven")
+        labels[len(prefix):len(end)]=full[len(prefix):len(end)]
+        previous_end=len(end)
+    return {"input_ids":full,"attention_mask":[1]*len(full),"labels":labels}
 
 def file_hash(path):
     h=hashlib.sha256()
@@ -175,7 +210,12 @@ def train_adapter(args):
         if tokenizer.eos_token_id is None:
             raise ValueError("tokenizer lacks padding and EOS")
         tokenizer.pad_token=tokenizer.eos_token
-    encoded=[encode(tokenizer,r["messages"],args.context) for _,r in train]
+    encoded=[encode(tokenizer,r["messages"],args.context,supervise_all=True) for _,r in train]
+    supervision={"objective":"all_verified_assistant_turns",
+                 "examples":len(encoded),
+                 "assistant_turns":sum(m["role"]=="assistant" for _,r in train for m in r["messages"]),
+                 "supervised_tokens":sum(sum(t!=-100 for t in x["labels"]) for x in encoded),
+                 "context_tokens":sum(len(x["input_ids"]) for x in encoded)}
     bf16=device=="cuda" and torch.cuda.is_bf16_supported()
     dtype=torch.float32 if device=="cpu" else torch.bfloat16 if bf16 else torch.float16
     precision=getattr(args,"precision","native")
@@ -238,6 +278,7 @@ def train_adapter(args):
     # weights during long runs; an interrupted checkpoint is not a certified adapter.
     plan={**manifest,"base_revision_declared":args.revision,"base_files_sha256":hashes,
           "training_arguments":vars(args),"trainable_sha256_before":before,
+          "supervision":supervision,
           "status":"training_started","parent_adapter":parent,"production_replaced":False,"maturity_certified":False}
     (out/"training-plan.json").write_text(json.dumps(plan,indent=2),encoding="utf-8")
     checkpoint_steps=getattr(args,"save_steps",0)
@@ -276,6 +317,7 @@ def train_adapter(args):
     tokenizer.save_pretrained(str(out/"adapter"))
     manifest.update({"base_revision_declared":args.revision,"base_files_sha256":hashes,
         "training_metrics":metrics,"training_precision":precision,"preference_training":preference_record,"parent_adapter":parent,"adapter_only":True,"evaluated":False,
+        "supervision":supervision,
         "device_verified":False,"production_replaced":False,"weights_changed":before!=after,
         "trainable_sha256_before":before,"trainable_sha256_after":after,
         "artifact_sha256":{p.relative_to(out).as_posix():file_hash(p) for p in sorted((out/"adapter").rglob("*")) if p.is_file()},

@@ -21,7 +21,15 @@ public final class AssistantWorkspaceTest {
         try { gate.begin(queued); throw new AssertionError("cancelled request restarted"); }
         catch (InterruptedException expected) { equal(nativeCalls[0],1); }
         InferenceGate.Request completed=new InferenceGate.Request(), next=new InferenceGate.Request();
-        gate.begin(completed); gate.end(completed); gate.begin(next);
+        gate.begin(completed);
+        completed.recordGenerationEvidence("first-generation");
+        gate.end(completed); gate.begin(next);
+        equal(next.generationEvidence(),"");
+        next.recordGenerationEvidence("second-generation");
+        equal(completed.generationEvidence(),"first-generation");
+        equal(next.generationEvidence(),"second-generation");
+        try { completed.recordGenerationEvidence("substitution"); throw new AssertionError("receipt overwritten"); }
+        catch(IllegalStateException expected){ checks++; }
         gate.cancel(completed); gate.end(completed);
         truth(gate.busy()); truth(!next.isCancelled()); equal(nativeCalls[1],1);
         truth(!gate.abortActive(completed)); equal(nativeCalls[1],1);
@@ -30,6 +38,41 @@ public final class AssistantWorkspaceTest {
         truth(!gate.abortActive(next)); equal(nativeCalls[1],2);
     }
     public static void main(String[] args) throws Exception {
+        AssistantConversation docTurn=new AssistantConversation();
+        docTurn.selectSource("one","Workshop notes");
+        long requestId=docTurn.begin("Explain this document");
+        equal(docTurn.modelMessages().get(0).sourceId,"one");truth(docTurn.pendingSourceId.isEmpty());
+        docTurn.update(requestId,"Answer","completed");
+        AssistantConversation branch=docTurn.fork();
+        equal(branch.retry(),"Explain this document");equal(branch.pendingSourceId,"one");
+        docTurn.begin("Unrelated question");truth(docTurn.modelMessages().get(2).sourceId.isEmpty());
+        truth(docTurn.modelMessages().get(1).text.contains("Historical document-bound model answer"));
+        truth(docTurn.modelMessages().get(1).text.contains("not a retrieved source"));
+        equal(docTurn.messages.get(1).text,"Answer");
+        String text="PDF text extraction (not image or OCR analysis)\nOriginal PDF SHA-256: sample\n"+
+            "[PDF page 8]\n"+("Unrelated passage. ".repeat(120))+"\n[PDF page 9]\nAnorthite crystallizes here.\n";
+        DocumentEvidence passages=DocumentEvidence.select(text,"Where does anorthite crystallize?");
+        truth(passages.excerpts(text).contains("Anorthite crystallizes here"));
+        truth(passages.receipt("notes").contains("p. 9"));
+        truth(passages.spans.size()<=3);
+        truth(passages.coverage().contains("partial excerpt coverage"));
+        String tiny="First paragraph about apples.\nSecond paragraph about oranges.";
+        DocumentEvidence full=DocumentEvidence.select(tiny,"Explain this document",2000,12);
+        truth(full.coverage().contains("complete extracted text"));truth(full.excerpts(tiny).contains("oranges"));
+        StringBuilder many=new StringBuilder("PDF text extraction (not image or OCR analysis)\nOriginal PDF SHA-256: sample\n");
+        for(int page=1;page<=10;page++)many.append("[PDF page ").append(page).append("]\n").append(("Page "+page+" distinct material. ").repeat(20)).append("\n");
+        DocumentEvidence overview=DocumentEvidence.select(many.toString(),"Summarize the whole document",6000,10);
+        truth(overview.coveredPages>=8);truth(overview.coveredPages<=overview.totalPages);
+        truth(overview.coveredCharacters<=overview.sourceCharacters);truth(overview.spans.size()<=10);
+        truth(overview.coverage().contains("text-bearing pages represented"));
+        for(DocumentEvidence.Span span:passages.spans)truth(passages.excerpts(text).contains(text.substring(span.start,span.end)));
+        truth(!DocumentEvidence.asksForRequirements("Tell me about a project, please"));
+        truth(!DocumentEvidence.asksForRequirements("driver license requirements"));
+        truth(DocumentEvidence.asksForRequirements("What are the Asterion Control requirements?"));
+        truth(DocumentEvidence.asksForRequirements("Explain CTL-055"));
+        truth(DocumentEvidence.asksForInventory("What app are you in? What are your capabilities?"));
+        truth(DocumentEvidence.asksForInventory("List available tools."));
+        truth(!DocumentEvidence.asksForInventory("What can you do about this document?"));
         cancellationOwnership();
         InferenceGate.Request request=new InferenceGate.Request();
         equal(request.finishReason(),"unknown");

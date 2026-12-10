@@ -1,0 +1,2 @@
+# The offline browser suffix source is byte-pinned across POSIX and Windows.
+android/app/src/browserData/assets/browser/public_suffix_list.dat -text

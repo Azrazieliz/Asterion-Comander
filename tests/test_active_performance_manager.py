@@ -22,20 +22,28 @@ def test_health_actions_modify_real_capture_workload():
     assert "PerformanceManager.captureIntervalMs()" in capture
     assert "PerformanceManager.jpegQuality()" in capture
     assert "framesEncoded++" in capture and "framesSkipped++" in capture
-    assert '"thermal_severe"' in manager and '"memory_pressure"' in manager
-    assert '"prioritize_foreground_app"' in manager
-    assert 'BOOST_DURATION_MS=20*60*1000L' in manager
-    assert '"mode","automatic"' in manager
+    policy=source("PerformancePolicy.java")
+    assert '"thermal_severe_or_recovery"' in policy and '"memory_pressure"' in policy
+    assert '"prioritize_foreground_app"' in policy
+    assert 'BOOST_MS=20*60*1000L' in policy
+    assert 'BOOST_DURATION_MS=PerformancePolicy.BOOST_MS' in manager
+    boost=manager.split("static synchronized JSONObject prioritizeForegroundNow",1)[1].split("static synchronized void tick",1)[0]
+    assert '.putLong("temporary_until",until)' in boost and '.putString("mode",' not in boost
+    assert 'tune(budget.interval,budget.quality,budget.observation,mode,budget.reason)' in manager
     assert "PerformanceManager.prioritizeForegroundNow(this)" in activity
     assert "PerformanceManager.setMode(this,mode)" in activity
 
 
 def test_thermal_safety_overrides_manual_full_mode():
     manager=source("PerformanceManager.java")
-    severe=manager.index("if(thermal>=PowerManager.THERMAL_STATUS_SEVERE)")
-    full=manager.index('}else if("full".equals(mode))')
-    assert severe<full
-    assert "tune(950,43,18000,mode,\"thermal_severe\")" in manager
+    policy=source("PerformancePolicy.java")
+    assert 'thermal>=3?2:' in policy
+    assert 'interval=Math.max(interval,950);quality=Math.min(quality,43);' in policy
+    assert 'observation=Math.max(observation,18000);' in policy
+    assert 'governor.update(mode,thermal,memoryKnown,pressure,' in manager
+    # Behavioral assertions run the actual policy in the native partner JVM
+    # workflow; this gate verifies the native capture uses its outputs.
+    assert 'tune(budget.interval,budget.quality,budget.observation,mode,budget.reason)' in manager
 
 
 def test_governor_never_force_stops_unrelated_apps_or_disables_cycles():

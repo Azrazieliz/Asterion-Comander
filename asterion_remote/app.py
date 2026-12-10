@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
@@ -25,9 +25,12 @@ from pydantic import BaseModel, Field
 
 from .command_contract import PC_COMMAND_MAX_CHARS
 from .security import configured_token, require_token
+from .lan_renewal import Renewal, renew
 from .native_routes import router as phone_router
+from .nexus_inspection import router as nexus_inspection_router
 from .diagnostic_routes import router as diagnostic_router
 from .control_v2_routes import router as control_v2_router
+from . import workflow_automation
 from .control_ai_routes import router as control_ai_router
 from .recovery import router as recovery_router
 from .browser_crawler import router as browser_crawler_router
@@ -51,6 +54,7 @@ STATIC = Path(__file__).parent / 'static'
 app = FastAPI(title='Asterion Control', version='0.8.0', docs_url='/docs', redoc_url=None)
 app.mount('/static', StaticFiles(directory=STATIC), name='static')
 app.include_router(phone_router)
+app.include_router(nexus_inspection_router)
 app.include_router(diagnostic_router)
 app.include_router(control_v2_router)
 app.include_router(control_ai_router)
@@ -68,6 +72,7 @@ def check_config():
         start_discovery()
     if not ROOT.is_dir():
         raise RuntimeError(f'ASTERION_REMOTE_ROOT not a directory: {ROOT}')
+    workflow_automation.start_worker(safe_path)
 
 
 def safe_path(value: str) -> Path:
@@ -102,7 +107,7 @@ def run_external(args: list[str], timeout: int = 20, raw: bool = False):
 def home():
     return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy':
-        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"})
+        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"})
 
 
 @app.get('/manifest.webmanifest')
@@ -117,6 +122,10 @@ def private_discovery(request: Request):
     if not request.client or not private_peer(request.client.host):
         raise HTTPException(403, 'Discovery requires a private LAN or VPN peer')
     return {'service':'asterion-control','version':1,'port':8911,'name':platform.node()}
+
+@app.post('/api/v1/pair/renew-address')
+def renew_phone_address(data: Renewal, request: Request):
+    return renew(data, request)
 
 
 @app.get('/api/v1/health', dependencies=[Depends(require_token)])
@@ -547,23 +556,76 @@ def device_health():
     return host_health()
 
 @app.get('/api/v1/screen', dependencies=[Depends(require_token)])
-def screenshot(monitor: int = Query(1, ge=0, le=16), quality: int = Query(75, ge=25, le=95)):
+def screenshot(monitor: Annotated[int, Query(ge=0, le=16)] = 1,
+               quality: Annotated[int, Query(ge=25, le=95)] = 75,
+               format: Annotated[Literal["jpeg", "png"], Query()] = "jpeg",
+               left: Annotated[int | None, Query(ge=0, le=32768)] = None,
+               top: Annotated[int | None, Query(ge=0, le=32768)] = None,
+               width: Annotated[int | None, Query(ge=1, le=16384)] = None,
+               height: Annotated[int | None, Query(ge=1, le=16384)] = None):
+    return _capture_desktop(monitor,quality,format,(left,top,width,height))
+
+
+class _BoundDesktopFrameOverflow(Exception):
+    pass
+
+
+def _encode_bound_desktop_jpeg(image,quality,limit=4_000_000):
+    # The existing Android client binds encoded width and height exactly.
+    # Limit wire bytes with JPEG quality; don't silently change its geometry.
+    class BoundedBytes(io.BytesIO):
+        def write(self,data):
+            if self.tell()+len(data)>limit:raise _BoundDesktopFrameOverflow()
+            return super().write(data)
+    for candidate in (quality,40,22,10):
+        if candidate>quality:continue
+        with BoundedBytes() as output:
+            try:image.save(output,format="JPEG",quality=candidate,subsampling=2)
+            except _BoundDesktopFrameOverflow:continue
+            return output.getvalue()
+    raise HTTPException(503,"Frame cannot be encoded within the bound desktop transport budget")
+
+
+def _capture_desktop(monitor,quality,format,region,expected_binding=None):
     try:
         import mss
         from PIL import Image
+        if format not in ("jpeg","png"):
+            raise HTTPException(422,'Unsupported screen format')
+        left,top,width,height=region
+        if any(value is not None for value in region) and not all(type(value) is int for value in region):
+            raise HTTPException(422,'Provide all four monitor-relative region bounds')
         with mss.mss() as sct:
-            if monitor >= len(sct.monitors):
+            if not 0 <= monitor < len(sct.monitors):
                 raise HTTPException(422, 'Monitor does not exist')
-            shot = sct.grab(sct.monitors[monitor])
+            bounds=dict(sct.monitors[monitor])
+            if expected_binding is not None:
+                actual={"index":monitor,**{key:bounds[key] for key in ("left","top","width","height")}}
+                if actual!=expected_binding:
+                    raise HTTPException(409,'Selected Windows monitor changed before capture')
+            if left is not None:
+                if (left<0 or top<0 or width<1 or height<1 or
+                        left+width>bounds["width"] or top+height>bounds["height"]):
+                    raise HTTPException(422,'Screen region outside selected monitor')
+                bounds={"left":bounds["left"]+left,"top":bounds["top"]+top,
+                        "width":width,"height":height}
+            if bounds["width"]*bounds["height"]>32_000_000:
+                raise HTTPException(413,'Select a smaller native screen region')
+            shot = sct.grab(bounds)
             im = Image.frombytes('RGB', shot.size, shot.rgb)
+            if expected_binding is not None:
+                body=_encode_bound_desktop_jpeg(im,quality)
+                return Response(body,media_type="image/jpeg",headers={"Cache-Control":"no-store"})
             buffer = io.BytesIO()
-            im.save(buffer, format='JPEG', quality=quality)
-        return Response(buffer.getvalue(), media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
+            if format=="png":
+                im.save(buffer,format="PNG",compress_level=3)
+            else:
+                im.save(buffer, format='JPEG', quality=quality,subsampling=0 if quality>=90 else 2)
+        return Response(buffer.getvalue(), media_type='image/'+format, headers={'Cache-Control': 'no-store'})
     except HTTPException:
         raise
     except Exception as exc:
         raise api_error(exc, 'Desktop screen capture')
-
 
 @app.get('/api/v1/monitors', dependencies=[Depends(require_token)])
 def monitors():
@@ -575,6 +637,14 @@ def monitors():
                               for i,m in enumerate(sct.monitors)]}
     except Exception as exc:
         raise api_error(exc, 'Monitor enumeration')
+
+
+class DesktopMonitorBinding(BaseModel):
+    index: int = Field(strict=True,ge=0,le=16)
+    left: int = Field(strict=True)
+    top: int = Field(strict=True)
+    width: int = Field(strict=True,ge=1,le=16384)
+    height: int = Field(strict=True,ge=1,le=16384)
 
 
 class DesktopInput(BaseModel):
@@ -589,26 +659,63 @@ class DesktopInput(BaseModel):
     amount: int = Field(default=0, ge=-100, le=100)
     text: str = Field(default='', max_length=131072)
     keys: list[str] = Field(default_factory=list, max_length=6)
+    expected_monitor: DesktopMonitorBinding | None = None
+
+
+_DESKTOP_INPUT_LOCK=Lock()
 
 
 @app.post('/api/v1/input', dependencies=[Depends(require_token)])
 def desktop_input(data: DesktopInput):
+    return _serialized_desktop_input(data)
+
+
+def _serialized_desktop_input(data: DesktopInput, preflight=None):
+    # All callers share one dispatch lane. A drag and a key sequence must
+    # never interleave merely because they arrived on REST and WSS.
+    if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
+        raise HTTPException(429,"Another Windows input is in progress; inspect the desktop before retrying")
+    try:
+        if preflight is not None:preflight()
+        return _dispatch_desktop_input(data,preflight)
+    finally:_DESKTOP_INPUT_LOCK.release()
+
+
+def _dispatch_desktop_input(data: DesktopInput, preflight):
     try:
         import pyautogui as pg
         pg.FAILSAFE = True  # mouse upper-left corner aborts
         offset_x=offset_y=0
-        if data.action in ('click','double_click','right_click','move','drag','mouse_down','mouse_up'):
+        pointer_action=data.action in ('click','double_click','right_click','move','drag','mouse_down','mouse_up')
+        positioned_scroll=data.expected_monitor is not None and data.action=='scroll'
+        if pointer_action or positioned_scroll or data.expected_monitor is not None:
             import mss
             with mss.mss() as sct:
-                if data.monitor >= len(sct.monitors):
+                displays=sct.monitors
+                if data.monitor >= len(displays):
                     raise HTTPException(422, 'Monitor does not exist')
-                offset_x=sct.monitors[data.monitor]['left']
-                offset_y=sct.monitors[data.monitor]['top']
+                selected=displays[data.monitor]
+                offset_x,offset_y=selected['left'],selected['top']
+                if data.expected_monitor is not None:
+                    observed={'index':data.monitor,**{k:selected[k] for k in ('left','top','width','height')}}
+                    if observed!=data.expected_monitor.model_dump():
+                        raise HTTPException(409,'Selected Windows monitor changed before input')
+                points=[(data.x,data.y)] if pointer_action or positioned_scroll else []
+                if data.action=='drag':points.append((data.to_x,data.to_y))
+                for px,py in points:
+                    if not (0<=px<selected['width'] and 0<=py<selected['height']):
+                        raise HTTPException(422, 'Screen coordinate outside selected monitor')
+                    absolute=(px+offset_x,py+offset_y)
+                    # The virtual desktop's bounding rectangle may include
+                    # gaps between staggered or differently sized displays.
+                    if data.monitor==0 and not any(
+                        m['left']<=absolute[0]<m['left']+m['width'] and
+                        m['top']<=absolute[1]<m['top']+m['height'] for m in displays[1:]):
+                        raise HTTPException(422, 'Screen coordinate is between physical monitors')
+        if preflight is not None:preflight()
         x,y=data.x+offset_x,data.y+offset_y
         to_x,to_y=data.to_x+offset_x,data.to_y+offset_y
         if data.action in ('click', 'double_click', 'right_click', 'move', 'drag', 'mouse_down', 'mouse_up'):
-            if data.x < 0 or data.y < 0 or data.to_x < 0 or data.to_y < 0:
-                raise HTTPException(422, 'Negative screen coordinate')
             if data.action == 'click': pg.click(x, y)
             elif data.action == 'double_click': pg.doubleClick(x, y)
             elif data.action == 'right_click': pg.click(x, y, button='right')
@@ -616,15 +723,21 @@ def desktop_input(data: DesktopInput):
             elif data.action == 'drag': pg.moveTo(x, y); pg.dragTo(to_x, to_y, duration=data.seconds)
             elif data.action == 'mouse_down': pg.mouseDown(x, y)
             elif data.action == 'mouse_up': pg.mouseUp(x, y)
-        elif data.action == 'scroll': pg.scroll(data.amount)
+        elif data.action == 'scroll':
+            if positioned_scroll:pg.moveTo(x,y)
+            pg.scroll(data.amount)
         elif data.action == 'type':
             from .windows_text_input import insert_text
             return {'ok': True, **insert_text(data.text)}
         elif data.action in ('press', 'hotkey'):
-            if not data.keys or any(not re.fullmatch(r'[a-zA-Z0-9_]+', k) for k in data.keys):
-                raise HTTPException(422, 'Invalid key name')
-            if data.action == 'press': pg.press(data.keys[0])
-            else: pg.hotkey(*data.keys)
+            keys=[key.lower() for key in data.keys]
+            if (not keys or (data.action=='press' and len(keys)!=1) or
+                    len(set(keys))!=len(keys) or any(not re.fullmatch(r'[a-z0-9_]+',key) or
+                    not pg.isValidKey(key) for key in keys)):
+                raise HTTPException(422, 'Windows keyboard action contains invalid or unsupported keys')
+            if preflight is not None:preflight()
+            if data.action == 'press':pg.press(keys[0])
+            else:pg.hotkey(*keys)
         return {'ok': True}
     except HTTPException:
         raise
@@ -822,11 +935,21 @@ def android_install(serial: str, data: AndroidInstall):
 def _desktop_jpeg(monitor: int):
     return screenshot(monitor=monitor,quality=67).body
 
+def _desktop_bound_jpeg(monitor:int,binding:dict):
+    return _capture_desktop(monitor,67,"jpeg",(None,None,None,None),expected_binding=binding).body
+
+
 def _desktop_ws_input(payload: dict):
     return desktop_input(DesktopInput(**payload))
 
-install_stream(app, _desktop_jpeg, _desktop_ws_input)
+def _desktop_ws_bound_input(payload:dict,preflight):
+    return _serialized_desktop_input(DesktopInput(**payload),preflight)
+
+
+install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_bound=_desktop_bound_jpeg,
+               desktop_input_bound=_desktop_ws_bound_input)
 
 @app.on_event('shutdown')
 def stop_lan_discovery():
+    workflow_automation.stop_worker()
     stop_discovery()

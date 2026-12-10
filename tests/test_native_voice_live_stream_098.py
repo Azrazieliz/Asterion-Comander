@@ -22,8 +22,30 @@ def test_consent_and_fresh_frame_rate_contract():
     assert 'Manifest.permission.RECORD_AUDIO' in voice
     assert '"/voice/enable"' in agent and '"/voice/stop"' in agent
     assert 'Thread.sleep(125)' not in agent
-    assert 'lastSentAt' in agent and 'CaptureService.latestAtMs' in agent
-    assert 'tune(65,62,3000,mode,"normal")' in perf
-    assert 'tune(65,62,3000,mode,"full_observation")' in perf
+    capture=(SRC/'CaptureService.java').read_text()
+    # Frame identity now replaces separate wall-clock timestamps; freshness
+    # uses monotonic elapsed time and the same immutable byte snapshot.
+    assert 'CaptureService.Frame lastSent=null' in agent
+    assert 'CaptureService.currentFrame(5000L)' in agent
+    assert 'if(frame!=lastSent)' in agent and 'lastSent=frame' in agent
+    assert 'out.write(frame.jpeg)' in agent
+    assert 'frame.fresh(android.os.SystemClock.elapsedRealtime(),maxAgeMs)' in capture
+    # Capture now borrows reusable native buffers. The same complete
+    # consent/owner/reader/session identity guard must protect both the
+    # borrow and the subsequent publication under FRAME_LOCK.
+    guard=capture.split('private boolean currentReader(MediaProjection session,ImageReader source){',1)[1].split('}',1)[0]
+    assert 'return active&&captureOwner==this&&reader==source&&projection==session;' in guard
+    borrow=capture.index('raw=sparePixels;sparePixels=null;')
+    publish=capture.index('published=frame;latest=frame.jpeg;')
+    before_borrow=capture.rfind('synchronized(FRAME_LOCK){',0,borrow)
+    before_publish=capture.rfind('synchronized(FRAME_LOCK){',0,publish)
+    assert 'if(!currentReader(session,r))return;' in capture[before_borrow:borrow]
+    assert 'if(!currentReader(session,r))return;' in capture[before_publish:publish]
+    assert before_borrow<borrow<before_publish<publish
+    policy=(SRC/'PerformancePolicy.java').read_text()
+    assert 'int interval=65,quality=62;long observation=3000;' in policy
+    assert 'PerformancePolicy.Budget budget=governor.update' in perf
+    assert 'tune(budget.interval,budget.quality,budget.observation,mode,budget.reason)' in perf
+    assert 'totalEncodeMillis+=lastEncodeDurationMs' in capture
     assert callable(native_routes.phone_voice_enable)
     assert callable(native_routes.phone_voice_stop)

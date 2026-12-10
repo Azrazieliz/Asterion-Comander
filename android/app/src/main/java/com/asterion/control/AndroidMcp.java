@@ -43,21 +43,27 @@ final class AndroidMcp {
     tools.put(tool("control_phone_permission_matrix","Read actual Android developer and permission capabilities",null));
     tools.put(tool("control_phone_vpn_status","Read optional owner WireGuard tunnel state without starting VPN",null));
     tools.put(tool("control_phone_health","Android native battery, memory, thermal and screen state",null));
-    tools.put(tool("control_phone_transfer_start","Begin or resume an authenticated checksum-bound file transfer",args("name","string","size","integer","sha256","string"),"name","size","sha256"));
+    tools.put(tool("control_phone_transfer_start","Begin or resume an authenticated checksum-bound file transfer",args("name","string","size","integer","sha256","string","request_id","string"),"name","size","sha256"));
     tools.put(tool("control_phone_transfer_chunk","Append a bounded file chunk at an exact acknowledged offset",args("transfer_id","string","offset","integer","data","string"),"transfer_id","offset","data"));
     tools.put(tool("control_phone_transfer_status","Read an existing transfer receipt",args("transfer_id","string"),"transfer_id"));
     tools.put(tool("control_phone_transfer_finish","Request verified publication of an existing transfer",args("transfer_id","string"),"transfer_id"));
     tools.put(tool("control_phone_transfer_cancel","Cancel an existing unpublished transfer",args("transfer_id","string"),"transfer_id"));
+    tools.put(tool("control_phone_transfer_export_list","List only the locally selected, time-limited phone file export",null));
+    tools.put(tool("control_phone_transfer_export_chunk","Read a verified range of a locally selected export",args("export_id","string","offset","integer","length","integer"),"export_id","offset","length"));
     tools.put(tool("control_phone_performance_status","Read applied Android workload controls and observed pressure",null));
     tools.put(tool("control_phone_performance_mode","Set bounded phone workload mode: automatic, foreground, full, quiet",
       args("mode","string"),"mode"));
     tools.put(tool("control_phone_performance_optimize","Prioritize foreground app for 20 minutes by lowering Control overhead",null));
     tools.put(tool("control_phone_ui","Accessible active Android UI hierarchy",null));
     tools.put(tool("control_phone_screen","Current consented live native screen frame",null));
+    tools.put(tool("control_phone_screen_detail","Lossless region of current consented native raster, maximum 131072 pixels",
+      args("left","integer","top","integer","width","integer","height","integer"),"left","top","width","height"));
     tools.put(tool("control_phone_stream_status","Inspect ongoing consented native Android screen-sharing stream without screenshots",null));
     tools.put(tool("control_phone_input","Authorized Android gesture or UI action",args(
       "action","string","x","number","y","number","x2","number","y2","number",
-      "duration_ms","integer","text","string"),"action"));
+      "duration_ms","integer","text","string","preview_width","integer","preview_height","integer",
+      "expected_package","string","expected_signer","string","expected_version_code","integer",
+      "expected_update_ms","integer","view_id","string"),"action"));
     tools.put(tool("control_phone_apps","Discover launchable installed Android apps",null));
     tools.put(tool("control_phone_app_bridges","List installed partner app bridges and on-device approval state",null));
     tools.put(tool("control_phone_ai_model_status","Real native inference library, verified weight and model readiness on this Android phone",null));
@@ -75,6 +81,9 @@ final class AndroidMcp {
     tools.put(tool("control_phone_app_invoke","Invoke an owner-approved partner action once with a durable idempotency key",
       args("package","string","action","string","request_id","string","payload","object"),
       "package","action","request_id"));
+    tools.put(tool("control_phone_app_invoke_pinned","Invoke one approved signed partner action under an exact reviewed authority revision",
+      args("package","string","action","string","request_id","string","payload","object","expected_authority_revision","string"),
+      "package","action","request_id","payload","expected_authority_revision"));
     tools.put(tool("control_phone_app_operation","Read status or request cancellation of an already-submitted app operation",
       args("package","string","request_id","string","cancel","boolean"),"package","request_id"));
     tools.put(tool("control_phone_app_launch","Request app launch when Control is foreground",
@@ -120,10 +129,22 @@ final class AndroidMcp {
       new JSONObject().put("type","text").put("text",String.valueOf(value))));
   }
   private static JSONObject imageContent(byte[] jpeg)throws Exception{
-    if(jpeg==null||jpeg.length==0)throw new IllegalStateException("Authorized screen frame not ready");
+    return imageContent(jpeg,"image/jpeg");
+  }
+  private static JSONObject imageContent(byte[] pixels,String mime)throws Exception{
+    if(pixels==null||pixels.length==0)throw new IllegalStateException("Authorized screen frame not ready");
+    if(!"image/jpeg".equals(mime)&&!"image/png".equals(mime))throw new IllegalArgumentException("Invalid raster encoding");
     return new JSONObject().put("content",new JSONArray().put(
-      new JSONObject().put("type","image").put("mimeType","image/jpeg")
-      .put("data",Base64.encodeToString(jpeg,Base64.NO_WRAP))));
+      new JSONObject().put("type","image").put("mimeType",mime)
+      .put("data",Base64.encodeToString(pixels,Base64.NO_WRAP))));
+  }
+  private static int pixelArgument(JSONObject args,String key)throws Exception{
+    Object value=args.get(key);
+    if(!(value instanceof Integer)&&!(value instanceof Long))
+      throw new IllegalArgumentException("Native pixel coordinates must be integers");
+    long n=((Number)value).longValue();
+    if(n<0||n>8192)throw new IllegalArgumentException("Native pixel coordinate out of range");
+    return (int)n;
   }
   private static JSONObject invoke(AgentService owner,String name,JSONObject args)throws Exception{
     if(!ControlSecurityPolicy.canTool(owner,name))
@@ -148,6 +169,10 @@ final class AndroidMcp {
         ControlPermissionMatrix.status(owner));
       case "control_phone_vpn_status":return textContent(ControlPrivateVpn.status(owner));
       case "control_phone_health":return textContent(owner.health());
+      case "control_phone_transfer_export_list":
+        if(args.length()!=0)throw new IllegalArgumentException("Invalid export list request");
+        return textContent(PhoneExportStore.list(owner));
+      case "control_phone_transfer_export_chunk":return textContent(PhoneExportStore.chunk(owner,args));
       case "control_phone_transfer_start":
         return textContent(owner.transferStore().start(args));
       case "control_phone_transfer_chunk":{
@@ -157,7 +182,7 @@ final class AndroidMcp {
         if(!id.matches("[A-Za-z0-9_-]{8,64}")||encoded.length()>699052||offset<0)
           throw new IllegalArgumentException("Invalid bounded transfer chunk");
         byte[] bytes=java.util.Base64.getDecoder().decode(encoded);
-        if(bytes.length<1||bytes.length>512*1024||offset>2L*1024*1024*1024-bytes.length)
+        if(bytes.length<1||bytes.length>512*1024||offset>TransferCapacityPolicy.MAX_FILE_BYTES-bytes.length)
           throw new IllegalArgumentException("Invalid transfer chunk size");
         return textContent(owner.transferStore().append(id,offset,new java.io.ByteArrayInputStream(bytes),bytes.length));
       }
@@ -174,7 +199,16 @@ final class AndroidMcp {
         if(service==null)throw new IllegalStateException("Owner has not enabled Android Accessibility");
         return textContent(service.dump());
       }
-      case "control_phone_screen":return imageContent(CaptureService.latest);
+      case "control_phone_screen_detail":{
+        if(args.length()!=4)throw new IllegalArgumentException("Exactly four native pixel bounds required");
+        return imageContent(CaptureService.detailPng(pixelArgument(args,"left"),pixelArgument(args,"top"),
+          pixelArgument(args,"width"),pixelArgument(args,"height")),"image/png");
+      }
+      case "control_phone_screen":{
+        CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+        if(frame==null)throw new IllegalStateException("No fresh authorized screen frame");
+        return imageContent(frame.jpeg);
+      }
       case "control_phone_stream_status":return textContent(owner.nativeStreamStatus());
       case "control_phone_input":{
         ControlAccessibilityService access=ControlAccessibilityService.active;
@@ -190,6 +224,7 @@ final class AndroidMcp {
       case "control_phone_app_capabilities":return textContent(AppBridge.capabilities(owner,args.getString("package")));
       case "control_phone_intent_dispatch":return textContent(AppIntentFastPath.route(owner,args));
       case "control_phone_app_invoke":return textContent(AppBridge.invoke(owner,args));
+      case "control_phone_app_invoke_pinned":return textContent(AppBridge.invokePinned(owner,args));
       case "control_phone_app_operation":return textContent(AppBridge.operation(owner,
         args.getString("package"),args.getString("request_id"),args.optBoolean("cancel",false)));
       case "control_phone_app_launch":return textContent(AppCatalog.requestLaunch(owner,args.getString("package")));

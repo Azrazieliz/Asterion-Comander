@@ -14,7 +14,8 @@ def test_obsolete_key_generator_and_duplicate_cards_removed():
     assert 'LinearLayout cycles=card()' not in ui
     assert 'LinearLayout mobile=card()' not in ui
     assert 'button(phone,"Check direct Control link"' in ui
-    assert 'button(summary,"Cycle status","check",false,this::showCycleStatus)' in ui
+    assert 'button(recovery,"Cycle status","check",false,this::showCycleStatus)' in ui
+    assert 'button(summary,"Advanced recovery"' in ui
     assert 'button(summary,"Auto-repair connection","refresh",true,()->fullRepair(false))' in ui
     assert 'showRemoteSection("desktop")' in ui
 

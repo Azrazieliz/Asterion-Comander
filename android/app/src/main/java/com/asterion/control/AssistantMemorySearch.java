@@ -17,7 +17,15 @@ final class AssistantMemorySearch {
     private static final Pattern EAST_ASIAN=Pattern.compile("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]+");
     private static final Set<String> COMMON=Set.of("the","and","for","with","that","this","from","have",
         "are","was","what","how","can","you","your","please","does","about","dans","avec","pour",
-        "les","des","une","est","que","qui","sur","mon","mes","vos","nous","vous");
+        "les","des","une","est","que","qui","sur","mon","mes","vos","nous","vous",
+        "me","my","it","its","is","be","to","do","did","of","in","on","or","at","by","we","us",
+        "ce","du","la","le","un","et","au","aux","de","en","je","tu","il","elle","ils","elles","te","se","moi");
+    // Requests about a named subject should search for the subject, not the
+    // conversational preamble. Index terms remain unchanged and conservative.
+    private static final Pattern LEADING_REQUEST=Pattern.compile(
+        "(?iu)^\\s*(?:(?:please\\s+)?(?:can|could|would)\\s+you\\s+)?"+
+        "(?:tell\\s+me\\s+about|give\\s+me\\s+(?:information|details)\\s+(?:about|on)|"+
+        "what\\s+do\\s+you\\s+know\\s+about)\\s+");
     private static final int LIMIT=4500, PASSAGE=1600, OVERLAP=200;
     static final class Hit {
         final String id,project,source,excerpt;
@@ -39,7 +47,7 @@ final class AssistantMemorySearch {
         .thenComparing(Comparator.comparingLong((Hit h)->h.created).reversed())
         .thenComparing(h->h.id).thenComparingInt(h->h.start);
     AssistantMemorySearch(String text){
-        terms(text,term->{if(query.size()<128&&!COMMON.contains(term))query.add(term);});
+        terms(LEADING_REQUEST.matcher(text).replaceFirst(""),term->{if(query.size()<128&&!COMMON.contains(term))query.add(term);});
     }
     boolean empty(){return query.isEmpty();}
     private int score(String value){

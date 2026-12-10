@@ -82,10 +82,33 @@ public final class MainActivity extends Activity {
     MainActivity current=visibleActivity.get();
     return current==null||current.isFinishing()||current.isDestroyed()?null:current;
   }
-  private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,VPN_IMPORT_REQUEST=122;
-  private boolean pendingVpnFullTunnel=false;
+  private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124,
+      PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127,MANUAL_TALK_PERMISSION_REQUEST=128,VPN_PROVIDER_DOCUMENT_REQUEST=129;
+  private Uri pendingFolderBundle;
+  private String folderMonitorId="";
+  private boolean returnToPermissionHubAfterCapture=false;
+  private boolean pendingVpnKeepLan=false;
+  private String pendingExitProfile="",pendingExitCountry="",pendingDirectCountry="";
+  private long pendingDirectExitEpoch=-1L;
+  private boolean pendingProviderWithoutBaseline;
+  private String pendingProviderCountry="";
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
+  // The one-time claim must finish or fail on its original request
+  // even when Android recreates the Connections screen.
+  private static final java.util.concurrent.atomic.AtomicBoolean PAIRING_REQUEST_ACTIVE=
+      new java.util.concurrent.atomic.AtomicBoolean();
+  private static final ExecutorService PAIRING_IO=Executors.newSingleThreadExecutor(r->{
+    Thread thread=new Thread(r,"asterion-owner-pairing");thread.setDaemon(true);return thread;
+  });
+
+  // Read-only health observations must not queue behind owner transfers, VPN
+  // measurements or other slow user operations.
+  private final ExecutorService healthIo=Executors.newSingleThreadExecutor();
+  private final ExecutorService vpnObservationIo=Executors.newSingleThreadExecutor();
+  // The admitted Connect attempt is process-owned; dismissing its UI or
+  // rotating the activity must not suppress the location check or rollback.
+  private static final ExecutorService regionalVerificationIo=Executors.newSingleThreadExecutor();
   private SharedPreferences prefs;
   private LinearLayout root,navbar,content,homeBody,healthBody,devicesBody;
   private FrameLayout stage;
@@ -93,32 +116,44 @@ public final class MainActivity extends Activity {
   private final LinearLayout[] tabButtons=new LinearLayout[5];
   private final DesignSystem.Icon[] tabIcons=new DesignSystem.Icon[5];
   private final TextView[] tabLabels=new TextView[5];
-  private TextView headerStatus,pcConnection,homeAgent,homeBattery,homeMemory,homeThermal,homeConnectionIssue,connectionIssue;
+  private TextView headerStatus,pcName,pcConnection,homeAgent,homeConnectionIssue,connectionIssue;
   private TextView healthBattery,healthTemp,healthMemory,healthStorage,healthThermal,healthWifi,healthActionStatus,pcPerformanceActionStatus;
-  private TextView remoteConnection,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
+  private TextView remoteConnection,screenConnection,remoteHeading,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
   private String activeTransferId=null;
   private int transferPollGeneration=0;
   private boolean transferSubmitting=false;
-  private LinearLayout phoneAccessAction,phoneCaptureAction,phoneStopAction,transferCancelAction,voiceStartAction,voiceTalkAction,voiceStopAction;
+  private LinearLayout phoneAccessAction,phoneCaptureAction,phoneStopAction,transferCancelAction,voiceStartAction,voiceStopAction;
   private DesignSystem.Meter batteryMeter,memoryMeter,storageMeter;
   private EditText serverUrl,serverToken,localAddress;
   private WebView web;
   private LinearLayout emptyRemote;
-  private boolean advancedSetupVisible=false;
+  private boolean advancedSetupVisible=false,pairingInProgress=false;
+  private TextView pairingFormState;
   private LinearLayout advancedSetup;
   private TextView privacyStatus;
-  private TextView securitySummary;
+  private TextView securitySummary,vpnSummary;
+  private long lastRemoteStatusObservation;
   private int currentTab=0;
   private String pendingRemoteSection="desktop";
-  private boolean webStarted=false,hostRefreshing=false;
+  private boolean webStarted=false,remoteReady=false,hostRefreshing=false,remoteHostResumed=false;
+  private String remoteLoadedOrigin="",remoteLoadedToken="";
+  private long remoteLastAttempt=0,remotePageGeneration=0;
   private boolean fullRepairInProgress=false;
   private String fullRepairTicket="";
   private String workerPhoneState="Windows-to-phone connection not checked yet";
+  private Network verifiedPhoneNetwork;
+  private long verifiedPhoneElapsed;
   private long lastHostRefresh=0;
+  private boolean recentPhoneRoundtrip(){
+    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+    return AgentService.running&&verifiedPhoneNetwork!=null&&cm!=null&&
+      verifiedPhoneNetwork.equals(cm.getActiveNetwork())&&
+      android.os.SystemClock.elapsedRealtime()-verifiedPhoneElapsed<=25000;
+  }
   private boolean destroyed=false;
   private boolean runVoiceTestAfterPermission=false;
   private TextView voiceTestStatus;
-  private final Runnable ticker=new Runnable(){@Override public void run(){if(destroyed)return;updateHealth();handler.postDelayed(this,3500);}};
+  private final Runnable ticker=new Runnable(){@Override public void run(){if(destroyed)return;suspendChangedPairedLan();updateHealth();handler.postDelayed(this,3500);}};
 
   private int dp(float x){return DesignSystem.dp(this,x);}
   private LinearLayout v(){return DesignSystem.vertical(this);}
@@ -150,13 +185,26 @@ public final class MainActivity extends Activity {
   }
   private LinearLayout squareIcon(String name,int tint){LinearLayout box=h();box.setGravity(Gravity.CENTER);box.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,0,16));box.addView(icon(name,tint,25));box.setLayoutParams(new LinearLayout.LayoutParams(dp(52),dp(52)));return box;}
   private void rowTitle(LinearLayout parent,String head,String sub,View trailing){
-    LinearLayout r=h();LinearLayout labels=v();labels.addView(t(head,17,DesignSystem.TEXT,true));TextView s=t(sub,12,DesignSystem.MUTED,false);s.setMaxLines(2);margin(labels,s,5);r.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout r=h();LinearLayout labels=v();labels.addView(t(head,17,DesignSystem.TEXT,true));
+    if(sub!=null&&!sub.isBlank()){TextView detail=t(sub,12,DesignSystem.MUTED,false);detail.setMaxLines(2);margin(labels,detail,5);}
+    r.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
     if(trailing!=null){r.addView(trailing);}wide(parent,r);
   }
   private void metricRow(LinearLayout parent,String title,String desc,TextView current,int color){
     LinearLayout r=h();DesignSystem.Icon ic=icon("activity",color,19);r.addView(ic);LinearLayout values=v();values.setPadding(dp(12),0,0,0);values.addView(t(title,13,DesignSystem.MUTED,false));margin(values,current,4);r.addView(values,new LinearLayout.LayoutParams(0,-2,1));if(desc!=null){TextView tag=t(desc,11,DesignSystem.MUTED,false);r.addView(tag);}wide(parent,r);
   }
   @Override public void onCreate(Bundle b){super.onCreate(b);DesignSystem.configure(this);
+    if(b!=null){
+      pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
+      pendingExitProfile=b.getString("pending_vpn_exit_profile","");
+      pendingExitCountry=b.getString("pending_vpn_exit_country","");
+      pendingDirectCountry=b.getString("pending_vpn_direct_country","");
+      pendingDirectExitEpoch=b.getLong("pending_vpn_exit_epoch",-1L);
+      pendingProviderWithoutBaseline=b.getBoolean("pending_vpn_no_baseline");
+      pendingProviderCountry=b.getString("pending_vpn_provider_country","");
+      String pending=b.getString("pending_folder_bundle");
+      if(pending!=null)pendingFolderBundle=Uri.parse(pending);
+    }
     getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
     prefs=getSharedPreferences("control",MODE_PRIVATE);
     // Existing pre-v0.6 keys may have been exposed on the former connections page.
@@ -180,6 +228,12 @@ public final class MainActivity extends Activity {
     for(View page:pages){page.setVisibility(View.GONE);stage.addView(page,new FrameLayout.LayoutParams(-1,-1));}
     buildNav();show(getIntent().getBooleanExtra("assistant_settings",false)?4:0);updateHealth();handler.postDelayed(ticker,3500);
     if(getIntent().getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));
+    if(b==null&&getIntent().getBooleanExtra("open_public_ip_settings",false))handler.post(this::showVpnDetails);
+    String savedRepair=prefs.getString("pending_repair_receipt","");
+    if(savedRepair.matches("[a-f0-9]{32}")){
+      fullRepairInProgress=true;
+      followRepair(savedRepair,false);
+    }
     String savedTransfer=prefs.getString("active_transfer_id","");
     if(savedTransfer.matches("[a-f0-9]{32}")){
       activeTransferId=savedTransfer;
@@ -187,6 +241,17 @@ public final class MainActivity extends Activity {
       beginTransferPolling(savedTransfer);
     }else if(prefs.getBoolean("transfer_submission_uncertain",false)){
       transferStatus("Previous submission was interrupted. Check Downloads; without a retained identity no safe resume is available.");
+    }
+    // Folder work is process-owned; a recreated Activity only observes its
+    // retained receipt and never replays the original SAF selection.
+    if(FolderLocalOperation.active()){
+      try{
+        JSONObject folder=FolderLocalOperation.status(this);
+        if(folder.optBoolean("worker_active",false)){
+          transferSubmitting=true;folderMonitorId=folder.getString("id");
+          monitorLocalFolder(folderMonitorId,false);
+        }
+      }catch(Exception ignored){toast("Active folder receipt unavailable; review folder operations");}
     }
     // Owner-authorized continuation is persistent and controlled by the internal
     // ledger. No diagnostic/transport toggles belong on the everyday UI.
@@ -219,49 +284,36 @@ public final class MainActivity extends Activity {
     for(int i=0;i<pages.length;i++){final int index=i;LinearLayout slot=v();slot.setGravity(Gravity.CENTER);slot.setPadding(dp(1),dp(7),dp(1),dp(6));
       DesignSystem.Icon ic=icon(images[i],DesignSystem.MUTED,22);slot.addView(ic);
       TextView label=t(names[i],10.6f,DesignSystem.MUTED,false);label.setGravity(Gravity.CENTER);margin(slot,label,5);
-      slot.setOnClickListener(w->show(index));slot.setContentDescription("Open "+names[i]);
-      navbar.addView(slot,new LinearLayout.LayoutParams(0,dp(57),1));tabButtons[i]=slot;tabIcons[i]=ic;tabLabels[i]=label;
+      slot.setFocusable(true);slot.setMinimumHeight(dp(57));
+      slot.setOnClickListener(w->show(index));slot.setContentDescription(names[i]);
+      navbar.addView(slot,new LinearLayout.LayoutParams(0,-2,1));tabButtons[i]=slot;tabIcons[i]=ic;tabLabels[i]=label;
     }
     wide(root,navbar);
   }
   private ScrollView scroll(LinearLayout body){ScrollView view=new ScrollView(this);view.setFillViewport(false);view.setVerticalScrollBarEnabled(false);body.setPadding(dp(19),dp(14),dp(19),dp(28));view.addView(body);return view;}
-  private View scrollHome(){homeBody=v();
-    wide(homeBody,eyebrow("YOUR DEVICES · LIVE STATUS"));
-    sectionTitle(homeBody,"Devices","");gap(homeBody,19);
-    button(homeBody,"Open assistant","activity",true,this::showPhoneAiChat);gap(homeBody,12);
-    LinearLayout hero=card();hero.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,22));
-    LinearLayout r=h();r.addView(squareIcon("monitor",0xFFD4C9FF));LinearLayout copy=v();copy.setPadding(dp(13),0,0,0);
-    copy.addView(eyebrow("WINDOWS COMPUTER"));margin(copy,t("LAPTOP-1LI4VRCJ",17,DesignSystem.TEXT,true),5);r.addView(copy,new LinearLayout.LayoutParams(0,-2,1));wide(hero,r);
-    pcConnection=t("Checking your computer…",12.5f,DesignSystem.MUTED,false);margin(hero,pcConnection,17);
-    gap(hero,17);button(hero,"Open remote desktop","monitor",true,()->show(1));wide(homeBody,hero);gap(homeBody,12);
-    LinearLayout phone=clickableCard(()->show(3));LinearLayout phoneR=h();phoneR.addView(squareIcon("phone",DesignSystem.TEAL));
-    LinearLayout phoneCopy=v();phoneCopy.setPadding(dp(12),0,0,0);phoneCopy.addView(eyebrow("ANDROID · THIS PHONE"));
-    margin(phoneCopy,t(Build.MODEL,15,DesignSystem.TEXT,true),6);
-    homeAgent=t("Remote access is off",12,DesignSystem.MUTED,false);margin(phoneCopy,homeAgent,6);
-    phoneR.addView(phoneCopy,new LinearLayout.LayoutParams(0,-2,1));phoneR.addView(icon("arrow",DesignSystem.MUTED,19));wide(phone,phoneR);wide(homeBody,phone);
-    gap(homeBody,10);button(homeBody,"Auto-repair connection","refresh",true,()->fullRepair(false));
-    homeConnectionIssue=t("Checking native connection…",12,DesignSystem.MUTED,false);
-    homeConnectionIssue.setMaxLines(6);margin(homeBody,homeConnectionIssue,8);
-    gap(homeBody,26);LinearLayout healthTitle=h();healthTitle.addView(eyebrow("PHONE HEALTH"),new LinearLayout.LayoutParams(0,-2,1));
-    TextView details=t("VIEW ALL  ›",11,DesignSystem.PURPLE,true);details.setMinimumHeight(dp(48));details.setGravity(Gravity.CENTER_VERTICAL);details.setOnClickListener(w->show(2));healthTitle.addView(details);wide(homeBody,healthTitle);gap(homeBody,11);
-    LinearLayout metrics=h();metrics.setGravity(Gravity.TOP);
-    homeBattery=smallMetric(metrics,"BATTERY","—",DesignSystem.TEAL);
-    homeThermal=smallMetric(metrics,"THERMAL","—",DesignSystem.PURPLE);
-    homeMemory=smallMetric(metrics,"FREE RAM","—",DesignSystem.WARNING);wide(homeBody,metrics);
-    gap(homeBody,13);
-    LinearLayout quick=card();
-    rowTitle(quick,"Applications & tools","",icon("settings",DesignSystem.TEAL,22));
-    gap(quick,13);
-    twoActions(quick,"Add app","devices",this::showAppBridgeApprovals,
-      "Tools","settings",()->show(4));
-    gap(quick,9);
-    button(quick,"Asterion Browser","globe",false,()->startActivity(new Intent(this,BrowserActivity.class)));
-    gap(quick,9);
-    twoActions(quick,"Diagnose","activity",this::showCrossAppDiagnostics,
-      "Permissions","shield",this::showPermissionsHub);
-    wide(homeBody,quick);
-    gap(homeBody,20);
-    LinearLayout privacy=card();rowTitle(privacy,"Permissions","Device access and connected applications",icon("shield",DesignSystem.TEAL,24));wide(homeBody,privacy);
+  private View scrollHome(){
+    homeBody=v();
+    sectionTitle(homeBody,"Control","");gap(homeBody,14);
+    LinearLayout everyday=card();
+    rowTitle(everyday,"Open workspace","",icon("activity",DesignSystem.PURPLE,23));gap(everyday,8);
+    settingRow(everyday,"activity","Assistant","Continue a conversation or start a task",this::showPhoneAiChat);
+    settingRow(everyday,"globe","Browser","Open the web, bookmarks or private browsing",
+      ()->startActivity(new Intent(this,BrowserActivity.class)));
+    wide(homeBody,everyday);gap(homeBody,13);
+
+    LinearLayout devices=card();
+    rowTitle(devices,"Devices","",icon("devices",DesignSystem.TEAL,23));gap(devices,12);
+    pcName=t(prefs.getString("url","").isEmpty()?"No computer linked":"Paired Windows computer",16,DesignSystem.TEXT,true);
+    wide(devices,pcName);
+    pcConnection=t("Checking connection…",13,DesignSystem.MUTED,false);margin(devices,pcConnection,5);
+    gap(devices,9);
+    button(devices,"Open remote desktop","monitor",true,()->showRemoteSection("desktop"));
+    gap(devices,11);
+    homeAgent=t("Checking phone access…",13,DesignSystem.MUTED,false);wide(devices,homeAgent);
+    settingRow(devices,"phone","Connection settings","Pair, manage access, or repair a connection",()->show(3));
+    homeConnectionIssue=t("",12,DesignSystem.MUTED,false);homeConnectionIssue.setMaxLines(5);
+    wide(devices,homeConnectionIssue);wide(homeBody,devices);gap(homeBody,13);
+    settingRow(homeBody,"globe","Public IP and location","Check which exit sites see",this::showVpnDetails);
     return scroll(homeBody);
   }
   private TextView smallMetric(LinearLayout p,String name,String initial,int color){
@@ -273,32 +325,60 @@ public final class MainActivity extends Activity {
   }
   private View remotePage(){LinearLayout layout=v();layout.setPadding(dp(17),dp(11),dp(17),dp(14));
     LinearLayout title=h();LinearLayout labels=v();labels.addView(eyebrow("REMOTE VIEW"));margin(labels,t("Remote control",21,DesignSystem.TEXT,true),7);title.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->{if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE){web.evaluateJavascript("(function(){if(typeof state!==\'undefined\'&&state.page===\'android\'&&typeof discover===\'function\'){discover();}else if(typeof startLive===\'function\'){startLive();}else{location.reload();}})()",null);}else connectRemote(true);});title.addView(refresh);wide(layout,title);
-    remoteConnection=t("Checking Windows connection…",12,DesignSystem.MUTED,false);margin(layout,remoteConnection,10);gap(layout,10);
+    LinearLayout refresh=h();refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(11),dp(11),dp(11),dp(11));DesignSystem.clickable(refresh,this,DesignSystem.SURFACE2,DesignSystem.EDGE,13);refresh.addView(icon("refresh",DesignSystem.PURPLE,20));refresh.setContentDescription("Refresh live remote view");refresh.setOnClickListener(w->retryRemoteView());title.addView(refresh);wide(layout,title);
+    screenConnection=t("Checking Windows connection…",12,DesignSystem.MUTED,false);margin(layout,screenConnection,10);gap(layout,10);
     LinearLayout remoteTabs=h();
     action(remoteTabs,"PC","monitor",false,()->showRemoteSection("desktop"));
     action(remoteTabs,"Phone","phone",false,()->showRemoteSection("android"));
-    action(remoteTabs,"Incidents","activity",false,()->showRemoteSection("diagnostics"));
+    action(remoteTabs,"More","settings",false,this::showRemoteWorkspaces);
     wide(layout,remoteTabs);gap(layout,10);
     FrameLayout frame=new FrameLayout(this);frame.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,21));
     web=new WebView(this);web.setBackgroundColor(DesignSystem.SURFACE);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);
     settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setCacheMode(WebSettings.LOAD_NO_CACHE);settings.setBuiltInZoomControls(false);settings.setDisplayZoomControls(false);
     web.setWebViewClient(new WebViewClient(){
-      @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !sameOrigin(request.getUrl().toString(),prefs.getString("url",""));}
-      @Override public void onPageFinished(WebView view,String url){if(!sameOrigin(url,prefs.getString("url","")))return;
-        String token=prefs.getString("token","");
+      @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !remoteBindingCurrent()||!sameOrigin(request.getUrl().toString(),remoteLoadedOrigin);}
+      @Override public void onPageFinished(WebView view,String url){if(!webStarted||!remoteBindingCurrent()||!sameOrigin(url,remoteLoadedOrigin)||!url.equals(view.getUrl()))return;
+        final long generation=remotePageGeneration;
+        // A WebView can finish an internal error document as well as a real page.
+        // Verify the actual dashboard shell before showing it or passing the saved key.
+        view.evaluateJavascript("(function(){return !!document.querySelector('#token')&&!!document.querySelector('#connect')&&typeof showPage==='function'&&typeof state!=='undefined';})()",verified->{
+          if(destroyed||generation!=remotePageGeneration||!webStarted||!remoteBindingCurrent()||!url.equals(view.getUrl()))return;
+          if(!"true".equals(verified)){
+            remoteUnavailable("Dashboard unavailable","The paired Windows dashboard did not load correctly. Retry the remote view.");return;
+          }
+        String token=remoteLoadedToken;
+        remoteReady=true;
+        if(emptyRemote!=null)emptyRemote.setVisibility(View.GONE);
+        view.setVisibility(View.VISIBLE);
+        if(screenConnection!=null)screenConnection.setText("Dashboard loaded · verifying live stream");
         String css="header,footer,.headline,.authbar,.notice,.tabs{display:none!important}.app{padding:7px 9px!important}main{margin:0!important}.tabs{margin:0 0 12px!important}.tabs button{padding:9px 14px!important}.tabs button[data-page=files],.tabs button[data-page=processes],.tabs button[data-page=system]{display:none!important}.sectiontitle{flex-wrap:wrap!important}body{background:#13192b!important}.phone-viewer{min-height:270px!important}";
         String script="(function(){if(!document.getElementById('asterion-embedded')){const st=document.createElement('style');st.id='asterion-embedded';st.textContent="+JSONObject.quote(css)+";document.head.appendChild(st);}const t=document.querySelector('#token');const b=document.querySelector('#connect');if(t&&b){t.value="+JSONObject.quote(token)+";b.click();}})()";
+        updateEmbeddedScreenVisibility();
         view.evaluateJavascript(script,null);
-         view.evaluateJavascript("(function(){if(typeof showPage==='function')showPage("+
+        view.evaluateJavascript("(function(){if(typeof showPage==='function')showPage("+
            JSONObject.quote(pendingRemoteSection)+");})()",null);
+        });
+      }
+      @Override public void onReceivedError(WebView view,WebResourceRequest request,android.webkit.WebResourceError error){
+        if(request.isForMainFrame()&&webStarted&&sameOrigin(request.getUrl().toString(),remoteLoadedOrigin))
+          remoteUnavailable("Dashboard unavailable","Could not load the paired Windows dashboard. Check the connection or retry.");
+      }
+      @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,android.webkit.WebResourceResponse response){
+        if(request.isForMainFrame()&&webStarted&&sameOrigin(request.getUrl().toString(),remoteLoadedOrigin))
+          remoteUnavailable("Dashboard unavailable","Windows returned HTTP "+response.getStatusCode()+". Check the connection or retry.");
+      }
+      @Override public void onReceivedSslError(WebView view,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
+        handler.cancel();
+        if(webStarted&&error!=null&&sameOrigin(error.getUrl(),remoteLoadedOrigin))
+          remoteUnavailable("Certificate verification failed","The paired dashboard could not be verified.");
       }
     });frame.addView(web,new FrameLayout.LayoutParams(-1,-1));
     emptyRemote=v();emptyRemote.setGravity(Gravity.CENTER);pad(emptyRemote,24,16);
     DesignSystem.Icon big=icon("monitor",DesignSystem.PURPLE,42);emptyRemote.addView(big);
-    TextView heading=t("Connect to your PC",21,DesignSystem.TEXT,true);heading.setGravity(Gravity.CENTER);margin(emptyRemote,heading,18);
+    remoteHeading=t("Connect to your PC",21,DesignSystem.TEXT,true);remoteHeading.setGravity(Gravity.CENTER);margin(emptyRemote,remoteHeading,18);
     remotePlaceholder=t("Pair your Windows agent to stream the desktop and control it remotely.",13,DesignSystem.MUTED,false);remotePlaceholder.setGravity(Gravity.CENTER);margin(emptyRemote,remotePlaceholder,12);
-    gap(emptyRemote,22);button(emptyRemote,"Set up Windows link","devices",true,()->show(3));frame.addView(emptyRemote,new FrameLayout.LayoutParams(-1,-1));
+    gap(emptyRemote,22);button(emptyRemote,"Retry remote view","refresh",true,this::retryRemoteView);
+    gap(emptyRemote,9);button(emptyRemote,"Connection settings","devices",false,()->show(3));frame.addView(emptyRemote,new FrameLayout.LayoutParams(-1,-1));
     layout.addView(frame,new LinearLayout.LayoutParams(-1,0,1));return layout;
   }
   private View scrollHealth(){healthBody=v();wide(healthBody,eyebrow("LIVE DEVICE DIAGNOSTICS"));sectionTitle(healthBody,"Health & performance","");gap(healthBody,21);
@@ -315,7 +395,7 @@ public final class MainActivity extends Activity {
     LinearLayout safety=card();rowTitle(safety,"Automatic protection",
       "Thermal and memory safeguards manage Control overhead",icon("activity",DesignSystem.TEAL,23));
     gap(safety,9);healthActionStatus=t("Reading performance configuration…",12,DesignSystem.MUTED,false);
-    wide(safety,healthActionStatus);wide(healthBody,safety);
+    wide(safety,healthActionStatus);gap(safety,6);settingRow(safety,"settings","Performance controls","Adjust Control's resource use",this::showPerformanceWorkspace);wide(healthBody,safety);
     gap(healthBody,12);LinearLayout store=card();healthStorage=t("—",18,DesignSystem.TEXT,true);metricRow(store,"Internal storage",null,healthStorage,DesignSystem.PURPLE);margin(healthBody,store,0);
     gap(healthBody,12);LinearLayout network=card();healthWifi=t("Checking…",17,DesignSystem.TEXT,true);metricRow(network,"Network",null,healthWifi,DesignSystem.TEAL);wide(healthBody,network);
     gap(healthBody,24);wide(healthBody,eyebrow("REMOTE SERVICES"));gap(healthBody,10);
@@ -325,25 +405,19 @@ public final class MainActivity extends Activity {
     gap(healthBody,24);wide(healthBody,eyebrow("WINDOWS HEALTH"));gap(healthBody,10);
     LinearLayout windows=card();hostHealth=t("Connect your Windows agent to see its CPU, memory, storage and temperature sensors.",12,DesignSystem.MUTED,false);wide(windows,hostHealth);
     wide(healthBody,windows);
-    gap(healthBody,24);wide(healthBody,eyebrow("CONTROL DIAGNOSTICS & SECURITY"));gap(healthBody,10);
-    LinearLayout diagnostics=card();rowTitle(diagnostics,"Incident diagnostics",
-      "Durable Control events and actual Android process exit history",icon("activity",DesignSystem.PURPLE,23));
-    gap(diagnostics,10);button(diagnostics,"Inspect recent Control incidents","activity",false,
-      ()->showLocalDiagnostics());
-    gap(diagnostics,10);button(diagnostics,"Review recorded Asterion app incidents","activity",false,
-      ()->showCrossAppDiagnostics());wide(healthBody,diagnostics);
+    gap(healthBody,18);settingRow(healthBody,"activity","Troubleshooting","Recent incidents and support tools",this::showSupportWorkspace);
     gap(healthBody,12);LinearLayout security=card();rowTitle(security,"Security level",
       "Enforced locally on both network and direct Control commands",icon("shield",DesignSystem.TEAL,23));
     securitySummary=t("Current: "+ControlSecurityPolicy.level(this),13,DesignSystem.TEXT,true);
     margin(security,securitySummary,12);gap(security,12);
     button(security,"Choose security level","shield",true,()->showSecurityChoices());
-    gap(security,9);button(security,"Permissions and developer access","activity",false,
+    gap(security,9);button(security,"Permissions","activity",false,
       ()->showPermissionDetails());wide(healthBody,security);
     gap(healthBody,12);LinearLayout connectivity=card();rowTitle(connectivity,"Private connectivity",
-      "Existing encrypted link is preserved; optional Asterion VPN is not active",
-      icon("shield",DesignSystem.TEAL,23));
-    gap(connectivity,11);button(connectivity,"Inspect VPN and network permissions","devices",false,
-      ()->showVpnDetails());wide(healthBody,connectivity);
+      "Current VPN route and connection controls",icon("shield",DesignSystem.TEAL,23));
+    vpnSummary=t("Reading Android network state…",13,DesignSystem.TEXT,true);margin(connectivity,vpnSummary,9);
+    gap(connectivity,11);button(connectivity,"Manage VPN","devices",false,this::showVpnDetails);
+    gap(connectivity,7);button(connectivity,"Verify IP","globe",false,this::showVpnVerification);wide(healthBody,connectivity);
     return scroll(healthBody);
   }
 
@@ -356,38 +430,45 @@ public final class MainActivity extends Activity {
     }catch(Exception e){toast("Security change rejected: "+e.getClass().getSimpleName());}
   }
   private void showSecurityChoices(){
-    final String[] choices={"Normal — existing encrypted paired control",
-      "Developer — 60 minutes, owner-approved diagnostics",
-      "Lockdown — block remote operations, allow only status",
-      "Custom — choose permitted remote capabilities"};
-    new AlertDialog.Builder(this).setTitle("Asterion security level")
-      .setSingleChoiceItems(choices,-1,(dialog,which)->{
-        dialog.dismiss();
-        if(which==0)setSecurityModeLocally(ControlSecurityPolicy.NORMAL,null);
-        else if(which==1)
-          new AlertDialog.Builder(this).setTitle("Temporary Developer access")
-            .setMessage("Developer mode expires after 60 minutes. Android system permissions remain required and are never granted automatically.")
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Enable", (d,w)->setSecurityModeLocally(
-              ControlSecurityPolicy.DEVELOPER,null)).show();
-        else if(which==2)
-          new AlertDialog.Builder(this).setTitle("Enable Lockdown?")
-            .setMessage("Remote input, app launches, file writes and automated commands will be denied. You can restore Normal here on this phone.")
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Enable Lockdown",(d,w)->setSecurityModeLocally(
-              ControlSecurityPolicy.LOCKDOWN,null)).show();
-        else{
-          final String[] names={"Remote touch and text","Launch applications",
-            "Authorized app engine actions","Remote file transfers",
-            "ChatGPT continuation and cycles","Developer diagnostics"};
-          final boolean[] selected={true,true,true,true,true,false};
-          new AlertDialog.Builder(this).setTitle("Custom remote permissions")
-            .setMultiChoiceItems(names,selected,(d,index,checked)->selected[index]=checked)
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Apply custom policy",(d,w)->setSecurityModeLocally(
-              ControlSecurityPolicy.CUSTOM,selected)).show();
-        }
-      }).setNegativeButton("Cancel",null).show();
+    final String[] modes={ControlSecurityPolicy.NORMAL,ControlSecurityPolicy.DEVELOPER,ControlSecurityPolicy.LOCKDOWN,ControlSecurityPolicy.CUSTOM};
+    final String[] names={"Normal","Developer","Lockdown","Custom"};
+    final String[] details={"Existing authorized and paired control.","Temporary diagnostics for up to 60 minutes.","Remote status only; block remote operations.","Choose the remote capabilities you want to authorize."};
+    String current=ControlSecurityPolicy.level(this);
+    LinearLayout page=v();pad(page,16,10);
+    wide(page,t("Current security level · "+current,15,DesignSystem.TEAL,true));gap(page,12);
+    android.widget.RadioGroup group=new android.widget.RadioGroup(this);
+    int[] ids=new int[modes.length];
+    for(int i=0;i<modes.length;i++){
+      ids[i]=View.generateViewId();
+      android.widget.RadioButton item=scopeOption(ids[i],names[i],details[i]);
+      android.widget.RadioGroup.LayoutParams lp=new android.widget.RadioGroup.LayoutParams(-1,-2);lp.bottomMargin=dp(8);group.addView(item,lp);
+      if(modes[i].equals(current))group.check(ids[i]);
+    }
+    wide(page,group);ScrollView scroll=new ScrollView(this);scroll.addView(page);
+    new AlertDialog.Builder(this).setTitle("Security").setView(scroll).setNegativeButton("Cancel",null)
+      .setPositiveButton("Apply",(d,w)->{
+        int selected=-1;for(int i=0;i<ids.length;i++)if(ids[i]==group.getCheckedRadioButtonId())selected=i;
+        if(selected==0)setSecurityModeLocally(ControlSecurityPolicy.NORMAL,null);
+        else if(selected==1)new AlertDialog.Builder(this).setTitle("Temporary Developer access")
+          .setMessage("Developer access expires after 60 minutes. Android permissions remain required.")
+          .setNegativeButton("Cancel",null).setPositiveButton("Enable",(x,y)->setSecurityModeLocally(ControlSecurityPolicy.DEVELOPER,null)).show();
+        else if(selected==2)new AlertDialog.Builder(this).setTitle("Enable Lockdown?")
+          .setMessage("Remote input, launches, file writes and automation will be denied. Restore Normal locally when needed.")
+          .setNegativeButton("Cancel",null).setPositiveButton("Enable Lockdown",(x,y)->setSecurityModeLocally(ControlSecurityPolicy.LOCKDOWN,null)).show();
+        else if(selected==3)showCustomSecurity();
+      }).show();
+  }
+  private void showCustomSecurity(){
+    final String[] names={"Remote touch and text","Launch applications","Authorized app engine actions","Remote file transfers","ChatGPT continuation and cycles","Developer diagnostics"};
+    final String[] keys={"remote_input","app_launch","app_bridge","file_transfer","cycle_automation","developer_diagnostics"};
+    final boolean[] selected=new boolean[keys.length];
+    try{
+      JSONObject capabilities=ControlSecurityPolicy.status(this).getJSONObject("capabilities");
+      for(int i=0;i<keys.length;i++)selected[i]=capabilities.optBoolean(keys[i],false);
+    }catch(Exception unavailable){toast("Current capability policy could not be read");return;}
+    new AlertDialog.Builder(this).setTitle("Custom remote permissions")
+      .setMultiChoiceItems(names,selected,(d,i,checked)->selected[i]=checked)
+      .setNegativeButton("Cancel",null).setPositiveButton("Apply custom policy",(d,w)->setSecurityModeLocally(ControlSecurityPolicy.CUSTOM,selected)).show();
   }
   private String localExitMeaning(int code){
     switch(code){
@@ -406,68 +487,90 @@ public final class MainActivity extends Activity {
       default:return "Other or unidentified Android exit";
     }
   }
+  private String eventLabel(String s){
+    return s==null||s.isEmpty()?"Not recorded":s.replace('_',' ').replace(':',' ');
+  }
+  private String incidentTime(long when){
+    return when>0?android.text.format.DateFormat.format("dd MMM yyyy · HH:mm:ss",new java.util.Date(when)).toString():"Time unavailable";
+  }
+  private boolean requiresIncidentReview(JSONObject event){
+    String kind=event.optString("kind"),state=event.optString("state"),reason=event.optString("reason_code");
+    if("owner_requested".equals(reason)||"owner_policy_denied".equals(reason))return false;
+    return kind.endsWith("_error")||kind.endsWith("_failure")||
+      "failed".equals(state)||"error".equals(state)||"timeout".equals(state)||
+      "unavailable".equals(state)||"outcome_unknown".equals(state);
+  }
   private void showLocalDiagnostics(){
-    try{
-      JSONObject head=ControlEventJournal.recent(this,0,1);
-      long latest=head.optLong("latest_sequence",0);
-      JSONObject log=ControlEventJournal.recent(
-        this,Math.max(0,latest-18),20);
-      JSONObject exits=ControlCrashDiagnostics.recentExitHistory(this);
-      org.json.JSONArray entries=log.optJSONArray("events");
-      org.json.JSONArray history=exits.optJSONArray("exits");
-      int crashCount=0,exitCount=history==null?0:history.length();
-      StringBuilder report=new StringBuilder();
-      report.append("Control recorded ").append(latest)
-        .append(" local events. These are only from Control, not other apps.\n");
-      report.append("\nRecent connection and service activity:\n");
-      if(entries==null||entries.length()==0)
-        report.append("No local events in this stored sample.\n");
-      else for(int i=Math.max(0,entries.length()-10);i<entries.length();i++){
-        JSONObject event=entries.optJSONObject(i);
-        if(event==null)continue;
-        String kind=event.optString("kind","event");
-        String state=event.optString("state","");
-        String label=kind.replace('_',' ');
-        if(kind.contains("transport")||kind.contains("wss"))
-          label="Control connection";
-        else if(kind.contains("service"))
-          label="Control background service";
-        report.append("• ").append(label);
-        if(!state.isEmpty())report.append(" — ").append(state.replace('_',' '));
-        report.append("\n");
-      }
-      report.append("\nAndroid process exits (historical): ")
-        .append(exitCount).append("\n");
-      if(history!=null)
-        for(int i=0;i<Math.min(8,history.length());i++){
-          JSONObject exit=history.optJSONObject(i);
-          if(exit==null)continue;
-          int reason=exit.optInt("reason_code",-1);
-          if(reason==4||reason==5||reason==6)crashCount++;
-          report.append("• ").append(localExitMeaning(reason));
-          long at=exit.optLong("timestamp_ms",0);
-          if(at>0)report.append(" · ").append(
-            android.text.format.DateFormat.format(
-              "dd MMM yyyy HH:mm",new java.util.Date(at)));
-          report.append("\n");
-        }
-      report.append("\n").append(crashCount)
-        .append(" crashes/freezes classified among the displayed exit entries. ")
-        .append("Other exits may be normal and do not automatically indicate failures.")
-        .append("\n\nTo investigate another Asterion app, open Incident investigation. ")
-        .append("Its own engine must report events to Control.");
-      new AlertDialog.Builder(this)
-        .setTitle("Control connection & exit history")
-        .setMessage(report.toString())
-        .setNeutralButton("All app incidents",(d,w)->
-          showRemoteSection("diagnostics"))
-        .setPositiveButton("Close",null).show();
-    }catch(Exception e){
-      new AlertDialog.Builder(this).setTitle("History unavailable")
-        .setMessage("Control could not read its own stored history. No conclusion "+
-          "about other apps or current crashes is possible.")
-        .setPositiveButton("Close",null).show();
+    io.execute(()->{
+      JSONObject log,exits;
+      try{log=ControlEventJournal.snapshot(this,120);}
+      catch(Exception e){runOnUiThread(()->{if(!destroyed)toast("Control event history unavailable.");});return;}
+      try{exits=ControlCrashDiagnostics.recentExitHistory(this);}
+      catch(Exception e){exits=new JSONObject();}
+      final JSONObject data=log,exitData=exits;
+      runOnUiThread(()->{if(!destroyed)renderLocalDiagnostics(data,exitData);});
+    });
+  }
+  private void renderLocalDiagnostics(JSONObject data,JSONObject exits){
+    org.json.JSONArray events=data.optJSONArray("events"),history=exits.optJSONArray("exits");
+    int n=events==null?0:events.length(),review=0,crashes=0;
+    for(int i=0;i<n;i++){JSONObject e=events.optJSONObject(i);if(e!=null&&requiresIncidentReview(e))review++;}
+    if(history!=null)for(int i=0;i<history.length();i++){
+      JSONObject e=history.optJSONObject(i);int code=e==null?-1:e.optInt("reason_code",-1);
+      if(code==4||code==5||code==6)crashes++;
     }
+    LinearLayout page=v();pad(page,16,12);
+    LinearLayout overview=card();
+    rowTitle(overview,"Control incidents","Local process and connection evidence",icon("activity",DesignSystem.TEAL,24));
+    margin(overview,t(data.optLong("retained_count")+" retained events · "+n+" shown",14,DesignSystem.TEXT,true),12);
+    margin(overview,t(review+" recorded events for review · "+crashes+" crash/ANR exit records",12,review>0||crashes>0?DesignSystem.WARNING:DesignSystem.MUTED,true),6);
+    margin(overview,t("This is historical evidence, not a live health guarantee. Repeated events may refer to the same incident.",12,DesignSystem.MUTED,false),8);
+    wide(page,overview);gap(page,12);
+    android.widget.Spinner filter=new android.widget.Spinner(this);
+    android.widget.ArrayAdapter<String> options=new android.widget.ArrayAdapter<>(this,
+      android.R.layout.simple_spinner_dropdown_item,new String[]{"All recorded activity","Events for review","Android process exits"});
+    filter.setAdapter(options);wide(page,filter);gap(page,8);
+    LinearLayout entries=v();wide(page,entries);
+    Runnable render=()->{
+      entries.removeAllViews();
+      int mode=filter.getSelectedItemPosition(),shown=0;
+      if(mode==2){
+        if(history==null){
+          wide(entries,t("Android process exit history is unavailable on this device or could not be read.",13,DesignSystem.MUTED,false));
+          return;
+        }
+        for(int i=0;i<history.length();i++){
+          JSONObject e=history.optJSONObject(i);if(e==null)continue;
+          int reason=e.optInt("reason_code",-1);LinearLayout item=card();
+          wide(item,t(localExitMeaning(reason),15,DesignSystem.TEXT,true));
+          margin(item,t(incidentTime(e.optLong("timestamp_ms")),12,DesignSystem.MUTED,false),6);
+          margin(item,t("Android exit reason "+reason+" · status "+e.optInt("status"),12,DesignSystem.MUTED,false),5);
+          wide(entries,item);gap(entries,8);shown++;
+        }
+      }else if(events!=null){
+        for(int i=0;i<events.length();i++){
+          JSONObject e=events.optJSONObject(i);if(e==null)continue;
+          boolean attention=requiresIncidentReview(e);if(mode==1&&!attention)continue;
+          LinearLayout item=card();
+          wide(item,t(eventLabel(e.optString("kind")),15,attention?DesignSystem.WARNING:DesignSystem.TEXT,true));
+          margin(item,t(incidentTime(e.optLong("utc_ms"))+" · "+eventLabel(e.optString("state")),12,DesignSystem.MUTED,false),6);
+          margin(item,t("Stage: "+eventLabel(e.optString("stage")),12,DesignSystem.TEXT,false),6);
+          margin(item,t("Recorded reason: "+eventLabel(e.optString("reason_code"))+
+            (e.optLong("duration_ms")>0?" · "+e.optLong("duration_ms")+" ms":""),12,DesignSystem.MUTED,false),4);
+          wide(entries,item);gap(entries,8);shown++;
+        }
+      }
+      if(shown==0)wide(entries,t("No matching records in this snapshot.",13,DesignSystem.MUTED,false));
+    };
+    filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+      @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){render.run();}
+      @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
+    });
+    ScrollView scroll=new ScrollView(this);scroll.addView(page);render.run();
+    new AlertDialog.Builder(this).setTitle("Incident investigation").setView(scroll)
+      .setPositiveButton("Refresh",(d,w)->showLocalDiagnostics())
+      .setNeutralButton("Other apps",(d,w)->showCrossAppDiagnostics())
+      .setNegativeButton("Close",null).show();
   }
   /** A single readable incident UI, not competing raw JSON dialogs. */
   /** Phone-head diagnostics: query the installed Android partner catalog
@@ -526,7 +629,7 @@ public final class MainActivity extends Activity {
           scroll.setVerticalScrollBarEnabled(false);
           LinearLayout entries=v();entries.setPadding(0,0,0,dp(10));
           scroll.addView(entries);
-          page.addView(scroll,new LinearLayout.LayoutParams(-1,dp(370)));
+          page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
           final AlertDialog dialog=new AlertDialog.Builder(this)
             .setTitle("Asterion apps & diagnostics")
             .setView(page)
@@ -583,6 +686,10 @@ public final class MainActivity extends Activity {
           });
           render.run();
           dialog.show();
+          if(dialog.getWindow()!=null){
+            int height=getResources().getDisplayMetrics().heightPixels;
+            dialog.getWindow().setLayout(-1,Math.min(dp(700),Math.max(dp(240),height-dp(72))));
+          }
         });
       }catch(Exception e){
         runOnUiThread(()->{
@@ -606,85 +713,111 @@ public final class MainActivity extends Activity {
       Uri.parse("package:"+getPackageName())));}
     catch(Exception e){toast("Android app settings unavailable");}
   }
+  private static String permissionState(JSONObject state,String key,String yes,String no){
+    Object measured=state.opt(key);
+    return measured instanceof Boolean?((Boolean)measured?yes:no):"Status unavailable";
+  }
+  private void openHubSettings(Intent intent){
+    startActivityForResult(intent,HUB_SETTINGS_REQUEST);
+  }
+  private void openHubAppSettings(){
+    openHubSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
+  }
   private void showPermissionsHub(){
+    if(isFinishing()||isDestroyed())return;
     try{
       JSONObject state=ControlPermissionMatrix.status(this);
-      boolean accessibility=state.optBoolean("accessibility_enabled");
-      boolean capture=state.optBoolean("media_projection_active");
-      boolean notifications=state.optBoolean("notifications_granted");
-      boolean usage=state.optBoolean("usage_stats_granted");
-      boolean mic=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==
-        PackageManager.PERMISSION_GRANTED;
-      boolean installs=Build.VERSION.SDK_INT>=26&&
-        getPackageManager().canRequestPackageInstalls();
-      boolean battery=false;
-      try{
-        PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
-        battery=power!=null&&power.isIgnoringBatteryOptimizations(getPackageName());
-      }catch(Exception ignored){}
-      String[] rows={
-        "Remote touch · Required for phone input · "+(accessibility?"Enabled":"Not granted"),
-        "Screen sharing · Consent per session · "+(capture?"Active":"Not active"),
-        "Notifications · Recommended for background service · "+(notifications?"Allowed":"Not granted"),
-        "Microphone · Optional voice · "+(mic?"Allowed":"Not granted"),
-        "Usage access · Optional app observation · "+(usage?"Allowed":"Not granted"),
-        "Battery restrictions · Recommended for unattended jobs · "+
-          (battery?"Optimization exemption":"Check Samsung settings"),
-        "Install APK updates · Optional · "+(installs?"Allowed":"Not granted"),
-        "WireGuard VPN · Optional, never automatic · "+
-          (state.optBoolean("asterion_vpn_active")?"Active":"Inactive"),
-        "All Android app permissions · View Control settings",
-        "Developer options · Optional diagnostics only · "+
-          (state.optBoolean("developer_options_enabled")?"Enabled":"Disabled")
-      };
-      // Do not setMessage with setItems: Android otherwise hides the list.
-      new AlertDialog.Builder(this).setTitle("Permissions · tap a setting")
-        .setItems(rows,(dlg,item)->openPermissionStep(item))
-        .setPositiveButton("Refresh", (d,w)->showPermissionsHub())
-        .setNegativeButton("Close",null).show();
-    }catch(Exception e){
-      toast("Permission status unavailable: "+e.getClass().getSimpleName());
-    }
+      boolean accessibility=state.optBoolean("accessibility_running");
+      long shareSession=CaptureService.activeSession();
+      boolean capture=shareSession>0;
+      boolean notifications=state.optBoolean("notifications_enabled")&&state.optBoolean("notifications_granted");
+      boolean usage=state.optBoolean("usage_stats_granted"),mic=state.optBoolean("microphone_granted");
+      boolean installs=state.optBoolean("package_install_allowed"),battery=state.optBoolean("battery_optimization_exempt");
+      OwnerWorkspace page=new OwnerWorkspace(this,"Permissions & access");
+      page.topAction("Refresh",()->{page.dialog.dismiss();showPermissionsHub();});
+      page.add(page.body,page.text("Checked "+java.text.DateFormat.getTimeInstance().format(new java.util.Date(state.optLong("observed_at_ms"))),12,DesignSystem.MUTED,false));
+      page.heading("Remote control");
+      permissionRow(page,0,"Remote touch",accessibility?"Service running":permissionState(state,"accessibility_service_granted","Granted · service stopped","Not granted"),accessibility);
+      permissionRow(page,1,"Screen sharing",capture?(state.optBoolean("media_projection_frame_ready")?"Live frames":"Active · waiting for pixels"):"Not sharing",capture&&state.optBoolean("media_projection_frame_ready"),shareSession);
+      page.heading("App permissions");
+      permissionRow(page,2,"Notifications",notifications?"Allowed":permissionState(state,"notifications_granted","Blocked or unavailable","Not granted"),notifications);
+      permissionRow(page,3,"Microphone",permissionState(state,"microphone_granted","Granted","Denied")+" · "+(state.optBoolean("voice_service_running")?"Voice active":"Voice stopped"),mic);
+      permissionRow(page,4,"Usage access",permissionState(state,"usage_stats_granted","Allowed","Not granted"),usage);
+      permissionRow(page,5,"Battery restrictions",permissionState(state,"battery_optimization_exempt","Exempt","Standard restrictions"),battery);
+      permissionRow(page,6,"Install APK updates",permissionState(state,"package_install_allowed","Allowed","Not granted"),installs);
+      boolean vpn=state.optBoolean("asterion_vpn_active");
+      page.heading("Network & system");
+      permissionRow(page,7,"WireGuard VPN",permissionState(state,"asterion_vpn_active","Active","Inactive"),vpn);
+      permissionRow(page,8,"Android app settings","Camera: "+permissionState(state,"camera_granted","Granted","Denied")+" · Location: "+permissionState(state,"location_approximate_granted","Granted","Denied"),false);
+      page.gap(12);
+      page.add(page.body,page.text("System permissions and running services are shown separately. Tap a row to change the relevant setting or request sharing.",12,DesignSystem.MUTED,false));
+      page.show();
+    }catch(Exception e){toast("Permission status unavailable: "+e.getClass().getSimpleName());}
   }
-  private void openPermissionStep(int selected){
+  private void permissionRow(OwnerWorkspace page,int index,String title,String status,boolean granted){
+    permissionRow(page,index,title,status,granted,0L);
+  }
+  private void permissionRow(OwnerWorkspace page,int index,String title,String status,boolean granted,long shareSession){
+    LinearLayout row=h();row.setPadding(dp(9),dp(11),dp(9),dp(11));row.setMinimumHeight(dp(58));
+    DesignSystem.clickable(row,this,DesignSystem.SURFACE,0,12);
+    row.addView(icon(index==1?"share":index==7?"globe":index==5?"battery":"shield",DesignSystem.MUTED,22));
+    LinearLayout words=v();words.setPadding(dp(12),0,dp(8),0);wide(words,t(title,15,DesignSystem.TEXT,true));
+    margin(words,t(status,12,granted?DesignSystem.TEAL:DesignSystem.MUTED,false),5);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+    String action=index==1?(shareSession>0?"Stop":"Start"):index==7?"Manage":index==3&&!granted?"Allow":"Settings";
+    TextView target=t(action,12,DesignSystem.PURPLE,true);target.setGravity(Gravity.CENTER);target.setMinWidth(dp(48));row.addView(target,new LinearLayout.LayoutParams(-2,-2));
+    row.setContentDescription(title+", "+status+", "+action);row.setFocusable(true);
+    row.setOnClickListener(w->{page.dialog.dismiss();openPermissionStep(index,shareSession);});page.add(page.body,row);page.gap(3);
+  }
+  private void openPermissionStep(int selected){openPermissionStep(selected,0L);}
+  private void openPermissionStep(int selected,long expectedShareSession){
     try{
       switch(selected){
         case 0:
-          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+          openHubSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
           break;
         case 1:
-          beginCapture();break;
+          long currentShare=CaptureService.activeSession();
+          if(currentShare!=expectedShareSession){
+            toast("Screen sharing changed. Review the current session.");showPermissionsHub();break;
+          }
+          if(expectedShareSession>0){
+            startService(CaptureService.stopIntent(this,expectedShareSession));
+            handler.postDelayed(this::showPermissionsHub,450);
+          }else{
+            returnToPermissionHubAfterCapture=true;beginCapture();
+          }
+          break;
         case 2:
           if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(
              Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
               HUB_NOTIFICATION_REQUEST);
-          else openOwnAppSettings();
+          else openHubSettings(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
           break;
         case 3:
           if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=
              PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
               HUB_MICROPHONE_REQUEST);
-          else openOwnAppSettings();
+          else openHubAppSettings();
           break;
         case 4:
-          startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+          openHubSettings(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
           break;
         case 5:
-          showBatterySetup();break;
+          openHubAppSettings();break;
         case 6:
           if(Build.VERSION.SDK_INT>=26)
-            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            openHubSettings(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
               Uri.parse("package:"+getPackageName())));
-          else openOwnAppSettings();
+          else openHubAppSettings();
           break;
         case 7:
           showVpnDetails();break;
         case 8:
-          openOwnAppSettings();break;
+          openHubAppSettings();break;
         case 9:
-          startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+          openHubSettings(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
           break;
         default:break;
       }
@@ -695,29 +828,23 @@ public final class MainActivity extends Activity {
         .setMessage("The requested Android settings panel could not open on "+
           "this device. You can open Asterion Control's own app settings "+
           "and navigate to the permission manually.")
-        .setPositiveButton("App settings",(d,w)->openOwnAppSettings())
+        .setPositiveButton("App settings",(d,w)->openHubAppSettings())
         .setNegativeButton("Close",null).show();
     }
   }
   private void showVpnVerification(){
-    String[] actions={
-      "1. Measure normal public IP & speed before VPN",
-      "2. Verify public IP change and speed with VPN active",
-      "3. Record 30-second normal throughput baseline",
-      "4. Compare 30-second VPN throughput"
-    };
-    new AlertDialog.Builder(this).setTitle("VPN proof · this phone")
-      .setItems(actions,(dialog,index)->{
-        final boolean baseline=index==0||index==2;
-        final boolean sustained=index>=2;
-        if(sustained){showVpnSustainedMeasurement(baseline);return;}
+    // The explicit Verify IP tap authorizes this small external observation;
+    // no speed sample, hidden background probe, or extra selection menu.
+    showVpnExitObservation();
+  }
+  private void showVpnShortMeasurement(boolean baseline){
         new AlertDialog.Builder(this)
           .setTitle("Owner-approved external network test")
           .setMessage("This check contacts ipify IPv4/IPv6 and Cloudflare over HTTPS. "+
             "Those services will see your public IP, and about 3 MiB "+
             "of test data will be downloaded. No WireGuard keys or "+
             "Asterion files are shared.\n\n"+
-            "It checks the selected Android route, actual egress addresses, DNS resolution and short throughput samples. It does not certify external DNS leaks, provider trust, rotation or sustained performance.")
+            "It checks the selected Android route, actual egress addresses, DNS resolution and short downloads. Upload is not measured. This does not certify external DNS leaks, provider trust, rotation or sustained performance.")
           .setPositiveButton("Run on this phone",(d,w)->{
             io.execute(()->{
               String report;
@@ -726,35 +853,40 @@ public final class MainActivity extends Activity {
                   getApplicationContext(),baseline);
                 StringBuilder builder=new StringBuilder();
                 builder.append("Observed public IPv4: ")
-                  .append(evidence.optString("public_ipv4","unavailable"))
+                  .append(evidence.optString("public_ipv4","").isEmpty()?"Unavailable":evidence.optString("public_ipv4"))
                   .append("\nMeasured median short download: ")
                   .append(evidence.optDouble("median_sample_mbps",0))
                   .append(" Mbps\n")
+                  .append("HTTPS response headers (median): ").append(evidence.optDouble("median_https_response_headers_ms")).append(" ms\n")
                   .append("Physical transport: ").append(evidence.optString("physical_transport","unknown"))
                   .append("\nObserved public IPv6: ").append(evidence.optString("public_ipv6","").isEmpty()?"Unavailable":evidence.optString("public_ipv6"))
                   .append("\nAndroid VPN route: ").append(evidence.optBoolean("android_vpn_route_observed")?"Observed":"No")
-                  .append("\nDefault IPv4/IPv6 routes: ").append(evidence.optBoolean("default_ipv4_route_observed")?"yes":"no").append(" / ").append(evidence.optBoolean("default_ipv6_route_observed")?"yes":"no")
+                  .append("\nPublic IPv4/IPv6 route coverage: ").append(evidence.optBoolean("public_ipv4_route_coverage")?"yes":"no").append(" / ").append(evidence.optBoolean("public_ipv6_route_coverage")?"yes":"no")
                   .append("\nSelected-network DNS resolution: ").append(evidence.optBoolean("dns_resolution_through_selected_network")?"Observed":"Unavailable").append("\n");
-                if(baseline)builder.append(
-                  "\nBaseline recorded for the next 24 hours. "+
-                  "Activate the configured VPN, then run step 2.");
+                if(baseline)builder.append(evidence.optBoolean("baseline_saved")?
+                  "\nBaseline recorded on this physical network and boot for the next 24 hours. Activate VPN, then run step 2.":
+                  "\nPhysical network or boot identity unavailable; baseline not accepted. Repeat on a single known connection.");
                 else{
                   boolean known=evidence.optBoolean("baseline_available",false);
                   builder.append("\nPrevious baseline: ")
                     .append(known?
-                      evidence.optString("previous_public_ipv4","unknown"):
-                      "Unavailable, stale or not the same known transport")
-                    .append("\nPublic-IP replacement verified: ")
+                      evidence.optString("previous_public_ipv4",evidence.optString("previous_public_ipv6","unknown")):
+                      "Unavailable, stale, different network or boot")
+                    .append("\nPublic IPv4 replacement verified: ")
                     .append(evidence.optBoolean("ip_replacement_verified",false)?
                       "YES for this measurement":"NO")
-                    .append("\nShort speed sample vs baseline: ");
+                    .append("\nPublic IPv6 replacement verified: ")
+                    .append(evidence.optBoolean("ipv6_replacement_verified",false)?"YES for this measurement":"NO")
+                    .append("\nShort download vs baseline: ");
                   if(known)builder.append(Math.round(
                     evidence.optDouble("short_sample_speed_ratio",0)*100))
                     .append("%, 25% loss sample threshold: ")
                     .append(evidence.optBoolean(
                       "short_sample_within_25_percent_loss",false)?
-                      "met":"not met");
+                      "met":"not established");
                   else builder.append("cannot compare");
+                  builder.append("\nMeasured tunnel traffic and peer evidence: ").append(evidence.optBoolean("tunnel_traffic_observed_during_measurement")?"Observed":"Not established");
+                  builder.append("\n").append(vpnAddressComparison(evidence));
                   builder.append("\nIPv6 assessment: ").append(evidence.optString("ipv6_assessment","inconclusive").replace('_',' '));
                 }
                 builder.append("\n\nExternal DNS leakage, leak-free IPv6 routing, provider trust, exit country, IP rotation and sustained throughput are NOT certified.");
@@ -772,9 +904,333 @@ public final class MainActivity extends Activity {
               });
             });
           }).setNegativeButton("Cancel",null).show();
-      }).setNegativeButton("Close",null).show();
   }
 
+  private void showVpnExitObservation(){
+    final android.content.Context app=getApplicationContext();
+    LinearLayout page=v();pad(page,18,14);
+    LinearLayout result=card();rowTitle(result,"Public IP","Live observation from this phone",icon("globe",DesignSystem.TEAL,23));
+    gap(result,14);
+    TextView state=t("Checking current connection…",14,DesignSystem.PURPLE,true);
+    wide(result,state);gap(result,12);
+    TextView ipv4=t("—",23,DesignSystem.TEXT,true),ipv6=t("—",15,DesignSystem.TEXT,false);
+    TextView country=t("—",17,DesignSystem.TEXT,true),route=t("—",14,DesignSystem.TEXT,false);
+    for(TextView value:new TextView[]{ipv4,ipv6,country,route})value.setTextIsSelectable(true);
+    wide(result,eyebrow("PUBLIC IPV4"));margin(result,ipv4,5);gap(result,14);
+    wide(result,eyebrow("PUBLIC IPV6"));margin(result,ipv6,5);gap(result,14);
+    wide(result,eyebrow("EXIT COUNTRY"));margin(result,country,5);gap(result,14);
+    wide(result,eyebrow("NETWORK ROUTE"));margin(result,route,5);
+    TextView compare=t("",12,DesignSystem.MUTED,false);margin(result,compare,12);
+    wide(page,result);gap(page,12);
+    TextView info=t("ipify and Cloudflare see the public IP used for this check. Country is the provider's report, not GPS.",11,DesignSystem.MUTED,false);wide(page,info);
+    gap(page,14);
+    LinearLayout speeds=card();rowTitle(speeds,"Speed & VPN comparison","Optional measurements on the current connection",icon("activity",DesignSystem.PURPLE,22));
+    gap(speeds,8);
+    final AlertDialog[] holder=new AlertDialog[1];
+    boolean[] running={false};
+    Runnable refresh=()->{
+      if(running[0]||destroyed||holder[0]==null||!holder[0].isShowing())return;
+      running[0]=true;
+      state.setText("Measuring current egress…");state.setTextColor(DesignSystem.PURPLE);
+      ipv4.setText("—");ipv6.setText("—");country.setText("—");route.setText("—");compare.setText("");
+      holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+      holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+      try{vpnObservationIo.execute(()->{
+        JSONObject evidence=null;String failure="";
+        try{evidence=ControlVpnVerification.observeExit(app);}
+        catch(Exception error){failure=error.getMessage()==null?error.getClass().getSimpleName():error.getMessage();}
+        final JSONObject row=evidence;final String reason=failure;
+        runOnUiThread(()->{
+          running[0]=false;
+          if(destroyed||!holder[0].isShowing())return;
+          holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
+          if(row==null||!row.optBoolean("ok")){
+            state.setText("Current IP unavailable");state.setTextColor(DesignSystem.WARNING);
+            compare.setText(reason.replace('_',' '));return;
+          }
+          String ip=row.optString("public_ipv4",""),v6=row.optString("public_ipv6","");
+          String code=row.optString("observed_country_code","");
+          String countryName=code.isEmpty()?"Not established":new Locale("",code).getDisplayCountry();
+          ipv4.setText(ip.isEmpty()?"Unavailable":ip);
+          ipv6.setText(v6.isEmpty()?"Unavailable":v6);
+          String c4=row.optString("observed_ipv4_country",""),c6=row.optString("observed_ipv6_country","");
+          if("conflict".equals(row.optString("country_observed_address_family")))
+            country.setText("Different exits · IPv4 "+c4+" / IPv6 "+c6);
+          else country.setText(code.isEmpty()?countryName:countryName+" ("+code+")");
+          boolean systemVpn="system_vpn".equals(row.optString("route_kind"));
+          route.setText((systemVpn?"Other Android VPN":row.optBoolean("vpn_route_observed")?"Control VPN":"Direct")+" · "+row.optString("physical_transport","unknown")+
+            (row.optBoolean("vpn_route_observed")?(row.optBoolean("public_route_coverage")?" · IPv4/IPv6 routes covered":" · Partial/unverified public routes"):"")+
+            (row.optBoolean("vpn_route_observed")&&!row.optBoolean("configured_dns_routes_covered")?
+              " · Configured DNS routing not confirmed":""));
+          String outcome=row.optString("exit_comparison"),previous=row.optString("baseline_country_code","");
+          compare.setText(("normal_baseline".equals(outcome)?"Direct-network baseline saved":
+            "different_country".equals(outcome)?"Observed country changed from "+previous+" to "+code:
+            "same_country".equals(outcome)?"Observed country unchanged":
+            "No comparable exit-country baseline")+(row.has("ipv4_changed")?
+            "\nIPv4 address "+(row.optBoolean("ipv4_changed")?"changed":"unchanged"):"")+(row.has("ipv6_changed")?
+            "\nIPv6 address "+(row.optBoolean("ipv6_changed")?"changed":"unchanged"):""));
+          String transition=row.optString("vpn_exit_transition","");
+          switch(transition){
+            case "both_families_changed_between_30_and_60_minute_observations":
+              compare.append("\nBoth VPN addresses changed between checks 30–60 minutes apart. Automatic rotation not verified.");break;
+            case "both_families_changed":
+              compare.append("\nBoth VPN addresses changed since the previous comparable check.");break;
+            case "one_address_family_changed":
+              compare.append("\nOnly one VPN address changed since the previous comparable check.");break;
+            case "single_measured_family_changed":
+              compare.append("\nThe observed VPN address changed. The other address family could not be compared.");break;
+            case "observed_addresses_unchanged":
+              compare.append("\nNo observed VPN address changed since the previous comparable check.");break;
+            default:break;
+          }
+          String goal=row.optString("location_goal","");
+          boolean foreignExit="foreign_exit_observed".equals(goal);
+          String observation=!row.optBoolean("vpn_route_observed")?"Direct connection measured":
+              foreignExit?"Public country changed to "+countryName:
+              "wrong_country".equals(goal)?"Requested country not reached":
+              "country_family_conflict".equals(goal)?"IPv4 and IPv6 report different countries":
+              "same_country".equals(goal)?"Public country stayed the same":
+              "Country change not established";
+          String target=row.optString("requested_country","");
+          if(VpnEvidencePolicy.validExitCountry(target)&&row.optBoolean("vpn_route_observed"))
+            compare.append("\nRequested: "+exitCountryName(target)+".");
+          state.setText(observation);state.setTextColor(foreignExit?DesignSystem.TEAL:DesignSystem.WARNING);
+          if(row.optBoolean("vpn_route_observed"))compare.append("\n"+vpnAddressComparison(row)+" GPS not assessed.");
+          if(systemVpn)compare.append("\nPublic observations only. Control did not verify this provider’s privacy, GPS or Windows link.");
+          holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!ip.isEmpty()||!v6.isEmpty());
+        });
+      });}catch(java.util.concurrent.RejectedExecutionException stopped){running[0]=false;}
+    };
+    button(speeds,"Short speed measurement","activity",false,()->{
+      if(running[0]){toast("Current IP measurement is still running");return;}
+      holder[0].dismiss();showVpnShortMeasurement(!activeVpnRoute());
+    });
+    gap(speeds,7);
+    button(speeds,"30-second download test","activity",false,()->{
+      if(running[0]){toast("Current IP measurement is still running");return;}
+      holder[0].dismiss();showVpnSustainedMeasurement(!activeVpnRoute());
+    });
+    gap(speeds,7);
+    button(speeds,"Upload and DNS checks","activity",false,()->{
+      if(running[0]){toast("Current IP measurement is still running");return;}
+      holder[0].dismiss();showVpnUploadActions();
+    });
+    wide(page,speeds);
+    ScrollView scroll=new ScrollView(this);scroll.addView(page);
+    holder[0]=new AlertDialog.Builder(this).setView(scroll).setNegativeButton("Close",null)
+      .setNeutralButton("Refresh",null).setPositiveButton("Copy IP",null).create();
+    holder[0].setOnShowListener(d->{
+      holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->refresh.run());
+      holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+        String value=ipv4.getText().toString();
+        if("Unavailable".equals(value))value=ipv6.getText().toString();
+        if("Unavailable".equals(value)||"—".equals(value))return;
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Public IP",value));toast("Public IP copied");}
+      });
+      refresh.run();
+    });holder[0].show();
+    fitWorkspace(holder[0],680);
+  }
+  private boolean activeVpnRoute(){
+    android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+    android.net.Network active=cm==null?null:cm.getActiveNetwork();
+    android.net.NetworkCapabilities caps=active==null?null:cm.getNetworkCapabilities(active);
+    return caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+  }
+  private void fitWorkspace(AlertDialog dialog,int maxHeight){
+    if(dialog.getWindow()==null)return;
+    android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
+    dialog.getWindow().setLayout(Math.min(metrics.widthPixels-dp(20),dp(620)),
+      Math.min(metrics.heightPixels-dp(64),dp(maxHeight)));
+    dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
+      android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+  }
+  private void showVpnUploadActions(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Independent VPN checks");
+    boolean configured=ControlPrivateVpn.hasUploadObserver(this);
+    page.add(page.body,page.text(configured?"Independent receiver configured.":"An independent HTTPS receiver is required.",15,DesignSystem.TEXT,true));
+    page.gap(8);
+    page.add(page.body,page.text("The receiver confirms the exact bytes it gets. No files or Control pairing credentials are uploaded.",13,DesignSystem.MUTED,false));
+    page.heading("Measurement");
+    if(configured)page.row("activity",activeVpnRoute()?"Compare VPN upload":"Record direct upload baseline",
+      "Three 4 MiB samples on this connection",()->{
+        page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute(),false);
+      });
+    if(configured)page.row("activity",activeVpnRoute()?"Compare sustained VPN upload":"Record sustained direct upload",
+      "30-second sample with a 512 MiB ceiling",()->{
+        page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute(),true);
+      });
+    if(configured)page.row("activity",activeVpnRoute()?"Compare both VPN directions":"Record combined direct baseline",
+      "Two matched 30-second samples · up to 1 GiB total",()->{
+        page.dialog.dismiss();confirmVpnBidirectional(!activeVpnRoute());
+      });
+    if(configured)page.row("globe",activeVpnRoute()?"Observe VPN DNS resolvers":"Record direct DNS resolvers",
+      "Fresh challenge in your delegated test zone",()->{
+        page.dialog.dismiss();confirmVpnDns(!activeVpnRoute());
+      });
+    page.heading("Receiver");
+    page.row("settings",configured?"Replace receiver":"Configure receiver","Use an independent HTTPS observer you trust",()->{
+      page.dialog.dismiss();showVpnUploadObserverConfig();
+    });
+    if(configured)page.row("shield","Remove receiver","Stop new uploads to this receiver",()->{
+      try{ControlPrivateVpn.removeUploadObserver(this);page.dialog.dismiss();showVpnUploadActions();}
+      catch(Exception error){toast("Receiver could not be removed");}
+    });
+    page.show();
+  }
+  private void showVpnUploadObserverConfig(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Upload receiver");
+    page.heading("Independent HTTPS service");
+    EditText endpoint=input("",false,"https://receiver.example/vpn-upload/v1");
+    endpoint.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+    page.add(page.body,endpoint);
+    page.gap(9);page.heading("Observer key");
+    EditText credential=input("",true,"Separate observer key");
+    credential.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+    credential.setSaveEnabled(false);
+    page.add(page.body,credential);page.gap(9);
+    page.heading("Optional DNS test zone");
+    EditText dnsZone=input("",false,"probe.example (delegated to this observer)");
+    page.add(page.body,dnsZone);page.gap(9);
+    page.heading("Optional expected VPN resolvers");
+    EditText expected=input("",false,"Public resolver IPs, separated by commas");
+    page.add(page.body,expected);page.gap(9);
+    TextView feedback=page.text("Do not enter your pairing token or WireGuard private key.",13,DesignSystem.MUTED,false);
+    feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    page.add(page.body,feedback);
+    page.bottomAction("Save receiver",()->{
+      try{
+        ControlPrivateVpn.configureUploadObserver(this,endpoint.getText().toString().strip(),
+            credential.getText().toString().strip(),dnsZone.getText().toString().strip(),expected.getText().toString().strip());
+        credential.setText("");page.dialog.dismiss();showVpnUploadActions();
+      }catch(IllegalArgumentException invalid){
+        feedback.setText("Check the HTTPS receiver URL, observer key, and optional DNS zone and resolver addresses.");
+      }catch(Exception unavailable){feedback.setText("Could not save the receiver securely.");}
+    });
+    page.show();
+  }
+  private void confirmVpnUpload(boolean baseline,boolean sustained){
+    new AlertDialog.Builder(this).setTitle(baseline?"Record direct upload baseline":"Compare VPN upload")
+      .setMessage((sustained?"Send generated data for about 30 seconds, up to 512 MiB.":
+          "Send 12 MiB of generated data.")+" The configured HTTPS receiver sees your public address. "+
+        "Use the same physical network for both checks and compare within 15 minutes. "+
+        "This measures upload only; it is not a DNS leak test.")
+      .setNegativeButton("Cancel",null).setPositiveButton("Measure upload",(dialog,which)->{
+        final android.content.Context app=getApplicationContext();
+        try{vpnObservationIo.execute(()->{
+          String summary;
+          try{
+            JSONObject row=ControlVpnVerification.measureUpload(app,baseline,sustained);
+            summary=String.format(Locale.ROOT,"%s acknowledged upload: %.2f Mbps · %s",sustained?"Sustained":"Median short",
+                row.getDouble("sample_mbps"),row.getString("observed_family"));
+            if(sustained)summary+=String.format(Locale.ROOT,"\n%.1f s · %d MiB independently received%s",
+                row.getDouble("sample_seconds"),row.getLong("acknowledged_bytes")/(1024*1024),
+                row.optBoolean("complete_window")?"":" · incomplete comparison window");
+            if(baseline)summary+=row.optBoolean("baseline_saved")?
+                "\nDirect baseline saved for this network and boot.":"\nMeasurement or physical network identity did not qualify; baseline not saved.";
+            else if(row.optBoolean("baseline_available")){
+              summary+=String.format(Locale.ROOT,"\n%.0f%% of direct upload.",100*row.getDouble("upload_ratio"));
+              summary+=row.optBoolean("upload_meets_75_percent")?
+                "\nThe measured upload met the 75% target.":"\nThe upload target was not established.";
+            }else summary+="\nNo matched direct baseline for this observer, network and address family.";
+          }catch(Exception unavailable){
+            summary="No acknowledged upload comparison. Check that the receiver, observed egress and network are stable.";
+          }
+          final String message=summary;
+          runOnUiThread(()->{
+            if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("Upload evidence").setMessage(message)
+                .setPositiveButton("Close",null).show();
+          });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Upload measurement unavailable.");}
+      }).show();
+  }
+  private void confirmVpnBidirectional(boolean baseline){
+    new AlertDialog.Builder(this).setTitle(baseline?"Record combined direct baseline":"Compare VPN upload and download")
+      .setMessage("Download and upload in sequence for roughly one minute, at most 1 GiB in total. "+
+        "Cloudflare and your observer see the public address. Use the same physical network and compare within 15 minutes.")
+      .setNegativeButton("Cancel",null).setPositiveButton("Measure both",(dialog,which)->{
+        final android.content.Context app=getApplicationContext();
+        try{vpnObservationIo.execute(()->{
+          String summary;
+          try{
+            JSONObject row=ControlVpnVerification.measureBidirectional(app,baseline);
+            JSONObject down=row.getJSONObject("download"),up=row.getJSONObject("upload");
+            summary=String.format(Locale.ROOT,"Download: %.2f Mbps\nUpload: %.2f Mbps",
+                down.getDouble("sample_mbps"),up.getDouble("sample_mbps"));
+            if(baseline)summary+=row.optBoolean("baseline_saved")?
+                "\nCombined baseline saved on this network.":"\nBoth directions did not complete a qualifying window.";
+            else{
+              if(!down.isNull("speed_ratio")&&!up.isNull("upload_ratio"))summary+=String.format(Locale.ROOT,
+                "\nCompared with direct: %.0f%% down, %.0f%% up.",100*down.getDouble("speed_ratio"),100*up.getDouble("upload_ratio"));
+              summary+=row.optBoolean("sustained_bidirectional_target_verified")?
+                "\nBoth measured directions met the 75% target.":"\nThe two-direction target was not established.";
+            }
+          }catch(Exception unavailable){
+            String reason=unavailable.getMessage();
+            summary=reason!=null&&reason.startsWith("Record a combined direct baseline")?reason:
+                "No matched two-direction result. Check the observer and network, then record a direct baseline first.";
+          }
+          final String message=summary;
+          runOnUiThread(()->{
+            if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("Two-direction VPN evidence")
+                .setMessage(message).setPositiveButton("Close",null).show();
+          });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Measurement unavailable.");}
+      }).show();
+  }
+  private void confirmVpnDns(boolean baseline){
+    new AlertDialog.Builder(this).setTitle(baseline?"Observe direct DNS":"Observe VPN DNS")
+      .setMessage("Use Android DNS on this connection to look up a random name in your delegated test zone. "+
+        "Your observer will see which recursive resolvers reach it. This cannot certify every app or prove there are no leaks.")
+      .setNegativeButton("Cancel",null).setPositiveButton("Check DNS",(dialog,which)->{
+        final android.content.Context app=getApplicationContext();
+        try{vpnObservationIo.execute(()->{
+          String summary;
+          try{
+            JSONObject row=ControlVpnVerification.observeDns(app,baseline);
+            JSONArray list=row.getJSONArray("observed_resolvers");
+            java.util.List<String> resolvers=new java.util.ArrayList<>();
+            for(int i=0;i<list.length();i++)resolvers.add(list.getString(i));
+            summary="Observed recursive resolvers: "+String.join(", ",resolvers);
+            summary+="\nDNS records requested: "+
+                (row.optBoolean("a_query_observed")?(row.optBoolean("aaaa_query_observed")?"A and AAAA":"A"):"AAAA");
+            if(baseline)summary+=row.optBoolean("baseline_saved")?
+                "\nDirect baseline saved for this connection.":"\nDirect baseline not saved.";
+            else summary+=switch(row.optString("resolver_comparison","")){
+              case "same_observed_resolver_set"->"\nThe same resolvers reached the observer. That does not establish a leak.";
+              case "different_observed_resolver_set"->"\nDifferent resolvers reached the observer. That does not establish leak-free routing.";
+              case "partially_shared_resolvers"->"\nSome resolvers were shared with the direct sample.";
+              default->"\nNo matched direct sample or verified tunnel evidence.";
+            };
+            if(row.optBoolean("expected_resolver_list_checked")){
+              JSONArray unexpected=row.getJSONArray("unexpected_resolvers");
+              if(unexpected.length()==0)summary+="\nThe observed resolvers matched your configured list.";
+              else{
+                java.util.List<String> outside=new java.util.ArrayList<>();
+                for(int i=0;i<unexpected.length();i++)outside.add(unexpected.getString(i));
+                summary+="\nUnexpected DNS resolvers: "+String.join(", ",outside);
+              }
+            }
+          }catch(Exception unavailable){
+            summary="No authoritative DNS observation. Check the delegated zone, observer and current network.";
+          }
+          final String message=summary;
+          runOnUiThread(()->{
+            if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("DNS evidence").setMessage(message)
+                .setPositiveButton("Close",null).show();
+          });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("DNS observation unavailable.");}
+      }).show();
+  }
+  private static String vpnAddressComparison(JSONObject evidence){
+    switch(evidence.optString("dual_stack_egress")){
+      case "both_public_addresses_changed":return "Both public addresses changed.";
+      case "unchanged_public_address_detected":return "At least one public address stayed the same.";
+      case "one_or_more_families_unobserved":return "Could not compare both IPv4 and IPv6.";
+      default:return "No valid dual-stack comparison.";
+    }
+  }
   private void showVpnSustainedMeasurement(boolean baseline){
     new AlertDialog.Builder(this).setTitle(baseline?"Record longer normal baseline":"Compare longer VPN sample")
       .setMessage("This deliberate network test contacts ipify and Cloudflare and downloads up to 512 MiB over about 30 seconds. "+
@@ -786,7 +1242,7 @@ public final class MainActivity extends Activity {
         try{
           JSONObject evidence=ControlVpnVerification.measureSustained(getApplicationContext(),baseline);
           StringBuilder out=new StringBuilder();
-          out.append("Observed throughput: ").append(String.format(java.util.Locale.ROOT,"%.2f",evidence.optDouble("sample_mbps"))).append(" Mbps")
+          out.append("Observed download throughput: ").append(String.format(java.util.Locale.ROOT,"%.2f",evidence.optDouble("sample_mbps"))).append(" Mbps")
             .append("\nDuration: ").append(String.format(java.util.Locale.ROOT,"%.1f",evidence.optDouble("sample_seconds"))).append(" s")
             .append("\nDownloaded: ").append(evidence.optLong("sample_bytes")/(1024*1024)).append(" MiB")
             .append("\nComplete stable window: ").append(evidence.optBoolean("complete_window")?"yes":"no");
@@ -795,9 +1251,11 @@ public final class MainActivity extends Activity {
           else if(evidence.optBoolean("baseline_available")){
             out.append("\nMeasured ratio: ").append(Math.round(evidence.optDouble("speed_ratio")*100)).append("%")
               .append("\nPublic IPv4 replacement: ").append(evidence.optBoolean("ip_replacement_verified")?"observed":"not verified")
-              .append("\nMatched sample meets 75% target: ").append(evidence.optBoolean("matched_30_second_sample_threshold_met")?"yes":"not established");
+              .append("\nPublic IPv6 replacement: ").append(evidence.optBoolean("ipv6_replacement_verified")?"observed":"not verified")
+              .append("\n").append(vpnAddressComparison(evidence))
+              .append("\nMatched download meets 75% target: ").append(evidence.optBoolean("matched_30_second_sample_threshold_met")?"yes":"not established");
           }else out.append("\nNo comparable recent baseline.");
-          report=out+"\n\nThis is scoped 30-second evidence, not proof of indefinite performance or leak-free routing.";
+          report=out+"\n\nUpload was not measured. This download sample does not verify the bidirectional speed target or leak-free routing.";
         }catch(Exception failure){report="Longer throughput check did not establish a result. "+failure.getClass().getSimpleName();}
         String result=report;runOnUiThread(()->{
           if(!destroyed)new AlertDialog.Builder(this).setTitle("Longer VPN test evidence").setMessage(result).setPositiveButton("Close",null).show();
@@ -808,203 +1266,446 @@ public final class MainActivity extends Activity {
   private void showVpnDetails(){
     try{
       JSONObject tunnel=ControlPrivateVpn.status(this);
-      boolean active=tunnel.optBoolean("active",false);
-      boolean configured=tunnel.optBoolean("configuration_present",false);
-      boolean handshake=tunnel.optBoolean("peer_reachability_verified",false);
-      long lastHandshake=tunnel.optLong("last_real_peer_handshake_ms",0);
-      long rx=tunnel.optLong("real_bytes_received",0),tx=tunnel.optLong("real_bytes_sent",0);
-
-      ScrollView scroll=new ScrollView(this);
-      scroll.setFillViewport(true);
-      scroll.setBackgroundColor(DesignSystem.BG);
-      LinearLayout content=v();
-      pad(content,18,21);
-      scroll.addView(content);
-      LinearLayout hero=card();
-      hero.setBackground(DesignSystem.gradient(this,
-          active?0xFF134A56:0xFF342650,0xFF151D37,25));
-      LinearLayout brand=h();brand.setGravity(Gravity.CENTER_VERTICAL);
-      brand.addView(squareIcon("shield",active?DesignSystem.TEAL:DesignSystem.PURPLE));
-      LinearLayout copy=v();copy.setPadding(dp(14),0,0,0);
-      wide(copy,eyebrow("ASTERION / NETWORK"));
-      margin(copy,t("Private connection",22,DesignSystem.TEXT,true),8);
-      brand.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-      wide(hero,brand);gap(hero,22);
-      String mainState=active?(handshake?
-          "Tunnel active · Peer verified":"Tunnel active · Awaiting real peer handshake"):
-          configured?"VPN ready to connect":"VPN not configured";
-      TextView stateText=t(mainState,15,handshake?DesignSystem.TEAL:
-          active?DesignSystem.WARNING:DesignSystem.MUTED,true);
-      stateText.setMaxLines(3);wide(hero,stateText);
-      gap(hero,11);
-      wide(hero,t(active?
-          "Live tunnel state from Android's WireGuard backend, not a simulated connection.":
-          "A free provider can be enrolled in-app. Connection and routing must be verified after activation.",
-          12,DesignSystem.MUTED,false));
-      wide(content,hero);gap(content,13);
-
-      LinearLayout proof=card();
-      rowTitle(proof,"Live tunnel evidence",
-          "Actual WireGuard runtime information, no estimated traffic",
-          icon("activity",DesignSystem.TEAL,23));
-      gap(proof,13);
-      wide(proof,t("Backend  •  WireGuard Go",12,DesignSystem.MUTED,false));
-      gap(proof,9);
-      wide(proof,t("Encrypted configuration  •  "+
-          (configured?"Safely stored":"Not registered"),12,DesignSystem.TEXT,false));
-      String enrollment=tunnel.optString("provider_enrollment_state","not_started");
-      if("registering".equals(enrollment)||"outcome_unknown".equals(enrollment)||
-          "failed_or_unknown".equals(enrollment)){
-        gap(proof,9);
-        wide(proof,t("Provider enrollment  •  "+
-            ("registering".equals(enrollment)?"Registration in progress":
-                "Previous registration not confirmed; no automatic retry"),
-            12,DesignSystem.WARNING,false));
+      boolean active=tunnel.optBoolean("active"),full=tunnel.optBoolean("full_tunnel_owner_approved");
+      boolean systemVpn=!active&&activeVpnRoute();
+      boolean changing=tunnel.optBoolean("transition_in_progress");
+      boolean regionalAvailable=!active&&!systemVpn&&ControlPrivateVpn.regionalDefaultAvailable(this);
+      OwnerWorkspace page=new OwnerWorkspace(this,"Public IP and location");
+      LinearLayout privacy=card();
+      rowTitle(privacy,"Public IP and location",null,icon("globe",DesignSystem.TEAL,23));
+      gap(privacy,12);
+      String current=changing?"Connection changing…":
+        systemVpn?"Another Android VPN is active. Its public exit has not been checked here.":
+        active?(tunnel.optBoolean("active_profile_verified")?
+          full?"Connected. Public exit not checked.":"Private routes only. Public location is not protected.":
+          "VPN active; the current connection could not be verified."):
+        regionalAvailable?"Not connected":"No regional connection is set up on this device.";
+      TextView publicStatus=t(current,19,DesignSystem.TEXT,true);wide(privacy,publicStatus);
+      TextView exitEvidence=t("",13,DesignSystem.MUTED,false);
+      exitEvidence.setVisibility(View.GONE);wide(privacy,exitEvidence);
+      gap(privacy,9);
+      wide(privacy,t("Control picks an eligible connection automatically and checks whether both public IPs appear in a different country.",13,DesignSystem.MUTED,false));
+      if(regionalAvailable){
+        gap(privacy,6);
+        wide(privacy,t("Connect checks your addresses with ipify and Cloudflare before and after connecting. If needed, your paired Windows connection requests access using a phone-generated public key. No GPS is accessed.",12,DesignSystem.MUTED,false));
       }
-      gap(proof,9);
-      String handshakeLabel=lastHandshake>0?
-          new java.util.Date(lastHandshake).toString():
-          "No handshake reported";
-      wide(proof,t("Last real handshake  •  "+handshakeLabel,
-          12,DesignSystem.TEXT,false));
-      gap(proof,9);
-      wide(proof,t("Transferred  •  "+(rx/1024)+" KB received / "+
-          (tx/1024)+" KB sent",12,DesignSystem.TEXT,false));
-      gap(proof,9);
-      wide(proof,t("Exit-IP replacement  •  Not yet measured",
-          12,DesignSystem.WARNING,false));
-      if(tunnel.has("peer_statistics_error_code")&&
-          !tunnel.optString("peer_statistics_error_code","").isEmpty()){
-        gap(proof,9);
-        wide(proof,t("Tunnel telemetry unavailable · "+
-            tunnel.optString("peer_statistics_error_code"),
-            11,DesignSystem.WARNING,false));
+      if(!changing){
+        gap(privacy,12);
+        if(active||systemVpn)button(privacy,"Check location","globe",true,()->{page.dialog.dismiss();showVpnVerification();});
+        else if(regionalAvailable)button(privacy,"Connect","shield",true,()->{page.dialog.dismiss();beginDefaultRegionalExit();});
       }
-      wide(content,proof);gap(content,12);
-
-      LinearLayout controls=card();
-      rowTitle(controls,"Connection controls",
-          "Your phone owns the tunnel and its permissions",
-          icon("shield",DesignSystem.PURPLE,23));
-      gap(controls,16);
-      final AlertDialog[] popup=new AlertDialog[1];
-      Runnable close=()->{if(popup[0]!=null)popup[0].dismiss();};
+      page.add(page.body,privacy);
+      if(active&&full&&!changing){
+        if(ControlPrivateVpn.canSwitchProtected(this)&&ControlPrivateVpn.defaultProtectedAlternative(this)!=null)
+          page.row("globe","Change location","Use the next eligible location automatically",()->{
+            page.dialog.dismiss();switchDefaultRegion();
+          });
+        else if(!tunnel.optBoolean("android_blocks_traffic_without_vpn")&&ControlPrivateVpn.defaultProtectedAlternative(this)!=null)
+          page.row("shield","Protect location changes","Use Android’s block-without-VPN setting during handoff",()->{
+            page.dialog.dismiss();showProtectedSwitchSetup();
+          });
+      }
       if(active){
-        button(controls,"Disconnect VPN","power",true,()->{
-          close.run();ControlPrivateVpn.disconnect(this,this::toast);
-        });
-      }else if(configured){
-        button(controls,"Connect encrypted tunnel","shield",true,()->{
-          close.run();requestVpnConsentAndConnect();
-        });
-      }else{
-        button(controls,"Configure free VPN automatically","shield",true,()->{
-          close.run();showFreeVpnConfigSetup();
+        boolean blocks=tunnel.optBoolean("android_blocks_traffic_without_vpn");
+        page.row("power","Disconnect",blocks?"Android will still block access without a VPN":"Return to your direct connection",()->{
+          Runnable stop=()->{
+            page.dialog.dismiss();ControlPrivateVpn.disconnect(this,message->{
+              if(!destroyed){toast(message);showVpnDetails();}
+            });
+          };
+          try{
+            if(ControlPrivateVpn.status(this).optBoolean("android_blocks_traffic_without_vpn"))
+              new AlertDialog.Builder(this).setTitle("Disconnect the VPN?")
+                .setMessage("Android will continue blocking internet traffic without a VPN. This also clears Control’s saved approval to restart this profile.")
+                .setNegativeButton("Keep VPN",null).setPositiveButton("Disconnect",(d,w)->stop.run()).show();
+            else stop.run();
+          }catch(Exception unavailable){toast("VPN protection state unavailable. No disconnect was requested.");}
         });
       }
-      gap(controls,10);
-      button(controls,"Verify public IP and real speed","activity",false,()->{
-        close.run();showVpnVerification();
+      page.heading("More");
+      if(!active&&!systemVpn&&!changing)
+        page.row("folder","Provider files","Optional: import or select a WireGuard profile",()->{
+          page.dialog.dismiss();showVpnProviderFiles();
+        });
+      if(systemVpn)page.row("settings","Android VPN settings","Inspect Android’s existing connection; Control will not replace it",()->{
+        try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}
+        catch(Exception unavailable){toast("Android VPN settings unavailable.");}
       });
-      gap(controls,10);
-      button(controls,"Advanced WireGuard peer settings","settings",false,()->{
-        close.run();showVpnImportType();
+      page.row("settings","Android location settings","Manage actual location access separately from the VPN",()->{
+        try{startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));}
+        catch(Exception unavailable){toast("Android location settings unavailable.");}
       });
-      gap(controls,10);
-      button(controls,"Tor network","shield",false,()->{close.run();ControlTorRoute.panel(this);});
-      wide(content,controls);gap(content,12);
-      wide(content,t(
-        "Cloudflare WARP is an external provider with its own terms. "+
-        "Exit country, automatic address rotation, and a 75% speed ratio "+
-        "are not guaranteed. These require actual device measurements.",
-        11,DesignSystem.MUTED,false));
-      popup[0]=new AlertDialog.Builder(this)
-        .setView(scroll).setNegativeButton("Close",null).create();
-      popup[0].show();
-      android.view.Window window=popup[0].getWindow();
-      if(window!=null)window.setLayout(
-          Math.min(getResources().getDisplayMetrics().widthPixels-dp(20),dp(540)),
-          Math.min(getResources().getDisplayMetrics().heightPixels-dp(85),dp(680)));
-    }catch(Exception e){
-      toast("VPN status unavailable: "+e.getClass().getSimpleName());
-    }
+      page.row("activity","Connection details","Windows link, route and tunnel evidence",()->{page.dialog.dismiss();showVpnConnectionEvidence(tunnel);});
+      page.show();
+      Runnable showLatest=new Runnable(){
+        @Override public void run(){
+          if(destroyed||!page.dialog.isShowing())return;
+          if(remoteHostResumed){
+            applyExitSummary(publicStatus,exitEvidence,current,active,full);
+          }else{
+            publicStatus.setText(current);publicStatus.setTextColor(DesignSystem.TEXT);
+            exitEvidence.setVisibility(View.GONE);
+          }
+          // Revalidate local route and freshness only. Never send another probe from here.
+          handler.postDelayed(this,2500);
+        }
+      };
+      page.dialog.setOnDismissListener(dialog->handler.removeCallbacks(showLatest));
+      showLatest.run();
+    }catch(Exception e){toast("VPN status unavailable.");}
   }
-  private void showFreeVpnConfigSetup(){
-    if(ControlFreeVpnProvisioner.busy()){
-      toast("The real provider enrollment is already running");return;
-    }
-    new AlertDialog.Builder(this)
-      .setTitle("Activate Asterion Free VPN")
-      .setMessage("Asterion will automatically generate a private WireGuard key on your phone, register a free Cloudflare WARP tunnel, and securely store the configuration in Android Keystore. No account creation, profile download or manual setup is required.\n\n"+
-        "Cloudflare is an external provider. By tapping Agree & configure, you accept Cloudflare's terms for the free service. The connection is subject to provider availability and there is no guaranteed country, IP rotation or speed.\n\n"+
-        "Android may still ask you to approve the VPN connection. The saved pairing and data are preserved, but connectivity must be checked after activation. If a previous registration was unconfirmed, a new attempt may create another provider registration.")
-      .setPositiveButton("Agree & configure",(dialog,which)->
-        ControlFreeVpnProvisioner.enroll(this,this::toast,
-          this::requestVpnConsentAndConnect))
-      .setNeutralButton("Provider terms",(dialog,which)->{
-        try{startActivity(new Intent(Intent.ACTION_VIEW,
-          Uri.parse("https://www.cloudflare.com/application/terms/")));}
-        catch(Exception error){toast("Could not open provider terms");}
-      })
-      .setNegativeButton("Not now",null).show();
+  private void showVpnProviderFiles(){
+    try{
+      if(activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("transition_in_progress")){
+        toast("Disconnect the VPN before changing provider files.");showVpnDetails();return;
+      }
+      OwnerWorkspace page=new OwnerWorkspace(this,"Provider files");
+      page.add(page.body,page.text("Use a WireGuard .conf from your VPN provider. The file may contain a private key. Control reads it from Android's picker, encrypts the saved profile on this phone and does not send its contents to Windows or any website.",14,DesignSystem.MUTED,false));
+      page.row("folder","Import WireGuard file","Save a dual-stack profile without connecting",()->{
+        String[] countries=Locale.getISOCountries();
+        java.util.Arrays.sort(countries,Comparator.comparing(this::exitCountryName));
+        String[] labels=new String[countries.length];
+        for(int i=0;i<countries.length;i++)labels[i]=exitCountryName(countries[i])+" ("+countries[i]+")";
+        new AlertDialog.Builder(this).setTitle("Which country did your provider list?")
+          .setItems(labels,(choice,index)->{
+            pendingProviderCountry=countries[index];
+            try{startActivityForResult(VpnProviderDocument.picker(),VPN_PROVIDER_DOCUMENT_REQUEST);page.dialog.dismiss();}
+            catch(Exception unavailable){pendingProviderCountry="";toast("Android's file picker is unavailable.");}
+          }).setNegativeButton("Cancel",null).show();
+      });
+      for(String label:ControlPrivateVpn.providerDocumentNames(this)){
+        String country=ControlPrivateVpn.savedExitTarget(this,label);
+        page.row("globe",label,"Declared country: "+exitCountryName(country),()->{
+          try{ControlPrivateVpn.selectProviderDocument(this,label);page.dialog.dismiss();showVpnDetails();}
+          catch(Exception unavailable){toast("The saved profile could not be selected. Existing settings are unchanged.");}
+        });
+      }
+      page.show();
+    }catch(Exception unavailable){toast("Provider files are unavailable.");}
   }
-  private void showVpnImportType(){
-    final String[] options={"Private-device split routes (recommended)",
-      "Full-device tunnel (requires extra consent)"};
-    new AlertDialog.Builder(this).setTitle("WireGuard traffic scope")
-      .setItems(options,(d,which)->showVpnImportMethod(which==1))
-      .setNegativeButton("Cancel",null).show();
-  }
-  private void showVpnImportMethod(boolean fullTunnel){
-    String[] methods={"Select a local WireGuard .conf file",
-                      "Paste WireGuard configuration"};
-    new AlertDialog.Builder(this)
-      .setTitle("Import WireGuard inside Control")
-      .setItems(methods,(d,which)->{
-        if(which==1){showVpnImportEditor(fullTunnel);return;}
-        pendingVpnFullTunnel=fullTunnel;
-        Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        picker.addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType("*/*");
-        try{startActivityForResult(picker,VPN_IMPORT_REQUEST);}
-        catch(Exception error){toast("Android file picker unavailable");}
-      }).setNegativeButton("Cancel",null).show();
-  }
-  private void showVpnImportEditor(boolean fullTunnel){
-    final EditText editor=new EditText(this);
-    editor.setHint("[Interface]\nPrivateKey = ...\nAddress = ...\n\n[Peer]\nPublicKey = ...\nAllowedIPs = ...\nEndpoint = ...");
-    editor.setSingleLine(false);editor.setMinLines(6);editor.setMaxLines(11);
-    editor.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-    editor.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
-    editor.setTextSize(12f);editor.setPadding(dp(14),dp(12),dp(14),dp(12));
-    String message=fullTunnel?
-      "Full-device routing may replace another VPN and change how all apps access the internet. The owner must approve Android's VPN prompt.":
-      "Only the private routes declared by the configuration will enter this encrypted tunnel. Existing Control access remains available without it.";
-    new AlertDialog.Builder(this).setTitle("Import encrypted WireGuard profile")
-      .setMessage(message).setView(editor)
-      .setNegativeButton("Cancel",(d,w)->editor.setText(""))
-      .setPositiveButton("Import",(d,w)->{
+  private void importVpnProviderDocument(Uri uri,String country){
+    if(uri==null||!VpnEvidencePolicy.validExitCountry(country))return;
+    if(activeVpnRoute()){toast("Disconnect the existing VPN first.");return;}
+    try{vpnObservationIo.execute(()->{
+      String text;
+      try{text=VpnProviderDocument.read(getContentResolver(),uri);}
+      catch(Exception unreadable){runOnUiThread(()->{
+        if(!destroyed){toast("Could not read the selected WireGuard file.");showVpnDetails();}
+      });return;}
+      runOnUiThread(()->{
+        if(destroyed||foregroundActivity()!=this)return;
         try{
-          ControlPrivateVpn.importLocally(this,editor.getText().toString(),fullTunnel);
-          toast("Encrypted VPN profile imported. Connect when ready.");
-        }catch(Exception e){
-          toast("VPN config rejected: "+e.getClass().getSimpleName());
-        }finally{editor.setText("");}
+          if(activeVpnRoute())throw new IllegalStateException("Another VPN is active");
+          ControlPrivateVpn.importProviderDocument(this,text,country);
+          toast("Provider file saved on this phone. No connection started.");
+        }catch(Exception rejected){toast("Could not save this profile. Use a current WireGuard file with IPv4, IPv6 and DNS; disconnect any active VPN.");}
+        showVpnDetails();
+      });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Provider file import is unavailable.");}
+  }
+
+  private void applyExitSummary(TextView status,TextView detail,String initial,boolean wasActive,boolean full){
+    ControlVpnVerification.ExitSummary summary=ControlVpnVerification.currentExitSummary(this);
+    if(summary==null){
+      String current=initial;
+      if(wasActive&&full&&!activeVpnRoute())current="VPN route unavailable. Public exit not verified.";
+      status.setText(current);status.setTextColor(DesignSystem.TEXT);
+      detail.setText("");detail.setVisibility(View.GONE);
+      return;
+    }
+    boolean foreign="foreign_exit_observed".equals(summary.outcome());
+    String where=VpnEvidencePolicy.validExitCountry(summary.country())?exitCountryName(summary.country()):"Not established";
+    status.setText(switch(summary.outcome()){
+      case "foreign_exit_observed"->"Foreign exit observed: "+where;
+      case "wrong_country"->"Requested country not reached";
+      case "same_country"->"Public country stayed the same";
+      case "country_family_conflict"->"IPv4 and IPv6 report different countries";
+      case "address_replacement_unverified"->"Foreign exit observed · IP replacement incomplete";
+      default->"Country change not established";
+    });
+    status.setTextColor(foreign?DesignSystem.TEAL:DesignSystem.WARNING);
+    detail.setText("Last check on this connection: "+where+(summary.family().isEmpty()?"":" ("+summary.family()+")")+
+      ". This does not verify how a particular site sees your location.");
+    detail.setVisibility(View.VISIBLE);
+  }
+  private void showVpnConnectionEvidence(JSONObject tunnel){
+    OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection details");
+    boolean active=tunnel.optBoolean("active");
+    page.heading("Control access");
+    page.add(page.body,page.text(!active?"Not measured with VPN off.":tunnel.optBoolean("control_coexistence_roundtrip_verified")?
+      "Windows link verified in both directions.":"Waiting for a verified Windows return connection.",14,DesignSystem.TEXT,true));
+    page.heading("Tunnel");
+    page.add(page.body,page.text(active?"WireGuard running":"WireGuard stopped",14,DesignSystem.TEXT,true));
+    page.add(page.body,page.text(tunnel.optBoolean("peer_reachability_verified")?"Peer handshake verified.":"Peer handshake not verified.",13,DesignSystem.MUTED,false));
+    page.add(page.body,page.text("Data transferred: "+tunnel.optLong("real_bytes_received",0)/1024+
+        " KiB received / "+tunnel.optLong("real_bytes_sent",0)/1024+" KiB sent",13,DesignSystem.MUTED,false));
+    if(!tunnel.optString("error_code","").isEmpty())
+      page.add(page.body,page.text("Connection issue: "+tunnel.optString("error_code").replace('_',' '),13,DesignSystem.WARNING,false));
+    page.show();
+  }
+  private String exitCountryName(String country){return new Locale("",country).getDisplayCountry();}
+  private void beginDefaultRegionalExit(){
+    try{
+      if(activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("transition_in_progress")){
+        showVpnDetails();return;
+      }
+      if(!ControlPrivateVpn.regionalDefaultAvailable(this)){
+        toast("No regional connection is set up. Nothing was started.");showVpnDetails();return;
+      }
+      boolean checkManagedFirst=!ControlPrivateVpn.hasSavedRegionalDefault(this);
+      OwnerWorkspace progress=new OwnerWorkspace(this,"Checking location");
+      progress.add(progress.body,progress.text(checkManagedFirst?"Checking whether a regional relay is configured…":
+        "Checking your direct public addresses…",16,DesignSystem.TEXT,true));
+      progress.show();
+      try{vpnObservationIo.execute(()->{
+        JSONObject observed=null;
+        String offered="",failure="";
+        try{
+          if(checkManagedFirst)offered=ManagedRegionalProvisioner.configuredCountry(getApplicationContext());
+          observed=ControlVpnVerification.observeExit(getApplicationContext());
+        }catch(ManagedRegionalProvisioner.Rejected unavailable){failure=unavailable.getMessage();}
+        catch(Exception unavailable){if(checkManagedFirst&&offered.isEmpty())
+          failure="Could not check the regional relay on your paired computer.";}
+        final JSONObject direct=observed;
+        final String relayCountry=offered,preflightFailure=failure;
+        runOnUiThread(()->{
+          if(destroyed||!progress.dialog.isShowing())return;
+          progress.dialog.dismiss();
+          try{
+            if(!preflightFailure.isEmpty()){toast(preflightFailure);showVpnDetails();return;}
+            if(direct==null||!"normal_baseline".equals(direct.optString("exit_comparison"))||
+                direct.optLong("direct_evidence_epoch",-1)<0||
+                !"IPv4 and IPv6".equals(direct.optString("country_observed_address_family"))){
+              ControlPrivateVpn.DefaultRegionalConnection imported=ControlPrivateVpn.importedProviderConnection(this);
+              if(imported==null){toast("Could not verify your current country on both IP addresses. Nothing was started.");showVpnDetails();return;}
+              confirmImportedProviderWithoutBaseline(imported);return;
+            }
+            String country=direct.getString("observed_country_code");
+            long epoch=direct.getLong("direct_evidence_epoch");
+            ControlPrivateVpn.DefaultRegionalConnection plan=ControlPrivateVpn.prepareRegionalDefault(this,country);
+            if(plan!=null)continueDefaultRegionalExit(plan,country,epoch);
+            else if(country.equals(relayCountry)){
+              toast("The default relay is in your current country. No tunnel was started.");showVpnDetails();
+            }else prepareManagedRegionalExit(country,epoch);
+          }catch(Exception unavailable){clearPendingExitCheck();toast("The private connection could not start.");showVpnDetails();}
+        });
+      });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Location check unavailable.");}
+    }catch(Exception unavailable){toast("Private connection unavailable.");}
+  }
+  private void prepareManagedRegionalExit(String country,long epoch)throws Exception{
+    ManagedRegionalProvisioner.Pending attempt=ControlPrivateVpn.reserveManagedDefault(this);
+    OwnerWorkspace progress=new OwnerWorkspace(this,"Preparing a different location");
+    progress.add(progress.body,progress.text("Checking regional availability through the paired computer…",16,DesignSystem.TEXT,true));
+    progress.show();
+    try{vpnObservationIo.execute(()->{
+      ManagedRegionalProvisioner.Lease lease=null;
+      String error="The paired regional service did not return a usable connection.";
+      boolean ended=false;
+      try{lease=ManagedRegionalProvisioner.request(getApplicationContext(),attempt,country);}
+      catch(ManagedRegionalProvisioner.EnrollmentEnded retired){ended=true;error=retired.getMessage();}
+      catch(ManagedRegionalProvisioner.Rejected unavailable){error=unavailable.getMessage();}
+      catch(Exception unavailable){}
+      final ManagedRegionalProvisioner.Lease admitted=lease;
+      final String issue=error;
+      final boolean retired=ended;
+      runOnUiThread(()->{
+        if(destroyed||!progress.dialog.isShowing())return;
+        progress.dialog.dismiss();
+        if(admitted==null){
+          if(retired)try{ControlPrivateVpn.forgetEndedRegionalAttempt(this,attempt);}
+          catch(Exception unavailable){toast("The retired request could not be cleared.");showVpnDetails();return;}
+          toast(issue);showVpnDetails();return;
+        }
+        try{continueDefaultRegionalExit(ControlPrivateVpn.acceptManagedDefault(this,attempt,admitted,country,epoch),country,epoch);}
+        catch(Exception unavailable){toast("The regional connection could not be prepared. No tunnel was started.");showVpnDetails();}
+      });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Regional connection unavailable.");}
+  }
+
+  private void confirmImportedProviderWithoutBaseline(ControlPrivateVpn.DefaultRegionalConnection plan){
+    new AlertDialog.Builder(this).setTitle("Try the saved provider connection?")
+      .setMessage("Control could not verify your direct country on both IP addresses. This saved profile declares "+
+        exitCountryName(plan.country())+". If you continue, Control will check that the tunnel's IPv4 and IPv6 both report that country. It cannot prove a country change or IP replacement without the direct baseline.")
+      .setNegativeButton("Cancel",(d,w)->showVpnDetails()).setPositiveButton("Connect",(d,w)->{
+        pendingExitProfile=plan.profile();pendingExitCountry=plan.country();
+        pendingDirectCountry="";pendingDirectExitEpoch=-1L;pendingProviderWithoutBaseline=true;
+        requestVpnConsentAndConnect();
       }).show();
   }
-  private void requestVpnConsentAndConnect(){
+  private void continueDefaultRegionalExit(ControlPrivateVpn.DefaultRegionalConnection plan,String directCountry,long epoch){
+    pendingExitProfile=plan.profile();pendingExitCountry=plan.country();
+    pendingDirectCountry=directCountry;pendingDirectExitEpoch=epoch;pendingProviderWithoutBaseline=false;
+    requestVpnConsentAndConnect();
+  }
+  private void clearPendingExitCheck(){
+    pendingExitProfile="";pendingExitCountry="";pendingDirectCountry="";pendingDirectExitEpoch=-1L;pendingProviderWithoutBaseline=false;
+  }
+  private void showProtectedSwitchSetup(){
+    new AlertDialog.Builder(this).setTitle("Protect traffic during a country switch")
+      .setMessage("Android’s Always-on VPN and Block connections without VPN settings pause ordinary traffic during a switch. "+
+        "Control needs a verified Windows relay instead of a paired LAN exception. "+
+        "If you enable both settings, this exact approved profile can also resume when Android restarts the VPN. Other apps may have no internet until the tunnel comes up.")
+      .setNegativeButton("Cancel",(d,w)->showVpnDetails())
+      .setPositiveButton("Open Android VPN settings",(d,w)->{
+        try{
+          if(!ControlPrivateVpn.rememberForAndroidLockdown(this)){toast("Start a verified full-phone profile first.");return;}
+          startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));
+        }catch(Exception unavailable){toast("Android VPN settings could not be opened.");}
+      }).show();
+  }
+  private void switchDefaultRegion(){
     try{
+      ControlPrivateVpn.RegionalExit choice=ControlPrivateVpn.defaultProtectedAlternative(this);
+      if(choice==null||!ControlPrivateVpn.canSwitchProtected(this)){toast("No alternative location is ready.");showVpnDetails();return;}
+      new AlertDialog.Builder(this).setTitle("Change location?")
+        .setMessage("Control will try "+exitCountryName(choice.country())+
+          " and check both public IPs using ipify and Cloudflare. Internet access may briefly pause.")
+        .setNegativeButton("Cancel",(d,w)->showVpnDetails()).setPositiveButton("Change location",(dialog,which)->{
+          OwnerWorkspace progress=new OwnerWorkspace(this,"Changing location");
+          progress.add(progress.body,progress.text("Checking the old and new exit and the Windows relay…",15,DesignSystem.TEXT,true));
+          progress.show();
+          ControlPrivateVpn.switchProtected(this,choice,result->{
+            if(destroyed)return;
+            if(progress.dialog.isShowing())progress.dialog.dismiss();
+            new AlertDialog.Builder(this).setTitle("Location change result").setMessage(result)
+              .setPositiveButton("Done",(d,w)->showVpnDetails()).show();
+          });
+        }).show();
+    }catch(Exception unavailable){toast("Could not find an alternative location.");showVpnDetails();}
+  }
+  private android.widget.RadioButton scopeOption(int id,String title,String description){
+    android.widget.RadioButton option=new android.widget.RadioButton(this);
+    option.setId(id);option.setText(title+"\n"+description);option.setTextSize(14);option.setTextColor(DesignSystem.TEXT);
+    option.setButtonTintList(android.content.res.ColorStateList.valueOf(DesignSystem.PURPLE));
+    option.setPadding(dp(12),dp(12),dp(12),dp(12));option.setMinimumHeight(dp(88));
+    option.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,14));return option;
+  }
+  private void requestVpnConsentAndConnect(){
+    requestVpnConsentAndConnect(true);
+  }
+  private void requestVpnConsentAndConnect(boolean keepLan){
+    try{
+      pendingVpnKeepLan=true;
       Intent permission=ControlPrivateVpn.consentIntent(this);
       if(permission!=null){
-        new AlertDialog.Builder(this).setTitle("Android VPN approval")
-          .setMessage("Android will request permission to activate Asterion Private. If another VPN is running, it may be displaced. No VPN is activated without your approval.")
-          .setNegativeButton("Cancel",null)
-          .setPositiveButton("Continue",(d,w)->startActivityForResult(permission,VPN_REQUEST))
-          .show();
+        startActivityForResult(permission,VPN_REQUEST);
+      }else connectPreservedVpn();
+    }catch(Exception e){clearPendingExitCheck();toast("Unable to start VPN: "+e.getClass().getSimpleName());}
+  }
+  private void connectPreservedVpn(){
+    final String expectedProfile=pendingExitProfile,targetCountry=pendingExitCountry,directCountry=pendingDirectCountry;
+    final long directEpoch=pendingDirectExitEpoch;
+    final boolean noDirectBaseline=pendingProviderWithoutBaseline;
+    clearPendingExitCheck();
+    boolean exactImported=false;
+    if(noDirectBaseline){
+      try{
+        ControlPrivateVpn.DefaultRegionalConnection current=ControlPrivateVpn.importedProviderConnection(this);
+        exactImported=current!=null&&expectedProfile.equals(current.profile())&&targetCountry.equals(current.country());
+      }catch(Exception unavailable){}
+    }
+    if(expectedProfile.isEmpty()||(noDirectBaseline?!exactImported:!ControlVpnVerification.sameDirectCountryBaseline(this,directCountry,directEpoch))){
+      toast("The location check expired or the network changed. Connect again.");return;
+    }
+    OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection");
+    TextView title=page.text("Connecting…",23,DesignSystem.TEXT,true);
+    page.add(page.body,title);page.gap(12);
+    TextView details=page.text("Checking the saved Windows pairing, tunnel and return connection.",14,DesignSystem.MUTED,false);
+    page.add(page.body,details);page.gap(18);
+    android.widget.ProgressBar progress=new android.widget.ProgressBar(this);page.body.addView(progress,new LinearLayout.LayoutParams(dp(42),dp(42)));
+    LinearLayout actions=v();actions.setVisibility(View.GONE);
+    settingRow(actions,"refresh","Recheck connection","Check the current exit or try Connect again",()->{
+      page.dialog.dismiss();
+      try{
+        if(ControlPrivateVpn.status(this).optBoolean("active")){showVpnVerification();return;}
+        beginDefaultRegionalExit();
+      }catch(Exception unavailable){toast("Connection status unavailable.");}
+    });
+    settingRow(actions,"devices","Repair Windows connection","Recover the existing paired link",()->{page.dialog.dismiss();fullRepair(false);});
+    settingRow(actions,"shield","VPN status","Inspect the actual tunnel and network state",()->{page.dialog.dismiss();showVpnDetails();});
+    page.add(page.body,actions);page.show();
+    final boolean[] checking={false};
+    java.util.function.Consumer<Long> verifyAdmitted=exactGeneration->{
+      checking[0]=true;
+      regionalVerificationIo.execute(()->finishVpnExitCheck(page,title,details,expectedProfile,targetCountry,directEpoch,exactGeneration,noDirectBaseline));
+    };
+    java.util.function.Consumer<String> connectionResult=message->{
+      if(destroyed)return;
+      if(!page.dialog.isShowing()){toast(message);return;}
+      progress.setVisibility(View.GONE);details.setText(message);actions.setVisibility(View.VISIBLE);
+      try{
+        JSONObject state=ControlPrivateVpn.status(this);
+        boolean up=state.optBoolean("active");
+        title.setText(checking[0]?"Checking the new public exit…":up?"An existing VPN is active":"VPN not connected");
+        title.setTextColor(DesignSystem.WARNING);
+        String code=state.optString("error_code","");
+        if(!code.isBlank()){
+          String reason=switch(code){
+            case "paired_lan_no_attached_route"->"The saved computer is not directly reachable on the current Wi-Fi or Ethernet network.";
+            case "paired_lan_proof_rejected"->"Windows rejected the existing pairing proof.";
+            case "paired_lan_worker_registration_missing"->"Windows could not find its saved phone registration.";
+            case "paired_lan_timeout","paired_lan_connection_refused"->"The Windows worker did not answer the private network check.";
+            case "paired_lan_post_activation_unverified"->"The return connection could not be confirmed after VPN activation.";
+            default->"Connection verification: "+code.replace('_',' ');
+          };
+          details.setText(message+"\n\n"+reason);
+        }
+      }catch(Exception unavailable){title.setText("Connection status unavailable");}
+      updateHealth();checkHost();
+    };
+    ControlPrivateVpn.connect(this,true,expectedProfile,verifyAdmitted,connectionResult);
+  }
+
+  private void finishVpnExitCheck(OwnerWorkspace page,TextView title,TextView details,String profile,
+                                  String target,long directEpoch,long generation,boolean noDirectBaseline){
+    String line="VPN connected. Public exit not verified.",description="Check the public exit again on a stable connection.";
+    boolean confirmed=false;
+    try{
+      JSONObject observed=ControlVpnVerification.observeExit(getApplicationContext());
+      JSONObject state=ControlPrivateVpn.status(this);
+      if(generation<0||state.optLong("tunnel_generation",-1)!=generation||!state.optBoolean("active")||
+          !profile.equals(ControlPrivateVpn.exitProfileIdentity(this))||
+          !target.equals(ControlPrivateVpn.requestedExitCountry(this))||
+          !noDirectBaseline&&observed.optLong("direct_evidence_epoch",-1)!=directEpoch){
+        line="Network changed. Public exit not verified.";
+      }else if(noDirectBaseline){
+        confirmed=VpnEvidencePolicy.importedCountryObserved(target,observed.optString("observed_ipv4_country"),
+          observed.optString("observed_ipv6_country"),observed.optString("country_observed_address_family"),
+          "control_vpn".equals(observed.optString("route_kind")),observed.optBoolean("tunnel_traffic_observed_during_measurement"),
+          observed.optBoolean("public_route_coverage"),observed.optBoolean("configured_dns_routes_covered"));
+        line=confirmed?"Public exit observed in "+exitCountryName(target):"Requested public exit not verified";
+        description="There was no comparable direct baseline. This check does not establish a country change or IP replacement.";
       }else{
-        ControlPrivateVpn.connect(this,this::toast);
+        String code=observed.optString("observed_country_code","");
+        String where=VpnEvidencePolicy.validExitCountry(code)?new Locale("",code).getDisplayCountry():"Not observed";
+        String goal=observed.optString("location_goal");
+        confirmed="foreign_exit_observed".equals(goal);
+        line=switch(goal){
+          case "foreign_exit_observed"->"Public country changed to "+where;
+          case "wrong_country"->"Requested country not reached";
+          case "same_country"->"Public country stayed the same";
+          case "country_family_conflict"->"IPv4 and IPv6 report different countries";
+          case "address_replacement_unverified"->"Foreign exit observed · IP replacement incomplete";
+          default->"Country change not established";
+        };
+        String family=observed.optString("country_observed_address_family","");
+        String location="conflict".equals(family)?
+          "IPv4: "+exitCountryName(observed.optString("observed_ipv4_country"))+
+            ". IPv6: "+exitCountryName(observed.optString("observed_ipv6_country")):
+          "Observed: "+where+(family.isEmpty()?"":" ("+family+")");
+        description=(target.isEmpty()?"":"Requested: "+exitCountryName(target)+". ")+
+          location+". "+vpnAddressComparison(observed);
       }
-    }catch(Exception e){toast("Unable to start VPN: "+e.getClass().getSimpleName());}
+    }catch(Exception ignored){}
+    final String headline=line,note=description;final boolean verified=confirmed;
+    java.util.function.Consumer<String> display=rollback->{
+      if(destroyed||!page.dialog.isShowing())return;
+      title.setText(headline);title.setTextColor(verified?DesignSystem.TEAL:DesignSystem.WARNING);
+      details.setText(details.getText()+"\n\n"+note+(rollback.isEmpty()?"":"\n"+rollback)+
+        "\nGPS was not changed or hidden by this check. A site may use a different country database or account region.");
+    };
+    if(verified)runOnUiThread(()->display.accept(""));
+    else ControlPrivateVpn.rejectUnverifiedDefault(getApplicationContext(),profile,generation,display);
   }
 
   private TextView serviceLine(LinearLayout card,String title,String iconName){LinearLayout row=h();row.setPadding(0,dp(11),0,dp(11));row.addView(icon(iconName,DesignSystem.PURPLE,20));TextView titleText=t(title,13,DesignSystem.TEXT,true);titleText.setPadding(dp(14),0,0,0);row.addView(titleText,new LinearLayout.LayoutParams(0,-2,1));TextView value=t("Checking",12,DesignSystem.MUTED,false);row.addView(value);wide(card,row);return value;}
@@ -1052,14 +1753,15 @@ public final class MainActivity extends Activity {
       .getBoolean(AgentService.PREF_REMOTE_ENABLED,false);
     String issue;
     if(direct){
-      // A native phone-outbound authenticated WSS is NOT a broken Windows
+      // A native phone-outbound authenticated WSS is a distinct route to the Windows
       // connection because optional private-LAN screen sharing is unavailable.
-      issue="Secure Asterion link connected over "+path;
+      issue=recentPhoneRoundtrip()?"Windows verified this phone on "+path:"Phone relay connected over "+path;
       if(ControlAccessibilityService.active==null)
         issue+="\nRemote touch requires Android Accessibility consent";
       if(!CaptureService.active)
         issue+="\nScreen streaming is off (Android approval required)";
-    }else if(!wanted)issue="Phone control agent is disabled";
+    }else if(recentPhoneRoundtrip())issue="Windows verified this phone on "+path;
+    else if(!wanted)issue="Phone control agent is disabled";
     else if(!AgentService.running)issue="Android Control agent is stopped";
     else if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty())
       issue="Windows private-LAN pairing is not configured";
@@ -1072,15 +1774,15 @@ public final class MainActivity extends Activity {
     if(connectionIssue!=null)connectionIssue.setText(detail);
     // Home communicates the primary state, not a permanent incident log.
     // Screen/Permissions/Incidents own capture, OS approval and stack traces.
-    String homeSummary=direct?
-      "Secure Windows link connected · "+path:
+    String homeSummary=recentPhoneRoundtrip()?"Windows verified this phone · "+path:
+      direct?"Phone relay connected · "+path:
       !wanted?"Phone access off · Enable it from Connections":
       !AgentService.running?"Phone control service stopped · Open Connections":
       "Windows link reconnecting · Open Connections for details";
     if(homeConnectionIssue!=null){
       homeConnectionIssue.setText(homeSummary);
       homeConnectionIssue.setMaxLines(2);
-      homeConnectionIssue.setTextColor(direct?DesignSystem.TEAL:
+      homeConnectionIssue.setTextColor(direct||recentPhoneRoundtrip()?DesignSystem.TEAL:
           wanted?DesignSystem.WARNING:DesignSystem.MUTED);
     }
   }
@@ -1094,6 +1796,10 @@ public final class MainActivity extends Activity {
     }else beginFullRepair(false);
   }
   private void beginFullRepair(boolean force){
+    String pending=prefs.getString("pending_repair_receipt","");
+    if(pending.matches("[a-f0-9]{32}")){
+      fullRepairInProgress=true;followRepair(pending,force);return;
+    }
     if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
       setPairingFeedback("No saved Windows pairing. Discover your existing computer; nothing was reset.");
       discoverComputer();return;
@@ -1102,73 +1808,97 @@ public final class MainActivity extends Activity {
     fullRepairTicket="";
     setPairingFeedback(force?"Force reinitialize: recovering Windows, native WebSocket and Android…":
       "Auto-repair: checking Windows, native WebSocket, Android and video…");
-    if(force){
-      // Android only: restart listener without revoking saved authorization.
-      stopService(new Intent(this,AgentService.class));
-      handler.postDelayed(()->{if(!destroyed){startAgent();submitFullRepair(force,0);}},1200);
-    }else{startAgent();submitFullRepair(force,0);}
+    startAgent();
+    registerPhone();
+    awaitRepairWorker(force,0);
   }
-  private void submitFullRepair(boolean force,int retry){
+  private void awaitRepairWorker(boolean force,int attempt){
     if(destroyed||!fullRepairInProgress)return;
     io.execute(()->{
       try{
-        JSONObject job=pcTransferRequest("/api/v1/recovery/start","POST",
-          new JSONObject().put("mode",force?"force":"auto"));
-        String ticket=job.getString("id");
+        JSONObject current=pcTransferRequest("/api/v1/recovery/status","GET",null);
+        String existing=current.optString("id","");
+        String phase=current.optString("phase","");
+        if(existing.matches("[a-f0-9]{32}")&&("running".equals(phase)||"restarting".equals(phase))){
+          runOnUiThread(()->followRepair(existing,force));return;
+        }
+      }catch(Exception offline){
         runOnUiThread(()->{
           if(destroyed||!fullRepairInProgress)return;
-          fullRepairTicket=ticket;
-          setPairingFeedback("Windows repair started · verifying worker, phone, direct WebSocket and video…");
-          if(AgentService.running)registerPhone();
-          pollFullRepair(ticket,0,force);
-        });
-      }catch(Exception e){
-        runOnUiThread(()->{
-          if(destroyed||!fullRepairInProgress)return;
-          if(retry<15){
-            setPairingFeedback("Waiting for the independent Windows worker watchdog · "+
-              (retry+1)+"/16 checks. Pairing preserved.");
-            handler.postDelayed(()->submitFullRepair(force,retry+1),4000);
+          if(attempt<15){
+            setPairingFeedback("Waiting for the Windows worker. Phone recovery is active.");
+            handler.postDelayed(()->awaitRepairWorker(force,attempt+1),4000);
           }else{
             fullRepairInProgress=false;
-            setPairingFeedback("Full recovery incomplete: Windows worker or recovery endpoint "+
-              "could not be contacted. The independent Windows watchdog must be installed. "+
-              "Existing pairing was not changed.");
+            setPairingFeedback("The Windows worker has not answered. Phone access and the saved pairing are retained.");
           }
-        });
+        });return;
       }
+      String requestId=java.util.UUID.randomUUID().toString().replace("-","");
+      if(!prefs.edit().putString("pending_repair_receipt",requestId).commit()){
+        runOnUiThread(()->{fullRepairInProgress=false;setPairingFeedback("Could not save a repair receipt on this phone.");});
+        return;
+      }
+      String ticket=requestId;
+      try{
+        JSONObject job=pcTransferRequest("/api/v1/recovery/start","POST",
+          new JSONObject().put("mode",force?"force":"auto").put("request_id",requestId));
+        String acknowledged=job.getString("id");
+        if(acknowledged.matches("[a-f0-9]{32}"))ticket=acknowledged;
+      }catch(Exception uncertain){
+        // A lost response can follow a successful launch. Only read its receipt.
+      }
+      final String check=ticket;
+      runOnUiThread(()->followRepair(check,force));
     });
+  }
+  private void followRepair(String ticket,boolean force){
+    if(destroyed||!fullRepairInProgress)return;
+    fullRepairTicket=ticket;
+    prefs.edit().putString("pending_repair_receipt",ticket).apply();
+    setPairingFeedback("Checking the Windows repair receipt…");
+    pollFullRepair(ticket,0,force);
   }
   private void pollFullRepair(String ticket,int attempt,boolean force){
     if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
     io.execute(()->{
       String phase="running",detail="Waiting for native recovery verification";
       try{
-        JSONObject result=pcTransferRequest("/api/v1/recovery/status","GET",null);
+        JSONObject result=pcTransferRequest("/api/v1/recovery/status?request_id="+ticket,"GET",null);
         if(!ticket.equals(result.optString("id")))
           throw new IllegalStateException("Different repair receipt: no replay");
         phase=result.optString("phase","running");
         JSONObject steps=result.optJSONObject("steps");
         detail="Windows: "+(steps==null?"unchecked":steps.optString("windows_worker","checking"))+
           "\nPhone: "+(steps==null?"unchecked":steps.optString("phone_listener","checking"))+
+          "\nControl link: "+(steps==null?"unchecked":steps.optString("control_link","checking"))+
+          "\nTransport: "+(steps==null?"unchecked":steps.optString("control_transport","unknown"))+
           "\nDirect WebSocket: "+(steps==null?"unchecked":steps.optString("native_websocket","checking"))+
           "\nInput: "+(steps==null?"unchecked":steps.optString("accessibility","checking"))+
           "\nVideo: "+(steps==null?"unchecked":steps.optString("live_video","checking"));
         if(result.has("error")&&!result.optString("error").isEmpty())
           detail+="\n"+result.optString("error","");
+      }catch(TransferRequestFailure e){
+        if(e.status==404&&attempt>=2){phase="unrecorded";detail="Windows has no receipt for this repair.";}
+        else detail="Waiting for the Windows repair receipt";
       }catch(Exception e){detail="Windows recovery receipt unavailable: "+e.getClass().getSimpleName();}
       final String state=phase,summary=detail;
       runOnUiThread(()->{
         if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
+        if(!"running".equals(state)&&!"restarting".equals(state))prefs.edit().remove("pending_repair_receipt").apply();
         if("verified".equals(state)){
           fullRepairInProgress=false;
-          setPairingFeedback("FULL PATH VERIFIED\n"+summary);
+          setPairingFeedback("RECOVERY CHECKS VERIFIED\n"+summary);
           ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
         }else if("permission_required".equals(state)){
           fullRepairInProgress=false;
-          setPairingFeedback("Direct Windows/phone link recovered. Android consent required.\n"+summary);
-          if(!CaptureService.active)beginCapture();
-        }else if("partial".equals(state)||"failed".equals(state)||"stale".equals(state)||attempt>=45){
+          setPairingFeedback("Windows/phone link verified. Android consent required.\n"+summary);
+          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
+        }else if("link_verified".equals(state)){
+          fullRepairInProgress=false;
+          setPairingFeedback("Control link verified. Remaining components not verified.\n"+summary);
+          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
+        }else if("partial".equals(state)||"failed".equals(state)||"unrecorded".equals(state)||"stale".equals(state)||attempt>=45){
           fullRepairInProgress=false;
           setPairingFeedback("Full repair NOT verified. Pairing preserved.\n"+summary);
           updateConnectionIssue();
@@ -1198,8 +1928,12 @@ public final class MainActivity extends Activity {
     if(prefs.getString("url","").isEmpty())
       button(summary,"Find Windows computer","devices",true,this::discoverComputer);
     else button(summary,"Auto-repair connection","refresh",true,()->fullRepair(false));
-    gap(summary,9);button(summary,"Force reinitialize all components","power",false,()->fullRepair(true));
-    gap(summary,9);button(summary,"Cycle status","check",false,this::showCycleStatus);
+    gap(summary,9);
+    LinearLayout recovery=v();recovery.setVisibility(View.GONE);
+    button(summary,"Advanced recovery","settings",false,()->recovery.setVisibility(recovery.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+    button(recovery,"Force reinitialize all components","power",false,()->fullRepair(true));
+    gap(recovery,6);button(recovery,"Cycle status","check",false,this::showCycleStatus);
+    wide(summary,recovery);
     gap(summary,10);pairingFeedback=t("Your phone is the controller. Connect once; the Windows worker follows.",12,DesignSystem.MUTED,false);
     pairingFeedback.setMaxLines(13);wide(summary,pairingFeedback);
     gap(summary,10);connectionIssue=t("Checking last disconnection…",12,DesignSystem.MUTED,false);
@@ -1241,11 +1975,12 @@ public final class MainActivity extends Activity {
     wide(advancedSetup,eyebrow("COMPUTER ADDRESS"));gap(advancedSetup,8);
     serverUrl=input(prefs.getString("url",""),false,"Windows computer · private network address");wide(advancedSetup,serverUrl);
     gap(advancedSetup,13);wide(advancedSetup,eyebrow("ONE-TIME PAIRING CODE"));gap(advancedSetup,8);
-    serverToken=input("",false,"8-digit code shown by Windows");wide(advancedSetup,serverToken);
-    gap(advancedSetup,13);button(advancedSetup,"Pair this computer","check",true,()->{
-      completePairing(serverUrl.getText().toString().trim(),serverToken.getText().toString().trim());
-      toggleAdvancedSetup();
-    });
+    serverToken=input("",true,"8-digit code shown by Windows");configurePairingCode(serverToken);wide(advancedSetup,serverToken);
+    pairingFormState=t("",13,DesignSystem.MUTED,false);
+    pairingFormState.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    pairingFormState.setVisibility(View.GONE);wide(advancedSetup,pairingFormState);
+    gap(advancedSetup,13);button(advancedSetup,"Pair this computer","check",true,()->
+      completePairing(serverUrl.getText().toString().trim(),serverToken.getText().toString().trim(),null));
     gap(advancedSetup,13);TextView notice=t("Advanced pairing details stay hidden in everyday use. For connections outside your local network, use your private encrypted VPN; never expose the current HTTP service to the public internet.",11,DesignSystem.MUTED,false);wide(advancedSetup,notice);
     wide(devicesBody,advancedSetup);
     // Retained internally for registration; never displayed as a plain-text access credential.
@@ -1256,147 +1991,118 @@ public final class MainActivity extends Activity {
    * Existing features are moved here, not cloned or removed.
    */
   private View scrollTools(){
-    LinearLayout toolsBody=v();
-    wide(toolsBody,eyebrow("CONTROL CAPABILITIES"));
-    sectionTitle(toolsBody,"Tools","");
-    gap(toolsBody,15);
-    LinearLayout intelligence=card();
-    rowTitle(intelligence,"Asterion intelligence",
-      "Local AI workspace • verified model status is available separately",
-      icon("activity",DesignSystem.PURPLE,23));
-    gap(intelligence,12);
-    button(intelligence,"Open assistant","activity",true,
-      this::showPhoneAiChat);
-    gap(intelligence,9);
-    twoActions(intelligence,"Model status","check",this::showPhoneAiStatus,
-      "App integrations","settings",this::showAppBridgeApprovals);
-    gap(intelligence,9);
-    button(intelligence,"Local AI behavior & reasoning","settings",false,
-      this::showPhoneAiPreferences);
-    gap(intelligence,9);
-    twoActions(intelligence,"Remember","check",this::showAiRemember,
-      "Review memories","settings",this::showAiMemoryReview);
-    gap(intelligence,9);
-    button(intelligence,"Scheduled tasks","activity",false,()->AssistantScheduleUi.show(this));
-    wide(toolsBody,intelligence);
-    LinearLayout advancedPanel=v();gap(advancedPanel,12);LinearLayout incidents=card();
-    rowTitle(incidents,"Incident investigation",
-      "Cross-app opt-in evidence and Android's own crash history",
-      icon("activity",DesignSystem.TEAL,23));
-    gap(incidents,10);
-    button(incidents,"Asterion application incidents","activity",true,
-      this::showCrossAppDiagnostics);
-    gap(incidents,8);
-    button(incidents,"Android Control crash history","activity",false,
-      this::showLocalDiagnostics);
-    gap(incidents,8);
-    button(incidents,"Historical Windows event archive","monitor",false,
-      ()->showRemoteSection("diagnostics"));
-    wide(advancedPanel,incidents);
-    gap(toolsBody,12);LinearLayout privacyTools=card();
-    rowTitle(privacyTools,"Network & privacy",
-      "Free VPN connection, measured IP and Android permissions",
-      icon("shield",DesignSystem.TEAL,23));
-    gap(privacyTools,10);
-    button(privacyTools,"Activate / manage free VPN","shield",true,this::showVpnDetails);
-    gap(privacyTools,9);
-    twoActions(privacyTools,"Verify IP","shield",this::showVpnVerification,
-      "Security","settings",this::showSecurityChoices);
-    gap(privacyTools,9);
-    button(privacyTools,"Android permissions","shield",false,
-      this::showPermissionsHub);
-    gap(privacyTools,9);
-    button(privacyTools,"Advanced privacy settings","settings",false,
-      this::showSecurityChoices);
-    wide(toolsBody,privacyTools);
-
-    // Internal relays, checkpoints and observation have authenticated APIs,
-    // not duplicate diagnostic switches on this user-facing screen.
-    gap(toolsBody,12);LinearLayout voice=card();
-    rowTitle(voice,"Asterion voice",
-      "Enable the wake word once. Android microphone approval is required.",
-      icon("activity",DesignSystem.TEAL,22));
-    voiceStartAction=v();
-    button(voiceStartAction,"Enable Asterion wake word","check",true,this::startVoiceQuestions);
-    wide(voice,voiceStartAction);
-    voiceTalkAction=v();
-    button(voiceTalkAction,"Talk to Asterion","activity",true,()->{
-      try{
-        VoiceDialogueService v=VoiceDialogueService.active;
-        if(v==null){startVoiceQuestions();return;}
-        v.beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));
-        toast("Asterion is speaking; answer after the question");
-      }catch(Exception e){toast("Voice: "+e.getMessage());}
-    });
-    wide(voice,voiceTalkAction);
-    voiceStopAction=v();
-    button(voiceStopAction,"Stop voice session","power",false,
-      ()->{
-        try{VoiceDialogueService.stopFromOwnerApi(this);}
-        catch(Exception e){toast("Voice could not stop: "+e.getMessage());}
-        updateHealth();
-      });
-    wide(voice,voiceStopAction);
-    gap(voice,9);
-    button(voice,"Voice assistant route","settings",false,this::showOwnerVoiceRoute);
-    gap(voice,9);
-    button(voice,"Voice language","settings",false,()->VoiceLanguageSettings.show(this,()->toast("Voice language saved")));
-    gap(voice,9);button(voice,"Test speaker and microphone now","activity",false,this::testVoiceDialogue);
-    gap(voice,8);voiceTestStatus=t("No local voice test performed in this session.",12,DesignSystem.MUTED,false);
-    wide(voice,voiceTestStatus);
-    wide(toolsBody,voice);
-
-    gap(toolsBody,12);LinearLayout integrations=card();
-    rowTitle(integrations,"Connected applications",
-      "Only signed and approved app bridges can execute native actions",icon("shield",DesignSystem.TEAL,22));
-    gap(integrations,10);
-    button(integrations,"Manage signed applications","devices",true,this::showAppBridgeApprovals);
-    gap(integrations,9);
-    button(integrations,"My added apps","settings",false,this::showMyAddedApps);
-    gap(integrations,9);
-    button(integrations,"Check app diagnostic coverage","activity",false,
-      this::showIntegrationCoverage);
-    wide(toolsBody,integrations);
-
-    gap(advancedPanel,12);LinearLayout transfer=card();
-    rowTitle(transfer,"Private file transfer","PC → Phone · Paired LAN or existing native WSS",icon("download",DesignSystem.TEAL,24));
-    gap(transfer,12);button(transfer,"Send a PC file to this phone","share",true,this::promptWifiTransfer);
-    gap(transfer,9);button(transfer,"Check transfer status","refresh",false,this::checkLastTransfer);
-     gap(transfer,9);button(transfer,"Resume retained transfer","refresh",false,this::promptResumeTransfer);
-    transferCancelAction=v();button(transferCancelAction,"Cancel transfer","power",false,this::cancelWifiTransfer);
-    wide(transfer,transferCancelAction);transferCancelAction.setVisibility(View.GONE);
-    gap(transfer,9);transferFeedback=t("No transfer active. File contents use the paired private connection, never GitHub or ADB.",12,DesignSystem.MUTED,false);
-    transferFeedback.setMaxLines(6);wide(transfer,transferFeedback);wide(advancedPanel,transfer);
-
-    gap(advancedPanel,12);LinearLayout updater=card();
-    rowTitle(updater,"Asterion Control updates","Official signed releases · install without losing data",icon("refresh",DesignSystem.TEAL,22));
-    gap(updater,12);button(updater,"Check for updates","refresh",true,
-      ()->UpdateManager.check(this,this::showUpdateFeedback));
-    gap(updater,9);updateFeedback=t("Checks the official release, verifies SHA-256 and requests Android approval before installing.",12,DesignSystem.MUTED,false);
-    updateFeedback.setMaxLines(5);wide(updater,updateFeedback);
-    wide(advancedPanel,updater);
-
-
-        gap(toolsBody,15);
-    LinearLayout advancedHead=card();
-    rowTitle(advancedHead,"Advanced tools",
-      "Incident evidence, secure file transfer and signed updates",
-      icon("settings",DesignSystem.PURPLE,22));
-    gap(advancedHead,11);
-    TextView expandAction=t("Show advanced tools",13,DesignSystem.TEXT,true);
-    expandAction.setGravity(Gravity.CENTER);
-    expandAction.setPadding(dp(13),dp(14),dp(13),dp(14));
-    DesignSystem.clickable(expandAction,this,DesignSystem.SURFACE2,DesignSystem.EDGE,14);
-    wide(advancedHead,expandAction);
-    advancedPanel.setVisibility(View.GONE);
-    expandAction.setOnClickListener(w->{
-      boolean open=advancedPanel.getVisibility()!=View.VISIBLE;
-      advancedPanel.setVisibility(open?View.VISIBLE:View.GONE);
-      expandAction.setText(open?"Hide advanced tools":"Show advanced tools");
-    });
-    wide(toolsBody,advancedHead);
-    wide(toolsBody,advancedPanel);
+    LinearLayout toolsBody=v();sectionTitle(toolsBody,"Tools","");gap(toolsBody,12);
+    // Primary functions are not buried under a developer/diagnostic expansion.
+    LinearLayout quick=card();
+    rowTitle(quick,"Workspace","",icon("activity",DesignSystem.PURPLE,24));gap(quick,8);
+    settingRow(quick,"activity","Open assistant","Conversation and local knowledge",this::showPhoneAiChat);
+    settingRow(quick,"globe","Asterion Browser","Web, bookmarks and downloads",()->startActivity(new Intent(this,BrowserActivity.class)));
+    settingRow(quick,"activity","Tasks & approvals","Run approved workflows and manage schedules",this::showWorkflowWorkspace);
+    wide(toolsBody,quick);gap(toolsBody,10);
+    LinearLayout privacyTools=card();rowTitle(privacyTools,"Network & privacy","",icon("shield",DesignSystem.TEAL,23));gap(privacyTools,8);
+    settingRow(privacyTools,"shield","VPN","Connect or manage your private tunnel",this::showVpnDetails);
+    settingRow(privacyTools,"globe","Verify IP","Observe public addresses and country",this::showVpnVerification);
+    settingRow(privacyTools,"shield","Security","Current policy and remote permissions",this::showSecurityChoices);
+    settingRow(privacyTools,"settings","Android permissions","Review grants and running services",this::showPermissionsHub);
+    wide(toolsBody,privacyTools);gap(toolsBody,10);
+    LinearLayout voice=card();rowTitle(voice,"Voice","",icon("activity",DesignSystem.TEAL,22));gap(voice,8);
+    voiceStartAction=v();button(voiceStartAction,"Enable Asterion wake word","check",true,this::startVoiceQuestions);wide(voice,voiceStartAction);
+    LinearLayout voiceTalkAction=v();button(voiceTalkAction,"Talk to Asterion","activity",true,this::startManualTalk);wide(voice,voiceTalkAction);
+    voiceStopAction=v();button(voiceStopAction,"Turn off voice", "power",false,this::requestVoiceStop);wide(voice,voiceStopAction);
+    settingRow(voice,"settings","Voice settings","Language, assistant route and speech privacy",this::showVoiceSettingsWorkspace);
+    wide(toolsBody,voice);gap(toolsBody,10);
+    LinearLayout apps=card();rowTitle(apps,"Applications","",icon("devices",DesignSystem.TEAL,22));gap(apps,8);
+    settingRow(apps,"devices","Manage applications","Installed apps and authorized integrations",this::showAppBridgeApprovals);
+    settingRow(apps,"storage","My added apps","Your saved application shortcuts",this::showMyAddedApps);wide(toolsBody,apps);
+    gap(toolsBody,10);
+    // Original retrieval, transport and receipt reconciliation are internal
+    // service operations. User tasks request their outputs, not the plumbing.
+    LinearLayout settings=card();rowTitle(settings,"Settings","",icon("settings",DesignSystem.PURPLE,22));gap(settings,8);
+    settingRow(settings,"settings","Assistant settings","Reasoning, memories and history",this::showAssistantSettingsWorkspace);
+    settingRow(settings,"refresh","Check for updates","Official signed Control releases",()->UpdateManager.check(this,this::showUpdateFeedback));
+    updateFeedback=t("",12,DesignSystem.MUTED,false);updateFeedback.setMaxLines(5);wide(settings,updateFeedback);wide(toolsBody,settings);
     return scroll(toolsBody);
+  }
+  private void showWorkflowWorkspace(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Tasks & approvals");
+    page.heading("Review and run");
+    page.row("activity","Approved workflows","Review exact steps and execution results",()->{page.dialog.dismiss();WorkflowRunnerUi.show(this);});
+    page.row("activity","Scheduled tasks","Local reminders and approved workflow schedules",()->{page.dialog.dismiss();AssistantScheduleUi.show(this);});
+    page.heading("Manage workflows");
+    page.row("monitor","Workflow studio","Edit or authorize saved workflows on paired Windows",()->{page.dialog.dismiss();showRemoteSection("workflows");});
+    page.row("activity","Development cycles","Review and manage an existing development task",()->{page.dialog.dismiss();showCycleStatus();});
+    page.show();
+  }
+  private void showRemoteWorkspaces(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Windows workspaces");
+    page.row("monitor","Desktop","Live Windows display and input",()->{page.dialog.dismiss();showRemoteSection("desktop");});
+    page.row("phone","Phone","Authorized Android display",()->{page.dialog.dismiss();showRemoteSection("android");});
+    page.row("activity","Workflow studio","Saved definitions, authoring and execution",()->{page.dialog.dismiss();showRemoteSection("workflows");});
+    page.heading("Support");
+    page.row("activity","Incidents","Recorded Windows and Android problems",()->{page.dialog.dismiss();showRemoteSection("diagnostics");});
+    page.show();
+  }
+  private void showPerformanceWorkspace(){
+    try{
+      JSONObject state=PerformanceManager.status(this);
+      OwnerWorkspace page=new OwnerWorkspace(this,"Performance");
+      String requested=state.optString("requested_mode","automatic"),effective=state.optString("effective_mode",requested);
+      page.add(page.body,page.text("Phone · "+effective,23,DesignSystem.TEXT,true));
+      page.gap(8);page.add(page.body,page.text("Selected: "+requested+" · "+state.optString("reason","").replace('_',' '),13,DesignSystem.MUTED,false));
+      if(state.optBoolean("measurement_available")&&!state.isNull("measured_fps"))page.add(page.body,page.text(String.format(Locale.US,"%.1f measured frames/s",state.optDouble("measured_fps")),15,DesignSystem.TEAL,true));
+      page.heading("Resource mode");
+      android.widget.RadioGroup choices=new android.widget.RadioGroup(this);
+      String[] modes={"automatic","foreground","full","quiet"},names={"Automatic","Foreground priority","Full performance","Quiet"};
+      String[] notes={"Adapt to actual resource pressure","Prioritize foreground activity","Higher Control capture budget within safety limits","Reduce background capture overhead"};
+      int[] ids=new int[modes.length];
+      for(int i=0;i<modes.length;i++){
+        ids[i]=View.generateViewId();choices.addView(scopeOption(ids[i],names[i],notes[i]),new android.widget.RadioGroup.LayoutParams(-1,-2));
+        if(modes[i].equals(requested))choices.check(ids[i]);
+      }
+      page.add(page.body,choices);
+      page.add(page.body,page.action("Apply mode",()->{
+        for(int i=0;i<ids.length;i++)if(ids[i]==choices.getCheckedRadioButtonId()){
+          applyPerformanceAction(modes[i]);page.dialog.dismiss();showPerformanceWorkspace();return;
+        }
+      }));
+      page.gap(8);
+      page.row("activity","Temporary foreground boost","Preserve your selected base mode",()->{applyPerformanceAction("boost");page.dialog.dismiss();showPerformanceWorkspace();});
+      page.heading("Windows");
+      page.add(page.body,page.text("Priority changes affect only jobs started by Control.",13,DesignSystem.MUTED,false));
+      pcPerformanceActionStatus=page.text("",13,DesignSystem.TEXT,false);
+      page.row("activity","Favor foreground work","Reduce priority of Control's background jobs",()->managePcPerformance("favor_foreground"));
+      page.row("settings","Restore job priority","Restore Control-started jobs' previous priority",()->managePcPerformance("restore"));
+      page.add(page.body,pcPerformanceActionStatus);page.show();
+    }catch(Exception e){toast("Performance state unavailable");}
+  }
+  private void showAssistantSettingsWorkspace(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
+    page.row("settings","Reasoning and preferences","Current effort: "+ControlAssistantPreferences.effort(this),()->{page.dialog.dismiss();showPhoneAiPreferences();});
+    page.row("activity","Model status","Installed and resident model state",()->{page.dialog.dismiss();showPhoneAiStatus();});
+    page.heading("Memory");
+    page.row("storage","Remember","Save an explicit fact or correction",()->{page.dialog.dismiss();showAiRemember();});
+    page.row("storage","Review memories","Manage saved local knowledge",()->{page.dialog.dismiss();showAiMemoryReview();});
+    page.show();
+  }
+  private void showSupportWorkspace(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Troubleshooting");
+    page.heading("Incident history");
+    page.row("activity","Control incidents","Android exits and recorded Control events",()->{page.dialog.dismiss();showLocalDiagnostics();});
+    page.row("devices","Application incidents","Available signed application evidence",()->{page.dialog.dismiss();showCrossAppDiagnostics();});
+    page.row("monitor","Windows incidents","Open the paired computer's incident archive",()->{page.dialog.dismiss();showRemoteSection("diagnostics");});
+    page.heading("Connection");
+    page.row("refresh","Repair connection","Recover the saved Control connection",()->{page.dialog.dismiss();fullRepair(false);});
+    page.row("activity","Direct Control link","Live authenticated relay state",()->{page.dialog.dismiss();showAwayFromHomeStatus();});
+    // Optional service checks are available to the owner on demand, never
+    // exposed as normal actions or left permanently on the Tools dashboard.
+    LinearLayout advanced=v();advanced.setVisibility(View.GONE);
+    page.add(page.body,page.action("Advanced diagnostics",()->advanced.setVisibility(advanced.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE)));
+    settingRow(advanced,"activity","Check app diagnostic coverage","Inspect which installed apps expose diagnostic data",()->{page.dialog.dismiss();showIntegrationCoverage();});
+    settingRow(advanced,"activity","Test speaker and microphone now","Run the local audio self-test",this::testVoiceDialogue);
+    voiceTestStatus=t("",12,DesignSystem.MUTED,false);wide(advanced,voiceTestStatus);
+    settingRow(advanced,"storage","Check installed speech packs","Inspect speech engine support",()->{page.dialog.dismiss();VoicePackReadiness.show(this);});
+    settingRow(advanced,"settings","Android developer options","Open system developer settings",()->{page.dialog.dismiss();openPermissionStep(9);});
+    page.add(page.body,advanced);page.show();
   }
 
   /** Explicit owner action. Preferences stay in this signed app's private data. */
@@ -1539,40 +2245,8 @@ public final class MainActivity extends Activity {
   }
 
   /** Phone is the AI head. No PC or cloud model endpoint is consulted. */
-  private void showPhoneAiStatus(){
-    io.execute(()->{
-      String report;
-      try{
-        JSONObject data=OnDeviceLlm.status(getApplicationContext());
-        report="Host: this Android phone\n"+
-          "Runtime included: "+data.optBoolean("native_library_loaded",false)+
-          "\nGGUF weights bundled in signed APK: "+
-            data.optBoolean("model_bundled_in_apk",false)+
-          "\nPrivate verified model loaded: "+
-            data.optBoolean("model_loaded",false)+
-          "\nModel source: "+data.optString("model_source","unavailable")+
-          "\nMaximum input characters: "+data.optInt("max_input_chars",0)+
-          "\nConfigured context tokens: "+data.optInt("model_context_tokens",0)+
-          "\nOwner reasoning effort: "+data.optString("reasoning_effort","balanced")+
-          "\nWindows inference required: No"+
-          "\nInternet inference required: No"+
-          "\nLast local failure: "+data.optString("last_failure_code","none")+
-          "\n\nA model file and a compiled native library must both be "+
-          "present before inference can work. Model readiness is NOT "+
-          "evidence that an app operation has been carried out.";
-      }catch(Exception e){report="Phone AI status unavailable: "+
-        e.getClass().getSimpleName();}
-      final String text=report;
-      runOnUiThread(()->{
-        if(destroyed)return;
-        new AlertDialog.Builder(this).setTitle("Phone AI status")
-          .setMessage(text).setPositiveButton("Close",null).show();
-      });
-    });
-  }
-  private void showPhoneAiChat(){
-    startActivity(new Intent(this,AssistantActivity.class));
-  }
+  private void showPhoneAiStatus(){ModelStatusWorkspace.show(this,io);}
+  private void showPhoneAiChat(){startActivity(new Intent(this,AssistantActivity.class));}
 
   private void showWindowsIntelligence(){
     String host=prefs.getString("url","").replaceAll("/+$","");
@@ -1584,8 +2258,8 @@ public final class MainActivity extends Activity {
       HttpURLConnection connection=null;
       String message;
       try{
-        connection=(HttpURLConnection)new URL(host+
-          "/api/v1/intelligence/capabilities").openConnection();
+        connection=ControlPrivateVpn.openPairedPc(this,new URL(host+
+          "/api/v1/intelligence/capabilities"));
         connection.setConnectTimeout(4000);
         connection.setReadTimeout(8000);
         connection.setRequestProperty("Authorization","Bearer "+token);
@@ -1630,9 +2304,10 @@ public final class MainActivity extends Activity {
       throw new IllegalArgumentException("Unsupported owner status route");
     HttpURLConnection conn=null;
     try{
-      conn=(HttpURLConnection)new URL(host+path).openConnection();
+      conn=ControlPrivateVpn.openPairedPc(this,new URL(host+path));
+      conn.setInstanceFollowRedirects(false);
       conn.setRequestMethod("GET");
-      conn.setConnectTimeout(4000);conn.setReadTimeout(8000);
+      conn.setConnectTimeout(4000);conn.setReadTimeout("/api/v1/diagnostics/coverage".equals(path)?16000:8000);
       conn.setRequestProperty("Authorization","Bearer "+token);
       if(conn.getResponseCode()!=200)throw new IllegalStateException(
         "Windows HTTP "+conn.getResponseCode());
@@ -1641,6 +2316,8 @@ public final class MainActivity extends Activity {
       JSONObject obj=new JSONObject(new String(raw,StandardCharsets.UTF_8));
       if(!obj.optBoolean("ok",false))throw new IllegalStateException(
         "Unverified owner status");
+      if(!host.equals(prefs.getString("url","").replaceAll("/+$",""))||!token.equals(prefs.getString("token","")))
+        throw new IllegalStateException("Pairing changed during status read");
       return obj;
     }finally{if(conn!=null)conn.disconnect();}
   }
@@ -1681,57 +2358,142 @@ public final class MainActivity extends Activity {
     });
   }
   private void showIntegrationCoverage(){
+    final String pairedHost=prefs.getString("url",""),pairedToken=prefs.getString("token","");
+    if(pairedHost.isEmpty()||pairedToken.isEmpty()){
+      new AlertDialog.Builder(this).setTitle("Application evidence")
+        .setMessage("Connect to your Windows worker to inspect its retained diagnostic evidence.")
+        .setPositiveButton("Connections",(d,w)->show(3))
+        .setNeutralButton("Local apps",(d,w)->showCrossAppDiagnostics()).setNegativeButton("Close",null).show();
+      return;
+    }
     io.execute(()->{
-      String message;
       try{
         JSONObject response=readOwnerStatus("/api/v1/diagnostics/coverage");
-        StringBuilder summary=new StringBuilder();
-        summary.append("Event sources observed: ")
-          .append(response.optInt("recent_event_source_count",0));
-        if(!response.optBoolean("phone_app_catalog_available"))
-          summary.append("\\nPhone app inventory unavailable");
-        if(!response.optBoolean("partner_bridge_catalog_available"))
-          summary.append("\\nNative bridge inventory unavailable");
-        else summary.append("\\nNative opt-in bridge providers: ")
-          .append(response.optInt("native_partner_count",0));
-        org.json.JSONArray apps=response.optJSONArray("apps");
-        if(apps!=null)for(int i=0;i<Math.min(20,apps.length());i++){
-          JSONObject item=apps.optJSONObject(i);
-          if(item==null)continue;
-          summary.append("\\n\\n").append(item.optString("name","App"))
-            .append("\\nBridge: ")
-            .append(item.optBoolean("partner_bridge_discovered")?
-              (item.optBoolean("partner_bridge_approved")?
-                "approved":"requires local approval"):"not discovered")
-            .append(" · Recent diagnostic events: ")
-            .append(item.optBoolean("recent_instrumented_event_observed")?
-              "observed":"not observed");
-        }
-        summary.append("\\n\\nNo observed event is not proof of a healthy or "+
-          "uninstrumented app. Other apps' private logs are inaccessible.");
-        message=summary.toString();
-      }catch(Exception e){
-        message="Integration coverage unavailable: "+
-          e.getClass().getSimpleName()+
-          ". Existing app access and pairing are unchanged.";
+        if(response.optBoolean("phone_app_catalog_available")&&response.optJSONArray("apps")==null)
+          throw new IllegalStateException("Invalid coverage catalog");
+        runOnUiThread(()->{
+          if(destroyed||!pairedHost.equals(prefs.getString("url",""))||!pairedToken.equals(prefs.getString("token","")))return;
+          renderIntegrationCoverage(response);
+        });
+      }catch(Exception error){
+        runOnUiThread(()->{
+          if(destroyed||!pairedHost.equals(prefs.getString("url",""))||!pairedToken.equals(prefs.getString("token","")))return;
+          new AlertDialog.Builder(this).setTitle("Application evidence unavailable")
+            .setMessage("Windows diagnostic coverage could not be read ("+error.getClass().getSimpleName()+"). No app coverage is inferred.")
+            .setPositiveButton("Retry",(d,w)->showIntegrationCoverage())
+            .setNeutralButton("Local apps",(d,w)->showCrossAppDiagnostics()).setNegativeButton("Close",null).show();
+        });
       }
-      final String result=message;
-      runOnUiThread(()->{
-        if(destroyed)return;
-        new AlertDialog.Builder(this).setTitle("Asterion app coverage")
-          .setMessage(result).setPositiveButton("Close",null).show();
-      });
     });
   }
+  private void renderIntegrationCoverage(JSONObject response){
+    boolean catalog=response.optBoolean("phone_app_catalog_available"),bridges=response.optBoolean("partner_bridge_catalog_available");
+    org.json.JSONArray apps=response.optJSONArray("apps");
+    LinearLayout page=v();pad(page,15,12);
+    LinearLayout summary=card();
+    rowTitle(summary,"Diagnostic evidence","Windows worker · retained event window",icon("activity",DesignSystem.TEAL,23));
+    gap(summary,8);
+    wide(summary,t(response.optInt("events_examined",0)+" events examined · "+response.optInt("recent_event_source_count",0)+" sources",14,DesignSystem.TEXT,true));
+    gap(summary,7);
+    wide(summary,t("Window: "+response.optInt("lookback_minutes",0)+" minutes"+
+      (response.optBoolean("events_window_may_be_truncated")?" · results may be truncated":""),12,DesignSystem.MUTED,false));
+    gap(summary,7);
+    wide(summary,t(catalog?"App catalog available":"App catalog unavailable",12,catalog?DesignSystem.TEAL:DesignSystem.WARNING,true));
+    wide(summary,t(bridges?response.optInt("native_partner_count",0)+" native bridge providers":"Bridge inventory unavailable",
+      12,bridges?DesignSystem.TEXT:DesignSystem.WARNING,false));
+    gap(summary,7);
+    wide(summary,t("No observed event does not establish health, failure or absence of instrumentation.",11,DesignSystem.MUTED,false));
+    wide(page,summary);gap(page,10);
+    EditText search=input("",false,"Find an app by name or package");wide(page,search);gap(page,8);
+    TextView matches=t("",12,DesignSystem.MUTED,false);wide(page,matches);gap(page,8);
+    ScrollView scroll=new ScrollView(this);LinearLayout rows=v();scroll.addView(rows);
+    page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Application evidence")
+      .setView(page).setPositiveButton("Local apps",(d,w)->showCrossAppDiagnostics())
+      .setNeutralButton("Refresh",(d,w)->showIntegrationCoverage()).setNegativeButton("Close",null).create();
+    Runnable render=()->{
+      rows.removeAllViews();
+      String term=search.getText().toString().strip().toLowerCase(Locale.ROOT);
+      int count=0;
+      if(catalog&&apps!=null)for(int i=0;i<apps.length();i++){
+        JSONObject app=apps.optJSONObject(i);if(app==null)continue;
+        String pkg=app.optString("package",""),name=app.optString("name",pkg);
+        if(!pkg.matches("[A-Za-z0-9_.]{3,180}")||
+            (!term.isEmpty()&&!pkg.toLowerCase(Locale.ROOT).contains(term)&&!name.toLowerCase(Locale.ROOT).contains(term)))continue;
+        boolean observed=app.optBoolean("recent_instrumented_event_observed"),discovered=app.optBoolean("partner_bridge_discovered"),approved=app.optBoolean("partner_bridge_approved");
+        String bridgeStatus=!bridges?"Bridge status unavailable":approved&&discovered?"Bridge approved":discovered?"Requires local approval":"Bridge not discovered";
+        LinearLayout row=clickableCard(()->{
+          dialog.dismiss();inspectCoverageApp(pkg,name);
+        });
+        rowTitle(row,name,pkg,icon("arrow",DesignSystem.MUTED,18));gap(row,7);
+        wide(row,t(bridgeStatus,12,bridges&&approved&&discovered?DesignSystem.TEAL:DesignSystem.MUTED,true));
+        gap(row,4);wide(row,t(observed?"Recent instrumented event observed":"No recent instrumented event observed",12,DesignSystem.MUTED,false));
+        wide(rows,row);gap(rows,7);count++;
+      }
+      matches.setText(count+(count==1?" app":" apps"));
+      if(count==0)wide(rows,t(!catalog?"App catalog unavailable. Refresh or inspect local apps.":term.isEmpty()?"No matching Asterion apps in the returned catalog.":"No apps match this search.",13,DesignSystem.MUTED,false));
+    };
+    search.addTextChangedListener(new android.text.TextWatcher(){
+      public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+      public void onTextChanged(CharSequence value,int start,int before,int count){render.run();}
+      public void afterTextChanged(android.text.Editable value){}
+    });
+    render.run();dialog.show();
+    if(dialog.getWindow()!=null){
+      int height=getResources().getDisplayMetrics().heightPixels;
+      dialog.getWindow().setLayout(-1,Math.min(dp(700),Math.max(dp(240),height-dp(72))));
+      dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
+        android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+    }
+    page.setFocusableInTouchMode(true);page.requestFocus();
+  }
+  /** Windows evidence is a snapshot, not permission to dispatch to an app.
+   * Re-discover the local package and current signed provider before opening
+   * the existing action workspace. */
+  private void inspectCoverageApp(String pkg,String name){
+    io.execute(()->{
+      try{
+        String local=AppCatalog.launchable(this).get(pkg);
+        if(local==null)throw new IllegalStateException("App no longer discovered");
+        org.json.JSONArray providers=AppBridge.list(this).getJSONArray("apps");
+        boolean found=false,approved=false;
+        for(int i=0;i<providers.length();i++){
+          JSONObject provider=providers.optJSONObject(i);
+          if(provider!=null&&pkg.equals(provider.optString("package"))){found=true;approved=provider.optBoolean("approved");break;}
+        }
+        final boolean available=found,authorized=approved;
+        runOnUiThread(()->{if(!destroyed)showAppIntegrationActions(pkg,local,available,authorized);});
+      }catch(Exception error){runOnUiThread(()->{
+        if(destroyed)return;
+        new AlertDialog.Builder(this).setTitle(name).setMessage("Current installed-app access could not be verified. No action was dispatched.")
+          .setPositiveButton("Local apps",(d,w)->showCrossAppDiagnostics()).setNegativeButton("Close",null).show();
+      });}
+    });
+  }
+  private void retryRemoteView(){
+    if("desktop".equals(pendingRemoteSection)&&(useReverseWindowsRoute()||!remoteReady&&!authenticatedNativeRoute().isEmpty())){
+      showRemoteSection("desktop");return;
+    }
+    if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE){
+      web.evaluateJavascript("(function(){if(typeof state!=='undefined'&&typeof showPage==='function'){showPage(state.page);}else{location.reload();}})()",null);
+    }else connectRemote(true);
+    if(!hostRefreshing)checkHost();
+  }
   private void showRemoteSection(String section){
-    if(!"desktop".equals(section)&&!"android".equals(section)
-       &&!"diagnostics".equals(section))return;
+    if(!java.util.Arrays.asList("desktop","android","diagnostics","workflows").contains(section))return;
     pendingRemoteSection=section;
+    lastRemoteStatusObservation=0;
+    if("desktop".equals(section)&&(useReverseWindowsRoute()||!remoteReady&&!authenticatedNativeRoute().isEmpty())){
+      startActivity(new Intent(this,WindowsRemoteActivity.class));return;
+    }
+    String name=switch(section){case "desktop"->"Windows";case "android"->"phone";case "workflows"->"workflow studio";default->"incidents";};
+    if(screenConnection!=null)screenConnection.setText("Opening "+name+" workspace…");
     if(currentTab!=1)show(1);
-    if(web!=null&&webStarted&&web.getVisibility()==View.VISIBLE)
+    if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE)
       web.evaluateJavascript(
         "(function(){if(typeof showPage==='function')showPage("+
-        JSONObject.quote(section)+");})()",null);
+        JSONObject.quote(section)+");})()",value->observeRemoteScreenStatus());
+    else if(!webStarted)connectRemote(true);
   }
   private void transferStatus(String message){
     if(transferFeedback!=null)transferFeedback.setText(message);
@@ -1820,6 +2582,404 @@ public final class MainActivity extends Activity {
       .setNegativeButton("Cancel",null).show();
   }
 
+  private void promptPhoneExport(){promptPhoneExport("");}
+  private void promptPhoneExport(String resumeId){
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    io.execute(()->{
+      try{
+        JSONObject inventory=PhoneExportStore.list(this);
+        JSONArray exports=inventory.getJSONArray("exports");
+        int unavailable=inventory.optInt("unavailable_count",0);
+        runOnUiThread(()->{
+          if(destroyed)return;
+          if(exports.length()==0&&unavailable==0){
+            if(resumeId.isEmpty())pickPhoneFiles();
+            else transferStatus("The original prepared file has expired or was revoked.");
+            return;
+          }
+          String[] names=new String[exports.length()];
+          for(int i=0;i<names.length;i++){
+            JSONObject row=exports.optJSONObject(i);
+            names[i]=row.optString("name")+" · "+android.text.format.Formatter.formatFileSize(this,row.optLong("size"));
+          }
+          AlertDialog.Builder chooser=new AlertDialog.Builder(this)
+            .setTitle(unavailable==0?"Prepared phone files":
+              exports.length()+" ready · "+unavailable+" unavailable")
+            .setItems(names,(d,i)->showPhoneExport(exports.optJSONObject(i),resumeId))
+            .setNegativeButton("Close",null);
+          if(resumeId.isEmpty()){
+            chooser.setPositiveButton("Choose more files",(d,w)->pickPhoneFiles());
+            if(unavailable>0)chooser.setNeutralButton("Clear copies",(d,w)->confirmClearPreparedPhoneFiles());
+          }
+          chooser.show();
+        });
+      }catch(Exception e){runOnUiThread(()->toast("Prepared files unavailable: "+e.getClass().getSimpleName()));}
+    });
+  }
+  private void confirmClearPreparedPhoneFiles(){
+    new AlertDialog.Builder(this).setTitle("Revoke every prepared copy?")
+      .setMessage("This removes all Control-prepared snapshots, including unavailable ones. Original documents are unchanged. Incomplete receives cannot resume from these copies.")
+      .setPositiveButton("Revoke all",(d,w)->io.execute(()->{
+        try{
+          PhoneExportStore.revoke(this);
+          runOnUiThread(()->{if(!destroyed)transferStatus("All prepared copies revoked");});
+        }catch(Exception e){runOnUiThread(()->toast("Some private copies could not be removed"));}
+      })).setNegativeButton("Cancel",null).show();
+  }
+  private boolean localFolderReady(){
+    if(FolderLocalOperation.active()){toast("Review the active folder operation first");return false;}
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
+    return true;
+  }
+  private void showFolderTransferActions(){
+    if(FolderLocalOperation.active()){reviewFolderOperation();return;}
+    new AlertDialog.Builder(this).setTitle("Transfer a folder")
+      .setItems(new String[]{"Prepare a phone folder for Windows","Restore a received folder bundle on this phone","Review last folder operation"},(d,index)->{
+        if(index==2){reviewFolderOperation();return;}
+        if(!localFolderReady())return;
+        if(index==0){
+          if(!transferReady())return;
+          launchFolderTree(PHONE_FOLDER_EXPORT_REQUEST,false);
+        }else{
+          pendingFolderBundle=null;
+          Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+          picker.addCategory(Intent.CATEGORY_OPENABLE);
+          picker.setType("*/*");picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+          try{startActivityForResult(picker,PHONE_FOLDER_BUNDLE_REQUEST);}
+          catch(Exception unavailable){toast("Android document picker unavailable");}
+        }
+      }).setNegativeButton("Close",null).show();
+  }
+  private void launchFolderTree(int request,boolean write){
+    Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+    picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|
+      (write?Intent.FLAG_GRANT_WRITE_URI_PERMISSION:0));
+    try{startActivityForResult(picker,request);}
+    catch(Exception unavailable){pendingFolderBundle=null;toast("Android folder picker unavailable");}
+  }
+  private String folderReceiptSummary(JSONObject row){
+    JSONObject result=row.optJSONObject("result");
+    if("completed".equals(row.optString("state"))&&result!=null&&result.optBoolean("verified",false)){
+      if("prepare".equals(row.optString("action")))
+        return "Folder bundle prepared and verified · "+result.optString("name");
+      return "Verified restored folder · "+result.optString("root")+" · "+result.optInt("files")+" files · "+
+        result.optInt("directories")+" folders · "+result.optLong("bytes")+" bytes";
+    }
+    if(row.optBoolean("worker_active",false))return "Folder "+row.optString("state")+" · "+row.optLong("phase_bytes",0)+" bytes";
+    return row.optString("error","No verified folder result. Inspect the selected destination.");
+  }
+  private void monitorLocalFolder(String id,boolean offerResult){
+    if(destroyed||!id.equals(folderMonitorId))return;
+    try{
+      JSONObject row=FolderLocalOperation.status(this);
+      if(!id.equals(row.optString("id"))){
+        folderMonitorId="";transferSubmitting=false;transferStatus("Folder receipt changed; review retained operation.");return;
+      }
+      transferStatus(folderReceiptSummary(row));
+      if(row.optBoolean("worker_active",false)){
+        handler.postDelayed(()->monitorLocalFolder(id,offerResult),750);return;
+      }
+      folderMonitorId="";transferSubmitting=false;
+      if(offerResult&&"completed".equals(row.optString("state"))&&row.optJSONObject("result")!=null&&
+          row.optJSONObject("result").optBoolean("verified",false)){
+        if("prepare".equals(row.optString("action")))promptPhoneExport();
+        else new AlertDialog.Builder(this).setTitle("Folder restored and verified")
+          .setMessage(folderReceiptSummary(row)+"\nEvery restored file was read back and checked.")
+          .setPositiveButton("Done",null).show();
+      }
+    }catch(Exception unavailable){
+      transferStatus("Folder receipt temporarily unavailable. Review retained operation; no replay.");
+      if(FolderLocalOperation.active())handler.postDelayed(()->monitorLocalFolder(id,offerResult),1500);
+      else{folderMonitorId="";transferSubmitting=false;}
+    }
+  }
+  private void reviewFolderOperation(){
+    try{
+      JSONObject row=FolderLocalOperation.status(this);
+      if("idle".equals(row.optString("state"))){toast("No retained folder operation");return;}
+      String id=row.getString("id");
+      AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Folder operation receipt")
+        .setMessage(folderReceiptSummary(row)+"\n\nReceipt: "+id)
+        .setNegativeButton("Close",null);
+      if(row.optBoolean("worker_active",false)){
+        dialog.setNeutralButton("Cancel operation",(d,w)->{
+          new AlertDialog.Builder(this).setTitle("Cancel folder operation?")
+            .setMessage("Stop future work. Any new partial destination remains for inspection. No original file is deleted.")
+            .setPositiveButton("Cancel operation",(d2,w2)->{
+              if(FolderLocalOperation.cancel(id))transferStatus("Cancellation requested. Waiting for the actual worker.");
+              else toast("Operation already ended; review its receipt.");
+            }).setNegativeButton("Keep working",null).show();
+        });
+        dialog.setPositiveButton("Refresh",(d,w)->reviewFolderOperation());
+      }else if("completed".equals(row.optString("state"))&&"prepare".equals(row.optString("action")))
+        dialog.setPositiveButton("Prepared files",(d,w)->promptPhoneExport());
+      dialog.show();
+    }catch(Exception unavailable){toast("Retained folder receipt unavailable");}
+  }
+  private void startLocalFolder(String action,FolderLocalOperation.Work work){
+    try{
+      String id=FolderLocalOperation.start(this,action,work);
+      transferSubmitting=true;folderMonitorId=id;
+      transferStatus("Folder operation accepted · "+id);monitorLocalFolder(id,true);
+    }catch(Exception unavailable){transferStatus("Folder operation could not be admitted. Check its retained receipt.");}
+  }
+  private void prepareSelectedFolder(Uri uri){
+    if(!localFolderReady()||!transferReady())return;
+    new AlertDialog.Builder(this).setTitle("Prepare selected folder?")
+      .setMessage("All documents and subfolders in the selected tree are read. The paired Windows computer can retrieve the verified private bundle for 24 hours. Original documents are unchanged. Unsupported names or incomplete provider inventories are refused.")
+      .setPositiveButton("Prepare",(d,w)->{
+        if(!localFolderReady()||!transferReady())return;
+        startLocalFolder("prepare",(app,progress)->PhoneExportStore.prepareFolder(app,uri,progress).put("verified",true));
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void restoreSelectedFolder(Uri source,Uri destination){
+    if(!localFolderReady())return;
+    new AlertDialog.Builder(this).setTitle("Restore received folder?")
+      .setMessage("Control verifies the complete folder manifest and all file checksums before creating a new root in the selected directory. Existing folders are never merged or replaced. If interrupted, inspect the new partial tree; no automatic deletion or replay.")
+      .setPositiveButton("Verify and restore",(d,w)->{
+        if(!localFolderReady())return;
+        startLocalFolder("restore",(app,progress)->{
+          FolderBundle.Summary summary=FolderDocuments.restoreSelected(app,source,destination,progress);
+          return new JSONObject().put("verified",true).put("root",summary.root).put("files",summary.files)
+            .put("directories",summary.directories).put("bytes",summary.bytes);
+        });
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void pickPhoneFiles(){
+    Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    picker.addCategory(Intent.CATEGORY_OPENABLE);
+    picker.setType("*/*");picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+    picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    try{startActivityForResult(picker,PHONE_EXPORT_REQUEST);}
+    catch(Exception unavailable){toast("Android document picker unavailable");}
+  }
+  private void preparePhoneExports(Intent selection){
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    java.util.LinkedHashSet<Uri> files=new java.util.LinkedHashSet<>();
+    ClipData items=selection.getClipData();
+    if(items!=null)for(int i=0;i<items.getItemCount();i++){
+      Uri uri=items.getItemAt(i).getUri();if(uri!=null)files.add(uri);
+    }
+    if(selection.getData()!=null)files.add(selection.getData());
+    if(files.isEmpty())return;
+    if(files.size()>PhoneExportStore.MAX_EXPORTS){toast("Choose up to 64 files at a time");return;}
+    new AlertDialog.Builder(this).setTitle(files.size()==1?"Prepare selected file?":"Prepare "+files.size()+" files?")
+      .setMessage("Your paired Windows computer can retrieve each selected file for 24 hours. You can revoke each copy separately.")
+      .setPositiveButton("Prepare",(dialog,which)->{
+        transferSubmitting=true;
+        io.execute(()->{
+          int count=0,failed=0,attempted=0;
+          for(Uri uri:files){
+            if(Thread.currentThread().isInterrupted())break;
+            final int index=++attempted;
+            runOnUiThread(()->{if(!destroyed)transferStatus("Preparing file "+index+" of "+files.size()+"…");});
+            try{PhoneExportStore.prepare(this,uri);count++;}
+            catch(InterruptedException stopped){Thread.currentThread().interrupt();break;}
+            catch(Exception unavailable){failed++;}
+          }
+          final int ready=count,errors=failed,remaining=files.size()-count-failed;
+          runOnUiThread(()->{
+            transferSubmitting=false;if(destroyed)return;
+            transferStatus(ready+" prepared · "+errors+" failed · "+remaining+" not prepared");
+            if(ready>0)promptPhoneExport();
+          });
+        });
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void showPhoneExport(JSONObject entry,String resumeId){
+    String id=entry.optString("id"),name=entry.optString("name");
+    if(!id.matches("[a-f0-9]{32}")){toast("Invalid prepared file");return;}
+    new AlertDialog.Builder(this).setTitle(name)
+      .setMessage(entry.optLong("size")+" bytes ready for the paired Windows worker.\n\nSHA-256: "+entry.optString("sha256")+
+        "\n\nUse Receive on Windows when its paired LAN API is reachable. The Windows worker can also retrieve this same authorized file through its native WSS session. To resume, choose the same Windows destination.")
+      .setPositiveButton(resumeId.isEmpty()?"Receive on Windows":"Resume on Windows",(dialog,which)->promptPhoneExportDestination(entry,resumeId))
+      .setNeutralButton("Revoke",(dialog,which)->new AlertDialog.Builder(this)
+        .setTitle("Revoke prepared copy?").setMessage("This removes only Control's private snapshot, not the original document. Incomplete receives cannot resume after revocation.")
+        .setPositiveButton("Revoke",(d,w)->{
+          io.execute(()->{
+            try{PhoneExportStore.revoke(this,id);runOnUiThread(()->{if(!destroyed)transferStatus("Prepared copy revoked");});}
+            catch(Exception e){runOnUiThread(()->toast("Could not remove prepared copy: "+e.getClass().getSimpleName()));}
+          });
+        }).setNegativeButton("Cancel",null).show())
+      .setNegativeButton("Close",null).show();
+  }
+  private void promptPhoneExportDestination(JSONObject entry,String resumeId){
+    String id=entry.optString("id");
+    EditText field=input("Downloads\\"+entry.optString("name","phone-file"),false,"Authorized Windows file path");
+    new AlertDialog.Builder(this).setTitle("Windows destination")
+      .setMessage("Enter an authorized Windows path, including the filename. Existing files are never overwritten. For an interrupted receive, select the same path.")
+      .setView(field).setPositiveButton("Receive",(dialog,which)->{
+        String path=field.getText().toString().trim();
+        if(path.isEmpty()){toast("Choose a destination filename");return;}
+        submitPhoneExport(id,path,resumeId);
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void submitPhoneExport(String exportId,String pcPath,String resumeId){
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    transferSubmitting=true;transferStatus("Requesting a verified Windows receive…");
+    io.execute(()->{
+      try{
+        String endpoint=resumeId.isEmpty()?"/api/v1/phone/exports/receive":
+            "/api/v1/phone/exports/"+resumeId+"/resume";
+        JSONObject result=pcTransferRequest(endpoint,"POST",
+            new JSONObject().put("export_id",exportId).put("pc_path",pcPath));
+        String id=result.getString("id");
+        if(!id.matches("[a-f0-9]{32}")||(!resumeId.isEmpty()&&!resumeId.equals(id))||
+            !"phone_to_pc".equals(result.optString("direction")))
+          throw new IllegalStateException("Invalid receive receipt");
+        runOnUiThread(()->{
+          transferSubmitting=false;rememberTransfer(id);
+          prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
+          if(!destroyed){transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id);}
+        });
+      }catch(Exception e){runOnUiThread(()->{
+        transferSubmitting=false;
+        if(!destroyed)transferStatus("Windows receive not confirmed. Prepared copy retained; retry the same destination or retrieve from the paired worker. No new file identity will be generated.");
+      });}
+    });
+  }
+  private boolean transferReady(){
+    if(FolderLocalOperation.active()){toast("Review the active folder operation first");return false;}
+    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
+    if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
+      toast("Pair your Windows computer first");return false;
+    }
+    return true;
+  }
+  private void promptWindowsBatch(){
+    if(!transferReady())return;
+    EditText field=input("",false,"One authorized Windows file path per line");
+    field.setSingleLine(false);
+    field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    field.setMinLines(4);field.setMaxLines(8);
+    new AlertDialog.Builder(this).setTitle("Receive selected Windows files")
+      .setMessage("Enter up to 64 existing file paths, one per line. Each file is verified separately in Downloads/Asterion Control. This selection does not include folders.")
+      .setView(field).setPositiveButton("Review and receive",(d,w)->{
+        java.util.LinkedHashSet<String> paths=new java.util.LinkedHashSet<>();
+        for(String line:field.getText().toString().split("\\r?\\n")){
+          String value=line.trim();if(value.isEmpty())continue;
+          if(value.length()>2048||!paths.add(value)||paths.size()>64){
+            toast("Use at most 64 distinct valid file paths");return;
+          }
+        }
+        if(paths.isEmpty()){toast("Select at least one file");return;}
+        try{
+          JSONArray list=new JSONArray();for(String value:paths)list.put(value);
+          confirmBatch(new JSONObject().put("direction","pc_to_phone").put("paths",list),paths.size());
+        }catch(Exception e){toast("Invalid file selection");}
+      }).setNegativeButton("Cancel",null).show();
+  }
+  private void promptPhoneBatch(){
+    if(!transferReady())return;
+    io.execute(()->{
+      try{
+        JSONArray offers=PhoneExportStore.list(this).getJSONArray("exports");
+        runOnUiThread(()->{
+          if(destroyed||!transferReady())return;
+          if(offers.length()==0){
+            new AlertDialog.Builder(this).setTitle("Prepare phone files")
+              .setMessage("Select the original documents and approve their private prepared copies first.")
+              .setPositiveButton("Choose files",(d,w)->pickPhoneFiles())
+              .setNegativeButton("Cancel",null).show();return;
+          }
+          String[] labels=new String[offers.length()];boolean[] checked=new boolean[offers.length()];
+          for(int i=0;i<labels.length;i++){
+            JSONObject row=offers.optJSONObject(i);
+            labels[i]=row.optString("name")+" · "+android.text.format.Formatter.formatFileSize(this,row.optLong("size"));
+          }
+          new AlertDialog.Builder(this).setTitle("Select prepared copies")
+            .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
+            .setPositiveButton("Choose destination",(d,w)->{
+              JSONArray ids=new JSONArray();
+              for(int i=0;i<checked.length;i++)if(checked[i])ids.put(offers.optJSONObject(i).optString("id"));
+              if(ids.length()==0){toast("Select at least one prepared file");return;}
+              EditText folder=input("Downloads",false,"Existing authorized Windows directory");
+              new AlertDialog.Builder(this).setTitle("Destination folder").setView(folder)
+                .setMessage("Existing files will not be overwritten. Files are saved under their prepared names.")
+                .setPositiveButton("Review and send",(d2,w2)->{
+                  String path=folder.getText().toString().trim();
+                  if(path.isEmpty()||path.length()>2048){toast("Choose a valid folder");return;}
+                  try{confirmBatch(new JSONObject().put("direction","phone_to_pc")
+                    .put("export_ids",ids).put("destination_folder",path),ids.length());}
+                  catch(Exception e){toast("Invalid file selection");}
+                }).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Cancel",null).show();
+        });
+      }catch(Exception unavailable){runOnUiThread(()->toast("Prepared phone files unavailable"));}
+    });
+  }
+  private void confirmBatch(JSONObject body,int count){
+    if(!transferReady())return;
+    new AlertDialog.Builder(this).setTitle("Transfer "+count+" selected file(s)?")
+      .setMessage("The paired Windows worker checks all selected files first, then processes one at a time. Interrupted files have separate retained receipts. A batch is never automatically replayed.")
+      .setPositiveButton("Transfer",(d,w)->submitBatch(body))
+      .setNegativeButton("Cancel",null).show();
+  }
+  private boolean retainBeforeDispatch(String id,String direction,boolean batch){
+    SharedPreferences.Editor edit=prefs.edit().putString("active_transfer_id",id).putString("last_transfer_id",id)
+      .putString("last_transfer_direction",direction).putBoolean("transfer_submission_uncertain",true);
+    if(batch)edit.putString("last_batch_id",id);
+    if(!edit.commit()){toast("Cannot retain transfer identity; nothing submitted");return false;}
+    activeTransferId=id;return true;
+  }
+  private void submitBatch(JSONObject body){
+    if(!transferReady())return;
+    String id=java.util.UUID.randomUUID().toString().replace("-","");
+    String direction=body.optString("direction");
+    try{body.put("request_id",id);}catch(Exception invalid){toast("Invalid batch");return;}
+    if(!retainBeforeDispatch(id,direction,true))return;
+    transferSubmitting=true;transferStatus("Checking selected files · Receipt "+id);
+    io.execute(()->{
+      try{
+        JSONObject ack=pcTransferRequest("/api/v1/phone/transfer-batches","POST",body);
+        if(!id.equals(ack.optString("id"))||!"batch".equals(ack.optString("kind"))||
+           !direction.equals(ack.optString("direction")))throw new IllegalStateException("Different batch receipt");
+        runOnUiThread(()->{
+          transferSubmitting=false;prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
+          if(!destroyed&&id.equals(activeTransferId)){transferStatus("Batch accepted · "+id);beginTransferPolling(id);}
+        });
+      }catch(Exception e){runOnUiThread(()->{
+        transferSubmitting=false;
+        if(!destroyed&&id.equals(activeTransferId)){
+          transferStatus("Batch acknowledgement unconfirmed. Checking retained receipt; no resend.");
+          beginTransferPolling(id);
+        }
+      });}
+    });
+  }
+  private void reviewLastBatch(){
+    String id=prefs.getString("last_batch_id","");
+    if(!id.matches("[a-f0-9]{32}")){toast("No retained batch receipt");return;}
+    io.execute(()->{
+      try{
+        JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
+        if(!id.equals(job.optString("id")))throw new IllegalStateException("Different receipt");
+        String summary=TransferReceiptCodec.summarizeBatch(job);
+        JSONArray files=job.getJSONArray("children");
+        String[] labels=new String[files.length()];
+        for(int i=0;i<labels.length;i++){
+          JSONObject row=files.getJSONObject(i);
+          labels[i]=row.getString("name")+" · "+row.getString("state")+" · "+row.getLong("bytes_sent")+"/"+row.getLong("size")+" bytes";
+        }
+        runOnUiThread(()->{
+          if(destroyed)return;
+          new AlertDialog.Builder(this).setTitle(summary).setItems(labels,(d,i)->{
+            JSONObject child=files.optJSONObject(i);
+            String childId=child.optString("id"),phase=child.optString("state");
+            if(job.optBoolean("worker_active",false)||activeTransferId!=null||transferSubmitting){
+              toast("Wait for the current batch or transfer to stop");return;
+            }
+            if("not_submitted".equals(phase)||"pending".equals(phase)){
+              toast("This file was not submitted. Select it in a new operation if needed.");return;
+            }
+            rememberTransfer(childId);
+            prefs.edit().putString("last_transfer_direction",job.optString("direction")).commit();
+            transferStatus("Checking the original file receipt "+childId);beginTransferPolling(childId);
+          }).setNegativeButton("Close",null).show();
+        });
+      }catch(Exception e){runOnUiThread(()->toast("Batch receipt unavailable or inconsistent"));}
+    });
+  }
   private void promptWifiTransfer(){
     if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
       toast("Pair your Windows computer first");return;
@@ -1839,6 +2999,15 @@ public final class MainActivity extends Activity {
   private void promptResumeTransfer(){
     if(transferSubmitting||activeTransferId!=null){
       toast("Check or finish the current transfer first");return;
+    }
+    if(prefs.getString("last_transfer_id","").equals(prefs.getString("last_batch_id",""))&&
+        !prefs.getString("last_batch_id","").isEmpty()){
+      reviewLastBatch();return;
+    }
+    if("phone_to_pc".equals(prefs.getString("last_transfer_direction",""))){
+      String original=prefs.getString("last_transfer_id","");
+      if(!original.matches("[a-f0-9]{32}")){toast("No retained receive receipt");return;}
+      promptPhoneExport(original);return;
     }
     String id=prefs.getString("last_transfer_id","");
     if(!id.matches("[a-f0-9]{32}")){
@@ -1895,7 +3064,13 @@ public final class MainActivity extends Activity {
     String url=prefs.getString("url","").replaceAll("/+$","");
     String token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
-    HttpURLConnection conn=(HttpURLConnection)new URL(url+path).openConnection();
+    if(useReverseWindowsRoute()&&WindowsReverseRpc.supportsWindowsOperation(method,path)){
+      JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,token,body);
+      int code=receipt.getInt("status");JSONObject parsed=receipt.getJSONObject("body");
+      if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
+      return parsed;
+    }
+    HttpURLConnection conn=ControlPrivateVpn.openPairedPc(this,new URL(url+path));
     try{
       conn.setConnectTimeout(4000);conn.setReadTimeout(9000);
       conn.setInstanceFollowRedirects(false);
@@ -1907,8 +3082,7 @@ public final class MainActivity extends Activity {
       }
       int code=conn.getResponseCode();
       java.io.InputStream input=code<400?conn.getInputStream():conn.getErrorStream();
-      String json=input==null?"{}":new String(input.readNBytes(4000),StandardCharsets.UTF_8);
-      JSONObject parsed=new JSONObject(json);
+      JSONObject parsed=TransferReceiptCodec.read(input);
       if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
       return parsed;
     }finally{conn.disconnect();}
@@ -1938,17 +3112,19 @@ public final class MainActivity extends Activity {
   }
   private void submitWifiTransfer(String pcPath){
     if(transferSubmitting||activeTransferId!=null){toast("Check or finish the current transfer first");return;}
+    String id=java.util.UUID.randomUUID().toString().replace("-","");
+    if(!retainBeforeDispatch(id,"pc_to_phone",false))return;
     transferSubmitting=true;
-    prefs.edit().putBoolean("transfer_submission_uncertain",true).commit();
-    transferStatus("Preparing authenticated transfer…");
+    transferStatus("Preparing authenticated transfer · "+id);
     io.execute(()->{
       try{
-        JSONObject out=pcTransferRequest("/api/v1/phone/transfers","POST",new JSONObject().put("pc_path",pcPath));
-        String id=out.getString("id");
-        if(!id.matches("[a-f0-9]{32}"))throw new IllegalStateException("Invalid transfer identity");
+        JSONObject out=pcTransferRequest("/api/v1/phone/transfers","POST",
+          new JSONObject().put("pc_path",pcPath).put("request_id",id));
+        if(!id.equals(out.getString("id")))throw new IllegalStateException("Invalid transfer identity");
         runOnUiThread(()->{
           transferSubmitting=false;
           rememberTransfer(id);
+          prefs.edit().putString("last_transfer_direction","pc_to_phone").commit();
           if(destroyed)return;
           transferStatus("Transfer accepted · awaiting first progress");
           beginTransferPolling(id);
@@ -1957,9 +3133,14 @@ public final class MainActivity extends Activity {
         transferSubmitting=false;
         boolean refused=e instanceof TransferRequestFailure&&
           java.util.Arrays.asList(400,401,403,404,409,413,422,429).contains(((TransferRequestFailure)e).status);
-        if(refused)prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
-        if(!destroyed)transferStatus(refused?"Transfer refused: "+e.getMessage():
-          "Submission outcome unknown. No automatic resend. Check Downloads; safe resume requires a retained identity.");
+        if(refused){
+          prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
+          releaseTransferMonitor();
+          if(!destroyed)transferStatus("Transfer refused: "+e.getMessage());
+        }else if(!destroyed&&id.equals(activeTransferId)){
+          transferStatus("Submission outcome unknown. No automatic resend. Checking the retained receipt.");
+          beginTransferPolling(id);
+        }
       });}
     });
   }
@@ -1972,6 +3153,7 @@ public final class MainActivity extends Activity {
     io.execute(()->{
       try{
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
+        String batchSummary="batch".equals(job.optString("kind"))?TransferReceiptCodec.summarizeBatch(job):null;
         runOnUiThread(()->{
           if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
           if(!id.equals(job.optString("id",""))){
@@ -1979,10 +3161,31 @@ public final class MainActivity extends Activity {
             return;
           }
           String state=job.optString("state","unknown");
+          if(batchSummary!=null){
+            prefs.edit().putString("last_batch_id",id).putBoolean("transfer_submission_uncertain",false).apply();
+            if(!job.optBoolean("worker_active",false)){
+              releaseTransferMonitor();
+              transferStatus(batchSummary+" · "+state+". Review multi-file receipt for individual outcomes; no automatic replay.");
+            }else{
+              transferStatus(batchSummary+" · "+state);
+              handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),750);
+            }
+            return;
+          }
+          boolean reverse="phone_to_pc".equals(job.optString("direction",""));
+          prefs.edit().putString("last_transfer_direction",reverse?"phone_to_pc":"pc_to_phone").apply();
           long sent=job.optLong("bytes_sent",0),total=job.optLong("size",0);
           if(state.equals("completed")){
             JSONObject receipt=job.optJSONObject("result");
             releaseTransferMonitor();
+            if(reverse){
+              boolean verified=receipt!=null&&receipt.optBoolean("verified",false)&&total>=0&&sent==total&&
+                receipt.optLong("size",-1)==total&&"phone_to_pc".equals(receipt.optString("direction"))&&
+                receipt.optString("sha256").matches("[a-f0-9]{64}");
+              transferStatus(verified?"Windows file verified · "+receipt.optString("name")+"\nSHA-256: "+receipt.optString("sha256"):
+                "Windows receipt incomplete; publication not verified");
+              return;
+            }
             boolean verified=receipt!=null&&receipt.optBoolean("verified",false)&&
               total>=0&&sent==total&&receipt.optLong("size",-1)==total&&
               receipt.optString("location").startsWith("Downloads/Asterion Control/")&&
@@ -1997,7 +3200,8 @@ public final class MainActivity extends Activity {
             transferStatus("Transfer "+state+": "+job.optString("error",""));
           }else if(state.equals("outcome_unknown")&&!job.optBoolean("worker_active",true)){
             releaseTransferMonitor();
-            transferStatus("Transfer outcome unknown. Original receipt retained. Use Resume retained transfer to reselect the source, if Android still has the identity.");
+            transferStatus(reverse?"Receive interrupted or unverified. Use Send a phone file to Windows and select the same destination to resume.":
+              "Transfer outcome unknown. Original receipt retained. Use Resume retained transfer to reselect the source, if Android still has the identity.");
           }else{
             double percent=total>0?Math.max(0,Math.min(100.0,100.0*sent/total)):0;
             transferStatus(state+" · "+sent+" / "+total+" bytes · "+
@@ -2140,21 +3344,68 @@ public final class MainActivity extends Activity {
     finally{scan.shutdownNow();}
     return found;
   }
-  private void showPairingPrompt(String address,String name){
-    EditText code=input("",false,"8-digit code on your Windows computer");
-    code.setInputType(InputType.TYPE_CLASS_NUMBER);
+  private void configurePairingCode(EditText code){
+    code.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
     code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(8)});
-    new AlertDialog.Builder(this).setTitle("Connect to "+name)
-      .setMessage("Enter the one-time code shown by the Asterion Control Windows agent. Future connections use saved device authorization.")
-      .setView(code).setNegativeButton("Cancel",null)
-      .setPositiveButton("Connect",(d,w)->completePairing(address,code.getText().toString().trim())).show();
+    code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
   }
-  private void completePairing(String address,String code){
-    if(!code.matches("[0-9]{8}")){toast("Enter the eight-digit code");return;}
-    io.execute(()->{
+  private void showPairingPrompt(String address,String name){
+    if(destroyed||isFinishing()||pairingInProgress)return;
+    EditText code=input("",true,"8-digit code on your Windows computer");configurePairingCode(code);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Connect to "+name)
+      .setMessage("Enter the one-time code shown by Asterion Control on Windows.")
+      .setView(code).setNegativeButton("Cancel",null).setPositiveButton("Connect",null).create();
+    dialog.show();
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+      if(!code.getText().toString().matches("[0-9]{8}")){code.setError("Enter the eight-digit code");return;}
+      if(completePairing(address,code.getText().toString(),failure->{
+        if(!dialog.isShowing())return;
+        if(failure==null){dialog.dismiss();return;}
+        code.setEnabled(true);code.setError(failure);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("Connect");
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+        dialog.setCancelable(true);dialog.setCanceledOnTouchOutside(true);
+      })){
+        code.setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("Checking…");
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        dialog.setCancelable(false);
+      }
+    });
+  }
+  private void pairingFormFeedback(String text,boolean error){
+    if(pairingFormState==null)return;
+    pairingFormState.setVisibility(View.VISIBLE);
+    pairingFormState.setText(text);pairingFormState.setTextColor(error?DesignSystem.WARNING:DesignSystem.MUTED);
+  }
+  private boolean completePairing(String address,String code,java.util.function.Consumer<String> result){
+    if(pairingInProgress){toast("A pairing request is already in progress");return false;}
+    if(!code.matches("[0-9]{8}")){
+      pairingFormFeedback("Enter the eight-digit code.",true);
+      if(serverToken!=null)serverToken.requestFocus();
+      return false;
+    }
+    ConnectivityManager manager=getSystemService(ConnectivityManager.class);
+    Network authorizedNetwork=manager==null?null:manager.getActiveNetwork();
+    if(authorizedNetwork==null){
+      pairingFormFeedback("Connect to your computer’s private network.",true);
+      toast("Connect to your computer’s private network");return false;
+    }
+    if(!PAIRING_REQUEST_ACTIVE.compareAndSet(false,true)){
+      pairingFormFeedback("Wait for the existing pairing request.",true);
+      toast("A pairing request is already in progress");return false;
+    }
+    pairingInProgress=true;
+    if(serverUrl!=null)serverUrl.setEnabled(false);
+    if(serverToken!=null)serverToken.setEnabled(false);
+    pairingFormFeedback("Checking the pairing code…",false);
+    try{PAIRING_IO.execute(()->{
       HttpURLConnection conn=null;
       try{
-        conn=(HttpURLConnection)new URL(address+"/api/v1/pair").openConnection();
+        conn=(HttpURLConnection)authorizedNetwork.openConnection(new URL(address+"/api/v1/pair"),java.net.Proxy.NO_PROXY);
+        conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setConnectTimeout(4500);conn.setReadTimeout(6000);
         conn.setRequestProperty("Content-Type","application/json");
         byte[] body=new JSONObject().put("name",Build.MODEL).put("code",code).toString().getBytes(StandardCharsets.UTF_8);
@@ -2167,24 +3418,44 @@ public final class MainActivity extends Activity {
         JSONObject response=new JSONObject(new String(conn.getInputStream().readNBytes(16384),StandardCharsets.UTF_8));
         String token=response.getString("token");
         if(token.length()<32)throw new IllegalArgumentException("Invalid token");
+        if(!prefs.edit().putString("url",address).putString("token",token).commit())
+          throw new IllegalStateException("Could not save Windows authorization on this phone");
         runOnUiThread(()->{
-          prefs.edit().putString("url",address).putString("token",token).apply();
-          if(serverUrl!=null)serverUrl.setText(address);
-          if(serverToken!=null)serverToken.setText("");
+          pairingInProgress=false;
+          if(destroyed)return;
+          if(serverUrl!=null){serverUrl.setEnabled(true);serverUrl.setText(address);}
+          if(serverToken!=null){serverToken.setEnabled(true);serverToken.setText("");}
+          if(pairingFormState!=null)pairingFormState.setVisibility(View.GONE);
+          if(advancedSetupVisible)toggleAdvancedSetup();
+          if(result!=null)result.accept(null);
           setPairingFeedback("Windows paired. Starting phone control and registering this device…");
           checkHost();toast("Windows paired; checking device registration");show(3);
           startAgent();
-          handler.postDelayed(()->{if(AgentService.running)registerPhone();else if(remoteConnection!=null)remoteConnection.setText("Windows paired; turn on phone access to register this device");},1400);
+          handler.postDelayed(()->{if(AgentService.running)registerNewPhone(address,token,authorizedNetwork);else if(remoteConnection!=null)remoteConnection.setText("Windows paired; turn on phone access to register this device");},1400);
         });
       }catch(Exception e){
         String message=e instanceof java.net.SocketTimeoutException?"Windows connection timed out":e instanceof java.net.ConnectException?"Cannot reach Windows on this network":e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
         runOnUiThread(()->{
+          pairingInProgress=false;
+          if(destroyed)return;
+          if(serverUrl!=null)serverUrl.setEnabled(true);
+          if(serverToken!=null)serverToken.setEnabled(true);
+          pairingFormFeedback(message,true);
           setPairingFeedback("Pairing failed: "+message);
-          toast("Pairing failed: "+message);
+          if(result!=null)result.accept(message);
         });
       }
-      finally{if(conn!=null)conn.disconnect();}
-    });
+      finally{
+        try{if(conn!=null)conn.disconnect();}finally{PAIRING_REQUEST_ACTIVE.set(false);}
+      }
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){
+      PAIRING_REQUEST_ACTIVE.set(false);pairingInProgress=false;
+      if(serverUrl!=null)serverUrl.setEnabled(true);
+      if(serverToken!=null)serverToken.setEnabled(true);
+      pairingFormFeedback("Pairing is unavailable. Reopen Connections to try again.",true);
+      return false;
+    }
+    return true;
   }
   private void setPairingFeedback(String message){
     if(pairingFeedback!=null)pairingFeedback.setText(message);
@@ -2213,20 +3484,106 @@ public final class MainActivity extends Activity {
     if(secret)field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);return field;}
   private void show(int page){currentTab=page;for(int i=0;i<pages.length;i++){
       pages[i].setVisibility(i==page?View.VISIBLE:View.GONE);boolean selected=i==page;
+      tabButtons[i].setSelected(selected);
       tabLabels[i].setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);tabIcons[i].tint(selected?DesignSystem.PURPLE:DesignSystem.MUTED);
       if(selected)tabButtons[i].setBackground(DesignSystem.shape(this,0xFF292743,0,15));else tabButtons[i].setBackgroundColor(Color.TRANSPARENT);
     }
+    updateEmbeddedScreenVisibility();
     if(page==1){connectRemote(false);if(!hostRefreshing)checkHost();}if(page==0||page==2||page==3||page==4)updateHealth();
   }
   private void save(){prefs.edit().putString("url",serverUrl.getText().toString().trim())
     .putString("phoneip",localAddress.getText().toString().trim()).apply();updateHealth();}
-  private void connectRemote(boolean force){String url=prefs.getString("url","");String token=prefs.getString("token","");
+  private boolean remoteBindingCurrent(){
+    return !remoteLoadedOrigin.isEmpty()&&!remoteLoadedToken.isEmpty()&&
+      remoteLoadedOrigin.equals(prefs.getString("url","").replaceAll("/+$",""))&&
+      remoteLoadedToken.equals(prefs.getString("token",""))&&ControlPrivateVpn.pairedLanStillValid(this)&&!useReverseWindowsRoute();
+  }
+  private void remoteUnavailable(String heading,String detail){
+    remotePageGeneration++;
+    webStarted=false;remoteReady=false;lastRemoteStatusObservation=0;remoteLoadedOrigin="";remoteLoadedToken="";
+    if(web!=null){web.stopLoading();web.loadUrl("about:blank");web.setVisibility(View.INVISIBLE);}
+    if(remoteHeading!=null)remoteHeading.setText(heading);
+    if(remotePlaceholder!=null)remotePlaceholder.setText(detail+("desktop".equals(pendingRemoteSection)&&!authenticatedNativeRoute().isEmpty()?"\n\nRetry remote view to open the existing secure native PC display.":""));
+    if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);
+    if(screenConnection!=null)screenConnection.setText(heading);
+  }
+  void suspendChangedPairedLan(){
+    if(useReverseWindowsRoute()){
+      if(webStarted||remoteReady)remoteUnavailable("Secure native connection","Open PC for the native Windows display.");
+      return;
+    }
+    if(ControlPrivateVpn.pairedLanStillValid(this)){
+      if(webStarted&&!remoteBindingCurrent())
+        remoteUnavailable("Pairing changed","Reload the dashboard for the current authorized Windows computer.");
+      return;
+    }
+    if(webStarted||remoteReady||emptyRemote!=null&&emptyRemote.getVisibility()!=View.VISIBLE)
+      remoteUnavailable("Private connection changed","Restore the original paired LAN or verified VPN route before using the Windows dashboard.");
+    if(remoteConnection!=null)remoteConnection.setText("Original paired LAN changed · reconnect VPN before using Windows LAN");
+  }
+  private void connectRemote(boolean force){
+    String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
+    if(useReverseWindowsRoute()&&!url.isEmpty()&&!token.isEmpty()){
+      remoteLastAttempt=android.os.SystemClock.elapsedRealtime();
+      remoteUnavailable("Secure remote connection","Open PC for the native live Windows display. Other dashboard workspaces still require the private LAN.");return;
+    }
+    if(!ControlPrivateVpn.pairedLanStillValid(this)){
+      remoteUnavailable("Private connection changed","Restore the original paired LAN or verified VPN route before using the Windows dashboard.");return;
+    }
     if(!url.matches("(?i)^https?://[^\\s/]+(?:/.*)?$")||token.isEmpty()){
-      if(remoteConnection!=null)remoteConnection.setText("Not paired · Open Devices to configure");
-      if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);if(web!=null)web.setVisibility(View.GONE);return;}
-    if(remoteConnection!=null)remoteConnection.setText("Connecting to "+url.replaceFirst("^https?://",""));
-    emptyRemote.setVisibility(View.GONE);web.setVisibility(View.VISIBLE);
-    if(force||!webStarted){webStarted=true;web.loadUrl(url.replaceAll("/+$","")+"/?embedded=1");}
+      remoteUnavailable("Connect to your PC","Pair the Windows agent in Connections to open the remote workspace.");return;
+    }
+    if(!force&&webStarted&&remoteBindingCurrent())return;
+    remoteLastAttempt=android.os.SystemClock.elapsedRealtime();
+    remotePageGeneration++;
+    remoteReady=false;webStarted=true;remoteLoadedOrigin=url;remoteLoadedToken=token;
+    web.stopLoading();web.setVisibility(View.INVISIBLE);
+    if(remoteHeading!=null)remoteHeading.setText("Opening paired dashboard");
+    if(remotePlaceholder!=null)remotePlaceholder.setText("Waiting for the Windows workspace to load.");
+    if(screenConnection!=null)screenConnection.setText("Connecting to paired Windows worker…");
+    if(emptyRemote!=null)emptyRemote.setVisibility(View.VISIBLE);
+    final long generation=remotePageGeneration;
+    web.loadUrl(url+"/?embedded=1");
+    handler.postDelayed(()->{
+      if(!destroyed&&generation==remotePageGeneration&&webStarted&&!remoteReady)
+        remoteUnavailable("Dashboard timed out","The Windows dashboard did not respond. Retry the remote view or check the connection.");
+    },12000);
+  }
+  private void updateEmbeddedScreenVisibility(){
+    if(web==null||!remoteReady||!sameOrigin(web.getUrl(),remoteLoadedOrigin))return;
+    boolean active=remoteHostResumed&&currentTab==1&&remoteBindingCurrent();
+    final long generation=remotePageGeneration;
+    final String origin=remoteLoadedOrigin,token=remoteLoadedToken;
+    web.evaluateJavascript("(function(){return typeof setEmbeddedScreenVisible==='function'&&setEmbeddedScreenVisible("+
+      active+");})()",value->{
+        if(active||"true".equals(value)||destroyed||!remoteReady||generation!=remotePageGeneration||
+           !origin.equals(remoteLoadedOrigin)||!token.equals(remoteLoadedToken))return;
+        // An older paired Windows bundle cannot pause its viewer reliably.
+        // Retire that page instead of leaving a hidden screen stream running.
+        remoteUnavailable("Screen paused","Return to Screen to reopen the paired view.");
+        if(remoteHostResumed&&currentTab==1)connectRemote(false);
+    });
+  }
+  private void observeRemoteScreenStatus(){
+    if(currentTab!=1||!remoteReady||!remoteBindingCurrent()||web==null||web.getVisibility()!=View.VISIBLE)return;
+    long observation=android.os.SystemClock.elapsedRealtime();
+    if(observation-lastRemoteStatusObservation<1000)return;
+    lastRemoteStatusObservation=observation;
+    final String origin=remoteLoadedOrigin,token=remoteLoadedToken,section=pendingRemoteSection;
+    web.evaluateJavascript("(function(){try{if(typeof state==='undefined'||!state.token)return 'Connecting to worker';"+
+      "if(state.page==='diagnostics')return 'Incident workspace';"+
+      "if(state.page==='workflows')return document.body.classList.contains('paired')?'Paired Windows workspace':'Connecting to paired Windows workspace';"+
+      "if(typeof freshFrame!=='function')return 'Dashboard loaded · display evidence unavailable';"+
+      "const phone=state.page==='android',image=document.getElementById(phone?'android-image':'desktop-image');"+
+      "if(image&&freshFrame(image))return (phone?'Phone':'Windows')+' · fresh screen '+image.naturalWidth+' × '+image.naturalHeight;"+
+      "if(phone&&state.phoneInfo&&state.phoneInfo.capture===false)return 'Phone · screen sharing not active';"+
+      "return (phone?'Phone':'Windows')+' · waiting for fresh screen pixels';}catch(e){return 'Display evidence unavailable';}})()",value->{
+        if(destroyed||currentTab!=1||!remoteReady||!remoteBindingCurrent()||!origin.equals(remoteLoadedOrigin)||!token.equals(remoteLoadedToken)||!section.equals(pendingRemoteSection)||observation!=lastRemoteStatusObservation)return;
+        try{
+          Object decoded=new org.json.JSONTokener(value).nextValue();
+          if(decoded instanceof String&&((String)decoded).length()<=160&&screenConnection!=null)screenConnection.setText((String)decoded);
+        }catch(Exception ignored){}
+      });
   }
   private void updateHealth(){try{
     Intent b=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));int level=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
@@ -2237,9 +3594,6 @@ public final class MainActivity extends Activity {
     StatFs fs=new StatFs(Environment.getDataDirectory().getAbsolutePath());
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);int thermal=power.getCurrentThermalStatus();String thermalText=thermalName(thermal);
     int tint=thermal>=PowerManager.THERMAL_STATUS_SEVERE?DesignSystem.BAD:thermal>=PowerManager.THERMAL_STATUS_MODERATE?DesignSystem.WARNING:DesignSystem.TEAL;
-    if(homeBattery!=null)homeBattery.setText(percent<0?"—":Math.round(percent)+"%");
-    if(homeThermal!=null){homeThermal.setText(thermalText);homeThermal.setTextColor(tint);homeThermal.setTextSize(thermalText.length()>9?12:17);}
-    if(homeMemory!=null)homeMemory.setText(String.format(Locale.US,"%.1f GB",m.availMem/1e9));
     if(homeAgent!=null)homeAgent.setText(AgentService.running?
        (AgentService.listenerReady?"Phone listener active · Windows link checked separately":"Phone agent starting · listener unverified"):
        "Phone agent stopped");
@@ -2250,8 +3604,16 @@ public final class MainActivity extends Activity {
     if(healthActionStatus!=null){
       JSONObject p=PerformanceManager.status(this);
       int every=p.optInt("capture_interval_ms",90);
-      String details="Automatic · "+p.optString("reason","normal")+
-        "\nConfigured capture target: "+every+" ms/frame (actual FPS not measured)";
+      String configured=p.optString("requested_mode","automatic");
+      String effective=p.optString("effective_mode",configured);
+      String details=configured.equals(effective)?configured:configured+" · Temporary "+effective;
+      details+=" · "+p.optString("reason","normal")+"\nCapture budget: "+every+" ms/frame";
+      if(p.optBoolean("measurement_available")&&!p.isNull("measured_fps")){
+        details+=String.format(Locale.US," · %.1f measured FPS",p.getDouble("measured_fps"));
+        if(!p.isNull("capture_encode_duty_percent"))
+          details+=String.format(Locale.US,"\nCapture encoding occupied %.1f%% of the observed window",
+            p.getDouble("capture_encode_duty_percent"));
+      }else details+=" · Waiting for a measured capture interval";
       healthActionStatus.setText(details);
     }
     if(healthStorage!=null)healthStorage.setText(String.format(Locale.US,"%.1f GB free of %.0f GB",fs.getAvailableBytes()/1e9,fs.getTotalBytes()/1e9));
@@ -2259,23 +3621,28 @@ public final class MainActivity extends Activity {
     if(batteryMeter!=null)batteryMeter.setProgress(percent<0?0:(float)(percent/100));
     if(memoryMeter!=null)memoryMeter.setProgress((float)(1.0-(double)m.availMem/(double)m.totalMem));
     if(storageMeter!=null)storageMeter.setProgress((float)(1.0-(double)fs.getAvailableBytes()/(double)fs.getTotalBytes()));
+    // Touch authorization and the phone transport are independent. Stopping
+    // the agent does not revoke Accessibility, so always expose the local
+    // start action when the listener needs recovery, regardless of permission.
     if(phoneAccessAction!=null)phoneAccessAction.setVisibility(
-      ControlAccessibilityService.active==null?View.VISIBLE:View.GONE);
+      (!AgentService.running||!AgentService.listenerReady||ControlAccessibilityService.active==null)
+        ?View.VISIBLE:View.GONE);
     if(phoneCaptureAction!=null)phoneCaptureAction.setVisibility(
       CaptureService.active?View.GONE:View.VISIBLE);
     if(phoneStopAction!=null)phoneStopAction.setVisibility(
       (AgentService.running||CaptureService.active)?View.VISIBLE:View.GONE);
     if(voiceStartAction!=null)voiceStartAction.setVisibility(
-      VoiceDialogueService.active==null?View.VISIBLE:View.GONE);
+      !VoiceDialogueService.wakeRequested(this)?View.VISIBLE:View.GONE);
     if(voiceStopAction!=null)voiceStopAction.setVisibility(
-      VoiceDialogueService.active==null?View.GONE:View.VISIBLE);
-    if(voiceTalkAction!=null)voiceTalkAction.setVisibility(
-      VoiceDialogueService.active==null?View.GONE:View.VISIBLE);
+      VoiceDialogueService.active==null&&!VoiceDialogueService.wakeRequested(this)?View.GONE:View.VISIBLE);
     if(agentConnection!=null){agentConnection.setText(AgentService.running?(AgentService.listenerReady?"Listener active":"Starting / unavailable"):"Stopped");agentConnection.setTextColor(AgentService.running?DesignSystem.TEAL:DesignSystem.MUTED);}
-    if(captureConnection!=null){boolean fresh=CaptureService.active&&CaptureService.latestAtMs>0L&&
-         System.currentTimeMillis()-CaptureService.latestAtMs<5000L;
-       captureConnection.setText(!CaptureService.active?"Off":fresh?"Fresh frames on phone":"Capture active · frames stale");
-       captureConnection.setTextColor(fresh?DesignSystem.TEAL:DesignSystem.MUTED);}
+    // All status surfaces observe the same authorized monotonic frame,
+    // not a wall-clock timestamp that can move during clock corrections.
+    CaptureService.Frame observedFrame=CaptureService.currentFrame(5000L);
+    boolean captureFresh=observedFrame!=null;
+    if(captureConnection!=null){
+       captureConnection.setText(!CaptureService.active?"Off":captureFresh?"Fresh frames on phone":"Capture active · frames stale");
+       captureConnection.setTextColor(captureFresh?DesignSystem.TEAL:DesignSystem.MUTED);}
     if(accessConnection!=null){accessConnection.setText(ControlAccessibilityService.active!=null?"Authorized":"Not enabled");accessConnection.setTextColor(ControlAccessibilityService.active!=null?DesignSystem.TEAL:DesignSystem.MUTED);}
     if(phoneAddress!=null){
       boolean requested=getSharedPreferences("agent",MODE_PRIVATE)
@@ -2288,15 +3655,18 @@ public final class MainActivity extends Activity {
     if(privacyStatus!=null)privacyStatus.setText(
       AgentService.running?"Phone agent running · "+(ControlAccessibilityService.active!=null?
           "input authorized":"touch permission needed")+" · "+(CaptureService.active?
-          "screen capture active (remote delivery unverified)":"screen capture off"):
+          (captureFresh?"fresh local capture (remote delivery unverified)":"capture active · no fresh frame"):"screen capture off"):
        "Phone agent stopped · "+(CaptureService.active?"local capture still running":"capture off")+
        " · input permission "+(ControlAccessibilityService.active!=null?"granted":"not granted"));
     if(headerStatus!=null)headerStatus.setText(
-       CaptureService.active&&CaptureService.latestAtMs>0L&&
-       System.currentTimeMillis()-CaptureService.latestAtMs<5000L?
-         "LOCAL CAPTURE LIVE":AgentService.running?"PHONE SERVICE ON":"ON DEVICE");
+       captureFresh?"LOCAL CAPTURE LIVE":AgentService.running?"PHONE SERVICE ON":"ON DEVICE");
     updateConnectionIssue();
-    if(!hostRefreshing&&(currentTab==0||currentTab==2||currentTab==3)&&System.currentTimeMillis()-lastHostRefresh>12000){lastHostRefresh=System.currentTimeMillis();checkHost();}
+    if(securitySummary!=null)securitySummary.setText("Current: "+ControlSecurityPolicy.level(this));
+    if(vpnSummary!=null)vpnSummary.setText(activeVpnRoute()?"Android VPN route active · verify public exit":"No active Android VPN route");
+    observeRemoteScreenStatus();
+    long observedNow=android.os.SystemClock.elapsedRealtime();
+    if(!hostRefreshing&&observedNow-lastHostRefresh>12000){checkHost();}
+    if(currentTab==1&&!webStarted&&!prefs.getString("token","").isEmpty()&&ControlPrivateVpn.pairedLanStillValid(this)&&observedNow-remoteLastAttempt>15000)connectRemote(false);
   }catch(Exception ignored){} }
   private void applyPerformanceAction(String mode){
     try{
@@ -2319,8 +3689,8 @@ public final class MainActivity extends Activity {
       String result;
       java.net.HttpURLConnection connection=null;
       try{
-        connection=(java.net.HttpURLConnection)new java.net.URL(
-          url+"/api/v1/performance/jobs").openConnection();
+        connection=ControlPrivateVpn.openPairedPc(this,new java.net.URL(
+          url+"/api/v1/performance/jobs"));
         connection.setRequestMethod("POST");
         connection.setConnectTimeout(4000);connection.setReadTimeout(6000);
         connection.setDoOutput(true);
@@ -2344,47 +3714,93 @@ public final class MainActivity extends Activity {
     });
   }
   private String thermalName(int level){switch(level){case PowerManager.THERMAL_STATUS_NONE:return "Nominal";case PowerManager.THERMAL_STATUS_LIGHT:return "Light";case PowerManager.THERMAL_STATUS_MODERATE:return "Moderate";case PowerManager.THERMAL_STATUS_SEVERE:return "Severe";case PowerManager.THERMAL_STATUS_CRITICAL:return "Critical";case PowerManager.THERMAL_STATUS_EMERGENCY:return "Emergency";case PowerManager.THERMAL_STATUS_SHUTDOWN:return "Shutdown";default:return "Unavailable";}}
-  private String networkName(){try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap==null)return "Offline";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))return "Wi-Fi connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))return "Mobile data";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return "VPN connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))return "Ethernet";return "Connected";}catch(Exception e){return "Unavailable";}}
-  private void checkHost(){
-    // The Windows HTTP dashboard is LAN-scoped. Do not issue an unreachable
-    // LAN probe or generate a fake outage on an authenticated cellular WSS.
+  private String networkName(){try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap==null)return "Offline";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return "VPN connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))return "Wi-Fi connected";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))return "Mobile data";if(cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))return "Ethernet";return "Connected";}catch(Exception e){return "Unavailable";}}
+  private String authenticatedNativeRoute(){
     try{
-      JSONObject nativeStatus=PhoneDirectMcp.status();
-      JSONObject networkStatus=TransportConnectivity.report(this);
-      if(nativeStatus.optBoolean("connected")&&
-          networkStatus.optBoolean("validated",false)){
-        String bearerNetwork=networkStatus.optString("network","internet");
-        workerPhoneState="Windows authenticated native link connected · "+bearerNetwork;
-        if(pcConnection!=null)pcConnection.setText("Connected · secure "+bearerNetwork+" link");
-        if(hostHealth!=null)hostHealth.setText(
-          "Encrypted Windows control is connected. Live remote desktop requires its own screen stream.");
-        if(remoteConnection!=null)remoteConnection.setText(
-          "Native Windows link connected · "+bearerNetwork);
-        updateConnectionIssue();
-        return;
+      JSONObject direct=PhoneDirectMcp.status();
+      JSONObject network=TransportConnectivity.report(this);
+      String mode=network.optString("network","");
+      String route=direct.optString("route","");
+      if(!direct.optBoolean("connected")||!network.optBoolean("connected")||
+         !route.equals("self_hosted_"+mode))return "";
+      return mode;
+    }catch(Exception unavailable){return "";}
+  }
+  private boolean reportNativeOnlyConnection(String route){
+    if(route.isEmpty())return false;
+    // The WSS round trip proves phone control, not a live desktop
+    // stream or the private HTTP dashboard. Keep those states separate.
+    workerPhoneState="Authenticated phone relay connected · "+route;
+    if(pcName!=null)pcName.setText("Paired Windows computer");
+    if(pcConnection!=null)pcConnection.setText("Connected · secure "+route+" relay");
+    if(hostHealth!=null)hostHealth.setText("Phone relay connected. Windows telemetry and desktop stream are separate.");
+    if(remoteConnection!=null)remoteConnection.setText("Native phone relay connected · Windows dashboard unavailable");
+    updateConnectionIssue();
+    return true;
+  }
+  private boolean useReverseWindowsRoute(){
+    try{
+      String mode=TransportConnectivity.report(this).optString("network","");
+      return "cellular".equals(mode)||ControlPrivateVpn.requiresNativeWindowsRoute()||!ControlPrivateVpn.pairedLanStillValid(this);
+    }catch(Exception unavailable){return false;}
+  }
+  private JSONObject windowsHealthRequest(String url,String token,String path,boolean reverse,int connectMs,int readMs,int limit)throws Exception{
+    if(reverse)return WindowsReverseRpc.requestWindows(this,"GET",path,token,null);
+    HttpURLConnection c=ControlPrivateVpn.openPairedPc(this,new URL(url+path));
+    try{
+      c.setInstanceFollowRedirects(false);c.setConnectTimeout(connectMs);c.setReadTimeout(readMs);
+      c.setRequestProperty("Authorization","Bearer "+token);
+      int code=c.getResponseCode();JSONObject body=new JSONObject();
+      if(code==200){
+        byte[] bytes=c.getInputStream().readNBytes(limit+1);
+        if(bytes.length>limit)throw new java.io.IOException("Health response too large");
+        body=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
       }
-    }catch(Exception ignored){}
+      return new JSONObject().put("status",code).put("body",body);
+    }finally{c.disconnect();}
+  }
+  private void checkHost(){
+    if(destroyed||hostRefreshing)return;
+    lastHostRefresh=android.os.SystemClock.elapsedRealtime();
+    // Avoid a doomed private HTTP request on cellular or after the one
+    // approved VPN LAN exception has become invalid. Do not suppress
+    // working LAN telemetry merely because WSS is also connected.
+    final boolean reverse=useReverseWindowsRoute();
     String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty()){
       workerPhoneState="Windows not paired";
+      if(pcName!=null)pcName.setText("No computer linked");
       if(pcConnection!=null)pcConnection.setText("Not linked yet · Connect to start");
       if(hostHealth!=null)hostHealth.setText("Windows agent not paired.");
       updateConnectionIssue();return;
     }
     hostRefreshing=true;
-    io.execute(()->{
+    final Network checkedNetwork=getSystemService(ConnectivityManager.class).getActiveNetwork();
+    try{healthIo.execute(()->{
+      boolean phoneVerified=false;
+      boolean effectiveReverse=reverse;
       String status="Offline · Check connection",metric="Windows telemetry unavailable";
-      String peer="Worker not reachable";
+      String peer="Worker not reachable",hostLabel="Paired Windows computer";
       try{
-        HttpURLConnection c=(HttpURLConnection)new URL(url+"/api/v1/device-health").openConnection();
-        try{
-          c.setConnectTimeout(2400);c.setReadTimeout(2600);
-          c.setRequestProperty("Authorization","Bearer "+token);
-          int code=c.getResponseCode();
+        {
+          JSONObject receipt;
+          try{
+            receipt=windowsHealthRequest(url,token,"/api/v1/device-health",effectiveReverse,2400,2600,500000);
+          }catch(Exception lanFailure){
+            // A saved LAN address may become unreachable even on Wi-Fi. Only
+            // retry this read-only operation over the already authenticated
+            // native session, never after an explicit HTTP rejection.
+            if(effectiveReverse||authenticatedNativeRoute().isEmpty())throw lanFailure;
+            effectiveReverse=true;
+            receipt=windowsHealthRequest(url,token,"/api/v1/device-health",true,2400,2600,500000);
+          }
+          int code=receipt.getInt("status");
           if(code==200){
-            byte[] bytes=c.getInputStream().readNBytes(500000);
-            JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
-            status="Online · Secure key accepted";
+            JSONObject data=receipt.getJSONObject("body");
+            if(data.optString("host","").isBlank()||data.optJSONObject("memory")==null)throw new java.io.IOException("Invalid Windows telemetry");
+            status=effectiveReverse?"Online · Authenticated Windows relay":"Online · Secure key accepted";
+            String observedHost=data.optString("host","").strip();
+            if(!observedHost.isEmpty()&&observedHost.length()<=128&&observedHost.chars().noneMatch(c1->c1<32||c1==127))hostLabel=observedHost;
             double cpu=data.optDouble("cpu_percent",-1);
             JSONObject mem=data.optJSONObject("memory");
             metric="CPU "+(cpu>=0?String.format(Locale.US,"%.1f%%",cpu):"—")
@@ -2398,16 +3814,15 @@ public final class MainActivity extends Activity {
               :"Windows worker health returned HTTP "+code;
             ConnectionDiagnostics.failure(this,"windows_http_"+code,peer);
           }
-        }finally{c.disconnect();}
+        }
         if(status.startsWith("Online")){
-          HttpURLConnection phoneConn=(HttpURLConnection)new URL(url+"/api/v1/phone").openConnection();
-          try{
-            phoneConn.setConnectTimeout(2800);phoneConn.setReadTimeout(4500);
-            phoneConn.setRequestProperty("Authorization","Bearer "+token);
-            int code=phoneConn.getResponseCode();
+          {
+            JSONObject receipt=windowsHealthRequest(url,token,"/api/v1/phone",effectiveReverse,2800,4500,16384);
+            int code=receipt.getInt("status");
             if(code==200){
-              JSONObject p=new JSONObject(new String(phoneConn.getInputStream().readNBytes(16384),StandardCharsets.UTF_8));
-              if(p.optBoolean("reachable")){
+              JSONObject p=receipt.getJSONObject("body");
+              if(p.optBoolean("reachable")&&(!effectiveReverse||"native_wss".equals(p.optString("transport")))){
+                phoneVerified=true;
                 peer="Windows verified native phone agent reachable";
                 ConnectionDiagnostics.success(this);
               }else{
@@ -2419,23 +3834,33 @@ public final class MainActivity extends Activity {
               peer="Windows-to-phone status returned HTTP "+code;
               ConnectionDiagnostics.failure(this,"worker_probe_http_"+code,peer);
             }
-          }finally{phoneConn.disconnect();}
+          }
         }
       }catch(Exception ex){
         peer="Windows link probe failed: "+ex.getClass().getSimpleName();
         ConnectionDiagnostics.failure(this,"worker_probe_failed",peer);
       }
-      final String state=status,details=metric,phoneStatus=peer;
+      final boolean checkedPhone=phoneVerified,verifiedReverse=effectiveReverse;
+      final String state=status,details=metric,phoneStatus=peer,computer=hostLabel;
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
+        if(!java.util.Objects.equals(checkedNetwork,getSystemService(ConnectivityManager.class).getActiveNetwork())||
+           !url.equals(prefs.getString("url","").replaceAll("/+$",""))||
+           !token.equals(prefs.getString("token","")))return;
+        verifiedPhoneNetwork=checkedPhone?checkedNetwork:null;
+        verifiedPhoneElapsed=android.os.SystemClock.elapsedRealtime();
+        // A failed private HTTP probe does not make an authenticated WSS
+        // disconnected, particularly when a VPN becomes the default route.
+        if(!state.startsWith("Online")&&reportNativeOnlyConnection(authenticatedNativeRoute()))return;
         workerPhoneState=phoneStatus;
+        if(pcName!=null)pcName.setText(computer);
         if(pcConnection!=null)pcConnection.setText(state);
         if(hostHealth!=null)hostHealth.setText(details);
         if(remoteConnection!=null)remoteConnection.setText(
-          state.startsWith("Online")?"Windows worker online":state);
+          state.startsWith("Online")?(verifiedReverse?"Windows worker online via relay · desktop dashboard separate":"Windows worker online"):state);
         updateConnectionIssue();
       });
-    });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){hostRefreshing=false;}
   }
   private void startAgent(){try{
     // Notification permission is not a prerequisite for a user-started foreground agent.
@@ -2446,6 +3871,7 @@ public final class MainActivity extends Activity {
       prefs.edit().putBoolean("asked_notification",true).apply();
       requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_REQUEST);
     }
+    getSharedPreferences("agent",MODE_PRIVATE).edit().putBoolean(AgentService.PREF_REMOTE_ENABLED,true).apply();
     startForegroundService(new Intent(this,AgentService.class));handler.postDelayed(()->{updateHealth();toast(AgentService.running?"Phone agent enabled":"Agent could not start; check device permissions");},700);
     }catch(Exception e){toast("Unable to start agent: "+e.getClass().getSimpleName());}}
   private void stopAgent(){
@@ -2455,43 +3881,48 @@ public final class MainActivity extends Activity {
     toast("Phone agent disabled");
   }
   private void showAwayFromHomeStatus(){
-    try{
-      JSONObject network=TransportConnectivity.report(this);
-      JSONObject direct=PhoneDirectMcp.status();
-      boolean ready=direct.optBoolean("connected",false);
-      String report="Network: "+network.optString("network","offline")+
-        "\nInternet validated: "+network.optBoolean("validated")+
-        "\nDirect authenticated connection: "+ready+
-        "\nState: "+direct.optString("phase","stopped")+
-        "\nLast direct success: "+direct.optLong("last_success_ms",0)+
-        "\nLast error: "+direct.optString("last_error","none");
-      new AlertDialog.Builder(this).setTitle("Direct mobile-data Control")
-        .setMessage(report).setPositiveButton("Close",null).show();
-    }catch(Exception e){toast("Direct connection status unavailable");}
+    LinearLayout body=v();pad(body,16,12);
+    LinearLayout summary=card();rowTitle(summary,"Direct Control link","Live authenticated relay observations",icon("devices",DesignSystem.TEAL,24));
+    TextView title=t("",18,DesignSystem.TEXT,true),networkText=t("",13,DesignSystem.MUTED,false),last=t("",13,DesignSystem.TEXT,false),error=t("",12,DesignSystem.WARNING,false);
+    margin(summary,title,12);margin(summary,networkText,8);margin(summary,last,8);margin(summary,error,7);wide(body,summary);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Connection status").setView(body)
+      .setNegativeButton("Close",null).setNeutralButton("Repair",(d,w)->fullRepair(false)).create();
+    Runnable refresh=new Runnable(){public void run(){
+      if(destroyed||!dialog.isShowing())return;
+      try{
+        JSONObject network=TransportConnectivity.report(MainActivity.this),direct=PhoneDirectMcp.status();
+        boolean ready=direct.optBoolean("connected"),validated=network.optBoolean("validated");
+        title.setText(ready?"Authenticated relay connected":direct.optString("phase","offline").replace('_',' '));
+        title.setTextColor(ready?DesignSystem.TEAL:DesignSystem.WARNING);
+        networkText.setText(network.optString("network","offline")+" · "+(validated?"Internet validated":"Internet not validated")+
+          (network.optBoolean("metered")?" · Metered":"")+
+          "\nLocal agent: "+(AgentService.running&&AgentService.listenerReady?"Ready":AgentService.running?"Starting":"Stopped"));
+        long time=direct.optLong("wire_last_authenticated_frame_ms",0);
+        last.setText("Last authenticated response\n"+(time>0?incidentTime(time):"None observed"));
+        String failure=direct.optString("last_error","");
+        error.setText(!ready&&!failure.isEmpty()?"Last failure · "+direct.optString("last_stage","connection").replace('_',' ')+" / "+failure:"");
+      }catch(Exception unavailable){title.setText("Connection evidence unavailable");title.setTextColor(DesignSystem.WARNING);networkText.setText("");last.setText("");error.setText("");}
+      handler.postDelayed(this,1500);
+    }};
+    dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));dialog.show();refresh.run();
   }
   private void showCycleStatus(){
     try{
       JSONObject ledger=ContinuationLedger.get(this).status();
       JSONObject cycle=ContinuationCycle.get(this).status();
-      String information="Development cycle: "+cycle.optString("state","idle")
-        +"\nActive: "+cycle.optBoolean("active",false)
-        +"  |  Current turn number: "+cycle.optInt("index",0)
-        +"  |  Verified replies: "+cycle.optInt("ack_count",0)
-        +"\nTotal-turn limit: "+(cycle.optBoolean("active",false)?
-          (cycle.optBoolean("overnight_unbounded",false)?"None (until stop or genuine completion)":"Owner-configured"):
-          "No cycle running")
-        +"\nSubstantial work target: ~30 minutes per turn (25-minute minimum quality warning)"
-        +"\nAction performance targets (not verified measurements): <10 seconds end-to-end; trivial navigation ~1 second"
-        +"\nCurrent chat: "+cycle.optInt("messages_in_chat",0)+"/"+cycle.optInt("chat_rollover_messages",20)+" messages"
-        +"\nAutomatic rollover count: "+cycle.optInt("rollover_count",0)
-        +"\nContinuation enabled: "+ledger.optBoolean("enabled",false)
-        +"\nCheckpoint: "+ledger.optString("state","idle")
-        +"\nLast error: "+cycle.optString("last_error","none")
-        +"\nA cycle is a long-running sequence of substantive ChatGPT turns, not one tap or one turn."
-        +"\nA real reply/receipt is required before any continuation; uncertain sends are never replayed.";
+      LinearLayout body=v();pad(body,16,12);
+      LinearLayout summary=card();rowTitle(summary,"Development cycle",cycle.optString("state","idle").replace('_',' '),icon("activity",DesignSystem.PURPLE,23));
+      margin(summary,t(cycle.optBoolean("active")?"Active":"Not running",18,cycle.optBoolean("active")?DesignSystem.TEAL:DesignSystem.MUTED,true),10);
+      margin(summary,t("Current turn · "+cycle.optInt("index")+"    Verified replies · "+cycle.optInt("ack_count"),14,DesignSystem.TEXT,true),8);
+      margin(summary,t("Messages in chat · "+cycle.optInt("messages_in_chat")+"/"+cycle.optInt("chat_rollover_messages",20),13,DesignSystem.MUTED,false),8);
+      margin(summary,t("Rollovers · "+cycle.optInt("rollover_count"),13,DesignSystem.MUTED,false),6);
+      margin(summary,t("Continuation · "+(ledger.optBoolean("enabled")?"Enabled":"Disabled")+"   Checkpoint · "+ledger.optString("state","idle"),13,DesignSystem.TEXT,false),8);
+      String failure=cycle.optString("last_error","");
+      if(!failure.isEmpty())margin(summary,t("Last error · "+failure,12,DesignSystem.WARNING,false),8);
+      wide(body,summary);
       AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Continuous development cycle status")
-        .setMessage(information).setPositiveButton("Close",null);
-      if(cycle.optBoolean("active",false))dialog.setNeutralButton("Manage cycle",(d,w)->manageCurrentCycle());
+        .setView(body).setPositiveButton("Close",null).setNeutralButton("Refresh",(d,w)->showCycleStatus());
+      if(cycle.optBoolean("active"))dialog.setNegativeButton("Manage cycle",(d,w)->manageCurrentCycle());
       dialog.show();
     }catch(Exception e){toast("Cycle status unavailable: "+e.getClass().getSimpleName());}
   }
@@ -2521,21 +3952,27 @@ public final class MainActivity extends Activity {
       return;
     }
     try {
-      Intent test=new Intent(this,VoiceDialogueService.class).setAction("TEST");
+      String id="selftest-"+java.util.UUID.randomUUID();
+      Intent test=new Intent(this,VoiceDialogueService.class).setAction("TEST").putExtra("test_id",id);
       startForegroundService(test);
       if(voiceTestStatus!=null)voiceTestStatus.setText("Starting audible test question…");
-      monitorVoiceTest(System.currentTimeMillis()+65000L);
+      monitorVoiceTest(id,android.os.SystemClock.elapsedRealtime()+145000L);
     }catch(Exception e){
       if(voiceTestStatus!=null)voiceTestStatus.setText("Test start failed: "+e.getClass().getSimpleName());
     }
   }
-  private void monitorVoiceTest(long until){
+  private void monitorVoiceTest(String id,long until){
     handler.postDelayed(()->{
       if(destroyed||voiceTestStatus==null)return;
       VoiceDialogueService service=VoiceDialogueService.active;
       try {
         if(service!=null){
-          JSONObject report=service.report();
+          JSONObject report=service.report().optJSONObject("local_test_receipt");
+          if(report==null||!id.equals(report.optString("id"))){
+            if(android.os.SystemClock.elapsedRealtime()<until)monitorVoiceTest(id,until);
+            else voiceTestStatus.setText("No matching voice test receipt received.");
+            return;
+          }
           String phase=report.optString("phase","initializing");
           String answer=report.optString("transcript","");
           String problem=report.optString("error","");
@@ -2547,11 +3984,12 @@ public final class MainActivity extends Activity {
             (answer.isEmpty()?"":" — heard: "+answer)+
             (problem.isEmpty()?"":" — "+problem));
           if("answered".equals(phase)||"failed".equals(phase)||
-             "unavailable".equals(phase))return;
+             "unavailable".equals(phase)||"rejected".equals(phase)||"interrupted".equals(phase)||
+             "permission_required".equals(phase))return;
         }
       }catch(Exception ignored){}
-      if(System.currentTimeMillis()<until)monitorVoiceTest(until);
-      else voiceTestStatus.setText("Voice test timed out; no successful transcript");
+      if(android.os.SystemClock.elapsedRealtime()<until)monitorVoiceTest(id,until);
+      else voiceTestStatus.setText("Voice test timed out; no matching terminal receipt.");
     },350);
   }
   private void showOwnerVoiceRoute(){
@@ -2566,22 +4004,208 @@ public final class MainActivity extends Activity {
         dialog.dismiss();toast("Voice route saved");
       }).setNegativeButton("Cancel",null).show();
   }
-  private void showVoiceAnswerStatus(){
+  private void showVoicePrivacy(){
+    if(VoiceDialogueService.active!=null){toast("Stop the voice session before changing speech privacy.");return;}
+    boolean allowed=VoiceDialogueService.systemSpeechAllowed(this);
+    String[] choices={"On-device speech only","Allow Android system speech (may use network)"};
+    new AlertDialog.Builder(this).setTitle("Speech transport").setSingleChoiceItems(choices,allowed?1:0,(d,i)->{
+      d.dismiss();
+      if(i==0){saveSpeechPrivacy(false);return;}
+      new AlertDialog.Builder(this).setTitle("Allow network-capable speech?")
+        .setMessage("Android's selected speech engine may process audio or text using an external service. This does not change the selected assistant route. No automatic download is requested.")
+        .setPositiveButton("Allow Android system speech",(x,y)->saveSpeechPrivacy(true))
+        .setNegativeButton("Cancel",null).show();
+    }).setNegativeButton("Cancel",null).show();
+  }
+  private void saveSpeechPrivacy(boolean allowed){
+    if(VoiceDialogueService.active!=null){toast("Stop the voice session first.");return;}
+    boolean saved=getSharedPreferences("voice_style",MODE_PRIVATE).edit()
+      .putBoolean(VoiceDialogueService.SYSTEM_SPEECH_PREF,allowed).commit();
+    toast(saved?(allowed?"Android system speech allowed":"On-device speech only"):"Speech preference not saved");
+  }
+  private String observedAudioTime(JSONObject timing,String field){
+    return timing!=null&&timing.has(field)&&!timing.isNull(field)?timing.optLong(field)+" ms":"Not observed";
+  }
+  private void showVoiceSettingsWorkspace(){
+    OwnerWorkspace page=new OwnerWorkspace(this,"Voice settings");
+    boolean requested=VoiceDialogueService.wakeRequested(this),paused=VoiceDialogueService.wakePaused(this);
+    boolean running=VoiceDialogueService.active!=null;
+    page.heading("Listening and sessions");
+    String wake=!requested?"Wake listening is off.":paused?"Wake listening is paused.":
+      running?"Wake listening is enabled.":"Wake listening is enabled, but the voice service is not running.";
+    page.add(page.body,page.text(wake,15,DesignSystem.TEXT,true));
+    page.gap(9);
+    page.row("mic",requested&&!paused?"Pause wake listening":paused?"Resume wake listening":"Enable wake listening",
+      requested&&!paused?"Manual Talk remains available":"Listen for Asterion when no voice turn is active",()->{
+        page.dialog.dismiss();setWakeListeningFromOwner(requested&&!paused);
+      });
+    if(running)page.row("activity","Live voice session","Current microphone and speech state",()->{
+      page.dialog.dismiss();showVoiceAnswerStatus();
+    });
+    if(requested||running)page.row("power","Turn off voice","Stop the session and disable wake listening",()->{
+      page.dialog.dismiss();requestVoiceStop();
+    });
+    if(PendingVoiceStore.hasSaved(this)||PendingVoiceStore.hasNativeClaim(this))
+      page.row("activity","Review saved voice request","Inspect the retained status or clear it locally",()->{
+        page.dialog.dismiss();reviewRetainedVoiceRequest();
+      });
+    page.heading("Language and privacy");
+    page.row("activity","Assistant route",VoiceDialogueService.nativeOwnerRoute(this)?"Native assistant":"ChatGPT",()->{page.dialog.dismiss();showOwnerVoiceRoute();});
+    page.row("globe","Language",VoiceLanguageSettings.locale(this),()->{page.dialog.dismiss();VoiceLanguageSettings.show(this,this::showVoiceSettingsWorkspace);});
+    page.row("shield","Speech privacy",VoiceDialogueService.systemSpeechAllowed(this)?"System speech allowed":"On-device speech only",()->{page.dialog.dismiss();showVoicePrivacy();});
+    page.show();
+  }
+  private void requestVoiceStop(){
     try{
-      VoiceDialogueService session=VoiceDialogueService.active;
-      if(session==null){toast("Speech session not enabled");return;}
-      JSONObject report=session.report();
-      String message="Phase: "+report.optString("phase")+
-        "\nSpeaker started: "+report.optBoolean("speaker_started")+
-        "\nSpeaker completed: "+report.optBoolean("speaker_finished")+
-        "\nOffline recognition available: "+report.optBoolean("on_device_recognition")+
-        "\nMicrophone listening: "+report.optBoolean("microphone_active")+
-        "\nAnswer pending acknowledgment: "+report.optBoolean("answer_pending_ack")+
-        "\nRecognized answer: "+report.optString("transcript","")+
-        "\nError: "+report.optString("error","none");
-      new AlertDialog.Builder(this).setTitle("Speaker and microphone status")
-        .setMessage(message).setPositiveButton("Close",null).show();
-    }catch(Exception e){toast("Voice status unavailable");}
+      JSONObject result=VoiceDialogueService.stopFromOwnerApi(this);
+      if(!result.optBoolean("ok"))toast("Stop requested, but the voice preferences or review hold could not be saved.");
+      else if(result.optBoolean("retained_voice_requires_review"))
+        toast("Voice stop requested. Saved request kept for review.");
+      else toast("Voice stop requested.");
+      updateHealth();
+    }catch(Exception e){toast("Voice could not stop.");}
+  }
+  private void setWakeListeningFromOwner(boolean pause){
+    VoiceDialogueService session=VoiceDialogueService.active;
+    if(session==null){
+      if(!pause){startVoiceQuestions();return;}
+      if(VoiceDialogueService.pauseWakeBeforeServiceStart(this))toast("Wake listening paused. Manual Talk is still available.");
+      else toast("Wake preference could not be saved.");
+      return;
+    }
+    try{
+      if(!VoiceDialogueService.wakeRequested(this)&&!pause){startVoiceQuestions();return;}
+      session.setWakePausedFromOwner(pause);
+      toast(pause?"Wake listening paused. Manual Talk is still available.":"Wake listening will resume when audio is idle.");
+      updateHealth();
+    }catch(Exception unavailable){toast(unavailable.getMessage());}
+  }
+  private void settingRow(LinearLayout parent,String kind,String title,String subtitle,Runnable action){
+    LinearLayout row=h();row.setPadding(dp(10),dp(12),dp(10),dp(12));row.setMinimumHeight(dp(58));
+    DesignSystem.clickable(row,this,DesignSystem.SURFACE,0,10);
+    row.addView(icon(kind,DesignSystem.PURPLE,22));
+    LinearLayout words=v();words.setPadding(dp(12),0,dp(9),0);wide(words,t(title,15,DesignSystem.TEXT,true));margin(words,t(subtitle,12,DesignSystem.MUTED,false),5);
+    row.addView(words,new LinearLayout.LayoutParams(0,-2,1));row.addView(icon("arrow",DesignSystem.MUTED,17));
+    row.setContentDescription(title+", "+subtitle);row.setFocusable(true);row.setOnClickListener(w->action.run());wide(parent,row);
+    parent.addView(line(),new LinearLayout.LayoutParams(-1,dp(1)));
+  }
+  private void reviewRetainedVoiceRequest(){
+    VoiceDialogueService session=VoiceDialogueService.active;
+    PendingVoiceStore.ReviewSnapshot record=session==null?PendingVoiceStore.reviewSnapshot(this):session.retainedVoiceForOwnerReview();
+    if(record==null){toast("No retained voice request is ready for review.");return;}
+    String route="native".equals(record.route)?"Native Asterion assistant":
+      "chatgpt".equals(record.route)?"ChatGPT":"Unknown destination";
+    final String detail;
+    switch(record.kind){
+      case CLAIMED:
+        detail="Submission outcome is uncertain. Check the original conversation before repeating the instruction. "+
+          "Removing this local record does not cancel anything that may already have been submitted.";break;
+      case HELD:
+        detail="Voice was turned off before this request was sent. It will not be sent automatically.";break;
+      case UNBOUND:
+        detail="This older voice request has no verified destination. It will not be sent automatically.";break;
+      default:
+        detail="This saved voice request has no active submission. Removing it prevents later delivery.";break;
+    }
+    new AlertDialog.Builder(this).setTitle("Review saved voice request")
+      .setMessage("Recorded destination: "+route+"\n\n"+detail)
+      .setNegativeButton("Keep record",null)
+      .setPositiveButton("Remove local record",(d,w)->{
+        VoiceDialogueService active=VoiceDialogueService.active;
+        PendingVoiceStore.ReviewRemoval result=active==null?PendingVoiceStore.removeReviewedRecord(this,record):
+          active.removeReviewedVoiceFromOwner(record);
+        switch(result){
+          case REMOVED: toast("Local voice record removed. Nothing was sent or cancelled.");break;
+          case STORAGE_FAILURE: toast("Voice record removal could not be saved.");break;
+          default: toast("Voice state changed. Reopen review before removing a record.");break;
+        }
+      }).show();
+  }
+  private void showVoiceAnswerStatus(){
+    VoiceDialogueService session=VoiceDialogueService.active;
+    if(session==null){toast("Speech session not enabled");return;}
+    LinearLayout content=v();
+    content.setPadding(DesignSystem.dp(this,20),DesignSystem.dp(this,12),DesignSystem.dp(this,20),DesignSystem.dp(this,12));
+    TextView phase=t("",18,DesignSystem.TEXT,true),route=t("",13,DesignSystem.MUTED,false),
+        audio=t("",14,DesignSystem.TEXT,false),timings=t("",13,DesignSystem.MUTED,false),
+        transcript=t("",15,DesignSystem.TEXT,false),error=t("",13,DesignSystem.WARNING,false);
+    wide(content,phase);gap(content,8);wide(content,route);gap(content,12);wide(content,audio);
+    gap(content,12);wide(content,timings);gap(content,12);wide(content,transcript);gap(content,8);wide(content,error);
+    LinearLayout acknowledgeRow=v(),reviewRow=v();
+    final String[] displayedAnswer={""};
+    button(acknowledgeRow,"Acknowledge this answer","check",false,()->{
+      if(VoiceDialogueService.active!=session||displayedAnswer[0].isEmpty())return;
+      try{session.acknowledge(displayedAnswer[0]);toast("Voice answer acknowledged.");}
+      catch(Exception stale){toast("This answer changed. Check its current status before acknowledging.");}
+    });
+    button(reviewRow,"Review saved voice request","activity",false,this::reviewRetainedVoiceRequest);
+    acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
+    wide(content,acknowledgeRow);wide(content,reviewRow);
+    android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(content);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Live voice session").setView(scroll)
+      .setPositiveButton("Close",null).setNeutralButton("Interrupt audio",null).create();
+    Runnable refresh=new Runnable(){public void run(){
+      if(destroyed||!dialog.isShowing())return;
+      VoiceDialogueService current=VoiceDialogueService.active;
+      if(current!=session){
+        phase.setText("Session ended");dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);return;
+      }
+      try{
+        JSONObject r=session.report(),timing=r.optJSONObject("audio_timing");
+        phase.setText(r.optString("phase").replace('_',' '));
+        route.setText("Language: "+r.optString("locale")+"\nAssistant route: "+r.optString("owner_voice_route")+
+          "\nDispatch: "+r.optString("last_voice_dispatch").replace('_',' '));
+        audio.setText("Microphone permission: "+(r.optBoolean("microphone_permission")?"Granted":"Missing")+
+          "\nListening: "+(r.optBoolean("microphone_active")?"Active":"Not confirmed")+
+          "\nRecognition engine: "+r.optString("recognizer_backend")+
+          "\nOffline recognition available: "+(r.optBoolean("on_device_recognition")?"Engine reported":"Engine unavailable")+
+          "\nOffline locale recognized: "+(r.optBoolean("offline_locale_recognition_observed")?"Observed":"Not yet observed")+
+          "\nWake listening: "+(!r.optBoolean("wake_requested")?"Off":r.optBoolean("wake_paused_by_owner")?"Paused":r.optBoolean("ambient_recognizer_active")&&r.optBoolean("microphone_active")?"Listening":"Enabled; not currently listening")+
+          "\nWake detections: "+r.optInt("recognized_wake_count")+
+          "\nSpeaker: "+(r.optBoolean("speaker_active")?"Playing":r.optBoolean("speaker_finished")?"Completed":r.optBoolean("speaker_started")?"Stopped before completion":"Not confirmed")+
+          "\nVoice: "+(r.optBoolean("applied_voice_confirmed")?r.optString("voice"):"Not confirmed")+
+          "\nSystem speech: "+(r.optBoolean("system_speech_explicitly_allowed")?"Allowed":"Not authorized"));
+        timings.setText("Actual audio timing\nSpeaker start: "+observedAudioTime(timing,"speaker_start_ms")+
+          "\nPlayback duration: "+observedAudioTime(timing,"speaker_playback_ms")+
+          "\nMicrophone ready: "+observedAudioTime(timing,"microphone_ready_ms")+
+          "\nSpeech duration: "+observedAudioTime(timing,"speech_duration_ms")+
+          "\nFinal recognition: "+observedAudioTime(timing,"final_recognition_after_speech_ms"));
+        transcript.setText("Spoken prompt / response\n"+r.optString("question","")+
+          "\n\nRecognized transcript\n"+(r.optString("transcript").isEmpty()?"No transcript in this exchange":r.optString("transcript")));
+        error.setText(r.optString("error",""));
+        displayedAnswer[0]=r.optBoolean("answer_pending_ack")?r.optString("question_id",""):"";
+        acknowledgeRow.setVisibility(displayedAnswer[0].isEmpty()?View.GONE:View.VISIBLE);
+        reviewRow.setVisibility(r.optBoolean("retained_voice_review_available")?View.VISIBLE:View.GONE);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(r.optBoolean("audio_interruptible"));
+      }catch(Exception unavailable){
+        displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        error.setText("Live voice status temporarily unavailable");
+      }
+      handler.postDelayed(this,500);
+    }};
+    dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));
+    dialog.setOnShowListener(d->{
+      dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+        try{session.interruptAudioFromOwner();toast("Audio interrupted. Wake preference unchanged.");}
+        catch(Exception unavailable){toast(unavailable.getMessage());}
+      });
+      refresh.run();
+    });dialog.show();
+  }
+  private void startManualTalk(){
+    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+      requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MANUAL_TALK_PERMISSION_REQUEST);
+      return;
+    }
+    try{
+      VoiceDialogueService service=VoiceDialogueService.active;
+      if(service!=null){service.beginOwnerVoiceControl(VoiceLanguageSettings.locale(this));showVoiceAnswerStatus();return;}
+      startForegroundService(new Intent(this,VoiceDialogueService.class).setAction("TALK"));
+      toast("Manual voice requested. Wake preference unchanged.");
+      handler.postDelayed(this::updateHealth,750);
+    }catch(Exception unavailable){toast("Voice: "+unavailable.getMessage());}
   }
   private void startVoiceQuestions(){
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
@@ -2710,43 +4334,71 @@ public final class MainActivity extends Activity {
         runOnUiThread(()->{
           if(destroyed)return;
           LinearLayout layout=v();pad(layout,14,10);
-          TextView explanation=t("Tap any installed app to add it to Control or authorize "+
-            "a supported native integration. An app without a bridge can be saved "+
-            "as a shortcut, but cannot be remotely controlled or diagnosed automatically.",
+          TextView explanation=t("Choose an app to manage its shortcut and permissions. Apps without a native bridge cannot be remotely controlled or diagnosed automatically.",
             12,DesignSystem.MUTED,false);
-          wide(layout,explanation);gap(layout,12);
+          wide(layout,explanation);gap(layout,10);
           EditText search=input("",false,"Search installed apps");
           wide(layout,search);gap(layout,8);
+          android.widget.RadioGroup filter=new android.widget.RadioGroup(this);
+          filter.setOrientation(LinearLayout.HORIZONTAL);
+          int allId=View.generateViewId(),bridgeId=View.generateViewId(),savedId=View.generateViewId();
+          for(int n=0;n<3;n++){
+            android.widget.RadioButton item=new android.widget.RadioButton(this);
+            item.setId(n==0?allId:n==1?bridgeId:savedId);
+            item.setText(n==0?"All":n==1?"Bridges":"Saved");
+            item.setTextSize(12);item.setTextColor(DesignSystem.TEXT);
+            item.setButtonTintList(android.content.res.ColorStateList.valueOf(DesignSystem.PURPLE));
+            item.setMinHeight(dp(44));filter.addView(item,new android.widget.RadioGroup.LayoutParams(0,-2,1));
+          }
+          filter.check(allId);wide(layout,filter);
+          TextView count=t("",12,DesignSystem.MUTED,false);margin(layout,count,4);gap(layout,8);
           ListView list=new ListView(this);
-          final ArrayAdapter<String> adapter=new ArrayAdapter<>(
-            this,android.R.layout.simple_list_item_1,new ArrayList<>());
-          list.setAdapter(adapter);
-          layout.addView(list,new LinearLayout.LayoutParams(-1,dp(410)));
+          list.setDivider(new android.graphics.drawable.ColorDrawable(DesignSystem.EDGE));list.setDividerHeight(dp(1));
           final java.util.List<String> shown=new ArrayList<>();
+          final ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,new ArrayList<>()){
+            @Override public View getView(int position,View convertView,android.view.ViewGroup parent){
+              String pkg=getItem(position);
+              String name=installed.getOrDefault(pkg,pkg);
+              boolean nativeBridge=bridged.containsKey(pkg),approved=Boolean.TRUE.equals(bridged.get(pkg));
+              LinearLayout row=h();row.setPadding(dp(6),dp(10),dp(6),dp(10));row.setMinimumHeight(dp(68));
+              android.widget.ImageView appIcon=new android.widget.ImageView(MainActivity.this);
+              appIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+              try{appIcon.setImageDrawable(getPackageManager().getApplicationIcon(pkg));}
+              catch(Exception unavailable){appIcon.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
+              row.addView(appIcon,new LinearLayout.LayoutParams(dp(42),dp(42)));
+              LinearLayout words=v();words.setPadding(dp(12),0,dp(8),0);
+              TextView title=t(name,15,DesignSystem.TEXT,true);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);wide(words,title);
+              TextView detail=t(nativeBridge?(approved?"Native bridge authorized":"Native bridge · approval required"):
+                favorites.contains(pkg)?"Saved shortcut · no native bridge":"Shortcut available",12,approved?DesignSystem.TEAL:DesignSystem.MUTED,false);
+              margin(words,detail,5);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+              row.addView(icon("arrow",DesignSystem.MUTED,18));return row;
+            }
+          };
+          list.setAdapter(adapter);
+          layout.addView(list,new LinearLayout.LayoutParams(-1,0,1));
           Runnable update=()->{
             String query=search.getText().toString().trim().toLowerCase(Locale.ROOT);
-            shown.clear();adapter.clear();
+            shown.clear();adapter.setNotifyOnChange(false);adapter.clear();
+            int selected=filter.getCheckedRadioButtonId();
             for(java.util.Map.Entry<String,String> entry:all){
               String pkg=entry.getKey(),name=entry.getValue();
+              if(selected==bridgeId&&!bridged.containsKey(pkg)||selected==savedId&&!favorites.contains(pkg))continue;
               if(!query.isEmpty()&&!name.toLowerCase(Locale.ROOT).contains(query)
                  &&!pkg.toLowerCase(Locale.ROOT).contains(query))continue;
-              shown.add(pkg);
-              String state=bridged.containsKey(pkg)?
-                (bridged.get(pkg)?" · Authorized":" · Approve bridge"):
-                (favorites.contains(pkg)?" · Saved (not integrated)":" · Add");
-              adapter.add(name+state);
-              if(shown.size()>=120)break;
+              shown.add(pkg);adapter.add(pkg);
             }
             adapter.notifyDataSetChanged();
+            count.setText(shown.isEmpty()?"No matching apps":shown.size()+(shown.size()==1?" app":" apps"));
           };
           search.addTextChangedListener(new android.text.TextWatcher(){
             @Override public void beforeTextChanged(CharSequence x,int start,int count,int after){}
             @Override public void onTextChanged(CharSequence x,int start,int before,int count){update.run();}
             @Override public void afterTextChanged(android.text.Editable x){}
           });
+          filter.setOnCheckedChangeListener((group,checked)->update.run());
           update.run();
           AlertDialog dlg=new AlertDialog.Builder(this)
-            .setTitle("Add an installed app")
+            .setTitle("Installed applications")
             .setView(layout)
             .setNegativeButton("Close",null).create();
           list.setOnItemClickListener((parent,view,position,id)->{
@@ -2757,7 +4409,8 @@ public final class MainActivity extends Activity {
             dlg.dismiss();
             showAppIntegrationActions(pkg,label,provider,approved);
           });
-          dlg.show();
+          dlg.show();fitWorkspace(dlg,720);
+          layout.setFocusableInTouchMode(true);layout.requestFocus();
         });
       }catch(Exception e){
         runOnUiThread(()->toast("Unable to load installed app list: "+
@@ -2795,12 +4448,7 @@ public final class MainActivity extends Activity {
       "Choose another app",
       "Live capabilities & knowledge"
     };
-    // AlertDialog message and setItems are mutually exclusive in the native
-    // ListAlertController. A message hid ALL action rows on Android 17.
-    new AlertDialog.Builder(this)
-      .setTitle(label+" · "+(bridge?(approved?"Authorized":"Approval needed"):
-        "App shortcut"))
-      .setItems(actions,(dlg,which)->{
+    java.util.function.IntConsumer selectAction=which->{
         if(which==0){
           if(markTrackedApp(pkg,!tracked))
             toast(tracked?"Removed from Control shortcuts":
@@ -2872,7 +4520,26 @@ public final class MainActivity extends Activity {
           }catch(Exception e){toast("Android app settings unavailable");}
         }else if(which==(writer?6:5))showAppBridgeApprovals();
         else if(which==(writer?7:6))showPartnerKnowledge(pkg,label,bridge,approved);
-      }).setNegativeButton("Close",null).show();
+      };
+    LinearLayout content=v();pad(content,16,12);
+    LinearLayout top=h();android.widget.ImageView logo=new android.widget.ImageView(this);
+    try{logo.setImageDrawable(getPackageManager().getApplicationIcon(pkg));}catch(Exception unavailable){logo.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
+    top.addView(logo,new LinearLayout.LayoutParams(dp(54),dp(54)));
+    LinearLayout words=v();words.setPadding(dp(13),0,0,0);wide(words,t(label,18,DesignSystem.TEXT,true));margin(words,t(pkg,11,DesignSystem.MUTED,false),5);top.addView(words,new LinearLayout.LayoutParams(0,-2,1));wide(content,top);
+    margin(content,t(state,13,bridge&&approved?DesignSystem.TEAL:DesignSystem.WARNING,true),12);
+    margin(content,t(tracked?"Saved in Control apps":"Not saved in Control apps",12,DesignSystem.MUTED,false),6);gap(content,12);
+    ScrollView scroll=new ScrollView(this);scroll.addView(content);
+    AlertDialog dialog=new AlertDialog.Builder(this).setView(scroll).setNegativeButton("Close",null).create();
+    for(int index=0;index<actions.length;index++){
+      final int selected=index;
+      boolean requiresBridge=index==2||(writer&&index==3)||index==(writer?7:6);
+      if(index==1&&!bridge||requiresBridge&&(!bridge||!approved))continue;
+      String description=index==0?"Manage this shortcut":index==1?"Local signed bridge permission":requiresBridge?"Read actual authorized partner response":index==(writer?4:3)?"Open the installed application":index==(writer?5:4)?"Open Android settings":"Return to the installed catalog";
+      settingRow(content,index==1?"shield":requiresBridge?"activity":index==(writer?4:3)?"arrow":"settings",actions[index],description,()->{
+        dialog.dismiss();selectAction.accept(selected);
+      });
+    }
+    dialog.show();fitWorkspace(dialog,640);
   }
 
   private void showPartnerKnowledge(String pkg,String label,boolean bridge,boolean approved){
@@ -3127,7 +4794,12 @@ public final class MainActivity extends Activity {
   }
   @Override protected void onResume(){
     super.onResume();
+    remoteHostResumed=true;updateEmbeddedScreenVisibility();
     visibleActivity = new java.lang.ref.WeakReference<>(this);
+    // Restore approved local reminder deadlines even when the owner has
+    // deliberately stopped remote Control access.
+    try{io.execute(()->ReminderAlarmReceiver.restore(getApplicationContext()));}
+    catch(java.util.concurrent.RejectedExecutionException ignored){}
     // Never enable the microphone just because Android permission was granted.
     // A one-time migration clears legacy automatic listening; only an explicit
     // owner opt-in may start persistent wake-phrase monitoring.
@@ -3156,6 +4828,12 @@ public final class MainActivity extends Activity {
         (granted?" permission granted":" permission not granted"));
       // A permission granted in this hub must NEVER start voice listening
       // or auto-enable a background service.
+      handler.post(this::showPermissionsHub);
+      return;
+    }
+    if(request==MANUAL_TALK_PERMISSION_REQUEST){
+      if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startManualTalk();
+      else toast("Manual Talk not started: microphone permission was not granted.");
       return;
     }
     if(request==MICROPHONE_REQUEST){
@@ -3175,12 +4853,28 @@ public final class MainActivity extends Activity {
       }
       return;
     }
-    if(request==NOTIFICATION_REQUEST&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED){
-      startAgent();
-      if(!prefs.getString("token","").isEmpty())handler.postDelayed(()->{if(AgentService.running)registerPhone();},1400);
-    }}
-  private void beginCapture(){try{MediaProjectionManager p=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);startActivityForResult(p.createScreenCaptureIntent(),CAPTURE_REQUEST);}catch(Exception e){toast("Screen capture not available");}}
+    if(request==NOTIFICATION_REQUEST)updateHealth();
+  }
+  private void beginCapture(){
+    try{
+      MediaProjectionManager p=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+      // The remote touchscreen needs coordinates in the actual display,
+      // not a letterboxed app-only projection. Android still presents
+      // its normal consent dialog and can decline or restrict sharing.
+      Intent consent=Build.VERSION.SDK_INT>=34?
+        p.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()):
+        p.createScreenCaptureIntent();
+      startActivityForResult(consent,CAPTURE_REQUEST);
+    }catch(Exception e){
+      toast("Screen capture not available");
+      if(returnToPermissionHubAfterCapture){returnToPermissionHubAfterCapture=false;handler.post(this::showPermissionsHub);}
+    }
+  }
   @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);
+    if(request==HUB_SETTINGS_REQUEST){
+      handler.post(this::showPermissionsHub);
+      return;
+    }
     if(request==CAPTURE_REQUEST){
       if(code==RESULT_OK&&data!=null){
         try{Intent i=new Intent(this,CaptureService.class);i.putExtra("result",code);
@@ -3196,169 +4890,112 @@ public final class MainActivity extends Activity {
           "Screen sharing authorization was not granted by Android");
       }
       handler.postDelayed(this::updateConnectionIssue,500);
-    }
-    if(request==VPN_IMPORT_REQUEST){
-      if(code==RESULT_OK&&data!=null&&data.getData()!=null){
-        Uri uri=data.getData();
-        final boolean fullTunnel=pendingVpnFullTunnel;
-        io.execute(()->{
-          String contents=null;
-          try(java.io.InputStream from=getContentResolver().openInputStream(uri);
-              java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){
-            if(from==null)throw new java.io.IOException("No readable configuration");
-            byte[] buffer=new byte[4096];
-            int read,seen=0;
-            while((read=from.read(buffer))!=-1){
-              seen+=read;
-              if(seen>16000)throw new java.io.IOException("WireGuard file exceeds limit");
-              bytes.write(buffer,0,read);
-            }
-            contents=bytes.toString("UTF-8");
-          }catch(Exception error){
-            runOnUiThread(()->toast("Cannot read WireGuard profile: "+
-              error.getClass().getSimpleName()));
-          }
-          final String cleartext=contents;
-          if(cleartext!=null)runOnUiThread(()->{
-            try{
-              ControlPrivateVpn.importLocally(this,cleartext,fullTunnel);
-              toast("WireGuard profile stored encrypted in Control. "+
-                "Android VPN permission is still required to connect.");
-            }catch(Exception error){
-              toast("VPN profile rejected: "+error.getClass().getSimpleName());
-            }
-          });
-        });
+      if(returnToPermissionHubAfterCapture){
+        returnToPermissionHubAfterCapture=false;handler.postDelayed(this::showPermissionsHub,700);
       }
     }
+    if(request==PHONE_EXPORT_REQUEST){
+      if(code==RESULT_OK&&data!=null)preparePhoneExports(data);
+      return;
+    }
+    if(request==PHONE_FOLDER_EXPORT_REQUEST){
+      if(code==RESULT_OK&&data!=null&&data.getData()!=null)prepareSelectedFolder(data.getData());
+      return;
+    }
+    if(request==PHONE_FOLDER_BUNDLE_REQUEST){
+      pendingFolderBundle=code==RESULT_OK&&data!=null?data.getData():null;
+      if(pendingFolderBundle!=null&&localFolderReady())launchFolderTree(PHONE_FOLDER_RESTORE_REQUEST,true);
+      else pendingFolderBundle=null;
+      return;
+    }
+    if(request==PHONE_FOLDER_RESTORE_REQUEST){
+      Uri source=pendingFolderBundle;pendingFolderBundle=null;
+      if(source!=null&&code==RESULT_OK&&data!=null&&data.getData()!=null)
+        restoreSelectedFolder(source,data.getData());
+      return;
+    }
+    if(request==VPN_PROVIDER_DOCUMENT_REQUEST){
+      String country=pendingProviderCountry;pendingProviderCountry="";
+      if(code==RESULT_OK&&data!=null)importVpnProviderDocument(data.getData(),country);
+      else showVpnDetails();
+      return;
+    }
     if(request==VPN_REQUEST){
-      if(code==RESULT_OK)ControlPrivateVpn.connect(this,this::toast);
-      else toast("Android VPN authorization declined; existing connection unchanged");
+      if(code==RESULT_OK)connectPreservedVpn();
+      else{clearPendingExitCheck();toast("Android VPN authorization declined; existing connection unchanged");}
+      pendingVpnKeepLan=false;
     }
   }
   private void registerPhone(){
-    // Native authenticated phone-outbound WSS already registers this device.
-    // The optional Windows-to-phone LAN callback is not mandatory on mobile
-    // data and must never overwrite a healthy WSS with a false outage.
-    try{
-      JSONObject direct=PhoneDirectMcp.status();
-      if(direct.optBoolean("connected")){
-        workerPhoneState="Windows reachable through authenticated native WSS";
-        setPairingFeedback("Connected securely through the existing Android relay");
-        updateConnectionIssue();
-        return;
-      }
-    }catch(Exception ignored){}
-    if(!AgentService.running){
-      ConnectionDiagnostics.failure(this,"agent_not_running","Android phone agent is not running");
-      setPairingFeedback("Enable phone access to register this device");updateConnectionIssue();return;
-    }
+    AgentService.refreshPairedAddress();
+  }
+
+  /** Initial exchange follows only an explicit, successful Windows pairing on this network. */
+  private void registerNewPhone(String origin,String windowsToken,Network authorizedNetwork){
+    if(authorizedNetwork==null)return;
     io.execute(()->{
-      String raw=prefs.getString("url","").replaceAll("/+$","");
-      if(raw.isEmpty()){
-        ConnectionDiagnostics.failure(this,"windows_not_paired","No saved Windows pairing");
-        runOnUiThread(()->{toast("Windows is not paired");updateConnectionIssue();});return;
-      }
-      String ip=localIpForPeer(raw);
-      if(ip.equals("Unavailable")){
-        try{
-          if(PhoneDirectMcp.status().optBoolean("connected",false)){
-            ConnectionDiagnostics.success(this);
-            runOnUiThread(()->{
-              workerPhoneState="Native authenticated WSS active; private LAN registration not required";
-              setPairingFeedback("Direct Asterion connection active over mobile network");
-              updateConnectionIssue();
-            });
-            return;
-          }
-        }catch(Exception ignored){}
-        ConnectionDiagnostics.failure(this,"no_private_route",
-          "Private-LAN registration unavailable; native WSS not verified");
-        runOnUiThread(()->{
-          workerPhoneState="Private LAN unavailable; awaiting direct relay reconnection";
-          updateConnectionIssue();
-        });
-        return;
-      }
-      String bearer=prefs.getString("token","");
-      for(int attempt=0;attempt<4;attempt++){
-        HttpURLConnection conn=null;
-        try{
-          conn=(HttpURLConnection)new URL(raw+"/api/v1/phone/register").openConnection();
-          conn.setConnectTimeout(3500);conn.setReadTimeout(4000);
-          conn.setRequestMethod("POST");conn.setDoOutput(true);
-          conn.setRequestProperty("Authorization","Bearer "+bearer);
-          conn.setRequestProperty("Content-Type","application/json");
-          JSONObject body=new JSONObject().put("base_url","http://"+ip+":"+AgentService.PORT)
-                                      .put("token",AgentService.token(this))
-                                      .put("device",Build.MODEL);
-          try(OutputStream out=conn.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
-          int status=conn.getResponseCode();
-          if(status==200){
-            ConnectionDiagnostics.success(this);
-            runOnUiThread(()->{
-              workerPhoneState="Phone registered; Windows reachability being verified";
-              setPairingFeedback("Phone registration accepted by Windows · testing live reachability");
-              updateConnectionIssue();
-              toast("Phone registered with Windows");
-              updateHealth();
-            });return;
-          }
-          if(status!=502&&status!=503){
-            final int failure=status;
-            ConnectionDiagnostics.failure(this,"registration_http_"+failure,
-              failure==401||failure==403?"Windows rejected saved phone registration authorization"
-                :"Windows registration returned HTTP "+failure);
-            runOnUiThread(()->{
-              workerPhoneState="Registration rejected: HTTP "+failure;
-              setPairingFeedback("Phone registration HTTP "+failure+" — use Auto-repair connection");
-              updateConnectionIssue();
-              toast("Phone registration returned HTTP "+failure);
-            });return;
-          }
-        }catch(Exception e){
-          if(attempt==3){
-            final String failure=e.getClass().getSimpleName();
-            ConnectionDiagnostics.failure(this,"registration_exception",
-              "Phone registration failed: "+failure);
-            runOnUiThread(()->{
-              workerPhoneState="Registration failed: "+failure;
-              setPairingFeedback("Phone registration failed: "+failure+" — use Force activate connection");
-              updateConnectionIssue();
-              toast("Phone registration failed: "+failure);
-            });
-          }
-        }finally{if(conn!=null)conn.disconnect();}
-        try{Thread.sleep(700);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
-      }
-      ConnectionDiagnostics.failure(this,"registration_retry_exhausted",
-        "Windows could not confirm reaching the Android phone after registration attempts");
-      runOnUiThread(()->{workerPhoneState="Windows cannot reach phone after retries";
-        toast("Phone agent is not reachable from Windows");updateConnectionIssue();});
+      ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+      if(!AgentService.running||!authorizedNetwork.equals(cm.getActiveNetwork())||
+         !origin.equals(prefs.getString("url",""))||!windowsToken.equals(prefs.getString("token","")))return;
+      HttpURLConnection connection=null;
+      try{
+        String ip=localIpForPeer(origin);
+        if("Unavailable".equals(ip))throw new java.io.IOException("No private route");
+        if(!authorizedNetwork.equals(cm.getActiveNetwork()))return;
+        connection=(HttpURLConnection)authorizedNetwork.openConnection(
+          new URL(origin+"/api/v1/phone/register"),java.net.Proxy.NO_PROXY);
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(3500);connection.setReadTimeout(6000);
+        connection.setRequestMethod("POST");connection.setDoOutput(true);
+        connection.setRequestProperty("Authorization","Bearer "+windowsToken);
+        connection.setRequestProperty("Content-Type","application/json");
+        JSONObject body=new JSONObject().put("base_url","http://"+ip+":"+AgentService.PORT)
+          .put("token",AgentService.token(this)).put("device",Build.MODEL);
+        try(OutputStream out=connection.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
+        if(connection.getResponseCode()!=200)throw new java.io.IOException("Registration rejected");
+        runOnUiThread(()->{if(!destroyed){setPairingFeedback("Phone registration accepted by Windows · testing live reachability");checkHost();}});
+      }catch(Exception e){
+        ConnectionDiagnostics.failure(this,"initial_registration","Windows could not verify the new phone registration");
+        runOnUiThread(()->{if(!destroyed)setPairingFeedback("Windows pairing saved. Phone registration is unverified.");});
+      }finally{if(connection!=null)connection.disconnect();}
     });
   }
   /** Select the phone address Windows can actually reach, not an arbitrary VPN/cellular interface. */
   private String localIpForPeer(String host){
     try{
+      if(ControlPrivateVpn.requiresNativeWindowsRoute()||!ControlPrivateVpn.pairedLanStillValid(this))return "Unavailable";
       URL u=new URL(host);
       int port=u.getPort()<0?u.getDefaultPort():u.getPort();
       try(Socket sock=new Socket()){
         sock.connect(new InetSocketAddress(u.getHost(),port),1800);
         java.net.InetAddress addr=sock.getLocalAddress();
-        if(addr instanceof Inet4Address&&!addr.isLoopbackAddress()&&addr.isSiteLocalAddress())
-          return addr.getHostAddress();
+        if(VpnRouteScope.pairedPrivateHost(addr.getAddress()))
+          return addr.getAddress().length==16?"["+addr.getHostAddress()+"]":addr.getHostAddress();
       }
     }catch(Exception ignored){}
-    return ipAddress();
+    // Never register a guessed VPN/tunnel or unrelated interface address.
+    return "Unavailable";
   }
   private static boolean sameOrigin(String a,String b){try{URL u=new URL(a),v=new URL(b);int p=u.getPort()<0?u.getDefaultPort():u.getPort();int q=v.getPort()<0?v.getDefaultPort():v.getPort();return u.getProtocol().equals(v.getProtocol())&&u.getHost().equalsIgnoreCase(v.getHost())&&p==q;}catch(Exception ex){return false;}}
   private static String ipAddress(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(java.net.InetAddress a:Collections.list(n.getInetAddresses())){if(a instanceof Inet4Address&&!a.isLoopbackAddress()&&a.isSiteLocalAddress())return a.getHostAddress();}}}catch(Exception ignored){}return "Unavailable";}
   @Override public void onBackPressed(){if(currentTab==1&&web!=null&&web.canGoBack())web.goBack();else if(currentTab!=0)show(0);else super.onBackPressed();}
+  @Override protected void onSaveInstanceState(Bundle out){
+    out.putBoolean("pending_vpn_keep_lan",pendingVpnKeepLan);
+    out.putString("pending_vpn_exit_profile",pendingExitProfile);
+    out.putString("pending_vpn_exit_country",pendingExitCountry);
+    out.putString("pending_vpn_direct_country",pendingDirectCountry);
+    out.putLong("pending_vpn_exit_epoch",pendingDirectExitEpoch);
+    out.putBoolean("pending_vpn_no_baseline",pendingProviderWithoutBaseline);
+    out.putString("pending_vpn_provider_country",pendingProviderCountry);
+    if(pendingFolderBundle!=null)out.putString("pending_folder_bundle",pendingFolderBundle.toString());
+    super.onSaveInstanceState(out);
+  }
   @Override protected void onPause(){
+    remoteHostResumed=false;updateEmbeddedScreenVisibility();
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();
   }
-  @Override protected void onDestroy(){destroyed=true;handler.removeCallbacks(ticker);io.shutdownNow();if(web!=null){web.destroy();}super.onDestroy();}
+  @Override protected void onDestroy(){destroyed=true;handler.removeCallbacks(ticker);io.shutdownNow();healthIo.shutdownNow();vpnObservationIo.shutdownNow();remoteLoadedToken="";if(web!=null){web.destroy();}super.onDestroy();}
   @Override protected void onNewIntent(Intent intent){
     super.onNewIntent(intent);setIntent(intent);
     if(intent.getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));

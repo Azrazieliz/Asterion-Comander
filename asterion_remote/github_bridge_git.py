@@ -86,6 +86,15 @@ def ensure_agent(key):
 # Rotate checks without ever reexecuting a submitted side effect.
 _RECONCILE_CURSOR = 0
 RECONCILE_PER_CYCLE = 3
+TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume","phone_transfer_batch_start",
+                              "phone_export_receive","phone_export_resume"))
+PRECOMMITTED_TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_batch_start"))
+FOLDER_OPERATION="pc_folder_operation_start"
+PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION}
+FOLDER_STATES=frozenset(("queued","packing","verifying","restoring","completed","failed","cancelled","outcome_unknown"))
+REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
+TRANSFER_STATES=frozenset(("queued","hashing","starting","transferring","verifying","publishing","cancelling",
+                           "completed","failed","cancelled","outcome_unknown"))
 
 def reconcile_slice(pending):
     global _RECONCILE_CURSOR
@@ -141,6 +150,59 @@ def outstanding_jobs():
     return sorted(pending,key=lambda item:item[0].name)
 
 
+def _batch_summary(job,expected):
+    """Return bounded, independently checked child metadata; never file bytes."""
+    if job.get("kind")!="batch" or job.get("direction")!=expected.get("direction"):
+        raise ValueError("Unexpected batch kind or direction")
+    files=job.get("children")
+    count=expected.get("files_total")
+    if (type(count) is not int or not 1<=count<=64 or not isinstance(files,list) or
+        len(files)!=count or job.get("files_total")!=count):
+        raise ValueError("Unexpected batch manifest size")
+    total=sent=verified=0;seen=set();children=[]
+    for row in files:
+        if not isinstance(row,dict):raise ValueError("Invalid child receipt")
+        ident,name,size,received,phase=(row.get(k) for k in ("id","name","size","bytes_sent","state"))
+        if (not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident) or ident in seen
+            or not isinstance(name,str) or not 1<=len(name)<=180 or any(c in name for c in ('/','\\',':'))
+            or name.startswith(".") or any(ord(c)<32 or ord(c)==127 for c in name)
+            or type(size) is not int or type(received) is not int or not 0<=received<=size<2**53
+            or phase not in ("completed","failed","cancelled","outcome_unknown","not_submitted")
+            or type(row.get("verified")) is not bool):
+            raise ValueError("Invalid child receipt")
+        seen.add(ident);total+=size;sent+=received
+        summary={"id":ident,"name":name,"size":size,"bytes_sent":received,"state":phase,"verified":False}
+        if row["verified"]:
+            result=row.get("result")
+            digest=row.get("sha256")
+            if (phase!="completed" or received!=size or not isinstance(result,dict)
+                or result.get("verified") is not True or type(result.get("size")) is not int or result["size"]!=size
+                or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest)
+                or result.get("sha256")!=digest):
+                raise ValueError("Unverified child completion")
+            actual=result.get("name")
+            if (not isinstance(actual,str) or not 1<=len(actual)<=180 or actual.startswith(".") or
+                any(c in actual for c in ('/','\\',':')) or any(ord(c)<32 or ord(c)==127 for c in actual)):
+                raise ValueError("Invalid published filename")
+            if expected["direction"]=="phone_to_pc":
+                if actual!=name or result.get("direction")!="phone_to_pc":raise ValueError("Wrong Windows destination")
+            else:
+                uri=result.get("android_uri")
+                if (result.get("location")!="Downloads/Asterion Control/"+actual or
+                    not isinstance(uri,str) or not uri.startswith("content://") or len(uri)>512):
+                    raise ValueError("Wrong Android destination")
+            summary.update(verified=True,sha256=digest,published_name=actual)
+            verified+=1
+        elif phase=="completed":raise ValueError("Missing completion verification")
+        children.append(summary)
+    if (total>=2**53 or type(job.get("size")) is not int or total!=job["size"] or
+        type(job.get("bytes_sent")) is not int or sent!=job["bytes_sent"] or
+        type(job.get("files_verified")) is not int or verified!=job["files_verified"] or
+        ((job.get("state")=="completed")!=(verified==count))):
+        raise ValueError("Inconsistent batch totals")
+    return {"files_total":count,"files_verified":verified,"size":total,"bytes_sent":sent,"children":children}
+
+
 def reconcile_jobs(key,pending,*,publish_now=True):
     """Preserve uncertain execution without replaying side-effecting commands."""
     changed=[]
@@ -149,44 +211,142 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             changed.append(Path('results')/(identity+'.json'))
     for path,receipt in pending:
         identity=path.stem
-        if receipt.get('status')=='running':
-            record(identity,dict(receipt,ok=False,status='uncertain',
-                error='Previous Control worker stopped before a durable job receipt'))
+        if receipt.get("operation")==FOLDER_OPERATION:
+            expected=github_bridge.folder_operation_request_id({"id":identity})
+            binding=receipt.get("result")
+            if (not isinstance(binding,dict) or binding.get("id")!=expected or
+                binding.get("action") not in ("prepare","restore")):
+                record(identity,dict(receipt,ok=False,status="uncertain",error="Original folder operation binding unavailable"))
+                continue
+            try:
+                job=run({"op":"pc_folder_operation_status","params":{"operation_id":expected}},key)
+            except Exception as exc:
+                if "404" in str(exc):
+                    record(identity,dict(receipt,ok=False,status="uncertain",
+                        error="Original folder receipt unavailable; no replay"))
+                continue
+            if (not isinstance(job,dict) or job.get("id")!=expected or job.get("action")!=binding["action"]):
+                record(identity,dict(receipt,ok=False,status="uncertain",error="Folder receipt identity mismatch"));continue
+            state=job.get("state")
+            if state not in ("completed","failed","cancelled","outcome_unknown") or job.get("worker_active") is not False:
+                continue
+            evidence=job.get("result")
+            verified=False
+            if state=="completed" and isinstance(evidence,dict) and evidence.get("verified") is True:
+                from pathlib import PureWindowsPath, PurePosixPath
+                from .folder_bundle import segment
+                try:
+                    root=segment(evidence["root"])
+                    files,dirs,size=(evidence[k] for k in ("files","directories","bytes"))
+                    if (any(type(x) is not int for x in (files,dirs,size)) or files<0 or dirs<1 or
+                        files+dirs>4097 or not 0<=size<=(1<<53)-1 or job.get("phase_bytes")!=size):
+                        raise ValueError("Invalid folder counts")
+                    field="bundle_path" if binding["action"]=="prepare" else "restored_path"
+                    output=evidence[field]
+                    if not isinstance(output,str) or not 1<=len(output)<=4096 or any(ord(c)<32 or ord(c)==127 for c in output):
+                        raise ValueError("Invalid folder output")
+                    path_type=PureWindowsPath if PureWindowsPath(output).drive else PurePosixPath
+                    target=path_type(output)
+                    if not target.is_absolute() or ".." in target.parts:
+                        raise ValueError("Output must be an absolute authorized path")
+                    if binding["action"]=="prepare":
+                        bundle_digest=evidence.get("bundle_sha256")
+                        if (target.name!="Control-"+expected+".control-folder.zip" or
+                            type(evidence.get("bundle_bytes")) is not int or
+                            not max(1,size)<=evidence["bundle_bytes"]<=(1<<53)-1 or
+                            not isinstance(bundle_digest,str) or not re.fullmatch(r"[a-f0-9]{64}",bundle_digest)):
+                            raise ValueError("Prepared archive identity differs")
+                    elif target.name!=root:
+                        raise ValueError("Restored root differs")
+                    verified=True
+                except (KeyError,TypeError,ValueError):
+                    verified=False
+            terminal="complete" if verified else "error" if state in ("failed","cancelled") else "uncertain"
+            record(identity,dict(receipt,ok=verified,status=terminal,
+                result={"id":expected,"action":binding["action"],"state":state,
+                        "receipt":evidence if verified else None},
+                error="" if verified else "Folder publication not verified; inspect original destination"))
             continue
+        if receipt.get('status')=='running':
+            # Only precommitted transfer protocols have exact native IDs
+            # before dispatch. Other interrupted operations are never replayed.
+            operation=receipt.get('operation')
+            expected=(github_bridge.batch_transfer_request_id({"id":identity})
+                if operation=="phone_transfer_batch_start" else
+                github_bridge.forward_transfer_request_id({"id":identity}))
+            remote=receipt.get('result',{})
+            if (operation not in PRECOMMITTED_TRANSFER_OPERATIONS or not isinstance(remote,dict)
+                    or remote.get('id')!=expected):
+                record(identity,dict(receipt,ok=False,status='uncertain',
+                    error='Previous Control worker stopped before a durable job receipt'))
+                continue
         remote=receipt.get('result',{})
         ident=remote.get('id','') if isinstance(remote,dict) else ''
         if not isinstance(ident,str) or len(ident)!=32:
             record(identity,dict(receipt,ok=False,status='uncertain',
                 error='Native job identifier unavailable'))
             continue
+        if receipt.get("operation")=="phone_transfer_batch_start" and (
+            ident!=github_bridge.batch_transfer_request_id({"id":identity}) or remote.get("kind")!="batch" or
+            remote.get("direction") not in ("pc_to_phone","phone_to_pc") or
+            type(remote.get("files_total")) is not int or not 1<=remote["files_total"]<=64):
+            record(identity,dict(receipt,ok=False,status="uncertain",error="Original batch binding unavailable"))
+            continue
         try:
-            if receipt.get('operation')=='phone_transfer_start':
+            if receipt.get('operation') in TRANSFER_OPERATIONS:
                 job=run({'op':'phone_transfer_status','params':{'transfer_id':ident}},key)
             else:
                 job=run({'op':'pc_job_status','params':{'job_id':ident}},key)
         except Exception as exc:
             if '404' in str(exc) or 'Unknown job' in str(exc):
                 record(identity,dict(receipt,ok=False,status='uncertain',
-                    error='Agent restarted and lost job state; inspect saved build artifacts'))
+                    error=('Original native transfer receipt unavailable; no new transfer dispatched'
+                           if receipt.get('operation') in TRANSFER_OPERATIONS else
+                           'Agent restarted and lost job state; inspect saved build artifacts')))
                 continue
             # A transient query failure for an old job must not starve fresh
             # commands. Keep its accepted receipt and revisit on rotation.
             print('Native job reconciliation deferred:',type(exc).__name__,flush=True)
             continue
-        if receipt.get('operation')=='phone_transfer_start':
+        if receipt.get('operation') in TRANSFER_OPERATIONS:
             if not isinstance(job,dict) or job.get('id')!=ident:continue
             state=job.get('state')
+            if receipt.get("operation")=="phone_transfer_batch_start":
+                if job.get("worker_active") is not False or state not in ("completed","failed","cancelled","outcome_unknown"):continue
+                try:summary=_batch_summary(job,remote)
+                except (TypeError,ValueError,KeyError):
+                    record(identity,dict(receipt,ok=False,status="uncertain",
+                        error="Batch receipt inconsistent; no verified aggregate completion"))
+                    continue
+                verified=state=="completed"
+                terminal="complete" if verified else "error" if state in ("failed","cancelled") else "uncertain"
+                record(identity,dict(receipt,ok=verified,status=terminal,
+                    result={"id":ident,"kind":"batch","direction":remote["direction"],"state":state,**summary},
+                    error="" if verified else "Batch stopped before every file was verified; inspect child receipts"))
+                continue
             if state=='outcome_unknown' and job.get('worker_active') is not False:continue
             if state not in ('completed','failed','cancelled','outcome_unknown'):continue
             result=job.get('result')
-            verified=(state=='completed' and isinstance(result,dict) and
+            common=(state=='completed' and isinstance(result,dict) and
                 result.get('verified') is True and type(result.get('size')) is int and
                 result['size']==job.get('size')==job.get('bytes_sent') and
                 isinstance(result.get('sha256'),str) and
-                re.fullmatch('[a-f0-9]{64}',result['sha256']) is not None and
-                isinstance(result.get('location'),str) and
-                result['location'].startswith('Downloads/Asterion Control/') and
-                isinstance(result.get('android_uri'),str) and result['android_uri'].startswith('content://'))
+                re.fullmatch('[a-f0-9]{64}',result['sha256']) is not None)
+            reverse=receipt.get('operation') in REVERSE_OPERATIONS
+            if reverse:
+                verified=bool(common and job.get('direction')=='phone_to_pc' and
+                    result.get('direction')=='phone_to_pc' and
+                    result.get('sha256')==job.get('sha256') and
+                    isinstance(result.get('name'),str) and result['name']==job.get('pc_name') and
+                    result['name'] not in ('','.','..') and not re.search(r'[/\\\\:\x00-\x1f]',result['name']))
+            else:
+                verified=bool(common and job.get('direction')!='phone_to_pc' and
+                    result.get('sha256')==job.get('sha256') and
+                    isinstance(result.get('name'),str) and result['name'] not in ('','.','..') and
+                    not any(c in result['name'] for c in ('/','\\',':')) and
+                    not any(ord(c)<32 or ord(c)==127 for c in result['name']) and
+                    result.get('location')=='Downloads/Asterion Control/'+result['name'] and
+                    isinstance(result.get('android_uri'),str) and result['android_uri'].startswith('content://'))
             terminal='complete' if verified else ('error' if state in ('failed','cancelled') else 'uncertain')
             record(identity,dict(receipt,ok=verified,status=terminal,
                 result={'id':ident,'state':state,'receipt':result if verified else None},
@@ -518,38 +678,74 @@ def cycle(key):
     for request in tasks[:12]:
         identity=request.stem
         health('processing',inflight_id=identity)
+        # Parse one immutable command snapshot before persisting its in-flight
+        # marker. No native side effects take place until the marker succeeds.
+        marker={'id':identity,'ok':False,'status':'running'}
+        task=None
+        parse_error=None
+        try:
+            task=json.loads(request.read_text('utf8'))
+            if not isinstance(task,dict) or task.get('id')!=identity or not isinstance(task.get('op'),str):
+                raise ValueError('Invalid request identity')
+            if task['op']=='phone_transfer_start':
+                native_id=github_bridge.forward_transfer_request_id(task)
+                marker.update(operation='phone_transfer_start',result={'id':native_id})
+            elif task['op']=="phone_transfer_batch_start":
+                body=github_bridge.batch_transfer_body(task)
+                marker.update(operation=task['op'],result={"id":body["request_id"],"kind":"batch",
+                    "direction":body["direction"],"files_total":len(body.get("paths") or body["export_ids"])})
+            elif task['op']==FOLDER_OPERATION:
+                body=github_bridge.folder_operation_body(task)
+                marker.update(operation=FOLDER_OPERATION,result={"id":body["request_id"],"action":body["action"]})
+        except Exception as exc:
+            parse_error=exc
         # This receipt prevents replay after crashes but is not a success claim.
-        if not write_result(identity,{'id':identity,'ok':False,'status':'running'},publish_now=False):
+        if not write_result(identity,marker,publish_now=False):
             # Even an unexpectedly discovered receipt must suppress dispatch.
             health('idle',inflight_id=None)
             continue
         started=time.monotonic()
         try:
-            task=json.loads(request.read_text('utf8'))
-            if task.get('id')!=identity or not isinstance(task.get('op'),str):
-                raise ValueError('Invalid request identity')
+            if parse_error is not None:raise parse_error
             response=run(task,key)
-            asynchronous=task['op'] in ('pc_command','phone_transfer_start')
-            expected='queued' if task['op']=='phone_transfer_start' else 'running'
+            transfer=task['op'] in TRANSFER_OPERATIONS
+            folder=task['op']==FOLDER_OPERATION
+            asynchronous=task['op']=='pc_command' or transfer or folder
+            expected=FOLDER_STATES if folder else TRANSFER_STATES if transfer else frozenset(("running",))
             accepted=(asynchronous and isinstance(response,dict)
-                and response.get('status')==expected
+                and response.get('state' if folder else 'status') in expected
                 and isinstance(response.get('id'),str)
-                and len(response['id'])==32)
+                and re.fullmatch(r"[a-f0-9]{32}",response['id']) is not None
+                and (task['op'] not in REVERSE_OPERATIONS or response.get('direction')=='phone_to_pc'))
+            if accepted and marker.get('operation') in PRECOMMITTED_OPERATIONS and response['id']!=marker['result']['id']:
+                accepted=False
+            if accepted and folder:
+                accepted=response.get("action")==marker["result"]["action"]
+                if accepted:response={**marker["result"],"state":response["state"]}
+            if accepted and marker.get('operation')=="phone_transfer_batch_start":
+                accepted=response.get("kind")=="batch" and response.get("direction")==marker["result"]["direction"]
+                if accepted:response={**response,**marker["result"]}
             if asynchronous and not accepted:
-                reply={'id':identity,'ok':False,'status':'uncertain',
-                       'error':'No durable asynchronous job id from native Control',
-                       'result':response}
+                if marker.get('operation') in PRECOMMITTED_OPERATIONS:
+                    reply=dict(marker,error='Start acknowledgement unverified; reconcile original receipt only')
+                else:
+                    reply={'id':identity,'ok':False,'status':'uncertain',
+                           'error':'No durable asynchronous job id from native Control',
+                           'result':response}
             else:
                 reply={'id':identity,'ok':True,
                        'status':'accepted' if accepted else 'complete',
                        'result':response}
-            if accepted and task['op']=='phone_transfer_start':
-                reply['operation']='phone_transfer_start'
+            if accepted and (transfer or folder):
+                reply['operation']=task['op']
             reply['elapsed_ms']=round((time.monotonic()-started)*1000)
         except urllib.error.HTTPError as exc:
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':'Native Control HTTP '+str(exc.code),'http_status':exc.code}
+            if marker.get('operation') in PRECOMMITTED_OPERATIONS and (exc.code in (408,500,502,503,504)):
+                reply=dict(marker,error='Native start response uncertain; reconcile original receipt only',
+                           elapsed_ms=reply['elapsed_ms'])
             if exc.code==429:
                 # The native capacity check happens before starting the job.
                 # Explicit rejection is not an ambiguous transfer or outage.
@@ -559,6 +755,14 @@ def cycle(key):
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':str(exc)[:500]}
+            if marker.get('operation') in PRECOMMITTED_OPERATIONS and not isinstance(exc,ValueError):
+                reply=dict(marker,error='Native start acknowledgement uncertain; reconcile original receipt only',
+                           elapsed_ms=reply['elapsed_ms'])
+        # A retained running marker is already durable. Promote it to an
+        # accepted-for-observation record (not accepted execution) to allow
+        # the same writer's no-overwrite-running contract.
+        if reply.get('status')=='running':
+            reply=dict(reply,status='accepted',ok=False)
         write_result(identity,reply,publish_now=False)
         health('idle',inflight_id=None)
         batch.append(Path('results')/(identity+'.json'))

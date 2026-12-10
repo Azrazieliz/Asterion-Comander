@@ -30,6 +30,27 @@ _MODES={"exact","contains","numeric","json_subset","external"}
 _SPLITS={"holdout","stress"}
 _MAX_FILE=1024*1024*1024
 _MAX_LINE=24000
+_IDENTITY_FIELDS=("base_sha256","adapter_sha256","runtime_sha256","configuration_sha256")
+_BOUND_PREFIX="execution-"
+
+
+def execution_revision(identity:dict)->str:
+    """Bind the entire evaluated configuration to actual immutable artifacts.
+
+    Configuration includes exact inference settings, template and tool revisions.
+    A foundation name or checkpoint label is not a running assistant's identity.
+    An empty adapter identity means no adapter was used.
+    """
+    if not isinstance(identity,dict) or set(identity)!=set(_IDENTITY_FIELDS):
+        raise ValueError("invalid_evaluation_execution_identity")
+    for field in _IDENTITY_FIELDS:
+        value=identity[field]
+        if field=="adapter_sha256" and value=="":
+            continue
+        if not isinstance(value,str) or not _SHA.fullmatch(value):
+            raise ValueError("invalid_evaluation_execution_identity")
+    canonical=json.dumps(identity,sort_keys=True,separators=(",",":")).encode()
+    return _BOUND_PREFIX+hashlib.sha256(canonical).hexdigest()
 
 
 def _root()->Path:
@@ -58,6 +79,12 @@ def _db()->sqlite3.Connection:
       evidence_sha256 TEXT NOT NULL,
       latency_ms REAL NOT NULL,
       scored_at_ms INTEGER NOT NULL,
+      PRIMARY KEY(suite_sha256,model_revision,case_id))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS evaluation_execution(
+      suite_sha256 TEXT NOT NULL, model_revision TEXT NOT NULL, case_id TEXT NOT NULL,
+      identity_json TEXT NOT NULL, request_id TEXT NOT NULL,
+      response TEXT NOT NULL, response_sha256 TEXT NOT NULL,
+      execution_receipt_sha256 TEXT NOT NULL,
       PRIMARY KEY(suite_sha256,model_revision,case_id))""")
     if db.execute("PRAGMA user_version").fetchone()[0] == 0:
         db.execute("BEGIN IMMEDIATE")
@@ -211,7 +238,8 @@ def _score(case:dict,response:str,judge:Callable|None):
 
 
 def run_batch(file:str|Path,model_revision:str,provider:Callable,
-              *,batch_limit:int=100,external_judge:Callable|None=None)->dict:
+              *,batch_limit:int=100,external_judge:Callable|None=None,
+              execution_identity:dict|None=None)->dict:
     """Execute at most batch_limit real model queries and persist their scores.
 
     No paid provider is instantiated here; supplied provider should be the
@@ -220,6 +248,14 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
     """
     if not isinstance(model_revision,str) or not _MODEL.fullmatch(model_revision):
         raise ValueError("invalid_model_revision")
+    bound=execution_identity is not None
+    if bound:
+        execution_identity=dict(execution_identity)
+        if execution_revision(execution_identity)!=model_revision:
+            raise ValueError("evaluation_revision_execution_mismatch")
+        identity_json=json.dumps(execution_identity,sort_keys=True,separators=(",",":"))
+    elif model_revision.startswith(_BOUND_PREFIX):
+        raise ValueError("bound_evaluation_requires_execution_identity")
     if not isinstance(batch_limit,int) or not 1<=batch_limit<=500:
         raise ValueError("invalid_batch_limit")
     if not callable(provider):
@@ -256,18 +292,34 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
             ident="eval-"+hashlib.sha256(
                 (suite+":"+model_revision+":"+case["id"]+contract).encode()).hexdigest()[:40]
             began=time.perf_counter()
+            execution_row=None
             try:
                 output=provider(case["prompt"],ident)
                 if not isinstance(output,dict) or not isinstance(
                     output.get("content"),str):
                     raise ValueError("actual_model_text_required")
                 answer=output["content"]
+                if bound:
+                    # Reject stale or substituted model/adapter/runtime responses.
+                    # The trusted local provider must return its actual generation
+                    # receipt, not merely echo the selected foundation name.
+                    observed=output.get("execution_identity")
+                    if observed!=execution_identity or execution_revision(observed)!=model_revision:
+                        raise ValueError("actual_execution_identity_mismatch")
+                    if output.get("request_id")!=ident:
+                        raise ValueError("actual_execution_request_mismatch")
+                    receipt=output.get("execution_receipt_sha256")
+                    if not isinstance(receipt,str) or not _SHA.fullmatch(receipt):
+                        raise ValueError("actual_execution_receipt_required")
                 if not answer.strip() or len(answer)>500000:
                     raise ValueError("invalid_model_response_length")
                 verdict,external_proof=_score(case,answer,external_judge)
                 answer_sha=hashlib.sha256(answer.encode()).hexdigest()
                 evidence=external_proof or hashlib.sha256(
                     (suite+case["id"]+answer_sha+verdict+contract).encode()).hexdigest()
+                if bound:
+                    execution_row=(suite,model_revision,case["id"],identity_json,
+                                   ident,answer,answer_sha,receipt)
             except Exception:
                 verdict="error"
                 answer_sha=""
@@ -279,15 +331,30 @@ def run_batch(file:str|Path,model_revision:str,provider:Callable,
             # Autocommit + FULL synchronous WAL: no transaction is held during
             # generation, and a persisted score is available for a later batch.
             with _LOCK:
-                db.execute("""INSERT INTO evaluations
-                    (suite_sha256,model_revision,case_id,category,split,mode,verdict,
-                     response_sha256,evidence_sha256,latency_ms,scored_at_ms)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(suite_sha256,model_revision,case_id) DO UPDATE SET
-                      verdict=excluded.verdict, response_sha256=excluded.response_sha256,
-                      evidence_sha256=excluded.evidence_sha256, latency_ms=excluded.latency_ms,
-                      scored_at_ms=excluded.scored_at_ms
-                    WHERE evaluations.verdict NOT IN ('passed','failed')""",row)
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    written=db.execute("""INSERT INTO evaluations
+                        (suite_sha256,model_revision,case_id,category,split,mode,verdict,
+                         response_sha256,evidence_sha256,latency_ms,scored_at_ms)
+                         VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(suite_sha256,model_revision,case_id) DO UPDATE SET
+                          verdict=excluded.verdict, response_sha256=excluded.response_sha256,
+                          evidence_sha256=excluded.evidence_sha256, latency_ms=excluded.latency_ms,
+                          scored_at_ms=excluded.scored_at_ms
+                        WHERE evaluations.verdict NOT IN ('passed','failed')""",row)
+                    if bound and written.rowcount:
+                        # Commit raw response and scored result together. An
+                        # interruption cannot leave a credited orphan score.
+                        if execution_row is None:
+                            db.execute("""DELETE FROM evaluation_execution
+                                WHERE suite_sha256=? AND model_revision=? AND case_id=?""",row[:3])
+                        else:
+                            db.execute("""INSERT OR REPLACE INTO evaluation_execution VALUES(?,?,?,?,?,?,?,?)""",
+                                       execution_row)
+                    db.execute("COMMIT")
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
     finally:
         db.close()
     # The previously captured cases remain bound to the original hash; never
@@ -318,6 +385,14 @@ def _summary(report:dict,model_revision:str)->dict:
                 SELECT split,COUNT(*) FROM evaluations
                 WHERE suite_sha256=? AND model_revision=? AND verdict IN ('passed','failed')
                 GROUP BY split""",(report["suite_sha256"],model_revision))}
+            bound_counts={split:count for split,count in db.execute("""
+                SELECT e.split,COUNT(*) FROM evaluations e
+                JOIN evaluation_execution x ON x.suite_sha256=e.suite_sha256
+                    AND x.model_revision=e.model_revision AND x.case_id=e.case_id
+                    AND x.response_sha256=e.response_sha256
+                WHERE e.suite_sha256=? AND e.model_revision=?
+                    AND e.verdict IN ('passed','failed')
+                GROUP BY e.split""",(report["suite_sha256"],model_revision))}
         finally:db.close()
     passed=sum(x["count"] for x in rows if x["verdict"]=="passed")
     failed=sum(x["count"] for x in rows if x["verdict"]=="failed")
@@ -330,6 +405,9 @@ def _summary(report:dict,model_revision:str)->dict:
             "unattempted":report["total_cases"]-assessed-errors,
             "assessed_by_split":{k:split_counts.get(k,0) for k in report["splits"]},
             "training_overlap_checked":report["training_overlap_checked"],
+            "execution_identity_bound":model_revision.startswith(_BOUND_PREFIX),
+            "identity_bound_assessed":sum(bound_counts.values()),
+            "identity_bound_by_split":bound_counts,
             "verified_accuracy":round(passed/(passed+failed),5) if passed+failed else None,
             "categories":rows,
             "fully_evaluated":assessed==report["total_cases"],

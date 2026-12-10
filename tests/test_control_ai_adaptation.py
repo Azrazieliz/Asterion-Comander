@@ -64,3 +64,53 @@ def test_owner_corpus_targets_have_exact_source_spans_and_no_teacher_outputs(tmp
     assert receipt["holdout"]["count"]==12
     assert not metadata["proprietary_teacher_outputs"]
     assert not receipt["maturity_certified"]
+
+
+def test_supervised_training_masks_each_assistant_turn_without_user_tokens():
+    class Tokenizer:
+        def apply_chat_template(self,messages,tokenize,add_generation_prompt):
+            ids=[1]
+            for m in messages:
+                ids.extend([10 if m["role"]=="user" else 20,
+                            int(m["content"]),99])
+            if add_generation_prompt:
+                ids.append(20)
+            return ids
+    messages=[{"role":"user","content":"101"},{"role":"assistant","content":"201"},
+              {"role":"user","content":"102"},{"role":"assistant","content":"202"}]
+    tokenizer=Tokenizer()
+    supervised=module.encode(tokenizer,messages,64,supervise_all=True)
+    preference=module.encode(tokenizer,messages,64)
+    assert supervised["input_ids"]==preference["input_ids"]
+    assert [x for x in supervised["labels"] if x!=-100]==[201,99,202,99]
+    assert [x for x in preference["labels"] if x!=-100]==[202,99]
+
+    class Broken(Tokenizer):
+        def apply_chat_template(self,messages,tokenize,add_generation_prompt):
+            ids=super().apply_chat_template(messages,tokenize,add_generation_prompt)
+            if len(messages)==2 and not add_generation_prompt:
+                ids[-1]=88
+            return ids
+    with pytest.raises(ValueError,match="assistant-only masking"):
+        module.encode(Broken(),messages,64,supervise_all=True)
+
+
+def test_heldout_prompt_in_earlier_dialogue_turn_is_contamination(tmp_path):
+    train=tmp_path/"train.jsonl"; hold=tmp_path/"hold.jsonl"
+    row=example("Different final training question")
+    row["messages"]=[{"role":"user","content":" ＦＩＲＳＴ held-out question "},
+                     {"role":"assistant","content":"first response"}]+row["messages"]
+    train.write_text(json.dumps(row),encoding="utf-8")
+    hold.write_text(json.dumps(example("first held-out question")),encoding="utf-8")
+    with pytest.raises(ValueError,match="earlier conversation turns"):
+        module.validate(train,hold)
+
+
+def test_workflow_families_cannot_cross_training_and_holdout(tmp_path):
+    train=tmp_path/"train.jsonl"; hold=tmp_path/"hold.jsonl"
+    train.write_text(json.dumps({**example("First training task"),"workflow_family":"same"}))
+    hold.write_text(json.dumps({**example("A separate prompt"),"workflow_family":"same"}))
+    with pytest.raises(ValueError,match="workflow-family contamination"):
+        module.validate(train,hold)
+    hold.write_text(json.dumps({**example("A separate prompt"),"workflow_family":"different"}))
+    assert module.validate(train,hold)[2]["workflow_family_disjoint_verified"]

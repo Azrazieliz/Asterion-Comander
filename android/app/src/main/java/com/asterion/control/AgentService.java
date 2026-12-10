@@ -39,9 +39,14 @@ public final class AgentService extends Service {
   public static volatile boolean running = false;
   public static volatile boolean listenerReady = false;
   private volatile boolean alive = false;
-  private ServerSocket server;
+  private volatile ServerSocket server;
+  private static volatile AgentService listenerOwner;
   private Thread acceptThread;
-  private final ExecutorService clients=Executors.newFixedThreadPool(6);
+  private final java.util.concurrent.ThreadPoolExecutor clients=new java.util.concurrent.ThreadPoolExecutor(
+      6,6,0L,java.util.concurrent.TimeUnit.MILLISECONDS,
+      new java.util.concurrent.ArrayBlockingQueue<>(8),
+      new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+  private final java.util.Set<Socket> openClients=java.util.concurrent.ConcurrentHashMap.newKeySet();
   // Continuous native screen-sharing sessions cannot exhaust command workers.
   private final java.util.concurrent.atomic.AtomicInteger liveStreamClients=
       new java.util.concurrent.atomic.AtomicInteger(0);
@@ -60,15 +65,27 @@ public final class AgentService extends Service {
   // Does nothing until the owner explicitly enables the encrypted private bridge.
   private final java.util.concurrent.ScheduledExecutorService phoneBridgePoller =
       java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-   private android.net.ConnectivityManager networkManager;
-  private android.net.ConnectivityManager.NetworkCallback networkCallback;
+  private android.net.ConnectivityManager networkManager;
+  private volatile PairedLanRefresh lanRefresh;
+  private volatile PhoneDisplayRelay displayRelay;
+  static void refreshPairedAddress(){
+    AgentService owner=listenerOwner;
+    if(owner!=null&&owner.lanRefresh!=null)owner.lanRefresh.retryNow();
+  }
+  static void retirePhoneDisplayCapture(){
+    AgentService owner=listenerOwner;
+    PhoneDisplayRelay relay=owner==null?null:owner.displayRelay;
+    if(relay!=null)relay.retireCapture();
+  }
+  private android.net.ConnectivityManager.NetworkCallback networkCallback,physicalLanCallback;
   private void wakePrivateBridge(){
     // The bound socket itself filters duplicate notifications. Throttling all
     // callbacks can suppress the actual second handover inside a five-second window.
     PhoneDirectMcp.networkChanged();
+    if(displayRelay!=null)displayRelay.networkChanged();
+    if(lanRefresh!=null)lanRefresh.networkChanged();
   }
-  @Override public void onCreate(){
-    super.onCreate();
+  private void initializeAuthorizedService(){
     ControlEventJournal.write(this,"service_started","lifecycle","running","user_enabled",0);
     transfers=new TransferStore(this);
     continuation=ContinuationLedger.get(this);
@@ -83,6 +100,7 @@ public final class AgentService extends Service {
       try{AssistantSchedules.tick(this);}catch(Exception e){android.util.Log.w("AsterionCycle","Local scheduled task deferred");}
     },5,4,java.util.concurrent.TimeUnit.SECONDS);
     observer.scheduleWithFixedDelay(()->{
+      try{if(displayRelay!=null)displayRelay.watchdog();}catch(Exception ignored){}
       try{PerformanceManager.tick(this);AppObservation.sample(this);}catch(Exception ignored){}
     },3,3,java.util.concurrent.TimeUnit.SECONDS);
     // Optional direct phone-to-GitHub transport. No Windows worker, MCP or
@@ -93,11 +111,16 @@ public final class AgentService extends Service {
       catch(Exception e){android.util.Log.w("AsterionAgent","Phone bridge poll failed",e);}
     },1,3,java.util.concurrent.TimeUnit.SECONDS);
     // The standard phone-initiated TLS transport remains separately available.
+    lanRefresh=new PairedLanRefresh(this);
     try{
       networkManager=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
       networkCallback=new android.net.ConnectivityManager.NetworkCallback(){
         @Override public void onAvailable(android.net.Network network){wakePrivateBridge();}
         @Override public void onLost(android.net.Network network){wakePrivateBridge();}
+        @Override public void onLinkPropertiesChanged(android.net.Network network,
+            android.net.LinkProperties properties){
+          if(lanRefresh!=null)lanRefresh.networkChanged();
+        }
         @Override public void onCapabilitiesChanged(android.net.Network network,
             android.net.NetworkCapabilities caps){
           if(caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
@@ -105,6 +128,36 @@ public final class AgentService extends Service {
         }
       };
       networkManager.registerDefaultNetworkCallback(networkCallback);
+      // A VPN can remain the default Network while its underlying Wi-Fi
+      // disappears or returns. Observe existing physical routes separately;
+      // registerNetworkCallback never requests or establishes a new network.
+      physicalLanCallback=new android.net.ConnectivityManager.NetworkCallback(){
+        private final java.util.Map<android.net.Network,Boolean> validated=new java.util.HashMap<>();
+        @Override public void onAvailable(android.net.Network network){
+          ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
+          wakePrivateBridge();
+        }
+        @Override public void onLost(android.net.Network network){
+          validated.remove(network);
+          ControlPrivateVpn.observedPhysicalLanLoss(network);
+          ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
+          wakePrivateBridge();
+        }
+        @Override public void onLinkPropertiesChanged(android.net.Network network,android.net.LinkProperties properties){
+          if(lanRefresh!=null)lanRefresh.networkChanged();
+        }
+        @Override public void onCapabilitiesChanged(android.net.Network network,android.net.NetworkCapabilities caps){
+          boolean next=caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+          Boolean prior=validated.put(network,next);
+          if(prior!=null&&prior!=next)ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
+          wakePrivateBridge();
+        }
+      };
+      networkManager.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+        .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_CELLULAR).build(),physicalLanCallback);
     }catch(Exception e){
       android.util.Log.w("AsterionAgent","Network callback unavailable; scheduled polling remains",e);
     }
@@ -140,19 +193,24 @@ public final class AgentService extends Service {
     SharedPreferences remotePrefs=getSharedPreferences("agent",MODE_PRIVATE);
     if(i!=null&&"STOP".equals(i.getAction())){
       remotePrefs.edit().putBoolean(PREF_REMOTE_ENABLED,false).apply();
+      closeRemoteSockets();
+      PhoneDirectMcp.stop(this);
+      if(displayRelay!=null)displayRelay.close();
       stopSelf();return START_NOT_STICKY;
     }
     // START_STICKY is only honored for a service deliberately enabled by the owner.
-    if(i==null&&!remotePrefs.getBoolean(PREF_REMOTE_ENABLED,false)){
+    if(!remotePrefs.getBoolean(PREF_REMOTE_ENABLED,false)){
       stopSelf();return START_NOT_STICKY;
     }
-    remotePrefs.edit().putBoolean(PREF_REMOTE_ENABLED,true).apply();
     startForeground(2101,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+    if(transfers==null)initializeAuthorizedService();
     if(!alive||acceptThread==null||!acceptThread.isAlive()){
-      alive=true;acceptThread=new Thread(this::serve,"asterion-agent");
+      listenerOwner=this;alive=true;acceptThread=new Thread(this::serve,"asterion-agent");
       acceptThread.start();
     }
-    running=true;PhoneDirectMcp.start(this);return START_STICKY;
+    running=true;PhoneDirectMcp.start(this);
+    if(displayRelay==null)displayRelay=new PhoneDisplayRelay(this);
+    displayRelay.start();return START_STICKY;
   }
   /** Recover from a transient socket failure; do not silently disable the owner's session. */
   private boolean privatePeer(java.net.InetAddress peer){
@@ -168,8 +226,13 @@ public final class AgentService extends Service {
   }
   private void serve(){
     while(alive){
-      try(ServerSocket s=new ServerSocket(PORT)){
-        server=s;s.setReuseAddress(true);listenerReady=true;
+      try(ServerSocket s=new ServerSocket()){
+        server=s;s.setReuseAddress(true);
+        if(!alive||listenerOwner!=this)break;
+        s.bind(new java.net.InetSocketAddress(PORT));
+        if(!alive||listenerOwner!=this)break;
+        listenerReady=true;
+        if(lanRefresh!=null)lanRefresh.networkChanged();
         while(alive){
           Socket client=s.accept();
           if(!privatePeer(client.getInetAddress())){
@@ -177,10 +240,18 @@ public final class AgentService extends Service {
             continue; // Never expose the native Control listener over public IP directly.
           }
           client.setSoTimeout(8500);
-          clients.execute(()->handle(client));
+          long acceptedNanos=System.nanoTime();
+          openClients.add(client);
+          try{
+            if(!alive||listenerOwner!=this)throw new java.util.concurrent.RejectedExecutionException();
+            clients.execute(()->{try{handle(client,acceptedNanos);}finally{openClients.remove(client);}});
+          }catch(java.util.concurrent.RejectedExecutionException saturated){
+            openClients.remove(client);
+            try{client.close();}catch(Exception ignored){}
+          }
         }
       }catch(Exception e){
-        listenerReady=false;
+        if(listenerOwner==this)listenerReady=false;
         if(alive){
           ConnectionDiagnostics.failure(this,"listener_error","Phone listener failed: "+e.getClass().getSimpleName()+"; retrying");
           android.util.Log.w("AsterionAgent","Listener will retry after network failure",e);
@@ -188,19 +259,25 @@ public final class AgentService extends Service {
         }
       }
     }
-    alive=false;running=false;listenerReady=false;
+    alive=false;
+    if(listenerOwner==this){running=false;listenerReady=false;}
   }
   JSONObject nativeStreamStatus()throws Exception{
-    long frameAt=CaptureService.latestAtMs;
-    long frameAge=frameAt<=0?-1:Math.max(0,System.currentTimeMillis()-frameAt);
-    boolean ready=CaptureService.active&&CaptureService.latest!=null
-        &&frameAge>=0&&frameAge<5000L;
+    CaptureService.Frame frame=CaptureService.lastFrameMetadata();
+    long now=android.os.SystemClock.elapsedRealtime();
+    long frameAge=frame==null?-1:frame.ageMs(now);
+    boolean ready=frame!=null&&frame.fresh(now,5000L);
+    PhoneDisplayRelay relay=displayRelay;
     return new JSONObject().put("ok",true).put("capture_authorized",CaptureService.active)
+      .put("display_relay",relay==null?JSONObject.NULL:relay.status())
       .put("stream_ready",ready).put("stream_format","multipart/x-mixed-replace")
       .put("transport","native_android_mediaprojection_mjpeg")
       .put("stream_path","/stream")
       .put("requires_bearer_on_private_network",true)
-      .put("frame_width",CaptureService.width).put("frame_height",CaptureService.height)
+      .put("frame_width",frame==null?0:frame.width).put("frame_height",frame==null?0:frame.height)
+      .put("native_width",frame==null?0:frame.nativeWidth).put("native_height",frame==null?0:frame.nativeHeight)
+      .put("detail_ready",ready).put("detail_max_pixels",131072)
+      .put("captured_at_ms",frame==null?JSONObject.NULL:frame.capturedAtMs)
       .put("last_frame_age_ms",frameAge).put("frames_encoded",CaptureService.framesEncoded)
       .put("stream_clients",liveStreamClients.get()).put("stream_client_limit",2);
   }
@@ -216,8 +293,27 @@ public final class AgentService extends Service {
   }
   private void json(OutputStream o,int status,JSONObject body)throws Exception {write(o,status,"application/json; charset=utf-8",body.toString().getBytes(StandardCharsets.UTF_8));}
   private JSONObject error(String detail)throws Exception{return new JSONObject().put("error",detail);}
-  private void handle(Socket socket){try(Socket s=socket){
-    InputStream in=new BufferedInputStream(s.getInputStream());OutputStream out=new BufferedOutputStream(s.getOutputStream());
+  boolean authenticatedSessionActive(String pairedToken){
+    SharedPreferences p=getSharedPreferences("agent",MODE_PRIVATE);
+    String saved=p.getString("token","");
+    return alive&&listenerOwner==this&&p.getBoolean(PREF_REMOTE_ENABLED,false)&&
+      pairedToken!=null&&saved.length()>32&&java.security.MessageDigest.isEqual(
+        saved.getBytes(StandardCharsets.UTF_8),pairedToken.getBytes(StandardCharsets.UTF_8));
+  }
+  private boolean requestAuthorized(String auth,String method,String path){
+    return auth.startsWith("Bearer ")&&authenticatedSessionActive(auth.substring(7))&&
+      ControlSecurityPolicy.canRemote(this,method,path);
+  }
+  private void closeRemoteSockets(){
+    alive=false;
+    try{if(server!=null)server.close();}catch(Exception ignored){}
+    for(Socket client:openClients)try{client.close();}catch(Exception ignored){}
+    openClients.clear();
+    clients.getQueue().clear();
+  }
+  private void handle(Socket socket,long acceptedNanos){try(Socket s=socket){
+    NativeRequestInput bounded=new NativeRequestInput(s.getInputStream(),s::setSoTimeout,acceptedNanos,15000L);
+    InputStream in=new BufferedInputStream(bounded);OutputStream out=new BufferedOutputStream(s.getOutputStream());
     String first=line(in);String[] request=first.split(" ");if(request.length<2){json(out,400,error("Malformed request"));return;}
     String method=request[0],path=request[1].split("\\?")[0];
     String auth="";int len=0;long offset=-1;
@@ -227,7 +323,9 @@ public final class AgentService extends Service {
       if(key.equals("content-length"))len=Integer.parseInt(val);
       if(key.equals("x-transfer-offset"))offset=Long.parseLong(val);
     }
-    if(!auth.equals("Bearer "+token(this))){json(out,401,error("Unauthorized"));return;}
+    if(!auth.startsWith("Bearer ")||!authenticatedSessionActive(auth.substring(7))){
+      json(out,401,error("Unauthorized"));return;
+    }
     if(!ControlSecurityPolicy.canRemote(this,method,path)){
       ControlEventJournal.write(this,"security_failure","remote_api","rejected",
         "owner_policy_denied",0);
@@ -238,7 +336,13 @@ public final class AgentService extends Service {
       try{
         if(len<=0||len>TransferStore.CHUNK_MAX||offset<0)
           throw new IllegalArgumentException("Invalid binary chunk headers");
-        json(out,200,transfers.append(id,offset,in,len));
+        // Never hold the TransferStore monitor while waiting for a peer to
+        // supply bytes. A truncated chunk is not admitted for publication.
+        byte[] chunk=in.readNBytes(len);
+        if(chunk.length!=len){json(out,400,error("Truncated transfer chunk"));return;}
+        bounded.checkDeadline();
+        if(!requestAuthorized(auth,method,path)){json(out,403,error("Transfer authorization changed"));return;}
+        json(out,200,transfers.append(id,offset,new java.io.ByteArrayInputStream(chunk),len));
       }catch(Exception e){json(out,400,error(e.getMessage()));}
       return;
     }
@@ -246,6 +350,10 @@ public final class AgentService extends Service {
     byte[] data=in.readNBytes(len);
     if(data.length!=len){json(out,400,error("Truncated JSON request"));return;}
     JSONObject body=len>0?new JSONObject(new String(data,StandardCharsets.UTF_8)):new JSONObject();
+    bounded.checkDeadline();
+    if(!requestAuthorized(auth,method,path)){
+      json(out,403,error("Request authorization changed"));return;
+    }
     // No MCP HTTP endpoint. Native authenticated Control APIs and the separate
     // phone-outbound WebSocket remain available through their original routes.
     // Phone-resident checkpoint state. Owner must first opt in using Control's
@@ -350,6 +458,11 @@ public final class AgentService extends Service {
     }
     if(method.equals("POST")&&path.equals("/app-bridge/capabilities")){
       try{json(out,200,AppBridge.capabilities(this,body.getString("package")));}
+      catch(SecurityException e){json(out,403,error(e.getMessage()));}
+      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+    }
+    if(method.equals("POST")&&path.equals("/app-bridge/invoke-pinned")){
+      try{json(out,200,AppBridge.invokePinned(this,body));}
       catch(SecurityException e){json(out,403,error(e.getMessage()));}
       catch(Exception e){json(out,400,error(e.getMessage()));}return;
     }
@@ -462,6 +575,17 @@ public final class AgentService extends Service {
       try { json(out,200,continuation.dispatch()); }
       catch(Exception e){json(out,400,error(e.getMessage()));}return;
     }
+    // POST is deliberate: export reads must pass the owner's file-transfer
+    // policy even though the immutable range read is idempotent.
+    if(method.equals("POST")&&path.equals("/transfer/export/list")){
+      try{if(body.length()!=0)throw new IllegalArgumentException("Invalid export list request");
+        json(out,200,PhoneExportStore.list(this));}
+      catch(Exception e){json(out,400,error("Prepared export unavailable"));}return;
+    }
+    if(method.equals("POST")&&path.equals("/transfer/export/chunk")){
+      try{json(out,200,PhoneExportStore.chunk(this,body));}
+      catch(Exception e){json(out,400,error("Export not authorized or invalid range"));}return;
+    }
     if(method.equals("GET")&&path.startsWith("/transfer/status/")){
       try{json(out,200,transfers.status(path.substring("/transfer/status/".length())));}
       catch(Exception e){json(out,404,error("Transfer not found or expired"));}
@@ -537,10 +661,23 @@ public final class AgentService extends Service {
       if(a==null){json(out,503,error("Enable Asterion accessibility service"));return;}
       boolean ok=a.action(body);json(out,ok?200:400,new JSONObject().put("ok",ok));return;
     }
+    if(method.equals("GET")&&path.matches("/screen/detail/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}")){
+      String[] bounds=path.substring("/screen/detail/".length()).split("/");
+      try{
+        byte[] png=CaptureService.detailPng(Integer.parseInt(bounds[0]),Integer.parseInt(bounds[1]),
+          Integer.parseInt(bounds[2]),Integer.parseInt(bounds[3]));
+        if(!requestAuthorized(auth,method,path)){json(out,403,error("Screen authorization changed"));return;}
+        write(out,200,"image/png",png);
+      }catch(IllegalArgumentException invalid){json(out,400,error("Invalid native-pixel region"));}
+      catch(Exception unavailable){json(out,503,error("Fresh authorized native screen detail unavailable"));}
+      return;
+    }
     if(method.equals("GET")&&path.equals("/screen")){
-      byte[] b=CaptureService.latest;
-      if(b==null){json(out,503,error("Start screen sharing on the phone"));return;}
-      write(out,200,"image/jpeg",b);return;
+      CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+      if(frame==null){json(out,503,error(CaptureService.active?
+        "No fresh screen frame; wait for live capture":"Start screen sharing on the phone"));return;}
+      if(!requestAuthorized(auth,method,path)){json(out,403,error("Screen authorization changed"));return;}
+      write(out,200,"image/jpeg",frame.jpeg);return;
     }
     if(method.equals("GET")&&path.equals("/stream/status")){
       json(out,200,nativeStreamStatus());return;
@@ -559,17 +696,16 @@ public final class AgentService extends Service {
           +"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
           +"Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
-        long lastSentAt=0L;
-        while(alive&&CaptureService.active&&!s.isClosed()){
-          byte[] frame=CaptureService.latest;
-          long frameAt=CaptureService.latestAtMs;
-          if(frameAt<=0||System.currentTimeMillis()-frameAt>10000L)break;
-          if(frame!=null&&frameAt>lastSentAt){
+        CaptureService.Frame lastSent=null;
+        while(CaptureService.active&&!s.isClosed()&&requestAuthorized(auth,method,path)){
+          CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+          if(frame==null)break;
+          if(frame!=lastSent){
             String headers="--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "
-              +frame.length+"\r\n\r\n";
+              +frame.jpeg.length+"\r\n\r\n";
             out.write(headers.getBytes(StandardCharsets.UTF_8));
-            out.write(frame);out.write("\r\n".getBytes(StandardCharsets.UTF_8));
-            out.flush();lastSentAt=frameAt;
+            out.write(frame.jpeg);out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();lastSent=frame;
           }
           Thread.sleep(35);
         }
@@ -624,6 +760,9 @@ public final class AgentService extends Service {
         packageInfo.getLongVersionCode():packageInfo.versionCode)
       .put("accessible",ControlAccessibilityService.active!=null).put("capture",CaptureService.active)
       .put("screen_width",m.widthPixels).put("screen_height",m.heightPixels)
+      .put("screen_preview_input_v1",true)
+      .put("exact_view_binding_v1",true)
+      .put("transfer_client_identity_v2",true)
       .put("frame_width",CaptureService.width).put("frame_height",CaptureService.height)
       .put("battery",b).put("memory_available",mem.availMem).put("memory_total",mem.totalMem)
       .put("storage_available",disk.getAvailableBytes()).put("storage_total",disk.getTotalBytes())
@@ -633,11 +772,17 @@ public final class AgentService extends Service {
   @Override public void onDestroy(){
     if(getSharedPreferences("agent",MODE_PRIVATE).getBoolean(PREF_REMOTE_ENABLED,false))
       ConnectionDiagnostics.failure(this,"agent_stopped","Android stopped the phone control service");
-    alive=false;running=false;listenerReady=false;try{if(server!=null)server.close();}catch(Exception ignored){}
+    closeRemoteSockets();
+    if(listenerOwner==this){listenerOwner=null;running=false;listenerReady=false;}
+    if(lanRefresh!=null)lanRefresh.close();
     if(networkManager!=null&&networkCallback!=null){
       try{networkManager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}
     }
-    PhoneDirectMcp.stop();clients.shutdownNow();observer.shutdownNow();
+    if(networkManager!=null&&physicalLanCallback!=null){
+      try{networkManager.unregisterNetworkCallback(physicalLanCallback);}catch(Exception ignored){}
+    }
+    if(displayRelay!=null)displayRelay.close();
+    PhoneDirectMcp.stop(this);clients.shutdownNow();observer.shutdownNow();
     cycleSupervisor.shutdownNow();phoneBridgePoller.shutdownNow();super.onDestroy();}
   @Override public IBinder onBind(Intent i){return null;}
 }

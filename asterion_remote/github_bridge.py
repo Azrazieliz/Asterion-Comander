@@ -2,7 +2,7 @@
 The only executor is the already authenticated Asterion Control Windows API.
 Only operate the private repo explicitly owned by the user; no public endpoints.
 """
-import base64, json, os, re, subprocess, time, urllib.request, urllib.error, urllib.parse
+import base64, hashlib, io, json, os, re, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 from .command_contract import PC_COMMAND_MAX_CHARS
 
@@ -19,6 +19,11 @@ ALLOWED={
  'pc_intelligence_capabilities':('GET','/api/v1/intelligence/capabilities'),
  'pc_intelligence_cycles':('GET','/api/v1/intelligence/cycles'),
  'pc_v2_models':('GET','/api/v1/v2/models'),
+ 'pc_v2_model_candidates':('GET','/api/v1/v2/models/candidates'),
+ 'pc_repository_context':('POST','/api/v1/v2/engineering/repository/context'),
+ 'pc_artifact_inspect':('POST','/api/v1/v2/laboratory/artifacts/inspect'),
+ 'pc_artifact_disassemble':('POST','/api/v1/v2/laboratory/artifacts/disassemble'),
+ 'pc_static_file_scan':('POST','/api/v1/v2/security/scan'),
  'pc_v2_skills':('GET','/api/v1/v2/skills'),
  'phone_vpn_status':('GET','/api/v1/phone/diagnostics/vpn'),
  'pc_screen':('GET','/api/v1/screen'),
@@ -37,6 +42,8 @@ ALLOWED={
  'phone_bridge_status':('GET','/api/v1/phone/bridge/status'),
  'phone_health':('GET','/api/v1/phone/health'),
  'phone_screen':('GET','/api/v1/phone/screen'),
+ 'phone_screen_status':('GET','/api/v1/phone/screen/status'),
+ 'phone_screen_detail':('GET','/api/v1/phone/screen/detail'),
  'phone_ui':('GET','/api/v1/phone/ui'),
  'phone_input':('POST','/api/v1/phone/input'),
  'phone_continuation_status':('GET','/api/v1/phone/continuation/status'),
@@ -50,6 +57,7 @@ ALLOWED={
  'phone_observation_status':('GET','/api/v1/phone/observation/status'),
  'phone_observation_events':('GET','/api/v1/phone/observation/events'),
  'phone_observation_frame':('GET','/api/v1/phone/observation/frame'),
+ 'phone_observation_get_frame':('GET','/api/v1/phone/observation/frames'),
  'phone_observation_timeline':('GET','/api/v1/phone/observation/timeline'),
  'phone_voice_status':('GET','/api/v1/phone/voice/status'),
  'phone_voice_question':('POST','/api/v1/phone/voice/question'),
@@ -109,19 +117,65 @@ def local_token():
             if len(key)>30: return key
     raise ValueError('Asterion Control Windows credentials unavailable')
 
+# Keep inline results under the existing GitHub contents-read budget, but
+# do not reject a valid ordinary frame merely because it exceeds 400 KB.
+# An explicitly requested PC region is the exact native rectangle, not
+# an automatically downscaled or silently recompressed substitute.
+INLINE_PIXEL_LIMIT=640*1024
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        raise urllib.error.HTTPError(req.full_url,code,"Control redirect refused",headers,fp)
+
+
+def pixel_receipt(raw,mime):
+    from PIL import Image
+    media=mime.split(";",1)[0].strip().lower()
+    expected={"image/jpeg":"JPEG","image/png":"PNG"}.get(media)
+    if expected is None:
+        raise ValueError("Unexpected screen content type")
+    if not raw or len(raw)>INLINE_PIXEL_LIMIT:
+        raise ValueError("Pixel response exceeds inline limit; request a smaller explicit region")
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format!=expected:
+                raise ValueError("Screen image format mismatch")
+            width,height=im.size
+            if width<1 or height<1 or width*height>32_000_000:
+                raise ValueError("Invalid screen raster size")
+            im.load()
+    except (OSError,ValueError,Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid or incomplete screen image") from exc
+    payload=base64.b64encode(raw).decode("ascii")
+    result={"mime":media,"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest(),
+            "width":width,"height":height,"image_b64":payload,"decoded_pixels_verified":True}
+    # Retain the original receipt contract for existing JPEG readers.
+    if media=="image/jpeg":
+        result["jpeg_b64"]=payload
+        # Avoid storing the same image twice in the GitHub receipt.
+        del result["image_b64"]
+    return result
+
+
 def http(url,token,method='GET',body=None,control=False,binary=False):
     hdr={'Authorization':'Bearer '+token,'User-Agent':'Asterion-Control-Private-Bridge/0.1',
-         'Accept':'application/json' if control else 'application/vnd.github+json'}
+         'Accept':('image/jpeg,image/png' if binary else 'application/json') if control else 'application/vnd.github+json'}
     data=None
     if body is not None:
         data=json.dumps(body,ensure_ascii=False).encode('utf-8')
         hdr['Content-Type']='application/json'
     req=urllib.request.Request(url,data=data,headers=hdr,method=method)
-    with urllib.request.urlopen(req,timeout=20) as rsp:
-        out=rsp.read(400000)
-        if len(out)>=400000: raise ValueError('Response too large')
-        if binary: return {'mime':rsp.headers.get('Content-Type','image/jpeg'),'bytes':len(out),
-                           'jpeg_b64':base64.b64encode(out).decode('ascii')}
+    # Never follow a redirected local Control response with its bearer.
+    # GitHub's established HTTPS request flow remains unchanged.
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect()) if control else None
+    opened=opener.open(req,timeout=20) if opener is not None else urllib.request.urlopen(req,timeout=20)
+    with opened as rsp:
+        limit=INLINE_PIXEL_LIMIT if binary else 400000
+        out=rsp.read(limit+1)
+        if len(out)>limit:
+            raise ValueError("Pixel response exceeds inline limit; request a smaller explicit region" if binary else "Response too large")
+        if binary:
+            return pixel_receipt(out,rsp.headers.get('Content-Type',''))
         return json.loads(out)
 
 def gh(path,key,method='GET',body=None):
@@ -168,13 +222,102 @@ def validate_partner_operation(op,args):
     elif type(args.get('cancel',False)) is not bool:
         raise ValueError('Cancellation requires explicit boolean consent')
 
+def forward_transfer_request_id(request):
+    """Stable identity only for the existing immutable private queue command."""
+    identity=request.get("id")
+    params=request.get("params",{})
+    if not isinstance(params,dict):
+        raise ValueError("Invalid transfer arguments")
+    supplied=params.get("request_id")
+    if "request_id" in params and (not isinstance(supplied,str) or not re.fullmatch(r"[a-f0-9]{32}",supplied)):
+        raise ValueError("Invalid transfer request identity")
+    if identity is None:
+        return supplied
+    if not isinstance(identity,str) or not NAME.fullmatch(identity):
+        raise ValueError("Invalid bridge command identity")
+    expected=hashlib.sha256(("control-transfer:"+identity).encode()).hexdigest()[:32]
+    if supplied is not None and supplied!=expected:
+        raise ValueError("Transfer request identity differs from immutable queue command")
+    return expected
+
+def batch_transfer_request_id(request):
+    identity=request.get("id")
+    if not isinstance(identity,str) or not NAME.fullmatch(identity):
+        raise ValueError("Batch bridge command requires a stable command identity")
+    expected=hashlib.sha256(("control-transfer-batch:"+identity).encode()).hexdigest()[:32]
+    args=request.get("params",{})
+    if not isinstance(args,dict) or ("request_id" in args and args["request_id"]!=expected):
+        raise ValueError("Batch identity differs from immutable queue command")
+    return expected
+
+
+def batch_transfer_body(request):
+    args=request.get("params",{})
+    ident=batch_transfer_request_id(request)
+    direction=args.get("direction")
+    fields={"direction","request_id"}
+    def path_ok(value):
+        return isinstance(value,str) and 1<=len(value)<=2048 and not any(ord(c)<32 or ord(c)==127 for c in value)
+    if direction=="pc_to_phone":
+        fields.add("paths")
+        values=args.get("paths")
+        if not isinstance(values,list) or not 1<=len(values)<=64 or not all(path_ok(v) for v in values):
+            raise ValueError("Select 1–64 authorized Windows file paths")
+    elif direction=="phone_to_pc":
+        fields.update(("export_ids","destination_folder"))
+        values=args.get("export_ids")
+        if (not path_ok(args.get("destination_folder")) or not isinstance(values,list) or
+            not 1<=len(values)<=64 or not all(isinstance(v,str) and re.fullmatch(r"[a-f0-9]{32}",v) for v in values)):
+            raise ValueError("Select prepared export identities and an authorized Windows folder")
+    else:raise ValueError("Invalid transfer batch direction")
+    if set(args)-fields or len(set(values))!=len(values):
+        raise ValueError("Unsupported or duplicate batch selection")
+    return dict(args,request_id=ident)
+
+
+def folder_operation_request_id(request):
+    identity=request.get("id")
+    if not isinstance(identity,str) or not NAME.fullmatch(identity):
+        raise ValueError("Folder operation requires a stable bridge command identity")
+    expected=hashlib.sha256(("control-folder-operation:"+identity).encode()).hexdigest()[:32]
+    args=request.get("params",{})
+    if not isinstance(args,dict) or ("request_id" in args and args["request_id"]!=expected):
+        raise ValueError("Folder operation identity differs from immutable queue command")
+    return expected
+
+
+def folder_operation_body(request):
+    args=request.get("params",{})
+    ident=folder_operation_request_id(request)
+    if set(args)-{"request_id","action","source_path","destination_folder"} or args.get("action") not in ("prepare","restore"):
+        raise ValueError("Invalid local folder operation")
+    for field in ("source_path","destination_folder"):
+        path=args.get(field)
+        if not isinstance(path,str) or not 1<=len(path)<=2048 or any(ord(c)<32 or ord(c)==127 for c in path):
+            raise ValueError("Choose exact authorized Windows paths")
+    return dict(args,request_id=ident)
+
+
 def run(request,key):
     op=request['op']
     args=request.get('params',{})
     if not isinstance(args,dict): raise ValueError('Invalid arguments')
+    # Explicit Windows archive preparation/restoration. Reuse the local
+    # authorized folder job; no shell, arbitrary phone URI or new transfer
+    # protocol. The subsequent archive transfer is separately authorized.
+    if op=="pc_folder_operation_start":
+        return pc("/api/v1/phone/folder-operations",key,"POST",folder_operation_body(request))
+    if op in ("pc_folder_operation_status","pc_folder_operation_cancel"):
+        ident=args.get("operation_id")
+        if set(args)!={"operation_id"} or not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident):
+            raise ValueError("Invalid retained folder operation identity")
+        endpoint="/api/v1/phone/folder-operations/"+ident
+        return pc(endpoint+"/cancel",key,"POST",{}) if op.endswith("_cancel") else pc(endpoint,key)
     # File transfer has its own native queue and does not occupy a shell slot.
+    if op=="phone_transfer_batch_start":
+        return pc("/api/v1/phone/transfer-batches",key,"POST",batch_transfer_body(request))
     if op=='phone_transfer_start':
-        if set(args)-{'pc_path','name'}:
+        if set(args)-{'pc_path','name','request_id'}:
             raise ValueError('Unsupported transfer arguments')
         path=args.get('pc_path')
         name=args.get('name')
@@ -184,7 +327,36 @@ def run(request,key):
             name.startswith('.') or any(c in name for c in ('/','\\',':')) or
             any(ord(c)<32 or ord(c)==127 for c in name)):
             raise ValueError('Invalid transfer destination name')
-        return pc('/api/v1/phone/transfers',key,'POST',args)
+        identity=forward_transfer_request_id(request)
+        body=dict(args)
+        if identity is not None:body["request_id"]=identity
+        return pc('/api/v1/phone/transfers',key,'POST',body)
+    # Both directions reuse the same native transfer queue and durable
+    # receipts. Reverse reads require an owner-prepared, expiring phone export;
+    # Windows never supplies an arbitrary Android path or content URI.
+    if op=="phone_export_list":
+        if args:raise ValueError("Export inventory takes no arguments")
+        return pc("/api/v1/phone/exports",key)
+    if op in ("phone_transfer_resume","phone_export_receive","phone_export_resume"):
+        fields={"pc_path"}
+        if op!="phone_export_receive":fields.add("transfer_id")
+        if op!="phone_transfer_resume":fields.add("export_id")
+        if set(args)!=fields:raise ValueError("Invalid native transfer arguments")
+        path=args.get("pc_path")
+        if not isinstance(path,str) or not 1<=len(path)<=2048 or any(ord(c)<32 or ord(c)==127 for c in path):
+            raise ValueError("Invalid authorized Windows file path")
+        for field in fields-{"pc_path"}:
+            value=args[field]
+            if not isinstance(value,str) or not re.fullmatch(r"[a-f0-9]{32}",value):
+                raise ValueError("Invalid retained transfer or export identity")
+        body={k:v for k,v in args.items() if k!="transfer_id"}
+        if op=="phone_transfer_resume":
+            endpoint="/api/v1/phone/transfers/"+args["transfer_id"]+"/resume"
+        elif op=="phone_export_resume":
+            endpoint="/api/v1/phone/exports/"+args["transfer_id"]+"/resume"
+        else:
+            endpoint="/api/v1/phone/exports/receive"
+        return pc(endpoint,key,"POST",body)
     if op in ('phone_transfer_status','phone_transfer_cancel'):
         ident=args.get('transfer_id')
         if set(args)!={'transfer_id'} or not isinstance(ident,str) or not re.fullmatch('[0-9a-f]{32}',ident):
@@ -234,6 +406,26 @@ def run(request,key):
         return phone_native(path,method,args if method=='POST' else None)
     if op not in ALLOWED:raise ValueError('Unsupported operation')
     method,path=ALLOWED[op]
+    if op=='pc_repository_context':
+        required={'root','project','revision','scopes','operation'}
+        optional={'branch','path','first_line','last_line','symbol','after','after_line','category','limit'}
+        if not required<=set(args) or set(args)-required-optional:
+            raise ValueError('Exact repository context arguments required')
+        if not isinstance(args['revision'],str) or not re.fullmatch(r'[a-f0-9]{40}',args['revision']):
+            raise ValueError('Exact committed revision required')
+        if args['operation'] not in ('catalog','read','symbols','find_symbol'):
+            raise ValueError('Unsupported repository context operation')
+    if op=='pc_artifact_inspect':
+        if set(args)!={'path','expected_sha256'} or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
+            raise ValueError('Exact authorized artifact path and digest required')
+    if op=='pc_artifact_disassemble':
+        if set(args)!={'path','expected_sha256','section','offset','length'} or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
+            raise ValueError('Exact authorized artifact path and digest required')
+        if any(type(args[key]) is not int for key in ('section','offset','length')) or not (0<=args['section']<96 and 0<=args['offset']<=64*1024*1024 and 1<=args['length']<=16384):
+            raise ValueError('Invalid bounded decode window')
+    if op=='pc_static_file_scan':
+        if set(args)-{'path','profile'} or not isinstance(args.get('path'),str) or not 1<=len(args['path'])<=2048 or args.get('profile','auto') not in ('auto','quick','standard','deep'):
+            raise ValueError('Invalid static file scan request')
     if op=='phone_diagnostic_events':
         # Authenticated native Android Control *own-process* telemetry only.
         # Query values are fixed scalar cursors, never arbitrary URLs/paths.
@@ -281,6 +473,38 @@ def run(request,key):
                 raise ValueError('Invalid diagnostic bound '+name)
         query=urllib.parse.urlencode(args)
         return pc(path+('?' + query if query else ''),key)
+    if op=='pc_screen':
+        # The existing screenshot route accepts a monitor and encoder
+        # quality; add explicit monitor-relative native rectangle and format.
+        allowed={"monitor","quality","format","left","top","width","height"}
+        if set(args)-allowed:
+            raise ValueError("Unsupported screenshot argument")
+        for field,lo,hi in (("monitor",0,16),("quality",25,95),("left",0,32768),
+                            ("top",0,32768),("width",1,16384),("height",1,16384)):
+            if field in args and (type(args[field]) is not int or not lo<=args[field]<=hi):
+                raise ValueError("Invalid screenshot bound "+field)
+        if "format" in args and args["format"] not in ("jpeg","png"):
+            raise ValueError("Invalid screenshot format")
+        region={"left","top","width","height"}
+        if args.keys()&region and not region<=args.keys():
+            raise ValueError("Screenshot region requires left, top, width and height")
+        return pc(path+("?" + urllib.parse.urlencode(args) if args else ""),key,binary=True)
+    if op=='phone_screen_detail':
+        fields=("left","top","width","height")
+        if set(args)!=set(fields) or any(type(args[k]) is not int or not 0<=args[k]<=8192 for k in fields):
+            raise ValueError("Invalid native pixel bounds")
+        if (not 0<args["width"]*args["height"]<=131072 or
+                args["left"]+args["width"]>8192 or args["top"]+args["height"]>8192):
+            raise ValueError("Native detail region exceeds bounds")
+        result=pc(path+"?"+urllib.parse.urlencode(args),key,binary=True)
+        if result.get("mime")!="image/png" or (result.get("width"),result.get("height"))!=(args["width"],args["height"]):
+            raise ValueError("Native detail dimensions or encoding differ from request")
+        return result
+    if op=='phone_observation_get_frame':
+        frame=args.get("frame_id")
+        if set(args)!={"frame_id"} or not isinstance(frame,str) or not re.fullmatch(r"frame-[0-9]{10,15}\.jpg",frame):
+            raise ValueError("Invalid recorded phone frame identity")
+        return pc(path+"/"+frame,key,binary=True)
     if method=='GET' and args:raise ValueError('GET takes no body')
     if op=='pc_command' and (not isinstance(args.get('command'),str) or
                             not 1<=len(args['command'])<=PC_COMMAND_MAX_CHARS):

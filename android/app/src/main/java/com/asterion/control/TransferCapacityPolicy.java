@@ -2,6 +2,8 @@ package com.asterion.control;
 
 /** Active work and retained reconciliation receipts are separate capacities. */
 final class TransferCapacityPolicy {
+    // JSON offsets must be exactly representable in the Windows dashboard.
+    static final long MAX_FILE_BYTES=(1L<<53)-1;
     private TransferCapacityPolicy(){}
     static boolean isActive(String phase){
         // Fail closed on unknown states; only known terminal receipts free slots.

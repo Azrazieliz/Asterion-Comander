@@ -40,6 +40,7 @@ final class OnDeviceAiJobs {
         volatile String state="queued";
         final InferenceGate.Request request=new InferenceGate.Request();
         volatile String result="",error="";
+        volatile String receiptJson="";
         volatile long finishedAt=0;
         Job(String id,String sha){
             this.id=id;this.sha=sha;this.requestedAt=System.currentTimeMillis();
@@ -65,10 +66,15 @@ final class OnDeviceAiJobs {
             .put("requested_at_ms",job.requestedAt)
             .put("finished_at_ms",job.finishedAt)
             .put("retry_safe",false);
-        if("completed".equals(job.state))
+        if("completed".equals(job.state)){
             obj.put("text",job.result).put("characters",job.result.length())
                 .put("finish_reason",job.request.finishReason())
                 .put("answer_complete","end_of_generation".equals(job.request.finishReason()));
+            if(!job.receiptJson.isEmpty())
+                obj.put("generation_receipt",new JSONObject(job.receiptJson))
+                    .put("generation_receipt_sha256",sha(job.receiptJson))
+                    .put("response_sha256",sha(job.result));
+        }
         if("failed".equals(job.state))obj.put("error_type",job.error);
         return obj;
     }
@@ -78,6 +84,10 @@ final class OnDeviceAiJobs {
             .put("requested_at_ms",job.requestedAt)
             .put("finished_at_ms",job.finishedAt)
             .put("finish_reason",job.request.finishReason());
+        if("completed".equals(job.state)&&!job.receiptJson.isEmpty())
+            receipt.put("generation_receipt",new JSONObject(job.receiptJson))
+                .put("generation_receipt_sha256",sha(job.receiptJson))
+                .put("response_sha256",sha(job.result));
         if(!store(ctx).edit().putString(job.id,receipt.toString()).commit())
             throw new IllegalStateException("Durable native inference receipt write failed");
     }
@@ -88,7 +98,7 @@ final class OnDeviceAiJobs {
         String prior=receipt.optString("state","outcome_unknown");
         String effective="running".equals(prior)||"queued".equals(prior)||
             "cancel_requested".equals(prior) ? "outcome_unknown" : prior;
-        return new JSONObject().put("request_id",id)
+        JSONObject result=new JSONObject().put("request_id",id)
             .put("state",effective).put("engine","on_device_llama_cpp")
             .put("durable",true).put("result_in_memory",false)
             .put("finish_reason",receipt.optString("finish_reason","unknown"))
@@ -96,6 +106,11 @@ final class OnDeviceAiJobs {
             .put("reason","completed".equals(effective)?"result_not_retained_after_process_restart":
                 "previous_process_outcome_unavailable")
             .put("retry_safe",false);
+        if("completed".equals(effective)&&receipt.has("generation_receipt"))
+            result.put("generation_receipt",receipt.getJSONObject("generation_receipt"))
+                .put("generation_receipt_sha256",receipt.getString("generation_receipt_sha256"))
+                .put("response_sha256",receipt.getString("response_sha256"));
+        return result;
     }
     private static void prune(){
         if(jobs.size()<MAX_LIVE)return;
@@ -167,7 +182,19 @@ final class OnDeviceAiJobs {
             job.finishedAt=System.currentTimeMillis();
             if(job.request.isCancelled())job.state="cancelled";
             else if(error.isEmpty()&&output!=null&&!output.isBlank()){
-                job.result=output;job.state="completed";
+                try{
+                    String metadata=job.request.generationEvidence();
+                    if(metadata.isEmpty())throw new IllegalStateException("missing_generation_evidence");
+                    JSONObject generation=new JSONObject(metadata);
+                    // Do not store prompt or answer text. Hashes bind the
+                    // actual output to this durable request, not another job.
+                    job.receiptJson=new JSONObject().put("request_id",job.id)
+                        .put("prompt_sha256",job.sha).put("response_sha256",sha(output))
+                        .put("generation",generation).toString();
+                    job.result=output;job.state="completed";
+                }catch(Exception invalidEvidence){
+                    job.error="generation_evidence_unavailable";job.state="failed";
+                }
             }else{
                 job.error=error.isEmpty()?"empty_native_output":error;
                 job.state="failed";
@@ -175,7 +202,7 @@ final class OnDeviceAiJobs {
             try{persist(ctx,job);}
             catch(Exception failure){
                 job.state="failed";job.error="receipt_write_failed";
-                job.result="";
+                job.result="";job.receiptJson="";
             }
         }
     }

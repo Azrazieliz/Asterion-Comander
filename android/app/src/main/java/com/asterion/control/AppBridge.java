@@ -47,45 +47,100 @@ final class AppBridge {
       throw new IllegalStateException("App does not provide an exported Asterion v1 bridge");
     return info;
   }
-  private static String signer(Context ctx,String pkg)throws Exception{
+  static String signer(Context ctx,String pkg)throws Exception{
     PackageManager pm=ctx.getPackageManager();
-    byte[] cert;
+    Signature[] signed;
     if(Build.VERSION.SDK_INT>=28){
       PackageInfo details=pm.getPackageInfo(pkg,PackageManager.GET_SIGNING_CERTIFICATES);
       SigningInfo info=details.signingInfo;
       if(info==null)throw new SecurityException("Application signature unavailable");
-      Signature[] signed=info.getApkContentsSigners(); // Pin current APK signer, not historical rotation ancestors.
-      if(signed==null||signed.length==0)throw new SecurityException("Application signing identity unavailable");
-      cert=signed[0].toByteArray();
-    }else{
-      PackageInfo details=pm.getPackageInfo(pkg,PackageManager.GET_SIGNATURES);
-      if(details.signatures==null||details.signatures.length==0)
-        throw new SecurityException("Application signing identity unavailable");
-      cert=details.signatures[0].toByteArray();
+      signed=info.getApkContentsSigners(); // Pin current APK signers, not rotation ancestors.
+    }else signed=pm.getPackageInfo(pkg,PackageManager.GET_SIGNATURES).signatures;
+    if(signed==null||signed.length==0)throw new SecurityException("Application signing identity unavailable");
+    java.util.TreeSet<String> fingerprints=new java.util.TreeSet<>();
+    for(Signature signature:signed){
+      byte[] sha=MessageDigest.getInstance("SHA-256").digest(signature.toByteArray());
+      StringBuilder hex=new StringBuilder();
+      for(byte value:sha)hex.append(String.format(java.util.Locale.US,"%02x",value&255));
+      fingerprints.add(hex.toString());
     }
-    byte[] sha=MessageDigest.getInstance("SHA-256").digest(cert);
-    StringBuilder hex=new StringBuilder();
-    for(byte b:sha)hex.append(String.format(java.util.Locale.US,"%02x",b&255));
-    return hex.toString();
+    // Preserve existing single-signer pins. A multi-signed APK must match
+    // the complete signer set, never just whichever signer was first.
+    return String.join("+",fingerprints);
   }
-  private static void requireCurrentApproval(Context ctx,String pkg,String expected)throws Exception{
+  private static final class Approval {
+    final String signer,epoch;
+    final long version,lastUpdate;
+    Approval(String signer,String epoch,long version,long lastUpdate){
+      this.signer=signer;this.epoch=epoch;this.version=version;this.lastUpdate=lastUpdate;
+    }
+  }
+  private static Approval currentApproval(Context ctx,String pkg)throws Exception{
     provider(ctx,pkg);
-    if(!PartnerDispatchPolicy.approved(expected,prefs(ctx).getString("approved:"+pkg,""),signer(ctx,pkg)))
+    SharedPreferences p=prefs(ctx);
+    String expected=p.getString("approved:"+pkg,""),epoch=p.getString("approval_epoch:"+pkg,"legacy");
+    if(!PartnerDispatchPolicy.approved(expected,p.getString("approved:"+pkg,""),signer(ctx,pkg)))
       throw new SecurityException("Partner approval or signing identity changed");
+    PackageInfo installed=ctx.getPackageManager().getPackageInfo(pkg,0);
+    Approval approval=new Approval(expected,epoch,installed.getLongVersionCode(),installed.lastUpdateTime);
+    requireCurrentApproval(ctx,pkg,approval);
+    return approval;
   }
-  private static Future<Bundle> submitApproved(Context ctx,String pkg,String expected,
+  private static void requireCurrentApproval(Context ctx,String pkg,Approval expected)throws Exception{
+    provider(ctx,pkg);
+    SharedPreferences p=prefs(ctx);
+    if(!PartnerDispatchPolicy.approved(expected.signer,p.getString("approved:"+pkg,""),signer(ctx,pkg))||
+       !expected.epoch.equals(p.getString("approval_epoch:"+pkg,"legacy")))
+      throw new SecurityException("Partner approval or signing identity changed");
+    PackageInfo installed=ctx.getPackageManager().getPackageInfo(pkg,0);
+    if(installed.getLongVersionCode()!=expected.version||installed.lastUpdateTime!=expected.lastUpdate)
+      throw new SecurityException("Installed partner version changed");
+  }
+  private static boolean sameOperationAuthority(SharedPreferences p,String id,Approval expected){
+    return PartnerDispatchPolicy.sameOperationAuthority(p.getString("request_epoch:"+id,""),
+        p.getLong("request_version:"+id,-1),p.getLong("request_update:"+id,0),
+        expected.epoch,expected.version,expected.lastUpdate);
+  }
+  private static JSONObject retainedAuthorityMismatch(String pkg,String id,String status)throws Exception{
+    return new JSONObject().put("ok",false).put("package",pkg).put("request_id",id)
+        .put("status","receipt_authority_changed").put("last_observed_status",status)
+        .put("dispatch_attempted",false).put("retry_safe",false);
+  }
+  @FunctionalInterface
+  private interface BeforeDispatch { void check() throws Exception; }
+  private static final class CancellationNotDispatched extends Exception {
+    final String retainedStatus;
+    CancellationNotDispatched(String retainedStatus){this.retainedStatus=retainedStatus;}
+  }
+  private static Future<Bundle> submitApproved(Context ctx,String pkg,Approval expected,
       String method,String argument,Bundle extras){
+    return submitApproved(ctx,pkg,expected,method,argument,extras,()->{});
+  }
+  private static Future<Bundle> submitApproved(Context ctx,String pkg,Approval expected,
+      String method,String argument,Bundle extras,BeforeDispatch guard){
+    // Local owner UI retains its own authority. A service-originated
+    // request must still be authorized when the bounded Binder worker runs.
+    AgentService remote=ctx instanceof AgentService?(AgentService)ctx:null;
+    String paired=remote==null?null:ctx.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token","");
     CALLS.purge();
     return CALLS.submit(()->{
       requireCurrentApproval(ctx,pkg,expected);
+      if(remote!=null&&(!remote.authenticatedSessionActive(paired)||
+         !ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")))
+        throw new SecurityException("Remote partner permission changed");
+      guard.check();
       Bundle reply=ctx.getContentResolver().call(Uri.parse("content://"+authority(pkg)),method,argument,extras);
-      // A late reply from an obsolete approval is not trusted evidence.
+      // A late reply from an obsolete approval or installed build is not evidence.
       requireCurrentApproval(ctx,pkg,expected);
+      if(remote!=null&&(!remote.authenticatedSessionActive(paired)||
+         !ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")))
+        throw new SecurityException("Remote partner permission changed");
       return reply;
     });
   }
   static JSONObject list(Context ctx)throws Exception{
     JSONArray found=new JSONArray();
+    boolean truncated=false;
     for(Map.Entry<String,String> app:AppCatalog.launchable(ctx).entrySet()){
       String pkg=app.getKey();
       ProviderInfo info=ctx.getPackageManager().resolveContentProvider(authority(pkg),0);
@@ -93,12 +148,12 @@ final class AppBridge {
       String fingerprint;
       try{fingerprint=signer(ctx,pkg);}catch(Exception e){continue;}
       boolean allowed=fingerprint.equals(prefs(ctx).getString("approved:"+pkg,""));
+      if(found.length()>=100){truncated=true;break;}
       found.put(new JSONObject().put("package",pkg).put("name",app.getValue())
         .put("authority",authority(pkg)).put("protocol","asterion.v1")
         .put("approved",allowed).put("requires_local_approval",!allowed));
-      if(found.length()>=100)break;
     }
-    return new JSONObject().put("protocol","asterion.v1").put("apps",found)
+    return new JSONObject().put("protocol","asterion.v1").put("apps",found).put("truncated",truncated)
       .put("approval","on_device_only")
       .put("notes","An empty list means partner repositories have not yet installed the v1 bridge");
   }
@@ -114,6 +169,9 @@ final class AppBridge {
       return new JSONObject().put("ok",false).put("package",pkg).put("protocol","asterion.v1")
           .put("owner_approved",false).put("capabilities_available",false)
           .put("requires_local_approval",true).put("reason","signed_partner_local_approval_required");
+    return capabilities(ctx,pkg,currentApproval(ctx,pkg));
+  }
+  private static JSONObject capabilities(Context ctx,String pkg,Approval expected)throws Exception{
     Bundle arg=new Bundle();
     arg.putInt("protocol_version",1);
     Bundle response;
@@ -149,17 +207,19 @@ final class AppBridge {
       return new JSONObject().put("ok",false).put("package",pkg)
           .put("capabilities_available",false).put("reason","invalid_partner_capabilities");
     }
+    Object rawVersion=pack.opt("pack_version");
     int version=pack.optInt("pack_version",0);
     JSONArray offered=pack.optJSONArray("actions");
-    if(version<1||version>1000||offered==null||offered.length()>80)
+    if(!(rawVersion instanceof Integer)||version<1||version>1000||offered==null||offered.length()>80)
       return new JSONObject().put("ok",false).put("package",pkg)
           .put("capabilities_available",false).put("reason","unsupported_partner_pack");
     JSONArray vetted=new JSONArray();
+    java.util.HashSet<String> exactActions=new java.util.HashSet<>();
     for(int i=0;i<offered.length();i++){
       JSONObject entry=offered.optJSONObject(i);
-      if(entry==null)continue;
-      String action=entry.optString("name","");
-      String intent=entry.optString("intent","");
+      if(entry==null||!(entry.opt("name") instanceof String)||!(entry.opt("intent") instanceof String))continue;
+      String action=entry.getString("name");
+      String intent=entry.getString("intent");
       if(!ACTION.matcher(action).matches()||!ACTION.matcher(intent).matches())continue;
       Object module=entry.opt("module");
       JSONObject supported=new JSONObject().put("name",action).put("intent",intent);
@@ -167,8 +227,10 @@ final class AppBridge {
         if(!(module instanceof String)||!ACTION.matcher((String)module).matches())continue;
         supported.put("module",module);
       }
+      if(!exactActions.add(supported.toString()))continue;
       vetted.put(supported);
     }
+    requireCurrentApproval(ctx,pkg,expected);
     // Optional partner-authored declarative knowledge. Legacy providers remain
     // valid and explicitly incomplete. Only bounded non-executable metadata is
     // retained; no arbitrary schema, URI, shell operation or private app file.
@@ -189,20 +251,33 @@ final class AppBridge {
         knowledge.put(new JSONObject().put("category",category).put("id",id).put("description",description));
       }
     }
-    String installedVersion="unknown";long installedCode=0;
+    String installedVersion="unknown";long installedCode=expected.version;
     try{
       PackageInfo installed=ctx.getPackageManager().getPackageInfo(pkg,0);
       installedVersion=installed.versionName==null?"unknown":installed.versionName;
-      installedCode=installed.getLongVersionCode();
-    }catch(Exception ignored){}
+      requireCurrentApproval(ctx,pkg,expected);
+    }catch(SecurityException changed){throw changed;}
+    catch(Exception ignored){}
+    requireCurrentApproval(ctx,pkg,expected);
     JSONArray missing=new JSONArray();
     for(String category:new String[]{"mode","model","limit","known_issue","data_format","owner_change"}){
       boolean found=false;
       for(int i=0;i<knowledge.length();i++)if(category.equals(knowledge.getJSONObject(i).getString("category"))){found=true;break;}
       if(!found)missing.put(category);
     }
+    // Give dependent workflows an opaque revision, not the local
+    // approval epoch or any credential. A replacement or reapproval
+    // cannot satisfy a previous revision even if the labels match.
+    JSONArray authorityFrame=new JSONArray().put("asterion_partner_capability_v1").put(pkg)
+        .put(expected.signer).put(expected.epoch).put(expected.version).put(expected.lastUpdate)
+        .put(version).put(vetted);
+    byte[] authorityDigest=MessageDigest.getInstance("SHA-256").digest(
+        authorityFrame.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    StringBuilder revision=new StringBuilder(64);
+    for(byte part:authorityDigest)revision.append(Character.forDigit((part&255)>>>4,16)).append(Character.forDigit(part&15,16));
     return new JSONObject().put("ok",true).put("package",pkg)
         .put("protocol","asterion.v1")
+        .put("authority_revision",revision.toString())
         .put("capabilities_available",true)
         .put("owner_approved",true)
         .put("pack_version",version)
@@ -217,19 +292,39 @@ final class AppBridge {
 
   static JSONObject approveLocally(Context ctx,String pkg,boolean approve)throws Exception{
     // This function is intentionally NOT accessible through network or MCP commands.
-    if(MainActivity.foregroundActivity()==null)throw new SecurityException("Local owner screen required");
+    if(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper()||
+       MainActivity.foregroundActivity()==null)throw new SecurityException("Local owner screen required");
     provider(ctx,pkg);
     String fingerprint=signer(ctx,pkg);
-    boolean saved=prefs(ctx).edit().putString("approved:"+pkg,approve?fingerprint:"").commit();
-    if(!saved)throw new IllegalStateException("Could not persist local owner approval");
+    synchronized(LOCK){
+      boolean saved=prefs(ctx).edit().putString("approved:"+pkg,approve?fingerprint:"")
+        .putString("approval_epoch:"+pkg,java.util.UUID.randomUUID().toString()).commit();
+      if(!saved)throw new IllegalStateException("Could not persist local owner approval");
+    }
     return new JSONObject().put("package",pkg).put("approved",approve)
       .put("protocol","asterion.v1");
   }
+  static JSONObject invokePinned(Context ctx,JSONObject input)throws Exception{
+    if(input.length()!=5||!(input.opt("expected_authority_revision") instanceof String)||
+       !input.optString("expected_authority_revision").matches("[a-f0-9]{64}")||!input.has("payload"))
+      throw new IllegalArgumentException("Exact partner authority and payload required");
+    return invoke(ctx,input);
+  }
   static JSONObject invoke(Context ctx,JSONObject input)throws Exception{
+    return invoke(ctx,input,null,null,0);
+  }
+  static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent,String selectedModule,int selectedPack)throws Exception{
+    if(!(input.opt("package") instanceof String)||!(input.opt("action") instanceof String)||
+       !(input.opt("request_id") instanceof String))throw new IllegalArgumentException("Invalid partner invocation identity");
     String pkg=input.getString("package"),action=input.getString("action"),
       requestId=input.getString("request_id");
     if(!ACTION.matcher(action).matches()||!REQUEST_ID.matcher(requestId).matches())
       throw new IllegalArgumentException("Invalid app action or idempotency request ID");
+    if(input.has("payload")&&!(input.opt("payload") instanceof JSONObject))
+      throw new IllegalArgumentException("Partner payload must be a JSON object");
+    String expectedRevision=input.optString("expected_authority_revision","");
+    if(input.has("expected_authority_revision")&&(!(input.opt("expected_authority_revision") instanceof String)||
+       !expectedRevision.matches("[a-f0-9]{64}")))throw new IllegalArgumentException("Invalid partner authority revision");
     JSONObject data=input.optJSONObject("payload");
     if(data==null)data=new JSONObject();
     String payload=data.toString();
@@ -237,23 +332,65 @@ final class AppBridge {
     byte[] payloadBytes=MessageDigest.getInstance("SHA-256").digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     StringBuilder payloadHash=new StringBuilder(64);
     for(byte part:payloadBytes)payloadHash.append(String.format(java.util.Locale.ROOT,"%02x",part&255));
-    provider(ctx,pkg);
-    String expected=prefs(ctx).getString("approved:"+pkg,"");
-    if(expected.isEmpty()||!expected.equals(signer(ctx,pkg)))
-      throw new SecurityException("App bridge not approved on device or its signature has changed");
+    Approval expected=currentApproval(ctx,pkg);
     String receiptKey="request:"+requestId;
+    String signerKey="request_signer:"+requestId;
     String payloadKey="request_payload:"+requestId;
     String binding=pkg+"/"+action;
+    // A previous receipt is checked before performing discovery, and again
+    // before committing the new intent. Never invoke an unadvertised action.
     synchronized(LOCK){
+      String old=prefs(ctx).getString(receiptKey,"");
+      if(!old.isEmpty()&&!expected.signer.equals(prefs(ctx).getString(signerKey,"")))
+        return new JSONObject().put("ok",false).put("duplicate",true)
+          .put("status","receipt_signing_identity_unverified").put("request_id",requestId);
+      if(!old.isEmpty()&&old.startsWith(binding+"|")&&!sameOperationAuthority(prefs(ctx),requestId,expected))
+        return retainedAuthorityMismatch(pkg,requestId,old.substring(binding.length()+1));
+      if(!old.isEmpty()&&old.startsWith(binding+"|")&&
+         payloadHash.toString().equals(prefs(ctx).getString(payloadKey,""))&&
+         !"not_dispatched".equals(old.substring(binding.length()+1)))
+        return new JSONObject().put("ok",false).put("duplicate",true)
+          .put("status",old.substring(binding.length()+1)).put("request_id",requestId);
+    }
+    JSONObject pack=capabilities(ctx,pkg,expected);
+    boolean matchingRoute=false;
+    int routesWithAction=0;
+    JSONArray actions=pack.optJSONArray("actions");
+    boolean available=pack.optBoolean("ok",false)&&pack.optBoolean("capabilities_available",false)&&actions!=null;
+    boolean currentContract=(selectedIntent==null||pack.optInt("pack_version",0)==selectedPack)&&
+        (expectedRevision.isEmpty()||expectedRevision.equals(pack.optString("authority_revision","")));
+    if(available)
+      for(int i=0;i<actions.length();i++){
+        JSONObject offered=actions.optJSONObject(i);
+        if(offered==null||!action.equals(offered.optString("name","")))continue;
+        routesWithAction++;
+        if(selectedIntent==null||(selectedIntent.equals(offered.optString("intent",""))&&
+            java.util.Objects.equals(selectedModule,offered.optString("module",""))))matchingRoute=true;
+      }
+    // Binder v1 receives just the action name. Owner selection does not
+    // disambiguate a partner pack that maps that name to different routes,
+    // because the receiver cannot see which route was selected.
+    String reason=PartnerDispatchPolicy.routeConflict(available,currentContract,matchingRoute,routesWithAction);
+    if(reason!=null)return new JSONObject().put("ok",false).put("package",pkg)
+      .put("request_id",requestId).put("status","not_dispatched").put("reason",reason)
+      .put("dispatch_attempted",false).put("retry_safe",true);
+    requireCurrentApproval(ctx,pkg,expected);
+    synchronized(LOCK){
+      requireCurrentApproval(ctx,pkg,expected);
       String old=prefs(ctx).getString(receiptKey,"");
       String oldPayload=prefs(ctx).getString(payloadKey,"");
       if(!old.isEmpty()){
+        if(!expected.signer.equals(prefs(ctx).getString(signerKey,"")))
+          return new JSONObject().put("ok",false).put("duplicate",true)
+            .put("status","receipt_signing_identity_unverified").put("request_id",requestId);
         boolean sameAction=old.startsWith(binding+"|");
         boolean samePayload=payloadHash.toString().equals(oldPayload);
         if(!sameAction||!oldPayload.isEmpty()&&!samePayload)
           return new JSONObject().put("ok",false).put("duplicate",true)
               .put("status","request_id_collision").put("request_id",requestId);
         String oldStatus=old.substring(binding.length()+1);
+        if(!sameOperationAuthority(prefs(ctx),requestId,expected))
+          return retainedAuthorityMismatch(pkg,requestId,oldStatus);
         // Legacy, terminal and uncertain sends are queryable but never dispatched again.
         if(!samePayload||!"not_dispatched".equals(oldStatus))
           return new JSONObject().put("ok",false).put("duplicate",true)
@@ -261,7 +398,10 @@ final class AppBridge {
       }
       // Commit prior to Binder call: an uncertain timeout MUST NOT replay a side effect.
       if(!prefs(ctx).edit().putString(receiptKey,binding+"|submitted_unknown")
-          .putString(payloadKey,payloadHash.toString()).commit())
+          .putString(payloadKey,payloadHash.toString()).putString(signerKey,expected.signer)
+          .putString("request_epoch:"+requestId,expected.epoch)
+          .putLong("request_version:"+requestId,expected.version)
+          .putLong("request_update:"+requestId,expected.lastUpdate).commit())
         throw new IllegalStateException("Unable to save durable operation receipt");
     }
     Bundle args=new Bundle();
@@ -289,15 +429,26 @@ final class AppBridge {
       if(result==null)throw new IllegalStateException("App returned no result");
       String raw=result.getString("result_json","");
       if(raw.length()>8192)throw new IllegalStateException("Partner result exceeds size limit");
-      JSONObject receipt=raw.isEmpty()?new JSONObject():new JSONObject(raw);
-      status=receipt.optString("status",receipt.optBoolean("ok")?"completed":"rejected");
-      if(!status.matches("[a-z_]{2,35}"))status="outcome_unknown";
+      JSONObject receipt=validatedReceipt(raw,requestId,pkg,action);
+      status=receipt.getString("status");
+      requireCurrentApproval(ctx,pkg,expected);
+      if(!exactPartnerReceipt(receipt,requestId))
+        return unboundPartnerObservation(pkg,requestId,receipt).put("dispatch_attempted",true);
       synchronized(LOCK){
-        prefs(ctx).edit().putString(receiptKey,binding+"|"+status).commit();
+        requireCurrentApproval(ctx,pkg,expected);
+        String current=prefs(ctx).getString(receiptKey,"");
+        String currentStatus=current.substring(current.lastIndexOf('|')+1);
+        // Only our local executor rejection can grant safe resubmission.
+        String retained="not_dispatched".equals(status)?"partner_not_dispatched":status;
+        if(!PartnerDispatchPolicy.canObserve(currentStatus,retained))
+          return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+            .put("status",currentStatus).put("reason","newer_partner_receipt_already_retained");
+        if(!prefs(ctx).edit().putString(receiptKey,binding+"|"+retained).commit())
+          throw new IllegalStateException("Partner receipt could not be persisted");
       }
       return new JSONObject().put("ok",receipt.optBoolean("ok"))
         .put("package",pkg).put("request_id",requestId)
-        .put("status",status).put("result",receipt);
+        .put("status",status).put("result",receipt).put("dispatch_attempted",true).put("retry_safe",false);
     }catch(Exception e){
       // Do NOT retry, including after a remote Binder failure.
       return new JSONObject().put("ok",false)
@@ -307,23 +458,65 @@ final class AppBridge {
         .put("retry_safe",false);
     }
   }
+  private static JSONObject unboundPartnerObservation(String pkg,String id,JSONObject receipt)throws Exception{
+    String reported=receipt.getString("status");
+    // Legacy v1 can report progress without echoing the request. Do not
+    // release its result, persist a terminal state, or permit a second send.
+    return new JSONObject().put("ok",false).put("package",pkg).put("request_id",id)
+        .put("status","outcome_unknown").put("partner_reported_status",reported)
+        .put("reason","partner_did_not_echo_operation_identity").put("retry_safe",false);
+  }
+  private static boolean exactPartnerReceipt(JSONObject value,String requested){
+    return PartnerDispatchPolicy.exactReceiptIdentity(requested,value.opt("request_id"));
+  }
+  private static JSONObject validatedReceipt(String raw,String requestId,String pkg,String action)throws Exception{
+    if(raw==null||raw.isEmpty()||raw.length()>8192)throw new IllegalStateException("Missing partner receipt");
+    JSONObject value=new JSONObject(raw);
+    Object ok=value.opt("ok"),status=value.opt("status");
+    if(!(ok instanceof Boolean)||!(status instanceof String)||
+       !PartnerDispatchPolicy.validReceipt((Boolean)ok,(String)status)||
+       !PartnerDispatchPolicy.matchingOptionalReceiptField(requestId,value.has("request_id"),value.opt("request_id"))||
+       !PartnerDispatchPolicy.matchingOptionalReceiptField(pkg,value.has("package"),value.opt("package"))||
+       !PartnerDispatchPolicy.matchingOptionalReceiptField(action,value.has("action"),value.opt("action")))
+      throw new IllegalStateException("Invalid partner receipt identity or state");
+    return value;
+  }
   /** Query an already submitted operation; no action replay occurs. */
   static JSONObject operation(Context ctx,String pkg,String requestId,boolean cancel)throws Exception{
     if(!REQUEST_ID.matcher(requestId).matches())throw new IllegalArgumentException("Invalid request ID");
-    provider(ctx,pkg);
-    String cert=prefs(ctx).getString("approved:"+pkg,"");
-    if(cert.isEmpty()||!cert.equals(signer(ctx,pkg)))
-      throw new SecurityException("Bridge approval missing or signing identity changed");
+    Approval cert=currentApproval(ctx,pkg);
+    if(!cert.signer.equals(prefs(ctx).getString("request_signer:"+requestId,"")))
+      throw new SecurityException("Original partner receipt signing identity cannot be verified");
     String saved=prefs(ctx).getString("request:"+requestId,"");
     if(!saved.startsWith(pkg+"/")||saved.indexOf('|')<0)
       throw new IllegalArgumentException("No matching previously submitted request");
+    String binding=saved.substring(0,saved.indexOf('|'));
+    String action=binding.substring(pkg.length()+1);
+    String prior=saved.substring(binding.length()+1);
+    if(!sameOperationAuthority(prefs(ctx),requestId,cert))
+      return retainedAuthorityMismatch(pkg,requestId,prior);
+    if("not_dispatched".equals(prior)||"partner_not_dispatched".equals(prior))
+      return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+        .put("status",prior).put("reason","No admitted partner operation to query or cancel");
+    if(cancel&&PartnerDispatchPolicy.terminal(prior))
+      return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+        .put("status",prior).put("reason","Terminal operation cannot be cancelled");
     Bundle extras=new Bundle();
     extras.putInt("protocol_version",1);
     extras.putString("request_id",requestId);
     String operation=cancel?"asterion.v1.cancel":"asterion.v1.status";
     try{
       Future<Bundle> executing;
-      try{executing=submitApproved(ctx,pkg,cert,operation,requestId,extras);}
+      try{executing=submitApproved(ctx,pkg,cert,operation,requestId,extras,()->{
+        if(!cancel)return;
+        // A queued cancellation is not authorized by stale progress.
+        // Another Binder worker may have observed a terminal state while
+        // this call waited. Never hold the journal lock across Binder.
+        SharedPreferences current=prefs(ctx);
+        String retained=PartnerDispatchPolicy.cancellationConflict(current.getString("request:"+requestId,""),
+            binding,sameOperationAuthority(current,requestId,cert));
+        if(retained!=null)throw new CancellationNotDispatched(retained);
+      });}
       catch(RejectedExecutionException busy){
         return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
             .put("status","not_dispatched").put("reason","partner_queue_busy")
@@ -331,23 +524,42 @@ final class AppBridge {
       }
       Bundle reply;
       try{reply=executing.get(6L,TimeUnit.SECONDS);}
-      catch(TimeoutException timeout){
+      catch(ExecutionException failure){
+        if(!(failure.getCause() instanceof CancellationNotDispatched))throw failure;
+        requireCurrentApproval(ctx,pkg,cert);
+        String retained=((CancellationNotDispatched)failure.getCause()).retainedStatus;
+        return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+            .put("status",retained).put("reason","cancellation_no_longer_applicable")
+            .put("dispatch_attempted",false).put("retry_safe",false);
+      }catch(TimeoutException timeout){
         executing.cancel(true);CALLS.purge();
         throw new IllegalStateException("Partner outcome uncertain");
       }
       if(reply==null)throw new IllegalStateException("No partner response");
       String raw=reply.getString("result_json","");
       if(raw.length()>8192)throw new IllegalStateException("Partner response too long");
-      JSONObject result=raw.isEmpty()?new JSONObject():new JSONObject(raw);
-      String outcome=result.optString("status",cancel?"cancel_requested":"status_unknown");
-      if(!outcome.matches("[a-z_]{2,35}"))outcome="status_unknown";
-      if(!cancel){
-        String action=saved.substring(pkg.length()+1,saved.indexOf('|'));
+      JSONObject result=validatedReceipt(raw,requestId,pkg,action);
+      String outcome=result.getString("status");
+      requireCurrentApproval(ctx,pkg,cert);
+      if(!exactPartnerReceipt(result,requestId))
+        return unboundPartnerObservation(pkg,requestId,result);
+      // A cancellation acknowledgement is not proof of cancellation.
+      // Store its explicit state, subject to the same monotonic rule.
+      if(result.getBoolean("ok")||PartnerDispatchPolicy.terminal(outcome)){
         synchronized(LOCK){
-          prefs(ctx).edit().putString("request:"+requestId,pkg+"/"+action+"|"+outcome).commit();
+          requireCurrentApproval(ctx,pkg,cert);
+          String key="request:"+requestId;
+          String previous=prefs(ctx).getString(key,"");
+          String previousStatus=previous.substring(previous.lastIndexOf('|')+1);
+          if(!PartnerDispatchPolicy.canObserve(previousStatus,outcome))
+            return new JSONObject().put("ok",false).put("package",pkg)
+              .put("request_id",requestId).put("status",previousStatus)
+              .put("reason","stale_or_conflicting_partner_observation");
+          if(!prefs(ctx).edit().putString(key,binding+"|"+outcome).commit())
+            throw new IllegalStateException("Partner observation could not be persisted");
         }
       }
-      return new JSONObject().put("ok",result.optBoolean("ok",true))
+      return new JSONObject().put("ok",result.getBoolean("ok"))
         .put("package",pkg).put("request_id",requestId)
         .put("status",outcome).put("result",result);
     }catch(Exception e){

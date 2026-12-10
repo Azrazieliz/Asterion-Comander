@@ -132,6 +132,48 @@ class DiagnosticTriageTests(unittest.TestCase):
         self.assertIn("Only opted-in sanitized events",
                       result["limitations"][0])
 
+    def test_notable_window_keeps_latest_failures(self):
+        receipts=[]
+        for i in range(31):
+            receipts.append(core.record("http_failure",app=self.pkg,component="provider",
+                state="failed",attributes={"status_code":403,"stage":"response","reason":"access_denied","provider":"fixture"}))
+        result=analysis.inspect(app=self.pkg)
+        self.assertEqual(result["symptom_counts"]["http_403_observed_not_root_cause"],31)
+        self.assertTrue(result["notable_events_truncated"])
+        self.assertEqual([x["sequence"] for x in result["notable_events"]],[x["sequence"] for x in receipts[-25:]])
+        self.assertEqual(result["notable_events"][-1]["reason"],"access_denied")
+
+    def test_recent_metrics_do_not_freshen_old_operation_state(self):
+        old=1700000000000
+        with patch.object(core.time,"time_ns",return_value=old*1000000):
+            queued=core.record("job_created",app=self.pkg,component="scheduler",
+                               state="queued",operation_id="operation")
+        with patch.object(core.time,"time_ns",return_value=(old+600000)*1000000):
+            core.record("metrics",app=self.pkg,component="telemetry",state="observed",
+                        operation_id="operation",attributes={"queue_depth":3})
+        report=analysis.inspect(app=self.pkg,now_ms=old+601000,stale_after_seconds=120)
+        item=report["operations"][0]
+        self.assertEqual(item["last_state"],"queued")
+        self.assertEqual(item["last_state_sequence"],queued["sequence"])
+        self.assertEqual(item["seconds_since_last_observation"],1)
+        self.assertEqual(item["seconds_since_last_state_observation"],601)
+        self.assertEqual(report["needs_fresh_state"][0]["last_state_sequence"],queued["sequence"])
+
+
+    def test_completion_cannot_replace_the_status_of_a_different_retry_trace(self):
+        core.record("job_created",app=self.pkg,state="queued",operation_id="reused",trace_id="original")
+        core.record("engine_failure",app=self.pkg,state="failed",operation_id="reused",trace_id="failed_retry")
+        core.record("job_completed",app=self.pkg,state="completed",operation_id="reused",trace_id="separate")
+        core.record("job_completed",app=self.pkg,state="completed",operation_id="reused")
+        report=analysis.inspect(app=self.pkg,now_ms=int(time.time()*1000)+180000,stale_after_seconds=30)
+        rows={row["trace_id"]:row for row in report["operations"]}
+        self.assertEqual(len(rows),4)
+        self.assertEqual(rows["original"]["review_reason"],"stale_nonterminal_observation")
+        self.assertEqual(rows["failed_retry"]["review_reason"],"reported_failure_requires_causal_evidence")
+        self.assertEqual(rows["separate"]["last_state"],"completed")
+        self.assertEqual(rows["unspecified"]["correlation_scope"],"operation_id_only")
+        self.assertEqual(report["needs_fresh_state"][0]["trace_id"],"original")
+
 
 if __name__ == "__main__":
     unittest.main()

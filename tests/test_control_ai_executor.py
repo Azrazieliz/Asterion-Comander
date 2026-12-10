@@ -85,7 +85,7 @@ def test_real_candidate_commit_with_synthetic_test_gate(prepared):
     def fake_isolated_gate(*args):
         assert args[0].is_dir()
         return {"exit_code":0,"runner_kind":"isolated_container",
-                "receipt_sha256":SHA}
+                "receipt_sha256":SHA,"tree_sha":git(args[0],"write-tree")}
     executor=CandidateExecutor(repo,scratch,sandbox_test=fake_isolated_gate)
     evidence=executor.run(proposal(task,target),"testcycle01",
                           "testcycle01-turn-4",task)
@@ -96,6 +96,40 @@ def test_real_candidate_commit_with_synthetic_test_gate(prepared):
     assert target.read_text()=="value = 1\n"
     assert (scratch/"testcycle01-turn-4"/"asterion_remote/trial.py").read_text()=="value = 2\n"
 
+
+def test_candidate_rejects_receipt_after_staged_tree_changes_during_test(prepared):
+    repo,scratch,task,target=prepared
+    def changed_after_snapshot(path,identity):
+        checked=git(path,"write-tree")
+        (path/task["target_path"]).write_text("value = 7\n",encoding="utf-8")
+        git(path,"add",task["target_path"])
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,"tree_sha":checked}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=changed_after_snapshot)
+    baseline=git(repo,"rev-parse","HEAD")
+    with pytest.raises(RuntimeError,match="test_tree_not_bound"):
+        executor.run(proposal(task,target),"testcycle01","tree-changed-during-test",task)
+    assert git(scratch/"tree-changed-during-test","rev-parse","HEAD")==baseline
+    assert git(repo,"rev-parse","HEAD")==baseline
+
+def test_candidate_worktree_cannot_invoke_canonical_checkout_or_commit_hooks(prepared):
+    repo,scratch,task,target=prepared
+    hooks=repo/".git"/"control-test-hooks"
+    hooks.mkdir()
+    git(repo,"config","core.hooksPath",str(hooks))
+    for which in ("post-checkout","pre-commit"):
+        hook=hooks/which
+        hook.write_bytes(b"#!/bin/sh\nprintf ran > host-hook-ran\nexit 1\n")
+        hook.chmod(0o755)
+    def gate(path,identity):
+        assert not (path/"host-hook-ran").exists()
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,
+                "tree_sha":git(path,"write-tree")}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    result=executor.run(proposal(task,target),"testcycle01","isolated-hook-policy",task)
+    assert not (scratch/"isolated-hook-policy"/"host-hook-ran").exists()
+    assert not (repo/"host-hook-ran").exists()
+    assert not list(scratch.glob(".candidate-hooks-*"))
+    assert result["proof"]["production_promoted"] is False
 
 def test_grounded_context_contains_exact_sha(prepared):
     repo,scratch,task,target=prepared
@@ -169,7 +203,8 @@ def test_cycle_repairs_failed_candidate_then_continues_from_verified_commit(prep
         text=(path/task["target_path"]).read_text()
         passed=text==("value = 2\n" if task_id=="first_fixture" else "value = 3\n")
         return {"exit_code":0 if passed else 1,"runner_kind":"isolated_container",
-                "receipt_sha256":SHA,"output_tail":"" if passed else "Wanted value 2, saw 0"}
+                "receipt_sha256":SHA,"tree_sha":git(path,"write-tree"),
+                "output_tail":"" if passed else "Wanted value 2, saw 0"}
     monkeypatch.setattr(cycle_dev,"LocalModelProvider",lambda config:model)
     monkeypatch.setattr(cycle_dev,"IsolatedContainerTests",lambda *args:sandbox)
     settings={"cycle":cycle,"canonical_root":repo,"isolated_root":scratch,
@@ -234,3 +269,101 @@ def test_json_parser_failure_has_real_location(prepared):
     assert failure.value.diagnostic.startswith("asterion_remote/trial.json:2:")
     assert "Expecting value" in failure.value.diagnostic
     assert not (scratch / "json-diagnostic-01").exists()
+
+
+def test_stale_working_source_never_creates_a_candidate_workspace(prepared):
+    repo,scratch,task,target=prepared
+    target.write_bytes(b"value = 3\n")
+    grounding=json.loads(source_context(repo,task))
+    assert grounding["source"]=="value = 1\n" and grounding["baseline"]==git(repo,"rev-parse","HEAD")
+    executor=CandidateExecutor(repo,scratch)
+    with pytest.raises(ValueError,match="candidate_outdated_source_sha"):
+        executor.run(proposal(task,target),"testcycle01","stale-candidate-01",task)
+    assert not (scratch/"stale-candidate-01").exists()
+    assert target.read_bytes()==b"value = 3\n"
+
+
+def test_candidate_receipt_binds_exact_staged_bytes_even_when_git_normalizes_checkout(prepared):
+    repo,scratch,task,target=prepared
+    (repo/".gitattributes").write_text("*.py text eol=crlf\n")
+    git(repo,"config","core.whitespace","cr-at-eol")
+    git(repo,"add",".gitattributes")
+    git(repo,"commit","-m","Windows checkout policy fixture")
+    replacement="value = 2\r\n"
+    def gate(path,identity):
+        expected=hashlib.sha256(replacement.encode()).hexdigest()
+        assert hashlib.sha256((path/task["target_path"]).read_bytes()).hexdigest()==expected
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,
+                "tree_sha":git(path,"write-tree")}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    result=executor.run(proposal(task,target,value=replacement),"testcycle01","exact-stage-crlf",task)
+    assert result["proof"]["file_sha256"]==hashlib.sha256(replacement.encode()).hexdigest()
+
+
+def test_single_file_candidate_does_not_infer_the_runners_tested_tree(prepared):
+    repo,scratch,task,target=prepared
+    def incomplete_gate(*_):
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=incomplete_gate)
+    with pytest.raises(RuntimeError,match="candidate_test_tree_not_bound"):
+        executor.run(proposal(task,target),"testcycle01","ambiguous-runner-tree",task)
+    assert git(scratch/"ambiguous-runner-tree","rev-parse","HEAD")==git(repo,"rev-parse","HEAD")
+
+def test_candidate_materializes_unchanged_files_from_reviewed_blobs(prepared):
+    repo,scratch,task,target=prepared
+    dependent=target.with_name("dependent.py")
+    dependent.write_bytes(b"dependency = 1\n")
+    (repo/".gitattributes").write_text("*.py text eol=crlf\n")
+    git(repo,"add",".")
+    git(repo,"commit","-m","Reviewed tree with checkout conversion")
+    baseline=git(repo,"rev-parse","HEAD")
+    expected=subprocess.run(["git","-C",str(repo),"show",baseline+":asterion_remote/dependent.py"],
+                            check=True,capture_output=True).stdout
+    def gate(path,identity):
+        assert (path/"asterion_remote/dependent.py").read_bytes()==expected
+        assert (path/"asterion_remote/trial.py").read_bytes()==b"value = 2\n"
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,
+                "tree_sha":git(path,"write-tree")}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    result=executor.run(proposal(task,target),"testcycle01","raw-reviewed-tree",task,baseline=baseline)
+    assert git(repo,"rev-parse","HEAD")==baseline
+    assert git(scratch/"raw-reviewed-tree","rev-parse","HEAD^1")==baseline
+    assert git(scratch/"raw-reviewed-tree","rev-parse","HEAD^{tree}")==result["proof"]["tested_tree"]
+
+
+def test_candidate_refuses_changed_detached_parent_even_with_matching_tree(prepared):
+    repo,scratch,task,target=prepared
+    def gate(path,identity):
+        before=git(path,"write-tree")
+        other=git(path,"commit-tree",git(path,"rev-parse","HEAD^{tree}"),"-m","Separate synthetic parent")
+        git(path,"update-ref","--no-deref","HEAD",other)
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,"tree_sha":before}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    with pytest.raises(RuntimeError,match="candidate_head_changed_during_test"):
+        executor.run(proposal(task,target),"testcycle01","detached-parent-changed",task)
+    assert target.read_text()=="value = 1\n"
+
+def test_candidate_never_uses_an_inherited_canonical_index(prepared,monkeypatch):
+    from asterion_remote.isolated_test_runner import _isolated_git_env
+
+    repo,scratch,task,target=prepared
+    baseline=git(repo,"rev-parse","HEAD")
+    exact_index=(repo/".git"/"index").read_bytes()
+    monkeypatch.setenv("GIT_INDEX_FILE",str(repo/".git"/"index"))
+    monkeypatch.setenv("GIT_DIR",str(repo/".git"))
+    monkeypatch.setenv("GIT_WORK_TREE",str(repo))
+    monkeypatch.setenv("GIT_CONFIG_COUNT","1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0","core.hooksPath")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0","unreviewed-hooks")
+    env=_isolated_git_env()
+    assert not ({"GIT_INDEX_FILE","GIT_DIR","GIT_WORK_TREE","GIT_CONFIG_COUNT","GIT_CONFIG_KEY_0"} & env.keys())
+    def gate(path,identity):
+        checked=subprocess.run(["git","-C",str(path),"write-tree"],capture_output=True,check=True,
+                               text=True,env=env).stdout.strip()
+        assert (repo/".git"/"index").read_bytes()==exact_index
+        return {"exit_code":0,"runner_kind":"isolated_container","receipt_sha256":SHA,"tree_sha":checked}
+    executor=CandidateExecutor(repo,scratch,sandbox_test=gate)
+    result=executor.run(proposal(task,target),"testcycle01","sealed-git-environment",task,baseline=baseline)
+    assert (repo/".git"/"index").read_bytes()==exact_index
+    assert target.read_text()=="value = 1\n"
+    executor.verify_receipt(result["proof"],result["evidence_sha256"],task)

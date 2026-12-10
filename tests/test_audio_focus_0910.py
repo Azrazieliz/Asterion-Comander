@@ -28,3 +28,14 @@ def test_unrequested_sticky_restart_does_not_capture_microphone():
     assert 'if(intent==null && !getSharedPreferences("voice_style",MODE_PRIVATE)' in VOICE
     assert "stopSelf();return START_NOT_STICKY;" in VOICE
     assert "startListening(request)" in VOICE  # manual opt-in still works
+
+def test_manual_talk_and_wake_pause_are_separate_owner_intents():
+    manual = MAIN.split("private void startManualTalk()", 1)[1].split("private void startVoiceQuestions()", 1)[0]
+    assert 'setAction("TALK")' in manual
+    assert "startVoiceQuestions()" not in manual
+    startup = VOICE.split("static void ensureOwnerRequestedAlwaysOn", 1)[1].split("private void keepCpuForExchange", 1)[0]
+    assert "!wakeRequested(owner)||wakePaused(owner)" in startup
+    wake_pause = VOICE.split("JSONObject setWakePausedFromOwner", 1)[1].split("private boolean canInterruptCurrentAudio()", 1)[0]
+    assert ".putBoolean(OWNER_WAKE_PAUSED_PREF,paused).commit()" in wake_pause
+    assert "cancelAmbient();stopAmbientWake();" in wake_pause
+    assert "closeRecognizer" not in wake_pause and "pendingOwnerSpeech=" not in wake_pause

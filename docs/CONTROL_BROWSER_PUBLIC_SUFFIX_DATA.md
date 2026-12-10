@@ -1,0 +1,12 @@
+# Browser site-boundary data
+
+Control uses the [Public Suffix List](https://publicsuffix.org/list/) as offline input for its ad/tracker filter's first-party and third-party matching. Both the ICANN and PRIVATE sections are used. This avoids grouping unrelated customers of the same hosting suffix as a first-party site. The data does not grant application permissions, compare security origins, control cookie policy, or prove that a domain is valid. The browser does not request the list at runtime.
+
+- Bundled, unmodified source: `android/app/src/browserData/assets/browser/public_suffix_list.dat`
+- Upstream: [`publicsuffix/list` revision `46320cb23b6d1c992705ca025e47ff1ec3e2e3a5`](https://github.com/publicsuffix/list/blob/46320cb23b6d1c992705ca025e47ff1ec3e2e3a5/public_suffix_list.dat)
+- SHA-256: `4d0a367574d89792bf8f3ec4b6b7cc5676fb8f4af21e796bb391a00bcbcdc503`
+- License: [Mozilla Public License, version 2.0](https://mozilla.org/MPL/2.0/). The upstream notice is preserved in the bundled source.
+
+The independent browser asset source set is included in both regular builds and builds with owner-provided staged model assets. It does not overlay the default model inventory onto an owner build. The filter reads the asset once per process, with a byte limit and a digest check, before using it. It applies the PSL's [prevailing-rule algorithm](https://github.com/publicsuffix/list/wiki/Format), including wildcard and exception rules. A bounded, process-local cache holds host-derived site keys, not visited URLs. Numeric addresses are parsed without DNS and compared literally in canonical form. Inputs that cannot be normalized unambiguously, including ambiguous noncanonical IPv4 spellings, do not establish party scope.
+
+With missing, corrupt, or mismatched data, distinct DNS names do not establish first-party or third-party scope. Unscoped resource filtering and owner exceptions remain available; a plausible narrower resource exception takes precedence over a generic normal block rather than guessing the missing scope. Same canonical host and well-formed literal addresses can still be resolved without suffix data. Site rules remain a reviewed data snapshot, not an automatic update feed. To update the snapshot, replace the complete unmodified file with a reviewed upstream revision, update its pinned digest and this provenance record, then rerun the `BrowserNetworkRulesTest` workflow against the exact bundled bytes.

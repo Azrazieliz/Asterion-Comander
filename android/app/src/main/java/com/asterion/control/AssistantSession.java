@@ -12,6 +12,7 @@ import java.util.concurrent.Executors;
 /** One process-owned session. Rotation detaches views, never starts a second generation. */
 final class AssistantSession {
     static final AssistantSession INSTANCE=new AssistantSession();
+    final String processInstance=UUID.randomUUID().toString();
     final ExecutorService work=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     final CopyOnWriteArrayList<Runnable> listeners=new CopyOnWriteArrayList<>();
@@ -20,26 +21,94 @@ final class AssistantSession {
     private InferenceGate.Request activeRequest;
     private boolean actionBusy;
     private InferenceGate.Request modelImportRequest;
-    AssistantArtifact pendingArtifact;
+    final AssistantArtifactExport artifactExport=new AssistantArtifactExport();
+    final ExecutorService artifactExportWork=Executors.newSingleThreadExecutor();
+    private AssistantConversation deletingConversation;
+    boolean deletingConversation(){return deletingConversation!=null;}
+    /** Persist the observed metadata as one history update, or leave all original data intact. */
+    boolean updateConversationMetadata(Context context,AssistantConversation.Review review,
+                                       String title,String project){
+        if(busy()||!review.matches(conversation))return false;
+        AssistantConversation owner=review.owner();
+        String previousTitle=owner.title,previousProject=owner.project;
+        String previousSource=owner.pendingSourceId,previousName=owner.pendingSourceName;
+        boolean previousCustomized=owner.titleCustomized;
+        AssistantResearchSelection previousSelection=owner.researchSelection;
+        if(title!=null){owner.title=title;owner.titleCustomized=true;}
+        if(project!=null&&!project.equals(previousProject)){
+            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;
+        }
+        try{ControlAssistantMemory.saveConversation(context,owner);}
+        catch(Exception failure){
+            owner.title=previousTitle;owner.titleCustomized=previousCustomized;owner.project=previousProject;
+            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;
+            return false;
+        }
+        owner.revision++;persistenceIssue="";status="";changed();
+        return true;
+    }
+    boolean deleteReviewedConversation(Context context,AssistantConversation.Review review){
+        if(busy()||!review.matches(conversation))return false;
+        Context app=context.getApplicationContext();
+        AssistantConversation owner=review.owner();
+        deletingConversation=owner;status="Removing this conversation…";changed();
+        work.execute(()->{
+            try{
+                // false means the transaction found no saved row, e.g. history off.
+                // Absence is success; SQL/storage exceptions are not.
+                ControlAssistantMemory.deleteConversation(app,owner.id);
+                main.post(()->completeConversationDeletion(app,owner,true));
+            }catch(Exception failure){main.post(()->completeConversationDeletion(app,owner,false));}
+        });
+        return true;
+    }
+    private void completeConversationDeletion(Context app,AssistantConversation owner,boolean confirmed){
+        if(deletingConversation!=owner)return;
+        deletingConversation=null;
+        if(conversation==owner){
+            if(confirmed){
+                conversation=new AssistantConversation();
+                android.content.SharedPreferences prefs=app.getSharedPreferences("control",Context.MODE_PRIVATE);
+                if(owner.id.equals(prefs.getString("assistant_last_conversation","")))
+                    prefs.edit().remove("assistant_last_conversation").apply();
+                persistenceIssue="";
+            }
+            status=confirmed?"Conversation removed.":"Conversation could not be removed. It was kept open.";
+        }
+        changed();
+    }
     boolean importingModel(){return modelImportRequest!=null;}
-    boolean busy(){return actionBusy||conversation.running()||importingModel();}
+    boolean busy(){return actionBusy||deletingConversation()||conversation.running()||importingModel();}
     private long lastNotification;
     void changed(){for(Runnable listener:listeners)listener.run();}
     void save(Context c){
+        if(deletingConversation())return;
         try{ControlAssistantMemory.saveConversation(c,conversation);persistenceIssue="";}
         catch(Exception failure){persistenceIssue="History could not be saved. Keep this conversation open.";}
     }
-    void send(Context context,String prompt){send(context,prompt,"",null);}
-    void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null);}
-    void sendImage(Context context,String prompt,android.net.Uri uri){
-        if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
-        send(context,prompt,"",uri);
+    boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
+    boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
+        if(conversation!=owner||!owner.draft().equals(exactDraft))return false;
+        return send(context,exactDraft,"",null,true);
     }
-    private void send(Context context,String prompt,String responseLocale,android.net.Uri image){
-        if(busy())return;
+    void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null,false);}
+    boolean sendImage(Context context,AssistantSourceIntake.Attempt admitted,String prompt,android.net.Uri uri){
+        if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
+        if(admitted==null||busy()||conversation.researchSelection!=null||!conversation.pendingSourceId.isEmpty()||
+           !admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
+        String draft=admitted.owner.draft();
+        boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
+        return send(context,consume?draft:prompt,"",uri,consume);
+    }
+    private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft){
+        if(busy())return false;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
-        long generation=target.begin(prompt);
+        // The accepted message and empty composer are written in one
+        // encrypted history row; voice and tool turns keep the draft.
+        long generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);
+        if(generation<0)return false;
+        String admittedPrompt=consumeDraft?prompt.trim():prompt;
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
         InferenceGate.Request request=new InferenceGate.Request();
@@ -67,7 +136,7 @@ final class AssistantSession {
                         main.post(()->{if(target.update(generation,text,"running"))changed();});
                     }
                 };
-                OnDeviceLlm.VisualAnswer visual=image==null?null:OnDeviceLlm.generateImage(app,image,prompt,listener,request);
+                OnDeviceLlm.VisualAnswer visual=image==null?null:OnDeviceLlm.generateImage(app,image,admittedPrompt,listener,request);
                 String answer=image==null?OnDeviceLlm.generate(app,project,messages,listener,request,research,responseLocale):visual.text;
                 main.post(()->{
                     if(activeRequest!=request)return;
@@ -93,15 +162,19 @@ final class AssistantSession {
                         "android_memory_pressure".equals(reason)?"Stopped because Android reported memory pressure. Partial response retained.":
                         "android_thermal_pressure".equals(reason)?"Stopped because Android reported severe thermal pressure. Partial response retained.":
                         image!=null?"Image analysis did not complete. Check signed visual files, image size and available memory; reattach the image to retry.":
+                        reason!=null&&reason.startsWith("selected_document")?"The selected passages could not be used. Reopen Project sources to check the file or select a smaller page range.":
                         reason!=null&&reason.startsWith("selected_research_source")?"A selected research capture is missing or changed. Reopen the research board to review the selection.":
                         "The local model could not finish. Your message is retained; you can retry.";
                     save(app);changed();
                 });
             }
         });
+        return true;
     }
     private boolean canOperate(AssistantConversation owner,AssistantConversation.Message message){
-        return !busy()&&conversation==owner&&owner.messages.contains(message)&&message.role.equals("assistant")&&message.state.equals("completed")&&!message.visual;
+        int index=owner.messages.indexOf(message);
+        return !busy()&&conversation==owner&&index>0&&owner.messages.get(index-1).sourceId.isEmpty()&&
+            message.role.equals("assistant")&&message.state.equals("completed")&&!message.visual;
     }
     void authorize(Context context,AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
         if(!canOperate(owner,message)||message.actionRecord!=null)return;
@@ -156,26 +229,62 @@ final class AssistantSession {
             save(app);changed();
         });
     }
-    void importPdf(Context context,android.net.Uri uri,String project,int first,int last){
-        if(busy()||!project.equals(conversation.project))return;
+    boolean importProjectText(Context context,AssistantSourceIntake.Attempt admitted,android.net.Uri uri){
+        return importProjectDocument(context,admitted,AssistantSourceIntake.Kind.TEXT,uri,0,0);
+    }
+    boolean importPdf(Context context,AssistantSourceIntake.Attempt admitted,android.net.Uri uri,int first,int last){
+        return importProjectDocument(context,admitted,AssistantSourceIntake.Kind.PDF,uri,first,last);
+    }
+    private boolean importProjectDocument(Context context,AssistantSourceIntake.Attempt admitted,AssistantSourceIntake.Kind expected,
+                                          android.net.Uri uri,int first,int last){
+        if(admitted==null||uri==null||!"content".equals(uri.getScheme())||busy()||!admitted.takeAdmission(expected,conversation))return false;
+        boolean pdf=expected==AssistantSourceIntake.Kind.PDF;
         Context app=context.getApplicationContext();
-        actionBusy=true;status="Extracting selected PDF pages locally";changed();
+        AssistantConversation owner=admitted.owner;String scope=admitted.project;
+        actionBusy=true;status=pdf?"Extracting selected PDF pages locally":"Importing an encrypted project source";changed();
         work.execute(()->{
-            String outcome;
+            String outcome,sourceId="",sourceName="";
             try{
-                ProjectSourceText source=AssistantPdfImport.extract(app,uri,first,last);
-                ControlAssistantMemory.importProjectSource(app,project,source);
-                outcome="Encrypted PDF text available: "+source.name+
-                    ". Only extracted text is searchable; images and diagrams have not been analyzed.";
+                ProjectSourceText source=pdf?AssistantPdfImport.extract(app,uri,first,last):readProjectText(app,uri);
+                sourceId=ControlAssistantMemory.importProjectSource(app,scope,source);sourceName=source.name;
+                outcome=pdf?"Encrypted PDF text available: "+source.name+
+                    ". Only extracted text is searchable; images and diagrams have not been analyzed.":"Encrypted source available: "+source.name+".";
             }catch(Exception failure){
                 String reason=failure.getMessage();
-                if("no_extractable_text".equals(reason))outcome="No extractable text on the selected pages. Image-only pages require a vision or OCR engine.";
-                else if("pdf_text_budget".equals(reason))outcome="Selected text exceeds the import budget. Choose a smaller page range.";
-                else outcome="PDF not imported. Check document size, encryption, page range and local storage.";
+                if(pdf&&"no_extractable_text".equals(reason))outcome="No extractable text on the selected pages. Image-only pages require a vision or OCR engine.";
+                else if(pdf&&"pdf_text_budget".equals(reason))outcome="Selected text exceeds the import budget. Choose a smaller page range.";
+                else outcome=pdf?"PDF not imported. Check document size, encryption, page range and local storage.":
+                    "Source not imported. Check UTF-8 encoding, size and local storage.";
             }
-            String report=outcome;
-            main.post(()->{actionBusy=false;status=report;changed();});
+            String report=outcome,id=sourceId,name=sourceName;
+            main.post(()->{
+                actionBusy=false;
+                if(admitted.belongsTo(conversation)){
+                    if(!id.isEmpty()&&owner.researchSelection==null){owner.selectSource(id,name);save(app);}
+                    status=report;
+                }
+                changed();
+            });
         });
+        return true;
+    }
+    private static ProjectSourceText readProjectText(Context app,android.net.Uri uri)throws Exception{
+        android.content.ContentResolver provider=app.getContentResolver();
+        String name="Imported text";
+        try(android.database.Cursor cursor=provider.query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(cursor!=null&&cursor.moveToFirst()){
+                String observed=cursor.getString(0);
+                if(observed!=null&&!observed.isBlank()&&observed.length()<=160&&
+                   observed.codePoints().noneMatch(Character::isISOControl))name=observed;
+            }
+        }
+        byte[] raw;
+        try(java.io.InputStream in=provider.openInputStream(uri)){
+            if(in==null)throw new java.io.IOException("no_source_stream");
+            raw=in.readNBytes(ProjectSourceText.MAX_BYTES+1);
+        }
+        try{return new ProjectSourceText(name,raw);}
+        finally{java.util.Arrays.fill(raw,(byte)0);}
     }
     void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter){importModel(context,documents,adapter,false,0);}
     void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter,int tierIndex){importModel(context,documents,adapter,false,tierIndex);}

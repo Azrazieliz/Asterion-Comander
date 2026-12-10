@@ -7,6 +7,7 @@ command is flagged OUTCOME_UNKNOWN; mutating operations are NEVER replayed.
 from __future__ import annotations
 
 import json
+import hmac
 import os
 import re
 import sqlite3
@@ -49,6 +50,21 @@ def _connection():
         failure_class TEXT NOT NULL DEFAULT ''
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS idx_session_recent ON sessions(updated_at_ms)")
+    db.execute("""CREATE TABLE IF NOT EXISTS session_request_bindings(
+        session_id TEXT PRIMARY KEY NOT NULL,
+        plan_mac TEXT NOT NULL,
+        FOREIGN KEY(session_id) REFERENCES sessions(id)
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS session_partner_operations(
+        session_id TEXT NOT NULL,step_index INTEGER NOT NULL,
+        package TEXT NOT NULL,request_id TEXT NOT NULL,state TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL,PRIMARY KEY(session_id,step_index),
+        FOREIGN KEY(session_id) REFERENCES sessions(id)
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS session_partner_pairings(
+        session_id TEXT NOT NULL,step_index INTEGER NOT NULL,pairing_digest TEXT NOT NULL,
+        PRIMARY KEY(session_id,step_index)
+    )""")
     return db
 
 
@@ -81,12 +97,27 @@ def _row(db, clause, key):
     return _public(value) if value else None
 
 
-def reserve(ident: str, device: str, steps_total: int, request_id: str | None = None) -> tuple[dict, bool]:
+class SessionIdentityConflict(ValueError):
+    pass
+
+
+def _check_binding(db,row,plan_mac):
+    if row is None:return
+    retained=db.execute("SELECT plan_mac FROM session_request_bindings WHERE session_id=?",
+                        (row["id"],)).fetchone()
+    if plan_mac is None and retained is None:return
+    if plan_mac is None or retained is None or not hmac.compare_digest(retained[0],plan_mac):
+        raise SessionIdentityConflict("Request ID belongs to an unverified or different session plan; consult its original receipt")
+
+
+def reserve(ident: str, device: str, steps_total: int, request_id: str | None = None, *, plan_mac: str | None = None) -> tuple[dict, bool]:
     """Atomically reserve a unique request, returning prior receipt on replay."""
     if not _SAFE.fullmatch(ident):
         raise ValueError("Invalid internal session ID")
     if request_id is not None and not _SAFE.fullmatch(request_id):
         raise ValueError("Invalid caller idempotency key")
+    if plan_mac is not None and (request_id is None or not re.fullmatch(r"[a-f0-9]{64}",plan_mac)):
+        raise ValueError("Invalid session request binding")
     if device not in {"phone", "pc", "mixed"} or not 1 <= steps_total <= 80:
         raise ValueError("Invalid requested session")
     now = time.time_ns() // 1_000_000
@@ -97,12 +128,15 @@ def reserve(ident: str, device: str, steps_total: int, request_id: str | None = 
             if request_id:
                 old = _row(db, "client_request_id=?", request_id)
                 if old:
+                    _check_binding(db,old,plan_mac)
                     db.execute("COMMIT")
                     return old, True
             db.execute("""INSERT INTO sessions(id,client_request_id,worker_epoch,device,state,
                 steps_total,current_step,completed_steps,failed_steps,created_at_ms,updated_at_ms)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (ident,request_id,_EPOCH,device,"queued",steps_total,0,0,0,now,now))
+            if plan_mac is not None:
+                db.execute("INSERT INTO session_request_bindings(session_id,plan_mac) VALUES(?,?)",(ident,plan_mac))
             result = _row(db, "id=?", ident)
             db.execute("COMMIT")
             return result, False
@@ -128,15 +162,85 @@ def progress(ident: str, *, state: str, current_step: int = 0,
             now=time.time_ns() // 1_000_000
             db.execute("""UPDATE sessions SET state=?,current_step=?,completed_steps=?,
                 failed_steps=?,elapsed_ms=?,failure_class=?,updated_at_ms=?
-                WHERE id=? AND worker_epoch=?""",
+                WHERE id=? AND worker_epoch=?
+                AND state NOT IN ('completed','cancelled','failed','timed_out','outcome_unknown')
+                AND current_step<=?
+                AND NOT (state='cancelling' AND ? IN ('queued','running','completed'))""",
                 (state,current_step,completed_steps,failed_steps,elapsed_ms,failure_class,
-                 now,ident,_EPOCH))
+                 now,ident,_EPOCH,current_step,state))
             result = _row(db, "id=?", ident)
             if result is None:
                 raise KeyError(ident)
             return result
         finally:
             db.close()
+
+
+def record_partner_reference(ident,index,package,operation_id,state,*,pairing_digest=None):
+    admitted={"reserved","accepted","queued","running","in_progress","paused","ready",
+              "cancel_requested","completed","failed","rejected","cancelled","outcome_unknown","not_dispatched"}
+    if (not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80 or
+        not isinstance(package,str) or len(package)>180 or
+        not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){1,12}",package) or
+        operation_id!="ctl-"+ident+"-"+str(index+1) or state not in admitted):
+        raise ValueError("Invalid signed workflow operation reference")
+    if state=="reserved" and (not isinstance(pairing_digest,str) or not re.fullmatch(r"[a-f0-9]{64}",pairing_digest)):
+        raise ValueError("Original phone pairing commitment required")
+    with _GUARD:
+        db=_connection()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            existing=db.execute("SELECT package,request_id,state FROM session_partner_operations WHERE session_id=? AND step_index=?",
+                                (ident,index)).fetchone()
+            now=time.time_ns()//1000000
+            retained=state
+            if state=="reserved":
+                # Never reacquire a previously published claim from another
+                # worker epoch or a repeated native callback.
+                if existing or not db.execute("SELECT 1 FROM sessions WHERE id=? AND worker_epoch=? AND state='running'",
+                                               (ident,_EPOCH)).fetchone():
+                    raise ValueError("Partner operation already reserved or session no longer running")
+                db.execute("INSERT INTO session_partner_operations VALUES(?,?,?,?,?,?)",
+                           (ident,index,package,operation_id,state,now))
+                db.execute("INSERT INTO session_partner_pairings VALUES(?,?,?)",(ident,index,pairing_digest))
+            else:
+                if not existing or existing[:2]!=(package,operation_id):
+                    raise ValueError("Original partner operation does not match")
+                if existing[2] in ("completed","failed","rejected","cancelled","not_dispatched"):
+                    retained=existing[2]
+                elif existing[2]!=state:
+                    db.execute("UPDATE session_partner_operations SET state=?,updated_at_ms=? WHERE session_id=? AND step_index=?",
+                               (state,now,ident,index))
+            db.commit()
+            return retained
+        except BaseException:
+            db.rollback()
+            raise
+        finally:db.close()
+
+
+def partner_references(ident):
+    if not _SAFE.fullmatch(ident):return []
+    with _GUARD:
+        db=_connection()
+        try:
+            db.row_factory=sqlite3.Row
+            return [dict(row) for row in db.execute("""SELECT step_index,package,request_id,state,updated_at_ms
+                FROM session_partner_operations WHERE session_id=? ORDER BY step_index""",(ident,))]
+        finally:db.close()
+
+
+def partner_reference_authority(ident,index):
+    if (not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80):return None
+    with _GUARD:
+        db=_connection()
+        try:
+            db.row_factory=sqlite3.Row
+            row=db.execute("""SELECT a.package,a.request_id,a.state,b.pairing_digest
+                FROM session_partner_operations a LEFT JOIN session_partner_pairings b
+                USING(session_id,step_index) WHERE a.session_id=? AND a.step_index=?""",(ident,index)).fetchone()
+            return dict(row) if row is not None else None
+        finally:db.close()
 
 
 def get(ident: str) -> dict | None:
@@ -163,7 +267,7 @@ def recent(limit: int = 30) -> list[dict]:
             db.close()
 
 
-def reserve_if_new(request_id: str | None) -> dict | None:
+def reserve_if_new(request_id: str | None, *, plan_mac: str | None = None) -> dict | None:
     if not request_id:
         return None
     if not _SAFE.fullmatch(request_id):
@@ -171,7 +275,9 @@ def reserve_if_new(request_id: str | None) -> dict | None:
     with _GUARD:
         db=_connection()
         try:
-            return _row(db,"client_request_id=?",request_id)
+            row=_row(db,"client_request_id=?",request_id)
+            if plan_mac is not None:_check_binding(db,row,plan_mac)
+            return row
         finally:
             db.close()
 
@@ -189,7 +295,10 @@ def save_transfer_receipt(row: dict) -> dict:
         raise ValueError("Invalid transfer receipt identity")
     fields=("id","state","pc_name","android_name","bytes_sent","size",
             "created_at","updated_at","result","error","transport","recovered_bytes",
-            "phone_transfer_id","sha256")
+            "phone_transfer_id","sha256","direction","export_id","destination_key","destination_parent_key","pairing_key",
+            "publication_pending","staging_file_key","prefix_sha256","source_key","transfer_protocol","prepared_bundle_sha256",
+            "cancellation_requested",
+            "expected_export_name","expected_export_size","expected_export_sha256")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):
         record["error"]="Transfer requires status review"
@@ -200,17 +309,33 @@ def save_transfer_receipt(row: dict) -> dict:
         db=_connection()
         try:
             _transfer_table(db)
+            _transfer_batch_table(db)
             db.execute("BEGIN IMMEDIATE")
             try:
+                if db.execute("SELECT 1 FROM transfer_batches WHERE id=?",(ident,)).fetchone():
+                    raise ValueError("Identity belongs to a transfer batch")
                 prior=db.execute("SELECT receipt FROM transfer_receipts WHERE id=?",(ident,)).fetchone()
                 if prior:
                     previous=json.loads(prior[0])
+                    # Preserve the admitted source and peer identity across
+                    # every update; neither a restart nor a stale caller may
+                    # silently replace the authorized source or phone.
+                    for field in ("direction","source_key","pairing_key","destination_key","destination_parent_key","export_id",
+                                  "phone_transfer_id","sha256","transfer_protocol","staging_file_key","prepared_bundle_sha256",
+                                  "expected_export_name","expected_export_size","expected_export_sha256"):
+                        if field in previous and previous[field]!=record.get(field):
+                            raise ValueError("Transfer receipt identity changed")
                     # An earlier status read may arrive after a later terminal
                     # observation. Never downgrade verified terminal evidence.
                     if previous["state"] in ("completed","failed","cancelled") or (
                         record.get("bytes_sent",0)<previous.get("bytes_sent",0)):
                         db.execute("COMMIT")
                         return previous
+                    if ("prefix_sha256" in previous and
+                        (not record.get("prefix_sha256") or
+                         (record.get("bytes_sent",0)==previous.get("bytes_sent",0) and
+                          record["prefix_sha256"]!=previous["prefix_sha256"]))):
+                        raise ValueError("Verified transfer prefix changed")
                 db.execute("INSERT INTO transfer_receipts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET worker_epoch=excluded.worker_epoch,receipt=excluded.receipt",
                            (ident,_EPOCH,encoded))
                 db.execute("COMMIT")
@@ -234,3 +359,70 @@ def get_transfer_receipt(ident: str) -> dict | None:
     if receipt["state"] not in _TERMINAL:
         receipt.update(state="outcome_unknown",error="Worker outcome not retained; recheck Android receipt")
     return dict(receipt,worker_active=False,source="durable_transfer_receipt")
+
+
+def _transfer_batch_table(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS transfer_batches(
+        id TEXT PRIMARY KEY, worker_epoch TEXT NOT NULL, revision INTEGER NOT NULL,
+        receipt TEXT NOT NULL)""")
+
+
+def _batch_payload(record):
+    if not isinstance(record,dict) or not re.fullmatch(r"[a-f0-9]{32}",str(record.get("id",""))):
+        raise ValueError("Invalid transfer batch identity")
+    encoded=json.dumps(record,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+    if len(encoded.encode("utf-8"))>128*1024:
+        raise ValueError("Batch receipt exceeds metadata budget")
+    return encoded
+
+
+def read_transfer_batch(ident):
+    if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident):
+        return None
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_batch_table(db)
+            row=db.execute("SELECT revision,receipt FROM transfer_batches WHERE id=?",(ident,)).fetchone()
+            return (row[0],json.loads(row[1])) if row else None
+        finally:db.close()
+
+
+def reserve_transfer_batch(record):
+    """Atomic namespace reservation; no existing receipt is rewritten."""
+    encoded=_batch_payload(record)
+    ident=record["id"]
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_table(db);_transfer_batch_table(db)
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if db.execute("SELECT 1 FROM transfer_receipts WHERE id=?",(ident,)).fetchone():
+                    raise ValueError("Identity belongs to a single-file transfer")
+                old=db.execute("SELECT revision,receipt FROM transfer_batches WHERE id=?",(ident,)).fetchone()
+                if old:
+                    db.execute("COMMIT")
+                    return old[0],json.loads(old[1]),False
+                db.execute("INSERT INTO transfer_batches VALUES(?,?,?,?)",(ident,_EPOCH,0,encoded))
+                db.execute("COMMIT")
+                return 0,record,True
+            except BaseException:
+                db.execute("ROLLBACK");raise
+        finally:db.close()
+
+
+def update_transfer_batch(record,revision):
+    """Only the reserving worker and exact prior revision may advance a batch."""
+    encoded=_batch_payload(record)
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_batch_table(db)
+            cursor=db.execute("UPDATE transfer_batches SET receipt=?,revision=revision+1 "
+                              "WHERE id=? AND worker_epoch=? AND revision=?",
+                              (encoded,record["id"],_EPOCH,revision))
+            if cursor.rowcount!=1:
+                raise RuntimeError("Batch receipt ownership or revision changed")
+            return revision+1
+        finally:db.close()

@@ -14,7 +14,7 @@ def test_executable_split_utf8_reasoning_and_conversation_regressions(tmp_path):
     if not compiler or not runtime:
         pytest.skip('JDK required for executable Java behavior tests')
     subprocess.run([compiler,'-encoding','UTF-8','-d',str(tmp_path),str(JAVA/'AssistantOutput.java'),
-                    str(JAVA/'AssistantConversation.java'),str(JAVA/'AssistantInterfaceState.java'),
+                    str(JAVA/'AssistantConversation.java'),str(JAVA/'DocumentEvidence.java'),str(JAVA/'AssistantInterfaceState.java'),
                     str(JAVA/'AssistantActionRecord.java'),str(JAVA/'InferenceGate.java'),
                     str(JAVA/'AssistantResearchSelection.java'),str(JAVA/'BrowserResearchText.java'),
                     str(ROOT/'tests/java/com/asterion/control/AssistantWorkspaceTest.java')],
@@ -79,7 +79,13 @@ def test_native_schedule_plan_and_no_catchup(tmp_path):
 
 def test_local_schedule_reserves_before_dispatch_and_reuses_native_queue():
     code=(JAVA/'AssistantSchedules.java').read_text(encoding='utf-8')
-    assert code.index('commit(c,a);\n            if(r.getString("kind").equals("reminder"))')<code.index('OnDeviceAiJobs.submit(c,')
+    reminder=code.split("private static void claimReminder(",1)[1].split("static void runDueReminders",1)[0]
+    assert reminder.index('.put("last_state","reserved")')<reminder.index("commit(c,a);")<reminder.index("notifyReminder(c,r)")
+    inference=code.split("static void tick(Context c)",1)[1]
+    assert inference.index('.put("last_state","reserved")')<inference.index("commit(c,a);")<inference.index("OnDeviceAiJobs.submit(c,")
+    receiver=(JAVA/'ReminderAlarmReceiver.java').read_text(encoding='utf-8')
+    assert "AssistantSchedules.runDueReminders(app)" in receiver
+    assert "startForegroundService(" not in receiver
     assert 'OnDeviceAiJobs.status(c,' in code and 'OnDeviceAiJobs.cancel(c,' in code
     assert 'if(!AgentService.running)return;' in code
     assert 'No automatic replay' in code
@@ -97,8 +103,8 @@ def test_history_retrieval_is_project_scoped_source_linked_and_local_only():
     assert 'scan coverage: ' in memory and 'bounded/partial' in memory
     assert 'if(listener!=null&&ControlAssistantPreferences.reuseHistory(context)&&researchEvidence==null)' in llm
     assert 'return saveHistory(ctx)&&prefs(ctx).getBoolean(REUSE_HISTORY,true)' in prefs
-    assert 'LIMIT ? OFFSET ?' in memory
-    assert 'historyPage(offset+50)' in (JAVA/'AssistantActivity.java').read_text(encoding='utf-8')
+    assert 'updated_ms<? OR (updated_ms=? AND id>?)' in memory
+    assert 'historyPage(query,nextCursor[0],' in (JAVA/'AssistantActivity.java').read_text(encoding='utf-8')
 
 
 def test_native_assistant_uses_current_allowlisted_device_observations():
@@ -184,7 +190,10 @@ def test_capability_registry_keeps_knowledge_declarative_and_marks_missing_categ
     assert 'showPartnerKnowledge(pkg,label,bridge,approved)' in main
     assert 'Not published by this installed partner version.' in main
     assert 'authorization alone does not establish a working integration' in main
-    assert ' · Authorized' in main
+    assert 'nativeBridge?(approved?"Native bridge authorized":"Native bridge · approval required")' in main
+    assert 'bridge?(approved?"Native bridge authorized":' in main
+    assert 'entry.optBoolean("approved")' in main
+    assert 'if(!bridge||!approved)' in main
     extension=(ROOT/'docs/CONTROL_PARTNER_KNOWLEDGE_EXTENSION_20261127.md').read_text(encoding="utf-8")
     assert 'at most 40 entries' in extension
     assert 'does not grant any operation authority' in extension
@@ -242,3 +251,18 @@ def test_native_image_mode_uses_actual_pixels_signed_weights_and_same_inference_
     assert 'response.visual=image!=null' in session
     assert '!message.visual' in session
     assert 'visual.evidence' in session
+
+def test_history_title_search_keeps_query_and_exact_older_cursor():
+    memory=(JAVA/'ControlAssistantMemory.java').read_text(encoding='utf-8')
+    history=memory.split('static HistoryPage searchHistory(',1)[1].split('static String conversationContext(',1)[0]
+    assert 'ORDER BY updated_ms DESC,id LIMIT 257' in history
+    assert 'return new HistoryPage(result,last,unreadable)' in history
+    assert history.index('return new HistoryPage(result,last,unreadable)') < history.index('last=new HistoryCursor(')
+    assert 'Thread.currentThread().isInterrupted()' in history
+    assert 'cipher.updateAAD(id.getBytes' in history
+    assert 'saved.optString("draft","").isEmpty()' in history
+    assert 'loadConversation(' not in history
+    assistant=(JAVA/'AssistantActivity.java').read_text(encoding='utf-8')
+    assert 'historyPage(query,previous.get(last),previous.subList(0,last))' in assistant
+    assert 'historyLoad.cancel(true)' in assistant
+    assert 'No matches here. Older conversations are available.' in assistant

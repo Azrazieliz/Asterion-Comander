@@ -9,12 +9,15 @@ from __future__ import annotations
 import hmac
 import os
 from pathlib import Path
+from typing import Literal
+import subprocess
 
-from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field, StrictInt, ConfigDict, model_validator
 
 from .security import require_token
-from . import security_scanner,model_lab,skill_studio
+from . import security_scanner,model_lab,skill_studio,workflow_automation,artifact_inspection
+from .security import configured_token
 
 router=APIRouter(prefix="/api/v1/v2",dependencies=[Depends(require_token)])
 
@@ -99,6 +102,97 @@ def security_quarantine_inventory(limit:int=50):
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 
+class ArtifactInspectionRequest(BaseModel):
+    path:str=Field(min_length=1,max_length=2048)
+    expected_sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+@router.post("/laboratory/artifacts/inspect")
+def inspect_external_artifact(body:ArtifactInspectionRequest):
+    try:
+        return artifact_inspection.inspect(_authorized_path(body.path),body.expected_sha256)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)[:120]) from exc
+    except OSError as exc:
+        raise HTTPException(422,type(exc).__name__) from exc
+
+class ArtifactDisassemblyRequest(ArtifactInspectionRequest):
+    section:StrictInt=Field(ge=0,lt=96)
+    offset:StrictInt=Field(ge=0,le=64*1024*1024)
+    length:StrictInt=Field(ge=1,le=16384)
+
+
+@router.post("/laboratory/artifacts/disassemble")
+def disassemble_external_artifact(body:ArtifactDisassemblyRequest):
+    try:
+        return artifact_inspection.disassemble(_authorized_path(body.path),body.expected_sha256,
+            body.section,body.offset,body.length)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)[:120]) from exc
+    except OSError as exc:
+        raise HTTPException(422,type(exc).__name__) from exc
+
+
+class RepositoryContextRequest(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    root:str=Field(min_length=1,max_length=2048)
+    project:str=Field(min_length=1,max_length=120)
+    revision:str=Field(pattern=r"^[a-f0-9]{40}$")
+    branch:str|None=Field(default=None,min_length=1,max_length=160)
+    scopes:list[str]=Field(min_length=1,max_length=32)
+    operation:Literal["catalog","read","symbols","find_symbol"]
+    path:str|None=Field(default=None,max_length=1024)
+    first_line:StrictInt|None=Field(default=None,ge=1)
+    last_line:StrictInt|None=Field(default=None,ge=1)
+    symbol:str|None=Field(default=None,max_length=120)
+    after:str=Field(default="",max_length=1024)
+    after_line:StrictInt=Field(default=0,ge=0)
+    category:Literal["source","documentation","build","other"]|None=None
+    limit:StrictInt=Field(default=50,ge=1,le=100)
+
+    @model_validator(mode="after")
+    def exact_operation(self):
+        if any(not isinstance(p,str) or not 1<=len(p)<=1024 for p in self.scopes):
+            raise ValueError("invalid_repository_scope")
+        if (self.path is not None)!=(self.operation in ("read","symbols")):
+            raise ValueError("exact_source_path_required")
+        if (self.first_line is not None)!=(self.operation=="read") or (self.last_line is not None)!=(self.operation=="read"):
+            raise ValueError("exact_source_page_required")
+        if (self.symbol is not None)!=(self.operation=="find_symbol"):
+            raise ValueError("exact_symbol_required")
+        if self.operation!="catalog" and self.category is not None:
+            raise ValueError("catalog_parameters_not_applicable")
+        if (self.after and self.operation not in ("catalog","find_symbol")) or (
+                self.after_line and (self.operation!="find_symbol" or not self.after)):
+            raise ValueError("repository_cursor_not_applicable")
+        return self
+
+
+@router.post("/engineering/repository/context")
+def engineering_repository_context(body:RepositoryContextRequest):
+    # Reuse the same authorized filesystem roots; no checkout, credentials,
+    # arbitrary Git arguments, uncommitted source, or remote repository access.
+    from .repository_context import RepositoryContext
+    root=_authorized_path(body.root)
+    try:
+        if not root.is_dir() or not (root/".git").exists():
+            raise ValueError("authorized_repository_root_required")
+        context=RepositoryContext(root,body.project,body.revision,body.scopes)
+        ref=context.verify_branch(body.branch) if body.branch else None
+        if body.operation=="catalog":
+            result=context.catalog_page(body.after,body.limit,body.category)
+        elif body.operation=="read":
+            result=context.read(body.path,body.first_line,body.last_line)
+        elif body.operation=="symbols":
+            result={"items":context.symbols(body.path)[:body.limit]}
+        else:result=context.find_symbol_page(body.symbol,body.limit,body.after,body.after_line)
+        if body.branch:context.verify_branch(body.branch)
+        return {**result,"project":body.project,"commit":context.commit,"branch_ref":ref,
+                "operation":body.operation,"working_tree_modified":False}
+    except ValueError as exc:raise HTTPException(422,str(exc)[:160]) from exc
+    except (OSError,RuntimeError,subprocess.SubprocessError) as exc:
+        raise HTTPException(409,"Exact committed repository context unavailable") from exc
+
+
 class ModelWatch(BaseModel):
     app:str=Field(min_length=3,max_length=80)
     repo:str=Field(min_length=5,max_length=201)
@@ -161,12 +255,14 @@ class SkillCreate(BaseModel):
     device:str
     steps:list[dict]=Field(min_length=1,max_length=80)
     timeout_s:int=Field(default=120,ge=2,le=300)
+    expected_version:int|None=Field(default=None,ge=0)
+    stop_on_error:bool=True
 
 
 @router.post("/skills")
 def create_skill(body:SkillCreate):
     try:return skill_studio.create(body.id,body.description,body.device,
-                                   body.steps,body.timeout_s)
+                                   body.steps,body.timeout_s,body.expected_version,body.stop_on_error)
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 
@@ -186,6 +282,13 @@ def get_skill(skill_id:str):
 @router.get("/skills/{skill_id}/versions")
 def skill_versions(skill_id:str):
     try:return skill_studio.versions(skill_id)
+    except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.get("/skills/{skill_id}/runs")
+def skill_runs(skill_id:str,limit:int=40,request_id:str|None=None):
+    try:return skill_studio.runs(skill_id,limit,request_id)
     except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
@@ -227,11 +330,89 @@ class SkillExecution(BaseModel):
     sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
     request_id:str=Field(min_length=8,max_length=100,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}$")
+    version:StrictInt|None=Field(default=None,ge=1)
+    approval_ms:StrictInt|None=Field(default=None,gt=0)
 
 
 @router.post("/skills/{skill_id}/run")
 def execute_skill(skill_id:str,body:SkillExecution):
-    try:return skill_studio.execute(skill_id,body.sha256,body.request_id)
+    if body.request_id.startswith("automation-"):
+        raise HTTPException(403,"Reserved automation identity")
+    if (body.version is None)!=(body.approval_ms is None):
+        raise HTTPException(422,"Exact version and approval revision must be supplied together")
+    try:return skill_studio.execute(skill_id,body.sha256,body.request_id,
+        expected_version=body.version,expected_approval_ms=body.approval_ms)
     except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
     except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+class PhoneWorkflowCancellation(BaseModel):
+    model_config={"extra":"forbid"}
+    sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+    version:StrictInt=Field(ge=1)
+    approval_ms:StrictInt=Field(gt=0)
+    session_id:str=Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@router.post("/skills/{skill_id}/runs/{request_id}/cancel")
+def cancel_phone_workflow(skill_id:str,request_id:str,body:PhoneWorkflowCancellation):
+    try:return skill_studio.cancel_exact_run(skill_id,request_id,body.sha256,body.version,body.approval_ms,body.session_id)
+    except KeyError as exc:raise HTTPException(404,"Workflow run not found") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
+def _automation_owner(request:Request,authorization:str|None=Header(default=None),
+                      x_owner_approval:str|None=Header(default=None)):
+    # A paired device key is not a standing grant to execute future work.
+    import ipaddress
+    from .pairing import private_peer
+    supplied=authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
+    if not hmac.compare_digest(supplied.encode(),configured_token().encode()):
+        raise HTTPException(403,"Owner host key required")
+    if not request.client or not private_peer(request.client.host):
+        raise HTTPException(403,"Private owner transport required")
+    if request.url.scheme!="https" and not ipaddress.ip_address(request.client.host).is_loopback:
+        raise HTTPException(403,"Use the local Windows dashboard or private HTTPS")
+    _owner_approval(x_owner_approval)
+
+
+@router.post("/automations",dependencies=[Depends(_automation_owner)])
+def create_automation(body:workflow_automation.ScheduleRequest):
+    try:return workflow_automation.create(body,_authorized_path)
+    except KeyError as exc:raise HTTPException(404,"Workflow or prerequisite unavailable") from exc
+    except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
+@router.get("/automations",dependencies=[Depends(_automation_owner)])
+def list_automations():
+    return workflow_automation.list_schedules()
+
+
+@router.get("/automations/{ident}",dependencies=[Depends(_automation_owner)])
+def automation_status(ident:str):
+    try:return workflow_automation.status(ident)
+    except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.post("/automations/{ident}/cancel",dependencies=[Depends(_automation_owner)])
+def cancel_automation(ident:str):
+    try:return workflow_automation.cancel(ident)
+    except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
+@router.post("/automations/{ident}/pause",dependencies=[Depends(_automation_owner)])
+def pause_automation(ident:str):
+    try:return workflow_automation.pause(ident)
+    except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
+@router.post("/automations/{ident}/resume",dependencies=[Depends(_automation_owner)])
+def resume_automation(ident:str):
+    try:return workflow_automation.resume(ident)
+    except KeyError as exc:raise HTTPException(404,"Automation unavailable") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc

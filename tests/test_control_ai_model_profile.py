@@ -110,7 +110,14 @@ def test_workspace_uses_existing_encrypted_store_and_retains_failed_turns():
     assert 'CREATE TABLE IF NOT EXISTS conversation' in memory
     assert 'if(oldVersion==1&&newVersion>=2){createConversations(db);oldVersion=2;}' in memory
     assert 'if(oldVersion==2&&newVersion>=3){createProjectSources(db);oldVersion=3;}' in memory
-    assert "session.conversation.fork()" in workspace
+    edit=workspace.split("private void edit(int index)",1)[1].split("private void retry()",1)[0]
+    retry=workspace.split("private void retry()",1)[1].split("private void history()",1)[0]
+    for branch in (edit,retry):
+        assert "AssistantConversation original=session.conversation;" in branch
+        assert branch.index("session.conversation!=original")<branch.index("original.fork()")
+        assert branch.index("preserveBeforeSwitch()")<branch.index("original.fork()")
+        assert "showConversation(revised);" in branch
+    assert "revised.editFrom(index,value)" in edit and "revised.retry()" in retry
 
 
 def test_vulkan_selection_is_real_and_signed_bounded():

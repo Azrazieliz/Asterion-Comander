@@ -72,11 +72,65 @@ def _utf16_units(text: str) -> list[int]:
     return [raw[n] | (raw[n+1] << 8) for n in range(0, len(raw), 2)]
 
 
+class _GUITHREADINFO(ctypes.Structure):
+    _fields_=[
+        ("cbSize",wintypes.DWORD),("flags",wintypes.DWORD),
+        ("hwndActive",wintypes.HWND),("hwndFocus",wintypes.HWND),
+        ("hwndCapture",wintypes.HWND),("hwndMenuOwner",wintypes.HWND),
+        ("hwndMoveSize",wintypes.HWND),("hwndCaret",wintypes.HWND),("rcCaret",wintypes.RECT),
+    ]
+
+
+def _focus_observer(user32):
+    foreground=user32.GetForegroundWindow
+    foreground.argtypes=[];foreground.restype=wintypes.HWND
+    info=user32.GetGUIThreadInfo
+    info.argtypes=[wintypes.DWORD,ctypes.POINTER(_GUITHREADINFO)];info.restype=wintypes.BOOL
+    identity=user32.GetWindowThreadProcessId
+    identity.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)];identity.restype=wintypes.DWORD
+    def observe():
+        window=foreground()
+        if not window:return None
+        threadinfo=_GUITHREADINFO()
+        threadinfo.cbSize=ctypes.sizeof(threadinfo)
+        # 0 selects the foreground input queue, not the worker's own thread.
+        if not info(0,ctypes.byref(threadinfo)) or not threadinfo.hwndFocus or threadinfo.hwndActive!=window:
+            return None
+        owner=wintypes.DWORD()
+        thread=identity(threadinfo.hwndFocus,ctypes.byref(owner))
+        if not thread or not owner.value or foreground()!=window:return None
+        return window,threadinfo.hwndFocus,thread,owner.value
+    return observe
+
+
+def _send_units(units,send,observe_focus,*,pause=time.sleep):
+    focus=observe_focus()
+    if focus is None:raise RuntimeError("No verifiable Windows keyboard focus; nothing submitted")
+    dispatched=0
+    while dispatched<len(units):
+        if observe_focus()!=focus:
+            raise RuntimeError(f"Windows keyboard focus changed after {dispatched} UTF-16 code units; do not automatically replay")
+        end=min(len(units),dispatched+MAX_BATCH_UNITS)
+        if end<len(units) and 0xD800<=units[end-1]<=0xDBFF:
+            end-=1  # Do not split one supplementary character across batches.
+        batch=units[dispatched:end]
+        events=(_INPUT*(2*len(batch)))()
+        for index,unit in enumerate(batch):
+            events[2*index]=_keyboard_event(unit,False)
+            events[2*index+1]=_keyboard_event(unit,True)
+        count=int(send(len(events),events,ctypes.sizeof(_INPUT)))
+        if count!=len(events) or observe_focus()!=focus:
+            raise RuntimeError(f"Windows keyboard injection outcome unknown after {dispatched} UTF-16 code units; do not automatically replay the text")
+        dispatched=end
+        if dispatched<len(units):pause(0.004)
+    return dispatched
+
+
 def insert_text(text: str) -> dict[str, int | bool]:
     """Insert requested text exactly once; throw on a partial/unverified SendInput.
 
-    Windows foreground state is outside this function's knowledge. A successful
-    SendInput means events were submitted, not that the target document changed.
+    Recheck the same foreground window and focused child around each batch.
+    OS submission and focus agreement do not prove the target document changed.
     """
     if not isinstance(text, str) or len(text) > MAX_TEXT_CHARS:
         raise ValueError("Remote text exceeds the 131072-character request limit")
@@ -90,21 +144,6 @@ def insert_text(text: str) -> dict[str, int | bool]:
     send = user32.SendInput
     send.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
     send.restype = wintypes.UINT
-    dispatched = 0
-    for start in range(0, len(units), MAX_BATCH_UNITS):
-        batch = units[start:start + MAX_BATCH_UNITS]
-        events = (_INPUT * (2 * len(batch)))()
-        for index, unit in enumerate(batch):
-            events[2 * index] = _keyboard_event(unit, False)
-            events[2 * index + 1] = _keyboard_event(unit, True)
-        count = int(send(len(events), events, ctypes.sizeof(_INPUT)))
-        if count != len(events):
-            raise RuntimeError(
-                f"Windows keyboard injection outcome unknown after {dispatched} "
-                "UTF-16 code units; do not automatically replay the text")
-        dispatched += len(batch)
-        # Give the target application time to consume its Windows input queue.
-        if start + MAX_BATCH_UNITS < len(units):
-            time.sleep(0.004)
-    return {"submitted_utf16_units": dispatched, "requested_characters": len(text),
-            "target_state_verified": False}
+    dispatched=_send_units(units,send,_focus_observer(user32))
+    return {"submitted_utf16_units":dispatched,"requested_characters":len(text),
+            "focus_binding_preserved":True,"target_state_verified":False}

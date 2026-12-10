@@ -32,8 +32,11 @@ ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/transfer/status"): "control_phone_transfer_status",
     ("POST", "/transfer/finish"): "control_phone_transfer_finish",
     ("POST", "/transfer/cancel"): "control_phone_transfer_cancel",
+    ("POST", "/transfer/export/list"): "control_phone_transfer_export_list",
+    ("POST", "/transfer/export/chunk"): "control_phone_transfer_export_chunk",
     ("GET", "/ui"): "control_phone_ui",
     ("GET", "/screen"): "control_phone_screen",
+    ("GET", "/stream/status"): "control_phone_stream_status",
     ("GET", "/apps"): "control_phone_apps",
     ("POST", "/apps/launch"): "control_phone_app_launch",
     ("GET", "/app-bridge/apps"): "control_phone_app_bridges",
@@ -44,6 +47,7 @@ ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/ai/jobs/status"): "control_phone_ai_job",
     ("POST", "/ai/jobs/cancel"): "control_phone_ai_cancel",
     ("POST", "/app-bridge/invoke"): "control_phone_app_invoke",
+    ("POST", "/app-bridge/invoke-pinned"): "control_phone_app_invoke_pinned",
     ("POST", "/app-bridge/operation"): "control_phone_app_operation",
     ("GET", "/diagnostics/logcat"): "control_phone_own_logcat",
     ("GET", "/diagnostics/exit-history"): "control_phone_exit_history",
@@ -88,15 +92,31 @@ class LocalPhoneRequest(BaseModel):
     timeout_seconds: float = Field(default=5.0, ge=0.5, le=22.0)
 
 
+MAX_TRANSFER_BYTES = (1 << 53) - 1
+
 def validate_transfer_arguments(path: str, args: dict):
     def invalid():
         raise HTTPException(422,detail={"state":"invalid_transfer_arguments","dispatched":False})
+    if path=="/transfer/export/list":
+        if args:invalid()
+        return
+    if path=="/transfer/export/chunk":
+        identity,offset,length=args.get("export_id"),args.get("offset"),args.get("length")
+        if (set(args)!={"export_id","offset","length"} or not isinstance(identity,str) or
+            not re.fullmatch("[a-f0-9]{32}",identity) or type(offset) is not int or
+            type(length) is not int or not 1<=length<=512*1024 or
+            not 0<=offset<=MAX_TRANSFER_BYTES-length):
+            invalid()
+        return
     if path=="/transfer/start":
         name,size,digest=args.get("name"),args.get("size"),args.get("sha256")
-        if (set(args)!={"name","size","sha256"} or not isinstance(name,str) or
+        identity=args.get("request_id")
+        if (set(args) not in ({"name","size","sha256"},{"name","size","sha256","request_id"}) or
+            ("request_id" in args and (not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{32}",identity))) or
+            not isinstance(name,str) or
             not 1<=len(name)<=180 or name.startswith(".") or
             any(c in name for c in ("/","\\",":")) or any(ord(c)<32 or ord(c)==127 for c in name) or
-            type(size) is not int or not 0<=size<=2*1024**3 or
+            type(size) is not int or not 0<=size<=MAX_TRANSFER_BYTES or
             not isinstance(digest,str) or not re.fullmatch("[a-f0-9]{64}",digest)):
             invalid()
         return
@@ -108,11 +128,19 @@ def validate_transfer_arguments(path: str, args: dict):
         return
     offset,data=args.get("offset"),args.get("data")
     if (set(args)!={"transfer_id","offset","data"} or type(offset) is not int or
-        not 0<=offset<2*1024**3 or not isinstance(data,str) or not 1<=len(data)<=699052):
+        not 0<=offset<MAX_TRANSFER_BYTES or not isinstance(data,str) or not 1<=len(data)<=699052):
         invalid()
     try: decoded=base64.b64decode(data,validate=True)
     except (ValueError,binascii.Error):invalid()
-    if not 1<=len(decoded)<=512*1024 or offset+len(decoded)>2*1024**3:invalid()
+    if not 1<=len(decoded)<=512*1024 or offset+len(decoded)>MAX_TRANSFER_BYTES:invalid()
+
+
+def screen_detail_path(left: int, top: int, width: int, height: int) -> str:
+    fields=(left,top,width,height)
+    if (any(type(v) is not int or not 0<=v<=8192 for v in fields) or
+        not 0<width*height<=131072 or left+width>8192 or top+height>8192):
+        raise HTTPException(422,detail={"state":"invalid_native_pixel_bounds","dispatched":False})
+    return f"/screen/detail/{left}/{top}/{width}/{height}"
 
 
 def resolved_tool(method: str, path: str, payload: dict | None) -> tuple[str, dict]:
@@ -120,6 +148,13 @@ def resolved_tool(method: str, path: str, payload: dict | None) -> tuple[str, di
         raise HTTPException(400, detail={"state": "invalid_arguments", "dispatched": False})
     if re.fullmatch(r"/observation/frame/frame-[0-9]{10,15}\.jpg", path) and method == "GET":
         return "control_phone_observation_get_frame", {"frame_id": path.rsplit("/", 1)[-1]}
+    if path.startswith("/screen/detail/") and method=="GET":
+        match=re.fullmatch(r"/screen/detail/([0-9]{1,5})/([0-9]{1,5})/([0-9]{1,5})/([0-9]{1,5})",path)
+        if not match:
+            raise HTTPException(422,detail={"state":"invalid_native_pixel_bounds","dispatched":False})
+        bounds=tuple(map(int,match.groups()))
+        screen_detail_path(*bounds)
+        return "control_phone_screen_detail",dict(zip(("left","top","width","height"),bounds))
     tool = ROUTES.get((method, path))
     if tool is None:
         raise HTTPException(404, detail={"state": "unsupported_route", "dispatched": False})
@@ -175,9 +210,22 @@ async def local_phone_rpc(data: LocalPhoneRequest, request: Request):
         raise HTTPException(502, detail={"state": "invalid_native_result", "dispatched": True})
     part = content[0]
     if part.get("type") == "image":
-        if part.get("mimeType") != "image/jpeg" or not isinstance(part.get("data"), str):
+        expected="image/png" if tool=="control_phone_screen_detail" else "image/jpeg"
+        allowed=tool in ("control_phone_screen","control_phone_screen_detail",
+                         "control_phone_observation_frame","control_phone_observation_get_frame")
+        limit=640*1024 if expected=="image/png" else 4_000_000
+        encoded=part.get("data")
+        if (not allowed or part.get("mimeType")!=expected or not isinstance(encoded,str)
+                or len(encoded)>4*((limit+2)//3)):
             raise HTTPException(502, detail={"state": "invalid_image", "dispatched": True})
-        return {"kind": "image/jpeg", "data": part["data"]}
+        try:
+            raw=base64.b64decode(encoded,validate=True)
+            valid=(raw.startswith(b"\x89PNG\r\n\x1a\n") if expected=="image/png" else
+                   raw.startswith(b"\xff\xd8") and raw.endswith(b"\xff\xd9"))
+            if not valid or not 0<len(raw)<=limit:raise ValueError("invalid pixels")
+        except (ValueError,binascii.Error) as exc:
+            raise HTTPException(502,detail={"state":"invalid_image","dispatched":True}) from exc
+        return {"kind":expected,"data":encoded}
     if part.get("type") != "text" or not isinstance(part.get("text"), str):
         raise HTTPException(502, detail={"state": "invalid_text", "dispatched": True})
     try:

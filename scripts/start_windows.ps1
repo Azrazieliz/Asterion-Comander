@@ -22,18 +22,8 @@ $env:ASTERION_CONTROL_STATE=$settings
 $env:ASTERION_ENABLE_DISCOVERY='1'
 if (-not $env:ASTERION_REMOTE_ROOT) {$env:ASTERION_REMOTE_ROOT=$HOME}
 $env:ASTERION_ALLOW_SHELL='1'
-$addresses=Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object {
-  $_.AddressState -eq 'Preferred' -and $_.IPAddress -notlike '169.254.*' -and
-  ($_.IPAddress -like '192.168.*' -or $_.IPAddress -like '10.*' -or $_.IPAddress -like '172.*' -or $_.IPAddress -like '100.*')
-}
-$bind=if($env:ASTERION_LAN_IP){$env:ASTERION_LAN_IP}elseif($addresses){@($addresses)[0].IPAddress}else{'127.0.0.1'}
-# Control's source of truth for the current private endpoint.
-$endpoint='http://'+$bind+':8911'
-[System.IO.File]::WriteAllText(
-  (Join-Path $settings 'agent-host.txt'),$endpoint,
-  (New-Object System.Text.UTF8Encoding($false))
-)
-Write-Host ('Asterion Control Windows agent '+$endpoint)
+. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
+$hostFile=Join-Path $settings 'agent-host.txt'
 $pinFile=Join-Path $settings 'pairing-code.txt'
 # The separate private GitHub command/result worker is supervised by the
 # existing Asterion watchdog. No MCP or SSH tunnel is launched here.
@@ -54,6 +44,10 @@ while($true){
         Start-Sleep -Seconds 4
       }
     }else{
+      $previous=if(Test-Path -LiteralPath $hostFile){(Get-Content -LiteralPath $hostFile -Raw).Trim()}else{''}
+      $bind=Get-ControlWorkerAddress $previous
+      $endpoint='http://'+$bind+':8911'
+      # Keep the old published address until the replacement listener responds.
       Remove-Item $pinFile -ErrorAction SilentlyContinue
       $worker=Start-Process -FilePath $venv -ArgumentList @(
         '-m','uvicorn','asterion_remote.app:app','--host',$bind,'--port','8911'
@@ -61,9 +55,17 @@ while($true){
       if(-not $worker){throw 'Native Control agent failed to launch'}
       for($n=0;$n -lt 30;$n++){
         if($worker.HasExited){throw 'Native Control agent exited during startup'}
-        if(Test-Path $pinFile){
-          Write-Host ('ONE-TIME PAIRING CODE: '+(Get-Content $pinFile -Raw))
-          break
+        if(Test-ControlWorkerUrl $endpoint){
+          try{
+            $health=Invoke-RestMethod ($endpoint+'/api/v1/health') -Headers @{Authorization=('Bearer '+$env:ASTERION_API_TOKEN)} -MaximumRedirection 0 -TimeoutSec 2 -ErrorAction Stop
+            if($health.ok -and $health.app -eq 'Asterion Control'){
+              [IO.File]::WriteAllText($hostFile+'.new',$endpoint,(New-Object Text.UTF8Encoding($false)))
+              Move-Item -LiteralPath ($hostFile+'.new') -Destination $hostFile -Force
+              Write-Host ('Asterion Control Windows agent '+$endpoint)
+              if(Test-Path $pinFile){Write-Host ('ONE-TIME PAIRING CODE: '+(Get-Content $pinFile -Raw))}
+              break
+            }
+          }catch{}
         }
         Start-Sleep -Milliseconds 200
       }

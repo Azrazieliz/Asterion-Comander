@@ -2,6 +2,7 @@ name: Control Browser atomic subscription cache — real JVM and Android source 
 on:
   push:
     branches:
+      - work/control-owner-audit-corrections-20261204
       - fix/control-browser-atomic-filter-cache-20261126
       - work/control-non-ai-browser-20261126
       - work/control-non-ai-browser-permissions-20261126
@@ -12,9 +13,11 @@ on:
       - work/control-native-ai-reconstruction-20261126
     paths:
       - 'android/app/src/main/java/com/asterion/control/Browser*.java'
+      - 'android/app/src/browserData/assets/browser/public_suffix_list.dat'
       - 'android/app/src/main/java/com/asterion/control/Tor*.java'
       - 'android/app/src/main/java/com/asterion/control/*Vpn*.java'
       - 'tests/java/com/asterion/control/Tor*.java'
+      - 'tests/java/com/asterion/control/VpnRouteScopeTest.java'
       - 'android/app/src/main/java/com/asterion/control/ControlSecurityPolicy.java'
       - 'android/app/src/main/AndroidManifest.xml'
       - 'android/app/build.gradle'
@@ -31,9 +34,11 @@ on:
       - work/control-native-ai-reconstruction-20261126
     paths:
       - 'android/app/src/main/java/com/asterion/control/Browser*.java'
+      - 'android/app/src/browserData/assets/browser/public_suffix_list.dat'
       - 'android/app/src/main/java/com/asterion/control/Tor*.java'
       - 'android/app/src/main/java/com/asterion/control/*Vpn*.java'
       - 'tests/java/com/asterion/control/Tor*.java'
+      - 'tests/java/com/asterion/control/VpnRouteScopeTest.java'
       - 'android/app/src/main/java/com/asterion/control/ControlSecurityPolicy.java'
       - 'android/app/src/main/AndroidManifest.xml'
       - 'android/app/build.gradle'
@@ -67,6 +72,14 @@ jobs:
             tests/java/com/asterion/control/BrowserCosmeticFiltersTest.java
           java -cp /tmp/asterion-browser-atomic-classes \
             com.asterion.control.BrowserCosmeticFiltersTest
+      - name: Exercise first-party, scoped and exception network matching
+        run: |
+          javac -encoding UTF-8 -d /tmp/asterion-browser-atomic-classes \
+            android/app/src/main/java/com/asterion/control/BrowserSiteBoundary.java \
+            android/app/src/main/java/com/asterion/control/BrowserNetworkRules.java \
+            tests/java/com/asterion/control/BrowserNetworkRulesTest.java
+          java -cp /tmp/asterion-browser-atomic-classes \
+            com.asterion.control.BrowserNetworkRulesTest android/app/src/browserData/assets/browser/public_suffix_list.dat
       - name: Execute Browser navigation and privacy regressions
         run: |
           javac -encoding UTF-8 -d /tmp/asterion-browser-atomic-classes \
@@ -86,9 +99,10 @@ jobs:
         run: |
           javac -encoding UTF-8 -cp /tmp/asterion-browser-atomic-classes -d /tmp/asterion-browser-atomic-classes \
             android/app/src/main/java/com/asterion/control/VpnRouteScope.java \
-            tests/java/com/asterion/control/TorAddressPolicyTest.java tests/java/com/asterion/control/TorRoutePolicyTest.java
+            tests/java/com/asterion/control/TorAddressPolicyTest.java tests/java/com/asterion/control/TorRoutePolicyTest.java tests/java/com/asterion/control/VpnRouteScopeTest.java
           java -cp /tmp/asterion-browser-atomic-classes com.asterion.control.TorAddressPolicyTest
           java -cp /tmp/asterion-browser-atomic-classes com.asterion.control.TorRoutePolicyTest
+          java -cp /tmp/asterion-browser-atomic-classes com.asterion.control.VpnRouteScopeTest
   android-source-only:
     needs: browser-cache-jvm
     runs-on: ubuntu-latest
@@ -111,4 +125,4 @@ jobs:
           test -s "$SDK/platforms/android-37.0/android.jar"
       - name: Integrate Browser Java compilation without APK creation or installation
         working-directory: android
-        run: gradle --no-daemon --console=plain :app:compileDebugJavaWithJavac :app:processDebugMainManifest :app:mergeExtDexDebug
+        run: bash ../scripts/run_gradle_with_maven_retry.sh :app:compileDebugJavaWithJavac :app:processDebugMainManifest :app:mergeExtDexDebug

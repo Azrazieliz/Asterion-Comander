@@ -1,15 +1,97 @@
 """Read-only phone telemetry and explicit input proxy over private network/VPN."""
 import re
+import json
+import hmac
+import time
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from starlette.requests import ClientDisconnect
 from pydantic import AfterValidator, BaseModel, Field
-from .security import require_token
+from .security import configured_token, require_token
 from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
-from .native_transfer import TransferRequest, ResumeTransferRequest, start_transfer, resume_transfer, transfer_status, cancel_transfer
+from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportReceiveRequest,
+    start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive)
+from . import native_transfer_batch as batches
+from . import folder_operations as folders
+from . import vpn_regional_broker as regional_vpn
+from .pairing import is_authorized as windows_pairing_authorized
 
 router = APIRouter(prefix='/api/v1', dependencies=[Depends(require_token)])
+
+def _regional_pairing_bearer(header):
+    token=header[7:] if header and header.startswith("Bearer ") else ""
+    if not regional_vpn.valid_bearer(token) or not windows_pairing_authorized(token):
+        raise HTTPException(401,"Current Windows pairing required",headers={"WWW-Authenticate":"Bearer"})
+    return token
+
+
+def _regional_config(paired):
+    config=regional_vpn.configured_broker()
+    # Even a deployment misconfiguration must not forward a Windows
+    # owner/pairing bearer or the currently registered phone credential.
+    phone=load()
+    agent=phone.get("token") if isinstance(phone,dict) else None
+    if (hmac.compare_digest(config.token,paired) or
+            hmac.compare_digest(config.token.encode(),configured_token().encode()) or
+            windows_pairing_authorized(config.token) or isinstance(agent,str) and
+            hmac.compare_digest(config.token.encode(),agent.encode())):
+        raise regional_vpn.BrokerUnavailable("Independent enrollment credential required")
+    return config
+
+
+@router.get('/vpn/default-regional')
+def regional_vpn_readiness(authorization:str|None=Header(default=None)):
+    paired=_regional_pairing_bearer(authorization)
+    try:
+        # Configuration only: do not contact the relay, allocate a peer,
+        # send address evidence, or return the upstream URL or token.
+        config=_regional_config(paired)
+    except regional_vpn.BrokerUnavailable:
+        return JSONResponse({"state":"not_configured"},status_code=503,
+                            headers={"Cache-Control":"no-store"})
+    _regional_pairing_bearer(authorization)
+    return JSONResponse({"state":"configured","country":config.country},
+                        headers={"Cache-Control":"no-store"})
+
+
+@router.post('/vpn/default-regional')
+async def regional_vpn_attempt(req:Request,authorization:str|None=Header(default=None)):
+    # The normal router dependency is deliberately not sufficient: its
+    # administrator key is not the phone's current Windows pairing bearer.
+    paired=_regional_pairing_bearer(authorization)
+    if req.headers.get("content-type","").split(";")[0].strip().lower()!="application/json" or (
+            req.headers.get("content-encoding","identity").strip().lower()!="identity"):
+        raise HTTPException(415,"Regional VPN attempt requires JSON")
+    try:
+        raw=bytearray()
+        async for chunk in req.stream():
+            if len(raw)+len(chunk)>regional_vpn.MAX_REQUEST_BYTES:
+                raise HTTPException(413,"Regional VPN attempt exceeds request budget")
+            raw.extend(chunk)
+        attempt=regional_vpn.decode_object(raw)
+    except (ValueError,UnicodeError,RecursionError,ClientDisconnect):
+        raise HTTPException(400,"Invalid regional VPN attempt") from None
+    if not regional_vpn.valid_attempt(attempt):
+        raise HTTPException(400,"Invalid regional VPN attempt")
+    try:
+        config=_regional_config(paired)
+        status=200
+        try:
+            lease=await regional_vpn.enroll(config,attempt,authorize=lambda:_regional_pairing_bearer(authorization))
+        except regional_vpn.BrokerEnrollmentEnded:
+            lease={**attempt,"state":"enrollment_ended"}
+            status=410
+        _regional_pairing_bearer(authorization)
+        if regional_vpn.configured_broker()!=config:
+            raise regional_vpn.BrokerUnavailable("Regional VPN enrollment authorization changed")
+        return JSONResponse(lease,status_code=status,headers={"Cache-Control":"no-store"})
+    except regional_vpn.BrokerUnavailable:
+        raise HTTPException(503,"Regional VPN enrollment is not available") from None
+    except regional_vpn.BrokerFailure:
+        raise HTTPException(502,"Regional VPN broker did not return a valid bound lease") from None
+
 
 @router.post('/phone/register')
 def register_phone(data:PairPhone): return register(data)
@@ -18,15 +100,28 @@ def register_phone(data:PairPhone): return register(data)
 def phone_status():
     pairing=load()
     if not pairing: return {'paired':False}
+    device=pairing.get('device','Android')
+    started=time.perf_counter()
     try:
-        h=request('/health').json()
-        return {'paired':True,'reachable':True,'device':pairing['device'],'info':h}
+        response=request('/health',expected_pairing=pairing)
+        h=response.json()
+        if not isinstance(h,dict) or h.get('ok') is not True:
+            raise HTTPException(502,'Invalid authenticated phone health receipt')
+        if device!='Android' and h.get('device')!=device:
+            raise HTTPException(409,'Authenticated phone health identity changed')
+        transport=response.extensions.get('asterion_transport')
+        if transport not in ('native_wss','private_lan'):
+            transport='unknown'
+        return {'paired':True,'reachable':True,'device':device,'info':h,
+                'transport':transport,
+                'observed_unix_ms':round(time.time()*1000),
+                'roundtrip_ms':round((time.perf_counter()-started)*1000,1)}
     except HTTPException as exc:
         # Report the actual authenticated probe failure, never the private token.
-        return {'paired':True,'reachable':False,'device':pairing['device'],
+        return {'paired':True,'reachable':False,'device':device,
                 'reason':str(exc.detail)[:180], 'status_code':exc.status_code}
     except Exception as exc:
-        return {'paired':True,'reachable':False,'device':pairing['device'],
+        return {'paired':True,'reachable':False,'device':device,
                 'reason':'Phone probe failed: '+type(exc).__name__}
 
 class AppBridgeAction(BaseModel):
@@ -136,10 +231,99 @@ def phone_health():return request('/health').json()
 def phone_ui():return request('/ui').json()
 
 @router.post('/phone/input')
-def phone_input(data:PhoneInput):return request('/input','POST',data.model_dump(exclude_none=True)).json()
+def phone_input(data:PhoneInput):
+    # Android's input ticket can wait up to seven seconds. Shorter outer
+    # deadlines abandon valid five-second swipes before Android answers.
+    return request('/input','POST',data.model_dump(exclude_none=True),timeout=9).json()
 
 @router.get('/phone/screen')
 def phone_screen():return Response(request('/screen').content,media_type='image/jpeg',headers={'Cache-Control':'no-store'})
+
+
+@router.get('/phone/screen/status')
+def phone_screen_status(verify_frame: bool=False):
+    if not verify_frame:
+        return request('/stream/status').json()
+    # Optional recovery evidence: read an actual currently authorized frame
+    # and decode it locally. Return only geometry and transport, never pixels.
+    # A MediaProjection flag or a historical frame counter is insufficient.
+    pairing=load()
+    if not pairing:
+        raise HTTPException(503,'Phone agent not registered')
+    status=request('/stream/status',expected_pairing=pairing).json()
+    if not isinstance(status,dict):
+        raise HTTPException(502,'Invalid native screen status')
+    out=dict(status)
+    def unavailable(reason):
+        out['frame_verification']={'verified':False,'reason':reason}
+        return out
+    if status.get('capture_authorized') is not True:
+        return unavailable('capture_not_authorized')
+    age=status.get('last_frame_age_ms')
+    width,height=status.get('frame_width'),status.get('frame_height')
+    if (status.get('ok') is not True or status.get('stream_ready') is not True
+            or type(age) is not int or not 0<=age<=5000
+            or type(width) is not int or type(height) is not int
+            or not 1<=width<=8192 or not 1<=height<=8192
+            or width*height>32_000_000):
+        return unavailable('fresh_frame_not_available')
+    from PIL import Image
+    import io
+    try:
+        frame=request('/screen',timeout=5,expected_pairing=pairing)
+        transport=frame.extensions.get('asterion_transport')
+        if transport not in ('native_wss','private_lan'):
+            return unavailable('frame_transport_unverified')
+        if (frame.headers.get('content-type','').split(';',1)[0]!='image/jpeg'
+                or not 0<len(frame.content)<=4_000_000):
+            return unavailable('invalid_frame_payload')
+        with Image.open(io.BytesIO(frame.content)) as im:
+            if im.format!='JPEG' or im.size!=(width,height):
+                return unavailable('frame_geometry_changed_or_invalid')
+            im.load()
+    except (HTTPException,OSError,ValueError,TypeError,Image.DecompressionBombError) as exc:
+        return unavailable('frame_read_or_decode_failed')
+    out['frame_verification']={'verified':True,'transport':transport,
+        'width':width,'height':height,'observed_unix_ms':round(time.time()*1000)}
+    return out
+
+
+@router.get('/phone/screen/detail')
+def phone_screen_detail(left:int,top:int,width:int,height:int):
+    from .native_phone_rpc import screen_detail_path
+    response=request(screen_detail_path(left,top,width,height),timeout=8)
+    # A transport or peer error is not an image. Check the real returned
+    # format, dimensions and decode the pixels before passing them onward.
+    from PIL import Image
+    import io
+    raw=response.content
+    if response.headers.get('content-type','').split(';',1)[0]!='image/png' or not 0<len(raw)<=640*1024:
+        raise HTTPException(502,'Invalid native screen detail response')
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format!='PNG' or im.size!=(width,height):
+                raise ValueError('native detail geometry mismatch')
+            im.load()
+    except (OSError,ValueError,Image.DecompressionBombError) as exc:
+        raise HTTPException(502,'Native screen detail pixels could not be decoded') from exc
+    return Response(raw,media_type='image/png',headers={'Cache-Control':'no-store'})
+
+# Local folder bundles share the existing authenticated PC root authority.
+# The resulting archive uses the ordinary verified transfer protocol.
+@router.post('/phone/folder-operations')
+def submit_folder_operation(data: folders.FolderRequest):
+    from .app import safe_path
+    return folders.start(data,safe_path)
+
+@router.get('/phone/folder-operations/{key}')
+def folder_operation_status(key: str):
+    from .app import safe_path
+    return folders.status(key,safe_path)
+
+@router.post('/phone/folder-operations/{key}/cancel')
+def cancel_folder_operation(key: str):
+    from .app import safe_path
+    return folders.cancel(key,safe_path)
 
 # Direct private-Wi-Fi file transfer. Source paths are confined to the authorized PC root.
 @router.post('/phone/transfers')
@@ -147,22 +331,51 @@ def submit_phone_transfer(data: TransferRequest):
     from .app import safe_path
     return start_transfer(data,safe_path)
 
+@router.post('/phone/transfer-batches')
+def submit_transfer_batch(data: batches.BatchRequest):
+    from .app import safe_path, MAX_UPLOAD
+    return batches.start(data,safe_path,MAX_UPLOAD)
+
 @router.get('/phone/transfers/{key}')
 def phone_transfer_status(key: str):
-    return transfer_status(key)
+    batch=batches.status(key)
+    return batch if batch is not None else transfer_status(key)
 
 @router.post('/phone/transfers/{key}/cancel')
 def phone_transfer_cancel(key: str):
-    return cancel_transfer(key)
+    batch=batches.cancel(key)
+    return batch if batch is not None else cancel_transfer(key)
 
 @router.post('/phone/transfers/{key}/resume')
 def phone_transfer_resume(key: str,data: ResumeTransferRequest):
+    if batches.status(key) is not None:
+        raise HTTPException(409,"Inspect individual receipts; resume an interrupted file by its child identity")
     from .app import safe_path
     return resume_transfer(key,data,safe_path)
 
 
+# Reverse direction: the source is selected and authorized on Android.
+# No Windows-supplied phone filesystem paths or arbitrary content URIs.
+@router.get('/phone/exports')
+def phone_exports():
+    return list_phone_exports()
+
+@router.post('/phone/exports/receive')
+def receive_phone_export(data: ExportReceiveRequest):
+    from .app import safe_path, MAX_UPLOAD
+    return start_export_receive(data,safe_path,MAX_UPLOAD)
+
+@router.post('/phone/exports/{key}/resume')
+def resume_phone_export(key: str,data: ExportReceiveRequest):
+    from .app import safe_path, MAX_UPLOAD
+    if not re.fullmatch(r"[a-f0-9]{32}",key):
+        raise HTTPException(422,"Invalid retained transfer identity")
+    return start_export_receive(data,safe_path,MAX_UPLOAD,expected_id=key)
+
+
 # A session executes explicitly authorized UI steps locally without a ChatGPT turn per gesture.
-from .interaction_sessions import SessionRequest, start as start_session, status as session_status, cancel as cancel_session
+from .interaction_sessions import (SessionRequest,start as start_session,status as session_status,
+                                   cancel as cancel_session,reconcile_partner_reference)
 from . import session_journal
 
 @router.get('/sessions/recent')
@@ -174,11 +387,29 @@ def recent_control_sessions(limit:int=30):
 
 @router.post('/sessions')
 def submit_control_session(data: SessionRequest):
-    return start_session(data)
+    if data.request_id is not None and (data.request_id.startswith("automation-") or
+            re.fullmatch(r"skill-[a-f0-9]{32}",data.request_id)):
+        raise HTTPException(403,"Reserved internal Control session identity")
+    try:
+        # Keep request bindings independent of JSON key order. Only the
+        # keyed commitment is durable, not action data or private input text.
+        plan=json.dumps(data.model_dump(mode="json",exclude={"request_id"}),sort_keys=True,
+                        ensure_ascii=True,separators=(",",":"),allow_nan=False).encode("ascii")
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(422,"Interaction plan is not valid finite JSON") from exc
+    if len(plan)>256*1024:raise HTTPException(413,"Interaction plan exceeds admitted size")
+    mac=(hmac.digest(configured_token().encode(),b"Asterion Control session plan v1\x00"+plan,"sha256").hex()
+         if data.request_id is not None else None)
+    return start_session(data,plan_mac=mac)
 
 @router.get('/sessions/{key}')
 def get_control_session(key: str):
     return session_status(key)
+
+@router.post('/sessions/{key}/partner-status/{step_index}')
+def observe_retained_partner_operation(key:str,step_index:int):
+    return reconcile_partner_reference(key,step_index)
+
 
 @router.post('/sessions/{key}/cancel')
 def stop_control_session(key: str):

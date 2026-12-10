@@ -2,6 +2,7 @@
 # Never changes pairing, SSH, tokens, Android data, Gateway retirement or worker.
 param([switch]$Apply)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'control_worker_address.ps1')
 # Run only as detached maintenance after originating native pc_command exits.
 if($Apply){Start-Sleep -Seconds 8}
 $root='D:\AsterionControlRelease'
@@ -57,9 +58,10 @@ try{
   if($task.State -eq 'Disabled'){throw 'Original watchdog disabled'}
   $token=(Get-Content -LiteralPath (Join-Path $state 'control-token.txt') -Raw).Trim()
   $url=(Get-Content -LiteralPath (Join-Path $state 'agent-host.txt') -Raw).Trim()
-  if($token.Length -lt 32 -or $url -notmatch '^http://[0-9.]+:8911$'){throw 'Original worker authorization unavailable'}
+  if(-not (Test-ControlWorkerHealth $url $token 3)){throw 'Original worker address or authorization unverified'}
   # The caller has returned its native job receipt before this detached runner.
-  $jobs=Invoke-RestMethod ($url+'/api/v1/commands') -Headers @{Authorization=('Bearer '+$token)} -TimeoutSec 5
+  $jobs=Invoke-RestMethod ($url+'/api/v1/commands') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 5 -ErrorAction Stop
+  if($null -eq $jobs -or $null -eq $jobs.items){throw 'Native job inventory unavailable'}
   if(@($jobs.items|Where-Object{$_.status -eq 'running'}).Count -gt 0){
     Save-Receipt 'deferred_busy' $false 'Native Windows jobs still active' @{}
     exit 2

@@ -1,4 +1,4 @@
-"""PC-to-Samsung Wi-Fi transfer through the paired Asterion native agent.
+"""Bidirectional file transfer through the paired Asterion native agent.
 
 The file bytes travel directly between Windows and Android over the user's
 private LAN/VPN. No GitHub, cloud, ADB, Desktop Commander or public URL carries
@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 import base64
 import os
+import re
 import stat
+import shutil
 import threading
 import time
 import uuid
@@ -21,10 +23,16 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .phone_bridge import load as phone_pairing
-from . import session_journal
+from . import folder_bundle, folder_operations, session_journal
 
-TRANSFER_LIMIT = 2 * 1024 * 1024 * 1024
+from .native_phone_rpc import MAX_TRANSFER_BYTES as TRANSFER_LIMIT
+
+MAX_PHONE_EXPORTS = 64
 CHUNK = 512 * 1024
+# Each round tries the current and alternate paired routes. Pause only after
+# both fail transiently, allowing the phone's authenticated relay to reconnect.
+_EXPORT_RECOVERY_DELAYS = (0, 0.35, 1.2)
+_EXPORT_TRANSIENT_HTTP = {502, 503, 504}
 _workers = ThreadPoolExecutor(max_workers=2,thread_name_prefix="asterion-wifi-file")
 _guard = threading.RLock()
 _jobs: dict[str,dict] = {}
@@ -34,8 +42,13 @@ _active_sources: dict[str,tuple[str,str]] = {}
 class TransferRequest(BaseModel):
     pc_path: str = Field(min_length=1,max_length=2048)
     name: str | None = Field(default=None,max_length=180)
+    request_id: str | None = Field(default=None,pattern=r"^[a-f0-9]{32}$")
 
 class ResumeTransferRequest(BaseModel):
+    pc_path: str = Field(min_length=1,max_length=2048)
+
+class ExportReceiveRequest(BaseModel):
+    export_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     pc_path: str = Field(min_length=1,max_length=2048)
 
 def _name(value: str) -> str:
@@ -44,15 +57,30 @@ def _name(value: str) -> str:
         raise HTTPException(422,"Unsafe Android destination filename")
     return value
 
+def _pairing_key(paired:dict)->str:
+    return hashlib.sha256(paired["token"].encode()).hexdigest()
+
+def _source_key(source:Path,name:str)->str:
+    # Private path binding, not a persisted raw path or credential.
+    return hashlib.sha256((os.path.normcase(str(source.resolve()))+"\0"+name).encode("utf-8")).hexdigest()
+
+def _paired_receipt(record:dict,paired:dict)->bool:
+    return record.get("pairing_key")==_pairing_key(paired)
+
 def _update(key: str, **values):
     with _guard:
         row=_jobs[key]
         candidate=dict(row,**values,updated_at=time.time())
         try:
-            session_journal.save_transfer_receipt(candidate)
+            durable=session_journal.save_transfer_receipt(candidate)
         except Exception:
             row.update(state="outcome_unknown",error="Transfer receipt persistence failed")
             raise RuntimeError("Transfer outcome uncertain: receipt persistence failed")
+        # Durable monotonic receipt wins if a concurrent observation already
+        # committed a more advanced or terminal state.
+        if durable.get("state")!=candidate.get("state") or durable.get("bytes_sent")!=candidate.get("bytes_sent"):
+            row.update(durable)
+            raise RuntimeError("Transfer outcome uncertain: receipt advanced")
         row.update(candidate)
 
 class _TransferTransport:
@@ -61,14 +89,34 @@ class _TransferTransport:
     Only read operations may switch paths automatically. After an ambiguous write
     the chunk state machine reads the committed offset before another write.
     """
-    def __init__(self,client,base,token):
+    def __init__(self,client,base,token, pairing_lookup=None,*,export_cancel=None):
         self.client,self.base,self.token=client,base,token
+        self.pairing_lookup=pairing_lookup
+        self.export_cancel=export_cancel
         self.route="private-wifi"
 
+    def _check_pairing(self,*,after_dispatch=False):
+        if self.pairing_lookup is None:
+            return None
+        current=self.pairing_lookup()
+        if not current or current.get("token")!=self.token:
+            if after_dispatch:
+                raise RuntimeError("Transfer outcome uncertain: phone authorization changed during request")
+            raise ValueError("Phone authorization changed")
+        return current
+
     def _via(self,route,method,url,**kwargs):
-        if route=="private-wifi":
-            return getattr(self.client,method.lower())(url,**kwargs)
+        if not url.startswith(self.base+"/"):
+            raise ValueError("Invalid transfer endpoint")
         path=url[len(self.base):]
+        base=self.base
+        current=self._check_pairing()
+        if current is not None:
+            base=current["base_url"]
+        if route=="private-wifi":
+            rsp=getattr(self.client,method.lower())(base+path,**kwargs)
+            self._check_pairing(after_dispatch=True)
+            return rsp
         payload=kwargs.get("json")
         if method=="PUT":
             identity=path.rsplit("/",1)[-1]
@@ -76,13 +124,14 @@ class _TransferTransport:
             payload={"transfer_id":identity,"offset":int(kwargs["headers"]["X-Transfer-Offset"]),
                 "data":base64.b64encode(kwargs["content"]).decode("ascii")}
             method="POST"
-        elif path.startswith("/transfer/") and path!="/transfer/start":
+        elif path.startswith("/transfer/") and path!="/transfer/start" and not path.startswith("/transfer/export/"):
             path,identity=path.rsplit("/",1)
             payload={"transfer_id":identity}
             method="POST"
         rsp=self.client.post("http://127.0.0.1:8995/phone/rpc",
             json={"path":path,"method":method,"payload":payload,"timeout_seconds":22},
             headers={"Authorization":"Bearer "+self.token},timeout=25)
+        self._check_pairing(after_dispatch=True)
         if rsp.status_code>=400:return rsp
         body=rsp.json()
         if body.get("kind")!="json" or not isinstance(body.get("value"),dict):
@@ -102,6 +151,44 @@ class _TransferTransport:
         if rsp.is_success:self.route=alternate
         return rsp
 
+    def _check_export_cancel(self):
+        if self.export_cancel is not None and self.export_cancel.is_set():
+            raise InterruptedError("Cancelled")
+
+    def export_read(self,path,payload):
+        # Both endpoints are strictly read-only; POST merely preserves the
+        # Android file-transfer policy. Never apply this to mutations.
+        if path not in ("/transfer/export/list","/transfer/export/chunk"):
+            raise ValueError("Unsupported export read")
+        url=self.base+path
+        preferred=self.route
+        alternate="native-wss" if preferred=="private-wifi" else "private-wifi"
+        kwargs={"json":payload,"headers":{"Authorization":"Bearer "+self.token}}
+        terminal_response=terminal_failure=None
+        # Discovery outside an admitted receive retains the short two-route
+        # budget. Inside the worker, no journal offset advances while waiting.
+        delays=_EXPORT_RECOVERY_DELAYS if self.export_cancel is not None else (0,)
+        for delay in delays:
+            self._check_export_cancel()
+            if delay and self.export_cancel.wait(delay):
+                raise InterruptedError("Cancelled")
+            for candidate in (preferred,alternate):
+                self._check_export_cancel()
+                try:
+                    rsp=self._via(candidate,"POST",url,**kwargs)
+                except httpx.TransportError as exc:
+                    terminal_response,terminal_failure=None,exc
+                    continue
+                self._check_export_cancel()
+                if rsp.status_code not in _EXPORT_TRANSIENT_HTTP:
+                    # In particular, denial, revocation and invalid requests
+                    # are authoritative: never switch route or retry them.
+                    if rsp.is_success:self.route=candidate
+                    return rsp
+                terminal_response,terminal_failure=rsp,None
+        if terminal_failure is not None:raise terminal_failure
+        return terminal_response
+
     def post(self,url,**kwargs):
         return self._via(self.route,"POST",url,**kwargs)
 
@@ -113,6 +200,14 @@ def _post(client: httpx.Client,base: str,token: str,path: str,body: dict):
     response=client.post(base+path,json=body,headers={"Authorization":"Bearer "+token})
     response.raise_for_status()
     return response.json()
+
+class _AndroidPublicationCancelRequested(RuntimeError):
+    """Local abort still needs a single request on the original phone job."""
+
+
+class _AndroidPublicationCancelled(RuntimeError):
+    """Exact Android status independently confirmed terminal cancellation."""
+
 
 def finalize_verified_android_transfer(
     *, client: httpx.Client, base: str, token: str,
@@ -130,6 +225,8 @@ def finalize_verified_android_transfer(
     headers={"Authorization":"Bearer "+token}
     issued=time.monotonic()
     envelope=None
+    if cancel.is_set():
+        raise _AndroidPublicationCancelRequested("android_publication_cancel_ambiguous")
     if initial_phase=="receiving":
         try:
             envelope=_post(client,base,token,"/transfer/finish/"+transfer_id,{})
@@ -143,6 +240,8 @@ def finalize_verified_android_transfer(
             publish_state("outcome_unknown")
     elif initial_phase=="outcome_unknown":
         raise RuntimeError("android_publication_outcome_unknown")
+    elif initial_phase=="cancelled":
+        raise _AndroidPublicationCancelled("android_publication_cancelled")
     elif initial_phase not in ("verifying","publishing","completed","failed"):
         raise RuntimeError("android_unknown_initial_transfer_phase")
     if envelope is not None and envelope.get("ok") is True:
@@ -151,7 +250,7 @@ def finalize_verified_android_transfer(
         receipt=None
         while time.monotonic()-issued<max_wait_seconds:
             if cancel.is_set():
-                raise RuntimeError("android_publication_cancel_ambiguous")
+                raise _AndroidPublicationCancelRequested("android_publication_cancel_ambiguous")
             time.sleep(1)
             try:
                 probe=client.get(base+"/transfer/status/"+transfer_id,
@@ -167,7 +266,8 @@ def finalize_verified_android_transfer(
                     continue
                 raise RuntimeError(f"android_transfer_receipt_http_{code}") from ex
             state=probe.json()
-            if state.get("sha256")!=checksum or int(state.get("size",-1))!=size:
+            if (state.get("sha256")!=checksum or int(state.get("size",-1))!=size
+                or state.get("id",transfer_id)!=transfer_id):
                 raise RuntimeError("android_transfer_identity_changed")
             phase=state.get("phase")
             if phase=="completed":
@@ -175,6 +275,10 @@ def finalize_verified_android_transfer(
                 break
             if phase=="outcome_unknown":
                 raise RuntimeError("android_publication_outcome_unknown")
+            if phase=="cancelled":
+                if state.get("id")!=transfer_id:
+                    raise RuntimeError("android_publication_outcome_unknown")
+                raise _AndroidPublicationCancelled("android_publication_cancelled")
             if phase=="failed":
                 error=state.get("error_code","android_publication_failed")
                 if not isinstance(error,str) or len(error)>100:
@@ -194,6 +298,8 @@ def finalize_verified_android_transfer(
     if not isinstance(receipt.get("uri"),str) or not \
        receipt["uri"].startswith("content://"):
         raise RuntimeError("android_download_uri_not_verified")
+    if "verified_before_release" in receipt and type(receipt["verified_before_release"]) is not bool:
+        raise RuntimeError("android_pre_release_proof_receipt_invalid")
     return receipt
 
 
@@ -207,8 +313,11 @@ def _send_verified_chunk(client,base,headers,transfer_id,checksum,size,offset,pa
                 content=payload,headers={**headers,"Content-Type":"application/octet-stream",
                 "X-Transfer-Offset":str(offset)})
             response.raise_for_status()
-            if int(response.json().get("received",-1))!=end:
-                raise RuntimeError("Phone acknowledged unexpected chunk length")
+            receipt=response.json()
+            if (not isinstance(receipt,dict) or type(receipt.get("received")) is not int
+                or receipt["received"]!=end or receipt.get("id",transfer_id)!=transfer_id
+                or type(receipt.get("total",size)) is not int or receipt.get("total",size)!=size):
+                raise RuntimeError("Phone acknowledged an unexpected chunk identity or length")
             return end
         except (httpx.HTTPError,ValueError,TypeError,RuntimeError) as exc:
             last=exc
@@ -229,14 +338,20 @@ def _send_verified_chunk(client,base,headers,transfer_id,checksum,size,offset,pa
                 if exc.response.status_code in (408,429,500,502,503,504):continue
                 raise RuntimeError("Transfer offset outcome uncertain: status HTTP "+
                                    str(exc.response.status_code)) from exc
-            if (state.get("sha256")!=checksum or int(state.get("size",-1))!=size or
+            if (not isinstance(state,dict) or state.get("sha256")!=checksum or
+                type(state.get("size")) is not int or state["size"]!=size or
                 state.get("id",transfer_id)!=transfer_id):
                 raise RuntimeError("Transfer identity changed during recovery")
-            current=int(state.get("received",-1))
+            phase=state.get("phase","receiving")
+            if phase=="outcome_unknown":
+                raise RuntimeError("Transfer offset outcome uncertain: Android checkpoint not verified")
+            current=state.get("received")
+            if type(current) is not int:
+                raise RuntimeError("Transfer offset outcome uncertain: invalid receipt progress")
             if not offset<=current<=end:
                 raise RuntimeError("Transfer advanced outside expected chunk")
-            if current==end:return end
-            if state.get("phase","receiving")!="receiving":
+            if current==end and phase in ("receiving","verifying","publishing","completed"):return end
+            if phase!="receiving":
                 raise RuntimeError("Transfer not accepting remaining bytes")
             payload=payload[current-offset:]
             offset=current
@@ -249,7 +364,7 @@ def _send_verified_chunk(client,base,headers,transfer_id,checksum,size,offset,pa
 def _source_signature(info):
     if not stat.S_ISREG(info.st_mode):
         raise ValueError("Source is not a regular file")
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 def _require_source_unchanged(file, expected):
     actual=_source_signature(os.fstat(file.fileno()))
@@ -263,7 +378,7 @@ def _admit_source(path):
     try:
         signature=_source_signature(path.stat(follow_symlinks=False))
         if signature[2]>TRANSFER_LIMIT:
-            raise HTTPException(422,"File exceeds 2 GiB transfer limit")
+            raise HTTPException(422,"File exceeds the exact wire-size range")
         with path.open("rb") as file:
             _require_source_unchanged(file,signature)
         return signature
@@ -291,20 +406,22 @@ def _resume_remote(client,base,headers,receipt,checksum,size):
     if not receipt.get("bytes_sent",0)<=offset<=size:
         raise RuntimeError("Retained Android transfer offset is inconsistent")
     phase=init.get("phase")
-    if phase not in ("receiving","verifying","publishing","completed"):
+    if phase not in ("receiving","verifying","publishing","completed","cancelled"):
         raise RuntimeError("Retained Android transfer is not resumable")
     # Older installs may not expose an idempotent publication phase. Require
     # a real phase for recovery and never reissue a lost initial start.
-    if phase!="receiving" and offset!=size:
+    if phase not in ("receiving","cancelled") and offset!=size:
         raise RuntimeError("Retained Android transfer has incomplete publication")
     return init
 
 def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event, signature=None, resume=None):
     transfer_id=None
+    start_dispatched=False
     resume_admitted=False
     headers={"Authorization":"Bearer "+paired["token"]}
     base=paired["base_url"]
     try:
+        if cancel.is_set():raise InterruptedError("Cancelled by user")
         _update(key,state="hashing")
         expected=hashlib.sha256()
         size=0
@@ -318,18 +435,37 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
             _require_source_unchanged(file,admitted)
             if size!=admitted[2]:raise RuntimeError("Source changed during transfer")
             checksum=expected.hexdigest()
+            with _guard:
+                prepared_digest=_jobs.get(key,{}).get("prepared_bundle_sha256")
+            if prepared_digest is not None and checksum!=prepared_digest:
+                raise ValueError("Selected bytes do not match the previously verified folder archive")
             if resume is not None and (checksum!=resume.get("sha256") or size!=resume.get("size")):
                 raise ValueError("Selected source does not match the retained transfer")
             with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),
                               trust_env=False,follow_redirects=False) as http:
-                client=_TransferTransport(http,base,paired["token"])
+                client=_TransferTransport(http,base,paired["token"],phone_pairing)
                 # Select a working authenticated route with a read before any write.
-                client.get(base+"/health",headers=headers).raise_for_status()
+                if cancel.is_set():raise InterruptedError("Cancelled by user")
+                health=client.get(base+"/health",headers=headers)
+                health.raise_for_status()
+                capabilities=health.json()
+                if not isinstance(capabilities,dict) or capabilities.get("ok") is not True:
+                    raise RuntimeError("Phone health response was not verified")
                 _require_source_unchanged(file,admitted)
+                if cancel.is_set():raise InterruptedError("Cancelled by user")
                 _update(key,state="starting",size=size,sha256=checksum)
                 if resume is None:
-                    init=_post(client,base,paired["token"],"/transfer/start",
-                        {"name":name,"size":size,"sha256":checksum})
+                    start={"name":name,"size":size,"sha256":checksum}
+                    if capabilities.get("transfer_client_identity_v2") is True:
+                        start["request_id"]=key
+                        # Commit the precise Android ID BEFORE the only start
+                        # request. Lost start ACKs now permit read-only recovery.
+                        _update(key,phone_transfer_id=key,transfer_protocol=2)
+                    if cancel.is_set():raise InterruptedError("Cancelled by user")
+                    start_dispatched=True
+                    init=_post(client,base,paired["token"],"/transfer/start",start)
+                    if "request_id" in start and (init.get("id")!=key or init.get("name")!=name):
+                        raise RuntimeError("Transfer outcome uncertain: client identity acknowledgement mismatch")
                 else:
                     init=_resume_remote(client,base,headers,resume,checksum,size)
                     resume_admitted=True
@@ -347,6 +483,10 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                     raise RuntimeError("Phone returned invalid transfer offset")
                 _update(key,state="transferring",size=size,bytes_sent=offset,
                         recovered_bytes=offset,transport=client.route,phone_transfer_id=transfer_id)
+                if init.get("phase")=="cancelled":
+                    _update(key,state="cancelled",error=None)
+                    return
+                if cancel.is_set():raise InterruptedError("Cancelled by user")
                 if init.get("phase","receiving")!="receiving" and offset!=size:
                     raise RuntimeError("Android transfer no longer accepts incomplete file")
                 while offset<size:
@@ -360,6 +500,7 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                         checksum,size,offset,payload,cancel)
                     _update(key,bytes_sent=offset,transport=client.route)
                 _require_source_unchanged(file,admitted)
+                if cancel.is_set():raise InterruptedError("Cancelled by user")
                 _update(key,state="verifying")
                 done=finalize_verified_android_transfer(
                     client=client,base=base,token=paired["token"],
@@ -367,12 +508,16 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                     publish_state=lambda phase: _update(key,state=phase),
                     cancel=cancel,initial_phase=init.get("phase","receiving"),
                 )
-                _update(key,state="completed",result={
+                result={
                     "name":done["name"],"size":done["size"],"sha256":done["sha256"],
                     "location":done["location"],"android_uri":done["uri"],
-                    "transport":client.route,"verified":True})
+                    "transport":client.route,"verified":True}
+                if "verified_before_release" in done:
+                    result["verified_before_release"]=done["verified_before_release"]
+                _update(key,state="completed",result=result)
     except Exception as e:
-        aborted=isinstance(e,InterruptedError)
+        aborted=isinstance(e,(InterruptedError,_AndroidPublicationCancelRequested))
+        cancelled=isinstance(e,_AndroidPublicationCancelled)
         # A disconnected sender cannot assume the phone did not accept data.
         # Keep partial bytes until explicit cancellation or Android TTL cleanup;
         # the same SHA/name can resume without a second media publication.
@@ -380,23 +525,37 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
             "outcome uncertain" in str(e).lower() or \
             "outcome_unknown" in str(e).lower() or \
             "cancel_ambiguous" in str(e).lower()
-        label="cancelled" if aborted and transfer_id is None else ("outcome_unknown" if unknown or aborted else "failed")
+        # A dispatched start with no validated identity acknowledgement is
+        # never a proven cancellation or failure, even for an old peer.
+        if start_dispatched and transfer_id is None:unknown=True
+        label=("cancelled" if cancelled or (aborted and transfer_id is None and not start_dispatched)
+               else "outcome_unknown" if unknown or aborted else "failed")
         if resume is not None and not resume_admitted:
             # Hash mismatch, temporarily unavailable device, or cancelled local
             # hashing must not erase the existing partial Android receipt.
             label="outcome_unknown"
-        if transfer_id and aborted:
+        cancellation_pending=False
+        if transfer_id and aborted and not cancelled:
             try:
                 with httpx.Client(timeout=4,trust_env=False,follow_redirects=False) as c:
-                    route=_TransferTransport(c,base,paired["token"])
+                    route=_TransferTransport(c,base,paired["token"],phone_pairing)
                     route.get(base+"/health",headers=headers).raise_for_status()
                     reply=route.post(base+"/transfer/cancel/"+transfer_id,json={},headers=headers)
                     reply.raise_for_status()
-                    if reply.json().get("cancelled") is True:label="cancelled"
+                    receipt=reply.json()
+                    if isinstance(receipt,dict) and receipt.get("id")==transfer_id:
+                        if receipt.get("cancelled") is True:
+                            label="cancelled"
+                        elif receipt.get("cancellation_requested") is True:
+                            cancellation_pending=True
             except Exception:pass
         detail=("Source read access denied" if isinstance(e,PermissionError) else
                 "Source file unavailable" if isinstance(e,OSError) and not aborted else str(e)[:160])
-        _update(key,state=label,error=type(e).__name__+": "+detail)
+        if cancellation_pending:
+            _update(key,state="outcome_unknown",cancellation_requested=True,
+                    error="Android cancellation requested; awaiting exact cleanup receipt")
+        else:
+            _update(key,state=label,error=None if label=="cancelled" else type(e).__name__+": "+detail)
 
 def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
     try:
@@ -409,31 +568,58 @@ def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
             _active_sources.pop(key,None)
 
 
-def start_transfer(data: TransferRequest,safe_path):
+def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,
+                   expected_source_key=None,expected_bundle_sha256=None,require_new=False):
     try:
         source=safe_path(data.pc_path)
+        signature=_admit_source(source)
+        prepared_digest=folder_operations.prepared_bundle_binding(source,data.pc_path,safe_path,signature)
     except PermissionError as exc:
         raise HTTPException(403,"Source path access denied") from exc
-    signature=_admit_source(source)
     paired=phone_pairing()
     if not paired:raise HTTPException(503,"Phone not paired")
     name=_name(data.name or source.name)
+    key=data.request_id or uuid.uuid4().hex
+    source_key=_source_key(source,name)
+    pairing_key=_pairing_key(paired)
+    if ((expected_signature is not None and signature!=expected_signature) or
+        (expected_source_key is not None and source_key!=expected_source_key) or
+        (expected_bundle_sha256 is not None and prepared_digest!=expected_bundle_sha256)):
+        raise HTTPException(409,"Batch source changed before dispatch")
+    if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
+        raise HTTPException(409,"Batch phone authorization changed")
     with _guard:
+        prior=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+        if prior is not None:
+            if require_new:
+                raise HTTPException(409,"Child receipt already exists; no batch dispatch")
+            if (prior.get("direction")!="pc_to_phone" or prior.get("source_key")!=source_key
+                    or prior.get("pairing_key")!=pairing_key):
+                raise HTTPException(409,"Transfer request identity is bound to another source or pairing")
+            # Same submission ID is a receipt lookup, never new work.
+            return {"id":key,"status":prior["state"],"direction":"pc_to_phone"}
         # Keep the active queue bounded; old results do not occupy worker slots.
         identity=(str(source.resolve()),name)
         for existing,active in _active_sources.items():
             if active==identity:
+                if data.request_id is not None:
+                    raise HTTPException(409,"Source already has an active transfer; check its receipt")
                 return {"id":existing,"status":"queued","transport":"PC-to-Android paired LAN / native WSS"}
             if active[1]==name:
                 raise HTTPException(409,"Destination filename already has an active transfer")
         if len(_cancels)>=3:
             raise HTTPException(429,"Asterion Control transfer queue full",headers={"Retry-After":"10"})
-        key=uuid.uuid4().hex
-        record={"id":key,"state":"queued","pc_name":source.name,"android_name":name,
+        record={"id":key,"state":"queued","direction":"pc_to_phone",
+                    "source_key":source_key,"pairing_key":pairing_key,
+                    "pc_name":source.name,"android_name":name,
                     "bytes_sent":0,"size":signature[2],
                     "created_at":time.time(),"updated_at":time.time(),"result":None,"error":None}
+        if prepared_digest is not None:
+            record["prepared_bundle_sha256"]=prepared_digest
         try:
-            session_journal.save_transfer_receipt(record)
+            saved=session_journal.save_transfer_receipt(record)
+            if saved.get("state")!="queued" or saved.get("source_key")!=source_key or saved.get("pairing_key")!=pairing_key:
+                raise RuntimeError("Transfer receipt already exists")
         except Exception as exc:
             raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
         _jobs[key]=record
@@ -451,9 +637,10 @@ def start_transfer(data: TransferRequest,safe_path):
 def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
     try:
         source=safe_path(data.pc_path)
+        signature=_admit_source(source)
+        prepared_digest=folder_operations.prepared_bundle_binding(source,data.pc_path,safe_path,signature)
     except PermissionError as exc:
         raise HTTPException(403,"Source path access denied") from exc
-    signature=_admit_source(source)
     paired=phone_pairing()
     if not paired:raise HTTPException(503,"Phone not paired")
     with _guard:
@@ -461,9 +648,11 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
             raise HTTPException(409,"Transfer already has an active worker")
         record=_jobs.get(key) or session_journal.get_transfer_receipt(key)
         if record is None:raise HTTPException(404,"Unknown transfer")
+        if not _paired_receipt(record,paired):
+            raise HTTPException(409,"Original transfer pairing cannot be verified; no resume dispatched")
         identity=record.get("phone_transfer_id")
         digest=record.get("sha256")
-        if (record.get("state")!="outcome_unknown" or not isinstance(identity,str)
+        if (record.get("direction")=="phone_to_pc" or record.get("state")!="outcome_unknown" or not isinstance(identity,str)
             or not identity or len(identity)>64 or not all(c.isalnum() or c in "_-" for c in identity)
             or not isinstance(digest,str) or len(digest)!=64
             or any(c not in "0123456789abcdef" for c in digest)):
@@ -471,6 +660,9 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
         if signature[2]!=record.get("size"):
             raise HTTPException(409,"Selected source size does not match retained transfer")
         name=_name(record["android_name"])
+        if record.get("prepared_bundle_sha256") is not None and (
+            prepared_digest!=record["prepared_bundle_sha256"] or _source_key(source,name)!=record.get("source_key")):
+            raise HTTPException(409,"Resume requires the original verified folder bundle")
         if any(active[1]==name for active in _active_sources.values()):
             raise HTTPException(409,"Destination filename already has an active transfer")
         if len(_cancels)>=3:
@@ -498,17 +690,22 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
 
 def _reconcile_receipt(job: dict) -> dict:
     """Read only: an interrupted transfer must never dispatch a new start/finish."""
+    if job.get("direction")=="phone_to_pc":return job
     identity=job.get("phone_transfer_id")
     checksum=job.get("sha256")
     if job.get("state")!="outcome_unknown" or not identity or not checksum:
         return job
     paired=phone_pairing()
     if not paired:return job
+    if not _paired_receipt(job,paired):
+        # Older unbound receipts are kept for manual inspection; never probe
+        # their old Android identities on a replacement registration.
+        return dict(job,error="Original transfer pairing cannot be verified; no phone status dispatched")
     try:
         base=paired["base_url"]
         headers={"Authorization":"Bearer "+paired["token"]}
         with httpx.Client(timeout=httpx.Timeout(5.0,connect=2.0),trust_env=False,follow_redirects=False) as http:
-            route=_TransferTransport(http,base,paired["token"])
+            route=_TransferTransport(http,base,paired["token"],phone_pairing)
             probe=route.get(base+"/transfer/status/"+identity,headers=headers)
             probe.raise_for_status()
             state=probe.json()
@@ -525,15 +722,23 @@ def _reconcile_receipt(job: dict) -> dict:
                 done.get("sha256")!=checksum or int(done.get("size",-1))!=job["size"] or
                 offset!=job["size"] or not isinstance(done.get("name"),str) or
                 done.get("location")!="Downloads/Asterion Control/"+done["name"] or
-                not isinstance(done.get("uri"),str) or not done["uri"].startswith("content://")):
+                not isinstance(done.get("uri"),str) or not done["uri"].startswith("content://") or
+                ("verified_before_release" in done and type(done["verified_before_release"]) is not bool)):
                 return job
             _name(done["name"])
-            observed.update(state="completed",error=None,result={
+            result={
                 "name":done["name"],"size":done["size"],"sha256":checksum,
                 "location":done["location"],"android_uri":done["uri"],
-                "transport":route.route,"verified":True})
+                "transport":route.route,"verified":True}
+            if "verified_before_release" in done:
+                result["verified_before_release"]=done["verified_before_release"]
+            observed.update(state="completed",error=None,cancellation_requested=False,result=result)
         elif phase=="failed":
-            observed.update(state="failed",error="Android reported publication failure")
+            observed.update(state="failed",error="Android reported publication failure",cancellation_requested=False)
+        elif phase=="cancelled":
+            observed.update(state="cancelled",error=None,cancellation_requested=False)
+        elif state.get("cancellation_requested") is True:
+            observed.update(cancellation_requested=True,error="Android cancellation requested; awaiting exact cleanup receipt")
         else:
             observed["error"]="Android phase: "+phase if phase in ("receiving","verifying","publishing","outcome_unknown") else "Android outcome unverified"
         with _guard:
@@ -578,3 +783,395 @@ def cancel_transfer(key: str):
             return {"ok":False,"state":job["state"]}
         _cancels[key].set()
     return {"ok":True,"state":"cancelling"}
+
+
+# Reverse transfer uses the SAME queue, pairing, receipt ledger and transport.
+# The phone is the source authority; Windows never supplies an Android path.
+def _export_list(client):
+    response=client.export_read("/transfer/export/list",{})
+    response.raise_for_status()
+    body=response.json()
+    if not isinstance(body,dict) or body.get("ok") is not True:
+        raise ValueError("Invalid export list")
+    entries=body.get("exports")
+    if not isinstance(entries,list) or len(entries)>MAX_PHONE_EXPORTS:
+        raise ValueError("Invalid export list")
+    seen=set()
+    for row in entries:
+        if (not isinstance(row,dict) or not re.fullmatch(r"[a-f0-9]{32}",str(row.get("id","")))
+            or row.get("state")!="ready" or type(row.get("size")) is not int
+            or not 0<=row["size"]<=TRANSFER_LIMIT or not isinstance(row.get("name"),str)
+            or not 1<=len(row["name"])<=180 or not re.fullmatch(r"[a-f0-9]{64}",str(row.get("sha256","")))
+            or type(row.get("chunk_max")) is not int or not 1<=row["chunk_max"]<=CHUNK
+            or ("range_integrity_bound" in row and type(row["range_integrity_bound"]) is not bool)
+            or type(row.get("expires_at_ms")) is not int):
+            raise ValueError("Invalid prepared export metadata")
+        if row["id"] in seen: raise ValueError("Duplicate prepared export identity")
+        seen.add(row["id"])
+    return entries
+
+def list_phone_exports():
+    paired=phone_pairing()
+    if not paired:raise HTTPException(503,"Phone not paired")
+    try:
+        with httpx.Client(timeout=httpx.Timeout(12.0,connect=3.0),trust_env=False,follow_redirects=False) as http:
+            client=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing)
+            client.route="native-wss"
+            return {"ok":True,"exports":_export_list(client),"transport":client.route}
+    except (httpx.HTTPError,ValueError,TypeError) as exc:
+        raise HTTPException(503,"Prepared phone exports unavailable: "+type(exc).__name__) from exc
+
+def _read_export_chunk(client,meta,offset,length):
+    response=client.export_read("/transfer/export/chunk",
+        {"export_id":meta["id"],"offset":offset,"length":length})
+    response.raise_for_status()
+    row=response.json()
+    if (not isinstance(row,dict) or row.get("id")!=meta["id"] or row.get("sha256")!=meta["sha256"]
+        or type(row.get("size")) is not int or row["size"]!=meta["size"]
+        or row.get("state")!="ready" or type(row.get("offset")) is not int or row["offset"]!=offset
+        or type(row.get("length")) is not int or row["length"]!=length
+        or (meta.get("range_integrity_bound") is True and row.get("range_integrity_bound") is not True)
+        or ("range_integrity_bound" in row and type(row["range_integrity_bound"]) is not bool)):
+        raise ValueError("Prepared export identity or range changed")
+    encoded=row.get("data")
+    if not isinstance(encoded,str) or len(encoded)!=4*((length+2)//3):
+        raise ValueError("Invalid export chunk length")
+    chunk=base64.b64decode(encoded,validate=True)
+    if len(chunk)!=length or hashlib.sha256(chunk).hexdigest()!=row.get("chunk_sha256"):
+        raise ValueError("Export chunk checksum mismatch")
+    if row.get("range_integrity_bound") is True:
+        meta["range_integrity_bound"]=True
+    return chunk
+
+def _file_object_key(info):
+    """Private, rename-stable identity for a regular staged file."""
+    if not stat.S_ISREG(info.st_mode) or info.st_ino<=0:
+        raise ValueError("File system cannot identify the staged transfer object")
+    key=(info.st_dev,info.st_ino,getattr(info,"st_birthtime_ns",None))
+    return hashlib.sha256(repr(key).encode("ascii")).hexdigest()
+
+def _receive_parent_key(parent):
+    """Opaque identity of the authorized directory, stable across child writes."""
+    info=folder_bundle._safe_info(parent,True)
+    if info.st_ino<=0:
+        raise ValueError("File system cannot identify the transfer destination directory")
+    key=(info.st_dev,info.st_ino,getattr(info,"st_birthtime_ns",None))
+    return hashlib.sha256(repr(key).encode("ascii")).hexdigest()
+
+def _digest_file(path,expected_size,cancel,*,file_key=None):
+    digest=hashlib.sha256()
+    total=0
+    before=path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size!=expected_size:
+        raise ValueError("Destination is not the expected regular file")
+    if file_key is not None and _file_object_key(before)!=file_key:
+        raise ValueError("Destination is not the verified staged transfer object")
+    with path.open("rb") as f:
+        opened=os.fstat(f.fileno())
+        if _source_signature(opened)!=_source_signature(before):
+            raise ValueError("Destination changed during verification")
+        while data:=f.read(1024*1024):
+            if cancel.is_set():raise InterruptedError("Cancelled")
+            digest.update(data);total+=len(data)
+        _require_source_unchanged(f,_source_signature(opened))
+    if total!=expected_size or _source_signature(path.lstat())!=_source_signature(before):
+        raise ValueError("Destination changed during verification")
+    return digest.hexdigest()
+
+def _resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel,require_destination):
+    """Hash the durable prefix; repair damage in our own staged object only."""
+    expected,retained_key=row.get("prefix_sha256"),row.get("staging_file_key")
+    if (retained_key is not None or expected is not None) and (
+        retained_key!=stage_key or not isinstance(expected,str)
+        or not re.fullmatch(r"[a-f0-9]{64}",expected)):
+        raise ValueError("Invalid retained staging receipt")
+    checksum=hashlib.sha256()
+    if expected is None:
+        # A legacy receipt has no durable filesystem-object proof. Before
+        # adopting this path, validate all existing bytes, including any
+        # suffix beyond the committed offset that will later be discarded.
+        for start in range(0,opened.st_size,meta["chunk_max"]):
+            if cancel.is_set():raise InterruptedError("Cancelled")
+            length=min(meta["chunk_max"],opened.st_size-start)
+            chunk=_read_export_chunk(route,meta,start,length)
+            if cancel.is_set():raise InterruptedError("Cancelled")
+            output.seek(start)
+            if output.read(length)!=chunk:
+                raise ValueError("Legacy partial differs from the original; no repair attempted")
+            if start<offset:
+                checksum.update(chunk[:offset-start])
+        _require_source_unchanged(output,_source_signature(opened))
+        return checksum
+    remaining=offset
+    while remaining:
+        if cancel.is_set():raise InterruptedError("Cancelled")
+        chunk=output.read(min(1024*1024,remaining))
+        if not chunk:raise ValueError("Partial file truncated")
+        checksum.update(chunk);remaining-=len(chunk)
+    if checksum.hexdigest()==expected:
+        return checksum
+    if offset==0:
+        raise ValueError("Invalid empty-prefix checksum")
+
+    # Only an already-bound object may be repaired in place.
+    repaired=False
+    checksum=hashlib.sha256()
+    for start in range(0,offset,meta["chunk_max"]):
+        if cancel.is_set():raise InterruptedError("Cancelled")
+        length=min(meta["chunk_max"],offset-start)
+        chunk=_read_export_chunk(route,meta,start,length)
+        if cancel.is_set():raise InterruptedError("Cancelled")
+        output.seek(start)
+        if output.read(length)!=chunk:
+            require_destination()
+            output.seek(start)
+            output.write(chunk)
+            repaired=True
+        checksum.update(chunk)
+    if checksum.hexdigest()!=expected:
+        raise ValueError("Recovered prefix differs from its durable original checksum")
+    if repaired:
+        output.flush();os.fsync(output.fileno())
+    return checksum
+
+def _publish_export(part,dest):
+    # No overwrite, including a race after admission. Windows rename fails
+    # when the target exists. POSIX link is atomic/no-clobber; both paths are
+    # in the same directory. Fail closed if the filesystem lacks support.
+    if os.name=="nt":
+        os.rename(part,dest)
+    else:
+        os.link(part,dest)
+        part.unlink()
+
+def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=None):
+    part=dest.parent/(".asterion-export-"+key+".part")
+    try:
+        with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),trust_env=False,follow_redirects=False) as http:
+            route=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing,
+                                     export_cancel=cancel)
+            route.route="native-wss"
+            row=dict(_jobs[key])
+            parent_key=row["destination_parent_key"]
+            def require_destination():
+                if safe_path(str(dest))!=dest or _receive_parent_key(dest.parent)!=parent_key:
+                    raise ValueError("Windows destination directory changed")
+                if (phone_pairing() or {}).get("token")!=paired["token"]:
+                    raise ValueError("Phone authorization changed")
+            require_destination()
+            if "expected_export_sha256" in row:
+                retained=(row.get("expected_export_name"),row.get("expected_export_size"),
+                          row["expected_export_sha256"])
+                if expected_export is not None and retained!=expected_export:
+                    raise ValueError("Batch export snapshot binding changed")
+                expected_export=retained
+            # A durable publication-intent receipt binds the verified bytes
+            # AND the exact staged object. Matching content alone cannot prove
+            # that finalization published an independently created target.
+            # Never initiate a new transfer, overwrite or publish on this path.
+            if row.get("publication_pending") is True and (dest.exists() or dest.is_symlink()):
+                size,digest,stage_key=row.get("size"),row.get("sha256"),row.get("staging_file_key")
+                if (type(size) is not int or not 0<=size<=TRANSFER_LIMIT or
+                    row.get("bytes_sent")!=size or not isinstance(digest,str) or
+                    not re.fullmatch(r"[a-f0-9]{64}",digest) or
+                    not isinstance(stage_key,str) or not re.fullmatch(r"[a-f0-9]{64}",stage_key)):
+                    raise ValueError("Invalid publication recovery receipt")
+                require_destination()
+                verified_signature=_source_signature(dest.lstat())
+                if _digest_file(dest,size,cancel,file_key=stage_key)!=digest:
+                    raise ValueError("Existing destination checksum differs")
+                if cancel.is_set():
+                    raise InterruptedError("Cancelled")
+                require_destination()
+                if _source_signature(dest.lstat())!=verified_signature:
+                    raise ValueError("Published Windows file changed before recovery acknowledgement")
+                if part.exists() and not part.is_symlink() and part.samefile(dest):
+                    part.unlink()
+                _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
+                    "name":dest.name,"size":size,"sha256":digest,"verified":True,
+                    "direction":"phone_to_pc","transport":row.get("transport","unknown"),
+                    "reconciled_local":True})
+                return
+            offered=_export_list(route)
+            meta=next((x for x in offered if x["id"]==row["export_id"]),None)
+            if meta is None:raise ValueError("Selected phone export expired or was revoked")
+            size,digest=meta["size"],meta["sha256"]
+            if expected_export is not None and (meta["name"],size,digest)!=expected_export:
+                raise ValueError("Prepared export changed since batch admission")
+            if max_upload and size>max_upload:
+                raise ValueError("Configured Windows upload limit exceeded")
+            if row.get("sha256") and (row["sha256"]!=digest or row["size"]!=size):
+                raise ValueError("Retained export identity changed")
+            require_destination()
+            _update(key,state="transferring",size=size,sha256=digest,android_name=meta["name"],transport=route.route)
+            # Only the durable publication-intent path above may reconcile
+            # an already-published file. Matching bytes alone do not prove
+            # that Control published a pre-existing user file.
+            if dest.exists() or dest.is_symlink():
+                raise FileExistsError("Destination exists without verified publication intent; no overwrite")
+            else:
+                require_destination()
+                flags=os.O_RDWR|os.O_CREAT|os.O_EXCL|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)
+                if part.exists() or part.is_symlink():
+                    if not row.get("sha256"):
+                        raise ValueError("Unassociated partial file; no reuse")
+                    before=part.lstat()
+                    if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1:
+                        raise ValueError("Invalid partial file")
+                    fd=os.open(part,os.O_RDWR|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0))
+                    opened=os.fstat(fd)
+                    if (opened.st_dev,opened.st_ino)!=(before.st_dev,before.st_ino):
+                        os.close(fd);raise ValueError("Partial file changed")
+                else:
+                    if row.get("bytes_sent",0)>0:
+                        raise ValueError("Retained partial bytes unavailable")
+                    fd=os.open(part,flags,0o600)
+                with os.fdopen(fd,"r+b") as output:
+                    opened=os.fstat(output.fileno())
+                    stage_key=_file_object_key(opened)
+                    offset=row.get("bytes_sent",0)
+                    if not 0<=offset<=opened.st_size<=size:
+                        raise ValueError("Retained partial offset changed")
+                    if size-opened.st_size>shutil.disk_usage(dest.parent).free:
+                        raise OSError("Insufficient Windows storage to finish receiving this file")
+                    require_destination()
+                    checksum=_resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel,
+                                                   require_destination)
+                    require_destination()
+                    _update(key,bytes_sent=offset,recovered_bytes=offset,transport=route.route,
+                            staging_file_key=stage_key,prefix_sha256=checksum.hexdigest())
+                    # Bytes past the retained checkpoint were not committed
+                    # to the journal. Recover from the exact durable offset.
+                    if opened.st_size>offset:
+                        output.truncate(offset);output.flush();os.fsync(output.fileno())
+                    output.seek(offset)
+                    while offset<size:
+                        if cancel.is_set():raise InterruptedError("Cancelled")
+                        length=min(meta["chunk_max"],size-offset)
+                        chunk=_read_export_chunk(route,meta,offset,length)
+                        if cancel.is_set():raise InterruptedError("Cancelled")
+                        require_destination()
+                        output.write(chunk);output.flush();os.fsync(output.fileno())
+                        checksum.update(chunk);offset+=len(chunk)
+                        _update(key,bytes_sent=offset,transport=route.route,prefix_sha256=checksum.hexdigest())
+                    if checksum.hexdigest()!=digest:
+                        raise ValueError("Complete export checksum mismatch")
+                _update(key,state="verifying",bytes_sent=size)
+                if cancel.is_set():raise InterruptedError("Cancelled")
+                require_destination()
+                # Recheck the staged file itself, not just the streamed hash.
+                # Pin the exact metadata epoch across the durable intent write:
+                # file-object identity alone would accept same-inode edits.
+                verified_signature=_source_signature(part.lstat())
+                if _digest_file(part,size,cancel,file_key=stage_key)!=digest:
+                    raise ValueError("Staged Windows file checksum mismatch")
+                # Persist verified intent before the only publication step.
+                # A crash at any later instruction can be reconciled without
+                # dispatching an additional remote read or overwriting anything.
+                _update(key,publication_pending=True,transport=route.route)
+                if cancel.is_set():raise InterruptedError("Cancelled")
+                require_destination()
+                current=part.lstat()
+                if _file_object_key(current)!=stage_key or _source_signature(current)!=verified_signature:
+                    raise ValueError("Staged Windows file changed before publication")
+                _publish_export(part,dest)
+                require_destination()
+                if _digest_file(dest,size,threading.Event(),file_key=stage_key)!=digest:
+                    raise ValueError("Published Windows checksum mismatch")
+                require_destination()
+            _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
+                "name":dest.name,"size":size,"sha256":digest,"verified":True,
+                "direction":"phone_to_pc","transport":route.route})
+    except Exception as e:
+        # Keep committed bytes for an explicit resume. Never replay a
+        # publication, delete the original Android file or replace a target.
+        _update(key,state="outcome_unknown",error=type(e).__name__+": "+str(e)[:160])
+    finally:
+        with _guard:
+            _cancels.pop(key,None)
+            _active_sources.pop(key,None)
+
+def export_receive_id(export_id,dest):
+    destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
+    return hashlib.sha256(("phone-export:"+export_id+":"+destination_key).encode()).hexdigest()[:32]
+
+
+def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None,*,
+                         expected_pairing_key=None,expected_export=None,expected_destination_key=None,
+                         expected_destination_parent_key=None,require_new=False):
+    try:
+        dest=safe_path(data.pc_path)
+    except PermissionError as exc:
+        raise HTTPException(403,"Destination path access denied") from exc
+    try:
+        parent_key=_receive_parent_key(dest.parent)
+    except (OSError,ValueError) as exc:
+        raise HTTPException(422,"Select a Windows filename in an existing authorized directory") from exc
+    if dest.is_dir():
+        raise HTTPException(422,"Select a Windows filename in an existing authorized directory")
+    if expected_destination_parent_key is not None and parent_key!=expected_destination_parent_key:
+        raise HTTPException(409,"Batch destination directory changed before dispatch")
+    paired=phone_pairing()
+    if not paired:raise HTTPException(503,"Phone not paired")
+    destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
+    pairing_key=hashlib.sha256(paired["token"].encode()).hexdigest()
+    if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
+        raise HTTPException(409,"Batch phone authorization changed")
+    if expected_destination_key is not None and destination_key!=expected_destination_key:
+        raise HTTPException(409,"Batch destination changed before dispatch")
+    key=export_receive_id(data.export_id,dest)
+    # Explicit resume must prove the original export and exact destination
+    # before any queue entry, path creation or network transfer is possible.
+    if expected_id is not None and expected_id!=key:
+        raise HTTPException(409,"Choose the original prepared file and exact Windows destination")
+    with _guard:
+        prior=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+        if expected_id is not None and prior is None:
+            raise HTTPException(404,"Original export receipt unavailable; no new transfer submitted")
+        if prior is not None:
+            if require_new:
+                raise HTTPException(409,"Child receipt already exists; no batch dispatch")
+            if (prior.get("direction")!="phone_to_pc" or prior.get("export_id")!=data.export_id
+                or prior.get("destination_key")!=destination_key or prior.get("pairing_key")!=pairing_key):
+                raise HTTPException(409,"Retained export authorization changed")
+            if key in _cancels or prior.get("state")=="completed" or expected_id is None:
+                # A lost acknowledgement followed by the same Receive request
+                # is a status lookup, never permission to replay the operation.
+                return {"id":key,"status":prior["state"],"direction":"phone_to_pc"}
+            if prior.get("state")!="outcome_unknown":
+                raise HTTPException(409,"Retained export cannot resume")
+            if prior.get("destination_parent_key",parent_key)!=parent_key:
+                raise HTTPException(409,"Choose the original authorized Windows directory")
+        elif dest.exists() or dest.is_symlink():
+            raise HTTPException(409,"Destination already exists; choose a different filename")
+        if len(_cancels)>=3:
+            raise HTTPException(429,"Asterion Control transfer queue full")
+        for active in _active_sources.values():
+            if active[0]=="receive:"+destination_key:
+                raise HTTPException(409,"Destination has an active receive")
+        record=dict(prior or {"id":key,"direction":"phone_to_pc","export_id":data.export_id,
+            "destination_key":destination_key,"pairing_key":pairing_key,"pc_name":dest.name,
+            "bytes_sent":0,"size":0,"created_at":time.time(),"result":None},
+            destination_parent_key=parent_key,state="queued",error=None,updated_at=time.time())
+        if expected_export is not None:
+            record.update(expected_export_name=expected_export[0],expected_export_size=expected_export[1],
+                          expected_export_sha256=expected_export[2])
+        try:
+            saved=session_journal.save_transfer_receipt(record)
+            if saved.get("state")!="queued":raise RuntimeError("Retained receipt advanced")
+        except Exception as exc:
+            raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
+        _jobs[key]=record
+        cancel=threading.Event()
+        _cancels[key]=cancel
+        _active_sources[key]=("receive:"+destination_key,"receive:"+key)
+    try:
+        args=(key,dest,paired,cancel,safe_path,max_upload)
+        if expected_export is not None:args+=(expected_export,)
+        _workers.submit(_receive_export,*args)
+    except Exception:
+        with _guard:
+            _cancels.pop(key,None);_active_sources.pop(key,None)
+            _update(key,state="outcome_unknown",error="Receive worker unavailable")
+        raise HTTPException(503,"Receive worker unavailable")
+    return {"id":key,"status":"queued","direction":"phone_to_pc"}

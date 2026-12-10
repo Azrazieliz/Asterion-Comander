@@ -58,14 +58,33 @@ class CapabilitySurfaceTests(unittest.TestCase):
             'private void showWindowsIntelligence()',1)[0]
         connect=source.split('private View scrollDevices()',1)[1].split(
             'private View scrollTools()',1)[0]
-        for item in ("Asterion voice","Connected applications",
-                     "Private file transfer","Asterion Control updates"):
-            self.assertIn(item,tools)
-            self.assertNotIn(item,connect)
-        for item in ("Asterion intelligence","Incident investigation","Network & privacy"):
-            self.assertIn(item,tools)
-        self.assertIn('this::showPhoneAiChat',tools)
-        self.assertIn('this::showPhoneAiStatus',tools)
+        # The primary workspace is grouped by owner tasks, while diagnosis
+        # and model state have their own contextual subpages.
+        main_tools=tools.split("private void showWorkflowWorkspace()",1)[0]
+        for item in ('"Voice"','"Applications"','"Check for updates"','"Network & privacy"'):
+            self.assertIn(item,main_tools)
+        for route in ("this::showPhoneAiChat","this::showAssistantSettingsWorkspace",
+                      "this::showAppBridgeApprovals","this::showVpnVerification",
+                      "this::showWorkflowWorkspace"):
+            self.assertIn(route,main_tools)
+        # Development controls belong in their task context, not primary navigation.
+        self.assertNotIn("showCycleStatus",main_tools)
+        task_workspace=tools.split("private void showWorkflowWorkspace()",1)[1].split(
+            "private void showRemoteWorkspaces()",1)[0]
+        self.assertIn('"Development cycles"',task_workspace)
+        self.assertIn('page.dialog.dismiss();showCycleStatus();',task_workspace)
+        for internal in ('showRemoteSection("nexus")','showRemoteSection("transfers")',
+                         "this::promptWifiTransfer","this::promptPhoneExport"):
+            self.assertNotIn(internal,main_tools)
+        # UI removal must not remove the transfer implementation.
+        self.assertIn("private void promptWifiTransfer()",source)
+        self.assertIn("private void promptPhoneExport()",source)
+        self.assertIn("WorkflowRunnerUi.show(this)",tools)
+        self.assertIn('showRemoteSection("workflows")',tools)
+        self.assertIn("showPhoneAiStatus()",tools)
+        self.assertIn("this::showSupportWorkspace",source)
+        self.assertNotIn("Test speaker and microphone now",main_tools)
+        self.assertNotIn("Check app diagnostic coverage",main_tools)
         self.assertIn('private void showWindowsIntelligence()',source)
         self.assertIn('"/api/v1/intelligence/capabilities"',source)
         self.assertIn('new Intent(this,AssistantActivity.class)',source)
@@ -79,8 +98,14 @@ class CapabilitySurfaceTests(unittest.TestCase):
         self.assertIn(".authbar,.notice,.tabs{display:none!important}",text)
         for item in ('showRemoteSection("desktop")',
                      'showRemoteSection("android")',
-                     'showRemoteSection("diagnostics")'):
+                     'showRemoteSection("diagnostics")',
+                     'showRemoteSection("workflows")'):
             self.assertIn(item,text)
+        self.assertNotIn('showRemoteSection("nexus")',text)
+        self.assertNotIn('showRemoteSection("transfers")',text)
+        html=(ROOT/"asterion_remote/static/index.html").read_text("utf8")
+        self.assertIn('data-page="nexus" hidden',html)
+        self.assertIn('data-page="transfers" hidden',html)
         self.assertIn("showPage(",text)
         self.assertIn("JSONObject.quote(pendingRemoteSection)",text)
 

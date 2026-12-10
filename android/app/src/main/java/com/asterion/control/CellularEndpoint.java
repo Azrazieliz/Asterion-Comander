@@ -32,9 +32,9 @@ final class CellularEndpoint {
   final String host;
   final int port;
   final SSLSocketFactory factory;
-  final boolean literal;
-  private CellularEndpoint(String host,int port,SSLSocketFactory factory,boolean literal){
-    this.host=host;this.port=port;this.factory=factory;this.literal=literal;
+  final boolean literal,ipv4;
+  private CellularEndpoint(String host,int port,SSLSocketFactory factory,boolean literal,boolean ipv4){
+    this.host=host;this.port=port;this.factory=factory;this.literal=literal;this.ipv4=ipv4;
   }
   static boolean isCellular(ConnectivityManager manager,Network network){
     NetworkCapabilities c=manager==null||network==null?null:manager.getNetworkCapabilities(network);
@@ -49,9 +49,11 @@ final class CellularEndpoint {
   List<InetAddress> addresses(Network network)throws IOException{
     List<InetAddress> addresses=new ArrayList<>();
     for(InetAddress address:network.getAllByName(host)){
-      if(globalV6(address)&&!addresses.contains(address))addresses.add(address);
+      if((globalV6(address)||ipv4&&address instanceof java.net.Inet4Address&&
+          !VpnEvidencePolicy.observedPublicAddress(address.getHostAddress(),false).isEmpty())&&
+          !addresses.contains(address))addresses.add(address);
     }
-    if(addresses.isEmpty())throw new IOException("Owner endpoint has no global IPv6 address");
+    if(addresses.isEmpty())throw new IOException("Owner endpoint has no enabled public address");
     return addresses;
   }
 
@@ -87,6 +89,11 @@ final class CellularEndpoint {
     JSONObject cfg=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
     int version=cfg.getInt("version");
     boolean literal=version==1;
+    Object ipv4Value=cfg.opt("allow_ipv4");
+    if(cfg.has("allow_ipv4")&&!(ipv4Value instanceof Boolean))
+      throw new IOException("Invalid owner IPv4 permission");
+    boolean ipv4=Boolean.TRUE.equals(ipv4Value);
+    if(ipv4&&version!=2)throw new IOException("Owner IPv4 permission requires a DNS identity");
     String host;
     InetAddress ip=null;
     if(literal){
@@ -132,6 +139,6 @@ final class CellularEndpoint {
     };
     SSLContext tls=SSLContext.getInstance("TLS");
     tls.init(null,new TrustManager[]{trust},null);
-    return new CellularEndpoint(host,port,tls.getSocketFactory(),literal);
+    return new CellularEndpoint(host,port,tls.getSocketFactory(),literal,ipv4);
   }
 }

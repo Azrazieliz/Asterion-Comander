@@ -1,14 +1,22 @@
 name: Control composable Android interface acceptance
 on:
   push:
-    branches: [ai-candidate/native-interfaces-20261130]
+    branches: [ai-candidate/native-interfaces-20261130, work/control-owner-audit-corrections-20261204]
   workflow_dispatch:
+    inputs:
+      public_browser_benchmark:
+        description: Run only the opt-in Asterion Browser Shield off/on Turtlecute public benchmark
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   verify-interface:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      RUN_PUBLIC_BROWSER_BENCHMARK: ${{ inputs.public_browser_benchmark == true || (github.event_name == 'push' && github.ref == 'refs/heads/work/control-owner-audit-corrections-20261204' && contains(github.event.head_commit.message, '[turtlecute]')) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,8 +42,11 @@ jobs:
           test -s "$SDK/platforms/android-37.0/android.jar"
       - name: Build isolated debug packages
         working-directory: android
-        run: gradle --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Verify rendered values, encrypted restoration and explicit review on Android
+        run: |
+          bash ../scripts/run_gradle_with_maven_retry.sh \
+            -PcontrolPublicBrowserBenchmark="$RUN_PUBLIC_BROWSER_BENCHMARK" \
+            :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify Android native interface or opt-in public browser benchmark
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -44,14 +55,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            mkdir -p evidence
-            adb install android/app/build/outputs/apk/debug/app-debug.apk
-            adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w -r com.asterion.control.test/com.asterion.control.AssistantInterfaceProbe > evidence/native-interface.txt
-            cat evidence/native-interface.txt
-            grep -Fx 'INSTRUMENTATION_RESULT: stream=native_interface_passed' evidence/native-interface.txt
-            grep -Fx 'INSTRUMENTATION_CODE: -1' evidence/native-interface.txt
+          script: bash scripts/run_control_android_interface.sh
       - name: Retain actual Android receipt
         uses: actions/upload-artifact@v4
         if: always()
