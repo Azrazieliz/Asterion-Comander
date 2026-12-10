@@ -20,7 +20,7 @@ from .phone_bridge import load as load_registered_phone
 router=APIRouter()
 WORKER="ws://127.0.0.1:8911/api/v1/stream/desktop"
 MAX_FRAME=4_000_008
-MAX_COMMAND=160_000
+MAX_COMMAND=1_000_000  # 131072 UTF-16 units, including worst-case JSON escaping
 AUTH_RECHECK_SECONDS=.5
 _ACTIVE=False
 

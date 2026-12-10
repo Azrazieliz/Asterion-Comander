@@ -10,6 +10,30 @@ let liveTarget=null,liveRequestId=0,liveStarted=0,screenEpoch=0;
 const FRAME_MAX_AGE=5000,STREAM_START_GRACE=10000;
 const decodedQueues=new WeakMap();
 const livePending=new Map();
+const DESKTOP_TEXT_LIMIT=131072;
+let desktopDraftRevision=0;
+let desktopZoom={zoom:1,x:0,y:0};
+let desktopRaster='';
+function desktopZoomTransform(state,oldX,oldY,newX,newY,ratio,iw,ih,vw,vh){
+ if(![oldX,oldY,newX,newY,ratio,iw,ih,vw,vh,state.zoom,state.x,state.y].every(Number.isFinite)||
+    ratio<=0||iw<=0||ih<=0||vw<=0||vh<=0||state.zoom<1||state.zoom>5)return state;
+ const zoom=Math.max(1,Math.min(5,state.zoom*ratio)),factor=zoom/state.zoom;
+ const bound=(v,n)=>Math.max(-n,Math.min(n,v));
+ return {zoom,x:bound(newX-(oldX-state.x)*factor,Math.max(0,(iw*zoom-vw)/2)),
+              y:bound(newY-(oldY-state.y)*factor,Math.max(0,(ih*zoom-vh)/2))};
+}
+function applyDesktopZoom(){
+ const img=$('#desktop-image'),label=$('#desktop-zoom-level');
+ if(img)img.style.transform='translate('+desktopZoom.x+'px,'+desktopZoom.y+'px) scale('+desktopZoom.zoom+')';
+ if(label)label.textContent=Math.round(desktopZoom.zoom*100)+'%';
+}
+function resetDesktopZoom(){desktopZoom={zoom:1,x:0,y:0};applyDesktopZoom();}
+function updateDesktopDraft(){
+ const field=$('#desktop-text'),count=$('#desktop-draft-count');
+ if(!field||!count)return;
+ count.textContent=field.value.length+' / '+DESKTOP_TEXT_LIMIT;
+}
+function desktopDraftStatus(message){const label=$('#desktop-draft-status');if(label)label.textContent=message;}
 function clearPendingInputs(error){
   for(const [id,entry] of livePending){clearTimeout(entry.timeout);entry.reject(error);}
   livePending.clear();
@@ -116,6 +140,7 @@ function freshFrame(img,now=performance.now()){
  return Number.isFinite(age)&&age>=0&&age<=FRAME_MAX_AGE&&img.complete&&img.naturalWidth>0&&img.naturalHeight>0&&img.classList.contains('shown');
 }
 function invalidateFrame(img,placeholder,key,message){
+ if(img.id==='desktop-image'){desktopRaster='';resetDesktopZoom();}
  const q=frameQueue(img);q.generation++;q.lastAt=-1;
  if(q.pending){q.pending.resolve(false);q.pending=null;}
  if(q.displayed){URL.revokeObjectURL(q.displayed);q.displayed=null;}
@@ -167,7 +192,12 @@ async function drainFrameQueue(img,q){
     if(previous&&previous!==q.displayed)URL.revokeObjectURL(previous);
     state[task.key]=q.displayed;img.dataset.objectUrl=q.displayed;img.dataset.frameAt=String(task.at);
     if(task.frameId!==null)img.dataset.frameId=String(task.frameId);
-    img.classList.add('shown');$(task.placeholder).style.display='none';task.resolve(true);
+    img.classList.add('shown');
+    if(img.id==='desktop-image'){
+      const raster=img.naturalWidth+'x'+img.naturalHeight;
+      if(raster!==desktopRaster){desktopRaster=raster;resetDesktopZoom();}
+    }
+    $(task.placeholder).style.display='none';task.resolve(true);
    }catch(error){
     if(object&&img.src===object){
      img.dataset.frameAt='';img.classList.remove('shown');img.removeAttribute('src');
@@ -759,6 +789,10 @@ function startLive(){
  ws.onerror=()=>{};
 }
 function screenCoords(img,ev){
+ if(img.id==='desktop-image'){
+  const area=$('#desktop-viewport').getBoundingClientRect();
+  if(ev.clientX<area.left||ev.clientY<area.top||ev.clientX>=area.right||ev.clientY>=area.bottom)return null;
+ }
  const r=img.getBoundingClientRect(),width=img.naturalWidth,height=img.naturalHeight;
  if(!img.complete||!width||!height||r.width<=0||r.height<=0)return null;
  const scale=Math.min(r.width/width,r.height/height);
@@ -784,8 +818,23 @@ function previewGesture(action,begin,end,elapsed,width,height,info){
 }
 function bindPointer(img,mode){
  let pressed=null;
- const fresh=()=>freshFrame(img);
+ const fresh=()=>freshFrame(img),pointers=new Map();
+ let multi=false,previousPinch=null;
+ const pinch=()=>{
+   if(pointers.size!==2)return null;
+   const [a,b]=Array.from(pointers.values()),view=$('#desktop-viewport'),r=view.getBoundingClientRect();
+   const cx=r.left+view.clientLeft+view.clientWidth/2,cy=r.top+view.clientTop+view.clientHeight/2;
+   return {x:(a.x+b.x)/2-cx,y:(a.y+b.y)/2-cy,span:Math.hypot(a.x-b.x,a.y-b.y)};
+ };
  img.addEventListener('pointerdown',ev=>{
+   if(mode==='desktop'){
+     if(!fresh())return;
+     pointers.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+     img.setPointerCapture(ev.pointerId);
+     if(pointers.size>1||multi||!ev.isPrimary){
+       multi=true;pressed=null;previousPinch=pinch();return;
+     }
+   }
    const point=screenCoords(img,ev);
    if(!point||!fresh()||!ev.isPrimary){pressed=null;return;}
    const frameId=Number(img.dataset.frameId);
@@ -795,9 +844,30 @@ function bindPointer(img,mode){
      monitor:Number($('#desktop-monitor').value),device:state.device,page:state.page};
    img.setPointerCapture(ev.pointerId);
  });
- img.addEventListener('pointercancel',()=>{pressed=null;});
- img.addEventListener('lostpointercapture',()=>{pressed=null;});
+ img.addEventListener('pointermove',ev=>{
+   if(mode!=='desktop'||!pointers.has(ev.pointerId))return;
+   pointers.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+   if(!multi)return;
+   const next=pinch();
+   if(next&&previousPinch&&previousPinch.span>4&&next.span>4&&fresh()){
+     const view=$('#desktop-viewport');
+     desktopZoom=desktopZoomTransform(desktopZoom,previousPinch.x,previousPinch.y,next.x,next.y,next.span/previousPinch.span,
+       img.offsetWidth,img.offsetHeight,view.clientWidth,view.clientHeight);
+     applyDesktopZoom();
+   }
+   previousPinch=next;
+ });
+ const cancelPointer=ev=>{
+   pressed=null;pointers.delete(ev.pointerId);previousPinch=null;
+   if(pointers.size===0)multi=false;
+ };
+ img.addEventListener('pointercancel',cancelPointer);
+ img.addEventListener('lostpointercapture',ev=>{if(pointers.has(ev.pointerId)||pressed?.pointer===ev.pointerId)cancelPointer(ev);});
  img.addEventListener('pointerup',async ev=>{
+   if(mode==='desktop'){
+     pointers.delete(ev.pointerId);
+     if(multi){pressed=null;previousPinch=null;if(pointers.size===0)multi=false;return;}
+   }
    if(!pressed||pressed.pointer!==ev.pointerId)return;
    const begin=pressed;pressed=null;
    const end=screenCoords(img,ev);
@@ -889,17 +959,27 @@ async function submitRemoteText(source){
  if(!screenVisible())throw Error('Remote screen is not active. No input was sent.');
  const draft=field.value;
  if(!draft)return false;
+ if(source==='desktop'&&draft.length>DESKTOP_TEXT_LIMIT)throw Error('Windows text is limited to 131072 characters per message.');
+ const revision=desktopDraftRevision;
  const context={token:state.token,device:state.device,page:state.page};
  if(!context.token||context.page!==(source==='desktop'?'desktop':'android')||
     source==='phone'&&context.device!=='native')throw Error('Connect the selected device first');
  button.disabled=true;
+ if(source==='desktop')desktopDraftStatus('Sending · awaiting Windows acknowledgement…');
  try{
   const result=source==='desktop'?await request('/input',{method:'POST',body:{action:'type',text:draft}}):
     await controlInput(source,{action:'type',text:draft});
   if(result?.ok!==true)throw Error('Input was not acknowledged; inspect the device before retrying');
-  if(state.token===context.token&&state.device===context.device&&state.page===context.page&&field.value===draft)
+  if(state.token===context.token&&state.device===context.device&&state.page===context.page&&field.value===draft&&
+     (source!=='desktop'||revision===desktopDraftRevision)){
    field.value='';
+   if(source==='desktop'){desktopDraftRevision++;updateDesktopDraft();}
+  }
+  if(source==='desktop')desktopDraftStatus('Windows acknowledged the text.');
   return true;
+ }catch(error){
+  if(source==='desktop')desktopDraftStatus('Input unconfirmed · draft retained. Inspect Windows before retrying.');
+  throw error;
  }finally{button.disabled=false;}
 }
 // END acknowledged remote text submission
@@ -1520,6 +1600,10 @@ bind('#desktop-enter',()=>desktopKey('enter'));
 bind('#desktop-escape',()=>desktopKey('esc'));
 bind('#desktop-right',()=>{state.desktopRight=!state.desktopRight;$('#desktop-right').textContent='Right-click mode: '+(state.desktopRight?'ON':'OFF')});
 bind('#desktop-type',()=>submitRemoteText('desktop'));
+bind('#desktop-zoom-reset',resetDesktopZoom);
+$('#desktop-text').addEventListener('input',()=>{desktopDraftRevision++;updateDesktopDraft();});
+window.addEventListener('resize',resetDesktopZoom);
+updateDesktopDraft();
 document.querySelectorAll('[data-android-key]').forEach(b=>b.addEventListener('click',()=>androidAction({action:'key',key:b.dataset.androidKey}).catch(e=>toast(e.message))));
 bind('#android-type',()=>submitRemoteText('phone'));
 bind('#android-pair',async()=>{const address=prompt('Wireless debugging pairing address (IP:pairing-port):');if(!address)return;const code=prompt('Six-digit pairing code shown on your phone:');if(!code)return;const result=await request('/android/pair',{method:'POST',body:{address,code}});toast(result.output);await discover();});

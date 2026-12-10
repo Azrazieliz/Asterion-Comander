@@ -81,3 +81,24 @@ def test_native_focus_must_exist_and_remain_current_through_os_submission():
     with pytest.raises(RuntimeError,match="nothing submitted"):
         native._send_units([ord("y")],send,lambda:None)
     assert submitted==[2]
+
+
+def test_french_keyboard_punctuation_exact_unicode_events():
+    text="! § @ # € à ç é œ « » —\nDeuxième ligne"
+    units=native._utf16_units(text)
+    assert units[0]==0x21 and units[2]==0xA7
+    recorded=[]
+    def send(size,events,abi):
+        recorded.extend((events[i].u.ki.wVk,events[i].u.ki.wScan,events[i].u.ki.dwFlags)
+                        for i in range(0,size,2))
+        return size
+    assert native._send_units(units,send,lambda:(10,20,30,40),pause=lambda _:None)==len(units)
+    assert recorded==[(0,unit,native.KEYEVENTF_UNICODE) for unit in units]
+
+def test_native_display_message_budget_admits_full_unicode_text():
+    import json
+    from asterion_remote.native_desktop_relay import MAX_COMMAND
+    # JSON's escaped control characters are the worst case per UTF-16 unit.
+    envelope={"type":"input","id":"a"*32,"frame_id":1,
+              "payload":{"action":"type","monitor":1,"text":"\u0001"*native.MAX_TEXT_CHARS}}
+    assert len(json.dumps(envelope).encode("utf-8"))<=MAX_COMMAND

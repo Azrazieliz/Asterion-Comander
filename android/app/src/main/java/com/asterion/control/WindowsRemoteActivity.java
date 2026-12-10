@@ -6,6 +6,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.text.Editable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Bundle;
@@ -59,6 +64,13 @@ public final class WindowsRemoteActivity extends Activity {
   private long gestureFrame=0,gestureTime=0;
   private int[] gestureStart;
   private float gestureX,gestureY;
+  private final DesktopViewport viewport=new DesktopViewport();
+  private boolean multiTouch=false;
+  private float pinchX,pinchY,pinchSpan;
+  private TextView zoomLabel,draftCount;
+  private EditText quickText;
+  private Button quickSend;
+  private long draftRevision=0;
 
   private int dp(float value){return DesignSystem.dp(this,value);}
   private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
@@ -79,20 +91,34 @@ public final class WindowsRemoteActivity extends Activity {
 
   @Override public void onCreate(Bundle saved){
     super.onCreate(saved);
+    DesignSystem.configure(this);
+    getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     pcPrefs=getSharedPreferences("control",MODE_PRIVATE);agentPrefs=getSharedPreferences("agent",MODE_PRIVATE);
     manager=getSystemService(ConnectivityManager.class);
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-    root.setBackgroundColor(DesignSystem.BG);root.setPadding(dp(10),dp(10),dp(10),dp(8));
+    root.setBackgroundColor(DesignSystem.BG);root.setPadding(dp(12),dp(10),dp(12),dp(8));
     LinearLayout header=row();button(header,"Back",this::finish);
-    TextView title=label("Windows remote display",19,DesignSystem.TEXT);
-    header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout heading=DesignSystem.vertical(this);
+    heading.setPadding(dp(8),0,dp(8),0);
+    heading.addView(DesignSystem.eyebrow(this,"REMOTE VIEW"));
+    heading.addView(DesignSystem.text(this,"Windows desktop",20,DesignSystem.TEXT,true));
+    header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
     button(header,"Reconnect",this::loadMonitors);root.addView(header);
     status=label("Connecting to your paired computer…",12,DesignSystem.MUTED);
     status.setPadding(dp(7),dp(9),dp(7),dp(9));root.addView(status);
     selector=new Spinner(this);selector.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,10));
     root.addView(selector,new LinearLayout.LayoutParams(-1,dp(46)));
-    image=new ImageView(this);image.setBackgroundColor(0xFF080B10);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    image.setContentDescription("Live Windows screen");root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
+    image=new ImageView(this);image.setBackground(DesignSystem.shape(this,0xFF080B10,DesignSystem.EDGE,16));
+    image.setClipToOutline(true);image.setScaleType(ImageView.ScaleType.MATRIX);
+    image.setContentDescription("Live Windows screen. Pinch to zoom and use two fingers to pan.");
+    LinearLayout.LayoutParams displayParams=new LinearLayout.LayoutParams(-1,0,1);
+    displayParams.setMargins(0,dp(8),0,0);root.addView(image,displayParams);
+    image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l!=orr-ol||b-t!=ob-ot){gestureStart=null;updateViewport();}});
+    LinearLayout zoomBar=row();
+    zoomLabel=label("100% · Pinch to zoom",12,DesignSystem.MUTED);
+    zoomBar.addView(zoomLabel,new LinearLayout.LayoutParams(0,-2,1));
+    button(zoomBar,"Reset zoom",()->{gestureStart=null;viewport.reset();updateViewport();});
+    root.addView(zoomBar);
     controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);
     LinearLayout pointer=strip(controls);
     Button mode=new Button(this);mode.setAllCaps(false);mode.setText("Tap: left");mode.setTextColor(DesignSystem.TEXT);
@@ -100,7 +126,7 @@ public final class WindowsRemoteActivity extends Activity {
     pointer.addView(mode,new LinearLayout.LayoutParams(-2,dp(42)));
     mode.setOnClickListener(v->{tapMode=(tapMode+1)%3;mode.setText(new String[]{"Tap: left","Tap: right","Tap: double"}[tapMode]);});
     button(pointer,"Scroll ↑",()->scroll(3));button(pointer,"Scroll ↓",()->scroll(-3));
-    button(pointer,"Type",this::typeText);
+    button(pointer,"Fit screen",()->{gestureStart=null;viewport.reset();updateViewport();});
     LinearLayout keys=strip(controls);
     for(String k:new String[]{"enter","esc","tab","backspace","left","right","up","down","delete"})
       button(keys,k,()->key("press",k));
@@ -108,6 +134,33 @@ public final class WindowsRemoteActivity extends Activity {
     button(keys,"Paste",()->key("hotkey","ctrl","v"));
     button(keys,"Switch",()->key("hotkey","alt","tab"));
     root.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout composer=DesignSystem.card(this);
+    composer.setPadding(dp(12),dp(10),dp(12),dp(10));
+    composer.addView(DesignSystem.eyebrow(this,"QUICK INPUT"));
+    quickText=new EditText(this);
+    quickText.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    quickText.setSingleLine(false);quickText.setMinLines(3);quickText.setMaxLines(7);
+    quickText.setGravity(Gravity.TOP|Gravity.START);
+    quickText.setHint("Write or paste text for Windows");
+    quickText.setTextSize(15);quickText.setTextColor(DesignSystem.TEXT);quickText.setHintTextColor(DesignSystem.MUTED);
+    quickText.setPadding(dp(12),dp(10),dp(12),dp(10));
+    quickText.setBackground(DesignSystem.shape(this,DesignSystem.BG,DesignSystem.EDGE,12));
+    quickText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(DesktopTextDraft.MAX_CHARS)});
+    quickText.setHorizontallyScrolling(false);quickText.setVerticalScrollBarEnabled(true);
+    composer.addView(quickText,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout footer=row();
+    draftCount=label("0 / 131072",11,DesignSystem.MUTED);
+    footer.addView(draftCount,new LinearLayout.LayoutParams(0,-2,1));
+    quickSend=button(footer,"Send →",this::sendQuickText);
+    quickSend.setTextColor(android.graphics.Color.WHITE);
+    quickSend.setBackground(DesignSystem.gradient(this,0xFF6546C7,0xFF357CA6,12));
+    quickText.addTextChangedListener(new TextWatcher(){
+      public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+      public void onTextChanged(CharSequence value,int start,int before,int count){draftRevision++;refreshQuickComposer();}
+      public void afterTextChanged(Editable value){}
+    });
+    composer.addView(footer);root.addView(composer,new LinearLayout.LayoutParams(-1,-2));
+    refreshQuickComposer();
     setContentView(root);
     selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
       public void onNothingSelected(AdapterView<?> p){}
@@ -137,9 +190,11 @@ public final class WindowsRemoteActivity extends Activity {
   private void note(String text){status.setText(uncertainInput?text+" · Previous input unconfirmed; inspect the screen before acting.":text);}
   private void clearImage(){
     gestureStart=null;gestureFrame=0;
+    multiTouch=false;pinchSpan=0;viewport.configure(0,0,0,0);
     image.setImageDrawable(null);
+    updateViewport();
     // RenderThread can still own the old drawable. Do not recycle a displayed bitmap.
-    displayed=null;
+    displayed=null;refreshQuickComposer();
   }
   private void stopCurrent(){
     Connection old=current;current=null;
@@ -275,6 +330,7 @@ public final class WindowsRemoteActivity extends Activity {
     volatile OutputStream output;
     volatile boolean closed=false;
     volatile String pending=null;
+    DesktopTextDraft pendingDraft;
     boolean bound=false;long lastSequence=0;
     final long openedAt=SystemClock.elapsedRealtime();
     volatile long lastFrameAt=0;
@@ -316,7 +372,7 @@ public final class WindowsRemoteActivity extends Activity {
     }
     void sendJson(JSONObject value)throws Exception{
       byte[] raw=value.toString().getBytes(StandardCharsets.UTF_8);
-      if(raw.length>160000||!valid()||output==null)throw new IOException("Desktop session unavailable");
+      if(raw.length>DesktopTextDraft.MAX_WIRE_BYTES||!valid()||output==null)throw new IOException("Desktop session unavailable");
       PhoneDirectMcp.writeMasked(output,1,raw);
     }
     void read(){
@@ -344,8 +400,14 @@ public final class WindowsRemoteActivity extends Activity {
               ui.post(()->{
                 if(current!=this||!id.equals(pending))return;
                 pending=null;
-                if(applied)note("Input acknowledged by Windows · "+monitor.label());
-                else {uncertainInput=true;terminate("Input not confirmed. Restoring the display…");}
+                DesktopTextDraft submitted=pendingDraft;pendingDraft=null;
+                if(applied){
+                  if(submitted!=null&&submitted.consume(quickText.getText().toString(),draftRevision,true))
+                    quickText.setText("");
+                  note(submitted==null?"Input acknowledged by Windows · "+monitor.label():
+                    "Text acknowledged by Windows · "+monitor.label());
+                }else {uncertainInput=true;terminate("Input not confirmed. Draft retained; inspect Windows before retrying.");}
+                refreshQuickComposer();
               });continue;
             }
             if("error".equals(type)){reason="Windows display or input changed. Reconnect to verify the current screen.";break;}
@@ -363,6 +425,7 @@ public final class WindowsRemoteActivity extends Activity {
             options.inSampleSize*=2;
           Bitmap pixels=BitmapFactory.decodeByteArray(frame.payload,8,frame.payload.length-8,options);
           if(pixels==null)throw new IOException("Desktop pixels could not be decoded");
+          pixels.setDensity(Bitmap.DENSITY_NONE);
           lastSequence=sequence;
           FrameData frameData=new FrameData(sequence,pixels);
           synchronized(latest){
@@ -385,6 +448,7 @@ public final class WindowsRemoteActivity extends Activity {
       if(frame!=null){
         if(valid()){
           boolean first=displayed==null;displayed=frame;image.setImageBitmap(frame.bitmap);
+          updateViewport();refreshQuickComposer();
           if(first){retry.reset();note("Live · "+monitor.label());}
         }else frame.bitmap.recycle();
       }
@@ -396,19 +460,24 @@ public final class WindowsRemoteActivity extends Activity {
       stopCurrent();retry.failed(SystemClock.elapsedRealtime());note(reason);
     }
     void dispatch(JSONObject payload,long frameId,long received)throws Exception{
+      dispatch(payload,frameId,received,null);
+    }
+    void dispatch(JSONObject payload,long frameId,long received,DesktopTextDraft draft)throws Exception{
       if(!valid()||output==null||pending!=null||SystemClock.elapsedRealtime()-received>1800)
         throw new IOException("Current display and previous acknowledgement required");
       String id=UUID.randomUUID().toString().replace("-","");
       JSONObject request=new JSONObject().put("type","input").put("id",id).put("frame_id",frameId)
         .put("payload",payload.put("monitor",monitor.index));
-      pending=id;uncertainInput=false;note("Applying input…");
+      pending=id;pendingDraft=draft;uncertainInput=false;
+      note(draft==null?"Applying input…":"Sending text · awaiting Windows acknowledgement…");
+      refreshQuickComposer();
       writer.execute(()->{
         try{
           if(!id.equals(pending)||SystemClock.elapsedRealtime()-received>1800)throw new IOException("Displayed frame expired");
           sendJson(request);
         }catch(Exception error){ui.post(()->terminate("Input not confirmed. Reconnect; no replay."));}
       });
-      ui.postDelayed(()->{if(current==this&&id.equals(pending))terminate("Input outcome unknown. Reconnect and inspect the screen; no replay.");},7000);
+      ui.postDelayed(()->{if(current==this&&id.equals(pending))terminate("Input outcome unknown. Draft retained. Inspect the screen; no replay.");},draft==null?7000:draft.ackTimeout());
     }
   }
 
@@ -418,12 +487,41 @@ public final class WindowsRemoteActivity extends Activity {
   private int[] point(MotionEvent event){
     Connection c=current;FrameData f=displayed;
     if(c==null||f==null)return null;
-    return RemoteMonitorGeometry.point(event.getX(),event.getY(),image.getWidth(),image.getHeight(),
-      f.bitmap.getWidth(),f.bitmap.getHeight(),c.monitor.width,c.monitor.height);
+    return viewport.point(event.getX(),event.getY(),c.monitor.width,c.monitor.height);
+  }
+  private void updateViewport(){
+    if(image==null)return;
+    FrameData f=displayed;
+    if(f!=null&&image.getDrawable()!=null){
+      viewport.configure(image.getWidth(),image.getHeight(),f.bitmap.getWidth(),f.bitmap.getHeight());
+      Matrix matrix=new Matrix();matrix.setScale((float)viewport.scale(),(float)viewport.scale());
+      matrix.postTranslate((float)viewport.left(),(float)viewport.top());image.setImageMatrix(matrix);
+    }
+    if(zoomLabel!=null)zoomLabel.setText(Math.round(viewport.zoom*100)+"% · Pinch / two-finger pan");
+  }
+  private void readPinch(MotionEvent e,boolean apply){
+    if(e.getPointerCount()!=2){pinchSpan=0;return;}
+    float x=(e.getX(0)+e.getX(1))/2,y=(e.getY(0)+e.getY(1))/2;
+    float span=(float)Math.hypot(e.getX(0)-e.getX(1),e.getY(0)-e.getY(1));
+    if(apply&&pinchSpan>dp(4)&&span>dp(4)&&fresh()){
+      viewport.transform(pinchX,pinchY,x,y,span/pinchSpan);updateViewport();
+    }
+    pinchX=x;pinchY=y;pinchSpan=span;
   }
   private boolean touch(View view,MotionEvent event){
-    if(event.getPointerCount()!=1||event.getActionMasked()==MotionEvent.ACTION_CANCEL){gestureStart=null;return true;}
-    if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+    int eventType=event.getActionMasked();
+    if(eventType==MotionEvent.ACTION_CANCEL){gestureStart=null;multiTouch=false;pinchSpan=0;return true;}
+    if(eventType==MotionEvent.ACTION_POINTER_DOWN){
+      multiTouch=true;gestureStart=null;readPinch(event,false);return true;
+    }
+    if(multiTouch||event.getPointerCount()>1){
+      gestureStart=null;
+      if(eventType==MotionEvent.ACTION_MOVE)readPinch(event,true);
+      if(eventType==MotionEvent.ACTION_POINTER_UP)pinchSpan=0;
+      if(eventType==MotionEvent.ACTION_UP){multiTouch=false;pinchSpan=0;}
+      return true;
+    }
+    if(eventType==MotionEvent.ACTION_DOWN){
       if(!fresh()||current.pending!=null){gestureStart=null;return true;}
       gestureStart=point(event);gestureFrame=displayed.id;gestureTime=displayed.received;
       gestureX=event.getX();gestureY=event.getY();return true;
@@ -462,18 +560,20 @@ public final class WindowsRemoteActivity extends Activity {
       action(new JSONObject().put("action",mode).put("keys",keys));
     }catch(Exception ignored){}
   }
-  private void typeText(){
-    if(!fresh()||current.pending!=null){note("Wait for a fresh Windows display.");return;}
-    final Connection target=current;
-    EditText field=new EditText(this);field.setHint("Text to enter on Windows");field.setTextColor(DesignSystem.TEXT);
-    field.setSingleLine(false);
-    new AlertDialog.Builder(this).setTitle("Enter text on Windows").setView(field)
-      .setPositiveButton("Send",(dialog,which)->{
-        try{
-          if(current!=target||!target.valid()){note("Display changed. Reopen text entry on the intended monitor.");return;}
-          String value=field.getText().toString();if(!value.isEmpty())action(new JSONObject().put("action","type").put("text",value));
-        }
-        catch(Exception ignored){}
-      }).setNegativeButton("Cancel",null).show();
+  private void refreshQuickComposer(){
+    if(quickText==null||quickSend==null||draftCount==null)return;
+    int count=quickText.length();
+    draftCount.setText(count+" / "+DesktopTextDraft.MAX_CHARS);
+    Connection c=current;
+    boolean enabled=count>0&&count<=DesktopTextDraft.MAX_CHARS&&fresh()&&c!=null&&c.pending==null;
+    quickSend.setEnabled(enabled);quickSend.setAlpha(enabled?1f:.45f);
+  }
+  private void sendQuickText(){
+    try{
+      Connection c=current;
+      if(!fresh()||c==null||c.pending!=null)throw new IOException("Fresh display required");
+      DesktopTextDraft draft=new DesktopTextDraft(quickText.getText().toString(),draftRevision);
+      c.dispatch(new JSONObject().put("action","type").put("text",draft.value),displayed.id,displayed.received,draft);
+    }catch(Exception e){note("Text not sent. Draft retained; wait for a fresh Windows display.");}
   }
 }

@@ -144,3 +144,21 @@ body.embedded .transfer-intro{display:block!important}
 
 /* Internal service views are retained for machine/developer qualification, not ordinary navigation. */
 .tabs button[hidden]{display:none!important}
+
+/* Refined remote workspace: full-width expandable composer and local zoom. */
+#desktop-viewport{isolation:isolate;touch-action:none}
+#desktop-image{transform-origin:center center;will-change:transform;touch-action:none;max-width:100%;max-height:100%}
+#desktop-viewport .screen-meta{pointer-events:none}
+#desktop-viewport .placeholder{pointer-events:none}
+#desktop .screen-settings{margin-bottom:4px;gap:8px}
+#desktop .screen-settings .zoom-level{display:inline-flex;align-items:center;padding:6px 9px;border-radius:20px;background:#232d46;color:var(--violet);font-size:12px;font-variant-numeric:tabular-nums}
+#desktop .screen-settings .zoom-reset{padding:7px 12px;min-height:34px;border-radius:12px;font-size:12px}
+#desktop .desktop-gesture-hint{margin:0 0 14px;font-size:11px;color:var(--muted);line-height:1.5}
+#desktop .desktop-composer{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:14px;background:#0d1426}
+#desktop #desktop-text{width:100%;min-height:114px;max-height:44vh;resize:vertical;overflow:auto;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box;font-size:15px;padding:12px;border-radius:10px}
+#desktop .desktop-composer-footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#desktop .desktop-composer-footer .primary{min-width:100px;min-height:42px}
+#desktop #desktop-draft-status{font-size:11px;line-height:1.4;margin:0;color:var(--muted)}
+body.embedded #desktop .desktop-composer{padding:8px}
+body.embedded #desktop #desktop-text{min-height:108px}
+body.embedded #desktop .screen-settings .minor:last-child{display:inline}
