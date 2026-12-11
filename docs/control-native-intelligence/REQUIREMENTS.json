@@ -1,0 +1,741 @@
+{
+  "schema": "asterion.control.native-intelligence.requirements/1",
+  "date": "2026-12-12",
+  "status": "owner-requirements-recorded; no implementation or qualification claimed",
+  "controlBase": {
+    "repository": "Azrazieliz/Asterion-Comander",
+    "branch": "work/control-owner-audit-corrections-20261204",
+    "commit": "610819d37a0412718f60f074d6940861c8d8ec4e"
+  },
+  "upstream": {
+    "repository": "Azrazieliz/.asterion",
+    "originalBranch": "implementation/checkpoint19-wp09-integration",
+    "importedBranch": "upstream/asterion-files-wp09-20261212",
+    "commit": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "tree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+    "sourceClosed": true,
+    "productQualified": false
+  },
+  "nexus": {
+    "repository": "Azrazieliz/AsterionNexus",
+    "inspectedCommit": "b727d0a48389e1db00a599688e0fe53842d6953e",
+    "reconcileLatest": true
+  },
+  "supersessions": [
+    "conventional neural model architecture and third-party AI candidates",
+    "fixed numerical model-testing quotas, not independent evaluation",
+    "separate repository; implement inside Control",
+    "fixed frontier model names; moving capability target",
+    "old voice interface; Elysium takes over",
+    "old arbitrary timing suggestions; quality and useful work govern"
+  ],
+  "requirements": [
+    {
+      "id": "CI-001",
+      "title": "Complete reconstruction",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-001",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-002",
+      "title": "Continuously moving frontier target",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-002",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-003",
+      "title": "Native and independently functioning",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-003",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-004",
+      "title": "Unified intelligence with a persistent identity",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-004",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-005",
+      "title": "Comprehensive operational self-knowledge",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-005",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-006",
+      "title": "Owner philosophy and operational distinction",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-006",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-007",
+      "title": "General intelligence",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-007",
+      "workPackages": [
+        "C02",
+        "C07"
+      ]
+    },
+    {
+      "id": "CI-008",
+      "title": "Default reasoning behavior",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-008",
+      "workPackages": [
+        "C02",
+        "C07"
+      ]
+    },
+    {
+      "id": "CI-009",
+      "title": "Engineering, programming and science priority",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-009",
+      "workPackages": [
+        "C04"
+      ]
+    },
+    {
+      "id": "CI-010",
+      "title": "Mathematical and scientific reasoning",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-010",
+      "workPackages": [
+        "C04"
+      ]
+    },
+    {
+      "id": "CI-011",
+      "title": "Research and autonomous acquisition",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-011",
+      "workPackages": [
+        "C05"
+      ]
+    },
+    {
+      "id": "CI-012",
+      "title": "Multilingual and creative competence",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-012",
+      "workPackages": [
+        "C02",
+        "C07"
+      ]
+    },
+    {
+      "id": "CI-013",
+      "title": "Multimodal perception",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-013",
+      "workPackages": [
+        "C07"
+      ]
+    },
+    {
+      "id": "CI-014",
+      "title": "Project-scale cognition",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-014",
+      "workPackages": [
+        "C06",
+        "C10"
+      ]
+    },
+    {
+      "id": "CI-015",
+      "title": "Intelligent memory, not indiscriminate accumulation",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-015",
+      "workPackages": [
+        "C06",
+        "C10"
+      ]
+    },
+    {
+      "id": "CI-016",
+      "title": "Deletion semantics",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-016",
+      "workPackages": [
+        "C06",
+        "C10"
+      ]
+    },
+    {
+      "id": "CI-017",
+      "title": "Full authorized Nexus access",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-017",
+      "workPackages": [
+        "C06",
+        "C10"
+      ]
+    },
+    {
+      "id": "CI-018",
+      "title": "Reusable native knowledge",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-018",
+      "workPackages": [
+        "C06",
+        "C10"
+      ]
+    },
+    {
+      "id": "CI-019",
+      "title": "Storage and data integrity",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-019",
+      "workPackages": [
+        "C06",
+        "C10"
+      ]
+    },
+    {
+      "id": "CI-020",
+      "title": "Genuine self-evolution from the beginning",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-020",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ]
+    },
+    {
+      "id": "CI-021",
+      "title": "Autonomous engineering cycle",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-021",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ]
+    },
+    {
+      "id": "CI-022",
+      "title": "Governed succession and recovery",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-022",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ]
+    },
+    {
+      "id": "CI-023",
+      "title": "Beyond fixed neural training",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-023",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ]
+    },
+    {
+      "id": "CI-024",
+      "title": "Proactive initiative",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-024",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ]
+    },
+    {
+      "id": "CI-025",
+      "title": "Competitive evolution",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-025",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ]
+    },
+    {
+      "id": "CI-026",
+      "title": "Author adaptation",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-026",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ]
+    },
+    {
+      "id": "CI-027",
+      "title": "Central head of ecosystem",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-027",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-028",
+      "title": "Genuine tool intelligence",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-028",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-029",
+      "title": "Dynamic autonomous agents and parallel working lanes",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-029",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-030",
+      "title": "Persistent tasks without artificial duration ceilings",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-030",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-031",
+      "title": "Independent development and verification",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-031",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-032",
+      "title": "Authorized reverse engineering and compatibility",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-032",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-033",
+      "title": "Complete assistant-product functionality",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-033",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-034",
+      "title": "Existing service boundaries",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-034",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-035",
+      "title": "Identity and purpose",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-035",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-036",
+      "title": "Own personality",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-036",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-037",
+      "title": "Computational affect and emotional continuity",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-037",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-038",
+      "title": "Touch and direct physical interaction",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-038",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-039",
+      "title": "Perception-grounded behavior",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-039",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-040",
+      "title": "Replace the voice interface",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-040",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-041",
+      "title": "Native embodiment",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-041",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-042",
+      "title": "Independent presence and initiative",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-042",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-043",
+      "title": "Embodiment acceptance",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-043",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ]
+    },
+    {
+      "id": "CI-044",
+      "title": "Full premium UI rework",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-044",
+      "workPackages": [
+        "C12",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-045",
+      "title": "Autonomous workspace",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-045",
+      "workPackages": [
+        "C12",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-046",
+      "title": "Owner interaction boundary",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-046",
+      "workPackages": [
+        "C12",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-047",
+      "title": "Quality before time",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-047",
+      "workPackages": [
+        "C12",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-048",
+      "title": "Functional interface acceptance",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-048",
+      "workPackages": [
+        "C12",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-049",
+      "title": "Samsung first, phone-native intelligence",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-049",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-050",
+      "title": "Heterogeneous compute and memory",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-050",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-051",
+      "title": "Health-aware background computation",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-051",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-052",
+      "title": "Benchmark grounding",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-052",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-053",
+      "title": "Dependency, build and deployment integrity",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-053",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-054",
+      "title": "Replace fixed-volume conventional-model evaluation",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-054",
+      "workPackages": [
+        "C14",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-055",
+      "title": "Comparative and continuous evidence",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-055",
+      "workPackages": [
+        "C14",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-056",
+      "title": "Real engineering acceptance",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-056",
+      "workPackages": [
+        "C14",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-057",
+      "title": "Native evolution acceptance",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-057",
+      "workPackages": [
+        "C14",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-058",
+      "title": "Full product acceptance",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-058",
+      "workPackages": [
+        "C14",
+        "C15"
+      ]
+    },
+    {
+      "id": "CI-059",
+      "title": "Honest delivery and continuation",
+      "status": "specified-not-qualified",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-059",
+      "workPackages": [
+        "C14",
+        "C15"
+      ]
+    }
+  ],
+  "implementationPerformed": false,
+  "buildPerformed": false,
+  "deviceExecutionPerformed": false,
+  "qualificationPerformed": false
+}
