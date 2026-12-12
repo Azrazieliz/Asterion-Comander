@@ -54,6 +54,68 @@ def inspect_elf(path,abi,tool):
     for runpath in re.findall(r"\((?:RUNPATH|RPATH)\).*?\[([^]]+)\]",dynamic):
         if runpath!="$ORIGIN":raise ValueError("Nonportable native library search path: "+str(path))
     return re.findall(r"\(NEEDED\).*?\[([^]]+)\]",dynamic)
+
+def verify_wp09_inputs(wp09, abis, files):
+    """Reconcile the AAR receipt with the already hashed standalone inputs."""
+    rows = wp09.get("libraryReceipts")
+    if not isinstance(rows, list):
+        raise ValueError("WP09 library receipts are missing")
+    # Control replaces only the standalone store. All other AAR JNI files
+    # must survive byte-for-byte, once each, under their original ABI.
+    stores = {f"jniLibs/{abi}/libasterion_store.so" for abi in abis}
+    control = {f"jniLibs/{abi}/libcontrol_intelligence.so" for abi in abis}
+    retained = {path for path in files if path.startswith("jniLibs/")} - control
+    outstanding = retained | stores
+    for row in rows:
+        if not isinstance(row, dict) or row.get("abi") not in abis:
+            raise ValueError("WP09 library receipt has an undeclared ABI")
+        name = row.get("name")
+        if not isinstance(name, str) or "/" in name or "\\" in name or not name.endswith(".so"):
+            raise ValueError("WP09 library receipt has an invalid name")
+        if (type(row.get("bytes")) is not int or row["bytes"] <= 0
+                or not isinstance(row.get("sha256"), str) or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"])):
+            raise ValueError("WP09 library receipt lacks an exact size or digest")
+        path = f"jniLibs/{row['abi']}/{name}"
+        if path not in outstanding:
+            raise ValueError("WP09 library receipt is duplicated or not present in the delivery")
+        outstanding.remove(path)
+        if path in retained and (row.get("sha256") != files[path]["sha256"]
+                                 or row.get("bytes") != files[path]["bytes"]):
+            raise ValueError("WP09 library identity differs from the original AAR: " + path)
+    if outstanding:
+        raise ValueError("WP09 library receipts do not cover the staged ABI trees")
+
+    dsp = "assets/asterion/qairt/v81/manifest.json"
+    if "arm64-v8a" in abis:
+        if dsp not in files or wp09.get("qairtDspManifestSha256") != files[dsp]["sha256"]:
+            raise ValueError("WP09 DSP manifest identity differs from the original AAR")
+    elif "qairtDspManifestSha256" in wp09 or any(p.startswith("assets/asterion/qairt/") for p in files):
+        raise ValueError("WP09 DSP assets require an arm64-v8a delivery")
+
+def verify_v81_dsp(dsp_path, profile):
+    # Mirror the pinned WP09 package_qairt.py contract. Only an installed
+    # NDK-host SDK may lack archive provenance; phone builds extract the pin.
+    archive = "e821833cff67b0c55a413c920658cf9132a92e06309b6c26900149fd1a8809da"
+    required = {"libQnnHtpV81Skel.so", "libQnnHtpV81.so", "libQnnSystem.so"}
+    dsp = load_json(dsp_path)
+    if (not isinstance(dsp, dict) or dsp.get("schema") != "asterion.qairt-dsp-assets/1"
+            or dsp.get("architecture") != "hexagon-v81" or dsp.get("sdk") != "2.50.40.260831"
+            or profile not in ("ndk", "phone") or "archiveSha256" not in dsp
+            or dsp["archiveSha256"] not in ((archive, None) if profile == "ndk" else (archive,))):
+        raise ValueError("DSP SDK or archive differs from pinned QAIRT packaging")
+    rows = dsp.get("files")
+    if (not isinstance(rows, list) or len(rows) != len(required)
+            or {p.name for p in dsp_path.parent.iterdir()} != required | {dsp_path.name}):
+        raise ValueError("DSP asset set differs from pinned QAIRT packaging")
+    for row in rows:
+        name = row.get("name") if isinstance(row, dict) else None
+        if not isinstance(name, str) or name not in required:
+            raise ValueError("Unexpected or duplicate DSP asset")
+        required.remove(name)
+        path = dsp_path.parent / name
+        if path.stat().st_size != row.get("bytes") or sha(path) != row.get("sha256"):
+            raise ValueError("DSP asset identity differs from pinned QAIRT packaging")
+
 def verify_stage(directory,readelf=None):
     directory=pathlib.Path(directory).resolve();foundation=verify_foundation();manifest_path=directory/MANIFEST;manifest=load_json(manifest_path)
     if manifest.get("schema")!="asterion.control.native-delivery/1":raise ValueError("Wrong native delivery schema")
@@ -90,7 +152,10 @@ def verify_stage(directory,readelf=None):
     tool=readelf or shutil.which("llvm-readelf") or shutil.which("readelf")
     if not tool:raise ValueError("ELF dependency verification needs installed readelf")
     abis=manifest.get("abis")
-    if not isinstance(abis,list) or not abis or len(set(abis))!=len(abis):raise ValueError("Actual native ABIs required")
+    if (not isinstance(abis, list) or not abis or any(abi not in ("arm64-v8a", "x86_64") for abi in abis)
+            or len(set(abis)) != len(abis)):
+        raise ValueError("Actual native ABIs required")
+    verify_wp09_inputs(wp09, abis, expected)
     for abi in abis:
         libraries={p.name for p in (directory/"jniLibs"/abi).glob("*.so")}
         if not {"libcontrol_intelligence.so","libasterion_accel.so"}<=libraries or "libasterion_store.so" in libraries:raise ValueError("Native runtime must use one unified WP09/Control registry")
@@ -102,11 +167,9 @@ def verify_stage(directory,readelf=None):
             for needed in inspect_elf(directory/"jniLibs"/abi/library,abi,tool):
                 if needed not in libraries|PUBLIC:raise ValueError("Unpackaged or nonpublic native dependency: "+needed)
     if "arm64-v8a" in abis:
-        dsp_path=directory/"assets/asterion/qairt/v81/manifest.json";dsp=load_json(dsp_path)
-        if dsp.get("schema")!="asterion.qairt-dsp-assets/1" or dsp.get("architecture")!="hexagon-v81":raise ValueError("Missing digest-governed phone V81 DSP assets")
-        for entry in dsp["files"]:
-            path=dsp_path.parent/entry["name"]
-            if pathlib.PurePosixPath(entry["name"]).name!=entry["name"] or path.stat().st_size!=entry["bytes"] or sha(path)!=entry["sha256"]:raise ValueError("DSP asset identity differs from pinned QAIRT packaging")
+        if wp09.get("profile") != build.get("host"):
+            raise ValueError("WP09 DSP host profile differs from Control")
+        verify_v81_dsp(directory / "assets/asterion/qairt/v81/manifest.json", wp09.get("profile"))
     return {"ok":True,"nativeFilesVerified":len(expected),"abis":abis,"deliverySha256":sha(manifest_path),"compiledArtifactVerified":True,"deviceExecutionPerformed":False,"intelligenceQualified":False}
 def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=None):
     report=verify_stage(directory,readelf)

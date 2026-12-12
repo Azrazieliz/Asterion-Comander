@@ -83,10 +83,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             if(stateFile.exists())readState(Files.readAllBytes(stateFile.toPath()));
             File pending=new File(this.directory,"cognitive-tasks.pending");
             if(pending.exists()&&!pending.delete())throw new IOException("stale_task_transaction_unremovable");
-            boolean recovered=false;
+            boolean recovered=false;Set<String> retiring=new HashSet<>();
             for(java.util.Iterator<JSONObject> iterator=tasks.values().iterator();iterator.hasNext();){
                 JSONObject task=iterator.next();
-                if(task.optBoolean("deletionPending",false)){iterator.remove();recovered=true;continue;}
+                if(task.optBoolean("deletionPending",false)){
+                    retiring.add(task.getString("id"));iterator.remove();recovered=true;continue;
+                }
                 if(demoteLegacyCompletion(task))recovered=true;
                 if(task.has("retainedInputs")){
                     // A legacy child grant was not an independent grant for
@@ -96,6 +98,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     recovered=true;
                 }
                 if("running".equals(task.optString("status"))){recoverInterrupted(task,"process_interrupted");recovered=true;}
+            }
+            // Older hosts could accept a late dependency while its input was
+            // waiting for a stop acknowledgement. Only detach edges proven
+            // by this same sealed snapshot; graph validation remains strict.
+            if(!retiring.isEmpty())for(JSONObject task:tasks.values()){
+                if(detachDependencies(task,retiring))revokeInput(task,false,uncertainInput(task));
             }
             if(recovered)persistLocked();
         }catch(Exception failure){workers.shutdownNow();lease.release();leaseChannel.close();throw failure;}
@@ -133,8 +141,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             String operation=request.optString("operation",request.optString("op","")).trim();
             if(operation.isEmpty())throw new IllegalArgumentException("typed_operation_required");
             JSONArray dependencies=stringSet(spec.optJSONArray("dependencies"),"dependency");
-            for(int i=0;i<dependencies.length();i++){String dependency=dependencies.getString(i);
-                if(dependency.equals(id)||!tasks.containsKey(dependency))throw new IllegalArgumentException("unknown_or_cyclic_dependency");}
+            for(int i=0;i<dependencies.length();i++){
+                String dependency=dependencies.getString(i);JSONObject parent=tasks.get(dependency);
+                if(dependency.equals(id)||parent==null)throw new IllegalArgumentException("unknown_or_cyclic_dependency");
+                // A retiring row only awaits a stop acknowledgement. Its output can
+                // never be acquired and its identity will disappear at exit.
+                if(parent.optBoolean("deletionPending",false))throw new IllegalArgumentException(DELETED_INPUT);
+            }
             JSONArray resources=stringSet(spec.optJSONArray("resources"),"resource");
             long memory=spec.has("memoryBytes")?spec.getLong("memoryBytes"):-1;
             if(memory<0&&spec.has("memoryBytes"))throw new IllegalArgumentException("negative_memory_reservation");
@@ -208,6 +221,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private static boolean uncertainInput(JSONObject task){
         return "reconciliation_required".equals(task.opt("reason"))
             ||("running".equals(task.opt("status"))&&!task.optBoolean("replaySafe",false));
+    }
+    private static boolean detachDependencies(JSONObject task,Set<String> removed)throws Exception{
+        JSONArray original=task.getJSONArray("dependencies"),kept=new JSONArray();
+        for(int i=0;i<original.length();i++){
+            String dependency=original.getString(i);
+            if(!removed.contains(dependency))kept.put(dependency);
+        }
+        if(original.length()==kept.length())return false;
+        task.put("dependencies",kept);return true;
     }
     /** An independently retained objective is not an independent grant for
      * its inputs. Keep its identity, not a detached copy of removed work.
@@ -341,18 +363,14 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             mutateLocked(()->{
                 revokedConversations.add(conversationId);
                 for(String id:retained){
-                    JSONObject task=tasks.get(id);if(task==null)continue;JSONArray dependencies=task.getJSONArray("dependencies"),kept=new JSONArray();
-                    for(int i=0;i<dependencies.length();i++){
-                        String dependency=dependencies.getString(i);
-                        if(!removed.contains(dependency))kept.put(dependency);
-                    }
-                    boolean detached=dependencies.length()!=kept.length();
+                    JSONObject task=tasks.get(id);if(task==null)continue;
+                    boolean detached=detachDependencies(task,removed);
                     if(detached){
                         boolean running=active.containsKey(id);
                         revokeInput(task,running,uncertainInput(task));
                         if(running)waiting.add(id);
                     }
-                    if(detached||hasConversation(task,conversationId)){task.put("dependencies",kept).put("retainedAfterConversationDeletion",true);
+                    if(detached||hasConversation(task,conversationId)){task.put("retainedAfterConversationDeletion",true);
                         exceptions.put(new JSONObject().put("id",id).put("authority",task.getString("retentionAuthority")));}
                 }
                 for(String id:removed){JSONObject task=tasks.get(id);if(task==null)continue;

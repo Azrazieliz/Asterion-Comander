@@ -46,8 +46,8 @@ public final class ElysiumCharacterComparisonHost {
         String single=header.hero();
         panel().views(a,null,"A");
         panel().compare(0).run();
-        check(!notice.get().isEmpty()&&!picker.busy()&&screen.resolver.opens==2,
-            "same angle created a duplicate view or provider read");
+        check(notice.get().isEmpty()&&!picker.busy()&&screen.resolver.opens==2,
+            "same angle created stale workspace feedback, a duplicate view or provider read");
         var oldDialog=panel().angle(first,5);
         var add=panel().compare(3);
         add.run();add.run();
@@ -143,6 +143,12 @@ public final class ElysiumCharacterComparisonHost {
         obsolete.run();cancelled.run();panel().views(replacement,null,"A");
         check(!picker.busy()&&picker.selected().turn()==0,"prior comparison leaked into a reselected document");
         panel().action("Clear Character").run();empty();
+        open();
+        // A late duplicate confirmation must not overwrite an unrelated workspace notice.
+        notice.set("Unrelated workspace warning");
+        picker.compare(picker.selected(),0);
+        panel().action("Clear Character").run();empty();
+        check(notice.get().equals("Unrelated workspace warning"),"duplicate-angle feedback survived Clear Character: "+notice.get());
         open();panel().compare(3).run();finish();
         panel().action("Turn right").run();
         var denied=queued();screen.allowed=false;denied.run();empty();

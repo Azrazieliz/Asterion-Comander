@@ -115,10 +115,9 @@ final class ElysiumCharacterPicker {
 
     void compare(ElysiumCharacter.Selected expected,int turn){
         if(!ready(expected)||other!=null||expected.mode()!=ElysiumCharacter.MODEL||turn<0||turn>=24)return;
-        if(Math.floorMod(expected.turn(),24)==turn){
-            notice.accept("Choose a different angle for the second view.");
-            return;
-        }
+        // The comparison sheet owns same-angle feedback. A late duplicate
+        // cannot overwrite an unrelated workspace notice after it closes.
+        if(Math.floorMod(expected.turn(),24)==turn)return;
         // Keep A visible. B is published only after a new pinned projection
         // through the existing grant; no new picker, session or parallel read.
         Viewpoint next=new Viewpoint(focused.state.anotherView());

@@ -67,7 +67,7 @@ public final class ControlCognitionActivity extends Activity {
     private volatile MemoryInput memoryInput=new MemoryInput("",null);
     private volatile String memoryProject="*";
     private String tab="Work";
-    private int memoryVisible=40,tasksVisible=40,memoryLimit=100;
+    private int memoryVisible=MemoryPage.VISIBLE,tasksVisible=40,memoryLimit=MemoryPage.BATCH;
     private boolean alive,observing,started;
     private byte[] pendingExport;
     private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
@@ -713,7 +713,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void renderMemory(){
         body.addView(text("Memory with its sources",20,DesignSystem.TEXT,true));gap(body,8);body.addView(text("Useful knowledge, observations and decisions retain their provenance. Conversation deletion removes memory that depends exclusively on that conversation.",14,DesignSystem.MUTED,false));gap(body,14);
-        body.addView(button("*".equals(memoryProject)?"All projects":memoryProject,this::chooseMemoryProject));gap(body,12);
+        body.addView(button(MemoryPage.label(memoryProject),this::chooseMemoryProject));gap(body,12);
         LinearLayout search=DesignSystem.horizontal(this);memoryQuery=editor("Search remembered knowledge",false);memoryQuery.setText(memoryInput.draft());search.addView(memoryQuery,new LinearLayout.LayoutParams(0,-2,1));search.addView(button("Search",()->searchMemory(true)));body.addView(search);gap(body,14);
         memoryResults=DesignSystem.vertical(this);
         body.addView(memoryResults);
@@ -734,8 +734,9 @@ public final class ControlCognitionActivity extends Activity {
         if(memoryResults==null)return;
         memoryResults.setTag(null);
         memoryResults.removeAllViews();
-        JSONArray snapshot=state.optJSONArray("memory");
-        MemoryRead.Rows rows=memoryRead().rows(runtime!=null,memoryUnavailable,snapshot,memoryMatches);
+        JSONArray snapshot=state.optJSONArray("memory"),observations=MemoryPage.observations(state);
+        MemoryRead.Rows rows=memoryRead().rows(runtime!=null,memoryUnavailable,
+            snapshot!=null&&snapshot.length()==0&&observations!=null?observations:snapshot,memoryMatches);
         LinearLayout placeholder=switch(rows){
             case LOADING -> card("Loading memory",null);
             case SEARCHING -> card("Searching memory",null);
@@ -746,16 +747,9 @@ public final class ControlCognitionActivity extends Activity {
             case READY -> null;
         };
         if(placeholder!=null){card(memoryResults,placeholder);return;}
-        JSONArray memories=memoryMatches==null?snapshot:memoryMatches;
-        JSONArray scoped=new JSONArray();
-        int[] positions=new int[Math.max(0,Math.min(Math.min(memoryVisible,MemoryLinks.LIMIT),memories.length()))];
-        for(int i=0;i<memories.length();i++){
-            JSONObject record=memories.optJSONObject(i);if(record==null)continue;
-            String project=record.optString("project","General");
-            if(!"*".equals(memoryProject)&&!project.equals(memoryProject)&&!project.equals("General"))continue;
-            if(scoped.length()<positions.length)positions[scoped.length()]=i;
-            scoped.put(record);
-        }
+        MemoryPage page=new MemoryPage(snapshot,observations,memoryMatches,memoryProject,memoryVisible);
+        JSONArray scoped=page.rows;
+        int[] positions=page.positions;
         if(scoped.length()==0)card(memoryResults,card("No knowledge in this scope","Select another project or import a source for this project."));
         RelatedEntries related=new RelatedEntries(scoped,positions);
         for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
@@ -773,8 +767,8 @@ public final class ControlCognitionActivity extends Activity {
         }
         if(selected!=null&&selected.matches(previous,state,positions,related.links))
             related.open(selected.row(),selected.offset(),selected.reveal());
-        if(scoped.length()>memoryVisible)memoryResults.addView(button("Show more knowledge ("+(scoped.length()-memoryVisible)+")",()->{memoryVisible+=40;renderBody();}));
-        else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)memoryResults.addView(button("Retrieve more matches",()->{memoryLimit+=100;memoryVisible+=40;searchMemory(false);}));
+        if(page.total>memoryVisible)memoryResults.addView(button("Show more knowledge ("+(page.total-memoryVisible)+")",()->{memoryVisible=page.next();renderBody();}));
+        else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)memoryResults.addView(button("Retrieve more matches",()->{memoryLimit+=MemoryPage.BATCH;memoryVisible=page.rows.length()+MemoryPage.VISIBLE;searchMemory(false);}));
     }
     /** Project only current, displayed memory rows. Exact source membership is a
      * relationship, not agreement, provenance expansion, or retention authority. */
@@ -971,10 +965,67 @@ public final class ControlCognitionActivity extends Activity {
         boolean generated=Boolean.TRUE.equals(memory.opt("textGeneratedFromValue"));
         return memory.has("value")&&(generated||content.isBlank())?summary(memory.opt("value"),1000):trim(content,1000);
     }
+    // Recall covers both retained notes and observations. Browse precisely
+    // those live categories too, without appending unrelated rows to a search.
+    static final class MemoryPage {
+        static final int VISIBLE=40,BATCH=100;
+        final JSONArray rows=new JSONArray();
+        final int[] positions;
+        int total;
+        static JSONArray observations(JSONObject snapshot){
+            JSONObject world=snapshot.optJSONObject("world");
+            return world==null?null:world.optJSONArray("records");
+        }
+        private static String owner(JSONObject row,String category){
+            if(!MemoryLinks.disclosed(row)||!Boolean.TRUE.equals(row.opt("active"))||
+                    row.has("superseded_by")||row.has("inactive_reason"))return null;
+            Object kind=row.opt("category");
+            if(category==null?!("memory".equals(kind)||"world".equals(kind)):!category.equals(kind))return null;
+            return row.opt("project") instanceof String id&&!id.isBlank()&&!"*".equals(id)?id:null;
+        }
+        static String label(String id){return "*".equals(id)?"All projects":"Project · "+id;}
+        static ArrayList<String> projects(JSONObject snapshot){
+            java.util.TreeSet<String> names=new java.util.TreeSet<>();names.add("General");
+            collect(names,snapshot.optJSONArray("memory"),"memory");
+            collect(names,observations(snapshot),"world");
+            ArrayList<String> choices=new ArrayList<>();choices.add("*");choices.addAll(names);return choices;
+        }
+        private static void collect(java.util.Set<String> names,JSONArray from,String category){
+            if(from!=null)for(int i=0;i<from.length();i++){
+                String name=owner(from.optJSONObject(i),category);if(name!=null)names.add(name);
+            }
+        }
+        MemoryPage(JSONArray notes,JSONArray observed,JSONArray matches,String project,int visible){
+            positions=new int[Math.max(0,Math.min(visible,MemoryLinks.LIMIT))];
+            if(matches!=null)add(matches,null,project,visible);
+            else{add(notes,"memory",project,visible);add(observed,"world",project,visible);}
+        }
+        private void add(JSONArray from,String category,String project,int visible){
+            if(from==null)return;
+            for(int i=0;i<from.length();i++){
+                JSONObject row=from.optJSONObject(i);String id=owner(row,category);
+                if(id==null||!("*".equals(project)||id.equals(project)||"General".equals(id)))continue;
+                if(total++>=visible)continue; // Count the rest, but keep only the displayed rows.
+                // Only note indices can be restored against the snapshot's memory array.
+                if(rows.length()<positions.length)positions[rows.length()]="memory".equals(category)?i:-1;
+                rows.put(row);
+            }
+        }
+        int next(){return rows.length()+Math.min(VISIBLE,total-rows.length());}
+    }
+    private void resetMemoryPage(){
+        memoryVisible=MemoryPage.VISIBLE;memoryLimit=MemoryPage.BATCH;memoryMatches=null;
+    }
     private void chooseMemoryProject(){
-        java.util.TreeSet<String> projects=new java.util.TreeSet<>();projects.add("General");JSONArray memories=state.optJSONArray("memory");if(memories!=null)for(int i=0;i<memories.length();i++){JSONObject memory=memories.optJSONObject(i);if(memory!=null)projects.add(memory.optString("project","General"));}
-        ArrayList<String> choices=new ArrayList<>();choices.add("All projects");choices.addAll(projects);
-        new AlertDialog.Builder(this).setTitle("Memory scope").setItems(choices.toArray(new String[0]),(d,index)->{memoryProject=index==0?"*":choices.get(index);memoryVisible=40;memoryMatches=null;if(!memoryInput.submitted().isBlank())searchMemory(false);else renderBody();}).setNegativeButton("Cancel",null).show();
+        ArrayList<String> choices=MemoryPage.projects(state);
+        String[] labels=new String[choices.size()];
+        for(int i=0;i<labels.length;i++)labels[i]=MemoryPage.label(choices.get(i));
+        track(new AlertDialog.Builder(this).setTitle("Memory scope").setItems(labels,(d,index)->{
+            if(!alive||!started||!"Memory".equals(tab)||index<0||index>=choices.size())return;
+            memoryProject=choices.get(index);resetMemoryPage();
+            if(!memoryInput.submitted().isBlank())searchMemory(false);
+            else{memorySearchPending=false;renderBody();}
+        }).setNegativeButton("Cancel",null).create());
     }
     private void memoryDetails(String title,JSONObject memory){
         LinearLayout content=form();String contentText=memory.optString("text");if(contentText.isBlank())contentText=summary(memory.opt("value"),12000);TextView value=text(contentText,14,DesignSystem.TEXT,false);value.setTextIsSelectable(true);content.addView(value);
@@ -1052,7 +1103,7 @@ public final class ControlCognitionActivity extends Activity {
             if(memoryQuery==null)return;
             rememberMemoryDraft();
             memoryInput=memoryInput.submit();
-            memoryMatches=null;
+            resetMemoryPage();
         }
         memorySearchPending=true;
         if(memoryQuery!=null)memoryQuery.clearFocus();
@@ -1210,10 +1261,25 @@ public final class ControlCognitionActivity extends Activity {
         SeekBar angle=new SeekBar(this);
         angle.setSaveEnabled(false);angle.setMax(23);angle.setKeyProgressIncrement(1);
         int present=Math.floorMod(expected.turn(),24);
-        angle.setProgress(compare?(present==0?3:0):present);
+        int reset=compare&&present==0?3:0;
+        angle.setProgress(compare?reset:present);
+        form.addView(position);form.addView(angle,lp(-1,48));
+        form.addView(button("Reset to "+reset*15+"°",()->angle.setProgress(reset)));
+        form.addView(text(compare?"Keep the current pose at "+present*15+"° in A. Choose a second angle for B, then adjust either view independently.":
+                "Go directly to another angle without changing the model’s pose.",13,DesignSystem.MUTED,false));
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(compare?"Compare another angle":"Choose view angle").setView(scroll)
+                .setNegativeButton("Cancel",null).setPositiveButton(compare?"Add view B":"Render view",(d,w)->{
+                    if(compare)characters.compare(expected,angle.getProgress());
+                    else characters.viewAt(expected,angle.getProgress());
+                }).create();
+        track(dialog);
         Runnable describe=()->{
-            String label="View angle: "+angle.getProgress()*15+"°";
+            boolean same=compare&&angle.getProgress()==present;
+            String label=(compare?"View B angle: ":"View angle: ")+angle.getProgress()*15+"°"
+                +(same?". Same as A. Choose a different angle.":"");
             position.setText(label);angle.setContentDescription(label);
+            if(compare)dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!same);
         };
         angle.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){describe.run();}
@@ -1221,16 +1287,6 @@ public final class ControlCognitionActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar){}
         });
         describe.run();
-        form.addView(position);form.addView(angle,lp(-1,48));
-        form.addView(button("Reset to 0°",()->angle.setProgress(0)));
-        form.addView(text(compare?"Keep the current pose at "+present*15+"° in A. Choose a second angle for B, then adjust either view independently.":
-                "Go directly to another angle without changing the model’s pose.",13,DesignSystem.MUTED,false));
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        track(new AlertDialog.Builder(this).setTitle(compare?"Compare another angle":"Choose view angle").setView(scroll)
-                .setNegativeButton("Cancel",null).setPositiveButton(compare?"Add view B":"Render view",(d,w)->{
-                    if(compare)characters.compare(expected,angle.getProgress());
-                    else characters.viewAt(expected,angle.getProgress());
-                }).create());
     }
     private void bindCharacterAlternatives(LinearLayout panel,ElysiumCharacter.Selected selected){
         if(characters.busy()||selected==null||characters.selected()!=selected)return;
@@ -1630,6 +1686,19 @@ public final class ControlCognitionActivity extends Activity {
     private static String trim(String value,int limit){if(value==null)return "";return value.length()<=limit?value:value.substring(0,limit)+"\n… Open or export complete evidence for the remaining content.";}
     private static String human(String value){if(value==null||value.isBlank())return "Unknown";String result=value.replace('_',' ').replace('-',' ').replaceAll("([a-z])([A-Z])","$1 $2");return Character.toUpperCase(result.charAt(0))+result.substring(1);}
     static String workResultPreview(String operation,JSONObject task,int limit){
+        // A rejected return can outlive the blocked status (for example
+        // after owner cancellation). Never descend into its historical data
+        // here. Explicit evidence still uses the original, row-scoped value.
+        JSONObject result=task.optJSONObject("result");
+        String invalid="objective_completion_invalid";
+        if(invalid.equals(task.opt("reason"))||invalid.equals(task.opt("blockKind"))
+            ||result!=null&&(invalid.equals(result.opt("blockKind"))||result.has("legacyReturn")
+                ||result.has("hostRejectedResult")&&!Boolean.FALSE.equals(result.opt("hostRejectedResult")))){
+            String text="reconciliation_required".equals(task.opt("reason"))
+                ?"Result rejected. The outcome still needs independent verification."
+                :"Result rejected. This report does not establish completion.";
+            return limit<=0?"":text.length()<=limit?text:"…";
+        }
         String language=ControlLanguageWorkPreview.render(operation,task,limit);
         return language==null?summary(task.opt("result"),limit):language;
     }

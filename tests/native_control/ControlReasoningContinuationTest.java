@@ -362,6 +362,75 @@ public final class ControlReasoningContinuationTest {
             check(calls.get()==(mode.equals("receipt-replaced")?2:1),"Unexpected verification-side execution");
         }
     }
+    // The retiring row exists only for a stop acknowledgement. A new task
+    // must not acquire an edge that vanishes when the worker returns.
+    private static void retiringDependency(File directory,boolean source)throws Exception{
+        CountDownLatch started=new CountDownLatch(1),release=new CountDownLatch(1);
+        AtomicInteger lateCalls=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            if(e.taskId().equals("retiring")){
+                started.countDown();
+                if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Retirement barrier");
+            }
+            if(e.taskId().equals("late"))lateCalls.incrementAndGet();
+            return fixture(1,true);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            start(tasks);tasks.submit(specification("survivor"));awaitState(tasks,"survivor","completed");
+            JSONObject parent=specification("retiring");
+            if(source)parent.getJSONObject("request").put("source_id","synthetic-source");
+            else parent.put("conversationId","synthetic-conversation");
+            tasks.submit(parent);
+            try{
+                check(started.await(10,TimeUnit.SECONDS),"No retiring worker");
+                JSONObject receipt=source?tasks.discardSource("synthetic-source"):tasks.discardConversation("synthetic-conversation");
+                check(receipt.getJSONArray("awaitingWorkers").length()==1&&!receipt.getBoolean("complete"),"Expected a pending acknowledgement");
+                long before=tasks.snapshot().getLong("revision");boolean rejected=false;
+                try{tasks.submit(specification("late").put("dependencies",new JSONArray().put("survivor").put("retiring")));}
+                catch(IllegalArgumentException expected){rejected=true;}
+                check(rejected&&tasks.snapshot().getLong("revision")==before,"Retiring owner admitted a late edge");
+                tasks.submit(specification("unrelated").put("dependencies",new JSONArray().put("survivor")));
+            }finally{release.countDown();}
+            awaitNoWorkers(tasks);
+            check(!tasks.storageBlocked()&&lateCalls.get()==0&&"completed".equals(tasks.task("unrelated").opt("status")),
+                "Stop acknowledgement disabled unrelated work");
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            check(tasks.snapshot().getInt("completed")==2&&tasks.snapshot().getJSONArray("tasks").length()==2,
+                "Reopen did not retain both independent outcomes");
+            start(tasks);tasks.submit(specification("retiring"));awaitState(tasks,"retiring","completed");awaitNoWorkers(tasks);
+            check(lateCalls.get()==0&&!tasks.storageBlocked(),"Reused identity acquired the rejected edge");
+        }
+    }
+    private static void legacyRetiringDependency(File directory)throws Exception{
+        JSONObject parent=oldRow("retiring","revoked",true).put("status","running").put("deletionPending",true)
+            .put("reason","conversation_deletion_waiting_worker").put("requestedControl","cancel").put("request",new JSONObject());
+        parent.remove("result");parent.remove("completedAt");
+        JSONObject direct=specification("direct").put("status","paused").put("reason","owner_pause").put("operation",OP)
+            .put("dependencies",new JSONArray().put("retiring").put("survivor")).put("checkpoint",new JSONObject()).put("attempts",0);
+        JSONObject leaf=specification("leaf").put("status","queued").put("operation",OP)
+            .put("dependencies",new JSONArray().put("direct")).put("checkpoint",new JSONObject()).put("attempts",0);
+        writeFixture(directory,new JSONArray().put(oldRow("survivor",OP,true)).put(parent).put(direct).put(leaf));
+        AtomicInteger calls=new AtomicInteger();
+        for(int pass=0;pass<2;pass++)try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            if(!e.taskId().equals("retiring"))calls.incrementAndGet();
+            return fixture(1,true);
+        },codec())){
+            JSONObject row=tasks.task("direct");JSONArray retained=row.getJSONArray("dependencies");
+            check("dependency_input_deleted".equals(row.opt("reason"))&&"blocked".equals(row.opt("status"))
+                &&retained.length()==1&&"survivor".equals(retained.opt(0)),"Missing edge was not isolated from valid dependencies");
+            start(tasks);tasks.resume("direct");
+            if(pass==0){tasks.submit(specification("retiring"));awaitState(tasks,"retiring","completed");}
+            awaitNoWorkers(tasks);
+            check("dependency_unsatisfied".equals(tasks.task("leaf").opt("reason"))&&calls.get()==0&&!tasks.storageBlocked(),
+                "Legacy edge released its descendants or stranded the store");
+        }
+        File unbound=new File(directory,"unbound");
+        writeFixture(unbound,new JSONArray().put(leaf));boolean rejected=false;
+        try(ControlCognitiveTasks ignored=new ControlCognitiveTasks(unbound,(r,e)->fixture(1,true),codec())){}
+        catch(java.io.IOException expected){rejected="invalid_persistent_dependency_graph".equals(expected.getMessage());}
+        check(rejected,"Ordinary missing parents were mistaken for verified retirements");
+    }
     private static void interruptedDeletion(File directory,boolean replaySafe)throws Exception{
         JSONObject row=specification("holder").put("status","running").put("operation",OP).put("attempts",1)
             .put("replaySafe",replaySafe).put("dependencies",new JSONArray()).put("checkpoint",new JSONObject())
@@ -1056,6 +1125,9 @@ public final class ControlReasoningContinuationTest {
             "receipt-unauthorized"})verifierLifetime(new File(base,mode),mode);
         for(String mode:new String[]{"direct","descendant","rollback","still-active","independent"})
             discardOutage(new File(base,"discard-outage-"+mode),mode);
+        retiringDependency(new File(base,"retire-chat"),false);
+        retiringDependency(new File(base,"retire-source"),true);
+        legacyRetiringDependency(new File(base,"retire-upgrade"));
         interruptedDeletion(new File(base,"lost-safe"),true);
         interruptedDeletion(new File(base,"lost-uncertain"),false);
         for(String mode:new String[]{"waiting","paused","resource","active","uncertain","legacy","approved"})

@@ -90,7 +90,53 @@ public final class ControlWorkDocumentsTest {
         check(exact.equals(ControlCognitionActivity.EvidencePreview.from(result).text())&&exact.contains(secret),
             "A language preview mutated the exact evidence");
     }
+    private static void rejectedWork()throws Exception{
+        String secret="synthetic-rejected-answer";
+        JSONObject old=new JSONObject().put("schema","asterion.control.interaction-result/1")
+            .put("state","answered").put("objectiveComplete","true").put("answer",secret);
+        JSONObject rejected=new JSONObject().put("hostRejectedResult",true).put("legacyReturn",old)
+            .put("ok",false).put("blocked",true).put("objectiveComplete",false)
+            .put("state","blocked").put("blockKind","objective_completion_invalid");
+        JSONObject task=new JSONObject().put("id","rejected").put("operation","cognition.converse")
+            .put("status","blocked").put("objectiveComplete",false).put("reason","objective_completion_invalid")
+            .put("replaySafe",true).put("createdAt",10L).put("result",rejected);
+        String exact=rejected.toString(2);
+        for(String operation:new String[]{"cognition.converse","cognition.language.translate","foundation.evaluate"}){
+            task.put("operation",operation);
+            for(int limit:new int[]{1200,50000,16,1,0}){
+                String preview=ControlCognitionActivity.workResultPreview(operation,task,limit);
+                check(preview.length()<=limit&&!preview.contains(secret)&&!preview.contains("Legacy"),
+                    "Rejected legacy evidence escaped into the ordinary work preview");
+                if(limit>=1200)check(preview.contains("rejected"),"Rejected result has no clear qualification");
+            }
+        }
+        var safe=ControlCognitionActivity.TaskControls.from(task);
+        check(safe.primary().isEmpty()&&safe.cancel(),"A rejected report became resumable or disallowed cancelling the unresolved objective");
+        task.put("reason","reconciliation_required").put("replaySafe",false);
+        var uncertain=ControlCognitionActivity.TaskControls.from(task);
+        check(uncertain.primary().isEmpty()&&!uncertain.cancel(),"An uncertain effect falsely offered cancellation");
+        check(ControlCognitionActivity.workResultPreview("foundation.evaluate",task,1200).contains("independent"),
+            "A rejected effect lost its independent review requirement");
+        task.put("status","cancelled").put("reason","owner_cancel");
+        check(!ControlCognitionActivity.workResultPreview("foundation.evaluate",task,50000).contains(secret),
+            "Cancelled history revived a rejected draft");
+        check(exact.equals(ControlCognitionActivity.EvidencePreview.from(rejected).text())&&exact.contains(secret),
+            "Ordinary presentation altered the explicit evidence");
+        task.put("result",new JSONObject().put("hostRejectedResult","false").put("legacyReturn",old));
+        check(!ControlCognitionActivity.workResultPreview("foundation.evaluate",task,1200).contains(secret),
+            "An untyped flag exposed a legacy report");
+        JSONObject unreadable=new JSONObject(){
+            @Override public Object opt(String key){
+                if("legacyReturn".equals(key))throw new AssertionError("Preview opened the rejected body");
+                return super.opt(key);
+            }
+        }.put("hostRejectedResult",true).put("legacyReturn",old);
+        task.put("result",unreadable);
+        check(ControlCognitionActivity.workResultPreview("cognition.converse",task,1200).contains("rejected"),
+            "A wrapped report lost its rejection after a status change");
+    }
     public static void main(String[] args)throws Exception{
+        rejectedWork();
         languageWork();
         evidenceBoundaries();
         JSONObject report=imported(2000);String full=report.toString(2);

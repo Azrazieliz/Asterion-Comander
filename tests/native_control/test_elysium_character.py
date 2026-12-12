@@ -201,10 +201,23 @@ final class ElysiumCharacterSheetHost {
         action("Compare another angle").run();
         if(dialog==null||position==null||position.getMax()!=23||characters.busy())
             throw new AssertionError("second angle not selected by an explicit owner gesture");
+        int current=Math.floorMod(characters.selected().turn(),24);
+        if(position.getProgress()==current||!dialog.confirm.enabled)
+            throw new AssertionError("comparison did not offer a distinct angle initially");
+        position.setProgress(current);
+        if(dialog.confirm.enabled||!position.label.contains("Same as A")||characters.busy())
+            throw new AssertionError("Add view B remained available or unlabelled at A's angle: "+position.label);
+        Runnable distinct=controls.get("Reset to "+(current==0?45:0)+"°");
+        if(distinct==null)throw new AssertionError("Compare reset offers only A's angle");
+        distinct.run();
+        if(!dialog.confirm.enabled||position.getProgress()==current||position.label.contains("Same as A"))
+            throw new AssertionError("reset left the comparison disabled or stale");
         position.setProgress(turn);
-        if(!position.label.equals("View angle: "+turn*15+"°")||characters.busy())
-            throw new AssertionError("comparison angle changed before confirmation");
-        return ()->dialog.positive.onClick(dialog,0);
+        if(!position.label.startsWith("View B angle: "+turn*15+"°")||dialog.confirm.enabled!=(turn!=current)
+                ||position.label.contains("Same as A")!=(turn==current)||characters.busy())
+            throw new AssertionError("stale comparison feedback or premature provider read");
+        AlertDialog requested=dialog;
+        return ()->{if(requested.confirm.enabled)requested.positive.onClick(requested,0);};
     }
     private static class SeekBar {
         interface OnSeekBarChangeListener{
@@ -228,6 +241,14 @@ final class ElysiumCharacterSheetHost {
     }
     private static class AlertDialog {
         interface Click {void onClick(Object dialog,int which);}
+        static final int BUTTON_POSITIVE=-1;
+        static class Confirm {boolean enabled=true;void setEnabled(boolean value){enabled=value;}}
+        final Confirm confirm=new Confirm();
+        boolean shown;
+        Confirm getButton(int which){
+            if(which!=BUTTON_POSITIVE||!shown)throw new AssertionError("unexpected button or premature lookup");
+            return confirm;
+        }
         Click positive;
         static class Builder {
             final AlertDialog result=new AlertDialog();
@@ -239,7 +260,7 @@ final class ElysiumCharacterSheetHost {
             AlertDialog create(){return result;}
         }
     }
-    private void track(AlertDialog next){dialog=next;}
+    private void track(AlertDialog next){dialog=next;dialog.shown=true;}
     Runnable modelAction(ElysiumCharacter.Selected drawing,boolean expectResume,boolean restore){
         bindCharacterAlternatives(form(),drawing);
         if(fresh==null||(resume!=null)!=expectResume||characters.busy())
