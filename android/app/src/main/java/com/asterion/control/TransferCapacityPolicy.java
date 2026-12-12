@@ -14,6 +14,47 @@ final class TransferCapacityPolicy {
     static boolean awaitingFinalReceipt(String phase,Object workerActive){
         return !isActive(phase)&&!Boolean.FALSE.equals(workerActive);
     }
+    /** One retained receipt, not a budget shared by unrelated submissions. */
+    static final class PollWindow {
+        static final int IDLE_LIMIT=1800;
+        private final String id;
+        private long total=-1,high;
+        private String direction;
+        private boolean batch,paused,readOnly;
+
+        PollWindow(String id,boolean readOnly){this.id=id;this.readOnly=readOnly;}
+        boolean readOnly(){return readOnly;}
+        boolean paused(){return paused;}
+        boolean pauseIfIdle(int attempts){
+            if(attempts>IDLE_LIMIT)paused=true;
+            return paused;
+        }
+        boolean claimPausedCheck(String active,String retained,boolean allowed){
+            if(!paused||!allowed||!id.equals(active)||!id.equals(retained))return false;
+            paused=false;
+            readOnly=true;
+            return true;
+        }
+
+        /** Only a new high-water mark with unchanged typed evidence renews
+         * observation. A first sample, replay, rollback, or phase is not proof
+         * of progress. This never establishes publication. */
+        boolean advanced(String state,Object worker,Object route,boolean multi,Object bytes,Object size){
+            if(!"transferring".equals(state)||!Boolean.TRUE.equals(worker)||
+               !("pc_to_phone".equals(route)||"phone_to_pc".equals(route))||
+               !(bytes instanceof Integer||bytes instanceof Long)||
+               !(size instanceof Integer||size instanceof Long))return false;
+            long sent=((Number)bytes).longValue(),extent=((Number)size).longValue();
+            if(sent<0||sent>extent||extent>MAX_FILE_BYTES)return false;
+            if(total<0){
+                total=extent;high=sent;direction=(String)route;batch=multi;
+                return false;
+            }
+            if(total!=extent||batch!=multi||!direction.equals(route)||sent<=high)return false;
+            high=sent;
+            return true;
+        }
+    }
     static String recoveryAction(String phase,boolean staged,long actual,long recorded,long size,
                                  boolean knownUri,boolean receipt){
         if("receiving".equals(phase))return staged&&actual>=recorded&&actual<=size?"receive":"failed";

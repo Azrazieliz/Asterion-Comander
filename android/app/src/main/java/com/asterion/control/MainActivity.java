@@ -121,6 +121,7 @@ public final class MainActivity extends Activity {
   private TextView remoteConnection,screenConnection,remoteHeading,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
   private String activeTransferId=null;
   private int transferPollGeneration=0;
+  private TransferCapacityPolicy.PollWindow transferWindow;
   private boolean transferSubmitting=false;
   private LinearLayout phoneAccessAction,phoneCaptureAction,phoneStopAction,transferCancelAction,voiceStartAction,voiceStopAction;
   private DesignSystem.Meter batteryMeter,memoryMeter,storageMeter;
@@ -237,8 +238,10 @@ public final class MainActivity extends Activity {
     String savedTransfer=prefs.getString("active_transfer_id","");
     if(savedTransfer.matches("[a-f0-9]{32}")){
       activeTransferId=savedTransfer;
-      transferStatus("Reconnecting to the previously accepted transfer…");
-      beginTransferPolling(savedTransfer);
+      if(retainedReadAllowed(savedTransfer)){
+        transferStatus("Checking the original transfer receipt…");
+        beginTransferPolling(savedTransfer,true);
+      }else transferStatus("Original transfer retained. Automatic checks need paired access.");
     }else if(prefs.getBoolean("transfer_submission_uncertain",false)){
       transferStatus("Previous submission was interrupted. Check Downloads; without a retained identity no safe resume is available.");
     }
@@ -3097,12 +3100,30 @@ public final class MainActivity extends Activity {
       .putBoolean("transfer_submission_uncertain",false).commit();
   }
   private void releaseTransferMonitor(){
-    activeTransferId=null;transferPollGeneration++;
+    activeTransferId=null;transferPollGeneration++;transferWindow=null;
     prefs.edit().remove("active_transfer_id").commit();
   }
-  private void beginTransferPolling(String id){
+  private void beginTransferPolling(String id){beginTransferPolling(id,false);}
+  private void beginTransferPolling(String id,boolean readOnly){
     int generation=++transferPollGeneration;
+    transferWindow=new TransferCapacityPolicy.PollWindow(id,readOnly);
     pollWifiTransfer(id,0,generation);
+  }
+  private boolean retainedReadEnabled(){
+    return prefs!=null&&getSharedPreferences("agent",MODE_PRIVATE)
+      .getBoolean(AgentService.PREF_REMOTE_ENABLED,false)&&
+      !prefs.getString("url","").isEmpty()&&!prefs.getString("token","").isEmpty();
+  }
+  private boolean retainedReadAllowed(String id){
+    return retainedReadEnabled()&&id.equals(prefs.getString("active_transfer_id",""));
+  }
+  private void recheckPausedTransfer(){
+    if(destroyed||transferSubmitting||transferWindow==null||!transferWindow.paused()||prefs==null)return;
+    String id=activeTransferId;
+    if(!transferWindow.claimPausedCheck(id,prefs.getString("active_transfer_id",""),retainedReadEnabled()))return;
+    // One read at the exhausted budget, not a restart or an automatic resume.
+    transferStatus("Checking the original transfer receipt…");
+    pollWifiTransfer(id,TransferCapacityPolicy.PollWindow.IDLE_LIMIT,++transferPollGeneration);
   }
   private void checkLastTransfer(){
     if(transferSubmitting){toast("Submission is still being checked");return;}
@@ -3146,17 +3167,22 @@ public final class MainActivity extends Activity {
   }
   private void pollWifiTransfer(String id,int attempts,int generation){
     if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
-    if(attempts>1800){
-      transferStatus("Status polling paused. Original receipt retained; use Check transfer status.");
+    TransferCapacityPolicy.PollWindow window=transferWindow;
+    if(window==null)return;
+    if(window.pauseIfIdle(attempts)){
+      transferStatus("Status checks paused. Return to Control with paired access enabled to check the original receipt.");
       return;
     }
+    boolean readOnly=window.readOnly();
     io.execute(()->{
       try{
+        if(readOnly&&!retainedReadAllowed(id))return;
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
         String batchSummary="batch".equals(job.optString("kind"))?TransferReceiptCodec.summarizeBatch(job):null;
         runOnUiThread(()->{
           if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
-          if(!id.equals(job.optString("id",""))){
+          if(readOnly&&!retainedReadAllowed(id))return;
+          if(!id.equals(job.opt("id"))){
             transferStatus("Different transfer identity received. Polling stopped; no action repeated.");
             return;
           }
@@ -3172,6 +3198,9 @@ public final class MainActivity extends Activity {
               running?750L:Math.min(10000L,1500L+attempts*250L));
             return;
           }
+          boolean advanced=window.advanced(state,workerActive,job.opt("direction"),batchSummary!=null,
+            job.opt("bytes_sent"),job.opt("size"));
+          int next=advanced&&retainedReadAllowed(id)?0:attempts+1;
           if(batchSummary!=null){
             prefs.edit().putString("last_batch_id",id).putBoolean("transfer_submission_uncertain",false).apply();
             if(!job.optBoolean("worker_active",false)){
@@ -3179,7 +3208,7 @@ public final class MainActivity extends Activity {
               transferStatus(batchSummary+" · "+state+". Review multi-file receipt for individual outcomes; no automatic replay.");
             }else{
               transferStatus(batchSummary+" · "+state);
-              handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),750);
+              handler.postDelayed(()->pollWifiTransfer(id,next,generation),750);
             }
             return;
           }
@@ -3205,7 +3234,9 @@ public final class MainActivity extends Activity {
             transferStatus(verified?
               "Verified transfer · "+receipt.optString("location")+"\\nSHA-256: "+receipt.optString("sha256"):
               "Completion receipt incomplete: file publication not verified.");
-            if(verified)offerVerifiedControlUpdate(receipt);
+            if(!readOnly){
+              if(verified)offerVerifiedControlUpdate(receipt);
+            }
           }else if(state.equals("failed")||state.equals("cancelled")){
             releaseTransferMonitor();
             transferStatus("Transfer "+state+": "+job.optString("error",""));
@@ -3218,11 +3249,12 @@ public final class MainActivity extends Activity {
             transferStatus(state+" · "+sent+" / "+total+" bytes · "+
               String.format(Locale.US,"%.1f",percent)+"%"+
               (job.optString("transport","").isEmpty()?"":" · "+job.optString("transport")));
-            handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),750);
+            handler.postDelayed(()->pollWifiTransfer(id,next,generation),750);
           }
         });
       }catch(Exception e){runOnUiThread(()->{
         if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
+        if(readOnly&&!retainedReadAllowed(id))return;
         if(e instanceof TransferRequestFailure&&((TransferRequestFailure)e).status==404){
           releaseTransferMonitor();
           transferStatus("Windows no longer has this job receipt. Result unknown; check Downloads. No new transfer was started.");
@@ -4855,6 +4887,7 @@ public final class MainActivity extends Activity {
        .getBoolean(AgentService.PREF_REMOTE_ENABLED,false)){
       if(!AgentService.running)startAgent();
       if(!prefs.getString("url","").isEmpty()&&!prefs.getString("token","").isEmpty()){
+        recheckPausedTransfer();
         handler.postDelayed(()->{if(!destroyed&&AgentService.running)registerPhone();},1400);
       }
     }

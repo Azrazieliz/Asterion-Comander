@@ -1,6 +1,7 @@
 //! Lexical repository comprehension. Call targets remain candidates until
 //! resolved by the relevant language compiler and type checker.
 use super::{array, cancelled, text};
+mod java;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -353,6 +354,11 @@ fn symbols(
 }
 pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let files = array(request, "files")?;
+    let target = request
+        .get("semanticTarget")
+        .map(|v| text(v, "path"))
+        .transpose()?;
+    let mut semantics = None;
     let mut file_results = Vec::new();
     let mut all = Vec::<Symbol>::new();
     let mut calls = Vec::<Value>::new();
@@ -382,12 +388,24 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                 "E_LANGUAGE: unsupported structural lexer {language}"
             ));
         }
+        if target == Some(path) {
+            if language != "java" {
+                return Err(
+                    "E_LANGUAGE: semantic lowering currently supports bounded Java integer methods"
+                        .into(),
+                );
+            }
+            java::admit(request, source)?;
+        }
         let ts = tokens(source, &language, cancel)?;
         let starts = std::iter::once(0)
             .chain(source.match_indices('\n').map(|(i, _)| i + 1))
             .collect::<Vec<_>>();
         let pairs = pairs(&ts)?;
         let ss = symbols(&ts, &pairs, &language, path, &starts);
+        if target == Some(path) {
+            semantics = Some(java::lower(request, source, &ts, &ss, cancel)?);
+        }
         let declarations = ss.iter().map(|s| s.index).collect::<BTreeSet<_>>();
         for i in 0..ts.len() {
             if matches!(ts[i].word.as_str(), "use" | "import" | "include") {
@@ -453,8 +471,11 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
         });
         c["candidates"] = json!(options);
     }
-    Ok(
-        json!({"schema":"asterion.control.source-structure/1","files":file_results,"calls":calls,"dependencies":dependencies,"observed":{"source_digests":true,"lexical_spans":true},
-        "limitations":["Call targets are candidates until resolved by a language compiler/type checker.","Preprocessor expansion, dynamic dispatch, reflection, macros and generated sources are not resolved.","Source structure is a bootstrap mechanism, not independently qualified software-engineering intelligence."],"external_intelligence_used":false}),
-    )
+    let mut result = json!({"schema":"asterion.control.source-structure/1","files":file_results,"calls":calls,"dependencies":dependencies,"observed":{"source_digests":true,"lexical_spans":true},
+        "limitations":["Call targets are candidates until resolved by a language compiler/type checker.","Preprocessor expansion, dynamic dispatch, reflection, macros and generated sources are not resolved.","Source structure is a bootstrap mechanism, not independently qualified software-engineering intelligence."],"external_intelligence_used":false});
+    if target.is_some() {
+        result["semantics"] =
+            semantics.ok_or("E_SCOPE: requested semantic source path not present")?;
+    }
+    Ok(result)
 }

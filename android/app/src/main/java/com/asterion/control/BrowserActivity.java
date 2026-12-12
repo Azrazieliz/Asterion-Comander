@@ -2430,7 +2430,7 @@ public final class BrowserActivity extends Activity {
         search.setSingleLine(true);search.setHint("Search titles or addresses");search.setTextSize(15);
         search.setTextColor(DesignSystem.TEXT);search.setHintTextColor(DesignSystem.MUTED);
         search.setPadding(dp(12),0,dp(12),0);search.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,14));
-        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);search.setSaveEnabled(false);
         LinearLayout.LayoutParams queryLp=new LinearLayout.LayoutParams(-1,dp(48));queryLp.topMargin=dp(10);queryLp.bottomMargin=dp(10);panel.addView(search,queryLp);
         TextView count=label("",12,DesignSystem.MUTED,false);count.setPadding(0,dp(2),0,dp(8));add(panel,count);
         ScrollView scroll=new ScrollView(this);LinearLayout rows=DesignSystem.vertical(this);scroll.addView(rows);
@@ -2453,36 +2453,40 @@ public final class BrowserActivity extends Activity {
         AlertDialog dialog=builder.create();
         saved.setOnClickListener(v->{if(!bookmarks){dialog.dismiss();showEntryList("bookmarks","Saved bookmarks");}});
         history.setOnClickListener(v->{if(bookmarks){dialog.dismiss();showEntryList("history","Recent history");}});
-        Runnable render=()->{
-            rows.removeAllViews();
-            try{
-                JSONArray entries=storedPages(key);
-                BrowserNavigationPolicy.SavedPageFilter filter=new BrowserNavigationPolicy.SavedPageFilter(search.getText().toString());
-                int matched=0;
-                for(int i=0;i<entries.length();i++){
-                    JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
-                    String url=filter.matchingUrl(entry.optString("url",START),entry.optString("title",""));
-                    if(START.equals(url))continue;
-                    String name=entryTitle(entry,url);
-                    matched++;
-                    LinearLayout item=DesignSystem.horizontal(this);
-                    View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{dialog.dismiss();openSavedPage(url);});
-                    item.addView(open,new LinearLayout.LayoutParams(0,-2,1));
-                    TextView manage=control(bookmarks?"Edit":"Remove",()->{
-                        dialog.dismiss();
-                        if(bookmarks)editBookmark(url,name);
-                        else confirmRemoveSavedPage(key,url,name);
-                    });
-                    manage.setContentDescription((bookmarks?"Edit ":"Remove ")+name);
-                    LinearLayout.LayoutParams actionLp=new LinearLayout.LayoutParams(-2,dp(48));actionLp.leftMargin=dp(6);item.addView(manage,actionLp);
-                    LinearLayout.LayoutParams itemLp=new LinearLayout.LayoutParams(-1,-2);itemLp.bottomMargin=dp(7);rows.addView(item,itemLp);
-                }
-                count.setText(matched+(matched==1?" page":" pages"));
-                if(matched==0){
-                    TextView no=label(filter.empty()?"No pages saved here.":"No matching pages.",14,DesignSystem.MUTED,false);
-                    no.setPadding(0,dp(14),0,dp(14));add(rows,no);
-                }
-            }catch(Exception invalid){count.setText("Library unavailable");}
+        Runnable render=new Runnable(){
+            @Override public void run(){
+                rows.removeAllViews();
+                try{
+                    JSONArray entries=storedPages(key);
+                    BrowserNavigationPolicy.SavedPageFilter filter=new BrowserNavigationPolicy.SavedPageFilter(search.getText().toString());
+                    int matched=0;
+                    for(int i=0;i<entries.length();i++){
+                        JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
+                        String url=filter.matchingUrl(entry.optString("url",START),entry.optString("title",""));
+                        if(START.equals(url))continue;
+                        String name=entryTitle(entry,url);
+                        matched++;
+                        LinearLayout item=DesignSystem.horizontal(BrowserActivity.this);
+                        View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{dialog.dismiss();openSavedPage(url);});
+                        item.addView(open,new LinearLayout.LayoutParams(0,-2,1));
+                        TextView manage=control(bookmarks?"Edit":"Remove",()->{
+                            if(bookmarks){dialog.dismiss();editBookmark(url,name);}
+                            else confirmRemoveSavedPage(key,url,name,entry,()->{
+                                if(!dialog.isShowing())return;
+                                if(current()!=null&&current().privateProfile!=null)dialog.dismiss();else run();
+                            });
+                        });
+                        manage.setContentDescription(bookmarks?"Edit "+name:"Remove "+name+", "+url);
+                        LinearLayout.LayoutParams actionLp=new LinearLayout.LayoutParams(-2,dp(48));actionLp.leftMargin=dp(6);item.addView(manage,actionLp);
+                        LinearLayout.LayoutParams itemLp=new LinearLayout.LayoutParams(-1,-2);itemLp.bottomMargin=dp(7);rows.addView(item,itemLp);
+                    }
+                    count.setText(matched+(matched==1?" page":" pages"));
+                    if(matched==0){
+                        TextView no=label(filter.empty()?"No pages saved here.":"No matching pages.",14,DesignSystem.MUTED,false);
+                        no.setPadding(0,dp(14),0,dp(14));add(rows,no);
+                    }
+                }catch(Exception invalid){count.setText("Library unavailable");}
+            }
         };
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -2511,20 +2515,44 @@ public final class BrowserActivity extends Activity {
                 }else notice("Unable to clear history");
             }).setNegativeButton("Cancel",(d,w)->showEntryList("history","Recent history")).show();
     }
-    private void confirmRemoveSavedPage(String key,String url,String name){
-        new AlertDialog.Builder(this).setTitle("Remove "+("bookmarks".equals(key)?"bookmark":"history entry")+"?")
-            .setMessage(name).setPositiveButton("Remove",(d,w)->{
+    private void confirmRemoveSavedPage(String key,String url,String name,JSONObject reviewed,Runnable refresh){
+        boolean history="history".equals(key);
+        new AlertDialog.Builder(this).setTitle(history?"Remove history entry?":"Remove bookmark?")
+            .setMessage(name+"\n"+url).setPositiveButton("Remove",(d,w)->{
                 try{
+                    if(current()!=null&&current().privateProfile!=null){notice("Switch to a regular tab first.");return;}
                     JSONArray old=storedPages(key),next=new JSONArray();
+                    int visit=history?selectedHistoryVisit(old,reviewed,url):-1;
+                    if(history&&visit<0){notice("This visit changed. Nothing was removed.");return;}
                     for(int i=0;i<old.length();i++){
                         JSONObject entry=old.optJSONObject(i);
-                        if(entry!=null&&!url.equals(entry.optString("url")))next.put(entry);
+                        boolean selected=history?i==visit:entry!=null&&url.equals(entry.optString("url"));
+                        if(!selected)next.put(old.opt(i));
                     }
-                    if(!browserPrefs.edit().putString(key,next.toString()).commit())throw new IllegalStateException();
+                    String encoded=next.toString();
+                    if(encoded==null||!browserPrefs.edit().putString(key,encoded).commit())throw new IllegalStateException();
                     notice("Page removed");if(current()!=null&&START.equals(current().pageUrl))showTab(active);
-                    showEntryList(key,"bookmarks".equals(key)?"Saved bookmarks":"Recent history");
                 }catch(Exception invalid){notice("Unable to remove page");}
-            }).setNegativeButton("Cancel",(d,w)->showEntryList(key,"Saved pages")).show();
+                finally{refresh.run();}
+            }).setNegativeButton("Cancel",(d,w)->{if(!history)refresh.run();}).show();
+    }
+    // A repeat visit may replace the displayed row while confirmation is
+    // open. Never delete its replacement. A legacy row without a visit key
+    // must still match its original snapshot, and the match must be unique.
+    private static int selectedHistoryVisit(JSONArray current,JSONObject reviewed,String url){
+        if(reviewed==null||!url.equals(reviewed.opt("url")))return -1;
+        String key=reviewed.opt("visit_key") instanceof String value&&!value.isBlank()?value:null;
+        String snapshot=key==null?reviewed.toString():null;
+        int found=-1;
+        for(int i=0;i<current.length();i++){
+            JSONObject row=current.optJSONObject(i);
+            if(row==null||!url.equals(row.opt("url")))continue;
+            boolean same=key!=null?key.equals(row.opt("visit_key")):snapshot!=null&&snapshot.equals(row.toString());
+            if(!same)continue;
+            if(found>=0)return -1;
+            found=i;
+        }
+        return found;
     }
     private void editBookmark(String original,String name){
         if(current()!=null&&current().privateProfile!=null)return;
@@ -2535,7 +2563,8 @@ public final class BrowserActivity extends Activity {
         EditText link=new EditText(this);link.setSingleLine(true);link.setText(original);
         link.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);add(fields,link);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Edit bookmark").setView(fields)
-            .setPositiveButton("Save",null).setNeutralButton("Remove",(d,w)->confirmRemoveSavedPage("bookmarks",original,name))
+            .setPositiveButton("Save",null).setNeutralButton("Remove",(d,w)->confirmRemoveSavedPage(
+                "bookmarks",original,name,null,()->showEntryList("bookmarks","Saved bookmarks")))
             .setNegativeButton("Cancel",(d,w)->showEntryList("bookmarks","Saved bookmarks")).create();
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
             String raw=link.getText().toString().strip();

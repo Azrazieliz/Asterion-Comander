@@ -64,8 +64,72 @@ def test_local_library_filter_only_returns_an_admitted_exact_url_for_row_actions
     assert 'String url=filter.matchingUrl(entry.optString("url",START),entry.optString("title",""));' in rows
     assert rows.index("if(START.equals(url))continue;") < rows.index("matched++;")
     assert "openSavedPage(url)" in rows and "editBookmark(url,name)" in rows
-    assert "confirmRemoveSavedPage(key,url,name)" in rows
+    assert "confirmRemoveSavedPage(key,url,name,entry," in rows
     assert "searchPrefix()" not in rows and "navigate(" not in rows
+
+
+def test_remove_history_confirms_the_exact_route_and_returns_to_the_existing_filtered_dialog():
+    source = SRC.read_text(encoding="utf-8")
+    rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory()")
+    assert "search.setSaveEnabled(false)" in rows
+    manage = area(rows, 'TextView manage=control(bookmarks?', "manage.setContentDescription(")
+    assert "if(bookmarks){dialog.dismiss();editBookmark(url,name);}" in manage
+    assert "else confirmRemoveSavedPage(key,url,name,entry," in manage
+    assert "if(!dialog.isShowing())return;" in manage and "else run();" in manage
+    remove = area(source, "private void confirmRemoveSavedPage(", "private static int selectedHistoryVisit(")
+    assert '.setMessage(name+"\\n"+url)' in remove and "showEntryList(" not in remove
+    assert remove.index("selectedHistoryVisit(old,reviewed,url)") < remove.index("if(history&&visit<0)")
+    assert remove.index("if(history&&visit<0)") < remove.index("browserPrefs.edit()")
+    assert "if(!selected)next.put(old.opt(i));" in remove and "finally{refresh.run();}" in remove
+
+
+def test_history_visit_selector_uses_the_reviewed_visit_not_just_the_address(tmp_path):
+    """Run the actual Android selector with local synthetic history entries."""
+    import os
+    import shutil
+    import subprocess
+    import pytest
+
+    jar = os.environ.get("CONTROL_JSON_JAR")
+    compiler, runtime = shutil.which("javac"), shutil.which("java")
+    if not compiler or not runtime or not jar or not Path(jar).is_file():
+        pytest.skip("JDK and CONTROL_JSON_JAR required")
+    source = SRC.read_text(encoding="utf-8")
+    start = source.index("private static int selectedHistoryVisit(")
+    selector = source[start:source.index("private void editBookmark(", start)]
+    fixture = tmp_path / "HistorySelection.java"
+    fixture.write_text("""
+import org.json.*;
+class HistorySelection {
+""" + selector + """
+    static final String URL="https://reader.example.test/search?q=olive+oil";
+    static JSONObject row(String key,long at)throws Exception{
+        JSONObject item=new JSONObject().put("url",URL).put("at",at);
+        if(key!=null)item.put("visit_key",key);
+        return item;
+    }
+    static void expect(int expected,JSONObject selected,JSONObject... rows)throws Exception{
+        int actual=selectedHistoryVisit(new JSONArray(java.util.Arrays.asList(rows)),selected,URL);
+        if(actual!=expected)throw new AssertionError("Expected "+expected+"; got "+actual);
+    }
+    public static void main(String[] args)throws Exception{
+        JSONObject selected=row("visit",10), newer=row("next",20), legacy=row(null,1);
+        JSONObject other=row("visit",10).put("url",URL+"&page=2");
+        expect(0,selected,row("visit",10).put("title","Updated"));
+        expect(1,selected,newer,selected,other);
+        expect(-1,selected,newer,other);
+        expect(-1,selected,selected,selected);
+        expect(-1,selected);
+        expect(0,legacy,row(null,1));
+        expect(-1,legacy,row(null,2));
+        expect(-1,legacy,row("next",1));
+    }
+}
+""", encoding="utf-8")
+    subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, "-cp", jar, fixture],
+                   check=True, timeout=30)
+    subprocess.run([runtime, "-cp", os.pathsep.join([str(tmp_path), jar]), "HistorySelection"],
+                   check=True, timeout=15)
 
 
 def test_save_page_in_bookmarks_is_bound_to_the_reviewed_page_and_can_only_save_public_pages():

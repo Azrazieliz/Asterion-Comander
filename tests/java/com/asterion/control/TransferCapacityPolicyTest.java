@@ -36,8 +36,49 @@ public final class TransferCapacityPolicyTest {
                 throw new AssertionError("Active progress was hidden: "+phase);
             monitorChecks++;
         }
+        checkPollWindow();
         System.out.println("Transfer capacity and restart reconciliation: 21 assertions passed; "+
             monitorChecks+" retained monitor checks passed");
+    }
+    private static void checkPollWindow(){
+        String id="a".repeat(32),other="b".repeat(32);
+        int limit=TransferCapacityPolicy.PollWindow.IDLE_LIMIT;
+        TransferCapacityPolicy.PollWindow window=new TransferCapacityPolicy.PollWindow(id,false);
+        if(window.readOnly()||window.pauseIfIdle(limit)||window.claimPausedCheck(id,id,true))
+            throw new AssertionError("Foreground duplicated an active read");
+        if(!window.pauseIfIdle(limit+1)||window.claimPausedCheck(null,id,true)||
+           window.claimPausedCheck(other,id,true)||window.claimPausedCheck(id,other,true)||
+           window.claimPausedCheck(id,id,false))
+            throw new AssertionError("Inactive, superseded or disabled monitor resumed");
+        if(!window.claimPausedCheck(id,id,true)||!window.readOnly()||window.paused()||
+           window.claimPausedCheck(id,id,true)||!window.pauseIfIdle(limit+1))
+            throw new AssertionError("Foreground did not claim exactly one bounded read");
+        if(!new TransferCapacityPolicy.PollWindow(id,true).readOnly())
+            throw new AssertionError("Restored status check allowed an update prompt");
+        for(String route:new String[]{"pc_to_phone","phone_to_pc"})for(boolean batch:new boolean[]{false,true}){
+            window=new TransferCapacityPolicy.PollWindow(id,false);
+            if(window.advanced("transferring",true,route,batch,1,10)||
+               !window.advanced("transferring",true,route,batch,2L,10L))
+                throw new AssertionError("Expected two matching samples with increasing bytes");
+            String otherRoute=route.equals("pc_to_phone")?"phone_to_pc":"pc_to_phone";
+            if(window.advanced("transferring",true,route,batch,1,10)||
+               window.advanced("transferring",true,route,batch,2,10)||
+               window.advanced("transferring",true,route,!batch,3,10)||
+               window.advanced("transferring",true,otherRoute,batch,3,10)||
+               window.advanced("transferring",true,route,batch,3,11)||
+               window.advanced("transferring",false,route,batch,3,10)||
+               window.advanced("transferring","true",route,batch,3,10)||
+               window.advanced("completed",true,route,batch,3,10))
+                throw new AssertionError("Unrelated state extended the monitor");
+            for(Object invalid:new Object[]{null,true,"3",3.0,3.5,-1,11,Long.MAX_VALUE}){
+                if(window.advanced("transferring",true,route,batch,invalid,10)||
+                   window.advanced("transferring",true,route,batch,3,invalid))
+                    throw new AssertionError("Invalid byte counts extended the monitor");
+            }
+            if(!window.advanced("transferring",true,route,batch,3,10))
+                throw new AssertionError("Malformed observations poisoned later progress");
+        }
+        System.out.println("Bounded same-ID receipt continuation: ownership and progress checks passed");
     }
     private static void check(String expected,String phase,boolean staged,long actual,long recorded,long size,boolean uri,boolean receipt){
         String result=TransferCapacityPolicy.recoveryAction(phase,staged,actual,recorded,size,uri,receipt);

@@ -2,6 +2,7 @@
 //! source; the host verifier and succession journal are outside that source's
 //! import graph. This does not claim general autonomous source engineering.
 mod challenge;
+pub(super) mod lowering;
 mod producer;
 mod store;
 mod verifier;
@@ -33,7 +34,7 @@ pub(super) struct Meter<'a> {
     cancel: &'a AtomicBool,
 }
 impl<'a> Meter<'a> {
-    fn new(work: u64, cancel: &'a AtomicBool) -> Result<Self, String> {
+    pub(super) fn new(work: u64, cancel: &'a AtomicBool) -> Result<Self, String> {
         if work == 0 { return Err("E_RESOURCE: positive work grant required".into()); }
         Ok(Self { remaining: work, spent: 0, cancel })
     }
