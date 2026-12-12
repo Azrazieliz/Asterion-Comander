@@ -123,3 +123,103 @@ class ResearchInput {
     fixture.write_text(program, encoding="utf-8")
     subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, fixture], check=True, timeout=30)
     subprocess.run([runtime, "-cp", tmp_path, "ResearchInput"], check=True, timeout=15)
+
+
+def test_comparison_preview_maps_original_board_positions_without_relabeling_evidence(tmp_path):
+    """Run the actual comparison, digest checks, preview and review handoff on generated records."""
+    compiler, runtime = shutil.which("javac"), shutil.which("java")
+    if not compiler or not runtime:
+        pytest.skip("JDK required")
+    java = Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/asterion/control"
+    source = (java / "BrowserResearchActivity.java").read_text(encoding="utf-8")
+    comparison = source[source.index("private void compareSelected("):source.index("@Override public void onDestroy()")]
+    program = r"""
+package com.asterion.control;
+import java.util.*;
+class BoardLabels {
+    record JSONObject(String id,String sha) {
+        String getString(String key){return switch(key){case "id"->id;case "sha256"->sha;default->throw new AssertionError();};}
+    }
+    static class ControlAssistantMemory {
+        static String readProjectSource(BoardLabels owner,String project,String id){
+            if(!project.equals(BrowserResearchText.PROJECT))throw new AssertionError("Wrong project");
+            owner.reads.add(id);return owner.records.get(id);
+        }
+    }
+    static class AssistantActivity {}
+    static class Intent extends HashMap<String,Object> {
+        Intent(BoardLabels owner,Class<?> activity){if(activity!=AssistantActivity.class)throw new AssertionError();}
+        Intent putExtra(String key,String text){put(key,text);return this;}
+        Intent putStringArrayListExtra(String key,ArrayList<String> entries){put(key,entries);return this;}
+    }
+    interface Click {void run(Object dialog,int which);}
+    static class AlertDialog {
+        static class Builder {
+            BoardLabels owner;
+            Builder(BoardLabels owner){this.owner=owner;}
+            Builder setTitle(String title){return this;}
+            Builder setMessage(String message){owner.preview=message;return this;}
+            Builder setPositiveButton(String label,Click click){return this;}
+            Builder setNeutralButton(String label,Click click){owner.review=click;return this;}
+            void show(){}
+        }
+    }
+    Map<String,String> records=new HashMap<>();
+    List<String> reads=new ArrayList<>();
+    java.util.concurrent.Executor io=Runnable::run;
+    BoardLabels status=this;
+    boolean alive=true;
+    String preview;
+    Click review;
+    Intent sent;
+    void setText(String message){}
+    void runOnUiThread(Runnable task){task.run();}
+    void startActivity(Intent request){if(sent!=null)throw new AssertionError();sent=request;}
+""" + comparison + r"""
+    static final List<String> failed=new ArrayList<>();
+    void check(boolean changed,int... slots)throws Exception{
+        ArrayList<JSONObject> selected=new ArrayList<>();
+        ArrayList<String> board=new ArrayList<>(),ids=new ArrayList<>(),digests=new ArrayList<>();
+        for(int n:slots){
+            String id=new UUID(0,n).toString();
+            String text=BrowserResearchText.capture("https://reader.example.test/"+n,"Fixture","Chapter "+n,1);
+            String digest=BrowserResearchText.sha(text);
+            records.put(id,text);ids.add(id);digests.add(digest);
+            selected.add(new JSONObject(id,digest));board.add("S"+n);
+        }
+        String exact=new AssistantResearchSelection("Chapter",ids,digests).resolve(records::get,null).preview;
+        if(changed)records.put(ids.get(1),"different fixture");
+        compareSelected(selected,board,"Chapter");
+        if(!reads.equals(ids)||sent!=null)throw new AssertionError("Unexpected source reads or handoff");
+        if(changed){
+            if(preview!=null||review!=null)throw new AssertionError("Changed source shown");
+            return;
+        }
+        if(!preview.endsWith(exact))throw new AssertionError("Verified preview changed");
+        List<String> mapping=new ArrayList<>();boolean shifted=false;
+        for(int i=0;i<slots.length;i++){
+            shifted|=slots[i]!=i+1;
+            mapping.add("S"+(i+1)+" → board S"+slots[i]);
+        }
+        String legend=preview.substring(0,preview.length()-exact.length());
+        if(shifted?!legend.contains(String.join("\n",mapping)):!legend.isEmpty())failed.add(board.toString());
+        review.run(null,0);
+        if(!sent.equals(Map.of("research_term","Chapter","research_ids",ids,"research_digests",digests)))
+            throw new AssertionError("Assistant handoff changed");
+    }
+    public static void main(String[] args)throws Exception{
+        new BoardLabels().check(false,1,2);
+        new BoardLabels().check(false,2,4);
+        new BoardLabels().check(false,1,3,5);
+        new BoardLabels().check(false,2,3,5,6);
+        new BoardLabels().check(true,2,4);
+        if(!failed.isEmpty())throw new AssertionError("Board label mapping lost: "+failed);
+    }
+}
+"""
+    fixture = tmp_path / "BoardLabels.java"
+    fixture.write_text(program, encoding="utf-8")
+    subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, fixture,
+                    java / "BrowserResearchText.java", java / "AssistantResearchSelection.java",
+                    java / "InferenceGate.java"], check=True, timeout=30)
+    subprocess.run([runtime, "-cp", tmp_path, "com.asterion.control.BoardLabels"], check=True, timeout=15)

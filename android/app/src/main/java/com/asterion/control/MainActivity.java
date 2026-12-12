@@ -4303,22 +4303,29 @@ public final class MainActivity extends Activity {
       try{session.acknowledge(displayedAnswer[0]);toast("Voice answer acknowledged.");}
       catch(Exception stale){toast("This answer changed. Check its current status before acknowledging.");}
     });
-    button(reviewRow,"Review saved voice request","activity",false,this::reviewRetainedVoiceRequest);
+    button(reviewRow,"Review saved voice request","activity",false,()->{
+      if(VoiceDialogueService.active==session)reviewRetainedVoiceRequest();
+    });
     acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
     wide(content,acknowledgeRow);wide(content,reviewRow);
     android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(content);
     AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Live voice session").setView(scroll)
       .setPositiveButton("Close",null).setNeutralButton("Interrupt audio",null).create();
+    // A live view is not a history. Retire the entire snapshot, including
+    // partially updated fields, whenever this session can no longer vouch for it.
+    java.util.function.Consumer<String> clearLive=reason->{
+      phase.setText(reason);route.setText("");audio.setText("Current audio status unavailable");
+      timings.setText("");transcript.setText("");error.setText("");
+      displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
+      dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+    };
     Runnable refresh=new Runnable(){public void run(){
       if(destroyed||!dialog.isShowing())return;
-      VoiceDialogueService current=VoiceDialogueService.active;
-      if(current!=session){
-        phase.setText("Session ended");audio.setText("Current audio status unavailable");
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
-        displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);return;
-      }
+      if(VoiceDialogueService.active!=session){clearLive.accept("Session ended");return;}
       try{
         JSONObject r=session.report(),timing=r.optJSONObject("audio_timing");
+        if(VoiceDialogueService.active!=session){clearLive.accept("Session ended");return;}
+        if(!r.getBoolean("enabled")){clearLive.accept("Session ending");return;}
         phase.setText(r.optString("phase").replace('_',' '));
         route.setText("Language: "+r.optString("locale")+"\nAssistant route: "+r.optString("owner_voice_route")+
           "\nDispatch: "+r.optString("last_voice_dispatch").replace('_',' '));
@@ -4326,7 +4333,8 @@ public final class MainActivity extends Activity {
           "\nListening: "+(r.optBoolean("enabled")&&r.optBoolean("microphone_permission")&&r.optBoolean("microphone_active")&&
             (!r.optBoolean("ambient_recognizer_active")||r.optBoolean("always_listening_enabled"))?"Active":"Not confirmed")+
           "\nRecognition engine: "+r.optString("recognizer_backend")+
-          "\nOffline recognition available: "+(r.optBoolean("on_device_recognition")?"Engine reported":"Engine unavailable")+
+          "\nOffline recognition available: "+(r.isNull("on_device_recognition")?"Not verified":
+            r.optBoolean("on_device_recognition")?"Engine reported":"Engine unavailable")+
           "\nOffline locale recognized: "+(r.optBoolean("offline_locale_recognition_observed")?"Observed":"Not yet observed")+
           "\n"+wakeStatus(VoiceDialogueService.wakeRequested(MainActivity.this),VoiceDialogueService.wakePaused(MainActivity.this),
             r.optBoolean("microphone_permission"),true,r)+
@@ -4347,10 +4355,8 @@ public final class MainActivity extends Activity {
         reviewRow.setVisibility(r.optBoolean("retained_voice_review_available")?View.VISIBLE:View.GONE);
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(r.optBoolean("audio_interruptible"));
       }catch(Exception unavailable){
-        displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
-        audio.setText("Current audio status unavailable");
-        error.setText("Live voice status temporarily unavailable");
+        if(VoiceDialogueService.active!=session){clearLive.accept("Session ended");return;}
+        clearLive.accept("Live voice status temporarily unavailable");
       }
       handler.postDelayed(this,500);
     }};

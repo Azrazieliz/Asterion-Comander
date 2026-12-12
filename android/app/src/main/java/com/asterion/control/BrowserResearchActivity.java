@@ -151,7 +151,7 @@ public final class BrowserResearchActivity extends Activity {
                     id->ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,id),null);
                 runOnUiThread(()->{
                     if(!alive)return;status.setText("Comparison sources verified against saved digests.");
-                    new AlertDialog.Builder(this).setTitle("Source comparison").setMessage(evidence.preview)
+                    new AlertDialog.Builder(this).setTitle("Source comparison").setMessage(comparisonPreview(citations,evidence.preview))
                         .setPositiveButton("Close",null).setNeutralButton("Review in assistant",(d,w)->
                             startActivity(new Intent(this,AssistantActivity.class)
                                 .putExtra("research_term",selection.term)
@@ -163,6 +163,18 @@ public final class BrowserResearchActivity extends Activity {
                 runOnUiThread(()->{if(alive)status.setText("Selected sources could not be verified. No comparison draft was sent.");});
             }
         });
+    }
+    private static String comparisonPreview(java.util.List<String> board,String verified){
+        // Evidence and Assistant number only the selected records, from S1.
+        // Map those labels to the original picker without changing the evidence.
+        StringBuilder key=new StringBuilder("Comparison labels → board labels at selection\n");
+        boolean shifted=false;
+        for(int i=0;i<board.size();i++){
+            String label="S"+(i+1);
+            if(!label.equals(board.get(i)))shifted=true;
+            key.append(label).append(" → board ").append(board.get(i)).append('\n');
+        }
+        return shifted?key.append('\n').append(verified).toString():verified;
     }
     @Override public void onDestroy(){alive=false;io.shutdown();super.onDestroy();}
 }
