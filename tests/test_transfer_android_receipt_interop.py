@@ -1,6 +1,6 @@
 """Only mocked status GETs: exact Windows journal rows into the Android monitor policy.
 
-The JVM check needs a local JDK 17+ and CONTROL_JSON_JAR, as for the other
+The JVM callback and decoder checks need a local JDK 17+ and CONTROL_JSON_JAR, as for the other
 native Android host probes. No dependency fetch or live service is used.
 """
 import json
@@ -15,6 +15,8 @@ import pytest
 from test_v6_native_transfer_finalization import _resume_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "android/app/src/main/java/com/asterion/control"
+HOST = ROOT / "tests/java/com/asterion/control"
 PHASE = "android_publication_phase"
 
 
@@ -101,21 +103,77 @@ def test_a_terminal_journal_observation_wins_a_race_with_a_publication_hint(stat
     assert row["state"] == "cancelled" and PHASE not in row
 
 
-def test_normalized_worker_receipts_reach_android_finality_in_order(status_rows, tmp_path):
+def monitor_blocks(main):
+    """Select only transfer code; the real request and lifecycle services stay out of the JVM."""
+    def through(start, end, after=None):
+        assert main.count(start) == 1, f"Transfer source anchor changed: {start}"
+        begin = main.index(start)
+        anchor = main.index(after, begin) if after else begin
+        return main[begin:main.index(end, anchor) + len(end)]
+
+    # Stop at the closing brace at the original indentation. Do not rely on
+    # neighboring UI elements, comments or unrelated lifecycle handlers.
+    return {
+        "TRANSFER_FIELDS": through("  private String activeTransferId=", "private boolean transferSubmitting=false;"),
+        "TRANSFER_METHODS": (
+            through("  private static final class TransferRequestFailure", "\n  }\n")
+            + through("  private void releaseTransferMonitor()", "\n  }\n", "  private boolean transferPollCurrent(")
+            + through("  private void pollWifiTransfer(", "\n  }\n")),
+        "TRANSFER_RESTORE": through('    String savedTransfer=prefs.getString("active_transfer_id",', "\n    }\n"),
+        "TRANSFER_SAVE": through("    if(transferWindow!=null&&activeTransferId!=null&&retainedReadAllowed(", "\n    }\n"),
+    }
+
+
+def test_retained_monitor_source_stays_read_only_and_connected_to_foreground():
+    # Keep these checks executable even on runners without an Android JSON jar.
+    main = (SOURCE / "MainActivity.java").read_text(encoding="utf-8")
+    blocks = monitor_blocks(main)
+    monitor = "".join(blocks["TRANSFER_METHODS"].split())
+    assert monitor.count("pcTransferRequest(") == 1
+    assert 'pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null)' in monitor
+    assert 'if(readOnly&&!retainedReadAllowed(id))return;' in monitor
+    assert 'file.awaitingPublication&&retained&&retainedReadAllowed(id)' in monitor
+    assert 'if(!readOnly)offerVerifiedControlUpdate(receipt)' in monitor
+    assert 'beginTransferPolling(savedTransfer,true,evidence)' in blocks["TRANSFER_RESTORE"]
+    assert 'transferWindow.checkpoint(prefs.getString("last_transfer_id",""))' in blocks["TRANSFER_SAVE"]
+    resume = main.split("@Override protected void onResume()", 1)[1].split(
+        "@Override public void onRequestPermissionsResult", 1)[0]
+    assert resume.index("AgentService.PREF_REMOTE_ENABLED") < resume.index("recheckPausedTransfer();")
+    assert resume.index("visibleActivity =") < resume.index("recheckPausedTransfer();")
+    pause = main.split("@Override protected void onPause()", 1)[1].split(
+        "@Override protected void onDestroy()", 1)[0]
+    assert "if(visibleActivity.get()==this)" in pause and "WeakReference<>(null)" in pause
+
+
+@pytest.fixture(scope="module")
+def host_classes(tmp_path_factory):
     java = os.environ.get("JAVA") or shutil.which("java")
     jar = os.environ.get("CONTROL_JSON_JAR")
     if not java or not jar or not Path(jar).is_file():
         pytest.skip("JDK and CONTROL_JSON_JAR required")
-    read, _, _, ident = status_rows
-    rows = [read(phase) for phase in ("verifying", "publishing", "completed")]
-    for row in rows:
-        row.pop("pairing_key", None)
-    source = ROOT / "android/app/src/main/java/com/asterion/control"
-    test = ROOT / "tests/java/com/asterion/control/TransferPublicationContinuityTest.java"
+    out = tmp_path_factory.mktemp("transfer_monitor")
+    activity = (HOST / "TransferMonitorLifecycleTest.java.in").read_text(encoding="utf-8")
+    for marker, body in monitor_blocks((SOURCE / "MainActivity.java").read_text(encoding="utf-8")).items():
+        placeholder = f"/* {marker} */"
+        assert activity.count(placeholder) == 1
+        activity = activity.replace(placeholder, body)
+    generated = out / "TransferMonitorLifecycleTest.java"
+    generated.write_text(activity, encoding="utf-8")
     subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "17",
-                    "-target", "17", "-proc:none", "-cp", jar, "-d", str(tmp_path),
-                    str(source / "TransferCapacityPolicy.java"), str(source / "TransferReceiptCodec.java"),
-                    str(test)], check=True, timeout=30)
-    subprocess.run([java, "-cp", str(tmp_path) + os.pathsep + jar,
-                    "com.asterion.control.TransferPublicationContinuityTest", ident],
-                   input=json.dumps({"rows": rows}), text=True, check=True, timeout=30)
+                    "-target", "17", "-encoding", "UTF-8", "-proc:none", "-cp", jar, "-d", str(out),
+                    str(SOURCE / "TransferCapacityPolicy.java"), str(SOURCE / "TransferReceiptCodec.java"),
+                    str(HOST / "TransferPublicationContinuityTest.java"), str(generated)], check=True, timeout=30)
+    return java, str(out) + os.pathsep + jar
+
+
+@pytest.mark.parametrize("harness", ["TransferPublicationContinuityTest", "TransferMonitorLifecycleTest"])
+def test_normalized_worker_receipts_reach_android_finality_in_order(status_rows, host_classes, harness):
+    java, classpath = host_classes
+    read, _, _, ident = status_rows
+    rows = [read("verifying")]
+    absent = read("absent")
+    rows.extend([read("publishing"), read("completed")])
+    for row in [*rows, absent]:
+        row.pop("pairing_key", None)
+    subprocess.run([java, "-cp", classpath, "com.asterion.control." + harness, ident],
+                   input=json.dumps({"rows": rows, "absent": absent}), text=True, check=True, timeout=30)

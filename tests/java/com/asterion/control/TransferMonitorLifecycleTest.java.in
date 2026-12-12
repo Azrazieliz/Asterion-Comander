@@ -1,0 +1,157 @@
+package com.asterion.control;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.concurrent.Executor;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Pytest inserts the production transfer methods and saved-state blocks verbatim.
+ * No Android activity, service, network, installer or sleep is involved.
+ */
+public final class TransferMonitorLifecycleTest {
+    /* TRANSFER_FIELDS */
+    /* TRANSFER_METHODS */
+
+    private static void require(boolean valid,String message){
+        if(!valid)throw new AssertionError(message);
+    }
+    private static final int MODE_PRIVATE=0;
+    private static final class AgentService { static final String PREF_REMOTE_ENABLED="enabled"; }
+    private static final class Preferences extends HashMap<String,Object> {
+        String getString(String key,String fallback){return (String)getOrDefault(key,fallback);}
+        boolean getBoolean(String key,boolean fallback){return (boolean)getOrDefault(key,fallback);}
+        Preferences edit(){return this;}
+        Preferences putString(String key,String value){put(key,value);return this;}
+        Preferences putBoolean(String key,boolean value){put(key,value);return this;}
+        Preferences remove(String key){super.remove(key);return this;}
+        void apply(){}
+        boolean commit(){return true;}
+    }
+    private static final class Bundle {
+        String key;
+        byte[] value;
+        void putByteArray(String name,byte[] data){key=name;value=data.clone();}
+        byte[] getByteArray(String name){return name.equals(key)?value:null;}
+    }
+
+    private final String id;
+    private final Preferences prefs;
+    private final Executor io=Runnable::run;
+    private final TransferMonitorLifecycleTest handler=this;
+    private boolean destroyed,visible=true,deferUI;
+    private JSONObject row;
+    private Runnable timer,callback;
+    private int reads;
+    private String message="";
+
+    private TransferMonitorLifecycleTest(String id,Preferences prefs,JSONObject first){
+        this.id=id;this.prefs=prefs;row=first;
+    }
+    private Preferences getSharedPreferences(String name,int mode){return prefs;}
+    private TransferMonitorLifecycleTest foregroundActivity(){return visible?this:null;}
+    private void runOnUiThread(Runnable task){
+        if(!deferUI){task.run();return;}
+        require(callback==null,"Duplicate UI callback");callback=task;
+    }
+    private void transferStatus(String text){message=text;}
+    private void postDelayed(Runnable task,long ms){
+        require(timer==null&&ms>0,"Duplicate or immediate status retry");timer=task;
+    }
+    private void offerVerifiedControlUpdate(JSONObject result){
+        throw new AssertionError("A read-only check offered installation");
+    }
+    private JSONObject pcTransferRequest(String path,String verb,JSONObject body){
+        require(path.equals("/api/v1/phone/transfers/"+id)&&"GET".equals(verb)&&body==null,
+            "Only the original status GET is allowed");
+        require(visible&&!destroyed&&retainedReadAllowed(id),"Read without an active foreground owner");
+        reads++;
+        return row;
+    }
+    private void tick(){
+        require(timer!=null,"Missing next receipt check: "+message);
+        Runnable task=timer;timer=null;task.run();
+    }
+    private void foreground(){
+        visible=true;recheckPausedTransfer();recheckPausedTransfer();
+    }
+    private void restore(Bundle b){
+        /* TRANSFER_RESTORE */
+    }
+    private Bundle save(){
+        Bundle out=new Bundle();
+        /* TRANSFER_SAVE */
+        return out;
+    }
+
+    private static TransferMonitorLifecycleTest begin(String id,JSONObject row,boolean automatic){
+        Preferences prefs=new Preferences();
+        prefs.putString("active_transfer_id",id).putString("last_transfer_id",id)
+            .putString("last_transfer_direction","pc_to_phone").putBoolean("transfer_submission_uncertain",true)
+            .putBoolean("enabled",true).putString("url","fixture").putString("token","fixture");
+        var m=new TransferMonitorLifecycleTest(id,prefs,row);
+        m.activeTransferId=id;
+        m.beginTransferPolling(id,automatic);
+        require(m.reads==1&&m.timer!=null&&m.transferWindow!=null&&m.transferWindow.readOnly()
+                &&m.prefs.getBoolean("transfer_submission_uncertain",false),
+            "Android publication was dropped, settled early or left actionable");
+        return m;
+    }
+    public static void main(String[] args)throws Exception{
+        String id=args[0];
+        JSONObject input=TransferReceiptCodec.read(System.in);
+        JSONArray rows=input.getJSONArray("rows");
+        JSONObject verifying=rows.getJSONObject(0),publishing=rows.getJSONObject(1),done=rows.getJSONObject(2);
+        for(boolean automatic:new boolean[]{false,true}){
+            var m=begin(id,verifying,automatic);
+            m.row=publishing;m.visible=false;m.tick();
+            require(m.reads==1&&m.timer==null,"Hidden monitor continued polling");
+            m.foreground();
+            require(m.reads==2&&m.timer!=null,"Foreground failed to resume exactly one read");
+
+            // Rotate after two provisional responses. Old timers must not consume
+            // the new activity's receipt, and the spent allowance cannot reset.
+            Bundle saved=m.save();m.destroyed=true;m.tick();
+            require(m.reads==2&&m.timer==null,"Old activity consumed a receipt");
+            var replacement=new TransferMonitorLifecycleTest(id,m.prefs,done);
+            replacement.visible=false;replacement.restore(saved);
+            require(replacement.reads==0&&replacement.transferWindow.spentAttempts()==2,
+                "Recreation polled too early or lost its allowance");
+            replacement.foreground();
+            require(replacement.reads==1&&replacement.timer==null&&replacement.activeTransferId==null&&
+                    !m.prefs.containsKey("active_transfer_id")&&!m.prefs.getBoolean("transfer_submission_uncertain",true)
+                    &&replacement.message.contains("Downloads/Asterion Control/test (1).txt"),
+                "Final receipt not settled for the original destination");
+
+            for(String key:new String[]{"enabled","token","active_transfer_id"}){
+                var stopped=begin(id,verifying,automatic);
+                stopped.prefs.remove(key);stopped.row=done;stopped.tick();
+                require(stopped.reads==1&&stopped.timer==null,"Status continued after losing "+key);
+            }
+            var pending=begin(id,verifying,automatic);
+            pending.deferUI=true;pending.row=done;pending.tick();
+            pending.prefs.remove("enabled");pending.callback.run();
+            require(pending.prefs.getBoolean("transfer_submission_uncertain",false)&&pending.timer==null
+                    &&id.equals(pending.activeTransferId),"Late callback consumed a revoked receipt");
+
+            // The previous observation is not a lasting phase or publication.
+            var missing=begin(id,verifying,automatic);
+            missing.row=input.getJSONObject("absent");missing.tick();
+            require(missing.timer==null&&missing.activeTransferId==null&&
+                    missing.prefs.getBoolean("transfer_submission_uncertain",false),
+                "A missing Android row reused the previous publication hint");
+            var reopened=new TransferMonitorLifecycleTest(id,missing.prefs,done);
+            reopened.restore(null);reopened.foreground();
+            require(reopened.reads==0&&reopened.message.contains("Original transfer ID retained")
+                    &&reopened.message.contains("Downloads/Asterion Control"),
+                "Recovery lost the retained destination or dispatched another request");
+
+            var idle=begin(id,publishing,automatic);
+            int cap=TransferCapacityPolicy.PollWindow.IDLE_LIMIT;
+            for(int i=0;i<=cap;i++)idle.tick();
+            require(idle.reads==cap+1&&idle.timer==null&&idle.transferWindow.paused(),
+                "Publication-only updates renewed the inactivity allowance");
+        }
+    }
+}

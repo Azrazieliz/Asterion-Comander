@@ -81,7 +81,8 @@ def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_pa
     if not compiler or not runtime:
         pytest.skip("JDK required")
     source = SRC.read_text(encoding="utf-8")
-    selection = area(source, "private void showTab(", "private boolean rendererRefreshQueued")
+    start = source.index("private void showTab(")
+    selection = source[start:source.index("private boolean rendererRefreshQueued", start)]
     assert selection.index("selected.web.onResume()") < selection.index("refreshToolbar();")
     failure = area(source, "private void applyNavigationFailure(", "private void actOnNavigationFailure(")
     assert failure.index("tab.failure=evidence;") < failure.index("if(current()==tab)refreshToolbar();")
@@ -92,34 +93,60 @@ def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_pa
     program = """
 class SelectedTabProgress {
     static final String START="about:blank";
-    Object viewport=new Object();
+    static class android {static class view {static class ViewGroup {
+        WebView child;
+        void addView(Object view,Object params){if(view instanceof WebView web){child=web;web.parent=this;}}
+        void removeView(WebView web){web.detachments++;web.parent=null;if(child==web)child=null;}
+        void removeAllViews(){if(child!=null)removeView(child);}
+    }}}
+    static class FrameLayout {record LayoutParams(int width,int height){}}
+    android.view.ViewGroup viewport=new android.view.ViewGroup();
     static class View {static final int VISIBLE=0,GONE=8;}
     class Bar {
         int value,visibility=View.GONE;
         void setProgress(int n){value=n;}
         void setVisibility(int n){visibility=n;}
     }
-    class WebView {
-        int amount=100;
-        Object parent=viewport;
+    static class WebView {
+        int amount=100,pauses,resumes,detachments;
+        Object parent;
         Object getParent(){return parent;}
         int getProgress(){return amount;}
+        void onPause(){pauses++;}
+        void onResume(){resumes++;}
+        void loadUrl(String url){throw new AssertionError("Unexpected navigation");}
     }
     class BrowserTab {
         WebView web=new WebView();
-        String pageUrl="https://reader.example.test/";
+        String pageUrl="https://reader.example.test/",committedUrl=pageUrl,savedUrl=pageUrl,privateProfile;
         Object failure;
-        boolean rendererRecovery;
+        boolean rendererRecovery,restorePending;
         void emit(int n){web.amount=n;onProgressChanged(web,n);}
         BrowserTab tab=this;
 """ + callback + """
     }
     Bar progress=new Bar();
-    BrowserTab selected;
-    BrowserTab current(){return selected;}
-""" + helper + """
+    java.util.List<BrowserTab> tabs=new java.util.ArrayList<>(),regularSelectionOrder=new java.util.ArrayList<>();
+    int active=-1;
+    Object pendingSiteRequest;
+    SelectedTabProgress protection=this;
+    void finishSiteRequest(boolean grant){throw new AssertionError();}
+    void captureTabPreview(BrowserTab tab){}
+    void applyCosmetic(WebView web,String url){}
+    void leaveAddressEdit(){}
+    void attachAddressToPage(){}
+    Object createRendererRecovery(BrowserTab tab){return new Object();}
+    Object createNativeHome(){return new Object();}
+    void refreshTabs(){}
+    void persistTabs(){}
+    BrowserTab current(){return active<0?null:tabs.get(active);}
+""" + helper + selection + """
     void select(BrowserTab tab){
-        selected=tab;
+        if(!tabs.contains(tab))tabs.add(tab);
+        showTab(tabs.indexOf(tab));
+    }
+    void refreshToolbar(){
+        BrowserTab tab=current();
 """ + toolbar + """
     }
     void expect(int n){
@@ -130,7 +157,12 @@ class SelectedTabProgress {
         BrowserTab first=new BrowserTab(),second=new BrowserTab(),home=new BrowserTab();
         home.pageUrl=START;
         select(first);first.emit(22);expect(22);
+        first.web.amount=29;select(first);expect(29);
+        if(first.web.pauses!=0||first.web.resumes!=1||first.web.detachments!=0||viewport.child!=first.web)
+            throw new AssertionError("Reselecting a mounted tab interrupted the live page");
         select(second);expect(-1);
+        if(first.web.pauses!=1||first.web.detachments!=1||viewport.child!=second.web)
+            throw new AssertionError("A different tab with the same address must replace the first");
         first.emit(45);expect(-1);
         second.emit(17);select(first);expect(45);
         select(home);expect(-1);home.emit(12);expect(-1);
@@ -138,7 +170,9 @@ class SelectedTabProgress {
         second.failure=new Object();select(second);expect(-1);second.emit(32);expect(-1);
         first.rendererRecovery=true;select(first);expect(-1);first.emit(50);expect(-1);
         first.rendererRecovery=false;first.web.parent=null;first.emit(60);expect(-1);
-        first.web.parent=viewport;select(first);expect(60);first.emit(100);expect(-1);
+        select(first);expect(60);
+        if(viewport.child!=first.web)throw new AssertionError("Detached page was not remounted");
+        first.emit(100);expect(-1);
     }
     public static void main(String[] args){new SelectedTabProgress().check();}
 }

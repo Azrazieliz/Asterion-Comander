@@ -669,13 +669,17 @@ public final class BrowserActivity extends Activity {
     private void showTab(int index) {
         if(index<0||index>=tabs.size()) return;
         BrowserTab before=current();
+        // Choosing the visible tab again (including after Add link) is a
+        // chrome refresh, not a reason to interrupt an attached WebView.
+        boolean keepMounted=before!=null&&before==tabs.get(index)&&!before.rendererRecovery&&
+            !before.restorePending&&!START.equals(before.pageUrl)&&before.web.getParent()==viewport;
         if(before!=null&&before!=tabs.get(index)&&pendingSiteRequest!=null)finishSiteRequest(false);
-        if(before!=null) {
+        if(before!=null&&!keepMounted) {
             if(before!=tabs.get(index))captureTabPreview(before);
             if(before.web.getParent()==viewport)viewport.removeView(before.web);
             before.web.onPause();
         }
-        viewport.removeAllViews();
+        if(!keepMounted)viewport.removeAllViews();
         active=index;
         BrowserTab selected=current();
         if(selected.privateProfile==null){
@@ -690,10 +694,12 @@ public final class BrowserActivity extends Activity {
             viewport.addView(createNativeHome(),new FrameLayout.LayoutParams(-1,-1));
         }else{
             attachAddressToPage();
-            if(selected.web.getParent()!=null)
-                ((android.view.ViewGroup)selected.web.getParent()).removeView(selected.web);
-            viewport.addView(selected.web,new FrameLayout.LayoutParams(-1,-1));
-            selected.web.onResume();
+            if(!keepMounted){
+                if(selected.web.getParent()!=null)
+                    ((android.view.ViewGroup)selected.web.getParent()).removeView(selected.web);
+                viewport.addView(selected.web,new FrameLayout.LayoutParams(-1,-1));
+                selected.web.onResume();
+            }
             if(selected.restorePending){
                 selected.restorePending=false;
                 selected.web.loadUrl(selected.savedUrl);
