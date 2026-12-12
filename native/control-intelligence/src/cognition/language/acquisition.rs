@@ -167,6 +167,8 @@ pub(super) struct MeaningFit {
     lexical_meanings:BTreeMap<String,Vec<Correspondence>>,
     rule_meanings:BTreeMap<String,Vec<Correspondence>>,
     roots:BTreeSet<String>,evidence:BTreeSet<String>,works:BTreeSet<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    attachment_order:Vec<AttachmentOrder>,
 }
 impl MeaningFit {
     pub fn step(&mut self,rows:&[Value],grammar:&Value,cancel:&AtomicBool)->Result<(),String>{
@@ -190,9 +192,13 @@ impl MeaningFit {
         if matched.is_empty(){return Err("E_LANGUAGE_ALIGNMENT: annotation has no acquired syntactic correspondence".into());}
         let features=feature_values(&node["features"])?;
         let lexeme=if lexical.is_some(){Some(text(node,"lexeme")?.to_owned())}else{None};
+        let order=if row["constructionProfile"]=="relational-attachments-v1"{
+            ordering::observe(text(node,"category")?,&features,&recipe,&slots,&sources)
+        }else{Vec::new()};
         // Every fallible validation precedes the retained semantic delta.
         for rule in matched{add_conditioned(&mut self.rule_meanings,&rule,recipe.clone(),&sources,features.clone());}
         if let Some(lexeme)=lexeme{add(&mut self.lexical_meanings,&lexeme,lexical.unwrap().clone(),&sources);}
+        ordering::retain(&mut self.attachment_order,order);
         if node["id"]==row["tree"]["root"]{self.roots.insert(text(node,"category")?.into());}
         self.evidence.extend(sources);self.works.insert(text(row,"sourceWork")?.into());self.node_cursor+=1;Ok(())
     }
@@ -202,7 +208,7 @@ impl MeaningFit {
         for row in rows{self.works.insert(text(row,"sourceWork")?.into());}
         seal_model(LanguageModel{schema:"asterion.control.language/1".into(),revision:String::new(),grammar,
             lexical_meanings:self.lexical_meanings,rule_meanings:self.rule_meanings,root_categories:self.roots.into_iter().collect(),
-            evidence:self.evidence.into_iter().collect(),source_works:self.works.into_iter().collect()})
+            evidence:self.evidence.into_iter().collect(),source_works:self.works.into_iter().collect(),attachment_order:self.attachment_order})
     }
 }
 

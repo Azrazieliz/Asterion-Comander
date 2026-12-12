@@ -377,6 +377,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let child_meanings=item.children.iter().map(|(role,index)|{
                 Ok((role.clone(),state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: meaning dependency")?.meaning.clone()))
             }).collect::<Result<BTreeMap<_,_>,String>>()?;
+            if !ordering::allows(chart.model,text(rule,"category")?,&features,&correspondence.value,&child_meanings){return Ok(out);}
             let meaning=instantiate(&correspondence.value,&child_meanings,item.lexical_meaning.as_ref())?;
             let mut segments=item.segments.clone();if !segments.is_empty(){segments.push((item.segment_origin.unwrap_or(item.origin),item.position));}
             let mut identity=json!({"category":rule["category"],"start":item.origin,"end":item.position,"features":features,"meaning":meaning});

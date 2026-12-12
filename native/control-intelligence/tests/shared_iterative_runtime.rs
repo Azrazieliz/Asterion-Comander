@@ -73,7 +73,7 @@ fn effectful_function_is_executed_once_in_its_original_authority_path(){
 fn previous_hygiene_constructor_now_executes_through_the_actual_wp09_entry(){
     let original=p(json!({"op":"record","fields":{"op":c(json!("map")),"value":{"op":"input","path":"/values"},"body":{"op":"input","path":"/body"},"itemName":{"op":"input","path":"/item"}}}));
     let candidate=p(json!({"op":"merge","replace":true,"args":[original["body"],{"op":"record","fields":{"indexName":{"op":"input","path":"/proposedOrdinal"}}}]}));
-    let proposal=dispatch(json!({"operation":"cognition.engineering.hygienize","original":original,"candidate":candidate})).unwrap();
+    let proposal=dispatch(json!({"operation":"cognition.engineering.hygienize","original":original,"candidate":{"program":candidate}})).unwrap();
     for prefix in ["","outer","nom/λ"]{
         let input=json!({"values":c(json!([8,4,11])),"item":"index","proposedOrdinal":prefix,
             "body":{"op":"record","fields":{"item":v("index"),"caller":v(prefix)}}});
@@ -82,4 +82,35 @@ fn previous_hygiene_constructor_now_executes_through_the_actual_wp09_entry(){
         let bound=p(json!({"op":"let","bindings":[{"name":prefix,"value":c(json!(73))}],"body":made}));
         assert_eq!(direct(&bound,&Value::Null,limits()).unwrap(),json!([{"item":8,"caller":73},{"item":4,"caller":73},{"item":11,"caller":73}]));
     }
+}
+#[test]
+fn fixed_native_profiles_do_not_request_repeated_work_or_memory_renewal(){
+    let source=p(json!({"op":"rational","value":c(json!("1".repeat(129)))}));
+    let cancel=AtomicBool::new(false);
+    let result=continuation::run(&source,&Value::Null,&json!({"steps":1000,"primitiveWork":10000000}),&cancel).unwrap();
+    assert_eq!(result["state"],"suspended");
+    assert_eq!(result["blocker"]["kind"],"native-profile");
+    assert_eq!(result["blocker"]["policyBoundary"]["renewableByPrimitiveGrant"],false);
+    assert!(result["blocker"].get("requestedPrimitiveWork").is_none());
+    assert!(result["blocker"].get("minimumMemoryBytes").is_none());
+    assert!(result["blocker"].get("requestedMemoryBytes").is_none());
+    let retried=continuation::resume(&result["checkpoint"],&json!({"steps":1000,"primitiveWork":100000000,"memoryBytes":256<<20}),&cancel).unwrap();
+    assert_eq!(retried["blocker"]["kind"],"native-profile");
+    assert_eq!(retried["receipt"]["totalSteps"],result["receipt"]["totalSteps"]);
+}
+#[test]
+fn actual_primitive_work_failure_requests_only_work_and_interruption_requests_neither(){
+    let source=p(json!({"op":"integer","operator":"mul","args":[c(json!(70001)),c(json!(100003))]}));
+    let cancel=AtomicBool::new(false);
+    let result=continuation::run(&source,&Value::Null,&json!({"steps":100,"primitiveWork":1}),&cancel).unwrap();
+    assert_eq!(result["blocker"]["kind"],"primitive-grant");
+    assert!(result["blocker"]["requestedPrimitiveWork"].as_u64().unwrap()>1);
+    assert!(result["blocker"].get("minimumMemoryBytes").is_none());
+    assert!(result["blocker"].get("requestedMemoryBytes").is_none());
+    let interrupted=continuation::resume(&result["checkpoint"],&json!({"steps":100,"primitiveWork":100000}),&AtomicBool::new(true)).unwrap();
+    assert_eq!(interrupted["blocker"]["kind"],"interrupted");
+    assert!(interrupted["blocker"].get("requestedPrimitiveWork").is_none());
+    assert!(interrupted["blocker"].get("minimumMemoryBytes").is_none());
+    let finished=continuation::resume(&result["checkpoint"],&json!({"steps":100,"primitiveWork":100000}),&cancel).unwrap();
+    assert_eq!(finished["result"],json!(7_000_310_003_i64));
 }

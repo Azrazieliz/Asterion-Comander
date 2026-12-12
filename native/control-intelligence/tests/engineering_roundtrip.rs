@@ -163,8 +163,87 @@ fn numeric_value_equality_is_not_confused_with_typed_wp09_equality() {
             ),
             (json!({"left":{"k":0},"right":{"k":false}}), json!(true)),
             (json!({"left":[1,2],"right":[1,3]}), json!(false)),
+            (json!({"left":"\u{0340}","right":"\u{0300}"}), json!(false)),
+            (
+                json!({"left":{"\u{0340}":1},"right":{"\u{0300}":1}}),
+                json!(false),
+            ),
         ],
     );
+}
+#[test]
+fn one_expression_python_truth_and_equality_use_full_language_semantics() {
+    roundtrip(
+        "def truth(value):\n    return 'yes' if value else 'no'\n",
+        "truth",
+        &[
+            (json!({"value":[]}), json!("no")),
+            (json!({"value":[0]}), json!("yes")),
+        ],
+    );
+    roundtrip(
+        "def same(left, right):\n    return left == right\n",
+        "same",
+        &[
+            (json!({"left":true,"right":1}), json!(true)),
+            (json!({"left":"\u{0340}","right":"\u{0300}"}), json!(false)),
+        ],
+    );
+    roundtrip(
+        "def take(value, index):\n    return value[index]\n",
+        "take",
+        &[
+            (json!({"value":"a名é","index":-1}), json!("é")),
+            (json!({"value":[3,9],"index":true}), json!(9)),
+        ],
+    );
+}
+#[test]
+fn omitted_ellipsis_and_explicit_null_remain_distinct_through_roundtrip() {
+    let source="def select(value, default=...):\n    result = {'value': value}\n    if default is not ...:\n        result['default'] = default\n    return result\n\ndef use(value):\n    return [select(value), select(value, None), select(value, ...)]\n";
+    roundtrip(
+        source,
+        "use",
+        &[(
+            json!({"value":7}),
+            json!([{"value":7},{"value":7,"default":null},{"value":7}]),
+        )],
+    );
+    let imported = import(source, "select").unwrap();
+    let emitted=engineering::execute_cancelable(&json!({"operation":"cognition.engineering.python.emit","source":source,"binding":imported["binding"],"program":imported["program"]}),&AtomicBool::new(false)).unwrap();
+    let restored = import(emitted["replacementSource"].as_str().unwrap(), "select").unwrap();
+    for (formals, expected) in [
+        (json!({"value":1}), json!({"value":1})),
+        (
+            json!({"value":1,"default":null}),
+            json!({"value":1,"default":null}),
+        ),
+        (
+            json!({"value":1,"default":[false,null]}),
+            json!({"value":1,"default":[false,null]}),
+        ),
+    ] {
+        for lowered in [&imported, &restored] {
+            let bound=engineering::execute_cancelable(&json!({"operation":"cognition.engineering.python.arguments","binding":lowered["binding"],"formals":formals}),&AtomicBool::new(false)).unwrap();
+            assert_eq!(run(&lowered["program"], bound["input"].clone()), expected);
+        }
+    }
+    let repeated = engineering::execute_cancelable(
+        &json!({"operation":"cognition.engineering.python.arguments","binding":imported["binding"],"arguments":{"positional":[1],"keywords":{"value":2}}}),
+        &AtomicBool::new(false),
+    );
+    assert!(repeated.unwrap_err().contains("repeated"));
+}
+#[test]
+fn local_helper_has_late_lexical_binding_and_qualified_call_boundary() {
+    let source="def build(value):\n    shift = 2\n    def adjusted(item):\n        return item + shift\n    shift = 5\n    return adjusted(value)\n";
+    roundtrip(source, "build", &[(json!({"value":7}), json!(12))]);
+    let escaping="def unsafe(value):\n    def first():\n        return value\n    def second(value):\n        return first()\n    return second(99)\n";
+    assert!(import(escaping, "unsafe")
+        .unwrap_err()
+        .contains("defining lexical frame"));
+    let shadowed="def len(value):\n    return 99\n\ndef unsafe(value):\n    result = len(value)\n    len = 2\n    return result\n";
+    assert!(import(shadowed, "unsafe").unwrap_err().contains("shadows"));
 }
 #[test]
 fn arbitrary_recursive_owned_functions_roundtrip() {
@@ -273,4 +352,32 @@ fn repository_snapshot_integrity_and_missing_live_dependencies_are_explicit() {
             .unwrap_err()
             .starts_with("E_REVISION:")
     );
+}
+#[test]
+fn repository_snapshot_identity_covers_unused_bytes_and_rebinding_is_rejected() {
+    let files = [
+        ("pkg/main.py", "pkg.main", "def value(x):\n    return x\n"),
+        ("pkg/unused.py", "pkg.unused", "TOKEN = 1\n"),
+    ];
+    let first = engineering::execute_cancelable(
+        &repository_request(&files, "pkg.main", "value"),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let mut changed = repository_request(&files, "pkg.main", "value");
+    changed["snapshot"]["files"][1]["source"] = json!("TOKEN = 2\n");
+    changed["snapshot"]["files"][1]["syntax"] = parse_syntax("TOKEN = 2\n", true);
+    let second = engineering::execute_cancelable(&changed, &AtomicBool::new(false)).unwrap();
+    assert_ne!(first["snapshotDigest"], second["snapshotDigest"]);
+    assert_eq!(first["closureDigest"], second["closureDigest"]);
+    let shadowed = [(
+        "pkg/main.py",
+        "pkg.main",
+        "VALUE = 1\nVALUE = unknown()\ndef value():\n    return VALUE\n",
+    )];
+    let result = engineering::execute_cancelable(
+        &repository_request(&shadowed, "pkg.main", "value"),
+        &AtomicBool::new(false),
+    );
+    assert!(result.unwrap_err().contains("module binding"));
 }

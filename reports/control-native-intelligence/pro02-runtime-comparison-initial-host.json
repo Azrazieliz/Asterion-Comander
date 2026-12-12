@@ -1,0 +1,437 @@
+{
+  "schema": "asterion.control.independent-runtime-comparison/1",
+  "baselineCommit": "074041ed67a37b863f933ee4f23de3627674423e",
+  "baselineComponentSha256": "bb0367f8b4cffb77d56b0613e73471acf669a461f91a85525a5125273b3ce1d1",
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "profile": "dev/debug0",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "workload": {
+    "schema": "asterion.program/1",
+    "numericPolicy": "strict-reference-v1",
+    "functions": {},
+    "body": {
+      "op": "fold",
+      "accumulatorName": "total",
+      "itemName": "row",
+      "indexName": "ordinal",
+      "initial": {
+        "op": "const",
+        "value": 0
+      },
+      "value": {
+        "op": "filter",
+        "itemName": "row",
+        "indexName": "ordinal",
+        "value": {
+          "op": "map",
+          "itemName": "x",
+          "indexName": "ordinal",
+          "value": {
+            "op": "input"
+          },
+          "body": {
+            "op": "record",
+            "fields": {
+              "score": {
+                "op": "integer",
+                "operator": "mul",
+                "args": [
+                  {
+                    "op": "var",
+                    "name": "x"
+                  },
+                  {
+                    "op": "const",
+                    "value": 3
+                  }
+                ]
+              },
+              "selected": {
+                "op": "compare",
+                "operator": "eq",
+                "args": [
+                  {
+                    "op": "integer",
+                    "operator": "rem",
+                    "args": [
+                      {
+                        "op": "var",
+                        "name": "x"
+                      },
+                      {
+                        "op": "const",
+                        "value": 5
+                      }
+                    ]
+                  },
+                  {
+                    "op": "const",
+                    "value": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "body": {
+          "op": "get",
+          "value": {
+            "op": "var",
+            "name": "row"
+          },
+          "path": "/selected"
+        }
+      },
+      "body": {
+        "op": "integer",
+        "operator": "add",
+        "args": [
+          {
+            "op": "var",
+            "name": "total"
+          },
+          {
+            "op": "get",
+            "value": {
+              "op": "var",
+              "name": "row"
+            },
+            "path": "/score"
+          }
+        ]
+      }
+    }
+  },
+  "inputRule": "values[i] = ((i * 7919) % 10007) - 5000",
+  "results": [
+    {
+      "inputValues": 1024,
+      "engine": "pro01",
+      "expected": -2940,
+      "independentOracleSeconds": 6.534899989674159e-05,
+      "strictDirectSeconds": 0.041874415999927805,
+      "singleGrantSeconds": 0.3122913080001126,
+      "renewedGrantSeconds": 0.7379921589999867,
+      "renewedGrants": 13,
+      "snapshotWriteReadSeconds": 0.025184433999811517,
+      "processRestartSeconds": 0.003704114000129266,
+      "maximumCheckpointBytes": 47215,
+      "result": -2940,
+      "committedSteps": 26433,
+      "committedNativeWork": 513860,
+      "phaseTimings": {
+        "strictDirect": {
+          "pythonEncodeSeconds": 0.00012926499994136975,
+          "transportAndNativeSeconds": 0.04139631400016697,
+          "pythonDecodeSeconds": 6.824299998697825e-05,
+          "nativeRequestParseSeconds": 0.000406854,
+          "nativeOperationSeconds": 0.030196911,
+          "requestBytes": 6468,
+          "responseBytes": 328
+        },
+        "singleGrant": {
+          "pythonEncodeSeconds": 0.00010109300001204247,
+          "transportAndNativeSeconds": 0.3118593660001352,
+          "pythonDecodeSeconds": 0.00016463899987684272,
+          "nativeRequestParseSeconds": 0.000377399,
+          "nativeOperationSeconds": 0.31099824,
+          "requestBytes": 6407,
+          "responseBytes": 7637
+        },
+        "renewedGrant": {
+          "pythonEncodeSeconds": 0.015097096999625137,
+          "transportAndNativeSeconds": 0.6794897520005634,
+          "pythonDecodeSeconds": 0.007106141000122079,
+          "nativeRequestParseSeconds": 0.026120168,
+          "nativeOperationSeconds": 0.606674606,
+          "requestBytes": 418028,
+          "responseBytes": 428113
+        }
+      },
+      "actualProcessRestart": true,
+      "actualCheckpointDiskRoundtrip": true,
+      "checkpointFsyncEachGrant": true,
+      "exactResultAndCommittedWorkAcrossGrantSizes": true,
+      "temporaryCollectionsReleased": true,
+      "observedProcessPeakRssBytes": 53432320,
+      "strictDirectNativeWork": 400351,
+      "stepsPerGrant": 2048
+    },
+    {
+      "inputValues": 1024,
+      "engine": "pro02",
+      "expected": -2940,
+      "independentOracleSeconds": 3.203799997208989e-05,
+      "strictDirectSeconds": 0.05004475300006561,
+      "singleGrantSeconds": 0.2605491610001991,
+      "renewedGrantSeconds": 0.40243025799986754,
+      "renewedGrants": 13,
+      "snapshotWriteReadSeconds": 0.008299700000179655,
+      "processRestartSeconds": 0.003778777000206901,
+      "maximumCheckpointBytes": 47286,
+      "result": -2940,
+      "committedSteps": 26433,
+      "committedNativeWork": 513860,
+      "phaseTimings": {
+        "strictDirect": {
+          "pythonEncodeSeconds": 6.475800000771414e-05,
+          "transportAndNativeSeconds": 0.04977332299995396,
+          "pythonDecodeSeconds": 4.090199990969268e-05,
+          "nativeRequestParseSeconds": 0.00042386,
+          "nativeOperationSeconds": 0.025548281,
+          "requestBytes": 6468,
+          "responseBytes": 328
+        },
+        "singleGrant": {
+          "pythonEncodeSeconds": 9.062700019057957e-05,
+          "transportAndNativeSeconds": 0.2601689880000322,
+          "pythonDecodeSeconds": 0.00012278499980311608,
+          "nativeRequestParseSeconds": 0.000262086,
+          "nativeOperationSeconds": 0.259406566,
+          "requestBytes": 6407,
+          "responseBytes": 7678
+        },
+        "renewedGrant": {
+          "pythonEncodeSeconds": 0.003354367000156344,
+          "transportAndNativeSeconds": 0.37834155400014424,
+          "pythonDecodeSeconds": 0.006032235000702713,
+          "nativeRequestParseSeconds": 0.017131193000000003,
+          "nativeOperationSeconds": 0.32723438099999996,
+          "requestBytes": 419090,
+          "responseBytes": 429215
+        }
+      },
+      "actualProcessRestart": true,
+      "actualCheckpointDiskRoundtrip": true,
+      "checkpointFsyncEachGrant": true,
+      "exactResultAndCommittedWorkAcrossGrantSizes": true,
+      "temporaryCollectionsReleased": true,
+      "observedProcessPeakRssBytes": 57536512,
+      "strictDirectNativeWork": 400351,
+      "stepsPerGrant": 2048
+    },
+    {
+      "inputValues": 4096,
+      "engine": "pro01",
+      "expected": 3615,
+      "independentOracleSeconds": 0.00011144899985993106,
+      "strictDirectSeconds": 0.09283245300002818,
+      "singleGrantSeconds": 1.3078812329999892,
+      "renewedGrantSeconds": 4.675503108999919,
+      "renewedGrants": 52,
+      "snapshotWriteReadSeconds": 0.12557206699989365,
+      "processRestartSeconds": 0.0039000379999833967,
+      "maximumCheckpointBytes": 182980,
+      "result": 3615,
+      "committedSteps": 105705,
+      "committedNativeWork": 2055524,
+      "phaseTimings": {
+        "strictDirect": {
+          "pythonEncodeSeconds": 0.00018034200002148282,
+          "transportAndNativeSeconds": 0.09242521800001668,
+          "pythonDecodeSeconds": 4.433700019035314e-05,
+          "nativeRequestParseSeconds": 0.001108316,
+          "nativeOperationSeconds": 0.083937673,
+          "requestBytes": 22681,
+          "responseBytes": 329
+        },
+        "singleGrant": {
+          "pythonEncodeSeconds": 0.00027450499987935473,
+          "transportAndNativeSeconds": 1.3061886440000308,
+          "pythonDecodeSeconds": 0.0006248049999157956,
+          "nativeRequestParseSeconds": 0.001030117,
+          "nativeOperationSeconds": 1.304133382,
+          "requestBytes": 22620,
+          "responseBytes": 23856
+        },
+        "renewedGrant": {
+          "pythonEncodeSeconds": 0.046360047998859955,
+          "transportAndNativeSeconds": 4.378552311000703,
+          "pythonDecodeSeconds": 0.09076538700037418,
+          "nativeRequestParseSeconds": 0.253393318,
+          "nativeOperationSeconds": 3.728101114,
+          "requestBytes": 6220511,
+          "responseBytes": 6259459
+        }
+      },
+      "actualProcessRestart": true,
+      "actualCheckpointDiskRoundtrip": true,
+      "checkpointFsyncEachGrant": true,
+      "exactResultAndCommittedWorkAcrossGrantSizes": true,
+      "temporaryCollectionsReleased": true,
+      "observedProcessPeakRssBytes": 64778240,
+      "strictDirectNativeWork": 1601433,
+      "stepsPerGrant": 2048
+    },
+    {
+      "inputValues": 4096,
+      "engine": "pro02",
+      "expected": 3615,
+      "independentOracleSeconds": 0.00013961100012238603,
+      "strictDirectSeconds": 0.10765234299992699,
+      "singleGrantSeconds": 0.9326388449999286,
+      "renewedGrantSeconds": 3.3797683889999917,
+      "renewedGrants": 52,
+      "snapshotWriteReadSeconds": 0.1311502490004841,
+      "processRestartSeconds": 0.0038661199998841767,
+      "maximumCheckpointBytes": 183051,
+      "result": 3615,
+      "committedSteps": 105705,
+      "committedNativeWork": 2055524,
+      "phaseTimings": {
+        "strictDirect": {
+          "pythonEncodeSeconds": 0.00018509999995330872,
+          "transportAndNativeSeconds": 0.10722472700012986,
+          "pythonDecodeSeconds": 4.830300008507038e-05,
+          "nativeRequestParseSeconds": 0.001199101,
+          "nativeOperationSeconds": 0.08351724,
+          "requestBytes": 22681,
+          "responseBytes": 329
+        },
+        "singleGrant": {
+          "pythonEncodeSeconds": 0.00024193600006583438,
+          "transportAndNativeSeconds": 0.9318933290001041,
+          "pythonDecodeSeconds": 0.0003291869998065522,
+          "nativeRequestParseSeconds": 0.000917997,
+          "nativeOperationSeconds": 0.929888237,
+          "requestBytes": 22620,
+          "responseBytes": 23895
+        },
+        "renewedGrant": {
+          "pythonEncodeSeconds": 0.05066041099985341,
+          "transportAndNativeSeconds": 3.072645075001219,
+          "pythonDecodeSeconds": 0.08801367500063861,
+          "nativeRequestParseSeconds": 0.25613113,
+          "nativeOperationSeconds": 2.463404961,
+          "requestBytes": 6224902,
+          "responseBytes": 6263889
+        }
+      },
+      "actualProcessRestart": true,
+      "actualCheckpointDiskRoundtrip": true,
+      "checkpointFsyncEachGrant": true,
+      "exactResultAndCommittedWorkAcrossGrantSizes": true,
+      "temporaryCollectionsReleased": true,
+      "observedProcessPeakRssBytes": 65658880,
+      "strictDirectNativeWork": 1601433,
+      "stepsPerGrant": 2048
+    },
+    {
+      "inputValues": 8192,
+      "engine": "pro01",
+      "expected": 25305,
+      "independentOracleSeconds": 0.00022141399995234678,
+      "strictDirectSeconds": 0.19559349499991185,
+      "singleGrantSeconds": 2.935531195000067,
+      "renewedGrantSeconds": 16.83986922599979,
+      "renewedGrants": 104,
+      "snapshotWriteReadSeconds": 0.508600443999967,
+      "processRestartSeconds": 0.009898130999999921,
+      "maximumCheckpointBytes": 363955,
+      "result": 25305,
+      "committedSteps": 211362,
+      "committedNativeWork": 4110712,
+      "phaseTimings": {
+        "strictDirect": {
+          "pythonEncodeSeconds": 0.0003413360000195098,
+          "transportAndNativeSeconds": 0.19495305800001006,
+          "pythonDecodeSeconds": 4.238400015310617e-05,
+          "nativeRequestParseSeconds": 0.002397853,
+          "nativeOperationSeconds": 0.173582666,
+          "requestBytes": 44302,
+          "responseBytes": 331
+        },
+        "singleGrant": {
+          "pythonEncodeSeconds": 0.0004127039999275439,
+          "transportAndNativeSeconds": 2.932548388999976,
+          "pythonDecodeSeconds": 0.0008842849999837199,
+          "nativeRequestParseSeconds": 0.001777896,
+          "nativeOperationSeconds": 2.928616604,
+          "requestBytes": 44241,
+          "responseBytes": 45480
+        },
+        "renewedGrant": {
+          "pythonEncodeSeconds": 0.1990985639979499,
+          "transportAndNativeSeconds": 15.701520432000507,
+          "pythonDecodeSeconds": 0.32235798499891644,
+          "nativeRequestParseSeconds": 1.0957744899999997,
+          "nativeOperationSeconds": 13.071641051999997,
+          "requestBytes": 24537528,
+          "responseBytes": 24615131
+        }
+      },
+      "actualProcessRestart": true,
+      "actualCheckpointDiskRoundtrip": true,
+      "checkpointFsyncEachGrant": true,
+      "exactResultAndCommittedWorkAcrossGrantSizes": true,
+      "temporaryCollectionsReleased": true,
+      "observedProcessPeakRssBytes": 80060416,
+      "strictDirectNativeWork": 3202129,
+      "stepsPerGrant": 2048
+    },
+    {
+      "inputValues": 8192,
+      "engine": "pro02",
+      "expected": 25305,
+      "independentOracleSeconds": 0.00021910100008426525,
+      "strictDirectSeconds": 0.20981438200010416,
+      "singleGrantSeconds": 2.2337984780001534,
+      "renewedGrantSeconds": 11.662837252000145,
+      "renewedGrants": 104,
+      "snapshotWriteReadSeconds": 0.6253532429989264,
+      "processRestartSeconds": 0.006635513999981413,
+      "maximumCheckpointBytes": 364026,
+      "result": 25305,
+      "committedSteps": 211362,
+      "committedNativeWork": 4110712,
+      "phaseTimings": {
+        "strictDirect": {
+          "pythonEncodeSeconds": 0.0004001139998308645,
+          "transportAndNativeSeconds": 0.20916920700005903,
+          "pythonDecodeSeconds": 4.6820999841656885e-05,
+          "nativeRequestParseSeconds": 0.002010016,
+          "nativeOperationSeconds": 0.193827345,
+          "requestBytes": 44302,
+          "responseBytes": 331
+        },
+        "singleGrant": {
+          "pythonEncodeSeconds": 0.0004271450000032928,
+          "transportAndNativeSeconds": 2.227850842999942,
+          "pythonDecodeSeconds": 0.0022279260001596413,
+          "nativeRequestParseSeconds": 0.001994203,
+          "nativeOperationSeconds": 2.223187393,
+          "requestBytes": 44241,
+          "responseBytes": 45521
+        },
+        "renewedGrant": {
+          "pythonEncodeSeconds": 0.23466555400204925,
+          "transportAndNativeSeconds": 10.129890967999472,
+          "pythonDecodeSeconds": 0.5111438330025067,
+          "nativeRequestParseSeconds": 1.1481385219999998,
+          "nativeOperationSeconds": 7.489890672999998,
+          "requestBytes": 24546391,
+          "responseBytes": 24623984
+        }
+      },
+      "actualProcessRestart": true,
+      "actualCheckpointDiskRoundtrip": true,
+      "checkpointFsyncEachGrant": true,
+      "exactResultAndCommittedWorkAcrossGrantSizes": true,
+      "temporaryCollectionsReleased": true,
+      "observedProcessPeakRssBytes": 76722176,
+      "strictDirectNativeWork": 3202129,
+      "stepsPerGrant": 2048
+    }
+  ],
+  "attribution": "External implementation, workload, correctness oracle and harness. No acquired competence or autonomous improvement is claimed.",
+  "comparisonBoundary": "Exact old continuation component and current adapter share the same current strict WP09 primitives. This is not a rebuilt prior whole product.",
+  "timingScope": "One descriptive trial per engine and size; no statistical significance claim. Wall times include process JSON transport, fsync per snapshot and restoration. Native operation time includes algorithm plus internal checkpoint encoding, sealing and verification; these are not falsely separated.",
+  "memoryScope": "Actual Linux process RSS high-water observations across native responses and the restart, including linked runtime and allocator retention.",
+  "androidExecuted": false,
+  "completed": true,
+  "executableSha256": "2b35501a62d75bfa582d437d92f64ac2dfd84f323e7f21286646a2d3492e197d",
+  "sourceCommit": "675f2588a00d4cd7a28b9db75e4037bc6f9ea8ab",
+  "runtimeSourceSha256": "18cd151c6aa28613a8e033b02672a04bb8a8bd469062ebb07c380a2d28ca490a",
+  "measurementQualification": "exploratory: some trials overlapped independent engineering/language evaluation; final isolated replay required before using speedups as qualified performance evidence",
+  "runtimeCheckpoint": "shared iterative core with immutable scopes/exact streaming seals; before consumed-row release and detailed internal phase profiling"
+}

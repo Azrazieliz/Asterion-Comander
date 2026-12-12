@@ -19,6 +19,7 @@ parser.add_argument("--output", required=True, type=Path)
 parser.add_argument("--continuations", required=True, type=Path)
 parser.add_argument("--grant-work", type=int, default=10000)
 parser.add_argument("--construction-profile", choices=("source-tree-v1", "relational-attachments-v1"), default="source-tree-v1")
+parser.add_argument("--generalize", action="store_true", help="Apply fit-only contrastive semantic abstraction before a separate protected evaluation")
 parser.add_argument("--diagnose", action="store_true", help="Record immutable per-node evaluation diagnoses without fitting heldout annotations")
 parser.add_argument("--mode", choices=("grammar", "morphology"), default="grammar")
 parser.add_argument("--single-grant", action="store_true", help="Retain each first work suspension for an explicit later invocation")
@@ -64,6 +65,8 @@ def invoke(request):
     if not response.get("ok"):
         raise RuntimeError(response.get("error"))
     return response["result"]
+build = invoke({"operation": "foundation.inspect"})
+native_build = {key: build[key] for key in ("controlSourceRevision", "sourceDirtyAtBuild", "wp09Revision", "host")}
 started = time.perf_counter()
 imported = invoke({"operation": "cognition.language.import_conllu", "documents": documents})
 args.continuations.mkdir(parents=True, exist_ok=True)
@@ -159,6 +162,12 @@ else:
     acquired = invoke({"operation": "cognition.language.acquire", "observations": imported["observations"],
                        "policy": policy, "evaluateSemanticSelection": False, "limits": limits})
 model = acquired["model"]
+base_model_revision = model["revision"]
+if args.generalize:
+    generalized = invoke({"operation": "cognition.language.generalize", "model": model})
+    model = generalized["model"]
+    (args.continuations / "semantic-abstraction.json").write_text(json.dumps({key: value for key, value in generalized.items() if key != "model"}, ensure_ascii=False, indent=2) + "\n")
+selection_from_acquisition = args.renewable_acquisition and not args.generalize
 if args.diagnose:
     diagnoses = [invoke({"operation": "cognition.language.diagnose", "model": model, "text": row["text"],
                          "language": row["language"], "observation": row})
@@ -175,7 +184,7 @@ for row in imported["observations"]:
     request = {"operation": "cognition.language.parse", "model": model, "text": row["text"], "language": row["language"],
                "grant": {"work": args.grant_work, "memoryBytes": 134217728}}
     saved = args.continuations / (hashlib.sha256(row["id"].encode()).hexdigest() + ".json")
-    if args.resume_saved and saved.exists() and not args.renewable_acquisition:
+    if args.resume_saved and saved.exists() and not selection_from_acquisition:
         retained = json.loads(saved.read_text())
         if retained["model"]["revision"] != model["revision"] or retained["text"] != row["text"] or retained["language"] != row["language"]:
             raise RuntimeError("Persisted continuation belongs to different acquired evidence or task")
@@ -185,7 +194,7 @@ for row in imported["observations"]:
     grants = []
     while True:
         reply = (next(result["result"] for result in acquired["semanticSelection"] if result["observation"] == row["id"])
-                 if args.renewable_acquisition else invoke(request))
+                 if selection_from_acquisition else invoke(request))
         grants.append({"state": reply["state"], "suspension": reply.get("suspension"), "progress": reply["progress"]})
         if reply.get("checkpoint") is not None:
             request["checkpoint"] = reply["checkpoint"]
@@ -194,7 +203,7 @@ for row in imported["observations"]:
             saved.unlink()
         # Renewable physical work slices are not a lifetime attempt ceiling.
         # A real memory/cancellation/native-verification blocker remains saved.
-        if args.renewable_acquisition or args.single_grant or reply["state"] != "suspended" or reply.get("suspension") != "work":
+        if selection_from_acquisition or args.single_grant or reply["state"] != "suspended" or reply.get("suspension") != "work":
             break
         if args.restart_between_grants:
             restart_kernel()
@@ -203,18 +212,21 @@ for row in imported["observations"]:
     measurements.append({"id": row["id"], "language": row["language"], "sourceSha256": row["sourceDocumentSha256"],
                          "state": reply["state"], "exact": exact, "completeSearch": reply["completeSearch"],
                          "progress": reply["progress"], "continuationSaved": reply.get("checkpoint") is not None,
-                         "startedFromCommittedWork": started_from_work, "grants": None if args.renewable_acquisition else grants,
-                         "grantHistoryLocation": "acquisitionGrants" if args.renewable_acquisition else "this.grants",
-                         "seconds": None if args.renewable_acquisition else time.perf_counter() - before})
-    print(json.dumps({"id": row["id"], "state": reply["state"], "grants": None if args.renewable_acquisition else len(grants),
+                         "startedFromCommittedWork": started_from_work, "grants": None if selection_from_acquisition else grants,
+                         "text": row["text"], "actualInterpretations": reply["interpretations"],
+                         "grantHistoryLocation": "acquisitionGrants" if selection_from_acquisition else "this.grants",
+                         "seconds": None if selection_from_acquisition else time.perf_counter() - before})
+    print(json.dumps({"id": row["id"], "state": reply["state"], "grants": None if selection_from_acquisition else len(grants),
                       "committedWork": reply["progress"]["totalWork"]}), flush=True)
 process.stdin.close()
 process.wait()
 report = {"schema": "asterion.control.linguistic-corpus-qualification/1",
-          "kernelSha256": kernel_digest,
+          "kernelSha256": kernel_digest, "nativeBuild": native_build,
+          "baseModelRevision": base_model_revision, "fitOnlySemanticAbstraction": args.generalize,
           "modelRevision": model["revision"], "sourceDocuments": imported["documents"],
           "unresolvedSourceAlignments": imported["unresolvedAlignments"],
-          "acquisitionState": acquired["state"], "rules": len(model["grammar"]["rules"]),
+          "acquisitionState": acquired["state"],
+          "constructionProfile": args.construction_profile, "rules": len(model["grammar"]["rules"]),
           "lexemes": len(model["grammar"]["lexemes"]),
           "surfaceSelection": [{"id": r["observation"], "exact": r["exactSurface"], "state": r["result"]["state"],
                                 "reason": r["result"].get("reason"), "diagnostic": r["result"].get("diagnostic")} for r in acquired["surfaceSelection"]],
@@ -226,7 +238,7 @@ report = {"schema": "asterion.control.linguistic-corpus-qualification/1",
           "externalDevelopmentAuthored": ["importer", "learning/parser algorithms", "evaluation harness"],
           "worldUnderstandingQualified": False, "generalLanguageQualified": False,
           "selectionUsedToFit": False,
-          "acquisitionMode": "native renewable sources and independent selection; atomic fit" if args.renewable_acquisition else "atomic acquisition; separate renewable selection",
+          "acquisitionMode": "native renewable sources, node/rule fitting, semantic induction and independent selection" if args.renewable_acquisition else "atomic acquisition; separate renewable selection",
           "acquisitionGrants": acquisition_grants,
           "inductionBoundary": acquired.get("inductionBoundary"),
           "nativeProcessStarts": process_starts,

@@ -52,6 +52,6 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("library","javac","java","json-jar"):p.add_argument("--"+name,type=pathlib.Path,required=True)
-    p.add_argument("--harness",choices=["ControlRuntimeNativeJniTest","ControlCognitionContinuationJniTest","ControlCognitiveResourceRenewalTest"],default="ControlRuntimeNativeJniTest")
+    p.add_argument("--harness",choices=["ControlRuntimeNativeJniTest","ControlCognitionContinuationJniTest","ControlCognitiveResourceRenewalTest","ControlCognitiveAdaptiveResourcesTest","ControlIntellectualAcquisitionJniTest"],default="ControlRuntimeNativeJniTest")
     p.add_argument("--report",type=pathlib.Path)
     a=p.parse_args();run(a.library,a.javac,a.java,a.json_jar,a.harness,a.report)

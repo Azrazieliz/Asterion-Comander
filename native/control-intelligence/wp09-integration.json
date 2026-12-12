@@ -214,11 +214,11 @@
     "branch": "pro/control-native-intelligence-02-20261212",
     "upstreamReferenceUnchanged": true,
     "priorCombinedReconciliationIsHistorical": true,
-    "qualification": "Source implementation checkpoint; native and host qualification pending.",
+    "qualification": "Shared runtime compiled; targeted iterative/default-stack/resource-boundary gates executed. Final campaign source-and-evidence reconciliation remains in progress; no Android device or release qualification.",
     "addedFiles": [
       {
         "path": "native/src/native_program_continuation.rs",
-        "integratedSha256": "8c2ccbcb2ad258676a425b48c5f5e7b81fab122a4757203690ffd7ecf408d81c",
+        "integratedSha256": "18cd151c6aa28613a8e033b02672a04bb8a8bd469062ebb07c380a2d28ca490a",
         "originalSha256": null,
         "producer": "External generic mechanism development"
       },

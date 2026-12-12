@@ -415,7 +415,12 @@ fn execution_grounding_rejects_counterexamples_retains_evidence_and_applies_to_u
     let model=acquire(fixture());
     let input=json!({"op":"input"});let two=json!({"op":"const","value":2});
     let program=|operator:&str|json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"integer","operator":operator,"args":[input,two]}});
-    let lexical=json!([{"sourceWork":"original-procedure-description","sourceRoots":["original-procedure-source"],"text":"Control glides Nexus.","lexicalSpan":[8,14],"lexeme":"en:procedure:glide","lemma":"glide","category":"proposition","language":"en","features":{"language":"en","number":"singular","polarity":"positive","onset":"consonant"}}]);
+    let context=dispatch(json!({"operation":"cognition.language.investigate","model":model,"text":"Control glides Nexus.","language":"en",
+        "sourceWork":"original-procedure-description","sourceRoots":["original-procedure-source"]})).unwrap();
+    let objectives=context["learningObjectives"].as_array().unwrap();assert!(!objectives.is_empty(),"{context}");
+    assert!(objectives.iter().all(|row|row["surface"]=="glides"&&row["structurallySupportedCategory"]=="proposition"),"{context}");
+    let lexical=json!(objectives.iter().map(|row|row["lexicalEvidence"].clone()).collect::<Vec<_>>());
+    let grounded_lexeme=lexical[0]["lexeme"].clone();
     let mut request=json!({"operation":"cognition.language.ground","model":model,"lexicalEvidence":lexical,
         "candidates":[{"program":program("add")},{"program":program("mul")}],
         "observations":[{"id":"fit-zero","sourceRoot":"execution-fit-original","partition":"fit","input":2,"output":4}],
@@ -431,7 +436,7 @@ fn execution_grounding_rejects_counterexamples_retains_evidence_and_applies_to_u
     let revised=&result["model"];
     let parsed=parse(revised,"Artoria glides Knowledge.","en");assert_eq!(parsed["state"],"understood","{parsed}");
     assert_eq!(parsed["interpretations"][0]["meaning"]["predicate"]["kind"],"executable-concept");
-    let applied=dispatch(json!({"operation":"cognition.language.apply_grounded","model":revised,"lexeme":"en:procedure:glide","input":-9,"grant":{"steps":100}})).unwrap();
+    let applied=dispatch(json!({"operation":"cognition.language.apply_grounded","model":revised,"lexeme":grounded_lexeme,"input":-9,"grant":{"steps":100}})).unwrap();
     assert_eq!(applied["state"],"completed","{applied}");assert_eq!(applied["result"],-18);
     let deleted=dispatch(json!({"operation":"cognition.language.retract","model":revised,"removeSources":["execution-independent-original"]})).unwrap();
     assert_eq!(deleted["state"],"needs-reacquisition");assert!(deleted["model"].is_null());
@@ -469,6 +474,8 @@ fn learned_relational_attachments_compose_an_unseen_dependency_structure_bidirec
     assert_eq!(meaning["content"]["relations"]["advmod#0"]["head"],"quickly");
     let generated=dispatch(json!({"operation":"cognition.language.realize","model":acquired["model"],"meaning":meaning,"language":"en"})).unwrap();
     assert_eq!(generated["state"],"realized","{generated}");assert_eq!(generated["text"],"Artoria reads Nexus quickly.");
+    assert!(!acquired["model"]["attachmentOrder"].as_array().unwrap().is_empty());
+    assert_eq!(parse(&acquired["model"],"Artoria reads. quickly Nexus","en")["state"],"unresolved");
     assert_eq!(acquired["acquisition"]["selectionParametersUpdated"],false);
 }
 
@@ -504,4 +511,29 @@ fn native_fitting_failure_retries_only_the_uncommitted_transition(){
         if partial.phase=="done"{assert!(saw_partial_failure);assert_eq!(partial.result(&policy).unwrap(),expected);return;}
     }
     panic!("finite regression watchdog; native acquisition has no lifetime cap");
+}
+
+#[test]
+fn unfamiliar_lexical_roles_are_investigated_from_raw_context_without_assigning_meanings(){
+    let model=acquire(fixture());let original=model["revision"].clone();
+    let mut request=json!({"operation":"cognition.language.investigate","model":model,"text":"Nova repairs Nexus.","language":"en",
+        "sourceWork":"unannotated-original-context","sourceRoots":["new-original-context-identity"],"grant":{"work":17,"memoryBytes":67108864}});
+    let mut checkpoints=0;
+    for _ in 0..10000{
+        let result=dispatch(request.clone()).unwrap();
+        if result["state"]=="suspended"{
+            request["checkpoint"]=serde_json::from_slice::<Value>(&serde_json::to_vec(&result["checkpoint"]).unwrap()).unwrap();
+            if checkpoints==0{let mut changed=request.clone();changed["sourceRoots"]=json!(["substituted-original"]);assert!(dispatch(changed).is_err());}
+            checkpoints+=1;continue;
+        }
+        assert!(checkpoints>0,"contextual inference must serialize its actual partial chart");
+        assert!(matches!(result["state"].as_str(),Some("partially-interpreted"|"ambiguous-partial-interpretation")),"{result}");
+        assert_eq!(result["persistentModelRevision"],original);assert_eq!(result["persistentModelChanged"],false);assert_eq!(result["unresolvedMeaningsInstalled"],false);
+        let objectives=result["learningObjectives"].as_array().unwrap();
+        assert!(objectives.iter().any(|row|row["surface"]=="Nova"&&row["structurallySupportedCategory"]=="entity"),"{result}");
+        assert!(objectives.iter().any(|row|row["surface"]=="repairs"&&row["structurallySupportedCategory"]=="proposition"),"{result}");
+        assert!(objectives.iter().all(|row|row["actualMeaningKnown"]==false&&row["lexicalEvidence"].get("meaning").is_none()));
+        assert_eq!(parse(&model,"Nova repairs Nexus.","en")["state"],"unresolved");return;
+    }
+    panic!("finite regression watchdog; contextual inference has no lifetime grant cap");
 }

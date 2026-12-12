@@ -92,6 +92,17 @@ fn instantiate(v: &Value, replacements: &BTreeMap<String,Value>) -> Result<Value
         _=>v.clone()
     })
 }
+fn reaches_added_function(body:&Value,functions:&BTreeMap<String,Value>,added:&BTreeSet<String>)->bool {
+    let mut pending=vec![body];let mut visited=BTreeSet::new();
+    while let Some(node)=pending.pop(){
+        if node["op"]=="const"{continue;}
+        if node["op"]=="call"{if let Some(name)=node["name"].as_str(){
+            if added.contains(name){return true;}
+            if visited.insert(name){if let Some(function)=functions.get(name){pending.push(&function["body"]);}}
+        }}
+        match node{Value::Array(a)=>pending.extend(a),Value::Object(o)=>pending.extend(o.iter().filter(|(k,_)|node["op"]!="match"||*k!="pattern").map(|(_,v)|v)),_=>{}}
+    }false
+}
 fn consistent(rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> Result<(),String> {
     let mut inputs:BTreeMap<String,(Value,Option<(f64,f64)>)>=BTreeMap::new();
     for row in rows {
@@ -160,7 +171,8 @@ fn candidate(s: &State, t: &Term) -> Result<Value,String> {
         "trainingRoots":s.source_roots,"fit":{"allObservedCasesMatched":true,"observations":s.observations.iter().map(|r|r.id.clone()).collect::<Vec<_>>(),"outputs":t.outcomes,
             "criterion":"exact values unless explicit original measurement tolerances supplied","absoluteTolerances":s.absolute_tolerances},
         "concept":{"operationalRepresentation":"asterion.program/1","sourceSemantics":analysis,"complexity":t.cost},
-        "attribution":{"external":"generic induction/search/runtime mechanisms, source availability and actual observations","native":"typed composition, behavior discrimination and resulting procedure","suppliedTargetProgram":false},
+        "attribution":{"external":"generic induction/search/runtime mechanisms, source availability and actual observations","native":"typed composition, behavior discrimination and resulting procedure",
+            "suppliedTargetProgram":null,"programNoveltyQualified":false,"noveltyRequiresOriginalArtifactComparison":true},
         "independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false,
         "equivalenceScope":"identical outcomes only on acquired observations; aliases retained for counterexample refinement"}))
 }
@@ -202,6 +214,7 @@ pub fn resume(cp: &Value, grant: &Value, cancel: &AtomicBool) -> Result<Value,St
             if trial.vm.is_none() {
                 let p=as_program(&s,&trial.term);let a=engineering::analyze_program(&p,None)?;
                 if a["pure"]!=true || a["freeVariables"].as_array().is_none_or(|v|!v.is_empty()) {
+                    if trial.replacing.is_some(){return Err("E_REVISION: source refinement changed retained term closure or purity".into());}
                     s.invalid_terms+=1;continue;
                 }
                 trial.vm=Some(continuation::start(&p,&observation.input)?);
@@ -214,13 +227,13 @@ pub fn resume(cp: &Value, grant: &Value, cancel: &AtomicBool) -> Result<Value,St
             s.native_steps=s.native_steps.checked_add(actual["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0)).ok_or("E_RESOURCE: induction execution counter")?;
             trial.vm=Some(actual["checkpoint"].clone());
             match actual["state"].as_str().unwrap_or("") {
-                "suspended"=>{blocker=actual["blocker"].clone();if let Some(n)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(n.saturating_add(resident).saturating_add(pending_size));}s.pending=Some(trial);break;},
+                "suspended"=>{blocker=actual["blocker"].clone();for field in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=blocker[field].as_u64(){blocker[field]=json!(n.saturating_add(resident).saturating_add(pending_size));}}s.pending=Some(trial);break;},
                 "blocked"=>{
                     let error=actual["blocker"]["detail"].as_str().unwrap_or("");
                     if error.starts_with("E_UNSUPPORTED")||error.starts_with("E_RESOURCE")||error.starts_with("E_CANCELLED") {
                         blocker=json!({"kind":"missing-execution-competence","detail":actual["blocker"],"scientificCounterevidence":false});state="blocked";s.pending=Some(trial);break;
                     }
-                    trial.term.outcomes.push(json!({"state":"domain-error","error":actual["blocker"]}));
+                    trial.term.outcomes.push(json!({"state":if error.contains("owned function unavailable"){"execution-gap"}else{"domain-error"},"error":actual["blocker"]}));
                 },
                 "completed"=>trial.term.outcomes.push(json!({"state":"observed-execution","value":actual["result"]})),
                 _=>return Err("E_INVARIANT: induction native execution state".into())
@@ -279,13 +292,21 @@ pub fn refine(q: &Value) -> Result<Value,String> {
     if s.pending.is_some() || s.phase=="refine" {return Err("E_CONFLICT: finish the active term before changing its evidence".into());}
     let incoming=if q.get("observations").is_some(){engineering::observations(&q["observations"],true)?}else{vec![]};
     if incoming.is_empty()&&q.get("grammar").is_none(){return Err("E_EVIDENCE: new observations or source productions required".into());}
+    let mut invalidated=0usize;
     if let Some(value)=q.get("grammar"){
         let next=Grammar::read(value)?;
         if next.start!=s.grammar.start||next.productions.len()<s.grammar.productions.len()
-            ||s.grammar.productions.iter().zip(&next.productions).any(|(a,b)|a.id!=b.id||a.template!=b.template||a.result_type!=b.result_type||a.requires!=b.requires)
+            ||s.grammar.productions.iter().zip(&next.productions).any(|(a,b)|a.id!=b.id||a.template!=b.template||a.result_type!=b.result_type||a.requires!=b.requires||a.source_roots.iter().any(|r|!b.source_roots.contains(r)))
             ||s.grammar.functions.iter().any(|(name,body)|next.functions.get(name)!=Some(body))
             ||s.grammar.source_digests.iter().any(|(id,pin)|next.source_digests.get(id)!=Some(pin)){
             return Err("E_REVISION: acquired source refinement must preserve existing production and function semantics".into());
+        }
+        let added:BTreeSet<_>=next.functions.keys().filter(|name|!s.grammar.functions.contains_key(*name)).cloned().collect();
+        for term in &mut s.archive{
+            // A formerly missing function may turn a domain error into a value.
+            // Preserve independent cached results; invalidate only the actual
+            // direct/transitive dependency closure affected by added source.
+            if reaches_added_function(&term.body,&next.functions,&added){invalidated+=term.outcomes.len();term.outcomes.clear();}
         }
         for i in s.grammar.productions.len()..next.productions.len(){
             let p=&next.productions[i];let result=if p.requires.is_empty(){holes(&p.template,&mut BTreeMap::new(),0)}else{Err("E_PROFILE: free lexical variables".into())};
@@ -302,7 +323,8 @@ pub fn refine(q: &Value) -> Result<Value,String> {
     s.generation=s.generation.checked_add(1).ok_or("E_RESOURCE: evidence generation")?;
     Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"objectiveComplete":false,
         "previousObservationExecutionsReplayed":0,"previousObservations":previous,
-        "refinement":"execute only new observations for retained alternatives, then reopen composition with newly distinguished behaviors"}))
+        "previousObservationExecutionsInvalidated":invalidated,
+        "refinement":"execute new observations and source-affected cached observations only, then reopen composition with newly distinguished behaviors"}))
 }
 pub fn execute_cancelable(q: &Value, cancel: &AtomicBool) -> Result<Value,String> {
     match q["operation"].as_str().unwrap_or("") {

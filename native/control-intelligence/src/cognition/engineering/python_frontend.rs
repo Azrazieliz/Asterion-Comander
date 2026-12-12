@@ -10,6 +10,105 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Scope = BTreeMap<String, Value>;
+const FRAME: &str = "$python-defining-frame";
+const OPTIONAL: &str = "$python-optional-ellipsis";
+const CLOSURE: &str = "$python-local-function";
+const UNBOUND: &str = "$python-unbound-local";
+fn ellipsis(node: &Value) -> bool {
+    kind(node) == "Constant" && node["value"]["_unsupportedPythonConstant"] == "ellipsis"
+}
+fn optional_binding(value: Value) -> Value {
+    json!({OPTIONAL:value})
+}
+fn ordinary_binding(value: &Value) -> Result<Value, String> {
+    if let Some(pair) = value.get(OPTIONAL) {
+        Ok(
+            json!({"op":"assert","condition":at(pair.clone(),json!(0)),"value":at(pair.clone(),json!(1)),"code":"E_UNSUPPORTED: Python Ellipsis cannot escape the JSON value profile"}),
+        )
+    } else if value.get(CLOSURE).is_some() {
+        Err("E_UNSUPPORTED: a local function cannot escape as a JSON value".into())
+    } else if value.get(UNBOUND).is_some() {
+        Err("E_SCOPE: Python local is read before an admitted assignment".into())
+    } else {
+        Ok(value.clone())
+    }
+}
+fn declared_locals(node: &Value, out: &mut BTreeSet<String>) {
+    match kind(node) {
+        "FunctionDef" | "AsyncFunctionDef" | "ClassDef" => {
+            if let Some(name) = node["name"].as_str() {
+                out.insert(name.into());
+            }
+            return;
+        }
+        "Lambda" => return,
+        "Assign" => {
+            if let Some(targets) = node["targets"].as_array() {
+                for target in targets {
+                    if kind(target) != "Subscript" {
+                        target_names(target, out);
+                    }
+                }
+            }
+        }
+        "AugAssign" | "AnnAssign" | "For" | "AsyncFor" => {
+            if kind(&node["target"]) != "Subscript" {
+                target_names(&node["target"], out);
+            }
+        }
+        _ => {}
+    }
+    match node {
+        Value::Array(values) => {
+            for value in values {
+                declared_locals(value, out);
+            }
+        }
+        Value::Object(fields) => {
+            for value in fields.values() {
+                declared_locals(value, out);
+            }
+        }
+        _ => {}
+    }
+}
+fn literal_default(node: &Value) -> Result<Value, String> {
+    match kind(node) {
+        "Constant" if !node["value"].is_object() && !node["value"].is_array() => {
+            Ok(node["value"].clone())
+        }
+        "List" | "Tuple" => Ok(Value::Array(
+            node["elts"]
+                .as_array()
+                .ok_or("E_SYNTAX: literal default sequence")?
+                .iter()
+                .map(literal_default)
+                .collect::<Result<Vec<_>, _>>()?,
+        )),
+        "Dict" => {
+            let keys = node["keys"]
+                .as_array()
+                .ok_or("E_SYNTAX: literal default keys")?;
+            let values = node["values"]
+                .as_array()
+                .filter(|v| v.len() == keys.len())
+                .ok_or("E_SYNTAX: literal default values")?;
+            let mut fields = serde_json::Map::new();
+            for (key, value) in keys.iter().zip(values) {
+                let key = literal_default(key)?
+                    .as_str()
+                    .ok_or("E_UNSUPPORTED: default record requires string keys")?
+                    .to_owned();
+                fields.insert(key, literal_default(value)?);
+            }
+            Ok(Value::Object(fields))
+        }
+        _ => Err(
+            "E_UNSUPPORTED: default evaluation requires a qualified definition-time expression"
+                .into(),
+        ),
+    }
+}
 fn constant(v: Value) -> Value {
     json!({"op":"const","value":v})
 }
@@ -27,6 +126,11 @@ fn compare(op: &str, a: Value, b: Value) -> Value {
 }
 fn numeric_compare(op: &str, a: Value, b: Value) -> Value {
     json!({"op":"compare","operator":op,"numeric":"exact-real","args":[a,b]})
+}
+fn raw_equal(a: Value, b: Value) -> Value {
+    // Native membership compares represented JSON values directly. Canonical
+    // equality normalizes Unicode and must not redefine Python string identity.
+    compare("in", a, json!({"op":"array","items":[b]}))
 }
 fn is_type(v: Value, typ: &str) -> Value {
     json!({"op":"get","value":{"op":"match","value":v,"pattern":{"$var":"subject","$type":typ}},"path":"/matched"})
@@ -248,6 +352,30 @@ impl Signature {
             .cloned()
             .collect()
     }
+    fn sentinel(&self, name: &str) -> bool {
+        self.defaults.get(name).is_some_and(ellipsis)
+    }
+    fn metadata(&self) -> Result<Value, String> {
+        let defaults = self
+            .defaults
+            .iter()
+            .map(|(name, node)| {
+                Ok((
+                    name.clone(),
+                    if ellipsis(node) {
+                        json!({"kind":"ellipsis"})
+                    } else {
+                        json!({"kind":"json","value":literal_default(node)?})
+                    },
+                ))
+            })
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
+        Ok(
+            json!({"positional":self.positional,"positionalOnly":self.positional_only,"keywordOnly":self.keyword_only,"vararg":self.vararg,"kwarg":self.kwarg,"defaults":defaults,
+            "ellipsisParameters":self.defaults.iter().filter(|(_,node)|ellipsis(node)).map(|(name,_)|name).collect::<Vec<_>>(),
+            "entryConvention":"input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments"}),
+        )
+    }
 }
 #[derive(Clone)]
 enum End {
@@ -272,6 +400,60 @@ impl<'a> Compiler<'a> {
         let n = self.fresh();
         (json!({"name":n,"value":value}), variable(&n))
     }
+    fn function_scope(
+        &mut self,
+        signature: &Signature,
+        body: &Value,
+        mut scope: Scope,
+        inputs: bool,
+    ) -> Scope {
+        scope.insert(FRAME.into(), json!(self.fresh()));
+        let mut locals = BTreeSet::new();
+        declared_locals(body, &mut locals);
+        for name in locals {
+            scope.insert(name, json!({"$python-unbound-local":true}));
+        }
+        for name in signature.parameters() {
+            let value = if inputs {
+                json!({"op":"input","path":format!("/{}",analysis::escape(&name))})
+            } else {
+                variable(&name)
+            };
+            scope.insert(
+                name.clone(),
+                if signature.sentinel(&name) {
+                    optional_binding(value)
+                } else {
+                    value
+                },
+            );
+        }
+        scope
+    }
+    fn call_value(
+        &mut self,
+        signature: &Signature,
+        formal: &str,
+        node: &Value,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Value, String> {
+        if signature.sentinel(formal) {
+            if ellipsis(node) {
+                return Ok(constant(json!([false, null])));
+            }
+            if kind(node) == "Name" {
+                if let Some(pair) = scope.get(&name(&node["id"])?).and_then(|v| v.get(OPTIONAL)) {
+                    return Ok(pair.clone());
+                }
+            }
+            Ok(
+                json!({"op":"array","items":[constant(json!(true)),self.expression(node,scope,depth+1)?]}),
+            )
+        } else {
+            self.expression(node, scope, depth + 1)
+        }
+    }
     fn function(&mut self, id: &str) -> Result<(), String> {
         if self.functions.contains_key(id) || self.active.contains(id) {
             return Ok(());
@@ -284,7 +466,7 @@ impl<'a> Compiler<'a> {
         let signature = Signature::read(&function)?;
         self.active.insert(id.into());
         let params = signature.parameters();
-        let scope = params.iter().map(|p| (p.clone(), variable(p))).collect();
+        let scope = self.function_scope(&signature, &function["body"], Scope::new(), false);
         let body = self.block(
             function["body"]
                 .as_array()
@@ -318,11 +500,13 @@ impl<'a> Compiler<'a> {
         let mut values = BTreeMap::new();
         let mut extra = Vec::new();
         for (i, arg) in args.iter().enumerate() {
-            let v = self.expression(arg, scope, depth + 1)?;
             if let Some(n) = signature.positional.get(i) {
-                values.insert(n.clone(), v);
+                values.insert(
+                    n.clone(),
+                    self.call_value(signature, n, arg, scope, depth + 1)?,
+                );
             } else {
-                extra.push(v);
+                extra.push(self.expression(arg, scope, depth + 1)?);
             }
         }
         let mut extras = serde_json::Map::new();
@@ -332,15 +516,15 @@ impl<'a> Compiler<'a> {
             if !seen.insert(n.clone()) {
                 return Err("E_TYPE: duplicate Python call keyword".into());
             }
-            let value = self.expression(&k["value"], scope, depth + 1)?;
             let formal = signature.positional[signature.positional_only..].contains(&n)
                 || signature.keyword_only.contains(&n);
             if formal {
+                let value = self.call_value(signature, &n, &k["value"], scope, depth + 1)?;
                 if values.insert(n, value).is_some() {
                     return Err("E_TYPE: repeated positional and keyword argument".into());
                 }
             } else if signature.kwarg.is_some() {
-                extras.insert(n, value);
+                extras.insert(n, self.expression(&k["value"], scope, depth + 1)?);
             } else {
                 return Err("E_TYPE: unknown or positional-only keyword argument".into());
             }
@@ -351,7 +535,12 @@ impl<'a> Compiler<'a> {
                     .defaults
                     .get(n)
                     .ok_or_else(|| format!("E_TYPE: missing Python argument {n}"))?;
-                values.insert(n.clone(), self.expression(d, &Scope::new(), depth + 1)?);
+                let value = if ellipsis(d) {
+                    constant(json!([false, null]))
+                } else {
+                    constant(literal_default(d)?)
+                };
+                values.insert(n.clone(), value);
             }
         }
         if let Some(n) = &signature.vararg {
@@ -448,6 +637,16 @@ impl<'a> Compiler<'a> {
             });
         };
         match kind(statement) {
+            "FunctionDef" => {
+                let signature = Signature::read(statement)?;
+                // Literal defaults have definition-time value semantics. Other
+                // defaults and escaping closures require a different profile.
+                let _ = signature.metadata()?;
+                let id = name(&statement["name"])?;
+                scope.insert(id.clone(),json!({"$python-local-function":{"definition":statement,"frame":scope.get(FRAME).ok_or("E_SCOPE: lexical function frame")?}}));
+                owned.remove(&id);
+                self.block(rest, scope, owned, end, depth + 1)
+            }
             "Return" => {
                 if statement["value"].is_null() {
                     Ok(constant(Value::Null))
@@ -534,26 +733,29 @@ impl<'a> Compiler<'a> {
                 target_names(&statement["target"], &mut targets);
                 let mut reads = BTreeSet::new();
                 names_in(&Value::Array(rest.to_vec()), &mut reads);
-                if targets
-                    .iter()
-                    .any(|n| reads.contains(n) && !scope.contains_key(n))
-                {
+                if targets.iter().any(|n| {
+                    reads.contains(n) && !scope.get(n).is_some_and(|v| v.get(UNBOUND).is_none())
+                }) {
                     return Err(
                         "E_UNSUPPORTED: possibly unbound loop target escapes an empty collection"
                             .into(),
                     );
                 }
-                changes.extend(targets.iter().filter(|n| scope.contains_key(*n)).cloned());
-                if changes
-                    .iter()
-                    .any(|n| !scope.contains_key(n) && reads.contains(n))
-                {
+                changes.extend(
+                    targets
+                        .iter()
+                        .filter(|n| scope.get(*n).is_some_and(|v| v.get(UNBOUND).is_none()))
+                        .cloned(),
+                );
+                if changes.iter().any(|n| {
+                    !scope.get(n).is_some_and(|v| v.get(UNBOUND).is_none()) && reads.contains(n)
+                }) {
                     return Err(
                         "E_UNSUPPORTED: possibly unbound loop local escapes an empty collection"
                             .into(),
                     );
                 }
-                changes.retain(|n| scope.contains_key(n));
+                changes.retain(|n| scope.get(n).is_some_and(|v| v.get(UNBOUND).is_none()));
                 let initial = json!({"op":"record","fields":changes.iter().map(|n|(n.clone(),scope[n].clone())).collect::<BTreeMap<_,_>>()});
                 let state = self.fresh();
                 let item = self.fresh();
@@ -629,8 +831,7 @@ impl<'a> Compiler<'a> {
                 constant(json!(false)),
             );
             let record = choose(
-                compare(
-                    "eq",
+                raw_equal(
                     json!({"op":"keys","value":a.clone()}),
                     json!({"op":"keys","value":b.clone()}),
                 ),
@@ -646,7 +847,7 @@ impl<'a> Compiler<'a> {
                     choose(
                         json!({"op":"and","items":[is_type(a.clone(),"object"),is_type(b.clone(),"object")]}),
                         record,
-                        compare("eq", a, b),
+                        raw_equal(a, b),
                     ),
                 ),
             );
@@ -733,12 +934,12 @@ impl<'a> Compiler<'a> {
             return Err("E_RESOURCE: native Python expression nesting".into());
         }
         match kind(node) {
-            "Name" => scope.get(&name(&node["id"])?).cloned().ok_or_else(|| {
+            "Name" => ordinary_binding(scope.get(&name(&node["id"])?).ok_or_else(|| {
                 format!(
                     "E_SCOPE: Python global {} lacks original value authority",
                     node["id"]
                 )
-            }),
+            })?),
             "Constant" => {
                 let v = required(node, "value")?;
                 if v.is_array() || v.is_object() {
@@ -759,18 +960,32 @@ impl<'a> Compiler<'a> {
                     .filter(|a| a.len() == keys.len())
                     .ok_or("E_SYNTAX: dictionary values")?;
                 let mut parts = Vec::new();
+                let mut fields = serde_json::Map::new();
                 for (k, v) in keys.iter().zip(values) {
                     let v = self.expression(v, scope, depth + 1)?;
                     if k.is_null() {
+                        if !fields.is_empty() {
+                            parts.push(json!({"op":"record","fields":std::mem::take(&mut fields)}));
+                        }
                         parts.push(v);
+                    } else if kind(k) == "Constant" && k["value"].is_string() {
+                        let key = k["value"].as_str().unwrap();
+                        if fields.contains_key(key) {
+                            parts.push(json!({"op":"record","fields":std::mem::take(&mut fields)}));
+                        }
+                        fields.insert(key.into(), v);
                     } else {
+                        if !fields.is_empty() {
+                            parts.push(json!({"op":"record","fields":std::mem::take(&mut fields)}));
+                        }
                         let k = self.expression(k, scope, depth + 1)?;
                         parts.push(json!({"op":"object","entries":{"op":"array","items":[{"op":"array","items":[k,v]}]}}));
                     }
                 }
-                if parts.is_empty() {
-                    Ok(constant(json!({})))
-                } else if parts.len() == 1 {
+                if !fields.is_empty() || parts.is_empty() {
+                    parts.push(json!({"op":"record","fields":fields}));
+                }
+                if parts.len() == 1 {
                     Ok(parts.remove(0))
                 } else {
                     Ok(json!({"op":"merge","replace":true,"args":parts}))
@@ -816,7 +1031,13 @@ impl<'a> Compiler<'a> {
                     "USub" => Ok(
                         json!({"op":"integer","operator":"sub","args":[constant(json!(0)),boolean_number(v)]}),
                     ),
-                    "UAdd" => Ok(boolean_number(v)),
+                    "UAdd" => {
+                        let (binding, value) = self.expression_once(boolean_number(v));
+                        Ok(local(
+                            vec![binding],
+                            json!({"op":"assert","condition":is_type(value.clone(),"number"),"value":value,"code":"E_TYPE: unary plus requires a numeric value"}),
+                        ))
+                    }
                     _ => Err("E_UNSUPPORTED: unary arithmetic".into()),
                 }
             }
@@ -834,14 +1055,25 @@ impl<'a> Compiler<'a> {
                 let key = self.expression(&node["slice"], scope, depth + 1)?;
                 let (a, av) = self.expression_once(v);
                 let (b, bv) = self.expression_once(key);
+                let sequence = choose(
+                    is_type(av.clone(), "string"),
+                    json!({"op":"text.chars","value":av.clone()}),
+                    av.clone(),
+                );
+                let key = choose(
+                    is_type(av.clone(), "object"),
+                    bv.clone(),
+                    boolean_number(bv),
+                );
+                let (bound, key) = self.expression_once(key);
                 let adjusted = choose(
-                    json!({"op":"and","items":[is_type(av.clone(),"array"),is_type(bv.clone(),"integer"),numeric_compare("lt",bv.clone(),constant(json!(0)))]}),
-                    json!({"op":"integer","operator":"add","args":[json!({"op":"length","value":av.clone()}),bv.clone()]}),
-                    bv,
+                    json!({"op":"and","items":[json!({"op":"not","value":is_type(av.clone(),"object")}),is_type(key.clone(),"integer"),numeric_compare("lt",key.clone(),constant(json!(0)))]}),
+                    json!({"op":"integer","operator":"add","args":[json!({"op":"length","value":av}),key.clone()]}),
+                    key,
                 );
                 Ok(local(
-                    vec![a, b],
-                    json!({"op":"at","value":av,"key":adjusted}),
+                    vec![a, b, bound],
+                    json!({"op":"at","value":sequence,"key":adjusted}),
                 ))
             }
             "ListComp" | "DictComp" => self.comprehension(node, scope, depth + 1),
@@ -859,6 +1091,36 @@ impl<'a> Compiler<'a> {
             .as_array()
             .filter(|v| v.len() == ops.len() && !v.is_empty())
             .ok_or("E_SYNTAX: comparison operands")?;
+        if ops.len() == 1 && (ellipsis(&node["left"]) || ellipsis(&rights[0])) {
+            let other = if ellipsis(&node["left"]) {
+                &rights[0]
+            } else {
+                &node["left"]
+            };
+            let absent = if ellipsis(other) {
+                constant(json!(true))
+            } else if kind(other) == "Name" {
+                if let Some(pair) = scope
+                    .get(&name(&other["id"])?)
+                    .and_then(|v| v.get(OPTIONAL))
+                {
+                    json!({"op":"not","value":at(pair.clone(),json!(0))})
+                } else {
+                    let value = self.expression(other, scope, depth + 1)?;
+                    let (binding, _) = self.expression_once(value);
+                    local(vec![binding], constant(json!(false)))
+                }
+            } else {
+                let value = self.expression(other, scope, depth + 1)?;
+                let (binding, _) = self.expression_once(value);
+                local(vec![binding], constant(json!(false)))
+            };
+            return match kind(&ops[0]) {
+                "Is" | "Eq" => Ok(absent),
+                "IsNot" | "NotEq" => Ok(json!({"op":"not","value":absent})),
+                _ => Err("E_UNSUPPORTED: ordered comparison with Python Ellipsis".into()),
+            };
+        }
         let left = self.expression(&node["left"], scope, depth + 1)?;
         let (first, mut last) = self.expression_once(left);
         let mut bindings = vec![first];
@@ -893,11 +1155,18 @@ impl<'a> Compiler<'a> {
             let lambda = &node["func"];
             let signature = Signature::read(lambda)?;
             let values = self.signature_call(&signature, args, keywords, scope, depth + 1)?;
-            let mut inner = scope.clone();
+            let mut inner = self.function_scope(&signature, &lambda["body"], scope.clone(), false);
             let mut bindings = Vec::new();
             for (p, v) in signature.parameters().iter().zip(values) {
                 let alias = self.fresh();
-                inner.insert(p.clone(), variable(&alias));
+                inner.insert(
+                    p.clone(),
+                    if signature.sentinel(p) {
+                        optional_binding(variable(&alias))
+                    } else {
+                        variable(&alias)
+                    },
+                );
                 bindings.push(json!({"name":alias,"value":v}));
             }
             return Ok(local(
@@ -909,6 +1178,41 @@ impl<'a> Compiler<'a> {
             return Err("E_UNSUPPORTED: indirect or host attribute calls remain unresolved".into());
         }
         let id = name(&node["func"]["id"])?;
+        if let Some(closure) = scope.get(&id).and_then(|v| v.get(CLOSURE)).cloned() {
+            if closure["frame"] != scope[FRAME] {
+                return Err("E_UNSUPPORTED: local function invocation outside its defining lexical frame requires explicit closure cells".into());
+            }
+            let function = &closure["definition"];
+            let signature = Signature::read(function)?;
+            let values = self.signature_call(&signature, args, keywords, scope, depth + 1)?;
+            let mut inner =
+                self.function_scope(&signature, &function["body"], scope.clone(), false);
+            let mut bindings = Vec::new();
+            for (p, value) in signature.parameters().iter().zip(values) {
+                let alias = self.fresh();
+                inner.insert(
+                    p.clone(),
+                    if signature.sentinel(p) {
+                        optional_binding(variable(&alias))
+                    } else {
+                        variable(&alias)
+                    },
+                );
+                bindings.push(json!({"name":alias,"value":value}));
+            }
+            return Ok(local(
+                bindings,
+                self.block(
+                    function["body"]
+                        .as_array()
+                        .ok_or("E_SYNTAX: local function body")?,
+                    inner,
+                    BTreeSet::new(),
+                    End::Null,
+                    depth + 1,
+                )?,
+            ));
+        }
         if scope.contains_key(&id) {
             return Err("E_UNSUPPORTED: a local value shadows the callable; indirect function values are not admitted".into());
         }
@@ -1158,15 +1462,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         intrinsics,
         next: 0,
     };
-    let scope = params
-        .iter()
-        .map(|n| {
-            (
-                n.clone(),
-                json!({"op":"input","path":format!("/{}",analysis::escape(n))}),
-            )
-        })
-        .collect();
+    let scope = compiler.function_scope(&signature, &definition["body"], Scope::new(), true);
     let statements = definition["body"]
         .as_array()
         .filter(|a| !a.is_empty())
@@ -1205,14 +1501,140 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         return Err("E_SOURCE: inverted source body span".into());
     }
     let binding = json!({"schema":"asterion.control.python-source-binding/1","sourcePath":request["sourcePath"],"sourceSha256":raw_digest(source),"entry":entry,"parameters":params,
-        "signature":{"positional":signature.positional,"positionalOnly":signature.positional_only,"keywordOnly":signature.keyword_only,"vararg":signature.vararg,"kwarg":signature.kwarg,"entryConvention":"input object binds every formal; varargs use arrays and keyword captures use records"},
+        "signature":signature.metadata()?,
         "definitionStartByte":offset(source,&definition["lineno"],&definition["col_offset"])?,"expressionStartByte":start,"expressionEndByte":end,"originalExpression":&source[start..end],
         "replacementKind":if expression_span{"return-expression"}else{"function-statements"},"programDigest":digest("control.engineering.source",&compiled)?,
-        "profile":"pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, recursive owned calls, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "profile":"pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
         "parserAuthority":"host CPython AST and source spans; semantic lowering performed natively","sourceAstAuthenticatedByThisOperation":false});
     Ok(
         json!({"state":"imported","program":compiled,"binding":binding,"dependencies":compiler.used,"recognizedCompilerRuntime":compiler.intrinsics,
         "sourceSemanticLoweringPerformed":true,"sourceProfileComplete":false,"generalPythonComprehension":false,
         "limitations":["no ambient host calls or mutation of borrowed/aliased objects","entry inputs require complete formal binding","dictionary iteration order and tuple identity are outside JSON projection semantics","dynamic argument expansion, generators, exceptions, arbitrary attributes and unbounded-integer arithmetic remain explicit gaps"]}),
+    )
+}
+
+/// Bind ordinary JSON call arguments at the language boundary. An omitted
+/// Ellipsis default is never represented by a magic user-visible JSON value:
+/// presence travels in a separate pair, including when a real null is supplied.
+pub(crate) fn arguments(request: &Value) -> Result<Value, String> {
+    let binding = required(request, "binding")?;
+    if binding["schema"] != "asterion.control.python-source-binding/1" {
+        return Err("E_TYPE: Python source binding required".into());
+    }
+    let signature = &binding["signature"];
+    let names = |field: &str| -> Result<Vec<String>, String> {
+        serde_json::from_value(signature[field].clone())
+            .map_err(|_| format!("E_TYPE: Python signature {field}"))
+    };
+    let positional = names("positional")?;
+    let keyword_only = names("keywordOnly")?;
+    let posonly = signature["positionalOnly"]
+        .as_u64()
+        .filter(|n| *n <= positional.len() as u64)
+        .ok_or("E_TYPE: Python positional-only boundary")? as usize;
+    let vararg = signature["vararg"].as_str();
+    let kwarg = signature["kwarg"].as_str();
+    let defaults = signature["defaults"]
+        .as_object()
+        .ok_or("E_TYPE: Python literal defaults")?;
+    let parameters: Vec<String> = serde_json::from_value(binding["parameters"].clone())
+        .map_err(|_| "E_TYPE: Python formal names")?;
+    let expected = positional
+        .iter()
+        .chain(&keyword_only)
+        .map(String::as_str)
+        .chain(vararg)
+        .chain(kwarg)
+        .collect::<Vec<_>>();
+    if expected != parameters.iter().map(String::as_str).collect::<Vec<_>>()
+        || expected.iter().collect::<BTreeSet<_>>().len() != expected.len()
+    {
+        return Err("E_TYPE: inconsistent Python signature binding".into());
+    }
+    let mut values = serde_json::Map::new();
+    if let Some(formals) = request.get("formals") {
+        if request.get("arguments").is_some() {
+            return Err("E_INPUT: choose formal values or call arguments".into());
+        }
+        for (name, value) in formals
+            .as_object()
+            .ok_or("E_TYPE: Python formal value object")?
+        {
+            if !parameters.contains(name) {
+                return Err(format!("E_TYPE: unknown Python formal {name}"));
+            }
+            values.insert(name.clone(), value.clone());
+        }
+    } else {
+        let call = required(request, "arguments")?;
+        let empty_pos = Vec::new();
+        let empty_kw = serde_json::Map::new();
+        let args = call
+            .get("positional")
+            .map(|v| v.as_array().ok_or("E_TYPE: Python positional values"))
+            .transpose()?
+            .unwrap_or(&empty_pos);
+        let keywords = call
+            .get("keywords")
+            .map(|v| v.as_object().ok_or("E_TYPE: Python keyword values"))
+            .transpose()?
+            .unwrap_or(&empty_kw);
+        if args.len() > positional.len() && vararg.is_none() {
+            return Err("E_TYPE: too many positional Python values".into());
+        }
+        for (name, value) in positional.iter().zip(args) {
+            values.insert(name.clone(), value.clone());
+        }
+        if let Some(name) = vararg {
+            values.insert(
+                name.into(),
+                Value::Array(args.iter().skip(positional.len()).cloned().collect()),
+            );
+        }
+        let mut extras = serde_json::Map::new();
+        for (name, value) in keywords {
+            if positional[posonly..].contains(name) || keyword_only.contains(name) {
+                if values.insert(name.clone(), value.clone()).is_some() {
+                    return Err("E_TYPE: repeated positional and keyword Python value".into());
+                }
+            } else if kwarg.is_some() {
+                extras.insert(name.clone(), value.clone());
+            } else {
+                return Err(format!(
+                    "E_TYPE: unknown or positional-only Python keyword {name}"
+                ));
+            }
+        }
+        if let Some(name) = kwarg {
+            values.insert(name.into(), Value::Object(extras));
+        }
+    }
+    for name in &parameters {
+        if defaults.get(name).is_some_and(|v| v["kind"] == "ellipsis") {
+            let value = values
+                .remove(name)
+                .map(|v| json!([true, v]))
+                .unwrap_or_else(|| json!([false, null]));
+            values.insert(name.clone(), value);
+        } else if !values.contains_key(name) {
+            let value = if Some(name.as_str()) == vararg {
+                json!([])
+            } else if Some(name.as_str()) == kwarg {
+                json!({})
+            } else if let Some(default) = defaults.get(name).filter(|v| v["kind"] == "json") {
+                required(default, "value")?.clone()
+            } else {
+                return Err(format!("E_TYPE: missing required Python value {name}"));
+            };
+            values.insert(name.clone(), value);
+        }
+    }
+    if vararg.is_some_and(|n| !values[n].is_array())
+        || kwarg.is_some_and(|n| !values[n].is_object())
+    {
+        return Err("E_TYPE: variadic Python captures require arrays and records".into());
+    }
+    Ok(
+        json!({"state":"bound","input":values,"bindingDigest":digest("control.engineering.python-binding",binding)?,"ellipsisIsDistinctFromEveryJsonValue":true}),
     )
 }

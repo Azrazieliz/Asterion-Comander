@@ -41,7 +41,7 @@ pub(super) fn factor(row:&Value)->Result<Value,String>{
             let role=text(edge,"role")?;let mut meaning=current["meaning"].clone();meaning["relations"][role]=dependent["meaning"].clone();
             let next_id=if index+1==edges.len(){id.to_owned()}else{format!("{id}:attach-{index}")};
             let next=json!({"id":next_id,"category":node["category"],"features":node["features"],"lexeme":null,
-                "children":[{"role":"base","id":current["id"]},{"role":"dependent","id":dependent["id"]}],
+                "children":[{"role":"base","id":current["id"]},{"role":role,"id":dependent["id"]}],
                 "spans":union_spans(&current["spans"],&dependent["spans"],&chars)?,"meaning":meaning});
             nodes.push(next.clone());current=next;
         }

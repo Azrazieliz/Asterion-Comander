@@ -15,6 +15,12 @@ struct State{
 }
 fn seal(state:&mut State)->Result<(),String>{state.digest.clear();state.digest=digest("control-lexical-grounding",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())}
 fn bytes<T:Serialize>(v:&T)->Result<u64,String>{Ok((serde_json::to_vec(v).map_err(|e|e.to_string())?.len()as u64).saturating_mul(6).saturating_add(4096))}
+fn reserved_blocker(mut blocker:Value,resident:u64)->Value{
+    for field in ["minimumMemoryBytes","requestedMemoryBytes"]{
+        if let Some(bytes)=blocker[field].as_u64(){blocker[field]=json!(bytes.saturating_add(resident));}
+    }
+    blocker
+}
 fn input_binding(request:&Value,model:&LanguageModel)->Result<String,String>{
     digest("control-lexical-grounding-input",&json!({"model":model.revision,"lexicalEvidence":request["lexicalEvidence"],
         "candidates":request["candidates"],"observations":request["observations"],"evaluation":request["evaluation"]}))
@@ -53,9 +59,9 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut used=0;let mut blocker=Value::Null;
     if steps==0||execution==0{return Err("E_LANGUAGE_GROUNDING: positive renewable execution grants required".into());}
     while state.candidate<candidates.len()&&used<steps{
-        if cancel.load(Ordering::Acquire){blocker=json!({"kind":"cancelled"});break;}
+        if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
         let resident=bytes(&state)?.saturating_add(bytes(request)?).saturating_add(bytes(&model)?);
-        if resident>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":resident+65536});break;}
+        if resident>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(1),"requestBasis":"retained wrapper estimate plus positive execution workspace"});break;}
         let candidate=&candidates[state.candidate];
         if state.phase=="fit"{
             if state.observation==fit.len(){
@@ -69,9 +75,9 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "primitiveWork":grant["primitiveWork"].as_u64().unwrap_or(1_000_000)}),cancel)?;
             state.total_steps=state.total_steps.checked_add(actual["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0)).ok_or("E_LANGUAGE_GROUNDING: progress overflow")?;
             state.vm=Some(actual["checkpoint"].clone());used+=1;
-            if actual["state"]=="suspended"{blocker=actual["blocker"].clone();break;}
+            if actual["state"]=="suspended"{blocker=reserved_blocker(actual["blocker"].clone(),resident);break;}
             if actual["state"]=="blocked"&&actual["blocker"]["detail"].as_str().is_some_and(|s|s.starts_with("E_UNSUPPORTED")){
-                blocker=actual["blocker"].clone();break;
+                blocker=reserved_blocker(actual["blocker"].clone(),resident);break;
             }
             let passed=actual["state"]=="completed"&&actual["result"]==row.output;
             state.fit_passed&=passed;state.fit_results.push(json!({"observation":row.id,"sourceRoot":row.source_root,"passed":passed,"actual":actual["result"],"error":actual["blocker"],"receipt":actual["receipt"]}));
@@ -85,7 +91,7 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "primitiveWork":grant["primitiveWork"].as_u64().unwrap_or(1_000_000)}),cancel)?;
             state.total_steps=state.total_steps.checked_add(result["receipt"]["nativeStepsThisGrant"].as_u64().unwrap_or(0)).ok_or("E_LANGUAGE_GROUNDING: progress overflow")?;
             state.evaluator=Some(result["checkpoint"].clone());used+=1;
-            if result["complete"]!=true{blocker=result["blocker"].clone();break;}
+            if result["complete"]!=true{blocker=reserved_blocker(result["blocker"].clone(),resident);break;}
             if result["passed"]==true{state.qualified.push(state.candidate);}
             state.candidates.push(json!({"candidate":state.candidate,"state":if result["passed"]==true{"observationally-supported"}else{"independent-counterexample"},"fitResults":state.fit_results,"evaluation":result}));
             state.candidate+=1;state.observation=0;state.phase="fit".into();state.fit_results.clear();state.fit_passed=true;state.evaluator=None;
@@ -133,7 +139,17 @@ pub(super) fn apply(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if checkpoint["schema"]!="asterion.control.grounded-application/1"||checkpoint["binding"]!=binding{return Err("E_LANGUAGE_GROUNDING: changed application continuation".into());}
         checkpoint["machine"].clone()
     }else{continuation::start(&meaning["program"],&request["input"])?};
-    let result=continuation::resume(&state,request.get("grant").unwrap_or(&Value::Null),cancel)?;
+    let resident=bytes(&model)?.saturating_add(bytes(request)?);
+    let mut grant=request.get("grant").cloned().unwrap_or(json!({}));
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let result=if resident>=memory{
+        json!({"state":"suspended","result":null,"receipt":{"stepsThisGrant":0},"checkpoint":state,
+            "blocker":{"kind":"memory","minimumMemoryBytes":resident.saturating_add(1),"requestBasis":"retained wrapper estimate plus positive execution workspace"}})
+    }else{
+        grant["memoryBytes"]=json!(memory-resident);
+        let mut result=continuation::resume(&state,&grant,cancel)?;
+        result["blocker"]=reserved_blocker(result["blocker"].clone(),resident);result
+    };
     Ok(json!({"state":result["state"],"result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],
         "checkpoint":{"schema":"asterion.control.grounded-application/1","binding":binding,"machine":result["checkpoint"]},
         "programDigest":meaning["programDigest"],"sourceEvidence":candidates[0].sources,"externalEffectsAuthorized":false}))

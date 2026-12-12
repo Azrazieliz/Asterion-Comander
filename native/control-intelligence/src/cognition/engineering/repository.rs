@@ -72,6 +72,60 @@ fn resolve_module(current: &str, path: &str, module: &str, level: u64) -> Result
     }
     Ok(result)
 }
+fn module_bindings(node: &Value, names: &mut Vec<String>) {
+    match kind(node) {
+        "FunctionDef" | "AsyncFunctionDef" | "ClassDef" => {
+            if let Some(name) = node["name"].as_str() {
+                names.push(name.into());
+            }
+            return;
+        }
+        "Import" | "ImportFrom" => {
+            if let Some(aliases) = node["names"].as_array() {
+                for alias in aliases {
+                    if let Some(name) = alias["asname"].as_str().or_else(|| alias["name"].as_str())
+                    {
+                        names.push(name.split('.').next().unwrap_or(name).into());
+                    }
+                }
+            }
+            return;
+        }
+        "Assign" => {
+            if let Some(targets) = node["targets"].as_array() {
+                for target in targets {
+                    let mut found = BTreeSet::new();
+                    add_target(target, &mut found);
+                    names.extend(found);
+                }
+            }
+        }
+        "AugAssign" | "AnnAssign" | "For" | "AsyncFor" => {
+            let mut found = BTreeSet::new();
+            add_target(&node["target"], &mut found);
+            names.extend(found);
+        }
+        "Delete" => {
+            if let Some(targets) = node["targets"].as_array() {
+                for target in targets {
+                    let mut found = BTreeSet::new();
+                    add_target(target, &mut found);
+                    names.extend(found);
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(fields) = node.as_object() {
+        for value in fields.values() {
+            if let Some(nodes) = value.as_array() {
+                for child in nodes {
+                    module_bindings(child, names);
+                }
+            }
+        }
+    }
+}
 fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
     let path = nonempty(row, "path")?;
     if !path_ok(&path) {
@@ -102,7 +156,15 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
         symbols: BTreeMap::new(),
         modules: BTreeMap::new(),
     };
+    let mut declared = BTreeSet::new();
     for statement in syntax["body"].as_array().ok_or("E_SYNTAX: module body")? {
+        let mut names = Vec::new();
+        module_bindings(statement, &mut names);
+        for name in names {
+            if !declared.insert(name) {
+                return Err("E_UNSUPPORTED: repeated or shadowed module binding requires temporal initialization semantics".into());
+            }
+        }
         match kind(statement) {
             "FunctionDef" => {
                 let name = identifier(&statement["name"])?;
@@ -249,6 +311,11 @@ fn collect_locals(node: &Value, names: &mut BTreeSet<String>, root: bool) {
             "FunctionDef" | "Lambda" | "ListComp" | "DictComp" | "GeneratorExp"
         )
     {
+        if kind(node) == "FunctionDef" {
+            if let Some(name) = node["name"].as_str() {
+                names.insert(name.into());
+            }
+        }
         return;
     }
     if root {
@@ -324,7 +391,10 @@ impl<'a> Linker<'a> {
         if kind(node) == "Constant" {
             return Ok(());
         }
-        if kind(node) == "Lambda" {
+        if kind(node) == "Lambda" || kind(node) == "FunctionDef" {
+            for key in ["defaults", "kw_defaults"] {
+                self.rewrite(&mut node["args"][key], module, locals, depth + 1)?;
+            }
             let mut nested = locals.clone();
             collect_locals(node, &mut nested, true);
             return self.rewrite(&mut node["body"], module, &nested, depth + 1);
@@ -483,7 +553,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         dependencies: BTreeSet::new(),
         used_modules: BTreeSet::from([entry_module.clone()]),
     };
-    let mut reached = BTreeMap::new();
+    let mut reached: BTreeMap<String, (String, Value)> = BTreeMap::new();
     let mut source_symbols = Vec::new();
     while let Some((module, symbol)) = linker.pending.pop_front() {
         if cancel.load(Ordering::Acquire) {
@@ -492,7 +562,13 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
             );
         }
         let id = qualified(&module, &symbol);
-        if reached.contains_key(&id) {
+        if let Some((prior, _)) = reached.get(&id) {
+            if prior != &module {
+                return Err(
+                    "E_INVARIANT: distinct source modules collided in native symbol identity"
+                        .into(),
+                );
+            }
             continue;
         }
         let mut function = units[&module]
@@ -531,10 +607,16 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"entry":qualified(&entry_module,&entry_symbol)}),
     )?;
     let semantics = analysis::analyze_program(&linked["program"], request.get("inputTypes"))?;
-    let identity = json!({"repositoryId":repository,"revision":revision,"sourceClosure":closure,"entry":entry});
+    let supplied = units
+        .iter()
+        .map(|(module, unit)| json!({"module":module,"path":unit.path,"sourceSha256":unit.sha256}))
+        .collect::<Vec<_>>();
+    let identity =
+        json!({"repositoryId":repository,"revision":revision,"sourceUnits":supplied,"entry":entry});
+    let closure_identity = json!({"repositoryId":repository,"revision":revision,"sourceClosure":closure,"entry":entry});
     Ok(
         json!({"state":"linked","schema":"asterion.control.repository-semantics/1","repositoryId":repository,"revision":revision,
-        "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,
+        "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"binding":linked["binding"],
         "providedSourceUnits":files.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
         "parserAuthority":"host compiler syntax only; relative import resolution, lexical linkage and semantic lowering are native",
         "repositoryIdentityAuthenticatedByThisOperation":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,

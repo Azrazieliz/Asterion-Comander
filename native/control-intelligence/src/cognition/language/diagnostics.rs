@@ -81,7 +81,7 @@ pub(super) fn inspect(model:&LanguageModel,input:&str,language:Option<&str>,obse
     }
     let objectives=gaps.iter().map(|gap|json!({"kind":"acquire-lexical-evidence","surface":gap["text"],"span":gap["byteSpan"],
         "requiredEvidence":["attributed original contexts","observable or executable consequences"],"meaningMustNotBeGuessed":true})).collect::<Vec<_>>();
-    Ok(json!({"state":"diagnosed","modelRevision":model.revision,"inputDigest":digest("control-language-diagnostic-input",&json!({"text":input,"language":language}))?,
+    Ok(json!({"state":"diagnosed","observation":observation.map(|row|row["id"].clone()),"sourceWork":observation.map(|row|row["sourceWork"].clone()),"modelRevision":model.revision,"inputDigest":digest("control-language-diagnostic-input",&json!({"text":input,"language":language}))?,
         "unacquiredSurfaces":gaps,"recognizedForms":matched_forms,"nodeFailures":nodes,"causeCounts":counts,"learningObjectives":objectives,
         "usesProtectedSelectionAnnotation":observation.is_some(),"selectionUsedToFit":false,"modelMutated":false,
         "groundingBoundary":"linguistic correspondence does not establish a world fact or executable competence","generalLanguageQualified":false}))

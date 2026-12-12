@@ -26,8 +26,10 @@ def isolated(source):
         if node.decorator_list:
             raise AssertionError("No decorated original functions in this evaluator")
         for default in node.args.defaults + [x for x in node.args.kw_defaults if x is not None]:
-            if not isinstance(default, ast.Constant):
-                raise AssertionError("Nonconstant definition-time expression")
+            try:
+                ast.literal_eval(default)
+            except (ValueError, TypeError) as error:
+                raise AssertionError("Nonliteral definition-time expression") from error
     allowed = ("list", "tuple", "dict", "len", "type", "bool", "str", "int", "float", "abs", "all", "sorted", "enumerate", "range", "TypeError", "ValueError", "KeyError")
     namespace = {"__builtins__": {n: getattr(builtins, n) for n in allowed}}
     code = compile(ast.fix_missing_locations(ast.Module(body=selected, type_ignores=[])), "independent-source-oracle", "exec")
@@ -65,9 +67,12 @@ def execute(kernel, program, inputs):
         raise RuntimeError(result)
     return result["result"], {"grants": grants, **result["receipt"]}
 
+def bound_input(kernel, binding, formals):
+    return kernel({"operation": "cognition.engineering.python.arguments", "binding": binding, "formals": formals})["input"]
+
 def original_inputs(seed=12022026):
     rng = random.Random(seed)
-    rows = {name: [] for name in ("const", "var", "record", "array", "at", "bind", "call", "compare", "branch", "map_", "filter_", "get_or", "concat", "merge", "unique", "require", "function", "schema_object", "schema_const", "native_role", "resolver_contract")}
+    rows = {name: [] for name in ("const", "var", "record", "array", "get", "at", "bind", "call", "compare", "branch", "map_", "filter_", "get_or", "concat", "merge", "unique", "require", "function", "schema_object", "schema_const", "native_role", "resolver_contract", "request_program", "normalize_catalog")}
     for i in range(10):
         value = [None, False, 0, "", {"é/~": [True, 7]}, [3, 1, 3], 2 ** 53 + 1, "λ/名", rng.randrange(-100000, 100000), []][i]
         atom = {"op": "const", "value": value}
@@ -82,7 +87,10 @@ def original_inputs(seed=12022026):
             "concat": {"args": [atom, var]}, "merge": {"args": [atom, var]}, "unique": {"value": atom},
             "require": {"condition": atom, "value": var, "code": f"E_CASE_{i}"}, "function": {"parameters": [f"argument-{i}"], "body": atom},
             "schema_object": {"fields": fields}, "schema_const": {"value": atom}, "native_role": {"semantic_id": f"meaning:{i}", "native_type": f"type:{i}"},
-            "resolver_contract": {"decoder": i % 2 == 0}}
+            "resolver_contract": {"decoder": i % 2 == 0},
+            "get": {"value": atom, "path": f"/field-{i}", **({"default": value} if i % 3 else {})},
+            "request_program": {"namespace": f"namespace:{i}:λ/名", "catalog_id": f"actual:catalog:{i}", "decoder_id": f"actual:decoder:{i}"},
+            "normalize_catalog": {"catalog": {"namespace": f"namespace:{i}", "query_limit": 3+i, "max_query_depth": 2, "max_patch_changes": 1, "permitted_effects": [], "retention": {}, "records": {"objects": [{"id": f"actual:{i}"}]}}, "namespace": f"namespace:{i}", "records": {"objects": {f"actual:{i}": {"id": f"actual:{i}"}}, "assertions": {}, "relations": {}, "mechanisms": {}}}}
         for name, inputs in data.items():
             rows[name].append(inputs)
     return rows
@@ -99,7 +107,7 @@ def main():
         "sourceSha256": sha(source), "kernelSha256": sha(args.kernel.read_bytes()), "sourceHead": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "actualWorkingTreeChanged": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True) != "", "cases": [], "historicalGeneratedSource": [],
         "attribution": {"external": ["compiler implementation", "generic CPython syntax", "source selection", "independent CPython oracle", "post-implementation unfamiliar inputs"], "native": ["semantic lowering of exact original function syntax", "lexical and cross-function call binding", "native source emission", "reimported native execution"], "nativeCompilerInventionClaimed": False},
-        "generalEngineeringQualified": False, "generalSelfEvolutionQualified": False, "androidExecuted": False}
+        "qualifierSha256": sha(Path(__file__).read_bytes()), "generalEngineeringQualified": False, "generalSelfEvolutionQualified": False, "androidExecuted": False}
     try:
         parsed = definitions(source)
         scan = kernel({"operation": "cognition.engineering.python.scan", "source": source, "sourcePath": RELATIVE, "definitions": parsed, "grant": {"steps": 3, "memoryBytes": 256 << 20}})
@@ -123,8 +131,10 @@ def main():
                 item.update({"importedProgramDigest": imported["binding"]["programDigest"], "emittedSourceSha256": sha(generated), "reimportedProgramDigest": restored["binding"]["programDigest"]})
                 for index, inp in enumerate(inputs.get(entry, [])):
                     expected = invoke(namespace[entry], inp)
-                    actual, receipt = execute(kernel, imported["program"], inp)
-                    reimported, restored_receipt = execute(kernel, restored["program"], inp)
+                    native_input = bound_input(kernel, imported["binding"], inp)
+                    restored_input = bound_input(kernel, restored["binding"], inp)
+                    actual, receipt = execute(kernel, imported["program"], native_input)
+                    reimported, restored_receipt = execute(kernel, restored["program"], restored_input)
                     emitted_actual = invoke(generated_namespace[entry], inp)
                     matched = all(canonical(value) == canonical(expected) for value in (actual, reimported, emitted_actual))
                     item["passed" if matched else "failed"] += 1
@@ -138,14 +148,13 @@ def main():
         namespace = isolated(corrected)
         for historical in retained["cases"]:
             entry = historical["entry"]
-            item = {"entry": entry, "sourceSha256": sha(corrected), "passed": 0, "failed": 0, "outcomes": []}
+            cases = historical["priorRetentionCases"] + historical["freshScopeCases"] + [historical["captureFitCase"]]
+            item = {"entry": entry, "sourceSha256": sha(corrected), "provided": len(cases), "passed": 0, "failed": 0, "outcomes": []}
             report["historicalGeneratedSource"].append(item)
             try:
                 imported = kernel({"operation": "cognition.engineering.python.import", "source": corrected, "sourcePath": RELATIVE, "definitions": definitions(corrected), "entry": entry})
                 item["recognizedRuntimeHelpers"] = len(imported.get("recognizedCompilerRuntime", {}))
                 item["programDigest"] = imported["binding"]["programDigest"]
-                cases = historical["priorRetentionCases"] + historical["freshScopeCases"] + [historical["captureFitCase"]]
-                item["provided"] = len(cases)
                 for case in cases:
                     inp = case["input"]
                     expected = invoke(namespace[entry], inp)
@@ -155,7 +164,9 @@ def main():
                     item["outcomes"].append({"id": case["id"], "inputSha256": sha(canonical(inp)), "expectedSha256": sha(canonical(expected)), "actualSha256": sha(canonical(actual)), "matched": matched, "nativeSteps": receipt["totalSteps"]})
             except Exception as error:
                 item["error"] = str(error)
+                item["failed"] += item["provided"] - item["passed"] - item["failed"]
         report["summary"] = {"originalFunctions": len(parsed), "sourceAdmitted": len(scan["admitted"]), "sourceUnresolved": len(scan["unresolved"]),
+            "inputCasesProvided": sum(map(len, inputs.values())), "unsupportedInputCases": sum(len(inputs.get(v["entry"], [])) for v in scan["unresolved"]),
             "differentialInputs": sum(v["inputsAvailable"] for v in report["cases"]), "differentialPassed": sum(v["passed"] for v in report["cases"]), "differentialFailed": sum(v["failed"] for v in report["cases"]),
             "historicalConstructorPassed": sum(v["passed"] for v in report["historicalGeneratedSource"]), "historicalConstructorFailed": sum(v["failed"] for v in report["historicalGeneratedSource"]),
             "errors": sum("error" in v for v in report["cases"] + report["historicalGeneratedSource"])}

@@ -192,8 +192,54 @@ fn open(checkpoint: &Value) -> Result<Machine, String> {
     }
     Ok(m)
 }
-fn resource_error(error: &str) -> bool {
-    error.starts_with("E_RESOURCE") || error.starts_with("E_LIMIT") || error.starts_with("E_CANCELLED")
+fn resource_error(error:&str)->bool{
+    error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT")||error.starts_with("E_CANCELLED")
+}
+/// Admission follows actual native error contracts. A fixed extent, overflow,
+/// lexical depth or unknown bound cannot be repaired by doubling work/memory.
+fn resource_admission(error:&str,work:u64,memory:u64)->Value{
+    let profile=||json!({"kind":"native-profile","detail":error,
+        "policyBoundary":{"kind":"native-runtime-bound","renewableByPrimitiveGrant":false,
+            "detail":error,"resolution":"a compatible mechanism/profile change or additional diagnosis is required"}});
+    if error.starts_with("E_CANCELLED"){
+        return json!({"kind":"interrupted","detail":error,"renewableByResourceGrant":false});
+    }
+    if error.starts_with("E_LIMIT")||error.contains("depth")||error.contains("nesting")||error=="E_RESOURCE_EXHAUSTED: branches"{
+        return profile();
+    }
+    fn requested(text:&str,marker:&str)->Option<(u64,u64,u64)>{
+        let tail=text.split_once(marker)?.1;
+        let(used,tail)=tail.split_once(", requested ")?;
+        let(needed,tail)=tail.split_once(", limit ")?;
+        let limit=tail.split([';',')']).next()?;
+        Some((used.trim().parse().ok()?,needed.trim().parse().ok()?,limit.trim().parse().ok()?))
+    }
+    if error.starts_with("E_RESOURCE_EXHAUSTED: native query budget ("){
+        let Some((used,needed,limit))=requested(error,"work: used ")else{return profile();};
+        let Some((read,bytes,read_limit))=requested(error,"read bytes: used ")else{return profile();};
+        let Some(required_work)=used.checked_add(needed)else{return profile();};
+        let Some(required_read)=read.checked_add(bytes)else{return profile();};
+        let mut result=json!({"kind":"primitive-grant","detail":error,"resourceClass":"observed-native-admission",
+            "requestBasis":"exact consumed plus rejected native request","replayScope":"unfinished indivisible primitive only"});
+        let mut renewable=false;
+        if required_work>limit{result["requestedPrimitiveWork"]=json!(required_work.max(work.saturating_add(1)));renewable=true;}
+        if required_read>read_limit{
+            let Some(minimum)=required_read.checked_mul(2)else{return profile();};
+            result["minimumMemoryBytes"]=json!(minimum.max(memory.saturating_add(1)));renewable=true;
+        }
+        return if renewable{result}else{profile()};
+    }
+    if matches!(error,"E_RESOURCE_EXHAUSTED: symbolic allocation/copy work"|"E_RESOURCE_EXHAUSTED: aggregate symbolic allocation and execution work"){
+        let Some(next)=work.checked_mul(2).filter(|n|*n>work)else{return profile();};
+        return json!({"kind":"primitive-grant","detail":error,"resourceClass":"work","requestedPrimitiveWork":next,
+            "requestBasis":"adaptive growth; native error does not expose a complete-work lower bound","replayScope":"unfinished indivisible primitive only"});
+    }
+    if error.starts_with("E_RESOURCE")&&(error.contains("memory")||error.contains("output bytes")||error=="E_RESOURCE_EXHAUSTED: canonical value extent"){
+        let Some(next)=memory.checked_mul(2).filter(|n|*n>memory)else{return profile();};
+        return json!({"kind":"memory","detail":error,"resourceClass":"memory","requestedMemoryBytes":next,
+            "requestBasis":"adaptive growth; native error does not expose a complete-residency lower bound","replayScope":"unfinished indivisible primitive only"});
+    }
+    profile()
 }
 /// Each call's steps and primitive work are renewable physical grants. There is
 /// no cumulative task allowance. Completed children are never evaluated again.
@@ -248,8 +294,7 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool)->Result<V
                     machine.collections.retain(|id,_|*id<prior_collection);
                     machine.next_collection=prior_collection;
                     if resource_error(&error) {
-                        reason=json!({"kind":"primitive-grant", "detail":error,"requestedPrimitiveWork":primitive_work.saturating_mul(2),
-                            "minimumMemoryBytes":memory.saturating_mul(2),"replayScope":"unfinished indivisible primitive only"});
+                        reason=resource_admission(&error,primitive_work,memory);
                     } else {outcome="blocked";reason=json!({"kind":"program", "detail":error});}
                     break;
                 }

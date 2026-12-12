@@ -65,7 +65,10 @@ def main():
             program={"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":{"op":"let","bindings":[{"name":key,"value":{"op":"const","value":value}} for key,value in scope.items()],"body":expression}}
             reply=kernel.reply({"operation":"cognition.program.run","program":program,"input":None,"grant":{"steps":10000,"memoryBytes":64<<20}})
             if reply.get("ok"):
-                observed=reply["result"];passed=accepted and observed["state"]=="completed" and observed["result"]==valid["regions"]
+                actual=reply["result"]
+                observed={key:actual.get(key) for key in ("state","result","blocker","receipt")}
+                observed["checkpointDigest"]=actual.get("checkpoint",{}).get("digest")
+                passed=(accepted and actual["state"]=="completed" and actual["result"]==valid["regions"]) or (not accepted and actual["state"]=="blocked" and actual["blocker"]["kind"]=="program" and actual["blocker"]["detail"]=="E_PREDICATE: authenticated-complete-original-region-coverage")
             else:
                 observed=reply.get("error");passed=not accepted and "authenticated-complete-original-region-coverage" in str(observed)
             rows.append({"case":name,"expectedAcceptance":accepted,"observed":observed,"passed":passed})

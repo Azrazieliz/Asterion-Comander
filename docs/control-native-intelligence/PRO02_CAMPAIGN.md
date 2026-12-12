@@ -44,3 +44,46 @@ device execution, subjective consciousness or release readiness is claimed.
 Further checkpoints will record actual native outcomes, corrections, comparative
 measurements, automatic resource renewal, retained integration checks and the
 remaining implementation and qualification obligations.
+
+## Checkpoint 2: executed core, host integration and corrective evidence
+
+The shared runtime and Control compile in the recovered build environment. The
+native unit gate passes 76 executed tests; three real signed-Character JNI tests
+remain separately scheduled. Behavioral induction (5), intellectual acquisition
+(2), engineering roundtrip (17), shared iterative runtime (8), and corrected
+language acquisition (25) plus the pinned original-corpus importer pass their
+targeted gates. These are engineering checks, not a measure of general
+intelligence. The original source-binder hygiene constructor now runs through
+public WP09 on the default Rust test-thread stack, with the original fixture
+retained for independent generated-program comparisons.
+
+Actual application/JNI tests additionally pass automatic resource recovery and
+the connected acquisition/evidence/assessment/reuse/deletion path, including
+encrypted reconstruction. Source fingerprints and library hashes are in their
+reports. The production Java compilation passes all 164 files. The earlier
+independent host store/task/runtime/Character suites pass; a final retention gate
+will follow the remaining source changes.
+
+Independent original-source engineering evidence currently records 21/24
+functions admitted (11/24 in Pro01), 210/210 original/native/emitted/reimported
+comparisons, 285/285 retained constructor checks, and 96/96 genuine multi-module
+constructor comparisons and generated-program executions. A subsequent broader
+source run is still in progress at this checkpoint, so its result is not claimed.
+The unambiguous original Python parenthesis defect was externally corrected;
+the actual native guard accepts its valid fixture and rejects all five corrupted
+fixtures. This is not attributed to native source authorship.
+
+The unchanged original language profile still scores 0/12. Its new resumable
+fitting reconstructs exactly the Pro01 model. The first relational extension
+exposed role and generation-ordering defects; both failed outcomes are retained,
+and the corrected strict unseen-composition test now passes comprehension and
+generation. Original-text relational acquisition and broader held-out source
+tests are still in progress. A synthetic composition result is not substituted
+for the original denominator.
+
+The first same-primitive Pro01/current continuation comparison retains exact
+outputs, steps and native-work agreement, including 8,192 items and 104 grants.
+Its timing is exploratory because another engineering workload overlapped it;
+the report explicitly records this qualification. Checkpoint serialization still
+dominates renewed execution. Further runtime improvements and a quiet repeat
+remain in progress. No application package was released or installed.

@@ -77,3 +77,21 @@ fn contradictory_evidence_and_protected_labels_never_enter_induction(){
     let mut row=fit("test",2,3,5);row["partition"]=json!("evaluation");
     assert!(dispatch(json!({"operation":"cognition.induction.start","grammar":grammar(),"observations":[row]})).unwrap_err().contains("protected evaluation"));
 }
+#[test]
+fn added_source_invalidates_only_observations_with_new_function_dependencies(){
+    let g=json!({"schema":"asterion.control.program-productions/1","start":"integer","functions":{},"sourceDigests":{},"productions":[
+        {"id":"call-from-incomplete-original","resultType":"integer","template":{"op":"call","name":"scale","args":[{"op":"input","path":"/x"}]},"sourceRoots":["original:call"]},
+        {"id":"original-input","resultType":"integer","template":{"op":"input","path":"/x"},"sourceRoots":["original:input"]}]});
+    let before=dispatch(json!({"operation":"cognition.induction.start","grammar":g,"observations":[fit("source-add",3,0,6)]})).unwrap();
+    assert_eq!(before["state"],"awaiting-evidence");
+    assert_eq!(before["checkpoint"]["state"]["archive"][0]["outcomes"][0]["state"],"execution-gap");
+    let mut next=g.clone();next["functions"]["scale"]=json!({"parameters":["a"],"body":{"op":"integer","operator":"mul","args":[{"op":"var","name":"a"},{"op":"const","value":2}]}});
+    next["sourceDigests"]["original:scale"]=json!("exact-fixture-source-identity");
+    let revised=dispatch_host(json!({"operation":"cognition.induction.refine","checkpoint":before["checkpoint"],"grammar":next})).unwrap();
+    assert_eq!(revised["previousObservationExecutionsInvalidated"],1);
+    let after=until_candidate(json!({"operation":"cognition.induction.resume","checkpoint":revised["checkpoint"]}));
+    assert_eq!(after["progress"]["observationRunsTotal"].as_u64().unwrap(),before["progress"]["observationRunsTotal"].as_u64().unwrap()+1);
+    assert_eq!(after["candidate"]["program"]["body"]["name"],"scale");
+    let mut lost=g;lost["productions"][0]["sourceRoots"]=json!(["replacement-root"]);
+    assert!(dispatch_host(json!({"operation":"cognition.induction.refine","checkpoint":before["checkpoint"],"grammar":lost})).unwrap_err().contains("preserve existing"));
+}

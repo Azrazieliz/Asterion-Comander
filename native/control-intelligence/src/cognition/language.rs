@@ -14,6 +14,8 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/abstraction.rs"] mod abstraction;
 #[path="language/grounding.rs"] mod grounding;
 #[path="language/factorization.rs"] mod factorization;
+#[path="language/ordering.rs"] mod ordering;
+#[path="language/investigation.rs"] mod investigation;
 #[path="language/bootstrap.rs"] mod bootstrap;
 #[path="language/corpus.rs"] mod corpus;
 #[path="language/generation.rs"] mod generation;
@@ -33,6 +35,12 @@ pub struct Correspondence {
     pub features: Features,
 }
 
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct AttachmentOrder {
+    category:String,language:Option<String>,path:String,before:String,after:String,sources:Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LanguageModel {
@@ -44,6 +52,8 @@ pub struct LanguageModel {
     pub root_categories: Vec<String>,
     pub evidence: Vec<String>,
     pub source_works: Vec<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub attachment_order:Vec<AttachmentOrder>,
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -69,6 +79,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.diagnose" => diagnostics::diagnose(request,cancel),
         "cognition.language.generalize" => abstraction::generalize(request,cancel),
         "cognition.language.ground" => grounding::ground(request,cancel),
+        "cognition.language.investigate" => investigation::investigate(request,cancel),
         "cognition.language.apply_grounded" => grounding::apply(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
@@ -261,6 +272,9 @@ fn verify_tree(model:&LanguageModel,tree:&Value)->Result<Value,String>{
             }
         }
         if children.len()!=array(rule,"children")?.len(){return Err("E_LANGUAGE_PROOF: semantic premise omitted".into());}
+        if !ordering::allows(model,text(rule,"category")?,&features,&correspondence.value,&children){
+            return Err("E_LANGUAGE_PROOF: derivation contradicts fit-observed attachment precedence".into());
+        }
         let lexical=if node["lexeme"].is_null(){None}else{
             let lexeme=text(node,"lexeme")?;let meaning=node.get("controlLexicalMeaning").ok_or("E_LANGUAGE_PROOF: grounded lexical meaning")?;
             if !model.lexical_meanings.get(lexeme).is_some_and(|rows|rows.iter().any(|r|&r.value==meaning)){return Err("E_LANGUAGE_PROOF: lexical meaning has no acquisition evidence".into());}

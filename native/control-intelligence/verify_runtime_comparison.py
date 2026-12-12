@@ -7,9 +7,9 @@ independent numeric oracle, JSON transport and disk recovery policy are equal.
 This compares continuation components, not two complete product revisions.
 """
 from __future__ import annotations
-import argparse, hashlib, json, platform, subprocess, tempfile, time
+import argparse, hashlib, json, os, platform, subprocess, tempfile, time
 from pathlib import Path
-from verify_continuation_workload import PROGRAM
+from verify_continuation_workload import PROGRAM, memory
 ROOT=Path(__file__).resolve().parents[2]
 CRATE=ROOT/'native/control-intelligence'
 BASE='074041ed67a37b863f933ee4f23de3627674423e'
@@ -41,6 +41,11 @@ class Probe:
  def __init__(self,path,legacy):
   self.p=subprocess.Popen([str(path),'--host-continuation']+(['--legacy']if legacy else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE)
   self.timing={'pythonEncodeSeconds':0.,'transportAndNativeSeconds':0.,'pythonDecodeSeconds':0.,'nativeRequestParseSeconds':0.,'nativeOperationSeconds':0.,'requestBytes':0,'responseBytes':0}
+  self.peak_rss=0
+ def reset_timing(self):
+  before=self.timing.copy()
+  self.timing={key:0 for key in self.timing}
+  return before
  def __call__(self,q):
   t=time.monotonic();raw=json.dumps(q,ensure_ascii=False,separators=(',',':')).encode()+b'\n';self.timing['pythonEncodeSeconds']+=time.monotonic()-t
   t=time.monotonic();self.p.stdin.write(raw);self.p.stdin.flush();line=self.p.stdout.readline();self.timing['transportAndNativeSeconds']+=time.monotonic()-t
@@ -49,6 +54,7 @@ class Probe:
   self.timing['requestBytes']+=len(raw);self.timing['responseBytes']+=len(line)
   if not reply['ok']:raise RuntimeError(reply)
   self.timing['nativeRequestParseSeconds']+=reply['parseNanos']/1e9;self.timing['nativeOperationSeconds']+=reply['nativeNanos']/1e9
+  self.peak_rss=max(self.peak_rss,memory(self.p.pid)['processPeakRssBytes']or 0)
   return reply['result']
  def close(self):self.p.stdin.close();self.p.wait(timeout=20)
 def trial(binary,legacy,count,grant,tmp):
@@ -57,21 +63,27 @@ def trial(binary,legacy,count,grant,tmp):
  try:
   t=time.monotonic();direct=probe({'operation':'foundation.program.execute','program':PROGRAM,'input':values,'limits':{'work':1000000000,'memory_bytes':512<<20,'output_bytes':64<<20,'read_bytes':64<<20,'depth':1024,'branches':10000000}});record['strictDirectSeconds']=time.monotonic()-t
   assert direct['result']==expected
+  phases={'strictDirect':probe.reset_timing()};peak_rss=probe.peak_rss
   t=time.monotonic();one=probe({'operation':'cognition.program.run','program':PROGRAM,'input':values,'grant':{'steps':10000000,'memoryBytes':256<<20,'primitiveWork':100000000}});record['singleGrantSeconds']=time.monotonic()-t
   assert one['state']=='completed'and one['result']==expected
+  phases['singleGrant']=probe.reset_timing();peak_rss=max(peak_rss,probe.peak_rss)
   t=time.monotonic();r=probe({'operation':'cognition.program.run','program':PROGRAM,'input':values,'grant':{'steps':grant,'memoryBytes':256<<20,'primitiveWork':100000000}});grants=1;last=0;persist=0.;restart=0.;maximum=0;timings=[]
   while r['state']=='suspended':
    steps=r['receipt']['totalSteps'];assert steps>last,r['blocker'];last=steps
-   clock=time.monotonic();data=json.dumps(r['checkpoint'],ensure_ascii=False,separators=(',',':')).encode();(tmp/'checkpoint.json').write_bytes(data);cp=json.loads((tmp/'checkpoint.json').read_bytes());persist+=time.monotonic()-clock;maximum=max(maximum,len(data))
+   clock=time.monotonic();data=json.dumps(r['checkpoint'],ensure_ascii=False,separators=(',',':')).encode()
+   with(tmp/'checkpoint.json').open('wb')as checkpoint_file:
+    checkpoint_file.write(data);checkpoint_file.flush();os.fsync(checkpoint_file.fileno())
+   cp=json.loads((tmp/'checkpoint.json').read_bytes());persist+=time.monotonic()-clock;maximum=max(maximum,len(data))
    if grants==3:
-    clock=time.monotonic();timings.append(probe.timing.copy());probe.close();probe=Probe(binary,legacy);restart+=time.monotonic()-clock
+    clock=time.monotonic();timings.append(probe.timing.copy());peak_rss=max(peak_rss,probe.peak_rss);probe.close();probe=Probe(binary,legacy);restart+=time.monotonic()-clock
    r=probe({'operation':'cognition.program.resume','checkpoint':cp,'grant':{'steps':grant,'memoryBytes':256<<20,'primitiveWork':100000000}});grants+=1
   record.update({'renewedGrantSeconds':time.monotonic()-t,'renewedGrants':grants,'snapshotWriteReadSeconds':persist,'processRestartSeconds':restart,'maximumCheckpointBytes':maximum,'result':r.get('result'),'committedSteps':r['receipt']['totalSteps'],'committedNativeWork':r['receipt']['totalNativeWork']})
   assert r['state']=='completed'and r['result']==expected
   assert r['receipt']['totalSteps']==one['receipt']['totalSteps']and r['receipt']['totalNativeWork']==one['receipt']['totalNativeWork']
   assert not r['checkpoint']['state']['collections']
-  timings.append(probe.timing.copy());record['phaseTimingTotals']={key:sum(t[key]for t in timings)for key in probe.timing}
-  record.update({'actualProcessRestart':grants>3,'actualCheckpointDiskRoundtrip':True,'exactResultAndCommittedWorkAcrossGrantSizes':True,'temporaryCollectionsReleased':True})
+  timings.append(probe.timing.copy());phases['renewedGrant']={key:sum(t[key]for t in timings)for key in probe.timing};record['phaseTimings']=phases
+  record.update({'actualProcessRestart':grants>3,'actualCheckpointDiskRoundtrip':True,'checkpointFsyncEachGrant':True,'exactResultAndCommittedWorkAcrossGrantSizes':True,'temporaryCollectionsReleased':True,
+   'observedProcessPeakRssBytes':max(peak_rss,probe.peak_rss),'strictDirectNativeWork':direct['receipt']['work'],'stepsPerGrant':grant})
   return record
  finally:probe.close()
 def main():
@@ -81,7 +93,8 @@ def main():
  report={'schema':'asterion.control.independent-runtime-comparison/1','baselineCommit':BASE,'baselineComponentSha256':digest(baseline),'host':platform.platform(),'profile':'dev/debug0','compiler':subprocess.check_output(['rustc','--version'],text=True).strip(),'workload':PROGRAM,'inputRule':'values[i] = ((i * 7919) % 10007) - 5000','results':[],
  'attribution':'External implementation, workload, correctness oracle and harness. No acquired competence or autonomous improvement is claimed.',
  'comparisonBoundary':'Exact old continuation component and current adapter share the same current strict WP09 primitives. This is not a rebuilt prior whole product.',
- 'timingScope':'Wall times include process JSON transport and snapshot persistence. Native operation time includes algorithm plus internal checkpoint encoding, sealing and verification; these are not falsely separated.',
+ 'timingScope':'One descriptive trial per engine and size; no statistical significance claim. Wall times include process JSON transport, fsync per snapshot and restoration. Native operation time includes algorithm plus internal checkpoint encoding, sealing and verification; these are not falsely separated.',
+ 'memoryScope':'Actual Linux process RSS high-water observations across native responses and the restart, including linked runtime and allocator retention.',
  'androidExecuted':False,'completed':False}
  def save():args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
  example=CRATE/'examples/pro02_runtime_compare.rs';binary=CRATE/'target/debug/examples/pro02_runtime_compare'

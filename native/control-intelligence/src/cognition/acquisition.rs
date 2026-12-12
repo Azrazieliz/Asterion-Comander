@@ -103,7 +103,7 @@ fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "assessed"=>result_state="assessed",
         _=>result_state="awaiting-evidence",
     }
-    if let Some(n)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(n.saturating_add(reserved));}
+    for field in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=blocker[field].as_u64(){blocker[field]=json!(n.saturating_add(reserved));}}
     s.transitions=s.transitions.checked_add(1).ok_or("E_RESOURCE: acquisition transition counter")?;
     s.revision=s.revision.checked_add(1).ok_or("E_RESOURCE: acquisition revision")?;
     report(&s,result_state,blocker)
@@ -142,6 +142,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let rows=engineering::observations(&q["observations"],true)?;
             // A completed independent assessment is not convertible into fitting data.
             let revised=induction::refine(&json!({"checkpoint":s.induction_cursor,"observations":rows,"absoluteTolerances":q.get("absoluteTolerances").cloned().unwrap_or(json!({}))}))?;
+            if let Some(values)=q["absoluteTolerances"].as_object(){s.absolute_tolerances.as_object_mut().ok_or("E_CHECKPOINT: observation tolerances")?.extend(values.clone());}
             s.induction_cursor=Some(revised["checkpoint"].clone());s.observations.as_array_mut().ok_or("E_CHECKPOINT: observation inventory")?.extend(rows.iter().map(|r|json!(r)));
             s.source_roots.extend(rows.iter().map(|r|r.source_root.clone()));s.candidate=Value::Null;s.previous_candidates.clear();s.assessment=Value::Null;s.probe_cursor=None;s.gap=Value::Null;s.phase="construct".into();
             report(&s,"suspended",Value::Null)

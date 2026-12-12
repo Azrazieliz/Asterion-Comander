@@ -65,6 +65,20 @@ Hashes still detect corruption and revision changes; they do not grant
 continuation authority. The unchanged authenticated host route owns durable
 snapshots. Public callers cannot gain that authority through request JSON.
 
+## Renewal classification
+
+A cancellation raised inside an indivisible primitive now reports interruption,
+with no resource-renewal request. Fixed native extent/overflow/depth/profile
+boundaries retain the checkpoint and explicitly declare
+`policyBoundary.renewableByPrimitiveGrant:false`. They are not repeatedly retried
+by doubling arbitrary allowances. Known work and memory admission failures
+request only the affected resource. The native budget's exact consumed and
+rejected request fields are parsed when available. Otherwise the response labels
+adaptive growth explicitly: `requestedPrimitiveWork` or `requestedMemoryBytes`
+is a proposed next grant, while `minimumMemoryBytes` is reserved for an observed
+lower-bound calculation. The generic scheduler must still establish actual
+physical availability and authority before admitting any request.
+
 ## Independent verification and measurement
 
 `tests/shared_iterative_runtime.rs` addresses default-thread non-tail recursion,

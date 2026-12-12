@@ -73,7 +73,8 @@ public final class ControlCognitionRuntime {
             public byte[] open(byte[] bytes)throws Exception{return decrypt(taskKey,bytes);}
         });
         nativeState=NativeControlKernel.availability();
-        try{tasks.setObserver(()->{changed();scheduleDeletionRecovery();});tasks.setMemoryEstimator(this::resourceReservation);tasks.start();}
+        try{tasks.setObserver(()->{changed();scheduleDeletionRecovery();});tasks.setMemoryEstimator(this::resourceReservation);
+            tasks.setAutomaticResourceRenewal(true);tasks.start();}
         catch(Exception failure){tasks.close();throw failure;}
         try{observeImplementation();}catch(Exception unavailable){persistenceIssue="Implementation observation could not be retained";}
         updateDeviceHealth();
@@ -306,6 +307,9 @@ public final class ControlCognitionRuntime {
         switch(operation){
             case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30)));
             case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
+            case "work.acquire.advance":{
+                JSONObject evidence=request.getJSONObject("advance");
+                return tasks.advanceAcquisition(request.getString("id"),evidence,ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),evidence));}
             case "conversation.delete":return deleteConversation(app,request.getString("conversation_id"));
             case "source.delete":return forgetSource(request.getString("id"));
             case "memory.forget":return forgetMemory(request.getString("id"));
