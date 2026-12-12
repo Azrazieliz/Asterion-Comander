@@ -1,0 +1,261 @@
+"""Run production voice lifecycle logic, never any actual speech or device services.
+
+All callbacks are synthetic. The test substitutes inert Android and storage borders
+during host compilation; it neither installs nor configures a service or a model.
+"""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+HOST = {
+    "android.util.Log": """
+public class Log{public static void w(String tag,String message,Throwable... failures){}}""",
+    "android.os.SystemClock": """
+public class SystemClock{public static long now=100;public static long elapsedRealtime(){return now;}}""",
+    "android.os.Looper": """
+public class Looper{
+    private static final Looper main=new Looper();
+    public static boolean worker;
+    public static Looper myLooper(){return worker?null:main;}public static Looper getMainLooper(){return main;}
+}""",
+    "android.os.Handler": """
+import java.util.*;
+public class Handler{
+    static final ArrayDeque<Runnable> tasks=new ArrayDeque<>();
+    static final Map<Runnable,Long> delays=new LinkedHashMap<>();
+    public Handler(Looper l){}
+    public boolean post(Runnable r){tasks.add(r);return true;}
+    public boolean postDelayed(Runnable r,long ms){delays.put(r,ms);return true;}
+    public void removeCallbacks(Runnable r){tasks.remove(r);delays.remove(r);}
+    public static void flush(){while(!tasks.isEmpty())tasks.remove().run();}
+    public static void advance(long ms){
+        Runnable r=delays.keySet().stream().filter(k->delays.get(k)==ms).findFirst().orElseThrow();
+        delays.remove(r);SystemClock.now+=ms;r.run();flush();
+    }
+}""",
+    "android.os.Bundle": """
+import java.util.*;
+public class Bundle{
+    public String phrase;
+    public ArrayList<String> getStringArrayList(String key){return new ArrayList<>(Collections.singletonList(phrase));}
+}""",
+    "android.os.PowerManager": """
+public class PowerManager{
+    public static final int PARTIAL_WAKE_LOCK=1;
+    public WakeLock newWakeLock(int k,String tag){return new WakeLock();}
+    public boolean isInteractive(){return true;}
+    public static class WakeLock{
+        public static boolean expired;
+        boolean held;public boolean isHeld(){return held;}
+        public void acquire(long ms){held=true;}
+        public void release(){held=false;if(expired)throw new RuntimeException("Simulated timeout during wake release");}
+    }
+}""",
+    "android.os.Build": "public class Build{public static class VERSION{public static int SDK_INT=37;}}",
+    "android.content.Context": """
+public class Context{
+    public static final int MODE_PRIVATE=0,RECEIVER_NOT_EXPORTED=4;
+    public static final String POWER_SERVICE="power",KEYGUARD_SERVICE="lock";
+    public final SharedPreferences prefs=new SharedPreferences();
+    public int checkSelfPermission(String permission){return 0;}
+    public SharedPreferences getSharedPreferences(String name,int mode){return prefs;}
+    public void startForegroundService(Intent i){throw new AssertionError("Unexpected service launch");}
+    public boolean stopService(Intent i){return true;}
+    public void registerReceiver(BroadcastReceiver r,IntentFilter f,int... flags){}
+    public void unregisterReceiver(BroadcastReceiver r){}
+    public Object getSystemService(String k){return k.equals(POWER_SERVICE)?new android.os.PowerManager():null;}
+    public <T>T getSystemService(Class<T> c){
+        return c.cast(c==android.os.PowerManager.class?new android.os.PowerManager():new android.app.NotificationManager());
+    }
+}""",
+    "android.content.SharedPreferences": """
+public class SharedPreferences{
+    final java.util.Map<String,Object> entries=new java.util.HashMap<>();
+    public boolean getBoolean(String k,boolean v){return (boolean)entries.getOrDefault(k,v);}
+    public float getFloat(String k,float v){return (float)entries.getOrDefault(k,v);}
+    public String getString(String k,String v){return (String)entries.getOrDefault(k,v);}
+    public SharedPreferences edit(){return this;}
+    public SharedPreferences putBoolean(String k,boolean v){entries.put(k,v);return this;}
+    public SharedPreferences putFloat(String k,float v){entries.put(k,v);return this;}
+    public SharedPreferences remove(String k){entries.remove(k);return this;}
+    public boolean commit(){return true;}public void apply(){}
+}""",
+    "android.content.Intent": """
+public class Intent{
+    public static final String ACTION_USER_PRESENT="present",ACTION_SCREEN_ON="on";
+    private String action;
+    final java.util.Map<String,Object> values=new java.util.HashMap<>();
+    public Intent(String a){action=a;}public Intent(Context c,Class<?> k){}
+    public String getAction(){return action;}public Intent setAction(String a){action=a;return this;}
+    public Intent putExtra(String k,Object v){values.put(k,v);return this;}
+    public String getStringExtra(String k){return (String)values.get(k);}
+}""",
+    "android.content.BroadcastReceiver": """
+public abstract class BroadcastReceiver{public abstract void onReceive(Context c,Intent i);}""",
+    "android.content.IntentFilter": "public class IntentFilter{public void addAction(String action){}}",
+    "android.app.Service": """
+public class Service extends android.content.Context{
+    public static final int START_NOT_STICKY=2,START_STICKY=1;
+    public void onCreate(){}public void startForeground(int id,Notification n,int flags){}
+    public void stopSelf(){} // onDestroy is deliberately later than owner Stop
+    public int onStartCommand(android.content.Intent i,int flags,int id){return START_NOT_STICKY;}
+    public android.os.IBinder onBind(android.content.Intent i){return null;}public void onDestroy(){}
+}""",
+    "android.app.Notification": """
+public class Notification{
+    public static final int VISIBILITY_PUBLIC=1;
+    public static class Builder{
+        public Builder(android.content.Context c,String id){}
+        public Builder setSmallIcon(int i){return this;}public Builder setContentTitle(String s){return this;}
+        public Builder setContentText(String s){return this;}public Builder setVisibility(int i){return this;}
+        public Builder addAction(int i,String s,PendingIntent p){return this;}
+        public Builder setOngoing(boolean v){return this;}public Notification build(){return new Notification();}
+    }
+}""",
+    "android.app.PendingIntent": """
+public class PendingIntent{
+    public static final int FLAG_IMMUTABLE=1,FLAG_UPDATE_CURRENT=2;
+    public static PendingIntent getService(android.content.Context c,int i,android.content.Intent it,int f){return new PendingIntent();}
+}""",
+    "android.app.NotificationManager": """
+public class NotificationManager{
+    public static final int IMPORTANCE_LOW=2;
+    public void createNotificationChannel(NotificationChannel c){}
+    public void notify(int id,Notification n){}
+}""",
+    "android.app.NotificationChannel": """
+public class NotificationChannel{public NotificationChannel(String id,String name,int importance){}}""",
+    "android.media.AudioAttributes": """
+public class AudioAttributes{
+    public static final int USAGE_ASSISTANT=1,CONTENT_TYPE_SPEECH=2;
+    public static class Builder{
+        public Builder setUsage(int x){return this;}public Builder setContentType(int x){return this;}
+        public AudioAttributes build(){return new AudioAttributes();}
+    }
+}""",
+    "android.speech.tts.Voice": """
+import java.util.*;
+public class Voice{
+    public static final int QUALITY_HIGH=400;
+    public static boolean network,absent;
+    private final Locale locale;
+    public Voice(Locale locale){this.locale=locale;}
+    public Set<String> getFeatures(){return absent?Set.of("missing"):Set.of();}
+    public boolean isNetworkConnectionRequired(){return network;}
+    public String getName(){return "synthetic-"+locale.toLanguageTag();}
+    public Locale getLocale(){return locale;}public int getQuality(){return QUALITY_HIGH;}
+}""",
+    "android.speech.tts.UtteranceProgressListener": """
+public abstract class UtteranceProgressListener{
+    public abstract void onStart(String id);public abstract void onDone(String id);
+    public abstract void onStop(String id,boolean played);public abstract void onError(String id);public abstract void onError(String id,int code);
+}""",
+    "android.speech.tts.TextToSpeech": """
+import java.util.*;
+public class TextToSpeech{
+    public static final int SUCCESS=0,LANG_MISSING_DATA=-1,LANG_NOT_SUPPORTED=-2,QUEUE_FLUSH=0;
+    public static class Engine{public static final String KEY_FEATURE_NOT_INSTALLED="missing";}
+    public static int languageStatus,queued,stops;public static String token;
+    public static UtteranceProgressListener events;public static Runnable onInstall=()->{};
+    private Voice voice;
+    public TextToSpeech(android.content.Context c,java.util.function.IntConsumer ready){ready.accept(SUCCESS);}
+    public void stop(){stops++;}public void shutdown(){}public void setAudioAttributes(android.media.AudioAttributes a){}
+    public int setLanguage(Locale locale){voice=new Voice(locale);return languageStatus;}
+    public Set<Voice> getVoices(){return Set.of(voice);}
+    public Voice getVoice(){return voice;}public int setVoice(Voice v){voice=v;return SUCCESS;}
+    public void setSpeechRate(float n){}public void setPitch(float n){}
+    public int setOnUtteranceProgressListener(UtteranceProgressListener e){events=e;onInstall.run();return SUCCESS;}
+    public int speak(String ignored,int queue,Object extras,String id){queued++;token=id;return SUCCESS;}
+}""",
+    "android.speech.SpeechRecognizer": """
+import android.content.*;import android.os.*;
+public class SpeechRecognizer{
+    public static final int ERROR_INSUFFICIENT_PERMISSIONS=9,ERROR_LANGUAGE_NOT_SUPPORTED=12,
+        ERROR_LANGUAGE_UNAVAILABLE=13,ERROR_RECOGNIZER_BUSY=8,ERROR_NO_MATCH=7,ERROR_SPEECH_TIMEOUT=6,ERROR_AUDIO=3,ERROR_CLIENT=5;
+    public static final String RESULTS_RECOGNITION="result";
+    public static int starts,cancels,destroys;public static boolean available=true;
+    public static RecognitionListener events;public static Runnable onInstall=()->{};
+    public static boolean isOnDeviceRecognitionAvailable(Context c){return available;}
+    public static boolean isRecognitionAvailable(Context c){return false;}
+    public static SpeechRecognizer createOnDeviceSpeechRecognizer(Context c){return new SpeechRecognizer();}
+    public static SpeechRecognizer createSpeechRecognizer(Context c){throw new AssertionError("No external engine allowed");}
+    public void setRecognitionListener(RecognitionListener l){events=l;onInstall.run();}
+    public void startListening(Intent request){starts++;}public void cancel(){cancels++;}public void destroy(){destroys++;}
+    public static void result(String text){Bundle b=new Bundle();b.phrase=text;events.onResults(b);}
+}""",
+    "com.asterion.control.InertBorders": """
+import android.content.*;import org.json.*;
+class VoiceNativeAssistant{
+    interface Listener{void accepted();void completed(String result,boolean review);void failed(String reason);}
+    boolean submit(Context c,String text,String locale,Listener l){throw new AssertionError("Dispatch forbidden");}
+    void interrupt(){}
+}
+class MainActivity{static Object foregroundActivity(){return null;}}
+class VoiceLanguageSettings{static String locale(Context c){return "en-US";}}
+class AssistantSession{
+    static final AssistantSession INSTANCE=new AssistantSession();
+    final AssistantSession conversation=this;boolean running(){return false;}
+}
+class ControlAccessibilityService{
+    static ControlAccessibilityService active;
+    String currentPackage(){throw new AssertionError();}JSONObject requestChatForeground(){throw new AssertionError();}
+    JSONObject prepareChatKeyboard(){throw new AssertionError();}JSONObject sendChatMessage(String s){throw new AssertionError();}
+}
+class PendingVoiceStore{
+    enum ReviewRemoval {REPLACED,REMOVED}static class ReviewSnapshot{}
+    static int writes;
+    static String restore(Context c){return "";}static String restoreLocale(Context c){return "";}
+    static String restoreRoute(Context c){return "";}static boolean requiresReview(Context c){return false;}
+    static void save(Context c,String message,String locale,String route){writes++;throw new IllegalStateException("Recording disabled");}
+    static boolean holdForOwnerStop(Context c){return true;}
+    static String claimRoute(Context c){return "";}static boolean hasSaved(Context c){return false;}
+    static boolean hasNativeClaim(Context c){return false;}static boolean releaseClaim(Context c,String claim){return false;}
+    static String claimForDispatch(Context c,String s,String locale,String route){throw new AssertionError("No dispatch");}
+    static boolean clearClaim(Context c,String claim){return false;}static boolean claimCurrent(Context c,String claim){return false;}
+    static ReviewSnapshot reviewSnapshot(Context c){return null;}
+    static ReviewRemoval removeReviewedRecord(Context c,ReviewSnapshot r){throw new AssertionError();}
+}""",
+}
+
+
+@pytest.fixture(scope="module")
+def dialogue_runner(tmp_path_factory):
+    home = os.environ.get("ASTERION_JAVA_HOME", os.environ.get("JAVA_HOME", ""))
+    javac = str(Path(home) / "bin/javac") if home else shutil.which("javac")
+    java = str(Path(home) / "bin/java") if home else shutil.which("java")
+    android = os.environ.get("ASTERION_ANDROID_JAR", "")
+    json = os.environ.get("ASTERION_JSON_JAR", "")
+    if not javac or not Path(javac).is_file() or not java or not Path(android).is_file() or not Path(json).is_file():
+        pytest.skip("Set ASTERION_JAVA_HOME, ASTERION_ANDROID_JAR and ASTERION_JSON_JAR for host voice tests")
+    temp = tmp_path_factory.mktemp("synthetic-voice")
+    sources = []
+    for qualified, source in HOST.items():
+        package, name = qualified.rsplit(".", 1)
+        file = temp / package.replace(".", "/") / (name + ".java")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("package " + package + ";\n" + source, encoding="utf-8")
+        sources.append(str(file))
+    base = ROOT / "android/app/src/main/java/com/asterion/control"
+    sources.extend(str(base / (name + ".java")) for name in (
+        "VoiceDialogueService", "VoiceSessionTrace", "VoiceTransportPolicy", "VoiceReplyPolicy", "VoiceWakeWords"))
+    sources.append(str(Path(__file__).with_name("VoiceDialogueLifecycleTest.java")))
+    cp = os.pathsep.join([json, android])
+    subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
+    return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
+
+
+@pytest.mark.parametrize("case", [
+    "speaker_then_ambient", "test_missing_locale", "stop_before_playback", "stop_before_done",
+    "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
+    "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
+    "stop_from_api", "stop_during_test", "blank_ambient", "format_only_answer", "completed_test_stop",
+    "queued_worker_stop", "stop_on_speaker_setup", "stop_on_recognizer_setup", "wake_release_race",
+])
+def test_voice_lifecycle(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner, case], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -87,9 +87,12 @@ final class AssistantMarkdown {
                 scroll.addView(body);box.addView(scroll);add(parent,box,8);continue;
             }
             if(at+1<lines.length&&line.contains("|")&&lines[at+1].trim().matches("\\|?\\s*:?-{3,}.*\\|.*")){
-                TableLayout table=new TableLayout(c);int row=0;
+                TableLayout table=new TableLayout(c);int row=0,divider=at+1;
                 while(at<lines.length&&lines[at].contains("|")){
-                    String entry=lines[at++].trim();if(entry.matches("[| :\\-]+"))continue;
+                    // Only the line after the header is markup. A later row of
+                    // dashes can be meaningful placeholders for missing values.
+                    if(at==divider&&lines[at].trim().matches("[| \\t:\\-]+")){at++;continue;}
+                    String entry=lines[at++].trim();
                     if(entry.startsWith("|"))entry=entry.substring(1);if(entry.endsWith("|"))entry=entry.substring(0,entry.length()-1);
                     TableRow tr=new TableRow(c);
                     for(String cell:entry.split("\\|",-1)){

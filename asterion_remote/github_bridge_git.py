@@ -556,7 +556,9 @@ def sync_remote():
     The next ordinary heartbeat flushes this field. Do not equate a clean poll,
     a local commit, or yielding to a competing terminal with our publication.
     This is transport evidence, not a native execution or delivery receipt.
+    Return whether a merged upstream tree could invalidate a queue snapshot.
     """
+    merged=False
     recover_interrupted_rebase()
     preserve_dirty_receipts()
     for attempt in range(10):
@@ -569,7 +571,7 @@ def sync_remote():
             # already in origin/main; a lost reply needs no second push.
             if attempt:
                 HEALTH_STATE["last_publish_utc"]=_utc_now()
-            return
+            return True  # The fast-forward can include other writers' work.
         # Even fast-forward publication must never upload arbitrary local files.
         changed=git('log','--format=','--name-only','origin/main..HEAD').splitlines()
         paths={p.strip() for p in changed if p.strip()}
@@ -580,8 +582,9 @@ def sync_remote():
         # project actually advanced the remote after our base snapshot.
         if int(git('rev-list','--count','HEAD..origin/main')):
             _compact_unpublished_receipts()
+            merged=True
             if int(git('rev-list','--count','origin/main..HEAD'))==0:
-                return
+                return True
         try:
             git('push','--quiet','origin','HEAD:main')
         except RuntimeError:
@@ -590,7 +593,7 @@ def sync_remote():
             time.sleep(min(10,1+attempt))
         else:
             HEALTH_STATE["last_publish_utc"]=_utc_now()
-            return
+            return merged
 
 
 def setup():
@@ -610,13 +613,14 @@ def publish(paths):
     whenever independent Asterion projects published competing receipts.
     Converge via the validated receipt-preserving algorithm instead; no
     command is executed a second time after a failed publication.
+    Return whether a merged upstream tree may require a new backlog count.
     """
     git('add','--',*[str(p) for p in paths])
     if not git('diff','--cached','--name-only'):
-        return
+        return False
     git('-c','user.name=Asterion Control','-c','user.email=asterion-control@users.noreply.github.com',
         'commit','--quiet','-m','Asterion Control private bridge results')
-    sync_remote()
+    return sync_remote()
 
 def write_result(identity,response,*,publish_now=True):
     folder=ROOT/'results';folder.mkdir(exist_ok=True)
@@ -725,15 +729,15 @@ def migrate():
 def cycle(key):
     health('syncing',inflight_id=None)
     sync_remote()
-    health('idle',last_sync_utc=_utc_now(),consecutive_errors=0,error_kind=None)
+    # Publication-only recovery may also import new commands and terminal
+    # receipts. Never probe an old accepted snapshot over a newer terminal.
+    recover_unpublished()
     tasks=entries()
     unfinished=outstanding_jobs()
-    health('idle',pending_count=len(tasks)+len(unfinished))
+    health('syncing',last_sync_utc=_utc_now(),pending_count=len(tasks)+len(unfinished))
     if tasks or unfinished:
         ensure_agent(key)
-    # Already-durable previous results are publication-only, never replayed.
-    if recover_unpublished():
-        health('idle',inflight_id=None)  # This can be the only publish this poll.
+    health('idle',consecutive_errors=0,error_kind=None)
     # Coalesce finished historical jobs with new command results into a single
     # Git publication. A failed publication is still recovered on next sync.
     turn=reconcile_slice(unfinished)
@@ -856,7 +860,11 @@ def cycle(key):
         print('Asterion Control',identity,reply['status'],flush=True)
     if batch:
         health('publishing',inflight_id=None)
-        publish(batch)
+        upstream_merged=publish(batch)
+        if upstream_merged:
+            # A competing writer advanced the queue during this batch. Show
+            # that work now, but dispatch only on the next bounded poll.
+            pending_count=len(entries())+len(outstanding_jobs())
         health('idle',pending_count=max(0,pending_count),inflight_id=None)
     return processed
 

@@ -42,5 +42,15 @@ public final class AssistantMarkdownProbe {
             artifact->{throw new AssertionError("Exported an incomplete block");});
         if(find(partial,"Save file")!=null||find(partial,"65.11\r\n")==null)
             throw new AssertionError("Incomplete block data or action mismatch");
+
+        for(String divider:new String[]{"| --- | --- |","|\t:---\t|\t---:\t|"}){
+            LinearLayout answer=new LinearLayout(context);
+            AssistantMarkdown.render(context,answer,
+                "| Before | After |\n"+divider+"\n| - | - |\n| 65.11 | 65.9 |",1,2,3);
+            ViewGroup table=(ViewGroup)((ViewGroup)answer.getChildAt(0)).getChildAt(0);
+            if(table.getChildCount()!=3||find(table.getChildAt(1),"-")==null||
+                find(table.getChildAt(2),"65.11")==null||find(table.getChildAt(2),"65.9")==null)
+                throw new AssertionError("Missing placeholder row or visible Markdown divider");
+        }
     }
 }

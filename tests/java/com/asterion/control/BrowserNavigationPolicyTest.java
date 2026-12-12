@@ -124,6 +124,21 @@ public final class BrowserNavigationPolicyTest {
         equal(home,BrowserNavigationPolicy.committedSessionUrl("https://example.com/?token=secret","https://example.com/?token=secret",null));
         equal(home,BrowserNavigationPolicy.sessionUrl("not a stored address"));
         equal(home,BrowserNavigationPolicy.sessionUrl("example.com"));
+        String accented="https://reader.example.test/?q=caf%C3%A9+%26+C%2B%2B";
+        String inRoute="https://reader.example.test/C++/caf%C3%A9#/%E6%9C%AC?word=olive+oil";
+        for(String term:new String[]{"café"," CAFÉ ","cafe\u0301","café & C++","C++","caf%C3%A9","saved","reader.example"," "}){
+            BrowserNavigationPolicy.SavedPageFilter filter=new BrowserNavigationPolicy.SavedPageFilter(term);
+            equal(accented,filter.matchingUrl(accented,"Saved page"));
+        }
+        for(String term:new String[]{"olive oil","本","café","C++/café","word=olive+oil"})
+            equal(inRoute,new BrowserNavigationPolicy.SavedPageFilter(term).matchingUrl(inRoute,null));
+        equal(home,new BrowserNavigationPolicy.SavedPageFilter("C  /café").matchingUrl(inRoute,null));
+        equal(home,new BrowserNavigationPolicy.SavedPageFilter("chapter").matchingUrl(accented,"Saved page"));
+        equal(home,new BrowserNavigationPolicy.SavedPageFilter("saved").matchingUrl("https://reader.example.test/login","Saved page"));
+        equal(home,new BrowserNavigationPolicy.SavedPageFilter("").matchingUrl("https://reader.example.test/login","Saved page"));
+        equal(home,new BrowserNavigationPolicy.SavedPageFilter(null).matchingUrl(null,null));
+        equal(true,new BrowserNavigationPolicy.SavedPageFilter(" ").empty());
+        equal(false,new BrowserNavigationPolicy.SavedPageFilter("books").empty());
         // Rotation and process recreation encode equivalent decisions using
         // different representations. Missing markers in a recorded snapshot
         // are not equivalent to a legacy snapshot without recovery metadata.

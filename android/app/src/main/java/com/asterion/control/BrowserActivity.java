@@ -2436,14 +2436,13 @@ public final class BrowserActivity extends Activity {
             rows.removeAllViews();
             try{
                 JSONArray entries=storedPages(key);
-                String term=search.getText().toString().strip().toLowerCase(java.util.Locale.ROOT);
+                BrowserNavigationPolicy.SavedPageFilter filter=new BrowserNavigationPolicy.SavedPageFilter(search.getText().toString());
                 int matched=0;
                 for(int i=0;i<entries.length();i++){
                     JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
-                    String url=safeSessionUrl(entry.optString("url",START));if(START.equals(url))continue;
+                    String url=filter.matchingUrl(entry.optString("url",START),entry.optString("title",""));
+                    if(START.equals(url))continue;
                     String name=entryTitle(entry,url);
-                    if(!term.isEmpty()&&!name.toLowerCase(java.util.Locale.ROOT).contains(term)&&
-                        !url.toLowerCase(java.util.Locale.ROOT).contains(term))continue;
                     matched++;
                     LinearLayout item=DesignSystem.horizontal(this);
                     View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{dialog.dismiss();openSavedPage(url);});
@@ -2459,7 +2458,7 @@ public final class BrowserActivity extends Activity {
                 }
                 count.setText(matched+(matched==1?" page":" pages"));
                 if(matched==0){
-                    TextView no=label(term.isEmpty()?"No pages saved here.":"No matching pages.",14,DesignSystem.MUTED,false);
+                    TextView no=label(filter.empty()?"No pages saved here.":"No matching pages.",14,DesignSystem.MUTED,false);
                     no.setPadding(0,dp(14),0,dp(14));add(rows,no);
                 }
             }catch(Exception invalid){count.setText("Library unavailable");}

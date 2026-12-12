@@ -129,6 +129,10 @@ impl Store {
         let generated=source(&expression,&domain);
         if record["source"]!=generated || record["sourceSha256"]!=hash(generated.as_bytes()){return Err("E_INTEGRITY: retained source and executable syntax disagree".into());}
         self.open_package(&record)?;
+        if !record["heldoutEvidence"].is_null() {
+            super::challenge::verify_binding(self,&record)
+                .map_err(|e|format!("E_REQUALIFY: prior held-out evidence not intact: {e}"))?;
+        }
         Ok(record)
     }
     fn qualification_path(&self,pin:&str)->Result<PathBuf,String>{
@@ -213,6 +217,29 @@ impl Store {
     pub fn checkpoint(&self,body:&Value)->Result<(),String>{
         self.atomic("CHECKPOINT",&encoded(&json!({"schema":"asterion.control.source-experiment-checkpoint/1","body":body,
             "sha256":hash(&encoded(body)?)}))?)
+    }
+    fn slot(&self,name:&str)->Result<PathBuf,String>{
+        if !matches!(name,"CHALLENGE"|"ASSESSMENT"){return Err("E_TYPE: unknown evidence slot".into());}
+        Ok(self.root.join("experiments").join(name))
+    }
+    pub(super) fn sealed(&self,name:&str)->Result<Option<(String,Value)>,String>{
+        let path=self.slot(name)?;
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(None),
+            Err(e)=>return Err(format!("E_STORAGE: evidence slot unavailable: {e}")),
+            Ok(_)=>()
+        }
+        let digest=String::from_utf8(Self::read(&path,64)?).map_err(|_|"E_INTEGRITY: evidence pointer encoding")?;
+        let body=self.experiment_read(&digest)?;
+        Ok(Some((digest,body)))
+    }
+    pub(super) fn seal(&self,name:&str,body:&Value)->Result<String,String>{
+        let path=self.slot(name)?;
+        let digest=self.experiment(body)?;
+        durable::create_immutable(&path,digest.as_bytes()).map_err(|e|e.to_string())?;
+        let (stored,_)=self.sealed(name)?.ok_or("E_INTEGRITY: challenge receipt disappeared")?;
+        if stored!=digest{return Err("E_INTEGRITY: challenge receipt identity changed".into());}
+        Ok(stored)
     }
     pub(super) fn experiment_read(&self,digest:&str)->Result<Value,String>{
         if !valid_pin(digest){return Err("E_TYPE: exact experiment identity required".into());}

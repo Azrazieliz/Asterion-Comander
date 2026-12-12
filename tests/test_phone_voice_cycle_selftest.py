@@ -16,12 +16,32 @@ def test_owner_can_run_local_voice_test_without_remote_plugin():
     tools=activity.split("private View scrollTools(){",1)[1].split("private void showWorkflowWorkspace(){",1)[0]
     assert "Test speaker and microphone now" not in tools
     assert 'row.setOnClickListener(w->action.run())' in activity
-    assert '.setAction("TEST")' in activity
-    assert 'runVoiceTestAfterPermission' in activity
-    assert 'pendingLocalTest' in voice
-    assert 'localVoiceTest()' in voice
+    # The pending test is now an exact Startup.Attempt, not a boolean.
+    start=activity.split("private void testVoiceDialogue(){",1)[1].split("\n  }",1)[0]
+    assert start.index("checkSelfPermission(Manifest.permission.RECORD_AUDIO)") < start.index("startForegroundService(test)")
+    permission=start.split("!=PackageManager.PERMISSION_GRANTED){",1)[1].split("\n    }",1)[0]
+    assert 'runVoiceTestAfterPermission=true' in permission and 'requestPermissions(' in permission
+    assert permission.strip().endswith("return;")
+    assert '.setAction("TEST").putExtra("test_id",id)' in start
+    assert 'monitorVoiceTest(id,' in start
+    request=voice.split('"TEST".equals(intent.getAction())',1)[1].split("\n  }",1)[0]
+    assert 'String requested=intent.getStringExtra("test_id")' in request
+    assert 'pending=startup.pending()' in request and 'pending.kind()!=VoiceTransportPolicy.Startup.Kind.TEST' in request
+    assert 'if(!requested.equals(testRequestId))' in request
+    assert request.index('testRequestId=requested;') < request.index('enqueueVoiceStartup(VoiceTransportPolicy.Startup.Kind.TEST,requested)')
+    finish=voice.split("void completeVoiceStartup(",1)[1].split("\n  }",1)[0]
+    assert 'startup.finish(exact,speakerInitializationFinished,speakerReady,' in finish
+    assert 'Outcome.STALE||outcome==VoiceTransportPolicy.Startup.Outcome.WAIT)return;' in finish
+    assert finish.index('Outcome.SPEAKER_FAILED') < finish.index('testReceipt(exact.testId(),"failed",') < finish.index('}else localVoiceTest(exact.testId())')
+    test=voice.split("void localVoiceTest(String id){",1)[1].split("\n  }",1)[0]
+    assert '!id.equals(testRequestId)' in test
+    assert 'ask(prompt,locale,id)' in test and 'speakNow(prompt,locale,id)' in test
     assert 'SpeechRecognizer.createOnDeviceSpeechRecognizer' in voice
-    assert '"answered".equals(phase)' in activity
+    monitor=activity.split("private void monitorVoiceTest(",1)[1].split("\n  }",1)[0]
+    assert 'optJSONObject("local_test_receipt")' in monitor
+    unmatched=monitor.split('if(report==null||!id.equals(report.optString("id"))){',1)[1].split("\n          }",1)[0]
+    assert "monitorVoiceTest(id,until)" in unmatched and unmatched.strip().endswith("return;")
+    assert '"answered".equals(phase)' in monitor and '"interrupted".equals(phase)' in monitor
 
 def test_chatgpt_is_the_operator_and_android_does_not_start_local_cycles():
     activity=java("MainActivity.java")

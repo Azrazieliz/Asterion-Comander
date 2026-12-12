@@ -361,5 +361,128 @@ class DirtyReceiptRecoveryTest(unittest.TestCase):
         self.assertEqual(json.loads(git(self.bare,'show','main:results/late-terminal.json')),extra)
         self.assertEqual(json.loads(self.health_file.read_text())['last_publish_utc'],self.now)
 
+    def _submit_fixture_read(self, identity):
+        # Only the disposable publisher and bare origin from setUp are used.
+        git(self.publisher,'pull','--ff-only')
+        active=self.publisher/'commands'/'active'
+        active.mkdir(parents=True,exist_ok=True)
+        (active/(identity+'.json')).write_text(json.dumps({'id':identity,'op':'pc_status'}))
+        git(self.publisher,'add','commands','results')
+        git(self.publisher,'commit','-m','Queue an offline fixture read')
+        git(self.publisher,'push')
+
+    def test_recovery_refreshes_queue_before_observing_a_superseded_job(self):
+        self._health_fixture()
+        self.receipt.write_text(json.dumps({'id':'test-job','status':'accepted','ok':True,
+                                            'result':{'id':'a'*32}}))
+        recover=bridge.recover_unpublished
+        def during_recovery():
+            git(self.publisher,'pull','--ff-only')
+            (self.publisher/'results'/'test-job.json').write_text(json.dumps(self.completed))
+            self._submit_fixture_read('fresh-read')
+            (self.worker/'results'/'late-terminal.json').write_text(
+                json.dumps(dict(self.completed,id='late-terminal')))
+            return recover()
+        def observe(task,key):
+            if task['op']=='pc_status':return {'ok':True}
+            return {'status':'finished','exit_code':1}  # Obsolete result, must not be queried.
+
+        with patch.object(bridge,'ensure_agent',return_value={'ok':True}), \
+             patch.object(bridge,'run',side_effect=observe) as dispatch:
+            with patch.object(bridge,'recover_unpublished',side_effect=during_recovery):
+                processed=bridge.cycle('offline')
+            self.assertEqual(json.loads(self.receipt.read_text()),self.completed)
+            self.assertEqual(processed,1)
+            self.assertEqual(bridge.cycle('offline'),0)
+            dispatch.assert_called_once_with({'id':'fresh-read','op':'pc_status'},'offline')
+        self.assertEqual(json.loads(git(self.bare,'show','main:results/test-job.json')),self.completed)
+        self.assertEqual(json.loads(self.health_file.read_text())['pending_count'],0)
+
+    def test_receipt_convergence_counts_new_work_without_extending_the_dispatch_window(self):
+        self._health_fixture()
+        self._submit_fixture_read('first-read')
+        calls=[]
+        def observe(task,key):
+            calls.append((task['op'],task.get('id')))
+            if task.get('id')=='first-read':
+                (self.publisher/'results'/'observed-job.json').write_text(json.dumps({
+                    'id':'observed-job','status':'accepted','result':{'id':'a'*32}}))
+                self._submit_fixture_read('second-read')
+            if task['op']=='pc_status':return {'ok':True}
+            return {'status':'finished','exit_code':0}
+
+        with patch.object(bridge,'ensure_agent',return_value={'ok':True}), \
+             patch.object(bridge,'run',side_effect=observe):
+            self.assertEqual(bridge.cycle('offline'),1)
+            self.assertEqual(calls,[('pc_status','first-read')])
+            self.assertEqual([p.stem for p in bridge.entries()],['second-read'])
+            self.assertEqual(len(bridge.outstanding_jobs()),1)
+            self.assertEqual(json.loads(self.health_file.read_text())['pending_count'],2)
+            with patch.object(bridge,'entries',wraps=bridge.entries) as scan:
+                self.assertEqual(bridge.cycle('offline'),1)
+                scan.assert_called_once_with()  # No second scan on a normal push.
+            self.assertEqual(bridge.cycle('offline'),0)
+        self.assertEqual(calls,[('pc_status','first-read'),('pc_job_status',None),
+                                ('pc_status','second-read')])
+        self.assertEqual(json.loads(self.health_file.read_text())['pending_count'],0)
+
+    def test_retry_fetch_reports_new_command_beside_already_published_receipt(self):
+        self._health_fixture()
+        git(self.worker,'add','results')
+        git(self.worker,'commit','-m','Recovered terminal')
+        git(self.worker,'push')
+        self._submit_fixture_read('first-read')
+        original=bridge.git
+        pushes=[]
+        def lost_reply(*args,**kwargs):
+            result=original(*args,**kwargs)
+            if args[0]=='push':
+                pushes.append(1)
+                if len(pushes)==1:
+                    self._submit_fixture_read('second-read')
+                    raise RuntimeError('simulated dropped reply')
+            return result
+        with patch.object(bridge,'ensure_agent',return_value={'ok':True}), \
+             patch.object(bridge,'run',return_value={'ok':True}) as dispatch, \
+             patch.object(bridge,'git',side_effect=lost_reply),patch.object(bridge.time,'sleep'):
+            self.assertEqual(bridge.cycle('offline'),1)
+            self.assertEqual(len(pushes),1)
+            self.assertEqual(json.loads(self.health_file.read_text())['pending_count'],1)
+            self.assertEqual(bridge.cycle('offline'),1)
+            self.assertEqual(bridge.cycle('offline'),0)
+            self.assertEqual(len(pushes),2)
+            self.assertEqual([call.args[0]['id'] for call in dispatch.call_args_list],
+                             ['first-read','second-read'])
+
+    def test_worker_recovery_does_not_claim_idle_before_native_readiness(self):
+        self._health_fixture()
+        self._submit_fixture_read('waiting-read')
+        observations=[]
+        def ready(key):
+            observations.append(json.loads(self.health_file.read_text()))
+            if len(observations)==1:
+                raise TimeoutError('synthetic endpoint unavailable')
+        delays=[]
+        def wait(delay):
+            delays.append(delay)
+            if len(delays)==2:
+                raise KeyboardInterrupt
+
+        with patch.object(bridge,'setup'),patch.object(bridge,'migrate'), \
+             patch.object(bridge,'local_token',return_value='offline'), \
+             patch.object(bridge,'ensure_agent',side_effect=ready), \
+             patch.object(bridge,'run',return_value={'ok':True}) as dispatch, \
+             patch.object(bridge,'time',wraps=bridge.time) as timer:
+            timer.sleep.side_effect=wait
+            bridge._run_owned_worker()
+            dispatch.assert_called_once_with({'id':'waiting-read','op':'pc_status'},'offline')
+        self.assertEqual(delays,[5,2])
+        self.assertEqual([(h['phase'],h['pending_count'],h['consecutive_errors']) for h in observations],
+                         [('syncing',1,0),('syncing',1,1)])
+        self.assertEqual(observations[1]['error_kind'],'TimeoutError')
+        final=json.loads(self.health_file.read_text())
+        self.assertEqual((final['phase'],final['pending_count'],final['consecutive_errors']),('idle',0,0))
+        self.assertIsNone(final['error_kind'])
+
 if __name__=='__main__':
     unittest.main()

@@ -45,6 +45,17 @@ def test_restored_selection_tracks_the_last_visible_regular_tab_not_private_tab_
     assert "for(String url:restoredUrls)" in restore
 
 
+def test_local_library_filter_only_returns_an_admitted_exact_url_for_row_actions():
+    source = SRC.read_text(encoding="utf-8")
+    rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory()")
+    assert "new BrowserNavigationPolicy.SavedPageFilter(search.getText().toString())" in rows
+    assert 'String url=filter.matchingUrl(entry.optString("url",START),entry.optString("title",""));' in rows
+    assert rows.index("if(START.equals(url))continue;") < rows.index("matched++;")
+    assert "openSavedPage(url)" in rows and "editBookmark(url,name)" in rows
+    assert "confirmRemoveSavedPage(key,url,name)" in rows
+    assert "searchPrefix()" not in rows and "navigate(" not in rows
+
+
 def test_failed_navigation_preserves_the_previous_safe_checkpoint():
     source = SRC.read_text(encoding="utf-8")
     commit = area(source, "private void commitNewBrowserLocation(", "private static BrowserNavigationPolicy.FailureKind")

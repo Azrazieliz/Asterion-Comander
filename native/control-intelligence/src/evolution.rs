@@ -1,6 +1,7 @@
 //! Scoped native source evolution. The producer edits arithmetic Executable
 //! source; the host verifier and succession journal are outside that source's
 //! import graph. This does not claim general autonomous source engineering.
+mod challenge;
 mod producer;
 mod store;
 mod verifier;
@@ -222,6 +223,9 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
         "evolution.inspect" => store.inspect(),
         "evolution.verify_current" => verify_retained(q,&store,cancel,false),
         "evolution.verify_previous" => verify_retained(q,&store,cancel,true),
+        "evolution.open_challenge" => challenge::open(q,&store,cancel),
+        "evolution.assess_challenge" => challenge::assess(q,&store,cancel),
+        "evolution.challenge_status" => challenge::status(q,&store),
         "evolution.optimize" => optimize(q, &mut store, cancel),
         "evolution.rollback" => store.rollback(q["expectedCurrent"].as_str().ok_or("E_CONFLICT: exact current revision required")?),
         "evolution.invoke" => {
@@ -321,10 +325,15 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
     let execution = execution_budget(q)?;
     let challenge_count = count(q, "challengeCount", 24)?;
     let maximum_candidates = count(q, "maximumCandidates", 64)?;
-    let plan_digest = store::hash(&asterion_store::operative::canonical(&json!({"operation":"evolution.optimize",
+    let gate=challenge::gate(q,store)?;
+    let q=gate.as_ref().map_or(q,|g|&g.request);
+    let heldout=gate.as_ref().map(|g|&g.evidence);
+    let mut plan=json!({"operation":"evolution.optimize",
         "expectedCurrent":q["expectedCurrent"].as_str().unwrap_or(""),"expression":q["expression"],"domain":q["domain"],
         "challengeCount":challenge_count,"maximumCandidates":maximum_candidates,"executionBudget":execution.describe(),
-        "verifierRevision":verifier::revision()})).map_err(|e|e.to_string())?);
+        "verifierRevision":verifier::revision()});
+    if let Some(binding)=heldout {plan["heldoutEvidence"]=binding.clone();}
+    let plan_digest=store::hash(&asterion_store::operative::canonical(&plan).map_err(|e|e.to_string())?);
     let checkpoint = store.read_checkpoint()?.filter(|v|v["planDigest"]==plan_digest);
     let before = store.current()?;
     if !before.is_empty() {store.current_record()?;}
@@ -366,6 +375,12 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         let pin=compile_candidate(&baseline,&domain,&path)?;
         (path,pin)
     };
+    if let Some(gate)=&gate {
+        if q["expectedCurrent"]=="" && (gate.evidence["sourceSha256"]!=store::hash(source(&baseline,&domain).as_bytes())
+            || gate.evidence["packageSha256"]!=store::Store::package_hash(&baseline_path)?) {
+            return Err("E_INTEGRITY: activation candidate differs from the assessed package".into());
+        }
+    }
     let baseline_package = Package::open(&baseline_path).map_err(|e| e.to_string())?;
     meter.charge(u64::try_from(challenge_count).map_err(|_| "E_RESOURCE: challenge extent")?)?;
     let mut retained = Vec::new();
@@ -378,6 +393,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
     let mut candidates = producer::candidates(&baseline, &domain, maximum_candidates, &mut meter)?;
     if resumed.is_none(){
         retained.extend(independent_inputs(&domain, challenge_count, &mut meter)?);
+        if let Some(gate)=&gate {retained.extend(gate.points.iter().cloned());}
         verifier::boundary_inputs(&baseline,&domain,&mut retained,&mut meter)?;
     }
     let mut unique = BTreeSet::new();
@@ -394,7 +410,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         "expression":baseline, "domain":domain, "source":source(&baseline,&domain), "packageRevision":baseline_pin,
         "verifierRevision":verifier::revision(), "retainedInputs":retained,
         "evidence":{"kind":"baseline-compiled-and-independent-arithmetic-checked","cases":retained.len(),"runtimeSteps":baseline_steps},
-        "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","generalIntelligenceQualified":false});
+        "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","heldoutEvidence":heldout,"generalIntelligenceQualified":false});
     let baseline_revision = if let Some(saved)=resumed{saved["baseline"].as_str().ok_or("E_INTEGRITY: checkpoint baseline revision")?.to_owned()}
         else if before.is_empty() { store.retain(&baseline_record, &baseline_path)? } else { before.clone() };
     let mut best = baseline.clone();
@@ -453,7 +469,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
                         "verifierRevision":verifier::revision(),"retainedInputs":retained,
                         "evidence":{"kind":"verified-nonactive-candidate","proof":report["proof"],"cases":retained.len(),
                             "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps},
-                        "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","generalIntelligenceQualified":false});
+                        "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","heldoutEvidence":heldout,"generalIntelligenceQualified":false});
                     best_revision=store.retain(&retained_candidate,&best_path)?;
                 }
                 reports.push(report);
@@ -477,7 +493,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
             "verifierRevision":verifier::revision(),"retainedInputs":retained,
             "evidence":{"kind":"exact-equivalence-safe-domain-and-actual-native-execution","cases":retained.len(),
                 "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,"trials":reports},
-            "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","generalIntelligenceQualified":false});
+            "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","heldoutEvidence":heldout,"generalIntelligenceQualified":false});
         let revision = store.retain(&record, &best_path)?;
         meter.charge(1)?;
         store.checkpoint(&checkpoint_body("promotion-ready",&reports,&best_revision,best_steps,&revision,meter.spent))?;
@@ -486,9 +502,9 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
     } else { baseline_revision.clone() };
     let experiment = store.experiment(&json!({"schema":"asterion.control.source-experiment/1","baseline":baseline_revision,
         "current":after,"baselineRuntimeSteps":baseline_steps,"candidateRuntimeSteps":best_steps,"improved":improved,
-        "independentInputs":retained,"trials":reports,"verifierRevision":verifier::revision()}))?;
+        "independentInputs":retained,"trials":reports,"verifierRevision":verifier::revision(),"heldoutEvidence":heldout}))?;
     let result = json!({"scope":"native executable source evolution","baseline":baseline_revision,"current":after,"improved":improved,
-        "experiment":experiment,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),"memoryAdmission":memory_admission,
+        "experiment":experiment,"heldoutEvidence":heldout,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),"memoryAdmission":memory_admission,
         "deficiency":{"kind":"redundant executable computation","baselineAstNodes":baseline.nodes(),"baselineRuntimeSteps":baseline_steps},
         "candidateAstNodes":best.nodes(),"candidateRuntimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,
         "independentChecks":{"verifierRevision":verifier::revision(),"exactProgramEquivalence":true,

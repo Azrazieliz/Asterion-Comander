@@ -35,7 +35,17 @@ def test_manual_talk_and_wake_pause_are_separate_owner_intents():
     assert "startVoiceQuestions()" not in manual
     startup = VOICE.split("static void ensureOwnerRequestedAlwaysOn", 1)[1].split("private void keepCpuForExchange", 1)[0]
     assert "!wakeRequested(owner)||wakePaused(owner)" in startup
-    wake_pause = VOICE.split("JSONObject setWakePausedFromOwner", 1)[1].split("private boolean canInterruptCurrentAudio()", 1)[0]
-    assert ".putBoolean(OWNER_WAKE_PAUSED_PREF,paused).commit()" in wake_pause
-    assert "cancelAmbient();stopAmbientWake();" in wake_pause
-    assert "closeRecognizer" not in wake_pause and "pendingOwnerSpeech=" not in wake_pause
+    # Bound this check to the method, not the name of a later method.
+    # Explicit removal of a reviewed voice record is a separate owner action.
+    wake_pause = VOICE.split("JSONObject setWakePausedFromOwner(", 1)[1].split("\n  }", 1)[0]
+    assert "!paused&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED" in wake_pause
+    assert wake_pause.index(".putBoolean(OWNER_WAKE_PAUSED_PREF,paused).commit()") < wake_pause.index("audioPausedByOwner=paused;")
+    pause, resume = wake_pause.split("if(paused){", 1)[1].split("}else{", 1)
+    assert "cancelAmbient();stopAmbientWake();" in pause
+    assert "if(wakeMayStart())scheduleAmbient(" in resume
+    for forbidden in ("closeRecognizer", "pendingOwnerSpeech=", "removeReviewedRecord", "stopPlayback",
+                      "requestAudioStop", "retireAudio", "interruptAudioFromOwner"):
+        assert forbidden not in wake_pause
+    cancel = VOICE.split("void cancelAmbient(){", 1)[1].split("\n  }", 1)[0]
+    ambient_only = cancel.split("if(ambientCapture){", 1)[1].split("\n    }", 1)[0]
+    assert cancel.count("closeRecognizer(") == 1 and "closeRecognizer(true);" in ambient_only

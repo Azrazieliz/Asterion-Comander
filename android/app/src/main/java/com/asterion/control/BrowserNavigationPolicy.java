@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -287,6 +288,31 @@ final class BrowserNavigationPolicy {
         String path=uri.getRawPath(),query=uri.getRawQuery(),fragment=uri.getRawFragment();
         return authority+(path==null||"/".equals(path)&&query==null&&fragment==null?"":path)+
             (query==null?"":"?"+query)+(fragment==null?"":"#"+fragment);
+    }
+    /** Local Bookmarks/History filter. Decoding is for comparison only:
+     * navigation, editing and removal always receive the exact saved URL. */
+    static final class SavedPageFilter {
+        private final String term;
+        SavedPageFilter(String input){term=fold(input==null?"":input.strip());}
+        boolean empty(){return term.isEmpty();}
+        private static String fold(String value){
+            return Normalizer.normalize(value,Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        }
+        private boolean matches(String value){return value!=null&&fold(value).contains(term);}
+        private boolean matchesQuery(String raw){
+            return raw!=null&&matches(URLDecoder.decode(raw,StandardCharsets.UTF_8));
+        }
+        String matchingUrl(String raw,String title){
+            String url=sessionUrl(raw);
+            if(HOME.equals(url)||empty()||matches(title)||matches(url))return url;
+            URI page=URI.create(url);
+            // Do not turn a literal plus on a path into whitespace. Query
+            // values do use form semantics, including hash-router queries.
+            if(matches(page.getPath())||matches(page.getFragment())||matchesQuery(page.getRawQuery()))return url;
+            String route=page.getRawFragment();
+            int query=route==null?-1:route.indexOf('?');
+            return query>=0&&matchesQuery(route.substring(query+1))?url:HOME;
+        }
     }
     // A legacy session has no recovery record. Once present the parallel
     // list must align with the whole regular-tab snapshot; only an explicit
