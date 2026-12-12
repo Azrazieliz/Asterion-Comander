@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Phone-native view of real persistent cognitive work. Computation and authority remain in the shared runtime. */
 public final class ControlCognitionActivity extends Activity {
-    private static final int IMPORT_SOURCE=7131,EXPORT_RESULT=7132;
+    private static final int IMPORT_SOURCE=0x2000,EXPORT_RESULT=7132;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
     private final AtomicBoolean refreshing=new AtomicBoolean();
@@ -83,6 +83,8 @@ public final class ControlCognitionActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);alive=true;
         if(saved!=null){
+            // Preserve only the high-water mark, never ownership of a retired selection.
+            restoredImportFloor=nextImportRequest=Math.max(IMPORT_SOURCE,saved.getInt("nextSourcePicker",IMPORT_SOURCE));
             tab=saved.getString("tab","Work");memoryProject=saved.getString("memoryProject","*");
             memoryInput=new MemoryInput(saved.getString("query",""),saved.getString("memoryDraft",null));
         }
@@ -145,11 +147,13 @@ public final class ControlCognitionActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out){
         rememberMemoryDraft();
+        out.putInt("nextSourcePicker",nextImportRequest);
         out.putString("tab",tab);out.putString("query",memoryInput.submitted());out.putString("memoryProject",memoryProject);
         if(!memoryInput.draft().equals(memoryInput.submitted()))out.putString("memoryDraft",memoryInput.draft());
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
+        readingImport=false;
         alive=false;observation.stop();characters.destroy();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
         reads.shutdownNow();ui.removeCallbacksAndMessages(null);pendingExport=null;super.onDestroy();
@@ -1673,21 +1677,97 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void importSource(){
         new AlertDialog.Builder(this).setTitle("Import a text source").setMessage("Choose a UTF-8 text document up to 8 MiB. Control saves the text and its source details in the General project. Deleting a conversation won’t remove this copy.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Select document",(d,w)->{Intent choose=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);try{startActivityForResult(choose,IMPORT_SOURCE);}catch(RuntimeException unavailable){showNotice("No document picker is available.");}}).show();
+            .setNegativeButton("Cancel",null).setPositiveButton("Select document",(d,w)->pickSource()).show();
+    }
+    private int nextImportRequest=IMPORT_SOURCE,pendingImportRequest=-1,restoredImportFloor=IMPORT_SOURCE;
+    private volatile boolean readingImport;
+    private void pickSource(){
+        if(!alive||!started)return;
+        if(pendingImportRequest!=-1||readingImport){showNotice("Finish the current text import first.");return;}
+        // Android activity results have a 16-bit request code. Never reuse a
+        // consumed code in this workspace, including after recreation.
+        if(nextImportRequest>0xffff){showNotice("Reopen the workspace to select another document.");return;}
+        Intent choose=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        pendingImportRequest=nextImportRequest++;
+        try{startActivityForResult(choose,pendingImportRequest);}
+        catch(RuntimeException unavailable){pendingImportRequest=-1;showNotice("No document picker is available.");}
+    }
+    private boolean readableSource(Uri uri){
+        try{
+            return uri!=null&&"content".equals(uri.getScheme())&&uri.getAuthority()!=null&&!uri.getAuthority().isBlank()
+                &&android.provider.DocumentsContract.isDocumentUri(this,uri)
+                &&checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private record SourceImport(JSONObject report,String issue){}
+    private SourceImport readSelectedSource(Uri uri){
+        String issue="Could not read the selected document. Select a readable text file and try again.";
+        try{
+            if(!readingImport||!readableSource(uri)||Thread.currentThread().isInterrupted())return new SourceImport(null,issue);
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            try(InputStream input=getContentResolver().openInputStream(uri)){
+                if(input==null)return new SourceImport(null,issue);
+                byte[] buffer=new byte[32768];int count;
+                while((count=input.read(buffer))!=-1){
+                    if(count==0||!readingImport||Thread.currentThread().isInterrupted())return new SourceImport(null,issue);
+                    if(bytes.size()+count>8*1024*1024)return new SourceImport(null,"This text import has an 8 MiB staging allowance. Keep larger sources in the existing Nexus Library.");
+                    bytes.write(buffer,0,count);
+                }
+            }
+            if(bytes.size()==0)return new SourceImport(null,"The selected document is empty. Choose a nonempty UTF-8 text file.");
+            byte[] original=bytes.toByteArray();String source;
+            try{source=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(original)).toString();}
+            catch(java.nio.charset.CharacterCodingException invalid){return new SourceImport(null,"Choose a UTF-8 text document.");}
+            StringBuilder hash=new StringBuilder();
+            for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(original))hash.append(String.format(Locale.ROOT,"%02x",b&255));
+            JSONObject request=new JSONObject().put("operation","source.acquire").put("content",source)
+                .put("title",uri.getLastPathSegment()).put("uri",uri.toString()).put("sha256",hash.toString()).put("retention","project");
+            if(!readableSource(uri)||!readingImport||Thread.currentThread().isInterrupted())return new SourceImport(null,issue);
+            // A storage error can occur after a partial commit. Do not retry
+            // automatically or echo provider/runtime diagnostics into the UI.
+            issue="Text import not confirmed. Check General before trying again.";
+            JSONObject report=runtime.execute(request);
+            if(report==null||report.has("ok")&&!Boolean.TRUE.equals(report.opt("ok"))
+                ||!hash.toString().equals(report.opt("sha256")))return new SourceImport(null,issue);
+            return new SourceImport(report,null);
+        }catch(Exception unavailable){return new SourceImport(null,issue);}
+    }
+    private void receiveSource(int code,int result,Intent data){
+        if(code!=pendingImportRequest){
+            if(alive&&started&&result==RESULT_OK&&code<restoredImportFloor&&nextImportRequest==restoredImportFloor)
+                showNotice("This selection expired when the workspace reopened. Select the text document again.");
+            return;
+        }
+        pendingImportRequest=-1;
+        if(!alive||!started)return;
+        if(result!=RESULT_OK){showNotice("Selection canceled. No document was imported.");return;}
+        if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
+        final Uri uri;
+        try{uri=data==null?null:data.getData();}
+        catch(RuntimeException malformed){showNotice("Document selection unavailable. Please choose the file again.");return;}
+        if(uri==null){showNotice("No document was returned. Please select a text file.");return;}
+        readingImport=true;
+        try{reads.execute(()->{
+            SourceImport outcome=readSelectedSource(uri);
+            ui.post(()->{
+                readingImport=false;
+                if(!alive||!started)return;
+                if(outcome.issue()!=null){showNotice(outcome.issue());return;}
+                showNotice("");showResult("Source acquisition",outcome.report(),null,importPreview(outcome.report()));refresh();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){
+            readingImport=false;showNotice("Could not start the text import. Please try again.");
+        }
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==ElysiumCharacterPicker.REQUEST){characters.receive(resultCode,data);return;}
+        if(requestCode>=IMPORT_SOURCE&&requestCode<=0xffff){receiveSource(requestCode,resultCode,data);return;}
         if(resultCode!=RESULT_OK||data==null||data.getData()==null){if(requestCode==EXPORT_RESULT)pendingExport=null;return;}final Uri uri=data.getData();
-        if(requestCode==IMPORT_SOURCE){
-            perform(()->{
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(InputStream input=getContentResolver().openInputStream(uri)){
-                    if(input==null)throw new IllegalArgumentException("The selected document is unavailable.");byte[] buffer=new byte[32768];int count;while((count=input.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(bytes.size()+count>8*1024*1024)throw new IllegalArgumentException("This text import has an 8 MiB staging allowance. Keep larger sources in the existing Nexus Library.");bytes.write(buffer,0,count);}
-                }
-                byte[] original=bytes.toByteArray();String source=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(original)).toString();StringBuilder hash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(original))hash.append(String.format(Locale.ROOT,"%02x",b&255));
-                return runtime.execute(new JSONObject().put("operation","source.acquire").put("content",source).put("title",uri.getLastPathSegment()).put("uri",uri.toString()).put("sha256",hash.toString()).put("retention","project"));
-            },result->{showResult("Source acquisition",result,null,importPreview(result));refresh();});
-        }else if(requestCode==EXPORT_RESULT){
+        if(requestCode==EXPORT_RESULT){
             final byte[] bytes=pendingExport;pendingExport=null;if(bytes==null){showNotice("The export was interrupted. Open the result and choose Export again.");return;}
             int byteCount=bytes.length;
             perform(()->{try(OutputStream output=getContentResolver().openOutputStream(uri,"wt")){if(output==null)throw new IllegalStateException("The selected destination is unavailable.");output.write(bytes);output.flush();}return new JSONObject().put("written",true);},result->toast("JSON export: "+byteCount+" bytes written."));
