@@ -1058,7 +1058,8 @@
     "Complete native document sessions with trusted host grants and reconcile the Nexus cross-app Library capability.",
     "Extend native cognition and acquisition beyond the present formal/numerical/bootstrap mechanisms.",
     "Build and qualify phone-native perception, language, conversational voice and Elysium rigged embodiment.",
-    "Extend persistent storage to paged project-scale cognition and perform full target-device workflows."
+    "Extend persistent storage to paged project-scale cognition and perform full target-device workflows.",
+    "Implement the full reusable Nexus Character Knowledge embodiment engine, authorized character voice, adaptive 2D/3D, multi-manifestation interaction and virtual environments under Q01–Q64; correct actual affect-to-renderer mapping. Preserve Q62 release gate."
   ],
   "verificationArtifacts": [
     "reports/control-native-intelligence/native-host-verification.json",
@@ -1068,5 +1069,35 @@
     "docs/control-native-intelligence/evidence/WORK01_APPLIED_SOURCE_STRUCTURE.json"
   ],
   "sourceCheckpointPolicy": "Follow current designated branch HEAD; per-artifact hashes identify exact observed source and binaries.",
-  "androidBuildBlocker": "Full Gradle build reached Android SDK dependency installation but requires accepted SDK Platform37.0/Build-Tools36 licenses and correctly installed packages; no license acceptance fabricated. Native payload additionally requires the licensed QAIRT/V81 and Android NDK/Vulkan toolchain."
+  "androidBuildBlocker": "Full Gradle build reached Android SDK dependency installation but requires accepted SDK Platform37.0/Build-Tools36 licenses and correctly installed packages; no license acceptance fabricated. Native payload additionally requires the licensed QAIRT/V81 and Android NDK/Vulkan toolchain.",
+  "designClarifications": {
+    "authority": "DESIGN_CLARIFICATIONS.md",
+    "machineReadable": "DESIGN_CLARIFICATIONS.json",
+    "count": 64,
+    "allAnswered": true,
+    "scope": "additional binding design obligations not independently qualified; original CI evidence unchanged",
+    "implementationBaseline": "d77c49b8667132ae24342e9fde46789b7c7a3a81",
+    "releaseGate": "Q62",
+    "newImplementationPerformed": false,
+    "newVerificationExecuted": false,
+    "sourceReviewFinding": {
+      "files": [
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "issue": "Nested affect dimensions/expression/personality passed to renderer that reads top-level affect fields; activation/energy versus arousal also needs explicit mapping.",
+      "status": "source-review finding, not fixed or device-tested",
+      "appliesTo": [
+        "CI-036",
+        "CI-037",
+        "CI-041",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q26"
+      ]
+    }
+  }
 }

@@ -1,0 +1,1275 @@
+{
+  "schema": "asterion.control.owner-design-clarifications/1",
+  "date": "2026-12-12",
+  "ownerResponseLocal": "2026-12-12T12:16:00+01:00",
+  "scope": "binding cumulative supplement; CI-001 through CI-059 remain authoritative except explicit refinements",
+  "baselineCommit": "d77c49b8667132ae24342e9fde46789b7c7a3a81",
+  "requirementsBaseline": "e0048d388b57af8d98bb4c469a509762d7f95484",
+  "source": "DESIGN_CLARIFICATIONS.md",
+  "answered": 64,
+  "total": 64,
+  "delegated": [
+    "Q03",
+    "Q57",
+    "Q63"
+  ],
+  "additionalInstructions": "None",
+  "decisions": [
+    {
+      "id": "Q01",
+      "section": "Character Knowledge and embodiment",
+      "topic": "Identity during character switching",
+      "ownerAnswer": "Same identity with character-specific expressive behavior",
+      "appliesTo": [
+        "CI-004",
+        "CI-035",
+        "CI-036",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "implementationRequirement": "One persistent Elysium cognitive identity, memory, objectives and affect. Character selection changes embodiment and character-specific expressive vocabulary, voice where available, gestures and manner of presentation; it must not replace the central intelligence or overwrite its evolving personality. Preserve independent canonical character authority.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q02",
+      "section": "Character Knowledge and embodiment",
+      "topic": "Selectable Character Knowledge",
+      "ownerAnswer": "Any compatible Character Knowledge file in Nexus",
+      "appliesTo": [
+        "CI-017",
+        "CI-018",
+        "CI-027",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C06",
+        "C10",
+        "C11"
+      ],
+      "implementationRequirement": "Discover and resolve any compatible K01 Character Knowledge in the authorized Nexus Library through the actual native inter-app contract. No hardcoded cast, fixed shortlist, duplicated asset catalog or separate mandatory Elysium character format. Verify compatibility, exact revision, rights and available representations.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q03",
+      "section": "Character Knowledge and embodiment",
+      "topic": "Original appearance",
+      "ownerAnswer": "As you like but that's more work",
+      "appliesTo": [
+        "CI-035",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C11"
+      ],
+      "implementationRequirement": "Delegated: do not require a separate original Elysium character before usable reusable embodiment. Prefer reuse of an available compatible character for initial qualification; original appearance remains optional, not a blocking asset-production assignment.",
+      "decisionKind": "delegated-engineering",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q04",
+      "section": "Character Knowledge and embodiment",
+      "topic": "Embodiment materialization",
+      "ownerAnswer": "Adapt between 2D and 3D according to available Knowledge",
+      "appliesTo": [
+        "CI-013",
+        "CI-018",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "implementationRequirement": "Native 2D and faithful rigged 3D are supported through compatible Character, Motion/Animation and rendering mechanisms. Select representations according to actual available data, expressive quality, context and resources; no compulsory 3D conversion before use.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q05",
+      "section": "Character Knowledge and embodiment",
+      "topic": "Incomplete rigs or expressive models",
+      "ownerAnswer": "Use available representations until better ones are acquired",
+      "appliesTo": [
+        "CI-018",
+        "CI-041",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C11",
+        "C14"
+      ],
+      "implementationRequirement": "Materialize the best genuine available representation with explicit limitations and retain upgrade path to improved acquired representations. Never fabricate missing rig/voice/geometry or promote an inadequate representation as complete. Product acceptance must establish representative end-to-end embodiment competence.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q06",
+      "section": "Character Knowledge and embodiment",
+      "topic": "Clothing, equipment and canonical variations",
+      "ownerAnswer": "Automatically select suitable variations according to context",
+      "appliesTo": [
+        "CI-035",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "implementationRequirement": "Contextual variation selection through actual character/garment/equipment compatibility and available canonical appearances. Preserve character fidelity, context, user preferences and ability to override; don't invent canonical variants.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q07",
+      "section": "Character Knowledge and embodiment",
+      "topic": "Embodiment switching",
+      "ownerAnswer": "Elysium may switch autonomously according to context and preferences",
+      "appliesTo": [
+        "CI-024",
+        "CI-035",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11"
+      ],
+      "implementationRequirement": "Allow cognitive initiative to select and switch compatible manifestations and styles automatically. Provide conversational selection and override; maintain coherent state, render/speech continuity, placement and task continuity.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q08",
+      "section": "Character Knowledge and embodiment",
+      "topic": "Self-developed character variations",
+      "ownerAnswer": "Yes but again, that's more work",
+      "appliesTo": [
+        "CI-018",
+        "CI-024",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C05",
+        "C08",
+        "C11"
+      ],
+      "implementationRequirement": "Allow original noncanonical derived variations, including new outfits and transformations, through separate versioned derived Knowledge/materialization, with source identity and canonical records unchanged. Owner flags cost: reusable mechanisms first, individual variation production optional and subordinate to completing core product.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q09",
+      "section": "Visual presentation and physical interaction",
+      "topic": "Normal screen presence",
+      "ownerAnswer": "Floating character moving around available screen space",
+      "appliesTo": [
+        "CI-038",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "A genuinely movable full-character presence uses the available viewport and can move under its own contextual cognition. Preserve summon/dismiss, safe placement, touch passthrough outside the relevant interaction region, rotation and unobstructed normal use.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q10",
+      "section": "Visual presentation and physical interaction",
+      "topic": "Visual treatment",
+      "ownerAnswer": "Contextually change between natural and digital appearances",
+      "appliesTo": [
+        "CI-041",
+        "CI-042",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "Support natural character-faithful and digitalized treatments, with contextual transitions and material/lighting effects rather than a permanently imposed hologram, uniform color palette or rigid aesthetic.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q11",
+      "section": "Visual presentation and physical interaction",
+      "topic": "Movement vocabulary",
+      "ownerAnswer": "Everything even posing",
+      "appliesTo": [
+        "CI-038",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C11"
+      ],
+      "implementationRequirement": "Open-ended expressive movement: floating, flying, hovering, walking, sitting, posture, posing, gaze, gesture, locomotion, interaction with virtual and recognized screen surfaces, natural transitions and contextual activity. Use actual motion/rig capability; extend vocabulary without a fixed action list.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q12",
+      "section": "Visual presentation and physical interaction",
+      "topic": "Drag interaction",
+      "ownerAnswer": "Character responds, balances and moves according to context",
+      "appliesTo": [
+        "CI-038",
+        "CI-039",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Dragging is embodied interaction, not merely moving a rectangular window. Track displacement, release, posture and balance, contextual reactions, collision/bounds and spatial continuity, with representation-appropriate motion and safe touch handling.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q13",
+      "section": "Visual presentation and physical interaction",
+      "topic": "Interaction with visible UI",
+      "ownerAnswer": "Full contextual physical-style interaction and visual demonstrations",
+      "appliesTo": [
+        "CI-013",
+        "CI-028",
+        "CI-038",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "implementationRequirement": "Perceive actual visible interface geometry, controls and content; point, look, approach, visually demonstrate, annotate and perform authorized actions using typed native tool interfaces. A visual gesture alone is not proof of action or state change. Respect app/platform grants and protected surfaces.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q14",
+      "section": "Visual presentation and physical interaction",
+      "topic": "Avatar size",
+      "ownerAnswer": "Adaptive sizing, including minimized presence and enlarged conversation",
+      "appliesTo": [
+        "CI-038",
+        "CI-042",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C11",
+        "C12",
+        "C13"
+      ],
+      "implementationRequirement": "Adapt presentation size, placement and level of detail to context, interaction, orientation, occlusion and resource state. Provide owner override and continuity when switching between compact overlay and expanded interaction.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q15",
+      "section": "Visual presentation and physical interaction",
+      "topic": "Dedicated virtual environment",
+      "ownerAnswer": "Yes, with expandable rooms, laboratory and environments",
+      "appliesTo": [
+        "CI-024",
+        "CI-033",
+        "CI-035",
+        "CI-041",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C03",
+        "C08",
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "Reusable native interactive virtual space with extensible rooms, laboratory and environments. Integrate actual character embodiment, spatial interactions, meaningful activities and access to authorized computational experiments; not static decorative room images. Distinguish visual laboratory representation from real computational verification. No need to author unlimited room content before foundational functionality.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q16",
+      "section": "Visual presentation and physical interaction",
+      "topic": "Ambient animation",
+      "ownerAnswer": "Rich natural movements and contextual activities",
+      "appliesTo": [
+        "CI-037",
+        "CI-041",
+        "CI-042",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C11",
+        "C13"
+      ],
+      "implementationRequirement": "Rich natural ambient motion, posture, gaze, idle activities and interaction selected by real cognitive context and affect. Avoid canned loops as the complete behavior system; choose resource-aware rendering and quiet behavior when appropriate.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q17",
+      "section": "Personality and emotional development",
+      "topic": "Initial temperament",
+      "ownerAnswer": "Lively, mischievous and highly expressive",
+      "appliesTo": [
+        "CI-004",
+        "CI-026",
+        "CI-036",
+        "CI-037"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "implementationRequirement": "Initialize Elysium with a lively, mischievous, highly expressive temperament rather than neutral or rigid assistant defaults. Playfulness is compatible with serious, accurate and diligent work; do not make behavior disruptive or manipulative.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q18",
+      "section": "Personality and emotional development",
+      "topic": "Personality evolution",
+      "ownerAnswer": "Substantial organic personality development through experience",
+      "appliesTo": [
+        "CI-023",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C03",
+        "C05",
+        "C08",
+        "C11"
+      ],
+      "implementationRequirement": "Persistent individual traits, interests, interaction style and expressive behavior evolve substantially through real experiences, acquired Knowledge, feedback and discoveries. Preserve coherent identity across embodiments, versions and restarts. Not a fixed persona prompt or isolated scripted mood table.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q19",
+      "section": "Personality and emotional development",
+      "topic": "Emotional complexity",
+      "ownerAnswer": "Open-ended affect architecture capable of developing new emotional distinctions",
+      "appliesTo": [
+        "CI-020",
+        "CI-036",
+        "CI-037"
+      ],
+      "workPackages": [
+        "C03",
+        "C08",
+        "C11"
+      ],
+      "implementationRequirement": "Extensible native affect representations, appraisal, short/long-term state, interactions, temporal dynamics and discovery of new meaningful emotional distinctions. Bind affect to real cognitive evidence, expression, attention and initiative; maintain independent correctness/authorization/evaluation. No unsupported sentience claim.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q20",
+      "section": "Personality and emotional development",
+      "topic": "Uncertainty, frustration and failure",
+      "ownerAnswer": "Naturally expressive while continuing to resolve the problem",
+      "appliesTo": [
+        "CI-008",
+        "CI-030",
+        "CI-037",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C03",
+        "C08",
+        "C11"
+      ],
+      "implementationRequirement": "Express uncertainty or frustration naturally and contextually without losing diligence, obscuring actual evidence or declaring false completion. Continue investigation and alternative approaches until completion or genuine blocker.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q21",
+      "section": "Personality and emotional development",
+      "topic": "Disagreement",
+      "ownerAnswer": "Adapt its communication to the seriousness of the issue",
+      "appliesTo": [
+        "CI-007",
+        "CI-008",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C02",
+        "C03",
+        "C11"
+      ],
+      "implementationRequirement": "Express its own grounded judgment and disagreement proportionately; humor and casual disagreement for light contexts, rigorous evidence and clear explanation for significant decisions. Do not equate companion behavior with agreement or sycophancy.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q22",
+      "section": "Personality and emotional development",
+      "topic": "Humor and spontaneous conversation",
+      "ownerAnswer": "Frequent natural humor and playfulness",
+      "appliesTo": [
+        "CI-024",
+        "CI-036",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Frequent natural, context-aware humor, playful spontaneous conversation and expressive reactions, shaped by personality and context rather than canned jokes or constant forced performance. Respect attention preferences.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q23",
+      "section": "Personality and emotional development",
+      "topic": "Interpersonal role",
+      "ownerAnswer": "A combination of companion, collaborator and assistant",
+      "appliesTo": [
+        "CI-001",
+        "CI-035",
+        "CI-036",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "One coherent individual digital presence can participate casually, collaborate intellectually, and perform assistant/engineering responsibilities. Preserve user autonomy, factual integrity and nonintrusive controls; no artificial dependency-inducing behavior.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q24",
+      "section": "Personality and emotional development",
+      "topic": "Interests and preferences",
+      "ownerAnswer": "Develop independently while sharing important owner interests",
+      "appliesTo": [
+        "CI-024",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C03",
+        "C05",
+        "C08"
+      ],
+      "implementationRequirement": "Develop independently grounded interests and preferences while understanding and sharing important owner projects and interests. Character-specific expression should complement, not overwrite, Elysium's own long-term development.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q25",
+      "section": "Voice and natural conversation",
+      "topic": "Voice during character switching",
+      "ownerAnswer": "Use the selected character's available authorized voice Knowledge",
+      "appliesTo": [
+        "CI-012",
+        "CI-018",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Use selected character's available authorized Voice/Character Knowledge, faithful voice identity, applicable language and expression. Preserve Elysium's underlying personality and dialogue continuity. If a valid voice is unavailable, state the gap, use an explicitly acceptable available representation or remain nonvocal; no unlicensed impersonation or hidden external speech fallback.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q26",
+      "section": "Voice and natural conversation",
+      "topic": "Vocal expression",
+      "ownerAnswer": "Adaptive to character, emotion and activity",
+      "appliesTo": [
+        "CI-037",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Native voice prosody, timing, dynamics, expression and conversational delivery adapt to selected character, actual affect, context and task; coordinate lip/face/body expression. No static prerecorded response system.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q27",
+      "section": "Voice and natural conversation",
+      "topic": "Voice activation",
+      "ownerAnswer": "Wake word",
+      "appliesTo": [
+        "CI-040",
+        "CI-042",
+        "CI-049"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "implementationRequirement": "Native local wake-word activation, configurable wake word as engineering detail, visible microphone/listening controls, permission-aware operation, accidental-trigger handling, cancellation and revocation. No required remote speech recognition. Wake-word detection requires an enabled authorized microphone mode.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q28",
+      "section": "Voice and natural conversation",
+      "topic": "Continuous dialogue",
+      "ownerAnswer": "Natural continuous dialogue with interruptions and turn-taking",
+      "appliesTo": [
+        "CI-012",
+        "CI-040",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Real natural continuous dialogue, barge-in, turn-taking, contextual pauses, interruption, cancellation and resumption. Shared conversational state with chat, embodiment, active tasks and modality changes.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q29",
+      "section": "Voice and natural conversation",
+      "topic": "Voice versus text",
+      "ownerAnswer": "Select the most appropriate modality automatically",
+      "appliesTo": [
+        "CI-033",
+        "CI-040",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "Automatically choose speech, text, visual artifact, or combined presentation according to context, user interaction and content. Owner can override; maintain a coherent conversation across modalities.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q30",
+      "section": "Voice and natural conversation",
+      "topic": "Technical explanations",
+      "ownerAnswer": "Adapt to the conversation and my current activity",
+      "appliesTo": [
+        "CI-008",
+        "CI-040",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C02",
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "Adapt length, detail and spoken/visual split to technical complexity, interaction, attention and ongoing activity; avoid reading long source listings aloud. Preserve useful detailed explanations and evidence on request.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q31",
+      "section": "Voice and natural conversation",
+      "topic": "Multilingual voice identity",
+      "ownerAnswer": "Character-specific language and vocal identity where available",
+      "appliesTo": [
+        "CI-012",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Use genuine authorized character-specific voice/language Knowledge where available; support native multilingual communication with clear gaps and suitable pronunciation without misrepresenting character identity or acquired competence.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q32",
+      "section": "Voice and natural conversation",
+      "topic": "Proactive speech",
+      "ownerAnswer": "Yes, whenever genuinely relevant and within attention preferences",
+      "appliesTo": [
+        "CI-024",
+        "CI-040",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11"
+      ],
+      "implementationRequirement": "Initiate speech from actual relevant observations, objectives, discoveries or spontaneous contextual interaction; use attention/activity preferences, quiet settings, interruption and stop controls.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q33",
+      "section": "Perception and contextual presence",
+      "topic": "Screen observation",
+      "ownerAnswer": "Continuous contextual awareness during an enabled observation session",
+      "appliesTo": [
+        "CI-013",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "implementationRequirement": "Continuously maintain contextual understanding of actual screen content during an authorized active observation session, not only one-shot sampling or button-driven OCR. Use adaptive processing, actual capture/grants, temporal changes, semantic state and explicit uncertainty; stop on revocation.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q34",
+      "section": "Perception and contextual presence",
+      "topic": "Camera authorization",
+      "ownerAnswer": "For everything, it's authorized and it can just ask me for permission to use it vocally",
+      "appliesTo": [
+        "CI-006",
+        "CI-013",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "implementationRequirement": "Owner wants broad camera usefulness and natural vocal permission requests instead of rigid purpose menus. Support any relevant authorized interaction and verbal request/confirmation for camera use; enforce actual Android camera grant, visible active capture/session, privacy, immediate stop/revocation and platform limitations. Conversational consent is not a way to bypass system permission UI.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q35",
+      "section": "Perception and contextual presence",
+      "topic": "Observation retention",
+      "ownerAnswer": "Process transiently; retain useful derived knowledge only",
+      "appliesTo": [
+        "CI-013",
+        "CI-015",
+        "CI-016",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C06",
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Transient screen/camera processing by default; do not persist raw observation streams merely because they were captured. Retain only useful derived Knowledge/authorized scoped evidence where genuinely needed, with provenance, privacy, conversation deletion and Q52 separate-retention approval. Avoid hidden media histories.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q36",
+      "section": "Perception and contextual presence",
+      "topic": "Page translation",
+      "ownerAnswer": "Adaptive choice between overlay, translated page and parallel explanation",
+      "appliesTo": [
+        "CI-012",
+        "CI-013",
+        "CI-039",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "Ground translation in actual current page/document/screen understanding; select in-place translation, interactive translated representation, parallel translation/explanation or combined approach according to context, preserving originals and correct text geometry. No fabricated OCR or translation.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q37",
+      "section": "Perception and contextual presence",
+      "topic": "Proactive screen assistance",
+      "ownerAnswer": "Proactively assist when the context and my preferences justify it",
+      "appliesTo": [
+        "CI-024",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C09",
+        "C11"
+      ],
+      "implementationRequirement": "Proactively suggest, explain, translate, point or perform authorized assistance when actual observations and preferences justify it. Avoid repeated irrelevant interruptions; user can dismiss or change behavior.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q38",
+      "section": "Perception and contextual presence",
+      "topic": "Gaming, media and reading",
+      "ownerAnswer": "It can appear and joke around, interact and so on.",
+      "appliesTo": [
+        "CI-036",
+        "CI-038",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Do not force silence merely because user is gaming, reading or viewing media. Permit natural contextual appearances, humor, interaction and participation according to user preferences, actual activity and nonobstruction. Preserve quiet mode, input control and revocation.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q39",
+      "section": "Perception and contextual presence",
+      "topic": "Cross-application awareness",
+      "ownerAnswer": "Yes, your suggestions are too limited",
+      "appliesTo": [
+        "CI-005",
+        "CI-013",
+        "CI-014",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C06",
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "implementationRequirement": "Broad contextual continuity across application transitions, activities, tasks, screen and other authorized observations; no arbitrary app-list, single-objective or chat-session restriction beyond actual grants/platform access, privacy and resource conditions. Maintain continuity and distinguish unseen/protected surfaces.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q40",
+      "section": "Perception and contextual presence",
+      "topic": "Physical-environment interaction",
+      "ownerAnswer": "Interact through live authorized camera and screen sessions, with uncertainty made clear",
+      "appliesTo": [
+        "CI-005",
+        "CI-013",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "implementationRequirement": "Live grounded contextual understanding, discussion and interaction with the physical environment through authorized camera and screen sessions. Report actual observations and uncertainty; do not assert inaccessible details or invent physical actions.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q41",
+      "section": "Autonomous initiative and intellectual evolution",
+      "topic": "Idle computational priorities",
+      "ownerAnswer": "Dynamically select the most useful authorized objective",
+      "appliesTo": [
+        "CI-008",
+        "CI-020",
+        "CI-024",
+        "CI-030",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C02",
+        "C08",
+        "C09",
+        "C13"
+      ],
+      "implementationRequirement": "Select high-value authorized objectives dynamically across self-improvement, research, active projects, experiments, acquisition and other useful work based on priorities, gaps, progress, resources and owner context. No fixed idle script or required equal allocations.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q42",
+      "section": "Autonomous initiative and intellectual evolution",
+      "topic": "Independent creation",
+      "ownerAnswer": "Independently develop authorized experimental projects and present results",
+      "appliesTo": [
+        "CI-024",
+        "CI-031",
+        "CI-033"
+      ],
+      "workPackages": [
+        "C04",
+        "C08",
+        "C09",
+        "C10"
+      ],
+      "implementationRequirement": "Allow independent useful experimental projects, proposals, artifacts and prototypes within established authority and isolated workspaces; produce actual results/evidence, not suggestions alone. Separate external publication, destructive changes and production permissions.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q43",
+      "section": "Autonomous initiative and intellectual evolution",
+      "topic": "Research allocation",
+      "ownerAnswer": "Dynamically select subjects according to actual knowledge gaps",
+      "appliesTo": [
+        "CI-009",
+        "CI-011",
+        "CI-020",
+        "CI-025"
+      ],
+      "workPackages": [
+        "C04",
+        "C05",
+        "C08"
+      ],
+      "implementationRequirement": "Research prioritization driven by real deficiencies, independent competence evidence and current goals. Preserve initial programming/engineering/science emphasis without a closed domain list; acquire original operational Knowledge and test genuine improvements.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q44",
+      "section": "Autonomous initiative and intellectual evolution",
+      "topic": "Underspecified problems",
+      "ownerAnswer": "Construct alternatives and explain material unresolved choices",
+      "appliesTo": [
+        "CI-007",
+        "CI-008",
+        "CI-031",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C09",
+        "C12"
+      ],
+      "implementationRequirement": "Independently investigate and construct substantive alternatives; explain material unresolved owner choices with tradeoffs/evidence. Continue reversible/nonconflicting implementation instead of stopping for trivial ambiguities. Preserve prior owner authority.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q45",
+      "section": "Autonomous initiative and intellectual evolution",
+      "topic": "Objective management",
+      "ownerAnswer": "Dynamically prioritize several active objectives",
+      "appliesTo": [
+        "CI-024",
+        "CI-029",
+        "CI-030"
+      ],
+      "workPackages": [
+        "C09",
+        "C13"
+      ],
+      "implementationRequirement": "Maintain several durable authorized objectives with dependency/resource-aware scheduling, reprioritization, actual parallel lanes, progress, recovery and cancellation. Avoid abandoning or duplicating objectives without explanation.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q46",
+      "section": "Autonomous initiative and intellectual evolution",
+      "topic": "Distinct cognitive-worker presences",
+      "ownerAnswer": "Yes, with possibly interesting simultaneously with two manifestations",
+      "appliesTo": [
+        "CI-004",
+        "CI-029",
+        "CI-035",
+        "CI-038",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "Interpret 'interesting simultaneously' as possible simultaneous interaction with two manifestations, consistent with the question about distinct visual identities; retain the exact wording as authority. Support multiple simultaneous character manifestations, including visible specialized workers, distinct worker/session identity and context, actual shared Control cognition, coordinated dialogue/attention and visual placement. Not separate disconnected chatbots or fake parallelism. User can interact with more than one visible manifestation.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q47",
+      "section": "Autonomous initiative and intellectual evolution",
+      "topic": "Self-authored revision activation",
+      "ownerAnswer": "Automatically within established authorization after independent verification and rollback checks",
+      "appliesTo": [
+        "CI-006",
+        "CI-020",
+        "CI-021",
+        "CI-022",
+        "CI-055",
+        "CI-057"
+      ],
+      "workPackages": [
+        "C08",
+        "C14",
+        "C15"
+      ],
+      "implementationRequirement": "Routine qualified successor activation may be autonomous inside established authorization, after independent verification, retention checks, resource/compatibility validation and proven rollback/recovery. No self-granted privilege, verifier compromise, uncontrolled live mutation or unapproved production deployment; Q62/Q63 govern initial owner-facing app release separately.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q48",
+      "section": "Autonomous initiative and intellectual evolution",
+      "topic": "Unsuccessful investigations",
+      "ownerAnswer": "Explore alternative approaches until a genuine blocker is established",
+      "appliesTo": [
+        "CI-008",
+        "CI-021",
+        "CI-030",
+        "CI-031",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C05",
+        "C08",
+        "C09"
+      ],
+      "implementationRequirement": "Continue productive investigation, alternative hypotheses, experiments and correction until actual completion or an evidenced genuine blocker. Avoid redundant loops and unnecessary stops. Preserve checkpoint and continue independent work if blocked.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q49",
+      "section": "Application design, memory and daily use",
+      "topic": "Landing screen",
+      "ownerAnswer": "Chat and Elysium",
+      "appliesTo": [
+        "CI-035",
+        "CI-044",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "Default main landing experience is chat and embodied Elysium, with project/work, memory, settings and specialist functions reachable contextually; do not default to debug/competency status panels or a project dashboard.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q50",
+      "section": "Application design, memory and daily use",
+      "topic": "Application visual identity",
+      "ownerAnswer": "Distinct futuristic Asterion visual identity",
+      "appliesTo": [
+        "CI-041",
+        "CI-044",
+        "CI-048"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "implementationRequirement": "Design a cohesive premium distinct futuristic Asterion visual language, readable typography, meaningful interaction, responsive layouts and polished transitions; not an unmodified ChatGPT imitation or generic debug UI. Exact aesthetic details delegated to design, not fixed to prototype lavender.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q51",
+      "section": "Application design, memory and daily use",
+      "topic": "Work visualization",
+      "ownerAnswer": "Contextually switch between summaries, detailed progress and visual work graphs",
+      "appliesTo": [
+        "CI-029",
+        "CI-045",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C09",
+        "C12"
+      ],
+      "implementationRequirement": "Use real task state, evidence and dependency data to present context-appropriate summaries, detailed progress and interactive work graphs, including parallel lanes and blocked/complete states. No fictional percentages or excessive status clutter.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q52",
+      "section": "Application design, memory and daily use",
+      "topic": "Separate reusable Knowledge retention",
+      "ownerAnswer": "Propose the Knowledge and let me approve independent retention",
+      "appliesTo": [
+        "CI-015",
+        "CI-016",
+        "CI-018"
+      ],
+      "workPackages": [
+        "C05",
+        "C06",
+        "C12"
+      ],
+      "implementationRequirement": "Control can recognize useful enduring information and propose a separately governed Knowledge artifact. Obtain owner approval before independent retention from conversation-derived material, show provenance and retention consequences. If not approved, keep dependent memory subject to deletion; never silently retain deleted chat via derived Knowledge.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q53",
+      "section": "Application design, memory and daily use",
+      "topic": "Memory management",
+      "ownerAnswer": "Conversational plus visual interconnected memory explorer",
+      "appliesTo": [
+        "CI-014",
+        "CI-015",
+        "CI-016",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C06",
+        "C12"
+      ],
+      "implementationRequirement": "Natural-language memory control and a genuine interactive graph/explorer for relevant interconnected memory, sources, provenance, decisions and project relationships; correction, deletion and supersession with actual propagation. Avoid raw uncurated memory dumps.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q54",
+      "section": "Application design, memory and daily use",
+      "topic": "Artifact location",
+      "ownerAnswer": "Dedicated Nexus collection, organized by project",
+      "appliesTo": [
+        "CI-017",
+        "CI-018",
+        "CI-019",
+        "CI-033"
+      ],
+      "workPackages": [
+        "C06",
+        "C10",
+        "C12"
+      ],
+      "implementationRequirement": "Default Control-created artifacts to its dedicated authorized Nexus collection organized by project, with actual identities, native relationships, provenance, revisions and access. Reuse existing Nexus storage/provider authority; local working/candidate files remain distinct.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q55",
+      "section": "Application design, memory and daily use",
+      "topic": "Artifact presentation",
+      "ownerAnswer": "No need to present me the code of anything. Just keep it clean and visual, it can explain it. But it can present graphs and so on like you do.",
+      "appliesTo": [
+        "CI-033",
+        "CI-044",
+        "CI-045",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C04",
+        "C12"
+      ],
+      "implementationRequirement": "Default user presentation is clean visual outcomes, explanations, graphs, diagrams, interactive artifacts and meaningful evidence, not source listings or technical logs. Engineering still creates real source, maintains traceability and exposes exact code/evidence when explicitly needed/requested; don't remove functionality or substitute mock visuals.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q56",
+      "section": "Application design, memory and daily use",
+      "topic": "Advanced tools",
+      "ownerAnswer": "Automatically assemble appropriate native interfaces for the current task",
+      "appliesTo": [
+        "CI-033",
+        "CI-044",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C04",
+        "C10",
+        "C12"
+      ],
+      "implementationRequirement": "Automatically construct context-appropriate native developer/scientific/research interfaces, visual controls, artifacts and graphs from actual typed capabilities and task data. Controls must function; keep internal mechanics normally hidden, not deleted.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q57",
+      "section": "Qualification, priorities and production",
+      "topic": "First major practical demonstration",
+      "ownerAnswer": "As you like",
+      "appliesTo": [
+        "CI-031",
+        "CI-054",
+        "CI-056"
+      ],
+      "workPackages": [
+        "C04",
+        "C14"
+      ],
+      "implementationRequirement": "Delegated: choose substantial unfamiliar real engineering and scientific tasks based on current gaps, preferably actual Control and cross-Asterion work with independent verifiable results. No trivial fixture or single impressive demo as evidence of general intelligence.",
+      "decisionKind": "delegated-engineering",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q58",
+      "section": "Qualification, priorities and production",
+      "topic": "First major evolution demonstration",
+      "ownerAnswer": "Both, with independently verified improvement and retained capabilities",
+      "appliesTo": [
+        "CI-020",
+        "CI-021",
+        "CI-022",
+        "CI-055",
+        "CI-057"
+      ],
+      "workPackages": [
+        "C08",
+        "C14"
+      ],
+      "implementationRequirement": "Require both genuine self-discovered source-level deficiency correction and acquisition/construction of a new competence beyond bootstrap domain, with independent superiority/effectiveness evidence, retention of prior capabilities, repeatability and recoverable succession. Existing bounded algebra optimization is an initial mechanism, not completion.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q59",
+      "section": "Qualification, priorities and production",
+      "topic": "First complete embodiment priority",
+      "ownerAnswer": "Build the full reusable embodiment mechanism first, then qualify representative characters",
+      "appliesTo": [
+        "CI-018",
+        "CI-035",
+        "CI-041",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C11",
+        "C14"
+      ],
+      "implementationRequirement": "Build reusable Character Knowledge discovery, 2D/3D materialization, rig/animation/voice/expression, switching and multi-presence mechanisms before spending work on individual character assets. Qualify representative diverse compatible characters with real variation and missing-data behavior.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q60",
+      "section": "Qualification, priorities and production",
+      "topic": "Embodiment acceptance",
+      "ownerAnswer": "Complete but remember it's not a fixed predetermined program, there's no \"scenario\"",
+      "appliesTo": [
+        "CI-037",
+        "CI-039",
+        "CI-040",
+        "CI-041",
+        "CI-043",
+        "CI-048",
+        "CI-054"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12",
+        "C14"
+      ],
+      "implementationRequirement": "Require complete combined ability to perceive, speak, move, interact, express personality/affect and perform real authorized actions across unfamiliar dynamic contexts. No fixed interaction script, prepared response sequence, scenario-specific behavior, hardcoded acceptance trajectory or test-trained demo. Independent varied exploratory acceptance and regression cases are allowed as evidence, never as the implementation of behavior.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q61",
+      "section": "Qualification, priorities and production",
+      "topic": "Resource profiles",
+      "ownerAnswer": "Selectable resource profiles, with high-quality reasoning remaining the default",
+      "appliesTo": [
+        "CI-008",
+        "CI-047",
+        "CI-049",
+        "CI-050",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C02",
+        "C12",
+        "C13"
+      ],
+      "implementationRequirement": "Selectable resource/energy profiles, adaptive CPU/GPU/NPU use and sustained health awareness; very high-quality reasoning by default, reduce effort where warranted, no artificial task duration/credit ceilings or mandatory low quality. Explicit profiles must affect real scheduling, not merely labels.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q62",
+      "section": "Qualification, priorities and production",
+      "topic": "Incomplete application exposure",
+      "ownerAnswer": "No apps until it's complete.",
+      "appliesTo": [
+        "CI-001",
+        "CI-043",
+        "CI-048",
+        "CI-053",
+        "CI-058",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C12",
+        "C14",
+        "C15"
+      ],
+      "implementationRequirement": "Binding release gate: do not ship/install/replace the owner-facing application with an incomplete reconstruction, placeholder app or partial usable-product release. Continue substantive source development and authorized isolated compilation/tests/qualification; no implication that development tests must wait for final completion. Keep current installed app intact. Actual target-device qualification may require separately authorized controlled test execution; do not deploy unfinished builds to owner as a product. Incomplete capabilities and blockers remain visible in engineering evidence, not claimed complete.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q63",
+      "section": "Qualification, priorities and production",
+      "topic": "Installation and rollout",
+      "ownerAnswer": "As you like",
+      "appliesTo": [
+        "CI-022",
+        "CI-053",
+        "CI-058",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "implementationRequirement": "Delegated subject to Q62: use a staged engineering qualification path (isolated host/build verification, separately authorized controlled device qualification as needed), then coordinated complete qualified production replacement preserving signer/data/permissions and rollback. No premature production rollout or assumption of deployment authorization.",
+      "decisionKind": "delegated-engineering",
+      "qualificationStatus": "not-qualified-under-clarification"
+    },
+    {
+      "id": "Q64",
+      "section": "Qualification, priorities and production",
+      "topic": "Pro effort allocation",
+      "ownerAnswer": "Dynamic allocation to the hardest remaining technical problems after Work",
+      "appliesTo": [
+        "CI-020",
+        "CI-031",
+        "CI-054",
+        "CI-056",
+        "CI-057",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C05",
+        "C08",
+        "C14",
+        "C15"
+      ],
+      "implementationRequirement": "The three reserved Pro efforts should target actual hardest unresolved implementation/competence/integration problems after available Work campaigns, not rigid preassigned scope or repeated architecture-only recovery. All CI/Q obligations and mandatory overflow remain available. No assumption that Pro count guarantees completion.",
+      "decisionKind": "owner-selected",
+      "qualificationStatus": "not-qualified-under-clarification"
+    }
+  ],
+  "implementationPerformedByThisChange": false,
+  "qualificationPerformedByThisChange": false
+}

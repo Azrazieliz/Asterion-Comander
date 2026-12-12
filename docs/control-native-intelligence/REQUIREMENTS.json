@@ -27,7 +27,13 @@
     "separate repository; implement inside Control",
     "fixed frontier model names; moving capability target",
     "old voice interface; Elysium takes over",
-    "old arbitrary timing suggestions; quality and useful work govern"
+    "old arbitrary timing suggestions; quality and useful work govern",
+    "fixed or prototype-only Elysium avatar; reusable Character Knowledge manifestations and authorized character voices, Q01–Q16/Q25/Q59",
+    "neutral initial Elysium temperament; lively mischievous expressive personality and open-ended affect, Q17–Q24",
+    "one-shot-only perception and isolated UI presence; authorized continuous contextual awareness, wake word and multi-presence, Q27–Q46",
+    "unapproved independent retention of conversation-derived Knowledge; require owner approval Q52",
+    "partial owner-facing application rollout; complete qualified release gate Q62–Q63",
+    "fixed Pro allocation; dynamic hardest remaining problems after Work Q64"
   ],
   "requirements": [
     {
@@ -739,5 +745,21 @@
   "deviceExecutionPerformed": false,
   "qualificationPerformed": false,
   "buildScope": "native host and production Java source compilation; not APK or target-device execution",
-  "implementationEvidence": "IMPLEMENTATION_STATUS.json"
+  "implementationEvidence": "IMPLEMENTATION_STATUS.json",
+  "designClarifications": {
+    "schema": "asterion.control.owner-design-clarifications/1",
+    "authority": "DESIGN_CLARIFICATIONS.md",
+    "machineReadable": "DESIGN_CLARIFICATIONS.json",
+    "count": 64,
+    "allAnswered": true,
+    "delegated": [
+      "Q03",
+      "Q57",
+      "Q63"
+    ],
+    "appliesAfter": "d77c49b8667132ae24342e9fde46789b7c7a3a81",
+    "qualificationStatus": "unqualified supplemental requirements; retain previous implementation evidence",
+    "releaseGate": "Q62",
+    "implementationPerformedByThisChange": false
+  }
 }
