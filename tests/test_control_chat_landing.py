@@ -106,3 +106,131 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
 }""")
     subprocess.run([javac, "-d", str(tmp_path), str(source)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "ChatHost"], check=True)
+
+
+def test_deferred_chat_restore_survives_rotation_without_replacing_new_input(tmp_path):
+    """Run the Activity's restore/save callbacks with real conversation state and queued host UI/IO."""
+    javac, java = shutil.which("javac"), shutil.which("java")
+    if not javac or not java:
+        pytest.skip("Java is required for chat rotation verification")
+    chat = (SOURCES / "AssistantActivity.java").read_text()
+    restore = chat[chat.index("    private void restoreSavedConversation("):
+                   chat.index("    private void offerResearchDraft(")]
+    save = chat[chat.index("    @Override protected void onSaveInstanceState("):
+                chat.index("    private void persistDraftOnLeave(")]
+    source = tmp_path / "HistoryHost.java"
+    source.write_text(r"""package com.asterion.control;
+import java.util.*;
+class Bundle extends HashMap<String,Object>{
+    String getString(String k,String fallback){return (String)getOrDefault(k,fallback);}
+    void putString(String k,String v){put(k,v);}
+    void putInt(String k,int v){put(k,v);}
+    void putBoolean(String k,boolean v){put(k,v);}
+}
+class Activity {
+    Object retained;
+    Object getLastNonConfigurationInstance(){return retained;}
+    public Object onRetainNonConfigurationInstance(){return null;}
+    protected void onSaveInstanceState(Bundle state){}
+}
+final class HistoryHost extends Activity {
+    static final int MODE_PRIVATE=0;
+    static class Queue extends ArrayDeque<Runnable>{
+        void execute(Runnable r){add(r);}
+        void flush(){while(!isEmpty())remove().run();}
+    }
+    static class Session {
+        final String processInstance=UUID.randomUUID().toString();
+        final Queue work=new Queue(),ui=new Queue();
+        final Stub artifactExport=new Stub();
+        AssistantConversation conversation=new AssistantConversation();
+        boolean busy,enabled=true;
+        int published,failed;
+        boolean busy(){return busy;}
+    }
+    static class Stub {
+        static int requestFloor(){return 1;}
+        boolean pending,active;
+        boolean pending(){return pending;}
+        boolean active(){return active;}
+    }
+    static final Stub AssistantTextAttachment=new Stub(),AssistantDictation=new Stub(),
+        AssistantArtifactExport=new Stub(),AssistantSourceIntake=new Stub();
+    static class ControlAssistantPreferences {
+        static boolean saveHistory(HistoryHost host){return host.session.enabled;}
+        static boolean saveHistory(Session app){return app.enabled;}
+    }
+    static class ControlAssistantMemory {
+        static int reads;
+        static AssistantConversation loadConversation(Object context,String id)throws Exception{
+            reads++;
+            if(id.equals("unavailable"))throw new java.io.IOException();
+            AssistantConversation c=new AssistantConversation(id);c.restoreDraft("private synthetic draft");return c;
+        }
+    }
+    final Bundle prefs=new Bundle();
+    final Session session;
+    final Stub textAttachment=new Stub();
+    boolean alive=true,artifactOutcomeLost;
+    HistoryHost(Session s){session=s;}
+    Bundle getSharedPreferences(String name,int mode){return prefs;}
+    Session getApplicationContext(){return session;}
+    void persistDraftOnLeave(){}
+    void runOnUiThread(Runnable r){session.ui.add(r);}
+    void showConversation(AssistantConversation saved){
+        if(!alive)throw new AssertionError("detached Activity received a conversation");
+        session.published++;session.conversation=saved;
+    }
+    void notice(String text){if(!alive)throw new AssertionError("stale notice");session.failed++;}
+""" + restore + save + r"""
+    static HistoryHost start(String target){
+        ControlAssistantMemory.reads=0;
+        HistoryHost h=new HistoryHost(new Session());h.prefs.putString("assistant_last_conversation",target);
+        h.restoreSavedConversation(null);return h;
+    }
+    HistoryHost recreate(boolean restart){
+        Bundle saved=new Bundle();onSaveInstanceState(saved);
+        if(saved.toString().contains("private synthetic draft"))throw new AssertionError("plaintext restore data in Bundle");
+        HistoryHost next=new HistoryHost(restart?new Session():session);
+        next.retained=restart?null:onRetainNonConfigurationInstance();
+        alive=false;next.restoreSavedConversation(saved);return next;
+    }
+    void drain(){session.work.flush();session.ui.flush();}
+    public static void main(String[] args) {
+        for(boolean alreadyRead:new boolean[]{false,true}){
+            HistoryHost first=start("reviewed");
+            if(alreadyRead)first.session.work.flush();
+            HistoryHost last=first.recreate(false).recreate(false);last.drain();
+            if(!"reviewed".equals(last.session.conversation.id)||last.session.published!=1||ControlAssistantMemory.reads!=1)
+                throw new AssertionError("rotation lost or repeated the pending history read");
+            last.recreate(false).drain();
+            if(last.session.published!=1||ControlAssistantMemory.reads!=1)throw new AssertionError("normal rotation replayed a completed read");
+        }
+        HistoryHost restarted=start("previous").recreate(true);restarted.drain();
+        if(!"previous".equals(restarted.session.conversation.id))throw new AssertionError("process restart lost the target ID");
+        for(String event:new String[]{"typed","cleared","switch","disabled","busy","attachment"}){
+            HistoryHost h=start("previous").recreate(false);
+            if(event.equals("typed")||event.equals("cleared"))h.session.conversation.replaceDraft("new input");
+            if(event.equals("cleared"))h.session.conversation.replaceDraft("");
+            if(event.equals("switch"))h.session.conversation=new AssistantConversation();
+            if(event.equals("disabled"))h.session.enabled=false;
+            if(event.equals("busy"))h.session.busy=true;
+            if(event.equals("attachment"))h.textAttachment.pending=true;
+            AssistantConversation current=h.session.conversation;
+            h.drain();if(h.session.published!=0||h.session.failed!=0||h.session.conversation!=current)
+                throw new AssertionError("stale restored history after "+event);
+            if(event.equals("disabled")&&ControlAssistantMemory.reads!=0)
+                throw new AssertionError("queued history lookup ran after history was disabled");
+        }
+        HistoryHost disabled=start("previous");disabled.session.work.flush();
+        disabled=disabled.recreate(false);disabled.session.enabled=false;disabled.drain();
+        if(disabled.session.published!=0)throw new AssertionError("already-read history surfaced after disable");
+        HistoryHost failed=start("unavailable").recreate(false);failed.drain();
+        if(failed.session.failed!=1||failed.session.published!=0)throw new AssertionError("missing or duplicate load failure");
+    }
+}""")
+    deps = ("AssistantConversation", "AssistantActionRecord", "AssistantInterfaceState",
+            "AssistantResearchSelection", "BrowserResearchText", "DocumentEvidence", "InferenceGate")
+    subprocess.run([javac, "-encoding", "UTF-8", "-d", str(tmp_path), str(source),
+                    *(str(SOURCES / (name + ".java")) for name in deps)], check=True)
+    subprocess.run([java, "-cp", str(tmp_path), "com.asterion.control.HistoryHost"], check=True, timeout=30)

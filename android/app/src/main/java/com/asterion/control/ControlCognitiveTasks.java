@@ -87,7 +87,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             for(java.util.Iterator<JSONObject> iterator=tasks.values().iterator();iterator.hasNext();){
                 JSONObject task=iterator.next();
                 if(task.optBoolean("deletionPending",false)){iterator.remove();recovered=true;continue;}
-                if(demoteLegacyCheckpoint(task))recovered=true;
+                if(demoteLegacyCompletion(task))recovered=true;
                 if(task.has("retainedInputs")){
                     // A legacy child grant was not an independent grant for
                     // copies of removed source records, even if they had data.
@@ -424,6 +424,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         for(String reference:references)if(revokedEvidenceDigests.contains(evidenceDigest(reference)))
             throw new SecurityException("cognitive_evidence_was_deleted");
     }
+    // Legacy operations can omit the objective flag. Present flags are never
+    // string-coerced, and an explicit block must not also claim completion.
+    private static boolean validCompletionFlags(JSONObject report){
+        return (!report.has("objectiveComplete")||report.opt("objectiveComplete") instanceof Boolean)
+            &&(!report.has("blocked")||report.opt("blocked") instanceof Boolean)
+            &&(!Boolean.TRUE.equals(report.opt("blocked"))||Boolean.FALSE.equals(report.opt("objectiveComplete")));
+    }
     /** No uncertain external effect is replayed on an unsupported self-report. */
     public JSONObject reconcile(String id,JSONObject receipt,boolean rerunAuthorized)throws Exception{
         ReceiptVerifier verifier;JSONObject owner,snapshot;
@@ -439,10 +446,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             throw new IllegalArgumentException("independent_receipt_verification_required");
         // A malformed completion flag is not evidence that a retry is safe,
         // even if another field happens to be a genuine Boolean.
-        boolean typed=(!reviewed.has("completed")||reviewed.opt("completed") instanceof Boolean)
+        boolean typed=validCompletionFlags(reviewed)&&(!reviewed.has("completed")||reviewed.opt("completed") instanceof Boolean)
             &&(!reviewed.has("safeToRetry")||reviewed.opt("safeToRetry") instanceof Boolean);
         boolean completed=typed&&Boolean.TRUE.equals(reviewed.opt("completed"));
-        boolean retry=typed&&Boolean.TRUE.equals(reviewed.opt("safeToRetry"));
+        boolean retry=typed&&Boolean.TRUE.equals(reviewed.opt("safeToRetry"))
+            &&!Boolean.TRUE.equals(reviewed.opt("objectiveComplete"))&&!Boolean.TRUE.equals(reviewed.opt("blocked"));
         JSONObject result;synchronized(this){
             ensureOpen();JSONObject task=tasks.get(id);
             if(receiptVerifier!=verifier||task!=owner||active.containsKey(id)||!same(snapshot,copy(task)))
@@ -452,6 +460,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 if(DELETED_INPUT.equals(task.opt("blockKind"))){
                     // Settling uncertainty supplies no replacement for a deleted input.
                     if(completed||retry)task.put("reason",DELETED_INPUT);
+                }else if(completed&&Boolean.FALSE.equals(reviewed.opt("objectiveComplete"))){
+                    // Settle the observed effect, not its unresolved objective.
+                    // Keep the receipt without promoting its text to scheduler controls.
+                    task.put("status","blocked").put("reason","reconciled_objective_incomplete").put("blockKind","objective_incomplete")
+                        .put("objectiveComplete",false).put("result",copy(reviewed)).put("computationReturnedAt",System.currentTimeMillis());
+                    task.remove("completedAt");
                 }else if(completed)task.put("status","completed").put("reason","independently_reconciled").put("result",copy(reviewed)).put("completedAt",System.currentTimeMillis());
                 else if(rerunAuthorized&&retry)task.put("status","queued").put("reason","verified_retry_authorized");
                 else task.put("reason","reconciliation_required");
@@ -933,6 +947,14 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private static void blockInvalid(JSONObject task,String kind,long now)throws Exception{
         task.put("status","blocked").put("objectiveComplete",false).put("blockKind",kind).put("reason",kind).put("updatedAt",now);
         task.remove("continuationPending");task.remove("cognitiveContinuationPending");task.remove("completedAt");
+        if("objective_completion_invalid".equals(kind)){
+            // A waiter needs a terminal diagnostic, not another pending slice.
+            // Keep historical evidence out of the result fields it consumes.
+            JSONObject rejected=new JSONObject().put("ok",false).put("state","blocked").put("blocked",true)
+                .put("objectiveComplete",false).put("blockKind",kind).put("hostRejectedResult",true);
+            if(task.has("result"))rejected.put("legacyReturn",task.get("result"));
+            task.put("result",rejected);
+        }
     }
     private static void settleSlice(JSONObject task,String requested,long now)throws Exception{
         boolean cognitive=task.optString("operation").startsWith("cognition.");
@@ -950,10 +972,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             synchronized(this){JSONObject task=requireTask(execution.id);requireActive(task,execution);execution.checkCancelled();request=copy(task.getJSONObject("request"));execution.invoked=true;}
             result=handler.execute(request,execution);
             if(result==null)throw new IllegalStateException("handler_returned_no_result");
-            result=copy(result);if(!result.optBoolean("ok",false))throw new ComputationFailed(result);
-            if(result.has("objectiveComplete")&&!(result.opt("objectiveComplete") instanceof Boolean)
-                &&(DEDUCE.equals(request.opt("operation"))||GROUND.equals(result.opt("schema"))))
-                throw new InvalidContinuation("reasoning_checkpoint_invalid");
+            result=copy(result);if(!Boolean.TRUE.equals(result.opt("ok")))throw new ComputationFailed(result);
+            // Validate before the durable transition. A malformed return is a
+            // local worker problem, not an outage of the shared task store.
+            if(!validCompletionFlags(result))throw new InvalidContinuation(
+                DEDUCE.equals(request.opt("operation"))||GROUND.equals(result.opt("schema"))
+                    ?"reasoning_checkpoint_invalid":"objective_completion_invalid");
         }catch(Throwable error){failure=error;}
         final JSONObject outcome=result;
         synchronized(this){JSONObject task=tasks.get(execution.id);if(task==null||active.get(execution.id)!=execution)return;
@@ -973,7 +997,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     blockInvalid(task,((InvalidContinuation)error).kind,now);
                 }else if(error==null){
                     task.put("result",copy(outcome));task.remove("continuationPending");task.remove("cognitiveContinuationPending");
-                    boolean incomplete=outcome.has("objectiveComplete")&&!outcome.getBoolean("objectiveComplete");
+                    boolean incomplete=Boolean.FALSE.equals(outcome.opt("objectiveComplete"));
                     if(incomplete){
                         String kind=outcome.optString("blockKind","objective_incomplete");
                         String reason=outcome.optString("reason",kind.equals("independent_evidence")?"independent_evidence_required":"objective_incomplete");
@@ -1047,21 +1071,33 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if("running".equals(value.optString("status"))&&!active.containsKey(id)&&!persistenceProblem.isEmpty())value.put("status","blocked").put("reason","durability_uncertain");
         return value.put("qualification","not_established_by_scheduler");
     }
-    // An older host treated bare partial proof reports as successful work.
+    // Older hosts accepted partial proofs, coerced flags and receipts for
+    // completed suboperations as evidence of objective completion.
     // Keep the original result, but never let it release dependencies or
     // silently repeat work that has no versioned continuation identity.
     // No claim is made about prior appraisals in other stores.
-    private static boolean demoteLegacyCheckpoint(JSONObject task)throws Exception{
+    private static boolean demoteLegacyCompletion(JSONObject task)throws Exception{
         if(!"completed".equals(task.opt("status")))return false;
         String op=task.optString("operation","");
-        if(!DEDUCE.equals(op)&&!"reasoning.counterfactual".equals(op))return false;
         JSONObject report=task.optJSONObject("result");
-        if(report==null||!GROUND.equals(report.opt("schema"))||!"checkpointed".equals(report.opt("status")))return false;
+        if(report==null)return false;
+        boolean partialProof=(DEDUCE.equals(op)||"reasoning.counterfactual".equals(op))
+            &&GROUND.equals(report.opt("schema"))&&"checkpointed".equals(report.opt("status"));
+        boolean receipt="independently_reconciled".equals(task.opt("reason"));
+        boolean malformed=!validCompletionFlags(report)
+            ||(!receipt&&report.has("ok")&&!Boolean.TRUE.equals(report.opt("ok")));
+        if(!partialProof&&!malformed&&!Boolean.FALSE.equals(report.opt("objectiveComplete")))return false;
         if(task.has("completedAt")&&!task.has("computationReturnedAt"))
             task.put("computationReturnedAt",task.get("completedAt"));
-        task.remove("completedAt");task.remove("continuationPending");task.remove("cognitiveContinuationPending");task.remove("readySinceTurn");
-        task.put("status","blocked").put("objectiveComplete",false).put("blockKind","reasoning_resume_unsupported")
-            .put("reason","legacy_reasoning_checkpoint_requires_review").put("updatedAt",System.currentTimeMillis());
+        task.remove("readySinceTurn");
+        blockInvalid(task,partialProof?"reasoning_resume_unsupported":malformed?"objective_completion_invalid":"objective_incomplete",
+            System.currentTimeMillis());
+        if(partialProof)task.put("reason","legacy_reasoning_checkpoint_requires_review");
+        else if(malformed&&!task.optBoolean("replaySafe",false)){
+            // Same unresolved state as a fresh uncertain return. Only an
+            // independent observation can settle or authorize a retry.
+            task.put("reason","reconciliation_required");task.remove("blockKind");task.remove("objectiveComplete");
+        }else if(!malformed&&receipt)task.put("reason","reconciled_objective_incomplete");
         return true;
     }
     private static void recoverInterrupted(JSONObject task,String reason)throws Exception{

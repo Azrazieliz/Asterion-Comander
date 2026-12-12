@@ -218,6 +218,83 @@ public final class ControlCognitiveTasksTest {
             check(tasks.task("requires-evidence").getJSONObject("result").getJSONObject("verification").getInt("observed_counterexample")==17,"Restart lost independent-evidence continuation checkpoint");
         }
     }
+    private static void ordinaryCompletionEvidence(File directory)throws Exception{
+        AtomicInteger children=new AtomicInteger(),attempts=new AtomicInteger();
+        Object[] malformed={JSONObject.NULL,0,"true","false",new JSONObject(),new JSONArray()};
+        ControlCognitiveTasks.Handler handler=(request,execution)->{
+            String id=request.getString("id");
+            if(id.startsWith("child-"))children.incrementAndGet();
+            if(id.startsWith("bad-")){
+                attempts.incrementAndGet();execution.checkpoint(new JSONObject().put("cursor",17));
+                return success(1).put("objectiveComplete",malformed[Integer.parseInt(id.substring(4))]);
+            }
+            if(id.equals("contradiction"))return success(1).put("objectiveComplete",true).put("blocked",true);
+            if(id.equals("coerced"))return success(1).put("ok","true");
+            return success(2);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.setWorkerLimit(1);tasks.updateHealth(health());
+            for(int i=0;i<malformed.length;i++){
+                tasks.submit(specification("bad-"+i,"fixture.measure",true));
+                tasks.submit(specification("child-"+i,"fixture.aggregate",true).put("dependencies",new JSONArray().put("bad-"+i)));
+            }
+            tasks.submit(specification("contradiction","fixture.measure",true));
+            tasks.submit(specification("coerced","fixture.measure",true));
+            tasks.setExecutionAvailable(true);awaitNoWorkers(tasks);
+            check(!tasks.storageBlocked(),"Invalid objective flag was misclassified as a ledger outage");
+            for(int i=0;i<malformed.length;i++){
+                JSONObject row=tasks.task("bad-"+i);
+                check("blocked".equals(row.opt("status"))&&"objective_completion_invalid".equals(row.opt("reason"))
+                    &&Boolean.FALSE.equals(row.opt("objectiveComplete"))&&!row.has("completedAt"),"Invalid objective released work: "+row);
+                JSONObject rejected=row.getJSONObject("result");
+                check(Boolean.TRUE.equals(rejected.opt("hostRejectedResult"))&&Boolean.FALSE.equals(rejected.opt("objectiveComplete"))
+                    &&Boolean.FALSE.equals(rejected.opt("ok"))&&!rejected.has("legacyReturn"),"Waiter received no conclusive rejection");
+                check(row.getJSONObject("checkpoint").getInt("cursor")==17&&"dependency_unsatisfied".equals(tasks.task("child-"+i).opt("reason")),
+                    "Malformed return lost checkpoint or dependency stop");
+            }
+            check("blocked".equals(tasks.task("contradiction").opt("status"))&&"failed".equals(tasks.task("coerced").opt("status")),
+                "Contradictory claims or non-boolean success released work");
+            tasks.submit(specification("unrelated","fixture.measure",true));
+            check(awaitState(tasks,"unrelated","completed").getJSONObject("result").getInt("value")==2,"Bad return froze unrelated work");
+        }
+        try(ControlCognitiveTasks reopened=new ControlCognitiveTasks(directory,handler,codec())){
+            reopened.updateHealth(health());reopened.setExecutionAvailable(true);awaitNoWorkers(reopened);
+            check(attempts.get()==malformed.length&&children.get()==0&&!reopened.storageBlocked(),"Restart replayed malformed work or released its children");
+        }
+    }
+    private static void partialReceipt(File directory)throws Exception{
+        AtomicInteger attempts=new AtomicInteger(),children=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(request,execution)->{
+            if("parent".equals(request.getString("id"))){attempts.incrementAndGet();return success(1).put("objectiveComplete",JSONObject.NULL);}
+            children.incrementAndGet();return success(2);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.updateHealth(health());tasks.submit(specification("parent","fixture.observe",false));
+            tasks.submit(specification("child","fixture.aggregate",true).put("dependencies",new JSONArray().put("parent")));
+            tasks.setExecutionAvailable(true);awaitNoWorkers(tasks);
+            check("reconciliation_required".equals(tasks.task("parent").opt("reason"))&&!tasks.storageBlocked(),"Uncertain effect was settled or froze the scheduler");
+            tasks.setReceiptVerifier((r,x)->"observed".equals(x.opt("postcondition")));
+            JSONObject receipt=new JSONObject().put("postcondition","observed").put("completed",true).put("safeToRetry",true).put("blocked",true);
+            for(Object flag:new Object[]{JSONObject.NULL,"false",true}){
+                JSONObject row=tasks.reconcile("parent",receipt.put("objectiveComplete",flag),true);
+                check("reconciliation_required".equals(row.opt("reason"))&&!row.has("completedAt")&&attempts.get()==1,
+                    "Invalid receipt permitted completion or retry: "+row);
+            }
+            JSONObject row=tasks.reconcile("parent",receipt.put("objectiveComplete",false),true);awaitNoWorkers(tasks);
+            check("blocked".equals(row.opt("status"))&&Boolean.FALSE.equals(row.opt("objectiveComplete"))
+                &&!row.has("completedAt")&&row.getLong("computationReturnedAt")>0,"Suboperation receipt completed an unresolved objective");
+            receipt.put("objectiveComplete",true);
+            check(Boolean.FALSE.equals(row.getJSONObject("result").opt("objectiveComplete"))&&"dependency_unsatisfied".equals(tasks.task("child").opt("reason")),
+                "Suboperation receipt or dependent blocker lost");
+            tasks.pause("parent");tasks.resume("parent");
+        }
+        try(ControlCognitiveTasks reopened=new ControlCognitiveTasks(directory,handler,codec())){
+            reopened.updateHealth(health());reopened.setExecutionAvailable(true);awaitNoWorkers(reopened);
+            check(attempts.get()==1&&children.get()==0&&"blocked".equals(reopened.task("parent").opt("status"))
+                &&Boolean.FALSE.equals(reopened.task("parent").getJSONObject("result").opt("objectiveComplete")),
+                "Restart replayed a settled suboperation or released its child");
+        }
+    }
     private static void crashDuringDeletion(File directory)throws Exception{
         String java=new File(System.getProperty("java.home"),"bin/java").toString();Process child=new ProcessBuilder(java,"-cp",System.getProperty("java.class.path"),ControlCognitiveTasksTest.class.getName(),"delete-crash",directory.toString()).redirectErrorStream(true).start();
         String report=new String(child.getInputStream().readAllBytes(),StandardCharsets.UTF_8);check(child.waitFor(10,TimeUnit.SECONDS)&&child.exitValue()==74,"Pending deletion crash fixture failed: "+report);AtomicInteger calls=new AtomicInteger();
@@ -249,6 +326,7 @@ public final class ControlCognitiveTasksTest {
         File base=Files.createTempDirectory("control-native-tasks-test-").toFile();parallelDagAndOwnership(new File(base,"parallel"));checkpointPauseCancelAndLifecycle(new File(base,"checkpoint"));deviceAdmission(new File(base,"health"));
         conversationDeletion(new File(base,"deletion"));uncertainEffects(new File(base,"effects"));writerLeaseAndTamper(new File(base,"tamper"));durabilityFailure(new File(base,"outage"));crashDuringDeletion(new File(base,"crash-deletion"));
         incompleteObjectiveRetainsEvidence(new File(base,"incomplete-objective"));
+        ordinaryCompletionEvidence(new File(base,"ordinary-completion"));partialReceipt(new File(base,"partial-receipt"));
         crashRecovery(new File(base,"crash-safe"),"safe");crashRecovery(new File(base,"crash-effect"),"unsafe");
         System.out.println(checks+" durable worker behavior assertions passed; actual parallel execution and crash recovery tested; no phone/intelligence qualification claimed");
     }

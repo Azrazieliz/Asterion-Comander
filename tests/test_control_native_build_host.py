@@ -16,9 +16,39 @@ class FirstBuildStep(Exception):
 
 
 class NativeBuildHostTest(unittest.TestCase):
+    def test_delivery_requires_callable_authenticated_continuation(self):
+        # A normal invocation can work while restoring a retained native task
+        # fails at the separate JNI entry point. Exercise the actual parser,
+        # using only inert llvm-readelf output, never a package or SDK.
+        required = "Java_com_asterion_control_NativeControlKernel_invokeAuthenticatedContinuation"
+        previous = [
+            "Java_com_asterion_control_NativeControlKernel_invoke",
+            "ast_abi_version",
+            "Java_org_asterion_runtime_NativePackage_open0",
+            "Java_org_asterion_runtime_NativePackage_request0",
+            "Java_org_asterion_runtime_NativeAcceleration_initialize0",
+            "Java_com_asterion_control_ElysiumCharacter_renderSelected",
+            "Java_com_asterion_control_ElysiumCharacter_cancel",
+        ]
+        symbols = "".join(f" {i}: 00000100 100 FUNC GLOBAL DEFAULT 12 {name}\n"
+                          for i, name in enumerate(previous, 1))
+
+        def verify(extra):
+            with patch.object(delivery.subprocess, "check_output",
+                              side_effect=["  Machine: AArch64", "", symbols + extra]):
+                return delivery.inspect_elf(pathlib.Path("libcontrol_intelligence.so"),
+                                            "arm64-v8a", "fixture-readelf")
+
+        for row in ("", "FUNC GLOBAL DEFAULT UND", "OBJECT GLOBAL DEFAULT 12",
+                    "FUNC LOCAL DEFAULT 12", "FUNC GLOBAL HIDDEN 12"):
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, required):
+                verify(f" 8: 00000100 100 {row} {required}" if row else "")
+        self.assertEqual(verify(f" 8: 00000100 100 FUNC GLOBAL DEFAULT 12 {required}"), [])
+
     def test_android_delivery_requires_both_elysium_jni_exports(self):
         language_runtime = [
             "Java_com_asterion_control_NativeControlKernel_invoke",
+            "Java_com_asterion_control_NativeControlKernel_invokeAuthenticatedContinuation",
             "ast_abi_version",
             "Java_org_asterion_runtime_NativePackage_open0",
             "Java_org_asterion_runtime_NativePackage_request0",

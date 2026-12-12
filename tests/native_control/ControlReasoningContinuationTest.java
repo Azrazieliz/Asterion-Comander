@@ -730,6 +730,44 @@ public final class ControlReasoningContinuationTest {
         report.remove("objectiveComplete");report.remove("blockKind");report.remove("reason");
         return task.put("result",report);
     }
+    private static void upgradeCompletion(File directory)throws Exception{
+        JSONObject partial=new JSONObject().put("completed",true).put("objectiveComplete",false).put("blocked",true);
+        JSONObject malformed=new JSONObject().put("ok",true).put("objectiveComplete","true");
+        JSONObject waiting=specification("work").put("status","queued").put("operation",OP)
+            .put("dependencies",new JSONArray().put("bad")).put("checkpoint",new JSONObject()).put("attempts",0);
+        writeFixture(directory,new JSONArray()
+            .put(oldRow("bad","fixture.observe",true).put("result",malformed))
+            .put(oldRow("uncertain","fixture.observe",true).put("result",malformed).put("replaySafe",false))
+            .put(oldRow("partial","fixture.observe",true).put("result",partial).put("reason","independently_reconciled")
+                .put("replaySafe",false).put("reconciliation",partial))
+            .put(oldRow("valid","fixture.observe",true).put("result",new JSONObject().put("ok",true))).put(waiting));
+        AtomicInteger calls=new AtomicInteger();
+        for(int pass=0;pass<2;pass++)try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            calls.incrementAndGet();return fixture(2,true);
+        },codec())){
+            for(String id:new String[]{"bad","partial","uncertain"}){
+                JSONObject row=tasks.task(id);
+                check("blocked".equals(row.opt("status"))&&!row.has("completedAt")&&row.optLong("computationReturnedAt")==200,
+                    "Legacy return still reported as completion: "+row);
+            }
+            JSONObject rejected=tasks.task("bad").getJSONObject("result");
+            check(Boolean.FALSE.equals(rejected.opt("objectiveComplete"))&&"true".equals(rejected.getJSONObject("legacyReturn").opt("objectiveComplete"))&&
+                Boolean.FALSE.equals(tasks.task("partial").getJSONObject("reconciliation").opt("objectiveComplete")),
+                "Upgrade erased the original malformed return or partial observation");
+            check(tasks.snapshot().getInt("completed")==1&&tasks.task("valid").getLong("completedAt")==200,
+                "Upgrade demoted a valid legacy computation");
+            start(tasks);awaitNoWorkers(tasks);
+            check(calls.get()==0&&"bad".equals(tasks.task("work").opt("blockedBy")),
+                "Legacy unqualified objective replayed or released dependent work");
+            check("reconciliation_required".equals(tasks.task("uncertain").opt("reason")),"Effect lost its independent review path");
+            if(pass==1){
+                tasks.setReceiptVerifier((r,x)->"observed".equals(x.opt("postcondition")));
+                JSONObject row=tasks.reconcile("uncertain",new JSONObject().put("completed",true).put("postcondition","observed"),false);
+                check("completed".equals(row.opt("status"))&&!Boolean.FALSE.equals(row.opt("objectiveComplete"))&&calls.get()==0,
+                    "Independent observation could not settle a legacy uncertain effect without replay");
+            }
+        }
+    }
     private static void upgrade(File directory)throws Exception{
         JSONObject waiting=specification("waiting").put("status","queued").put("operation",OP)
             .put("dependencies",new JSONArray().put("legacy")).put("checkpoint",new JSONObject()).put("attempts",0);
@@ -1035,6 +1073,7 @@ public final class ControlReasoningContinuationTest {
         fairness(new File(base,"restored-fair"),true,false);
         fairness(new File(base,"two-urgent"),false,true);
         upgrade(new File(base,"upgrade"));
+        upgradeCompletion(new File(base,"upgrade-completion"));
         crossedRestart(new File(base,"crossed"));
         frozenIdentity();
         noFalseCompletion(new File(base,"unclaimed"));

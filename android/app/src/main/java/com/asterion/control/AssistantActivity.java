@@ -298,32 +298,62 @@ public final class AssistantActivity extends Activity {
     @Override protected void onStart(){super.onStart();landingCharacter.start();}
     @Override protected void onStop(){landingCharacter.stop();reportLandingCharacter("");super.onStop();}
     private void restoreSavedConversation(Bundle state){
+        if(getLastNonConfigurationInstance() instanceof HistoryHandoff handoff){
+            DeferredHistory read=handoff.pending;handoff.pending=null;
+            if(canRestore(read))observeHistory(read);
+            return;
+        }
         if(!ControlAssistantPreferences.saveHistory(this))return;
         if(state!=null&&session.processInstance.equals(state.getString("assistant_process","")))return;
         String previous=state==null?getSharedPreferences("control",MODE_PRIVATE).getString("assistant_last_conversation",""):
             state.getString("assistant_conversation_id",state.getString("draft_conversation",""));
         AssistantConversation empty=session.conversation;
         if(previous.isEmpty()||previous.equals(empty.id)||empty.recoverable()||session.busy())return;
-        long revision=empty.revision,draftVersion=empty.draftVersion();
+        var app=getApplicationContext();
+        // A legacy draft may only be imported into its exact authenticated
+        // conversation. Never copy plaintext into a new instance-state bundle.
+        String legacy=state!=null&&previous.equals(state.getString("draft_conversation",""))?state.getString("draft",""):"";
+        observeHistory(new DeferredHistory(previous,empty.review(),new java.util.concurrent.FutureTask<>(()->{
+            if(!ControlAssistantPreferences.saveHistory(app))return null;
+            AssistantConversation saved=ControlAssistantMemory.loadConversation(app,previous);
+            if(saved.draft().isEmpty()&&!legacy.isEmpty()&&legacy.length()<=AssistantConversation.MAX_DRAFT_CHARS)
+                saved.replaceDraft(legacy);
+            return saved;
+        })));
+    }
+
+    // Only the in-flight read crosses a configuration change. FutureTask.run()
+    // is idempotent: the replacement Activity observes the same read even if
+    // the original worker finished before its UI callback could be delivered.
+    private record DeferredHistory(String id,AssistantConversation.Review owner,
+                                   java.util.concurrent.FutureTask<AssistantConversation> lookup){}
+    private static final class HistoryHandoff {DeferredHistory pending;}
+    private DeferredHistory pendingHistory;
+    private boolean canRestore(DeferredHistory read){
+        return read!=null&&alive&&read.owner().matches(session.conversation)&&!session.conversation.recoverable()
+            &&!session.busy()&&!textAttachment.pending()&&ControlAssistantPreferences.saveHistory(this);
+    }
+    @Override public Object onRetainNonConfigurationInstance(){
+        if(!canRestore(pendingHistory))return null;
+        HistoryHandoff handoff=new HistoryHandoff();handoff.pending=pendingHistory;pendingHistory=null;
+        return handoff;
+    }
+    private void observeHistory(DeferredHistory read){
+        pendingHistory=read;
         session.work.execute(()->{
-            try{
-                AssistantConversation saved=ControlAssistantMemory.loadConversation(this,previous);
-                // Older versions saved the draft in instance state. Import
-                // it only to its exact, already authenticated conversation.
-                String legacy=state==null?"":state.getString("draft","");
-                if(saved.draft().isEmpty()&&!legacy.isEmpty()&&legacy.length()<=AssistantConversation.MAX_DRAFT_CHARS&&
-                   previous.equals(state.getString("draft_conversation","")))saved.replaceDraft(legacy);
-                runOnUiThread(()->{
-                    if(!alive||session.conversation!=empty||session.busy()||textAttachment.pending()||
-                       !empty.stillEmptyForRestore(revision,draftVersion)||!ControlAssistantPreferences.saveHistory(this))return;
-                    showConversation(saved);
-                });
-            }catch(Exception unavailable){
-                runOnUiThread(()->{
-                    if(alive&&session.conversation==empty&&empty.stillEmptyForRestore(revision,draftVersion))
-                        notice("Saved conversation could not be reopened. Existing history was not changed.");
-                });
-            }
+            read.lookup().run();
+            AssistantConversation result=null;
+            try{result=read.lookup().get();}
+            catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+            catch(java.util.concurrent.ExecutionException|java.util.concurrent.CancellationException unavailable){/* report to the current owner only */}
+            AssistantConversation saved=result;
+            runOnUiThread(()->{
+                if(pendingHistory!=read)return;
+                pendingHistory=null;
+                if(!canRestore(read))return;
+                if(saved!=null)showConversation(saved);
+                else notice("Saved conversation could not be reopened. Existing history was not changed.");
+            });
         });
     }
     private void offerResearchDraft(AssistantResearchSelection selection){
@@ -344,6 +374,7 @@ public final class AssistantActivity extends Activity {
         state.putString("assistant_process",session.processInstance);
         if(ControlAssistantPreferences.saveHistory(this)&&session.conversation.recoverable())
             state.putString("assistant_conversation_id",session.conversation.id);
+        else if(canRestore(pendingHistory))state.putString("assistant_conversation_id",pendingHistory.id());
         state.putInt("draft_attachment_request_floor",AssistantTextAttachment.requestFloor());
         state.putInt("dictation_request_floor",AssistantDictation.requestFloor());
         state.putInt("artifact_request_floor",AssistantArtifactExport.requestFloor());
@@ -1011,38 +1042,71 @@ public final class AssistantActivity extends Activity {
     }
     private void readAnswer(AssistantConversation owner,AssistantConversation.Message message,TextView button){
         if(!alive||session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;
-        if(answerSpeech.isFor(owner,message)){stopAnswerSpeech();notice("Stopped reading the answer.");return;}
+        if(answerSpeech.isFor(owner,message)){stopAnswerSpeech();notice("Playback stop requested.");return;}
+        if(speech==null){notice("Elysium voice is unavailable. No system voice was used.");return;}
         if(!speechReady){notice("Speech is not ready on this device.");return;}
         if(dictationAttempt.active()!=null||dictationPermissionPending){notice("Finish dictating before reading an answer.");return;}
         if(VoiceDialogueService.active!=null){notice("Stop the live voice session before reading this answer aloud.");return;}
+        TextToSpeech engine=speech;
+        long revision=owner.revision;
+        String original=message.text;
         stopAnswerSpeech();
-        String tag=VoiceLanguageSettings.locale(this);
-        java.util.Locale language=java.util.Locale.forLanguageTag(tag);
+        if(answerSpeech.active()||!alive||session.conversation!=owner||owner.revision!=revision)return;
+        // Own setup too: a Stop or replacement during a provider call must win
+        // even before there is an utterance, button or watchdog to retire.
+        String token=answerSpeech.begin(owner,message,revision);
+        boolean submitted=false,watching=false;
+        java.util.function.BooleanSupplier owns=()->alive&&answerSpeech.current(token)&&session.conversation==owner
+                &&owner.revision==revision&&owner.messages.contains(message)&&original.equals(message.text);
         try{
-            int result=speech.setLanguage(language);
+            String tag=VoiceLanguageSettings.locale(this);
+            java.util.Locale language=java.util.Locale.forLanguageTag(tag);
+            java.util.function.BooleanSupplier ready=()->owns.getAsBoolean()
+                    &&speechReady&&speech==engine&&dictationAttempt.active()==null&&!dictationPermissionPending&&VoiceDialogueService.active==null;
+            if(!ready.getAsBoolean())return;
+            int result=engine.setLanguage(language);
+            if(!ready.getAsBoolean())return;
             if(result==TextToSpeech.LANG_MISSING_DATA||result==TextToSpeech.LANG_NOT_SUPPORTED){
                 notice("Requested voice data is unavailable for "+tag+".");return;
             }
             android.speech.tts.Voice best=null;
-            java.util.Set<android.speech.tts.Voice> voices=speech.getVoices();
+            java.util.Set<android.speech.tts.Voice> voices=engine.getVoices();
             if(voices!=null)for(android.speech.tts.Voice candidate:voices){
                 if(candidate==null||candidate.isNetworkConnectionRequired()||candidate.getLocale()==null||
                     !candidate.getLocale().toLanguageTag().equalsIgnoreCase(tag)||
                     (candidate.getFeatures()!=null&&candidate.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)))continue;
                 if(best==null||candidate.getQuality()>best.getQuality())best=candidate;
             }
-            if(best!=null&&speech.setVoice(best)!=TextToSpeech.SUCCESS){notice("Could not apply installed voice.");return;}
-            android.speech.tts.Voice applied=speech.getVoice();
-            if(applied==null||applied.getLocale()==null||!VoiceTransportPolicy.voiceAllowed(tag,applied.getLocale().toLanguageTag(),applied.isNetworkConnectionRequired(),
-                applied.getFeatures()!=null&&applied.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED),VoiceDialogueService.systemSpeechAllowed(this))){
+            if(!ready.getAsBoolean())return;
+            if(best!=null){
+                int appliedStatus=engine.setVoice(best);
+                if(!ready.getAsBoolean())return;
+                if(appliedStatus!=TextToSpeech.SUCCESS){notice("Could not apply installed voice.");return;}
+            }
+            // Do not retain a mutable provider object as proof of the voice
+            // that will receive the text after callback installation.
+            record Selection(String name,boolean network){}
+            java.util.function.Supplier<Selection> selection=()->{
+                android.speech.tts.Voice applied=engine.getVoice();
+                if(applied==null)return null;
+                String name=applied.getName();
+                java.util.Locale locale=applied.getLocale();
+                boolean network=applied.isNetworkConnectionRequired();
+                java.util.Set<String> features=applied.getFeatures();
+                if(name==null||name.isBlank()||locale==null||!VoiceTransportPolicy.voiceAllowed(tag,locale.toLanguageTag(),network,
+                    features!=null&&features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED),VoiceDialogueService.systemSpeechAllowed(this)))return null;
+                return new Selection(name,network);
+            };
+            Selection selected=selection.get();
+            if(!ready.getAsBoolean())return;
+            if(selected==null){
                 notice("No permitted installed voice for "+tag+". Check speech packs and privacy settings.");return;
             }
-            String content=message.text;
+            String content=original;
             boolean preview=content.length()>TextToSpeech.getMaxSpeechInputLength();
             if(preview)content=VoiceReplyPolicy.speech(content,false,tag);
             if(content.isBlank()){notice("No localized spoken preview is available. The full answer remains visible.");return;}
-            String token=answerSpeech.begin(owner,message,owner.revision);
-            int callbackResult=speech.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+            int callbackResult=engine.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                 @Override public void onStart(String id){
                     if(token.equals(id))audioUi.post(()->{
                         if(alive&&answerSpeech.belongsTo(session.conversation,session.conversation.revision)&&answerSpeech.started(token))
@@ -1057,17 +1121,32 @@ public final class AssistantActivity extends Activity {
                     if(token.equals(id))audioUi.post(()->answerSpeechEnded(token,event));
                 }
             });
-            if(callbackResult!=TextToSpeech.SUCCESS||speech.speak(content,TextToSpeech.QUEUE_FLUSH,null,token)!=TextToSpeech.SUCCESS){
-                stopAnswerSpeech();notice("Speech playback could not start.");return;
-            }
+            if(!ready.getAsBoolean())return;
+            if(callbackResult!=TextToSpeech.SUCCESS){notice("Speech playback could not start.");return;}
+            Selection current=selection.get();
+            if(!tag.equals(VoiceLanguageSettings.locale(this))||!ready.getAsBoolean())return;
+            if(!selected.equals(current)){notice("The selected voice changed or is no longer available.");return;}
+            submitted=true;
+            int queued=engine.speak(content,TextToSpeech.QUEUE_FLUSH,null,token);
+            if(!tag.equals(VoiceLanguageSettings.locale(this))||!ready.getAsBoolean())return;
+            if(queued!=TextToSpeech.SUCCESS){notice("Speech playback could not start.");return;}
             answerSpeechButton=button;answerAudioLabel(button,true);
-            notice("Starting answer playback.");
+            if(!ready.getAsBoolean())return;
             answerSpeechTimeout=()->{
                 if(!answerSpeech.current(token))return;
-                stopAnswerSpeech();notice("Answer playback timed out and was stopped.");
+                stopAnswerSpeech();notice("Answer playback timed out. A stop was requested.");
             };
-            audioUi.postDelayed(answerSpeechTimeout,420_000L);
-        }catch(RuntimeException failure){stopAnswerSpeech();notice("Requested speech playback unavailable.");}
+            watching=audioUi.postDelayed(answerSpeechTimeout,420_000L);
+            notice(watching?"Starting answer playback.":"Speech playback could not be monitored.");
+        }catch(RuntimeException failure){
+            if(owns.getAsBoolean())notice("Requested speech playback unavailable.");
+        }finally{
+            // An obsolete provider failure must not stop a newer readback.
+            if(!watching&&answerSpeech.current(token)){
+                answerSpeech.stop();releaseAnswerSpeechUi();
+                if(submitted)try{engine.stop();}catch(RuntimeException ignored){}
+            }
+        }
     }
     private void renderArtifactStatus(AssistantConversation current){
         String receipt=session.artifactExport.receiptFor(current);

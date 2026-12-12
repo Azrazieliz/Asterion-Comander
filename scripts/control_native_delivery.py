@@ -37,11 +37,12 @@ def inspect_elf(path,abi,tool):
         exported=set()
         for line in symbols.splitlines():
             fields=line.split()
-            if (len(fields)>=8 and fields[0].endswith(":") and fields[4] in ("GLOBAL","WEAK")
+            if (len(fields)>=8 and fields[0].endswith(":") and fields[3]=="FUNC" and fields[4] in ("GLOBAL","WEAK")
                     and fields[5] in ("DEFAULT","PROTECTED") and fields[6]!="UND"):
                 exported.add(fields[7].split("@",1)[0])
         for symbol in (
             "Java_com_asterion_control_NativeControlKernel_invoke",
+            "Java_com_asterion_control_NativeControlKernel_invokeAuthenticatedContinuation",
             "ast_abi_version",
             "Java_org_asterion_runtime_NativePackage_open0",
             "Java_org_asterion_runtime_NativePackage_request0",
