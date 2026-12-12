@@ -233,7 +233,7 @@ def run_shrunk(out, library, r8, defaults, *options):
 
 
 def run_host(out, library=None, *options):
-    if options and (options not in (("resources",), ("glb-channels",)) or not library):
+    if options and (options not in (("resources",), ("glb-channels",), ("multipart",)) or not library):
         raise ValueError("Unexpected K01 fixture")
     files = []
     doubles = dict(DOUBLES)

@@ -61,6 +61,7 @@ public final class ControlCognitiveStorePagingTest {
             metadata.getJSONArray("memory").getJSONObject(2).getString("id").equals("proof"),"same stable memory ordering");
         check(!metadata.toString().contains(PASSAGE)&&metadata.getJSONObject("records").getJSONObject("proof").has("sourceSpan"),"metadata never hydrates passages");
         check(store.recall("absentword","Archive",1).length()==0,"bounded scan of a full-document span without full materialization");
+        check(store.recall("start","Archive",1).length()==0,"a coordinate name selected the full document for hydration");
         JSONArray result=store.recall("preuve","Control",1);
         check(result.length()==1&&PASSAGE.equals(result.getJSONObject(0).getString("text")),"selective exact UTF-16 materialization");
         JSONObject citation=store.recall("Conclusion","Control",1).getJSONObject(0).getJSONObject("evidence").getJSONObject("big");
@@ -136,6 +137,25 @@ public final class ControlCognitiveStorePagingTest {
                 "normalization changed a source quotation or UTF-16 offset: "+term);
         }
         check(store.recall("épreuve","Control",1).length()==0,"exact lexical lookup split an identifier");
+        String guide="Start with the guide";
+        store.apply("source.put",source("inline",guide),"conversation:review");
+        store.apply("memory.put",span("guide","inline",0,guide.length()).put("importance",0),"conversation:review");
+        ControlCognitiveStore reopened=open(dir);
+        JSONObject winner=reopened.recall("start","Control",1).getJSONObject(0);
+        check("guide".equals(winner.getString("id"))&&guide.equals(winner.getString("value")),
+            "a paged citation's start offset outranked the actual word in a passage");
+        check(reopened.recall("start","Control",8).length()==1,"coordinate labels contributed lexical matches");
+        for(String field:new String[]{"end","source_sha256","offset_unit","UTF-16",String.valueOf(start)})
+            check(reopened.recall(field,"Control",8).length()==0,"storage metadata became searchable content: "+field);
+        check(winner.getJSONObject("sourceSpan").getInt("start")==0
+            &&winner.getJSONObject("sourceSpan").getString("offset_unit").equals("UTF-16"),
+            "excluding coordinate tokens stripped the actual citation");
+        // A structured claim is still searchable even when it cites a passage.
+        store.apply("memory.put",span("schedule","terms",start,start+sample.length())
+            .put("text","Deployment").put("value",new JSONObject().put("end","autumn")),"conversation:review");
+        JSONArray authored=reopened.recall("end","Control",8);
+        check(authored.length()==1&&"autumn".equals(authored.getJSONObject(0).getJSONObject("value").getString("end")),
+            "an authored structured value was mistaken for a storage coordinate");
         System.out.println("Unicode page boundaries and exact lexical recall passed: "+assertions);
     }
     private static void retention(Path dir)throws Exception{

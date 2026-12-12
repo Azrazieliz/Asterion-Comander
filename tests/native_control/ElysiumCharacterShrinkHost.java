@@ -9,6 +9,26 @@ public final class ElysiumCharacterShrinkHost {
         var base=ElysiumCharacter.project(0,request);
         if(!selection.accept(request,base)||base.mode()!=ElysiumCharacter.MODEL)
             throw new AssertionError("Shrunk JNI host did not display the signed input");
+        if(args.length==2&&args[1].equals("multipart")){
+            var middle=selection.selectKey(0,1);
+            var posed=ElysiumCharacter.project(0,middle);
+            if(!selection.accept(middle,posed)||!posed.timeline().sourceTime().equals("3/2"))
+                throw new AssertionError("Lost the actual joint clock");
+            int fixed=0,moving=0,posedArea=0;
+            for(int i=0;i<base.argb().length;i++){
+                int before=base.argb()[i],after=posed.argb()[i];
+                if((before==0xffff0000)!=(after==0xffff0000))
+                    throw new AssertionError("Joint moved the stationary panel");
+                if(before==0xffff0000)fixed++;
+                if(before==0xff00ff00)moving++;
+                if(after==0xff00ff00)posedArea++;
+            }
+            if(fixed<1000||moving!=fixed||Math.abs(2*posedArea-moving)>=moving/50)
+                throw new AssertionError("Missing or incorrectly weighted surface at 3/2 s");
+            System.out.println("K01 actual JNI: signed multipart skin, stationary area "+fixed
+                +", articulated area "+moving+" to "+posedArea+" at 3/2 s PASS");
+            return;
+        }
         if(args.length==2&&args[1].equals("glb-channels")){
             var clips=base.timeline().clips();
             if(clips.size()!=1||clips.get(0).start()!=4.||clips.get(0).end()!=6.||clips.get(0).keys()!=0)

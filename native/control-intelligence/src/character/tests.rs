@@ -379,6 +379,188 @@ fn signed_timeline(path:&Path){
     });
 }
 
+// Two disjoint synthetic panels. The K01 mesh slot contains the complete
+// geometry, not a surrogate surface or an exception to derivative validation.
+// The retained scene partitions those very same triangles; only the right
+// tip has positive weight on the moving child joint.
+fn articulated_panels(layout:&str)->Value{
+    let left=json!([[-1.,-0.5,0.],[-0.2,-0.5,0.],[-0.6,0.5,0.]]);
+    let right=json!([[0.2,-0.5,0.],[1.,-0.5,0.],[0.6,0.5,0.]]);
+    let identity=json!([[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]);
+    let red=if layout=="components"{"anchor-id"}else{"Anchor"};
+    json!({"frame":"world","units":"m","matrixConvention":"row-major",
+        "vertices":[left[0],left[1],left[2],right[0],right[1],right[2]],"faces":[[0,1,2],[3,4,5]],
+        "materials":[{"id":"anchor-id","name":"Anchor","baseColor":[1,0,0,1],"unlit":true},
+            {"id":"hinge-id","name":"Hinge","baseColor":[0,1,0,1],"unlit":true}],
+        (layout):[{"id":"fixed","vertices":left,"faces":[[0,1,2]],"material":red},
+            {"id":"flex","positions":right,"triangles":[[0,1,2]],"faceMaterials":[1],
+             "joint_indices":[[0],[0],[0,1]],"weights":[[1],[1],[0.5,0.5]]}],
+        "joints":[{"id":"origin"},{"id":"slide","parent":"origin"}],
+        "inverse_bind_matrices":[identity,identity],
+        "timeline":{"units":{"position":"m","time":"s","rotation":"unit-quaternion-xyzw"},
+            "times":[{"numerator":0,"denominator":1},{"numerator":3,"denominator":2},{"numerator":2,"denominator":1}],
+            "duration":{"numerator":2,"denominator":1},"periodic":false,
+            "channels":[{"target":{"kind":"joint","id":"slide"},"path":"translation","interpolation":"LINEAR",
+                "samples":[[0,0,0],[0,-1,0],[0,-0.5,0]]}]}})
+}
+
+fn signed_panels(path:&Path,model:Value){
+    fixture(path,|q|q["records"]["objects"][object(3)]["payload"]=model);
+}
+
+#[test]
+fn multipart_signed_skin_moves_only_the_weighted_panel(){
+    let dir=tempfile::tempdir().unwrap();
+    for layout in ["components","parts"]{
+        let path=dir.path().join(format!("{layout}.asterion"));
+        let raw=articulated_panels(layout);
+        let c=Signal::default();
+        NativeAsset::from_mesh(&raw,Value::Null,&RenderBudget::default(),&c.cancel).unwrap();
+        signed_panels(&path,raw);
+        let before=fs::read(&path).unwrap();
+        let base=display(&path,AUTO,"",0.,&c).unwrap();
+        assert_eq!(base.mode,MODEL,"{layout}: signed authored parts were replaced by the drawing");
+        assert_eq!(base.candidates,MODEL|PLATE);
+        assert_eq!(base.timeline.windows,vec![0.,0.,2.,3.]);
+        let key=|key|project(&path,MODEL,&base.revision,0.,
+            Sample{representation:&base.representation,clip:0,phase:0,key},&c).unwrap();
+        let middle=key(1);
+        let end=key(2);
+        assert_eq!(middle.timeline.source_time,"3/2");
+        assert_eq!(end.timeline.source_time,"2/1");
+        let red=0xffff0000u32 as i32;
+        let green=0xff00ff00u32 as i32;
+        let count=|image:&Display,color|image.pixels.argb.iter().filter(|&&p|p==color).count();
+        let area=count(&base,red);
+        assert!(area>1000&&area==count(&base,green));
+        for frame in [&middle,&end]{
+            assert!(base.pixels.argb.iter().zip(&frame.pixels.argb).all(|(&a,&b)|
+                (a==red)==(b==red)&&(b==red||b==green||b==0)),"the stationary panel or palette changed");
+        }
+        // The signed 1/2 influence on a unit drop halves the triangle height;
+        // at the final -1/2 displacement it retains three quarters. Raster edges
+        // account for a sub-row discrepancy. No synthetic replacement pose.
+        assert!((count(&middle,green)*2).abs_diff(area)<area/50);
+        assert!((count(&end,green)*4).abs_diff(area*3)<area/25);
+        assert_eq!(fs::read(&path).unwrap(),before);
+        assert_eq!(c.host.load(Ordering::Acquire),0);
+    }
+}
+
+#[test]
+fn multipart_material_and_geometry_authority_follows_the_rendered_layout(){
+    for layout in ["components","parts"]{
+        let native=articulated_panels(layout);
+        assert!(can_model(&native));
+        let mut wrong=native.clone();
+        wrong.as_object_mut().unwrap().remove("vertices");
+        assert!(!can_model(&wrong),"no actual K01 mesh slot");
+        let other=if layout=="components"{"parts"}else{"components"};
+        wrong=native.clone();
+        wrong[other]=native[layout].clone();
+        assert!(!can_model(&wrong),"two candidate layouts");
+        wrong=native.clone();
+        wrong[layout][0]["material"]=json!(if layout=="components"{"Anchor"}else{"anchor-id"});
+        assert!(!can_model(&wrong),"a different palette naming convention was used");
+        wrong=native.clone();
+        wrong[layout][0]["positions"]=native[layout][1]["positions"].clone();
+        assert!(!can_model(&wrong),"conflicting vertex aliases");
+        wrong=native.clone();
+        wrong[layout][0]["triangles"]=json!([[0,2,1]]);
+        assert!(!can_model(&wrong),"conflicting face aliases");
+        wrong=native.clone();
+        wrong[layout][1]["faceMaterials"]=json!([]);
+        assert!(!can_model(&wrong),"missing per-face assignment");
+        wrong=native.clone();
+        wrong[layout][1]["faceMaterials"]=json!([2]);
+        assert!(!can_model(&wrong),"unbound palette index");
+        wrong=native.clone();
+        wrong[layout][1].as_object_mut().unwrap().remove("faceMaterials");
+        wrong[layout][1]["colors"]=json!({"0":[[0,1,0,1],[0,1,0,1],[0,1,0,1]]});
+        assert!(can_model(&wrong),"actual per-vertex color rejected");
+        wrong[layout][1]["colors"]["0"].as_array_mut().unwrap().pop();
+        assert!(!can_model(&wrong),"incomplete per-vertex color");
+    }
+}
+
+#[test]
+fn flat_per_face_bindings_take_precedence_over_the_base_swatch(){
+    let mut model=json!({"frame":"native","units":"m","vertices":[[0,0,0],[1,0,0],[0,1,0]],
+        "faces":[[0,1,2]],"material":{"baseColor":[1,0,0,1]},"faceMaterials":[0],
+        "materials":[{"gltf":{"name":"Only a name"},"baseColor":[1,0,0,1]}]});
+    assert!(!can_model(&model),"a retained glTF material ignores the adjacent native baseColor");
+    model["materials"][0]["gltf"]["pbrMetallicRoughness"]=json!({"baseColorFactor":[1,0,0,1]});
+    assert!(can_model(&model));
+    model["materials"][0]=json!({"emissive":[0,0,0]});
+    assert!(!can_model(&model),"zero emissive is only the renderer default");
+    model["materials"][0]=json!({"name":"Blue","baseColor":[0,0,1,1]});
+    model.as_object_mut().unwrap().remove("faceMaterials");
+    model["material"]=json!("Blue");
+    assert!(can_model(&model),"flat name binding missing");
+}
+
+#[test]
+fn multipart_broken_skin_is_not_replaced_with_an_unposed_model(){
+    let dir=tempfile::tempdir().unwrap();
+    let c=Signal::default();
+    for bad in ["weight","joint","bind","target"]{
+        let path=dir.path().join(format!("{bad}.asterion"));
+        let mut raw=articulated_panels("parts");
+        match bad{
+            "weight"=>raw["parts"][1]["weights"][2]=json!([0.5,0.2]),
+            "joint"=>raw["parts"][1]["joint_indices"][2]=json!([0,2]),
+            "bind"=>{raw.as_object_mut().unwrap().remove("inverse_bind_matrices");},
+            _=>raw["timeline"]["channels"][0]["target"]["id"]=json!("not-a-joint"),
+        }
+        assert!(can_model(&raw),"the palette is still valid; reject the broken skin at the actual renderer");
+        assert!(NativeAsset::from_mesh(&raw,Value::Null,&RenderBudget::default(),&c.cancel).is_err());
+        signed_panels(&path,raw);
+        let plate=display(&path,AUTO,"",0.,&c).unwrap();
+        assert_eq!(plate.mode,PLATE,"{bad}: broken rig masqueraded as a supported model");
+        assert_eq!(plate.candidates,PLATE);
+        assert!(plate.timeline.windows.is_empty());
+        assert!(display(&path,MODEL,&plate.revision,0.,&c).is_err());
+        assert_eq!(c.host.load(Ordering::Acquire),0);
+    }
+}
+
+#[test]
+fn multipart_aggregate_swatch_does_not_authorize_unpainted_or_unrelated_parts(){
+    let dir=tempfile::tempdir().unwrap();
+    let c=Signal::default();
+    for bad in ["missing","override","vertex","face"]{
+        let path=dir.path().join(format!("{bad}.asterion"));
+        let mut raw=articulated_panels("components");
+        raw["material"]=json!({"baseColor":[0.,0.,1.,1.]});
+        match bad{
+            "missing"=>{raw["components"][0].as_object_mut().unwrap().remove("material");},
+            "override"=>{
+                raw["components"][1]["material"]=json!(0);
+                raw["materials"][1]=json!({"id":"metadata-only","unlit":true});
+            },
+            "vertex"=>raw["vertices"][5][0]=json!(0.9),
+            _=>raw["faces"][1]=json!([3,5,4]),
+        }
+        signed_panels(&path,raw);
+        let plate=display(&path,AUTO,"",0.,&c).unwrap();
+        assert_eq!(plate.mode,PLATE,"{bad}: unused root material was accepted as actual appearance");
+        assert_eq!(plate.candidates,PLATE);
+        assert!(display(&path,MODEL,&plate.revision,0.,&c).is_err());
+        assert_eq!(c.host.load(Ordering::Acquire),0);
+    }
+}
+
+#[test]
+#[ignore="Run after cargo build --lib, setting CONTROL_CHARACTER_TEST_LIBRARY to the absolute cdylib path"]
+fn jni_projects_multipart_signed_skin_and_its_original_key(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("two-panels.asterion");
+    signed_panels(&path,articulated_panels("components"));
+    let before=fs::read(&path).unwrap();
+    run_jni(&path,&["multipart"]);
+    assert_eq!(fs::read(&path).unwrap(),before);
+}
+
 #[test]
 fn owner_sample_uses_original_clock_geometry_and_does_not_wrap(){
     let dir=tempfile::tempdir().unwrap();

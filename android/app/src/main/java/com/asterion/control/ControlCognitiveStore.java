@@ -200,9 +200,12 @@ public final class ControlCognitiveStore {
 
     private static int overlap(Image image,JSONObject row,Set<String> terms)throws Exception{
         Set<String> missing=new HashSet<>(terms);
-        missing.removeAll(tokens(row.optString("text")+" "+row.optString("subject")+" "+row.optString("predicate")+
-            " "+row.optString("value")+" "+row.optString("project")));
         JSONObject span=row.optJSONObject("sourceSpan");
+        // A lazy passage value is a locator, not prose. Score the actual
+        // passage below, never the serialized offsets, digest or field names.
+        String value=passageValue(row,span)?"":row.optString("value");
+        missing.removeAll(tokens(row.optString("text")+" "+row.optString("subject")+" "+row.optString("predicate")+
+            " "+value+" "+row.optString("project")));
         if(span!=null&&!missing.isEmpty()){
             JSONObject source=spanSource(image,span);
             int end=span.getInt("end");StringBuilder carry=new StringBuilder();
@@ -434,8 +437,15 @@ public final class ControlCognitiveStore {
         // Compare separately so existing content fingerprints stay compatible.
         long deadline=expiry(row);
         JSONObject records=next.getJSONObject("records");
-        for(String id:keys(records)){
-            JSONObject old=records.getJSONObject(id);
+        // A queued retry must not donate its evidence to a matching record
+        // after its own identity was forgotten or bound to a different fact.
+        String id=row.optString("id",null);
+        if(id==null)id=UUID.randomUUID().toString();
+        if(id.isBlank())throw new IllegalArgumentException("memory_requires_nonempty_id");
+        JSONObject tombstones=next.getJSONObject("tombstones");
+        if(tombstones.length()>0&&tombstones.has("record:"+sha256(id)))throw new IllegalStateException("memory_forgotten");
+        for(String candidate:records.has(id)?Set.of(id):keys(records)){
+            JSONObject old=records.getJSONObject(candidate);
             if(fingerprint.equals(old.optString("fingerprint"))&&deadline==expiry(old)){
                 JSONArray merged=old.getJSONArray("supports");
                 Set<String> known=new HashSet<>();for(int i=0;i<merged.length();i++)known.add(canonical(merged.getJSONObject(i)));
@@ -443,12 +453,9 @@ public final class ControlCognitiveStore {
                 // Identical explicit text takes precedence. Do not retroactively
                 // infer provenance for a legacy row whose marker is absent.
                 if(!generatedDisplay)old.remove("textGeneratedFromValue");
-                old.put("updated_ms",now);return id;
+                old.put("updated_ms",now);return candidate;
             }
         }
-        String id=row.optString("id",UUID.randomUUID().toString());
-        if(id.isBlank())throw new IllegalArgumentException("memory_requires_nonempty_id");
-        if(next.getJSONObject("tombstones").has("record:"+sha256(id)))throw new IllegalStateException("memory_forgotten");
         if(records.has(id))throw new IllegalArgumentException("immutable_record_id_conflict");
         row.put("id",id).put("fingerprint",fingerprint).put("created_ms",now).put("updated_ms",now)
             .put("active",true).put("scope",scope);
@@ -580,7 +587,9 @@ public final class ControlCognitiveStore {
     private static boolean importReference(JSONObject row)throws Exception{
         if(!"memory".equals(row.opt("category"))||!"source_passage".equals(row.opt("predicate"))
             ||!"observation".equals(row.opt("epistemic"))||!row.optString("text","").isEmpty())return false;
-        JSONObject span=row.optJSONObject("sourceSpan");
+        return passageValue(row,row.optJSONObject("sourceSpan"));
+    }
+    private static boolean passageValue(JSONObject row,JSONObject span)throws Exception{
         return span!=null&&row.optJSONObject("value")!=null&&canonical(span).equals(canonical(row.get("value")));
     }
     private static void rebuildConflicts(JSONObject records)throws Exception{
@@ -894,7 +903,7 @@ public final class ControlCognitiveStore {
     }
     private static JSONObject hydrate(Image image,JSONObject row) throws Exception {
         JSONObject span=row.optJSONObject("sourceSpan");
-        if(span!=null){String passage=spanText(image,span);row.put("text",passage);if(canonical(row.opt("value")).equals(canonical(span)))row.put("value",passage);}
+        if(span!=null){String passage=spanText(image,span);row.put("text",passage);if(passageValue(row,span))row.put("value",passage);}
         return row;
     }
     private static JSONObject validatedSpan(Image image,JSONObject requested) throws Exception {

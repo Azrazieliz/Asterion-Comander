@@ -46,6 +46,23 @@ public final class ElysiumCharacterPickerHost {
             check(screen.resolver.opens==1&&screen.resolver.closed==1&&screen.resolver.mode.equals("r"),"descriptor lifetime");
             var first=picker.selected();
             int[] initial=picker.image().argb;
+            if(args.length==2&&args[1].equals("multipart")){
+                new ElysiumCharacterSheetHost(picker).selectKey(first);dispatch(screen);
+                var middle=picker.image();
+                check(picker.selected().timeline().sourceTime().equals("3/2")
+                        &&!java.util.Arrays.equals(initial,middle.argb),"joint pose was not displayed");
+                picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
+                check(picker.selected().mode()==ElysiumCharacter.PLATE&&picker.image().argb[51]==0xffcf5a2e,
+                    "lost the independent drawing");
+                new ElysiumCharacterSheetHost(picker).modelAction(picker.selected(),true,true).run();dispatch(screen);
+                check(picker.selected().timeline().key()==1&&middle!=picker.image()
+                        &&java.util.Arrays.equals(middle.argb,picker.image().argb),"joint pose was not freshly reprojected");
+                check(screen.resolver.opens==4&&screen.resolver.closed==4,"joint fixture leaked a descriptor");
+                picker.stop();
+                check(!picker.canResumePose()&&picker.image()==null&&picker.selected()==null,"joint pose survived stop");
+                System.out.println("K01 picker doubles + actual JNI: weighted skin, alternate drawing, fresh selected key, stop PASS");
+                return;
+            }
             if(args.length==2&&args[1].equals("glb-channels")){
                 new ElysiumCharacterSheetHost(picker).noRationalKeys(first);
                 new ElysiumCharacterSheetHost(picker).sample(first,500,"5 s");dispatch(screen);

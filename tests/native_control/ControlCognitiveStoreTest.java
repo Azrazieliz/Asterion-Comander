@@ -155,11 +155,41 @@ public final class ControlCognitiveStoreTest {
         else if("source".equals(removal))store.deleteSource("chat",observer);
         else store.forgetMemory(id,observer);
     }
+    private static void queuedRecordIdentity(SecretKey key)throws Exception{
+        File dir=Files.createTempDirectory("control-cognition-queued-updates-").toFile();
+        ControlCognitiveStore store=new ControlCognitiveStore(dir,key),queued=new ControlCognitiveStore(dir,key);
+        String scope="project:Engineering";
+        for(String source:new String[]{"initial","retained","other"})store.apply("source.put",source(source,"Spec "+source),scope);
+        JSONObject original=row("first-review","page","margin","small","initial");
+        store.apply("memory.put",original,scope);
+        store.forgetMemory("first-review");
+        store.apply("memory.put",row("new-review","page","margin","small","retained"),scope);
+        long revision=store.metadataSnapshot().getLong("revision");
+        try{
+            queued.apply("memory.put",original,scope);
+            throw new AssertionError("late retry merged forgotten support into a matching independent record");
+        }catch(IllegalStateException expected){check("memory_forgotten".equals(expected.getMessage()),"wrong late retry reason");}
+        check(store.metadataSnapshot().getLong("revision")==revision,"forgotten retry changed the revision");
+        store.apply("memory.put",row("other-review","page","margin","large","other"),scope);
+        revision=store.metadataSnapshot().getLong("revision");
+        try{
+            queued.apply("memory.put",row("other-review","page","margin","small","other"),scope);
+            throw new AssertionError("known identity was silently redirected to a different matching record");
+        }catch(IllegalArgumentException expected){check("immutable_record_id_conflict".equals(expected.getMessage()),"wrong identity conflict reason");}
+        check(store.metadataSnapshot().getLong("revision")==revision,"identity conflict changed the revision");
+        JSONObject valid=queued.apply("memory.put",row("other-review","page","margin","large","initial"),scope);
+        check("other-review".equals(valid.getJSONArray("affected").getString(0)),"valid same-identity corroboration was not accepted");
+        store.deleteSource("retained");
+        JSONObject after=new ControlCognitiveStore(dir,key).metadataSnapshot().getJSONObject("records");
+        check(!after.has("new-review")&&after.getJSONObject("other-review").getJSONArray("supports").length()==2,
+            "stale corroboration changed which independent facts survived source deletion");
+    }
     public static void main(String[] args) throws Exception {
         KeyGenerator generator=KeyGenerator.getInstance("AES");generator.init(256);SecretKey key=generator.generateKey();
         scalarRecall(key);
         evidenceLifetimes(key);
         removeSupersededEvidence(key);
+        queuedRecordIdentity(key);
         Path directory=Files.createTempDirectory("control-cognition-test-");
         ControlCognitiveStore store=new ControlCognitiveStore(directory.toFile(),key);
         check(store.snapshot().getLong("revision")==0,"empty revision");

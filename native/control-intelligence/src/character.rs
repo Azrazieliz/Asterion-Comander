@@ -8,7 +8,7 @@ use asterion_store::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    cell::Cell, path::Path,
+    cell::{Cell,OnceCell}, collections::BTreeMap, path::Path,
     sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex},
 };
 
@@ -18,6 +18,7 @@ const MODEL:i32=2;
 const LONG_SIDE:u32=576;
 const MEMORY:usize=96<<20;
 const ASSET_BYTES:usize=16<<20;
+const MODEL_NODES:usize=4096;
 const BAD:&str="Incompatible Character Knowledge or missing authored content.";
 const INVALID:&str="The selected K01 could not be verified within the display limits.";
 const STALE:&str="The selected revision changed. Select the file again.";
@@ -235,24 +236,82 @@ fn plate_extent(native:&Value)->Result<[u32;2]>{
 // The underlying mesh kernel deliberately supplies default white when no
 // material is provided. That's useful for an inspector, not a K01 appearance.
 fn authored_material(value:&Value)->bool{
-    let pbr=&value["gltf"]["pbrMetallicRoughness"];
-    ["baseColor","base_color","baseTexture","texture_rgba","emissive"].into_iter().any(|key|populated(&value[key]))||
-        populated(&pbr["baseColorFactor"])||populated(&pbr["baseColorTexture"])
+    let emission=|v:&Value|v.as_array().is_some_and(|rgb|
+        rgb.len()==3&&rgb.iter().any(|n|n.as_f64().is_some_and(|n|n>0.)));
+    if let Some(original)=value.get("gltf"){
+        // WP09 honors these two native overrides on a retained original,
+        // not an unrelated native baseColor or baseTexture next to gltf.
+        let pbr=&original["pbrMetallicRoughness"];
+        return populated(&value["base_color"])||populated(&value["texture_rgba"])||
+            populated(&pbr["baseColorFactor"])||populated(&pbr["baseColorTexture"])||
+            (original["extensions"].get("KHR_materials_unlit").is_none()&&
+                original["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"].as_f64()!=Some(0.)&&
+                emission(&original["emissiveFactor"]));
+    }
+    ["baseColor","base_color","baseTexture","texture_rgba"].into_iter().any(|key|populated(&value[key]))||
+        (value["unlit"]!=true&&emission(&value["emissive"]))
 }
-fn has_appearance(native:&Value)->bool{
-    if native["colors"].as_array().is_some_and(|colors|!colors.is_empty())||populated(&native["colors"]["0"]){return true;}
-    let assigned=&native["material"];
-    if authored_material(assigned){return true;}
-    let Some(catalog)=native["materials"].as_array()else{return false;};
+fn painted_mesh(native:&Value)->bool{
+    let (Some(vertices),Some(faces))=(native["vertices"].as_array(),native["faces"].as_array())else{return false;};
+    if vertices.len()<3||faces.is_empty(){return false;}
+    let parts=native["parts"].as_array();
+    let components=native["components"].as_array();
+    let catalog=native["materials"].as_array().map(Vec::as_slice).unwrap_or_default();
     let indexed=|slot:&Value|slot.as_u64().and_then(|n|usize::try_from(n).ok())
         .and_then(|n|catalog.get(n)).is_some_and(authored_material);
-    if let Some(faces)=native["faceMaterials"].as_array(){
-        return !faces.is_empty()&&faces.iter().all(indexed);
+    // Mirror scene_native::material_slot's layout-specific names and first
+    // match. Index references once; a repeated label must not rescan the file.
+    let names=OnceCell::new();
+    let painted=|part:&Value,vertex_count:usize,face_count:usize|{
+        let colors=&part["colors"];
+        if colors.as_array().or_else(||colors["0"].as_array()).is_some_and(|rows|rows.len()==vertex_count){return true;}
+        // A per-face binding replaces the part material. Neither an unused
+        // swatch nor the renderer's default white is authored appearance.
+        if !part["faceMaterials"].is_null(){
+            return part["faceMaterials"].as_array().is_some_and(|rows|rows.len()==face_count&&rows.iter().all(indexed));
+        }
+        let assigned=&part["material"];
+        if let Some(label)=assigned.as_str(){
+            let labels=names.get_or_init(||{
+                let mut labels=BTreeMap::new();
+                for row in catalog{
+                    let original=row.get("gltf").unwrap_or(row);
+                    let name=if parts.is_some(){row["name"].as_str()}
+                        else if components.is_none(){row["id"].as_str().or_else(||original["name"].as_str())}
+                        else if row.get("gltf").is_some(){original["name"].as_str()}
+                        else{row["id"].as_str()};
+                    if let Some(name)=name{labels.entry(name).or_insert(row);}
+                }
+                labels
+            });
+            return labels.get(label).is_some_and(|row|authored_material(row));
+        }
+        authored_material(assigned)||indexed(assigned)
+    };
+    let Some(rows)=parts.or(components)else{return painted(native,vertices.len(),faces.len());};
+    if rows.is_empty()||rows.len()>MODEL_NODES||(parts.is_some()&&components.is_some()){return false;}
+    // K01 requires a complete top-level mesh. WP09 renders the partition
+    // instead. Admit only exact contiguous bind-coordinate partitions with
+    // the same local-to-global triangle incidence and winding. Never invent
+    // a mesh from parts, or substitute geometry for a different root.
+    let (mut vertex,mut face)=(0,0);
+    for part in rows{
+        let Some(points)=part.get("vertices").or_else(||part.get("positions")).and_then(Value::as_array)else{return false;};
+        let Some(triangles)=part.get("faces").or_else(||part.get("triangles")).and_then(Value::as_array)else{return false;};
+        if points.len()<3||triangles.is_empty()||vertices.get(vertex..vertex+points.len())!=Some(points.as_slice())||
+            part.get("positions").is_some_and(|v|v.as_array()!=Some(points))||
+            part.get("triangles").is_some_and(|v|v.as_array()!=Some(triangles))||
+            !painted(part,points.len(),triangles.len()){return false;}
+        for triangle in triangles{
+            let Some(indices)=triangle.as_array().filter(|v|v.len()==3)else{return false;};
+            let Some(global)=faces.get(face).and_then(Value::as_array).filter(|v|v.len()==3)else{return false;};
+            if !indices.iter().zip(global).all(|(local,root)|local.as_u64().is_some_and(|n|
+                n<points.len() as u64&&root.as_u64()==Some(vertex as u64+n))){return false;}
+            face+=1;
+        }
+        vertex+=points.len();
     }
-    if let Some(label)=assigned.as_str(){
-        return catalog.iter().find(|row|row["id"]==label||row["gltf"]["name"]==label).is_some_and(authored_material);
-    }
-    indexed(assigned)
+    vertex==vertices.len()&&face==faces.len()
 }
 
 fn can_model(native:&Value)->bool{
@@ -260,8 +319,7 @@ fn can_model(native:&Value)->bool{
     if native.get("resource").is_some(){
         native["mime"]=="model/gltf-binary"&&native["resource"].is_string()&&native["sha256"].is_string()
     }else{
-        populated(&native["vertices"])&&populated(&native["faces"])&&
-            has_appearance(native)
+        painted_mesh(native)
     }
 }
 
@@ -348,12 +406,12 @@ impl Sample<'_>{
     }
 }
 
+// Only project() calls this, after its single full-mesh and resource preflight.
 fn draw_model(id:&str,native:&Value,resources:&Resources<'_,'_>,binding:Option<Resource<'_>>,yaw:f32,sample:Sample<'_>)->Result<(Pixels,Timeline)>{
-    require(can_model(native),UNAVAILABLE)?;
     let cancel=&resources.doc.signal.cancel;
     let budget=RenderBudget{resource_bytes:ASSET_BYTES,decoded_bytes:MEMORY,
         vertices:250_000,triangles:500_000,texture_pixels:8_388_608,
-        fragment_work:100_000_000,nodes:4096};
+        fragment_work:100_000_000,nodes:MODEL_NODES};
     let origin=json!({"address":id,"revision":resources.doc.revision,"namespace":resources.doc.namespace});
     let asset=if let Some(source)=binding{
         let raw=resources.fetch(source,ASSET_BYTES)?;
