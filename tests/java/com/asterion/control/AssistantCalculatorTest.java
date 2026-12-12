@@ -1,4 +1,5 @@
 package com.asterion.control;
+import java.math.BigDecimal;
 public final class AssistantCalculatorTest {
     private static void equal(String expected,String actual){
         if(!expected.equals(actual))throw new AssertionError(expected+" != "+actual);
@@ -147,6 +148,17 @@ public final class AssistantCalculatorTest {
         receiptAccuracy("-"+next,"-"+base,false);
         rejects("9".repeat(65)+"%10");
     }
+    private static void signedSubtractions(){
+        // Compute in integer cents: two question forms can agree on the same wrong answer.
+        int[] cents={-75,0,125,6511,6590};
+        for(int a:cents)for(int b:cents){
+            String expression=BigDecimal.valueOf(a,2).toPlainString()+"-"+BigDecimal.valueOf(b,2).toPlainString();
+            String expected=BigDecimal.valueOf(a-b,2).stripTrailingZeros().toPlainString();
+            AssistantCalculator.DirectReceipt result=AssistantCalculator.directQuestion(expression.replace('-','−'));
+            if(result==null||!result.verified)throw new AssertionError("Unverified subtraction: "+expression);
+            equal("**"+expected+"**\n\nLocal calculator: "+expression+" = "+expected+".",result.answer);
+        }
+    }
     private static void zeroMagnitude(){
         receiptAccuracy("0.00000000000^100","0",true);
         receiptAccuracy("(1.00000000000-1.00000000000)^100+1","1",true);
@@ -183,6 +195,7 @@ public final class AssistantCalculatorTest {
         equal("-4",AssistantCalculator.calculate("-2^2"));
         equal("0.125",AssistantCalculator.calculate("2^-3"));
         equal("512",AssistantCalculator.calculate("2^3^2"));
+        signedSubtractions();
         rejectsExponent("(-2)^(1-0.1^40)");
         rejectsExponent("2^1."+"0".repeat(33)+"1");
         rejectsExponent("2^(1/3+0."+"6".repeat(33)+"7)");

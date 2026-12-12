@@ -178,7 +178,10 @@ public class TextToSpeech{
     public static UtteranceProgressListener events;public static Runnable onInstall=()->{};
     private Voice voice;
     public TextToSpeech(android.content.Context c,java.util.function.IntConsumer ready){ready.accept(SUCCESS);}
-    public void stop(){stops++;}public void shutdown(){}public void setAudioAttributes(android.media.AudioAttributes a){}
+    public static boolean throwOnStop;
+    public static int stopStatus=SUCCESS;
+    public int stop(){stops++;if(throwOnStop)throw new IllegalStateException("synthetic backend detail");return stopStatus;}
+    public void shutdown(){}public void setAudioAttributes(android.media.AudioAttributes a){}
     public int setLanguage(Locale locale){voice=new Voice(locale);return languageStatus;}
     public Set<Voice> getVoices(){return Set.of(voice);}
     public Voice getVoice(){return voice;}public int setVoice(Voice v){voice=v;return SUCCESS;}
@@ -362,6 +365,7 @@ def test_quiet_mode(dialogue_runner, case):
     "playback_provider_error", "playback_provider_stop",
     "playback_unconfirmed", "playback_interrupted_queue",
     "playback_interrupted_active", "playback_session_stop",
+    "playback_stop_rejected", "playback_stop_throws", "playback_stop_queued", "playback_stop_before_handoff",
     "playback_timeout", "ambient_playback_failed",
     "playback_followed_by_test", "playback_replacement",
     "pending_automatic_after_manual", "pending_manual_interrupt",

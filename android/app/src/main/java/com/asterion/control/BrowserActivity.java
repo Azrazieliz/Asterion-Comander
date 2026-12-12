@@ -308,7 +308,14 @@ public final class BrowserActivity extends Activity {
                 restoreTab(url,BrowserNavigationPolicy.bundleRecovery(hasRecovery,restoredUrls.size(),recovery,index));
                 index++;
             }
-            if(!tabs.isEmpty())showTab(Math.min(tabs.size()-1,Math.max(0,saved.getInt("current",0))));
+            if(!tabs.isEmpty()){
+                int selected=Math.min(tabs.size()-1,Math.max(0,saved.getInt("current",0)));
+                if(tabs.size()==restoredUrls.size()&&saved.containsKey("regular_selection")){
+                    try{restoreRegularSelection(saved.getIntegerArrayList("regular_selection"),selected);}
+                    catch(ClassCastException unreadable){/* Keep the selected tab without an inferred return order. */}
+                }
+                showTab(selected);
+            }
         }
         // A reviewed search on cold launch owns the initial surface. Do not
         // first display and load a previous page or create a spare Home tab.
@@ -2363,12 +2370,37 @@ public final class BrowserActivity extends Activity {
     }
     private int normalActiveIndex(){
         BrowserTab selected=regularSelectionOrder.isEmpty()?null:regularSelectionOrder.get(regularSelectionOrder.size()-1);
+        return Math.max(0,normalTabIndex(selected));
+    }
+    private int normalTabIndex(BrowserTab selected){
         int index=0;
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
             if(tab==selected)return index;
             index++;
         }
-        return 0;
+        return -1;
+    }
+    // Activity recreation only. Positions refer to the regular-only URL
+    // list, never the full tab strip or a persisted browsing history.
+    private ArrayList<Integer> regularSelectionSlots(){
+        ArrayList<Integer> slots=new ArrayList<>();
+        for(BrowserTab tab:regularSelectionOrder){
+            int index=normalTabIndex(tab);
+            if(index>=0)slots.add(index);
+        }
+        return slots;
+    }
+    private void restoreRegularSelection(List<?> slots,int selected){
+        if(slots==null||slots.size()<2||slots.size()>tabs.size()||
+            !Integer.valueOf(selected).equals(slots.get(slots.size()-1)))return;
+        ArrayList<BrowserTab> earlier=new ArrayList<>();
+        for(Object value:slots){
+            if(!(value instanceof Integer index)||index<0||index>=tabs.size())return;
+            BrowserTab tab=tabs.get(index);
+            if(tab.privateProfile!=null||earlier.contains(tab))return;
+            earlier.add(tab);
+        }
+        regularSelectionOrder.addAll(earlier);
     }
     private void restorePersistedTabs(){
         try{
@@ -3109,6 +3141,8 @@ public final class BrowserActivity extends Activity {
         }
         out.putStringArrayList("urls",urls);
         out.putIntegerArrayList("renderer_recovery",recovery);
+        ArrayList<Integer> order=regularSelectionSlots();
+        if(order.size()>1)out.putIntegerArrayList("regular_selection",order);
         out.putInt("current",normalActiveIndex());
     }
     @Override protected void onDestroy() {

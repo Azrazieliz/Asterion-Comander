@@ -92,6 +92,7 @@ public final class VoiceDialogueService extends Service {
   private static final long ANSWER_TIMEOUT_MS=45000L;
   private volatile boolean consumed=true;
   private volatile boolean microphoneActive=false;
+  private boolean speakerPlaybackSubmitted;
   private volatile boolean speakerPlaybackStarted=false;
   private volatile boolean speakerPlaybackCompleted=false;
   private final VoiceTransportPolicy.Startup startup=new VoiceTransportPolicy.Startup();
@@ -457,10 +458,11 @@ public final class VoiceDialogueService extends Service {
       state("failed","Speech exchange timed out; microphone closed");
     }
   }
-  private void stopPlayback(){
+  private boolean stopPlayback(){
     finishNativeReadback("interrupted");
     playback.invalidate();
-    if(speaker!=null){try{speaker.stop();}catch(RuntimeException ignored){}}
+    try{return speaker!=null&&speaker.stop()==TextToSpeech.SUCCESS;}
+    catch(RuntimeException unavailable){return false;}
   }
   private void acquireAudioFocus() {
     // Never request audio focus: preserve music/media playback during voice control.
@@ -829,7 +831,7 @@ public final class VoiceDialogueService extends Service {
   /** New exchange only; preserve its own playback proof while listening or
    * falling back. A prior locale or engine must not qualify this exchange. */
   private void resetAudioEvidence(){
-    speakerPlaybackStarted=false;speakerPlaybackCompleted=false;
+    speakerPlaybackSubmitted=false;speakerPlaybackStarted=false;speakerPlaybackCompleted=false;
     appliedVoiceConfirmed=false;appliedVoiceNeedsNetwork=false;
     chosenVoice="system_default";chosenVoiceQuality=-1;
     localeRecognitionObserved=false;recognizerBackend="none";
@@ -953,6 +955,7 @@ public final class VoiceDialogueService extends Service {
       int response=speaker.speak(text,TextToSpeech.QUEUE_FLUSH,null,token);
       if(response!=TextToSpeech.SUCCESS)
         speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Could not start speaker",-1);
+      else if(playback.current(token))speakerPlaybackSubmitted=true;
     }catch(RuntimeException unavailable){
       speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Android speech playback is unavailable",-1);
     }
@@ -1617,12 +1620,17 @@ public final class VoiceDialogueService extends Service {
     if(speakerOnlyControl()){
       // Stop only this explicit utterance. Do not touch the recognizer, a
       // protected submission, its dispatch status, or a retained owner request.
-      finishExplicitPlayback("interrupted","Audio stopped by owner");
-      clearDeadline();stopPlayback();
+      // Cancellation is local until Android has accepted the utterance.
+      // After handoff, retire callbacks either way but surface stop refusal.
+      clearDeadline();
+      boolean stopped=stopPlayback()||!speakerPlaybackSubmitted;
+      String detail=stopped?"Playback interrupted by owner":"Speaker stop was not confirmed by Android";
+      finishExplicitPlayback(stopped?"interrupted":"stop_unconfirmed",detail);
       questionId="interrupted-"+UUID.randomUUID();question="";speakOnly=false;
       resetAudioEvidence();releaseAudioFocus();releaseCpuForExchange();
-      state("interrupted","Speaker stopped; saved requests were not changed");
+      state("interrupted",detail+"; saved requests were not changed");
       if(wakeMayStart())scheduleAmbient(800L);
+      if(!stopped)throw new IllegalStateException(detail);
       return report();
     }
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);

@@ -87,6 +87,26 @@ public final class VoicePlaybackReceiptTest {
                     submit();start();service.interruptAudioFromOwner();done();verify("interrupted",true,false);
                     require(!service.report().getBoolean("audio_interruptible")
                         &&!service.report().getBoolean("bounded_cpu_wake_held"),"Interrupted speaker retained controls");break;
+                case "playback_stop_before_handoff":
+                    submit();TextToSpeech.stopStatus=-1;
+                    service.interruptAudioFromOwner();Handler.flush();verify("interrupted",false,false);
+                    require(TextToSpeech.queued==0,"Local cancellation unexpectedly reached Android");break;
+                case "playback_stop_rejected":case "playback_stop_throws":case "playback_stop_queued":{
+                    boolean started=!mode.equals("playback_stop_queued");
+                    submit();if(started)start();else Handler.flush();
+                    TextToSpeech.throwOnStop=mode.equals("playback_stop_throws");TextToSpeech.stopStatus=-1;
+                    try{service.interruptAudioFromOwner();throw new AssertionError("Phone would report a successful speaker stop");}
+                    catch(IllegalStateException refusal){
+                        require(refusal.getMessage().contains("not confirmed"),"No actionable warning for the phone");
+                    }
+                    done(); // No later provider event may reverse local cancellation.
+                    JSONObject receipt=verify("stop_unconfirmed",started,false),r=service.report();
+                    require(receipt.getString("error").contains("not confirmed")&&r.getString("error").contains("not confirmed")
+                        &&!r.toString().contains("synthetic backend detail")&&receipt.getJSONObject("audio_timing").getBoolean("interrupted")
+                        &&TextToSpeech.stops==1&&SpeechRecognizer.starts==0&&!Handler.waiting(90000)
+                        &&!r.getBoolean("bounded_cpu_wake_held")&&!r.getBoolean("audio_interruptible"),
+                        "Unconfirmed speaker stop lost evidence, leaked a diagnostic or left local audio pending");break;
+                }
                 case "playback_session_stop":
                     submit();start();send("STOP");done();verify("interrupted",true,false);break;
                 case "playback_timeout":

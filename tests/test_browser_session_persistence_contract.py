@@ -61,6 +61,10 @@ def test_restored_selection_tracks_the_last_visible_regular_tab_not_private_tab_
     search = restore.index("if(saved==null)consumeAssistantSearch(getIntent());")
     assert restore.index("restorePersistedTabs();") < search < restore.index("if(tabs.isEmpty())")
     assert search < restore.index("if(current()==null)showTab(normalActiveIndex());")
+    assert restore.index("restoreRegularSelection(") < restore.index("showTab(selected);")
+    save = area(source, "protected void onSaveInstanceState(", "protected void onDestroy()")
+    assert 'out.putIntegerArrayList("regular_selection",order)' in save
+    assert "regular_selection" not in area(source, "private void persistTabs()", "private int normalActiveIndex()")
 
 
 def test_browser_action_sheet_retires_before_rendering_or_dispatching_for_a_replaced_tab():
@@ -101,6 +105,7 @@ def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_pa
     helper = area(source, "failureBanner.setVisibility(View.VISIBLE);", "private void showTab(").split("}", 1)[1]
     toolbar = area(source, "showNavigationFailure(tab);", "site.setText(")
     program = """
+import java.util.*;
 class SelectedTabProgress {
     static final String START="about:blank";
     static class android {static class view {static class ViewGroup {
@@ -217,7 +222,35 @@ class SelectedTabProgress {
         closeTab(0);
         if(current()!=deferred||savedIndex!=0)throw new AssertionError("Background close changed the active tab");
     }
+    void checkRotation(){
+        BrowserTab first=new BrowserTab(),excluded=new BrowserTab(),second=new BrowserTab(),
+            deferred=new BrowserTab(),extra=new BrowserTab();
+        excluded.privateProfile="excluded";extra.pageUrl=START;
+        tabs.addAll(List.of(first,excluded,second,deferred,extra));
+        select(second);select(first);select(extra);
+        List<Integer> order=regularSelectionSlots();
+        if(!order.equals(List.of(1,0,3)))throw new AssertionError("Wrong regular-only positions");
+        SelectedTabProgress fresh=new SelectedTabProgress();
+        for(int i=0;i<4;i++){
+            BrowserTab item=fresh.new BrowserTab();
+            if(i==3)item.pageUrl=START;else item.restorePending=true;
+            fresh.tabs.add(item);
+        }
+        for(List<?> stale:List.of(List.of(0,1),List.of(2,2,3),List.of(5,3),List.of("old",3))){
+            fresh.restoreRegularSelection(stale,3);
+            if(!fresh.regularSelectionOrder.isEmpty())throw new AssertionError("Partial or stale selection");
+        }
+        fresh.restoreRegularSelection(order,3);fresh.showTab(3);
+        for(int index:new int[]{0,1}){
+            BrowserTab target=fresh.tabs.get(index);
+            target.web.expectedLoad=target.savedUrl;
+            fresh.closeTab(fresh.active);
+            if(fresh.current()!=target||target.web.loads!=1)throw new AssertionError("Wrong return after rotation: "+index);
+        }
+        if(!fresh.tabs.get(1).restorePending)throw new AssertionError("Unselected tab loaded");
+    }
     public static void main(String[] args){
+        new SelectedTabProgress().checkRotation();
         new SelectedTabProgress().check();
         new SelectedTabProgress().checkRestoredClose(false);
         new SelectedTabProgress().checkRestoredClose(true);
