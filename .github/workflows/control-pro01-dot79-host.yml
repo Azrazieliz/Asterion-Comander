@@ -73,6 +73,38 @@ jobs:
                   throw new AssertionError("Cognition monopolized the sole worker: "+order);
                 System.out.println("Combined quantum host assertions passed; scheduler order="+order+"; kernel double, not JNI.");
               }
+              try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(Files.createTempDirectory("renewal-dependency").toFile(),(req,execution)->{
+                if(req.getString("id").equals("child")){
+                  int parent=execution.dependencies().getJSONObject(0).getJSONObject("result").getInt("value");
+                  return new JSONObject().put("ok",true).put("value",parent+1);
+                }
+                int grant=req.getJSONObject("grant").getInt("steps");
+                if(grant==1){
+                  execution.checkpointCompletedQuantum(new JSONObject().put("nativeComputation",new JSONObject().put("checkpoint",new JSONObject().put("step",9))));
+                  return new JSONObject().put("ok",true).put("state","suspended").put("objectiveComplete",false)
+                    .put("blockKind","resource-admission").put("continuationInTaskCheckpoint",true);
+                }
+                if(execution.checkpoint().getJSONObject("nativeComputation").getJSONObject("checkpoint").getInt("step")!=9)
+                  throw new AssertionError("Renewal did not preserve the exact parent cursor");
+                return new JSONObject().put("ok",true).put("objectiveComplete",true).put("value",9);
+              },ControlCognitiveTasksTest.codec())){
+                tasks.setWorkerLimit(1);tasks.updateHealth(ControlCognitiveTasksTest.health());
+                tasks.submit(new JSONObject().put("id","parent").put("objective","renewable cursor fixture")
+                  .put("request",new JSONObject().put("id","parent").put("operation","cognition.program.run").put("grant",new JSONObject().put("steps",1)))
+                  .put("replaySafe",true).put("memoryBytes",1L<<20));
+                tasks.submit(new JSONObject().put("id","child").put("objective","dependent fixture")
+                  .put("request",new JSONObject().put("id","child").put("operation","reasoning.linear"))
+                  .put("dependencies",new JSONArray().put("parent")).put("replaySafe",true).put("memoryBytes",1L<<20));
+                tasks.setExecutionAvailable(true);tasks.start();
+                ControlCognitiveTasksTest.awaitState(tasks,"parent","blocked");
+                JSONObject child=tasks.task("child");
+                if(!"queued".equals(child.optString("status"))||!"waiting_dependencies".equals(child.optString("reason")))
+                  throw new AssertionError("A renewable parent permanently stopped its child: "+child);
+                tasks.renewResourceGrant("parent",new JSONObject().put("schema","asterion.control.resource-renewal/1").put("grant",new JSONObject().put("steps",2)));
+                if(ControlCognitiveTasksTest.awaitState(tasks,"child","completed").getJSONObject("result").getInt("value")!=10)
+                  throw new AssertionError("Renewed parent did not release dependent computation");
+                System.out.println("Combined renewable dependency host assertions passed; exact cursor and child result preserved; kernel double, not JNI.");
+              }
             }
           }
           JAVA
