@@ -105,6 +105,49 @@ public final class ControlRuntimeNativeJniTest {
                     "Grant failure appraised as successful");
         }
     }
+    private static void callerGrant(ControlCognitionRuntime runtime)throws Exception{
+        Object aboveSigned=new JSONObject("{\"n\":9223372036854775808}").get("n");
+        for(String key:new String[]{"maximumWork","memory_bytes"}){
+            String overflow="jni-overflow-"+key;
+            boolean rejected=false;try{
+                runtime.submit(new JSONObject().put("id",overflow).put("objective","Refuse an unrepresentable caller limit")
+                    .put("request",clockProof(overflow).put(key,aboveSigned)));
+            }catch(IllegalArgumentException e){rejected=("E_RESOURCE: positive integer "+key+" required").equals(e.getMessage());}
+            check(rejected&&task(runtime,overflow)==null,"Unrepresentable "+key+" entered the durable worker");
+        }
+        String exact="jni-signed-max";
+        runtime.submit(new JSONObject().put("id",exact).put("objective","Keep a representable integer exact")
+            .put("request",clockProof(exact).put("maximumWork",Long.MAX_VALUE).put("memory_bytes",Long.MAX_VALUE)));
+        completed(runtime,exact);
+        JSONObject maximum=task(runtime,exact);
+        check(maximum.getJSONObject("request").getLong("maximumWork")==Long.MAX_VALUE
+            &&maximum.getJSONObject("request").getLong("memory_bytes")==maximum.getLong("memoryBytes"),
+            "Signed maximum was rounded or bypassed physical admission");
+        String id="jni-first-memory";
+        JSONObject low=clockProof(id).put("memory_bytes",1024).put("maximumWork",65000);
+        runtime.submit(new JSONObject().put("id",id).put("objective","Honor the caller cap").put("memoryBytes",1).put("request",low));
+        JSONObject row=blocked(runtime,id);
+        check(row.getLong("memoryBytes")>=(32L<<20)&&row.getJSONObject("request").getLong("memory_bytes")==1024
+            &&row.getJSONObject("request").getLong("maximumWork")==65000,"Caller changed the host reservation or lost its own cap");
+        checkNoGrantRetry(runtime,id,"E_RESOURCE: proof records exceed memory grant");
+        String fresh="jni-memory-two-slices";
+        JSONObject request=clockProof(fresh).put("memory_bytes",262144).put("rounds",1);
+        // Measure the native cost of each slice, then allow one slice but
+        // strictly less than their sum. It is not a lifetime work budget.
+        JSONObject first=runtime.execute(request);
+        JSONObject last=runtime.execute(new JSONObject(request.toString()).put("checkpoint",first.getJSONObject("checkpoint")));
+        long before=first.getLong("work_units"),after=last.getLong("work_units"),limit=Math.max(before,after);
+        check(before>0&&after>0&&limit<before+after,"Clock fixture did not span two charged slices");
+        runtime.submit(new JSONObject().put("id",fresh).put("objective","Check two capped clock slices")
+            .put("request",request.put("maximumWork",limit)));
+        JSONObject proof=completed(runtime,fresh),closed=task(runtime,fresh);
+        check("fixed_point".equals(proof.getJSONObject("work_slice").opt("stop"))
+            &&proof.getJSONObject("verification").getBoolean("proof_replayed")&&closed.getLong("attempts")==2
+            &&closed.getLong("memoryBytes")>=(32L<<20)&&closed.getJSONObject("request").getLong("memory_bytes")==262144
+            &&closed.getJSONObject("request").getLong("maximumWork")==limit&&proof.getLong("work_units")==after,
+            "An independently capped task could not close after a real resumed slice");
+        checkNoGrantRetry(runtime,id,"E_RESOURCE: proof records exceed memory grant");
+    }
     private static void firstGrant(ControlCognitionRuntime runtime)throws Exception{
         String id="jni-first-work";
         runtime.submit(new JSONObject().put("id",id).put("objective","Check one tick")
@@ -350,6 +393,7 @@ public final class ControlRuntimeNativeJniTest {
         Context context=new Context(Files.createTempDirectory("control-runtime-real-jni-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         JSONObject continued=groundedContinuation(runtime);
+        callerGrant(runtime);
         firstGrant(runtime);
         JSONObject guardedDescriptor=observeResourceRule(runtime);
         String blindChallenge=testBlindMeasurement(runtime);
@@ -403,6 +447,7 @@ public final class ControlRuntimeNativeJniTest {
         System.out.println("CONTROL_DURABLE_DEDUCTION_PASS attempts="+recovered.getLong("attempts")+
             " derivations="+recovered.getJSONObject("result").getJSONArray("derivations").length()+
             " reopened=true host_only=true");
+        checkNoGrantRetry(runtime,"jni-first-memory","E_RESOURCE: proof records exceed memory grant");
         checkNoGrantRetry(runtime,"jni-first-work","E_RESOURCE: grounded reasoning work grant exhausted");
         check(runtime.execute(blindRequest("challenge_status").put("challenge",blindChallenge)).getBoolean("passed"),"Reopened challenge evidence unavailable");
         check(invoke(runtime,blindRequest("invoke"),1603301)==measured(runtime,1603301),"Reopened assessed rule disagreed with fresh host measurement");

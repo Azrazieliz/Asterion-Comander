@@ -552,6 +552,43 @@ def test_repeat_receive_does_not_resume_after_uncertain_reply(receiver,tmp_path,
     assert receive(dest,expected_id=first["id"])["state"]=="completed"
     assert dest.read_bytes()==DATA
 
+@pytest.mark.parametrize("released", [False, True], ids=["before-release", "after-release"])
+def test_stop_during_destination_check_respects_local_publication_boundary(
+        receiver, tmp_path, monkeypatch, released):
+    peer, receive = receiver
+    dest = tmp_path / "stop-at-destination.bin"
+    ident = t.export_receive_id(ID, dest)
+    part = tmp_path / (".asterion-export-" + ident + ".part")
+    parent_key = t._receive_parent_key
+    stops = []
+
+    def during_directory_lookup(parent):
+        identity = parent_key(parent)
+        # A directory lookup can block on either side of the atomic release.
+        # Deliver the ordinary owner stop only after durable publication intent.
+        if not stops and dest.exists() is released:
+            row = journal.get_transfer_receipt(ident)
+            if row and row.get("publication_pending") is True:
+                stops.append(t.cancel_transfer(ident))
+        return identity
+
+    monkeypatch.setattr(t, "_receive_parent_key", during_directory_lookup)
+    observed = receive(dest)
+    assert stops == [{"ok": True, "state": "cancelling"}]
+    assert dest.exists() is released, (released, observed["state"])
+    assert part.exists() is not released and (dest if released else part).read_bytes() == DATA
+    t._jobs.clear()
+    saved = t.transfer_status(ident)
+    assert saved["state"] == observed["state"] == ("completed" if released else "outcome_unknown")
+    assert saved["publication_pending"] is not released and not saved["worker_active"]
+    assert saved["bytes_sent"] == len(DATA) and saved["prefix_sha256"] == SHA
+    if released:
+        assert saved["result"]["verified"] is True and saved["result"]["sha256"] == SHA
+    else:
+        assert not saved.get("result") and "Cancelled" in observed["error"]
+    assert peer.offsets == [0, t.CHUNK, 2 * t.CHUNK]
+
+
 def test_same_inode_edit_after_verified_intent_does_not_publish(receiver,tmp_path,monkeypatch):
     peer,receive=receiver
     dest=tmp_path/"must-stay-unpublished.bin"

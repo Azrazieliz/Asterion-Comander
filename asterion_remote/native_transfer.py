@@ -1226,6 +1226,9 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 current=part.lstat()
                 if _file_object_key(current)!=stage_key or _source_signature(current)!=verified_signature:
                     raise ValueError("Staged Windows file changed before publication")
+                # Directory and staging lookups can block. Honor a stop that
+                # arrived during either check before making the file visible.
+                if cancel.is_set():raise InterruptedError("Cancelled")
                 _publish_export(part,dest)
                 require_destination()
                 # Publication can itself change metadata. Pin the published

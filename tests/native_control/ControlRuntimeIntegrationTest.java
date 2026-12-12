@@ -130,6 +130,59 @@ public final class ControlRuntimeIntegrationTest {
         }
         return successes;
     }
+    private static void callerGrants(ControlCognitionRuntime runtime)throws Exception{
+        for(long limit:new long[]{262144,Long.MAX_VALUE}){
+            String id=limit==262144?"caller-low":"caller-high";
+            Slices probe=new Slices();NativeControlKernel.reasoning=probe;
+            JSONObject spec=reasoning(id).put("memoryBytes",1);
+            spec.getJSONObject("request").put("memory_bytes",limit);
+            runtime.submit(spec);
+            JSONObject done=awaitState(runtime,id,"completed");
+            long physical=done.getLong("memoryBytes"),slice=Math.min(physical,limit);
+            check(physical>=(32L<<20)&&done.getJSONObject("request").getLong("memory_bytes")==slice
+                &&spec.getJSONObject("request").getLong("memory_bytes")==limit,"Scheduler reservation and caller cap conflated: "+id);
+            check(probe.calls.size()==3&&successCount(runtime,id)==1,"Sliced grant lost a prefix or duplicated success: "+id);
+            for(JSONObject call:probe.calls)check(call.getLong("memory_bytes")==slice&&call.getLong("maximumWork")==65000,
+                "Admitted per-slice grant changed during replay: "+id);
+        }
+        String alias="counter-alias";JSONObject specAlias=reasoning(alias);
+        JSONObject requestAlias=specAlias.getJSONObject("request");requestAlias.remove("operation");
+        requestAlias.put("op","reasoning.counterfactual").put("memory_bytes",1024);
+        NativeControlKernel.reasoning=request->{
+            check("reasoning.counterfactual".equals(request.opt("operation"))&&request.getLong("memory_bytes")==1024,
+                "Counterfactual op alias lost its smaller caller cap");
+            throw new IllegalStateException("E_RESOURCE: proof records exceed memory grant");
+        };
+        runtime.submit(specAlias);
+        check("reasoning_resource".equals(awaitState(runtime,alias,"blocked").opt("blockKind")),
+            "Counterfactual grant did not stop as a resource block");
+        for(long limit:new long[]{9007199254740993L,Long.MAX_VALUE}){
+            String id="grant-exact-"+limit;JSONObject spec=reasoning(id);
+            spec.getJSONObject("request").put("maximumWork",new java.math.BigInteger(Long.toString(limit)));
+            Slices bounded=new Slices();NativeControlKernel.reasoning=bounded;runtime.submit(spec);
+            JSONObject done=awaitState(runtime,id,"completed");
+            check(done.getJSONObject("request").getLong("maximumWork")==limit&&bounded.calls.size()==3,
+                "Exact high integer lost across replay: "+limit);
+            for(JSONObject call:bounded.calls)check(call.getLong("maximumWork")==limit,"Native integer grant was rounded");
+        }
+        Slices probe=new Slices();NativeControlKernel.reasoning=probe;
+        for(String key:new String[]{"memory_bytes","maximumWork"}){
+            int n=0;
+            for(Object value:new Object[]{
+                new JSONObject("{\"n\":9223372036854775808}").get("n"),new java.math.BigInteger("9223372036854775808"),
+                new JSONObject("{\"n\":18446744073709551615}").get("n"),new java.math.BigInteger("18446744073709551616"),
+                new JSONObject("{\"n\":1.0}").get("n"),new JSONObject("{\"n\":1e1}").get("n"),
+                0,-1,1.25,"1024",true,JSONObject.NULL,new JSONArray(),new JSONObject()}){
+                String id="grant-invalid-"+key+"-"+(++n);JSONObject spec=reasoning(id);
+                spec.getJSONObject("request").put(key,value);
+                boolean rejected=false;try{runtime.submit(spec);}
+                catch(IllegalArgumentException invalid){rejected=("E_RESOURCE: positive integer "+key+" required").equals(invalid.getMessage());}
+                check(rejected&&task(runtime,id)==null,"Invalid caller grant admitted, coerced or overwritten: "+key+" "+value);
+            }
+        }
+        check(probe.calls.isEmpty(),"Malformed grants entered the native kernel");
+        NativeControlKernel.reasoning=null;
+    }
     private static void grantFailures(ControlCognitionRuntime runtime)throws Exception{
         int index=0;
         for(String error:new String[]{
@@ -175,6 +228,7 @@ public final class ControlRuntimeIntegrationTest {
         NativeControlKernel.reasoning=null;
     }
     private static void reasoningSlices(ControlCognitionRuntime runtime)throws Exception{
+        callerGrants(runtime);
         grantFailures(runtime);
         Slices probe=new Slices();NativeControlKernel.reasoning=probe;
         JSONObject direct=runtime.execute(reasoning("direct").getJSONObject("request"));

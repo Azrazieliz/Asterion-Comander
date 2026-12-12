@@ -11,6 +11,7 @@ import android.security.keystore.KeyProperties;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.MessageDigest;
@@ -181,10 +182,36 @@ public final class ControlCognitionRuntime {
             operation.equals("memory.recall")||operation.equals("ecosystem.discover")||operation.equals("ecosystem.capabilities")||operation.equals("architecture.sources")||operation.equals("architecture.source")||
             operation.equals("evolution.invoke")||operation.equals("evolution.inspect")||operation.equals("evolution.verify_current")||operation.equals("evolution.optimize")||operation.equals("competence.construct");
     }
+    private static long integralGrant(Object value){
+        if(value instanceof Byte||value instanceof Short||value instanceof Integer||value instanceof Long
+            ||(value instanceof BigInteger&&((BigInteger)value).bitLength()<=63))return ((Number)value).longValue();
+        return 0;
+    }
+    private static long positiveGroundedGrant(JSONObject supplied,JSONObject admitted,String field){
+        // Durable host grants must be exact JSON integers in 1..Long.MAX_VALUE.
+        // Android can parse a larger u64 as Double, then stringify it as
+        // Long.MAX_VALUE. Check both the caller and the copy, without coercion.
+        if(!supplied.has(field)&&!admitted.has(field))return Long.MAX_VALUE;
+        long value=integralGrant(supplied.opt(field));
+        if(value<=0||value!=integralGrant(admitted.opt(field)))
+            throw new IllegalArgumentException("E_RESOURCE: positive integer "+field+" required");
+        return value;
+    }
     public String submit(JSONObject specification)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         String operation=operation(request);requireDurableOperation(operation);long reservation=resourceReservation(request);
-        if(reservation>=0){spec.put("memoryBytes",reservation);request.put("memory_bytes",reservation);}else spec.remove("memoryBytes");
+        long memoryLimit=reservation;
+        if(grounded(operation)){
+            JSONObject supplied=specification.getJSONObject("request");
+            positiveGroundedGrant(supplied,request,"maximumWork");
+            memoryLimit=Math.min(reservation,positiveGroundedGrant(supplied,request,"memory_bytes"));
+        }
+        if(reservation>=0){
+            // Physical admission belongs to the scheduler. A smaller caller
+            // limit constrains each native slice, not the host or task lifetime.
+            spec.put("memoryBytes",reservation);
+            request.put("memory_bytes",memoryLimit);
+        }else spec.remove("memoryBytes");
         spec.put("replaySafe",pure(operation));
         if(operation.startsWith("evolution.")||operation.equals("competence.construct")){
             JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();
