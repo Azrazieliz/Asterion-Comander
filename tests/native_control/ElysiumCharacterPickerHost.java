@@ -46,6 +46,21 @@ public final class ElysiumCharacterPickerHost {
             check(screen.resolver.opens==1&&screen.resolver.closed==1&&screen.resolver.mode.equals("r"),"descriptor lifetime");
             var first=picker.selected();
             int[] initial=picker.image().argb;
+            if(args.length==2&&args[1].equals("glb-channels")){
+                new ElysiumCharacterSheetHost(picker).noRationalKeys(first);
+                new ElysiumCharacterSheetHost(picker).sample(first,500,"5 s");dispatch(screen);
+                check(picker.selected().timeline().seconds()==5.&&!java.util.Arrays.equals(initial,picker.image().argb),
+                    "imported sample did not update the picker");
+                var midpoint=picker.image();
+                picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
+                new ElysiumCharacterSheetHost(picker).modelAction(picker.selected(),true,true).run();dispatch(screen);
+                check(picker.selected().timeline().phase()==500&&picker.selected().timeline().seconds()==5.
+                        &&midpoint!=picker.image()&&java.util.Arrays.equals(midpoint.argb,picker.image().argb),
+                    "imported source time changed across the independent drawing");
+                check(screen.resolver.opens==4&&screen.resolver.closed==4,"imported clip leaked a descriptor");
+                System.out.println("K01 picker doubles + actual JNI: imported 5 s pose, drawing, exact foreground pose resume PASS");
+                return;
+            }
             if(args.length==2&&args[1].equals("resources")){
                 check(initial[288*416+208]==0xffff0000&&initial[0]==0&&first.timeline().clips().isEmpty(),
                     "picker did not bind the authored GLB");

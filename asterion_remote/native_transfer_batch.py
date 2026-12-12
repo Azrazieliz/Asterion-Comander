@@ -108,12 +108,12 @@ def _prepare(data,safe_path,pairing,max_upload):
             raise HTTPException(422,"Choose an existing authorized Windows directory") from exc
         if len(set(data.export_ids))!=len(data.export_ids):
             raise HTTPException(409,"Duplicate prepared export in batch")
-        offered=transfer.list_phone_exports()["exports"]
-        offers={item["id"]:item for item in offered}
+        inventory=transfer.list_phone_exports()
+        offers={item["id"]:item for item in inventory["exports"]}
         for export_id in data.export_ids:
             meta=offers.get(export_id)
             if meta is None:
-                raise HTTPException(409,"A selected prepared export expired or was revoked")
+                raise HTTPException(409,transfer._missing_export_detail(inventory))
             name=_windows_filename(meta["name"])
             path=folder/name
             if _path(safe_path,str(path))!=path or path.exists() or path.is_symlink():

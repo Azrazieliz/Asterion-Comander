@@ -39,6 +39,7 @@ class Peer:
         self.started=[];self.finished=[];self.received={};self.plans={}
         self.reads=[];self.list_calls=0;self.lose_start=False;self.change_export=False
         self.exports={}
+        self.unavailable_count=None
         self.export_bytes={}
         for i,(name,data) in enumerate(DATA.items()):
             self.offer(str(i+1)*32,name,data)
@@ -59,6 +60,7 @@ class Peer:
                 exports=[dict(row) for row in self.exports.values()]
                 if self.change_export and self.list_calls>1:exports[0]["sha256"]="f"*64
                 value={"ok":True,"exports":exports}
+                if self.unavailable_count is not None:value["unavailable_count"]=self.unavailable_count
             else:
                 assert path=="/transfer/export/chunk"
                 ident=args["export_id"];meta=self.exports[ident]
@@ -196,6 +198,28 @@ def test_reverse_batch_refuses_same_path_replacement_after_durable_admission(env
     assert "destination_parent_key" not in row["children"][0]
     assert peer.list_calls==1 and not peer.reads
     assert list(dest.iterdir())==list(original.iterdir())==[]
+
+
+@pytest.mark.parametrize("count", [None, 0], ids=["legacy", "complete"])
+def test_phone_inventory_preserves_only_an_explicit_unavailable_count(env, count):
+    peer, *_ = env
+    peer.unavailable_count = count
+    result = t.list_phone_exports()
+    assert result["exports"] == list(peer.exports.values())
+    if count is None:
+        assert "unavailable_count" not in result
+    else:
+        assert result["unavailable_count"] == 0
+    assert peer.list_calls == 1 and not peer.reads
+
+
+@pytest.mark.parametrize("count", [True, -1, "1", 1 << 31])
+def test_phone_inventory_does_not_infer_a_count_from_invalid_metadata(env, count):
+    peer, *_ = env
+    peer.unavailable_count = count
+    with pytest.raises(HTTPException) as exc:
+        t.list_phone_exports()
+    assert exc.value.status_code == 503 and peer.list_calls == 1 and not peer.reads
 
 
 def test_reverse_batch_actual_multichunk_and_zero_byte_publication(env):

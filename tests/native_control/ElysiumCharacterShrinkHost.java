@@ -9,6 +9,26 @@ public final class ElysiumCharacterShrinkHost {
         var base=ElysiumCharacter.project(0,request);
         if(!selection.accept(request,base)||base.mode()!=ElysiumCharacter.MODEL)
             throw new AssertionError("Shrunk JNI host did not display the signed input");
+        if(args.length==2&&args[1].equals("glb-channels")){
+            var clips=base.timeline().clips();
+            if(clips.size()!=1||clips.get(0).start()!=4.||clips.get(0).end()!=6.||clips.get(0).keys()!=0)
+                throw new AssertionError("Imported clock lost its original interval or claimed rational keys");
+            var middle=selection.sample(0,500);
+            var posed=ElysiumCharacter.project(0,middle);
+            if(!selection.accept(middle,posed)||posed.timeline().seconds()!=5.||posed.timeline().key()!=-1
+                    ||java.util.Arrays.equals(base.argb(),posed.argb()))
+                throw new AssertionError("Imported midpoint did not change the rendered geometry");
+            var last=selection.sample(0,1000);
+            var end=ElysiumCharacter.project(0,last);
+            if(!selection.accept(last,end)||end.timeline().seconds()!=6.)
+                throw new AssertionError("Imported endpoint was lost");
+            for(int i=0;i<base.argb().length;i++){
+                if(end.argb()[i]!=base.argb()[base.argb().length-1-i])
+                    throw new AssertionError("The imported 180 degree terminal surface did not match");
+            }
+            System.out.println("K01 actual JNI: signed glTF FLOAT rotation/scale from 4 to 6 s, changed 5 s pose, nonwrapped endpoint PASS");
+            return;
+        }
         if(args.length==2&&args[1].equals("resources")){
             if(!base.timeline().clips().isEmpty()||base.width()!=416||base.height()!=576
                     ||base.argb()[288*416+208]!=0xffff0000||base.argb()[0]!=0)

@@ -980,7 +980,7 @@ def cancel_transfer(key: str):
 
 # Reverse transfer uses the SAME queue, pairing, receipt ledger and transport.
 # The phone is the source authority; Windows never supplies an Android path.
-def _export_list(client):
+def _export_inventory(client):
     response=client.export_read("/transfer/export/list",{})
     response.raise_for_status()
     body=response.json()
@@ -1001,7 +1001,22 @@ def _export_list(client):
             raise ValueError("Invalid prepared export metadata")
         if row["id"] in seen: raise ValueError("Duplicate prepared export identity")
         seen.add(row["id"])
-    return entries
+    inventory={"exports":entries}
+    # Android omits unreadable records from exports. Only carry its
+    # aggregate hint; legacy phones did not report this field.
+    if "unavailable_count" in body:
+        count=body["unavailable_count"]
+        if type(count) is not int or not 0<=count<(1<<31):
+            raise ValueError("Invalid unavailable export count")
+        inventory["unavailable_count"]=count
+    return inventory
+
+
+def _missing_export_detail(inventory):
+    if inventory.get("unavailable_count"):
+        return "Selected phone export unavailable. The phone could not list every prepared file."
+    return "Selected phone export not listed. It may have expired or been revoked."
+
 
 def list_phone_exports():
     paired=phone_pairing()
@@ -1010,7 +1025,8 @@ def list_phone_exports():
         with httpx.Client(timeout=httpx.Timeout(12.0,connect=3.0),trust_env=False,follow_redirects=False) as http:
             client=_TransferTransport(http,paired["base_url"],paired["token"],phone_pairing)
             client.route="native-wss"
-            return {"ok":True,"exports":_export_list(client),"transport":client.route}
+            inventory=_export_inventory(client)
+            return {"ok":True,**inventory,"transport":client.route}
     except (httpx.HTTPError,ValueError,TypeError) as exc:
         raise HTTPException(503,"Prepared phone exports unavailable: "+type(exc).__name__) from exc
 
@@ -1186,9 +1202,9 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                     "direction":"phone_to_pc","transport":row.get("transport","unknown"),
                     "reconciled_local":True})
                 return
-            offered=_export_list(route)
-            meta=next((x for x in offered if x["id"]==row["export_id"]),None)
-            if meta is None:raise ValueError("Selected phone export expired or was revoked")
+            inventory=_export_inventory(route)
+            meta=next((x for x in inventory["exports"] if x["id"]==row["export_id"]),None)
+            if meta is None:raise ValueError(_missing_export_detail(inventory))
             size,digest=meta["size"],meta["sha256"]
             if expected_export is not None and (meta["name"],size,digest)!=expected_export:
                 raise ValueError("Prepared export changed since batch admission")

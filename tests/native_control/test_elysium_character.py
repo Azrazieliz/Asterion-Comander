@@ -190,12 +190,17 @@ final class ElysiumCharacterSheetHost {
         if(!position.label.contains("key 2 of 3")||characters.busy())throw new AssertionError("wrong key or premature open");
         dialog.positive.onClick(dialog,0);
     }
-    void sample(ElysiumCharacter.Selected expected,int phase){
+    void noRationalKeys(ElysiumCharacter.Selected expected){
+        chooseCharacterSample(expected,true);
+        if(dialog!=null||characters.busy())throw new AssertionError("imported FLOAT clip offered exact rational keys");
+    }
+    void sample(ElysiumCharacter.Selected expected,int phase){sample(expected,phase,"1.5 s");}
+    void sample(ElysiumCharacter.Selected expected,int phase,String seconds){
         chooseCharacterSample(expected);
         if(dialog==null||position==null||position.getProgress()!=expected.timeline().nearestPhase())
             throw new AssertionError("motion dialog did not open at the current phase");
         position.setProgress(phase);
-        if(!position.label.contains("1.5 s")||characters.busy())throw new AssertionError("phase not labelled or loaded too early");
+        if(!position.label.contains(seconds)||characters.busy())throw new AssertionError("phase not labelled or loaded too early");
         dialog.positive.onClick(dialog,0);
     }
 """ + activity[start:end] + "}"
@@ -228,7 +233,7 @@ def run_shrunk(out, library, r8, defaults, *options):
 
 
 def run_host(out, library=None, *options):
-    if options and (options != ("resources",) or not library):
+    if options and (options not in (("resources",), ("glb-channels",)) or not library):
         raise ValueError("Unexpected K01 fixture")
     files = []
     doubles = dict(DOUBLES)

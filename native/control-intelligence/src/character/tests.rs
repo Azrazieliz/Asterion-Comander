@@ -68,11 +68,11 @@ const PLATE_PNG:&[u8]=&[
     255,0,0,255,255,255,255,0,255,255,0,0,0,0,162,119,11,245,233,170,208,243,0,0,0,0,73,69,78,68,
     174,66,96,130
 ];
-fn signed_surface_glb()->Vec<u8>{
+fn signed_surface_glb(with_channels:bool)->Vec<u8>{
     let mut buffer=Vec::new();
     for position in [-1f32,-1.,0.,1.,-1.,0.,0.2,1.,0.]{buffer.extend(position.to_le_bytes());}
     for index in 0u32..3{buffer.extend(index.to_le_bytes());}
-    let mut scene=serde_json::to_vec(&json!({
+    let mut document=json!({
         "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
         "nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
         "buffers":[{"byteLength":buffer.len()}],"bufferViews":[
@@ -81,7 +81,31 @@ fn signed_surface_glb()->Vec<u8>{
             {"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}],
         "extensionsUsed":["KHR_materials_unlit"],
         "materials":[{"extensions":{"KHR_materials_unlit":{}},"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}]
-    })).unwrap();
+    });
+    if with_channels{
+        // Actual glTF FLOAT accessors. A nonzero source epoch, changing X
+        // scale and Z rotation make a shifted, static or wrapped pose visible.
+        let s=std::f32::consts::FRAC_1_SQRT_2;
+        for (kind,samples) in [
+            ("SCALAR",vec![4f32,5.,6.]),
+            ("VEC3",vec![1.,1.,1.,0.375,1.,1.,1.,1.,1.]),
+            ("VEC4",vec![0.,0.,0.,1.,0.,0.,s,s,0.,0.,1.,0.]),
+        ]{
+            let views=document["bufferViews"].as_array_mut().unwrap();
+            let index=views.len();
+            views.push(json!({"buffer":0,"byteOffset":buffer.len(),"byteLength":4*samples.len()}));
+            let mut accessor=json!({"bufferView":index,"componentType":5126,"count":3,"type":kind});
+            if kind=="SCALAR"{accessor["min"]=json!([4.]);accessor["max"]=json!([6.]);}
+            document["accessors"].as_array_mut().unwrap().push(accessor);
+            for sample in samples{buffer.extend(sample.to_le_bytes());}
+        }
+        document["buffers"][0]["byteLength"]=json!(buffer.len());
+        document["animations"]=json!([{
+            "samplers":[{"input":2,"output":3,"interpolation":"LINEAR"},{"input":2,"output":4,"interpolation":"LINEAR"}],
+            "channels":[{"sampler":0,"target":{"node":0,"path":"scale"}},
+                {"sampler":1,"target":{"node":0,"path":"rotation"}}]}]);
+    }
+    let mut scene=serde_json::to_vec(&document).unwrap();
     while scene.len()%4!=0{scene.push(b' ');}
     let mut out=b"glTF".to_vec();
     out.extend(2u32.to_le_bytes());out.extend(((28+scene.len()+buffer.len())as u32).to_le_bytes());
@@ -108,8 +132,11 @@ fn add_resource(q:&mut Value,id:&str,mime:&str,raw:&[u8])->Value{
     json!({"resource":id,"mime":mime,"bytes":raw.len(),"sha256":sha})
 }
 fn binary_fixture(path:&Path,change:impl FnOnce(&mut Value)){
+    binary_surface(path,false,change)
+}
+fn binary_surface(path:&Path,with_channels:bool,change:impl FnOnce(&mut Value)){
     fixture(path,|q|{
-        let mut model=add_resource(q,&object(7),"model/gltf-binary",&signed_surface_glb());
+        let mut model=add_resource(q,&object(7),"model/gltf-binary",&signed_surface_glb(with_channels));
         model["frame"]=json!("native");model["units"]=json!("m");
         let mut plate=add_resource(q,&object(8),"image/png",PLATE_PNG);
         plate["width"]=json!(3);plate["height"]=json!(2);plate["independent"]=json!(true);
@@ -140,6 +167,40 @@ fn binary_resources_render_original_glb_and_png_across_chunks(){
         [0xffff0000,0xff00ff00,0xff0000ff,0xff00ffff,0xffff00ff,0]);
     assert_eq!(fs::read(&path).unwrap(),before);
     assert_eq!(c.host.load(Ordering::Acquire),0);
+}
+
+#[test]
+fn original_glb_channel_clock_rotates_and_scales_the_actual_visible_surface(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("channels.asterion");
+    binary_surface(&path,true,|_|{});
+    let before=fs::read(&path).unwrap();
+    let c=Signal::default();
+    let base=display(&path,AUTO,"",0.,&c).unwrap();
+    assert_eq!(base.timeline.windows,vec![0.,4.,6.,0.],"float accessors are not native rational keys");
+    let sample=|phase,key|project(&path,MODEL,&base.revision,0.,
+        Sample{representation:&base.representation,clip:0,phase,key},&c);
+    assert!(sample(0,0).is_err(),"an imported clock cannot claim native key authority");
+    let start=sample(0,-1).unwrap();
+    let center=sample(500,-1).unwrap();
+    let end=sample(1000,-1).unwrap();
+    assert_eq!([start.timeline.seconds,center.timeline.seconds,end.timeline.seconds],[4.,5.,6.]);
+    let extent=|pixels:&Pixels|{
+        let (mut x0,mut y0,mut x1,mut y1)=(pixels.width,pixels.height,0,0);
+        for (offset,pixel) in pixels.argb.iter().enumerate(){
+            if (*pixel as u32)>>24==0{continue;}
+            let (x,y)=(offset as u32%pixels.width,offset as u32/pixels.width);
+            x0=x0.min(x);x1=x1.max(x);y0=y0.min(y);y1=y1.max(y);
+        }
+        (x1+1-x0,y1+1-y0)
+    };
+    let (w,h)=extent(&start.pixels);
+    let (mw,mh)=extent(&center.pixels);
+    assert!(w.abs_diff(h)<=2&&mw>2*mh,"X scale at a 90 degree Z rotation must compress the visible height");
+    assert!(start.pixels.argb==base.pixels.argb&&end.pixels.argb!=base.pixels.argb);
+    assert!(start.pixels.argb.iter().rev().eq(end.pixels.argb.iter()),
+        "the authored 180 degree endpoint was not the flipped start surface");
+    assert_eq!(fs::read(&path).unwrap(),before);
 }
 
 #[test]
@@ -266,6 +327,15 @@ fn jni_projects_bound_binary_resources_from_one_descriptor(){
     let before=fs::read(&path).unwrap();
     run_jni(&path,&["resources"]);
     assert_eq!(fs::read(&path).unwrap(),before);
+}
+
+#[test]
+#[ignore="Run after cargo build --lib, setting CONTROL_CHARACTER_TEST_LIBRARY to the absolute cdylib path"]
+fn jni_projects_authored_glb_rotation_and_scale(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("channels.asterion");
+    binary_surface(&path,true,|_|{});
+    run_jni(&path,&["glb-channels"]);
 }
 
 fn run_jni(path:&Path,options:&[&str]){
