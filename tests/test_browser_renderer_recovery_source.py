@@ -212,10 +212,10 @@ class ToolbarRecovery {
 def test_both_regular_session_sources_use_the_typed_recovery_gate_before_restore():
     state = section("ArrayList<String> restoredUrls=", "loadHomeWallpaper();")
     assert 'saved.containsKey("renderer_recovery")' in state
-    assert "restoreTab(url,BrowserNavigationPolicy.bundleRecovery(hasRecovery,restoredUrls.size(),recovery,index))" in state
+    assert "if(!restoreInitialTab(url,BrowserNavigationPolicy.bundleRecovery(hasRecovery,restoredUrls.size(),recovery,index)))return;" in state
     disk = section("private void restorePersistedTabs()", "private String currentCommittedPageLink()")
     assert 'browserPrefs.contains("renderer_recovery")' in disk
-    assert "BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length()," in disk
+    assert "if(!restoreInitialTab(stored.optString(i,START),BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length()," in disk
     assert "recovery.length()" in disk and "recovery.opt(i)" in disk
     assert "recovery.optBoolean" not in disk
 
@@ -266,6 +266,7 @@ class RecoveryCheckpoint {
     }
 """ + method("private static final class BrowserTab {", "\n}") + """
     List<BrowserTab> tabs=new ArrayList<>();
+    boolean interruptedRestore;
     android.view.ViewGroup viewport=new android.view.ViewGroup();
     int active;
     static class SiteRequest {BrowserTab tab;}

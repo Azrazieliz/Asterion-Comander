@@ -209,6 +209,66 @@ def test_reverse_batch_actual_multichunk_and_zero_byte_publication(env):
     assert peer.reads==previous
 
 
+@pytest.mark.parametrize("hold_receive", [False, True], ids=["send-last", "receive-last"])
+def test_opposite_directions_keep_same_name_and_size_receipts_independent(env, monkeypatch, hold_receive):
+    """Both inline workers share the real queue/ledger. Hold one before publication."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    peer, safe, source, dest, forward, _ = env
+    name, export_id = "two.bin", "2" * 32
+    incoming = DATA[name]
+    outgoing = incoming[::-1]
+    (source / name).write_bytes(outgoing)
+    send_id, receive_id = b._child_id(BATCH, 0), t.export_receive_id(export_id, dest / name)
+    held, other = (receive_id, send_id) if hold_receive else (send_id, receive_id)
+    jobs = {
+        send_id: lambda: b.start(forward(name), safe),
+        receive_id: lambda: t.start_export_receive(
+            t.ExportReceiveRequest(export_id=export_id, pc_path=str(dest / name)), safe),
+    }
+    waiting, release = threading.Event(), threading.Event()
+    update = t._update
+
+    def observe(key, **changes):
+        update(key, **changes)
+        if key == held and changes.get("state") == "verifying":
+            waiting.set()
+            assert release.wait(10), "Opposite transfer did not settle"
+
+    monkeypatch.setattr(t, "_update", observe)
+    with ThreadPoolExecutor(max_workers=1) as callers:
+        pending = callers.submit(jobs[held])
+        try:
+            assert waiting.wait(5), "Transfer never reached verification"
+            jobs[other]()
+            active, done = t.transfer_status(held), t.transfer_status(other)
+            assert active["state"] == "verifying" and active["worker_active"] and not active["result"]
+            assert done["state"] == "completed" and not done["worker_active"] and done["result"]["verified"]
+            assert active["bytes_sent"] == done["bytes_sent"] == len(incoming)
+            assert active["sha256"] != done["sha256"]
+            if hold_receive:
+                assert not (dest / name).exists() and peer.finished == [send_id]
+                assert b.status(BATCH)["files_verified"] == 1
+            else:
+                assert (dest / name).read_bytes() == incoming and not peer.finished
+                assert b.status(BATCH)["files_verified"] == 0
+        finally:
+            release.set()
+        pending.result(timeout=5)
+
+    assert not t._cancels and not t._active_sources
+    t._jobs.clear()
+    for ident, direction, payload in [(send_id, "pc_to_phone", outgoing), (receive_id, "phone_to_pc", incoming)]:
+        row = t.transfer_status(ident)
+        assert row["source"] == "durable_transfer_receipt" and row["state"] == "completed"
+        assert row["direction"] == direction and row["result"]["sha256"] == hashlib.sha256(payload).hexdigest()
+    assert b.status(BATCH)["files_verified"] == 1
+    assert peer.started == peer.finished == [send_id] and bytes(peer.received[send_id]) == outgoing
+    assert peer.list_calls == 1 and peer.reads == [(export_id, 0), (export_id, t.CHUNK)]
+    assert (source / name).read_bytes() == outgoing and (dest / name).read_bytes() == incoming
+
+
 def test_batch_preflight_refuses_invalid_file_before_any_dispatch(env):
     peer,safe,source,_,forward,_=env
     with pytest.raises(HTTPException) as exc:b.start(forward("one.bin","missing.bin"),safe)

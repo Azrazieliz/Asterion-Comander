@@ -267,6 +267,10 @@ public final class AssistantCalculatorTest {
         comparisonTruth("65.11","65.9","65.11 < 65.9","<","<=","≤","!=","≠");
         comparisonTruth("−65.11","−65.9","-65.11 > -65.9",">",">=","≥","!=","≠");
         comparisonTruth("65.110","65.11","65.11 = 65.11","=","==","<=","≤",">=","≥");
+        // A double would collapse each distinct pair to one integer, infinity or zero.
+        comparisonTruth("2^53+1","2^53","9007199254740993 > 9007199254740992",">",">=","≥","!=","≠");
+        comparisonTruth("100000^100","10000^100","100E+498 > 10E+399",">",">=","≥","!=","≠");
+        comparisonTruth("100000^-100","10000^-100","10E-501 < 100E-402","<","<=","≤","!=","≠");
         AssistantCalculator.DirectReceipt compare=AssistantCalculator.directQuestion("Is 2^3 greater than or equal to 8?");
         if(compare==null||!compare.verified||!compare.answer.contains("Yes. 8 = 8"))throw new AssertionError("Comparison");
         compare=AssistantCalculator.directQuestion("2.5 × 4 ≥ 11");

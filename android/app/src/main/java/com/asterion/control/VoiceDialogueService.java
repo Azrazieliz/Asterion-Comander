@@ -830,7 +830,10 @@ public final class VoiceDialogueService extends Service {
     double r=((Number)rate).doubleValue(),p=((Number)pitch).doubleValue();
     if(!Double.isFinite(r)||r<0.85||r>1.15||!Double.isFinite(p)||p<0.90||p>1.10)
       throw new IllegalArgumentException("Rate must be 0.85–1.15 and pitch 0.90–1.10");
-    if("speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase))
+    // A caller can still hold this service after Stop, and a pending Talk or
+    // Test owns its exchange before Android finishes speaker initialization.
+    if(active!=this||ownerStopping)throw new IllegalStateException("Enable voice session first");
+    if(startup.pending()!=null||"speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase))
       throw new IllegalStateException("Finish current spoken exchange before changing voice");
     naturalRate=(float)r;naturalPitch=(float)p;
     getSharedPreferences(VOICE_PREFS,MODE_PRIVATE).edit()

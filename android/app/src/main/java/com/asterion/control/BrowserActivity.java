@@ -305,7 +305,7 @@ public final class BrowserActivity extends Activity {
             int index=0;
             for(String url:restoredUrls){
                 if(tabs.size()>=MAX_TABS)break;
-                restoreTab(url,BrowserNavigationPolicy.bundleRecovery(hasRecovery,restoredUrls.size(),recovery,index));
+                if(!restoreInitialTab(url,BrowserNavigationPolicy.bundleRecovery(hasRecovery,restoredUrls.size(),recovery,index)))return;
                 index++;
             }
             if(!tabs.isEmpty()){
@@ -321,6 +321,7 @@ public final class BrowserActivity extends Activity {
                 showTab(selected);
             }
         }
+        if(interruptedRestore)return;
         // A reviewed search on cold launch owns the initial surface. Do not
         // first display and load a previous page or create a spare Home tab.
         if(saved==null)consumeAssistantSearch(getIntent());
@@ -2409,6 +2410,7 @@ public final class BrowserActivity extends Activity {
         return BrowserNavigationPolicy.sessionUrl(value);
     }
     private void persistTabs(){
+        if(interruptedRestore)return;
         JSONArray saved=new JSONArray(),recovery=new JSONArray();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
             saved.put(safeSessionUrl(tab.completedRestoreUrl));recovery.put(tab.manualCheckpoint);
@@ -2470,8 +2472,8 @@ public final class BrowserActivity extends Activity {
                 catch(org.json.JSONException|ClassCastException corrupt){/* Ambiguous data cannot authorize replay. */}
             }
             for(int i=0;i<stored.length()&&tabs.size()<MAX_TABS;i++){
-                restoreTab(stored.optString(i,START),BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length(),
-                    recovery==null?0:recovery.length(),recovery==null?null:recovery.opt(i)));
+                if(!restoreInitialTab(stored.optString(i,START),BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length(),
+                    recovery==null?0:recovery.length(),recovery==null?null:recovery.opt(i))))return;
             }
             if(!tabs.isEmpty()){
                 // Remember the previous selection even if a reviewed search
@@ -2480,6 +2482,18 @@ public final class BrowserActivity extends Activity {
                 regularSelectionOrder.add(tabs.get(previous));
             }
         }catch(Exception ignored){}
+    }
+    // An unavailable WebView during startup must not turn a restored
+    // prefix (or a new Home tab) into the owner's entire saved session.
+    private boolean interruptedRestore;
+    private boolean restoreInitialTab(String url,boolean manual){
+        try{restoreTab(url,manual);return true;}
+        catch(RuntimeException unavailable){
+            interruptedRestore=true;
+            notice("Could not reopen all tabs. Saved session kept. Reopen Browser to retry.");
+            finish();
+            return false;
+        }
     }
     private String currentCommittedPageLink(){
         BrowserTab tab=current();
@@ -3194,6 +3208,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onStart(){
         super.onStart();
+        if(interruptedRestore)return;
         activeBrowser=this;
         if(current()==null){
             if(tabs.isEmpty())newTab();
@@ -3212,6 +3227,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        if(interruptedRestore)return;
         ArrayList<String> urls=new ArrayList<>();
         ArrayList<Integer> recovery=new ArrayList<>(),desktop=new ArrayList<>();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){

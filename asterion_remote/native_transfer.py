@@ -359,6 +359,10 @@ def finalize_verified_android_transfer(
                 probe=client.get(base+"/transfer/status/"+transfer_id,
                                  headers=headers)
                 probe.raise_for_status()
+            except (json.JSONDecodeError,UnicodeDecodeError) as exc:
+                # The native envelope decodes inside get(), before probe.json().
+                # As on Wi-Fi, an unreadable status cannot prove publication failed.
+                raise _AndroidReceiptUnverified("android_transfer_status_invalid") from exc
             except (httpx.TransportError,httpx.TimeoutException):
                 publish_state("outcome_unknown")
                 continue

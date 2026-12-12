@@ -385,6 +385,75 @@ def run_json_fixture(tmp_path, name, program):
                    check=True, timeout=15)
 
 
+def test_interrupted_tab_restore_never_replaces_the_prior_session_with_a_prefix(tmp_path):
+    source = SRC.read_text(encoding="utf-8")
+    policy = SRC.with_name("BrowserNavigationPolicy.java").read_text(encoding="utf-8")
+    gates = policy[policy.index("static boolean bundleRecovery("):policy.index("static boolean allowPopup(")]
+    restore = source[source.index("ArrayList<String> restoredUrls="):source.index("loadHomeWallpaper();")]
+    methods = source[source.index("private void persistTabs()"):source.index("private String currentCommittedPageLink()")]
+    start = area(source, "super.onStart();", "@Override protected void onStop()")
+    save = area(source, "super.onSaveInstanceState(out);", "ArrayList<String> urls=")
+    run_json_fixture(tmp_path, "PartialSession", """
+import java.util.*;
+import org.json.*;
+class PartialSession {
+    static final int MAX_TABS=8;
+    static final String START="about:blank";
+    static class BrowserNavigationPolicy {
+""" + gates + """
+    }
+    class BrowserTab {String privateProfile,completedRestoreUrl;boolean manualCheckpoint,desktop;}
+    List<BrowserTab> tabs=new ArrayList<>(),regularSelectionOrder=new ArrayList<>();
+    int failAt,actions;
+    boolean finished,reported;
+    PartialSession activeBrowser,browserPrefs=this;
+    ArrayList<String> routes=new ArrayList<>(List.of("https://reader.example.test/a","https://reader.example.test/b",START));
+    ArrayList<String> getStringArrayList(String key){return routes;}
+    ArrayList<Integer> getIntegerArrayList(String key){return new ArrayList<>(List.of(0,1,0));}
+    boolean containsKey(String key){return key.equals("renderer_recovery");}
+    boolean contains(String key){return containsKey(key);}
+    String getString(String key,String fallback){return key.equals("tabs")?new JSONArray(routes).toString():"[false,true,false]";}
+    int getInt(String key,int fallback){return 1;}
+    String safeSessionUrl(String url){return url;}
+    PartialSession edit(){throw new AssertionError("Overwrote previous session");}
+    PartialSession putString(String key,String value){return this;}
+    PartialSession putInt(String key,int value){return this;}
+    void apply(){}
+    void finish(){finished=true;}
+    void notice(String x){reported=true;}
+    Object getIntent(){return null;}
+    void consumeAssistantSearch(Object intent){actions++;}
+    BrowserTab current(){return null;}
+    void showTab(int i){actions++;}
+    void newTab(){actions++;}
+    void restoreTab(String address,boolean manual){
+        if(tabs.size()==failAt)throw new IllegalStateException("View unavailable");
+        BrowserTab item=new BrowserTab();item.completedRestoreUrl=address;item.manualCheckpoint=manual;tabs.add(item);
+    }
+    void open(PartialSession saved){
+""" + restore + """
+    }
+    void start(){
+""" + start + """
+    void save(){
+""" + save + """
+        throw new AssertionError("Saved an incomplete rotation");
+    }
+""" + methods + """
+    void check(int slot,boolean rotation){
+        failAt=slot;
+        open(rotation?this:null);
+        start();persistTabs();save();
+        if(!finished||!reported||activeBrowser!=null||actions!=0||tabs.size()!=slot)
+            throw new AssertionError("Partial session exposed or resumed");
+    }
+    public static void main(String[] args){
+        for(int i=0;i<3;i++)for(boolean rotation:new boolean[]{false,true})new PartialSession().check(i,rotation);
+    }
+}
+""")
+
+
 def test_clear_history_confirms_over_the_same_filtered_library(tmp_path):
     source = SRC.read_text(encoding="utf-8")
     rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory(")

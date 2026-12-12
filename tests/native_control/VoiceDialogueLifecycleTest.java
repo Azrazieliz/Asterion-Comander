@@ -58,6 +58,49 @@ public final class VoiceDialogueLifecycleTest {
             "Invalid pair overwrote owner style: "+after.getDouble("rate")+", "+after.getDouble("pitch"));
         require(rejected&&TextToSpeech.styleChanges==changes,"Invalid pair was accepted or reached the speaker");
     }
+    private static void styleGate(String mode)throws Exception{
+        boolean pending=mode.startsWith("style_gate_pending_"),destroyed=false;
+        service.prefs.edit().putBoolean(VoiceDialogueService.MUSIC_SAFE_MIGRATION_PREF,true)
+            .putFloat("rate",0.93f).putFloat("pitch",1.07f).apply();
+        service.onCreate();send(new Intent("START"));
+        try{
+            if(!pending)Handler.flush();
+            switch(mode){
+                case "style_gate_pending_talk":send(new Intent("TALK"));break;
+                case "style_gate_pending_test":send(new Intent("TEST"));break;
+                case "style_gate_stop":stop();break;
+                case "style_gate_worker_stop":
+                    android.os.Looper.worker=true;
+                    try{VoiceDialogueService.stopFromOwnerApi(service);}
+                    finally{android.os.Looper.worker=false;}
+                    break;
+                case "style_gate_destroyed":service.onDestroy();destroyed=true;break;
+                case "style_gate_speaking":queuedQuestion();break;
+                case "style_gate_listening":queuedQuestion();start();done();break;
+                case "style_gate_processing":queuedQuestion();start();done();SpeechRecognizer.events.onEndOfSpeech();break;
+                default:throw new AssertionError("Unexpected voice settings gate");
+            }
+            JSONObject before=service.report();
+            require(before.getBoolean("foreground_audio_waiting_for_speaker")==pending,"Unexpected startup state");
+            if(mode.contains("stop")||destroyed)require(!before.getBoolean("enabled"),"Stop did not take effect");
+            else if(!pending)require(mode.endsWith(before.getString("phase")),"Missing in-flight audio fixture");
+            int changes=TextToSpeech.styleChanges;
+            boolean rejected=false;
+            try{service.configureVoiceSettings(new JSONObject().put("rate",1).put("pitch",1));}
+            catch(IllegalStateException expected){rejected=true;}
+            JSONObject after=service.report();
+            require(after.getDouble("speech_rate")==0.93&&after.getDouble("speech_pitch")==1.07
+                &&service.prefs.getFloat("rate",0)==0.93f&&service.prefs.getFloat("pitch",0)==1.07f,
+                "Late style request overwrote settings while "+before.getString("phase"));
+            require(rejected&&TextToSpeech.styleChanges==changes&&before.getString("phase").equals(after.getString("phase")),
+                "Out-of-turn style request reached the speaker or replaced the current turn");
+            if(pending){
+                Handler.flush();
+                require(TextToSpeech.queued==1&&!service.report().getBoolean("foreground_audio_waiting_for_speaker"),
+                    "Rejecting settings lost the previously admitted Talk or Test");
+            }
+        }finally{if(!destroyed)service.onDestroy();Handler.flush();}
+    }
     private static void queuedQuestion()throws Exception{
         service.ask("fixture","fr-FR","host-request");Handler.flush();
     }
@@ -83,6 +126,7 @@ public final class VoiceDialogueLifecycleTest {
             "Permission suspension changed the owner's saved wake decision");
     }
     public static void main(String[] args)throws Exception{
+        if(args[0].startsWith("style_gate_")){styleGate(args[0]);return;}
         create(args[0].startsWith("ambient_")||args[0].equals("speaker_then_ambient")||args[0].equals("blank_ambient")||args[0].equals("wake_release_race"));
         try{
             if(args[0].startsWith("style_reject_")){rejectedStyle(args[0]);return;}

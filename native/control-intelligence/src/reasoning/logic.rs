@@ -99,50 +99,6 @@ fn known_key(a: &Atom, h: bool) -> String {
         serde_json::to_string(a).unwrap()
     )
 }
-fn bind(
-    pattern: &Atom,
-    ground: &Atom,
-    existing: &BTreeMap<String, String>,
-) -> Option<BTreeMap<String, String>> {
-    if pattern.predicate != ground.predicate
-        || pattern.negative != ground.negative
-        || pattern.args.len() != ground.args.len()
-    {
-        return None;
-    }
-    let mut bindings = existing.clone();
-    for (p, g) in pattern.args.iter().zip(&ground.args) {
-        if p.starts_with('?') {
-            if let Some(prior) = bindings.get(p) {
-                if prior != g {
-                    return None;
-                }
-            } else {
-                bindings.insert(p.clone(), g.clone());
-            }
-        } else if p != g {
-            return None;
-        }
-    }
-    Some(bindings)
-}
-fn instantiate(a: &Atom, b: &BTreeMap<String, String>) -> Result<Atom, String> {
-    Ok(Atom {
-        predicate: a.predicate.clone(),
-        negative: a.negative,
-        args: a
-            .args
-            .iter()
-            .map(|x| {
-                if x.starts_with('?') {
-                    b.get(x).cloned().ok_or("E_PROOF: unbound variable".into())
-                } else {
-                    Ok(x.clone())
-                }
-            })
-            .collect::<Result<Vec<_>, String>>()?,
-    })
-}
 fn parse(request: &Value) -> Result<(Vec<Fact>, Vec<Rule>), String> {
     let facts: Vec<Fact> = serde_json::from_value(field(request, "facts")?.clone())
         .map_err(|e| format!("E_INPUT: facts: {e}"))?;
@@ -246,7 +202,12 @@ fn replay(
     Ok(known)
 }
 mod certificate;
+mod join;
+#[cfg(test)]
+mod join_tests;
+mod work;
 pub(super) use certificate::verify;
+use work::Work;
 
 fn input_digest(facts: &[Fact], rules: &[Rule]) -> String {
     asterion_store::persistence::hash(
@@ -256,7 +217,21 @@ fn input_digest(facts: &[Fact], rules: &[Rule]) -> String {
     )
 }
 pub(super) fn deduce(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    derive(request, cancel, &mut Work::new(request, cancel)?)
+}
+fn derive(request: &Value, cancel: &AtomicBool, work: &mut Work<'_>) -> Result<Value, String> {
+    for key in ["facts", "rules", "queries", "checkpoint"] {
+        if let Some(value) = request.get(key) {
+            work.admit(value, 0)?;
+        }
+    }
     let (facts, rules) = parse(request)?;
+    let qs: Vec<Atom> = request
+        .get("queries")
+        .map(|v| serde_json::from_value(v.clone()))
+        .transpose()
+        .map_err(|e| format!("E_INPUT: queries: {e}"))?
+        .unwrap_or_default();
     let mut steps = Vec::<Step>::new();
     if let Some(checkpoint) = request.get("checkpoint") {
         let expected = input_digest(&facts, &rules);
@@ -266,13 +241,15 @@ pub(super) fn deduce(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         steps = serde_json::from_value(field(checkpoint, "derivations")?.clone())
             .map_err(|e| format!("E_CHECKPOINT: {e}"))?;
     }
+    // Reserve both the entry replay and the independent final replay before
+    // accepting more work. New steps pay for their own replay as they emerge.
+    work.replay(&rules, &steps)?;
+    work.replay(&rules, &steps)?;
     let verified = replay(&facts, &rules, &steps, cancel)?;
     let mut known = verified.into_values().collect::<Vec<_>>();
-    let mut seen = known
-        .iter()
-        .map(|k| known_key(&k.atom, k.hypothetical))
-        .collect::<BTreeSet<_>>();
-    let mut ids = known.iter().map(|k| k.id.clone()).collect::<BTreeSet<_>>();
+    let mut producer = join::Producer::new(&known, &qs, work)?;
+    let resumed = steps.len();
+    let mut interrupted = false;
     let round_limit = request.get("rounds").and_then(Value::as_u64);
     if request.get("rounds").is_some() && round_limit.is_none() {
         return Err("E_INPUT: rounds is an optional nonnegative work-slice bound".into());
@@ -285,77 +262,25 @@ pub(super) fn deduce(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         .collect::<BTreeSet<_>>();
     while round_limit.is_none_or(|limit| rounds < limit) {
         cancelled(cancel)?;
-        let snapshot = known.clone();
-        let mut index = BTreeMap::<(String, bool, usize), Vec<&Known>>::new();
-        for k in &snapshot {
-            index
-                .entry((k.atom.predicate.clone(), k.atom.negative, k.atom.args.len()))
-                .or_default()
-                .push(k);
-        }
+        let start = steps.len();
+        let outcome = producer.round(&rules, &known, &delta, &mut steps, work);
         let mut changed = BTreeSet::new();
-        for r in &rules {
-            cancelled(cancel)?;
-            if r.body.iter().all(|a| !delta.contains(&a.predicate)) {
-                continue;
+        for step in &steps[start..] {
+            changed.insert(step.atom.predicate.clone());
+            known.push(Known {
+                id: step.id.clone(),
+                atom: step.atom.clone(),
+                hypothetical: step.hypothetical,
+            });
+        }
+        if let Err(reason) = outcome {
+            if !reason.starts_with("E_RESOURCE:") || steps.len() == resumed {
+                return Err(reason);
             }
-            let mut matches = vec![(
-                BTreeMap::<String, String>::new(),
-                Vec::<String>::new(),
-                false,
-            )];
-            for pattern in &r.body {
-                let mut next = Vec::new();
-                if let Some(options) = index.get(&(
-                    pattern.predicate.clone(),
-                    pattern.negative,
-                    pattern.args.len(),
-                )) {
-                    for (subst, premises, h) in matches {
-                        cancelled(cancel)?;
-                        for k in options {
-                            if let Some(s) = bind(pattern, &k.atom, &subst) {
-                                let mut p = premises.clone();
-                                p.push(k.id.clone());
-                                next.push((s, p, h || k.hypothetical));
-                            }
-                        }
-                    }
-                }
-                matches = next;
-                if matches.is_empty() {
-                    break;
-                }
-            }
-            for (subst, premises, h) in matches {
-                let atom = instantiate(&r.then, &subst)?;
-                let key = known_key(&atom, h);
-                if !seen.insert(key.clone()) {
-                    continue;
-                }
-                let mut id = format!(
-                    "derived:{}",
-                    asterion_store::persistence::hash(key.as_bytes())
-                );
-                while ids.contains(&id) {
-                    id.push('_');
-                }
-                ids.insert(id.clone());
-                changed.insert(atom.predicate.clone());
-                known.push(Known {
-                    id: id.clone(),
-                    atom: atom.clone(),
-                    hypothetical: h,
-                });
-                steps.push(Step {
-                    id,
-                    atom,
-                    rule: r.id.clone(),
-                    premises,
-                    substitution: subst,
-                    hypothetical: h,
-                });
-            }
+            // Never authorize closure on a partial traversal. Resume by
+            // replaying delivered steps and revisiting all live premises.
+            interrupted = true;
+            break;
         }
         rounds += 1;
         if changed.is_empty() {
@@ -394,25 +319,34 @@ pub(super) fn deduce(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
                 .map(|against| json!({"atom":a,"support":p,"opposition":against}))
         })
         .collect::<Vec<_>>();
-    let queries = if let Some(queries) = request.get("queries") {
-        let qs: Vec<Atom> = serde_json::from_value(queries.clone())
-            .map_err(|e| format!("E_INPUT: queries: {e}"))?;
-        qs.into_iter().map(|q|{validate_atom(&q,true)?;let mut neg=q.clone();neg.negative=!q.negative;let s=all.get(&q);let n=all.get(&neg);
-            Ok(json!({"query":q,"status":match(s.is_some(),n.is_some()){(true,true)=>"both",(true,false)=>"supported",(false,true)=>"refuted",(false,false)=>"unknown"},"support":s,"opposition":n}))}).collect::<Result<Vec<_>,String>>()?
-    } else {
-        Vec::new()
-    };
+    let queries=qs.into_iter().map(|q|{validate_atom(&q,true)?;let mut neg=q.clone();neg.negative=!q.negative;let s=all.get(&q);let n=all.get(&neg);
+            Ok(json!({"query":q,"status":match(s.is_some(),n.is_some()){(true,true)=>"both",(true,false)=>"supported",(false,true)=>"refuted",(false,false)=>"unknown"},"support":s,"opposition":n}))}).collect::<Result<Vec<_>,String>>()?;
     let input_digest = input_digest(&facts, &rules);
     let query_digest = certificate::query_digest(&queries)?;
     Ok(
         json!({"schema":"asterion.control.grounded-reasoning/1","status":if complete{"complete"}else{"checkpointed"},"facts":facts,"rules":rules,"derivations":steps,
         "conclusions":all.iter().map(|(a,p)|json!({"atom":a,"supports":p})).collect::<Vec<_>>(),"queries":queries,"conflicts":conflicts,"rounds_this_slice":rounds,
+        "work_units":work.spent,"work_slice":{"join_attempts":producer.attempts,"round_incomplete":interrupted,
+            "stop":if complete{"fixed_point"}else if interrupted{"resource_grant"}else{"round_limit"}},
         "verification":{"proof_replayed":true,"nodes":known.len(),"assumptions_are_explicit":true,"closed_world_assumption":false,
           "input_digest":input_digest,"query_digest":query_digest},
         "checkpoint":if complete{Value::Null}else{json!({"input_digest":input_digest,"derivations":steps})}}),
     )
 }
 pub(super) fn counterfactual(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    let mut work = Work::new(request, cancel)?;
+    for key in [
+        "facts",
+        "rules",
+        "queries",
+        "remove_sources",
+        "remove_facts",
+        "add_facts",
+    ] {
+        if let Some(value) = request.get(key) {
+            work.admit(value, 0)?;
+        }
+    }
     let (mut facts, rules) = parse(request)?;
     let removed_sources = request
         .get("remove_sources")
@@ -424,8 +358,20 @@ pub(super) fn counterfactual(request: &Value, cancel: &AtomicBool) -> Result<Val
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let removals = |values: &[Value]| {
+        values
+            .iter()
+            .map(|v| {
+                v.as_str().map(str::to_owned).ok_or_else(|| {
+                    "E_INPUT: retracted source or fact ID must be a string".to_owned()
+                })
+            })
+            .collect::<Result<BTreeSet<_>, _>>()
+    };
+    let source_ids = removals(&removed_sources)?;
+    let fact_ids = removals(&removed_facts)?;
     facts.retain(|f| {
-        !removed_sources.contains(&f.source["id"]) && !removed_facts.contains(&json!(f.id))
+        !source_ids.contains(f.source["id"].as_str().unwrap_or("")) && !fact_ids.contains(&f.id)
     });
     if let Some(add) = request.get("add_facts") {
         let added: Vec<Fact> =
@@ -439,14 +385,13 @@ pub(super) fn counterfactual(request: &Value, cancel: &AtomicBool) -> Result<Val
             facts.push(f);
         }
     }
-    let mut branch = request.clone();
-    branch["facts"] = json!(facts);
-    branch["rules"] = json!(rules);
-    branch
-        .as_object_mut()
-        .ok_or("E_INPUT")?
-        .remove("checkpoint");
-    let mut result = deduce(&branch, cancel)?;
+    let mut branch = json!({"facts":facts,"rules":rules});
+    for key in ["queries", "rounds"] {
+        if let Some(v) = request.get(key) {
+            branch[key] = v.clone();
+        }
+    }
+    let mut result = derive(&branch, cancel, &mut work)?;
     result["counterfactual"] = json!({"isolated":true,"base_modified":false,"removed_sources":removed_sources,"removed_facts":removed_facts,"added_facts":request.get("add_facts").unwrap_or(&Value::Null)});
     Ok(result)
 }

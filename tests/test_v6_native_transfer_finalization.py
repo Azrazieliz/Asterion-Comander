@@ -280,18 +280,38 @@ def test_transport_does_not_switch_after_ambiguous_write():
     assert calls==[('192.168.8.8','POST')]
 
 
-def test_native_missing_status_after_finish_is_not_a_permission_or_publication_failure(monkeypatch):
-    """Only in-memory status reads for a job already at verification."""
+def _assert_final_status_problem(route_name, response, error, *, unknown):
+    """Only one in-memory status read for an already-verifying job."""
     import json
     import pytest
     from asterion_remote import native_transfer as t
 
-    missing = {"state": "phone_tool_error", "dispatched": True,
-               "reason": "IllegalArgumentException: Unknown or expired transfer ID"}
     identity = "b" * 32
     base = "http://192.168.3.8:8973"
-    monkeypatch.setattr(t.time, "sleep", lambda _: None)
+    calls = []
 
+    def unavailable(request):
+        calls.append(request.url.path)
+        if route_name == "native-wss":
+            body = json.loads(request.content)
+            assert body["path"] == "/transfer/status" and body["payload"] == {"transfer_id": identity}
+        return response
+
+    with httpx.Client(transport=httpx.MockTransport(unavailable)) as http, patch.object(t.time, "sleep"):
+        route = t._TransferTransport(http, base, "offline")
+        route.route = route_name
+        with pytest.raises(RuntimeError) as caught:
+            t.finalize_verified_android_transfer(client=route, base=base, token="offline",
+                transfer_id=identity, checksum=EXPECTED, size=SIZE, initial_phase="verifying",
+                publish_state=lambda _: pytest.fail("No retry"), cancel=threading.Event())
+        assert str(caught.value) == error
+        assert isinstance(caught.value, t._AndroidReceiptUnverified) is unknown
+        assert calls == ["/phone/rpc" if route_name == "native-wss" else "/transfer/status/" + identity]
+
+
+def test_native_missing_status_after_finish_is_not_a_permission_or_publication_failure():
+    missing = {"state": "phone_tool_error", "dispatched": True,
+               "reason": "IllegalArgumentException: Unknown or expired transfer ID"}
     for route_name, detail, unknown in [
         ("native-wss", missing, True),
         ("native-wss", dict(missing, dispatched=False), False),
@@ -301,24 +321,15 @@ def test_native_missing_status_after_finish_is_not_a_permission_or_publication_f
         ("native-wss", dict(missing, reason="Nested: " + missing["reason"]), False),
         ("private-wifi", missing, False),
     ]:
-        calls = []
+        _assert_final_status_problem(route_name, httpx.Response(424, json={"detail": detail}),
+                                     "android_transfer_receipt_http_424", unknown=unknown)
 
-        def unavailable(request):
-            calls.append(request.url.path)
-            if route_name == "native-wss":
-                body = json.loads(request.content)
-                assert body["path"] == "/transfer/status" and body["payload"] == {"transfer_id": identity}
-            return httpx.Response(424, json={"detail": detail})
 
-        with httpx.Client(transport=httpx.MockTransport(unavailable)) as http:
-            route = t._TransferTransport(http, base, "offline")
-            route.route = route_name
-            with pytest.raises(RuntimeError, match="^android_transfer_receipt_http_424$") as caught:
-                t.finalize_verified_android_transfer(client=route, base=base, token="offline",
-                    transfer_id=identity, checksum=EXPECTED, size=SIZE, initial_phase="verifying",
-                    publish_state=lambda _: pytest.fail("No retry"), cancel=threading.Event())
-            assert isinstance(caught.value, t._AndroidReceiptUnverified) is unknown
-            assert calls == ["/phone/rpc" if route_name == "native-wss" else "/transfer/status/" + identity]
+def test_unreadable_final_status_is_unverified_on_both_routes():
+    for route_name, prefix in [("private-wifi", b""), ("native-wss", b'{"kind":"json","value":')]:
+        for partial in (b'{"phase":"comple', b'{"name":"\xc3'):
+            _assert_final_status_problem(route_name, httpx.Response(200, content=prefix + partial),
+                                         "android_transfer_status_invalid", unknown=True)
 
 
 def test_resumed_completed_transfer_reads_receipt_without_finish_replay():

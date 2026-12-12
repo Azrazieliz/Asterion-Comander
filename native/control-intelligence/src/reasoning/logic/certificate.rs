@@ -3,7 +3,7 @@
 //! For a complete report also check that the represented atoms form a fixed
 //! point. A checkpoint and a bare proof intentionally give weaker receipts.
 use super::{
-    cancelled, field, input_digest, parse, replay, validate_atom, Atom, Fact, Known, Rule, Step,
+    field, input_digest, parse, replay, validate_atom, work::Work, Atom, Fact, Known, Rule, Step,
 };
 use serde_json::{json, Value};
 use std::{
@@ -13,62 +13,6 @@ use std::{
 
 type Result<T> = std::result::Result<T, String>;
 const REPORT: &str = "asterion.control.grounded-reasoning/1";
-
-struct Work<'a> {
-    cancel: &'a AtomicBool,
-    left: u64,
-    spent: u64,
-    memory: u64,
-}
-impl Work<'_> {
-    fn charge(&mut self, units: u64) -> Result<()> {
-        cancelled(self.cancel)?;
-        self.left = self
-            .left
-            .checked_sub(units)
-            .ok_or("E_RESOURCE: proof verification work grant exhausted")?;
-        self.spent += units;
-        Ok(())
-    }
-    // Reserve room for parsed records, replay state, indexes and claims
-    // before copying them. The join below retains only a single match path.
-    fn admit(&mut self, v: &Value, depth: usize) -> Result<()> {
-        if depth > 64 {
-            return Err("E_RESOURCE: proof record depth".into());
-        }
-        let n = match v {
-            Value::String(s) => s.len() as u64,
-            Value::Object(m) => m.keys().map(|k| k.len() as u64).sum(),
-            _ => 0,
-        };
-        self.charge(1 + n)?;
-        self.memory = self
-            .memory
-            .checked_sub(512u64.saturating_add(n.saturating_mul(12)))
-            .ok_or("E_RESOURCE: proof records exceed memory grant")?;
-        match v {
-            Value::Array(a) => {
-                for item in a {
-                    self.admit(item, depth + 1)?;
-                }
-            }
-            Value::Object(m) => {
-                for item in m.values() {
-                    self.admit(item, depth + 1)?;
-                }
-            }
-            _ => (),
-        }
-        Ok(())
-    }
-}
-fn grant(q: &Value, key: &str, default: u64) -> Result<u64> {
-    q.get(key).map_or(Ok(default), |v| {
-        v.as_u64()
-            .filter(|&n| n > 0)
-            .ok_or_else(|| format!("E_RESOURCE: positive integer {key} required"))
-    })
-}
 
 pub(super) fn query_digest(rows: &[Value]) -> Result<String> {
     let queries = rows.iter().map(|r| &r["query"]).collect::<Vec<_>>();
@@ -391,16 +335,7 @@ fn fixed_point(
 
 pub(in crate::reasoning) fn verify(request: &Value, cancel: &AtomicBool) -> Result<Value> {
     let proof = request.get("proof").unwrap_or(request);
-    let mut work = Work {
-        cancel,
-        left: grant(request, "maximumWork", 5_000_000)?,
-        spent: 0,
-        memory: grant(
-            request,
-            "memory_bytes",
-            asterion_store::operative::Limits::default().memory_bytes,
-        )?,
-    };
+    let mut work = Work::new(request, cancel)?;
     work.admit(proof, 0)?;
     let (facts, rules) = parse(proof)?;
     let steps: Vec<Step> = serde_json::from_value(field(proof, "derivations")?.clone())
@@ -412,28 +347,7 @@ pub(in crate::reasoning) fn verify(request: &Value, cancel: &AtomicBool) -> Resu
     {
         return Err("E_CONFLICT: proof facts or rules differ from caller pin".into());
     }
-    // A compact proof may reuse the same long rule many times. Charge each
-    // use, not merely the one copy of the rule in the input record.
-    let mut costs = BTreeMap::new();
-    for r in &rules {
-        let cost = r
-            .body
-            .iter()
-            .chain(std::iter::once(&r.then))
-            .map(|a| {
-                1 + a.predicate.len() as u64
-                    + a.args.iter().map(|s| 1 + s.len() as u64).sum::<u64>()
-            })
-            .sum::<u64>();
-        costs.insert(r.id.as_str(), cost);
-    }
-    for step in &steps {
-        work.charge(
-            *costs
-                .get(step.rule.as_str())
-                .ok_or("E_PROOF: unknown rule")?,
-        )?;
-    }
+    work.replay(&rules, &steps)?;
     let nodes = replay(&facts, &rules, &steps, cancel)?;
     branch(proof, &facts, &mut work)?;
     let has_report = [

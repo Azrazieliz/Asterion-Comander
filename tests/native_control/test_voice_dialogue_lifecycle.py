@@ -318,6 +318,8 @@ def dialogue_runner(tmp_path_factory):
     "style_reject_empty", "style_reject_missing_rate", "style_reject_missing_pitch", "style_reject_null",
     "style_reject_boolean", "style_reject_text", "style_reject_numeric_string", "style_reject_object",
     "style_reject_low", "style_reject_high",
+    "style_gate_pending_talk", "style_gate_pending_test", "style_gate_stop", "style_gate_worker_stop",
+    "style_gate_destroyed", "style_gate_speaking", "style_gate_listening", "style_gate_processing",
     "speaker_then_ambient", "test_missing_locale", "stop_before_playback", "stop_before_done",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
