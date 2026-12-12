@@ -1,0 +1,101 @@
+{
+  "schema": "asterion.control.independent-capture-counterexamples/1",
+  "sourceCandidateSha256": "f2f0984e652ca82b5c03c713e0ba09f42cdf00318d6af0245dddcf1572667c30",
+  "origin": "external independent review; actual original WP09 execution",
+  "cases": [
+    {
+      "entry": "map_",
+      "outerBinding": {
+        "$asterion-ordinal": 73
+      },
+      "inputValues": [
+        8,
+        4,
+        11
+      ],
+      "body": {
+        "op": "var",
+        "name": "$asterion-ordinal"
+      },
+      "baseline": {
+        "ok": true,
+        "result": {
+          "receipt": {
+            "branches": 0,
+            "numericPolicy": "strict-reference-v1",
+            "outputBytes": 10,
+            "readBytes": 0,
+            "work": 267
+          },
+          "result": [
+            73,
+            73,
+            73
+          ],
+          "resultDigest": "07e7c3be57bcb9da2ee30df244ef4cd05b7cf283e8064fdaf21e5d4fc270f9f7",
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "candidate01": {
+        "ok": true,
+        "result": {
+          "receipt": {
+            "branches": 0,
+            "numericPolicy": "strict-reference-v1",
+            "outputBytes": 7,
+            "readBytes": 0,
+            "work": 264
+          },
+          "result": [
+            0,
+            1,
+            2
+          ],
+          "resultDigest": "6ee0b8fc24a57fd19db30c2090b18f1db711764cf81530ba0616c207a3464607",
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "candidate01Rejected": true
+    },
+    {
+      "entry": "filter_",
+      "outerBinding": {
+        "$asterion-ordinal": true
+      },
+      "inputValues": [
+        8,
+        4,
+        11
+      ],
+      "body": {
+        "op": "var",
+        "name": "$asterion-ordinal"
+      },
+      "baseline": {
+        "ok": true,
+        "result": {
+          "receipt": {
+            "branches": 0,
+            "numericPolicy": "strict-reference-v1",
+            "outputBytes": 8,
+            "readBytes": 0,
+            "work": 270
+          },
+          "result": [
+            8,
+            4,
+            11
+          ],
+          "resultDigest": "2297ddbd28f846630b2d5022eddd7d0fcac1770714cc4f960d31fb57f07e2344",
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "candidate01": {
+        "error": "E_TYPE: explicit program boolean",
+        "ok": false
+      },
+      "candidate01Rejected": true
+    }
+  ],
+  "successorRequired": true
+}

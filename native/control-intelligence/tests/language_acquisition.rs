@@ -1,6 +1,8 @@
 //! Independently asserted compositions are withheld from fit data. These are
 //! mechanism regressions, not a claim of unrestricted natural-language ability.
-use control_intelligence::dispatch;
+// These regression requests are owned and persisted by the controlled host.
+// Client continuation authority is exercised separately at the public boundary.
+use control_intelligence::dispatch_host as dispatch;
 use serde_json::{json,Value};
 
 fn atom(predicate:&str,subject:&str,object:&str,negative:bool)->Value{
@@ -138,4 +140,197 @@ fn production_bootstrap_learns_speech_acts_with_source_pins(){
     }
     let reply=dispatch(json!({"operation":"cognition.language.realize","model":model,"language":"en","meaning":{"act":"assert","atoms":[atom("preserve","control","source",false)]}})).unwrap();
     assert_eq!(reply["state"],"realized","{reply}");assert_eq!(reply["text"],"Control preserves source.");
+}
+
+#[test]
+fn final_native_verification_is_resumable_and_finished_semantics_are_replayed(){
+    let model=acquire(fixture());let text="Control does not read Artoria.";
+    let tiny=json!({"work":1,"read_bytes":67108864,"output_bytes":16777216,"memory_bytes":268435456,"depth":128,"branches":100000});
+    let mut parse_request=json!({"operation":"cognition.language.parse","model":model,"text":text,"language":"en","limits":tiny});
+    let pending=dispatch(parse_request.clone()).unwrap();assert_eq!(pending["state"],"suspended","{pending}");assert_eq!(pending["suspension"],"native-verification-resource");
+    parse_request.as_object_mut().unwrap().remove("limits");parse_request["checkpoint"]=pending["checkpoint"].clone();
+    let understood=dispatch(parse_request).unwrap();assert_eq!(understood["state"],"understood","{understood}");
+    let mut tree=understood["interpretations"][0]["tree"].clone();
+    let verified=dispatch(json!({"operation":"cognition.language.verify_tree","model":model,"tree":tree})).unwrap();
+    assert_eq!(verified["meaning"],atom("read","control","artoria",true));
+    tree["nodes"][0]["controlLexicalMeaning"]=json!("invented-identity");
+    assert!(dispatch(json!({"operation":"cognition.language.verify_tree","model":model,"tree":tree})).is_err());
+    let mut generate=json!({"operation":"cognition.language.realize","model":model,"meaning":atom("use","nexus","knowledge",false),"language":"en","limits":tiny});
+    let pending=dispatch(generate.clone()).unwrap();assert_eq!(pending["state"],"suspended","{pending}");assert_eq!(pending["suspension"],"native-realization-resource");
+    generate.as_object_mut().unwrap().remove("limits");generate["generationCheckpoint"]=pending["generationCheckpoint"].clone();
+    let realized=dispatch(generate).unwrap();assert_eq!(realized["state"],"realized","{realized}");assert_eq!(realized["text"],"Nexus uses Knowledge.");
+}
+
+#[test]
+fn polysemy_is_preserved_and_source_deletion_removes_derived_linguistic_state(){
+    let model=acquire(fixture());
+    let extended=dispatch(json!({"operation":"cognition.language.extend_lexicon","model":model,"observations":[{
+        "sourceWork":"conversation-new-sense","sourceRoots":["conversation-original-new-sense"],"text":"Knowledge refers to the project here.","lexicalSpan":[0,9],
+        "lexeme":"en:entity:knowledge","lemma":"Knowledge","category":"entity","language":"en","features":{"language":"en","number":"singular"},"meaning":"knowledge-project"
+    }]})).unwrap();
+    let parsed=parse(&extended["model"],"Control reads Knowledge.","en");assert_eq!(parsed["state"],"ambiguous","{parsed}");assert_eq!(parsed["interpretations"].as_array().unwrap().len(),2);
+    let unrelated=dispatch(json!({"operation":"cognition.language.retract","model":extended["model"],"removeSources":["unrelated-source"]})).unwrap();assert_eq!(unrelated["state"],"unchanged");
+    let deleted=dispatch(json!({"operation":"cognition.language.retract","model":extended["model"],"removeSources":["conversation-new-sense"]})).unwrap();
+    assert_eq!(deleted["state"],"needs-reacquisition");assert!(deleted["model"].is_null());assert_eq!(deleted["derivedLexiconRetained"],false);
+    assert!(!deleted.to_string().contains("knowledge-project"));
+}
+
+fn conjunction(id:&str,left:Value,right:Value)->Value{
+    let l=left["text"].as_str().unwrap();let r=right["text"].as_str().unwrap();let literal=format!("Both ({l}) and ({r}).");
+    let mut nodes=Vec::<Value>::new();let mut roots=Vec::new();let mut meanings=Vec::new();
+    for(prefix,row,offset)in[("left",&left,6usize),("right",&right,6+l.chars().count()+7)]{
+        let old_nodes=row["tree"]["nodes"].as_array().unwrap();let root=row["tree"]["root"].as_str().unwrap();meanings.push(old_nodes.iter().find(|n|n["id"]==root).unwrap()["meaning"].clone());roots.push(format!("{prefix}-{root}"));
+        for old in old_nodes{let mut n=old.clone();n["id"]=json!(format!("{prefix}-{}",old["id"].as_str().unwrap()));
+            for edge in n["children"].as_array_mut().unwrap(){edge["id"]=json!(format!("{prefix}-{}",edge["id"].as_str().unwrap()));}
+            for span in n["spans"].as_array_mut().unwrap(){span[0]=json!(span[0].as_u64().unwrap()+offset as u64);span[1]=json!(span[1].as_u64().unwrap()+offset as u64);}
+            if let Some(span)=n.get_mut("lexicalSpan").and_then(Value::as_array_mut){span[0]=json!(span[0].as_u64().unwrap()+offset as u64);span[1]=json!(span[1].as_u64().unwrap()+offset as u64);}nodes.push(n);
+        }
+    }
+    nodes.push(json!({"id":"both","category":"utterance","features":{"language":"en","number":"singular"},"children":[{"role":"left","id":roots[0]},{"role":"right","id":roots[1]}],"lexeme":null,"spans":[[0,literal.chars().count()]],"meaning":{"all":meanings},"semanticAlignment":{"/all/0":"left","/all/1":"right"}}));
+    json!({"id":id,"sourceWork":format!("original-compositional-annotation:{id}"),"sourceRoots":[format!("annotation-bytes:{id}")],"partition":"fit","language":"en","text":literal,"events":[],"tree":{"root":"both","nodes":nodes}})
+}
+#[test]
+fn new_structural_concept_generalizes_recursively_without_a_new_parser_rule(){
+    let mut rows=fixture();rows.push(conjunction("structural-concept",rows[0].clone(),rows[1].clone()));let model=acquire(rows);
+    let a="Nexus reads Artoria.";let b="Control uses Knowledge.";let c="Artoria does not use Nexus.";
+    let text=format!("Both (Both ({a}) and ({b}).) and ({c}).");
+    let expected=json!({"all":[{"all":[atom("read","nexus","artoria",false),atom("use","control","knowledge",false)]},atom("use","artoria","nexus",true)]});
+    let result=parse(&model,&text,"en");assert_eq!(result["state"],"understood","{result}");assert_eq!(result["interpretations"][0]["meaning"],expected);
+    let generated=dispatch(json!({"operation":"cognition.language.realize","model":model,"language":"en","meaning":expected})).unwrap();assert_eq!(generated["state"],"realized","{generated}");assert_eq!(generated["text"],text);
+}
+
+#[test]
+fn unfamiliar_heldout_words_are_counted_as_misses_and_never_added_to_the_fit(){
+    let mut rows=fixture();rows.push(example("strictly-unfamiliar-selection","en",("Nova","nova"),("reads","read"),("Knowledge","knowledge"),false,"selection"));
+    let result=dispatch(json!({"operation":"cognition.language.acquire","observations":rows,"policy":policy(11)})).unwrap();
+    assert_eq!(result["state"],"unresolved");let selection=result["surfaceSelection"].as_array().unwrap();assert_eq!(selection.len(),3);
+    let miss=selection.iter().find(|r|r["observation"]=="strictly-unfamiliar-selection").unwrap();assert_eq!(miss["exactSurface"],false);assert_eq!(miss["result"]["reason"],"unacquired-linguistic-evidence");
+    assert!(result["model"]["grammar"]["lexemes"].as_array().unwrap().iter().all(|l|l["id"]!="en:entity:nova"));
+    for recipes in result["model"]["ruleMeanings"].as_object().unwrap().values(){for recipe in recipes.as_array().unwrap(){assert!(!recipe["sources"].to_string().contains("strictly-unfamiliar-selection"));}}
+    assert_eq!(parse(&result["model"],"Nova reads Knowledge.","en")["state"],"unresolved");
+    let deleted=dispatch(json!({"operation":"cognition.language.retract","model":result["model"],"removeSources":["development-fixture:strictly-unfamiliar-selection"]})).unwrap();assert_eq!(deleted["state"],"needs-reacquisition");
+    let limited=dispatch(json!({"operation":"cognition.language.acquire","observations":fixture(),"policy":policy(10),"limits":{"work":1,"read_bytes":67108864,"output_bytes":16777216,"memory_bytes":268435456,"depth":128,"branches":100000}}));
+    assert!(limited.is_err(),"physical admission failure must not become unsuccessful evidence");
+}
+
+#[test]
+fn surface_replay_cannot_qualify_an_incorrect_or_unevaluated_meaning(){
+    let mut rows=fixture();
+    let selected=rows.iter_mut().find(|row|row["partition"]=="selection").unwrap();
+    let root=selected["tree"]["root"].clone();
+    selected["tree"]["nodes"].as_array_mut().unwrap().iter_mut().find(|node|node["id"]==root).unwrap()["meaning"]=json!({"unacquiredConcept":"different-selection-meaning"});
+    let result=dispatch(json!({"operation":"cognition.language.acquire","observations":rows,"policy":policy(10)})).unwrap();
+    assert_eq!(result["surfaceSelectionState"],"fitted");assert_eq!(result["state"],"unresolved");
+    assert_eq!(result["semanticSelectionExact"],false);assert!(result["semanticSelection"].as_array().unwrap().iter().any(|row|row["exact"]==false));
+    let unevaluated=dispatch(json!({"operation":"cognition.language.acquire","observations":fixture(),"policy":policy(10),"evaluateSemanticSelection":false})).unwrap();
+    assert_eq!(unevaluated["surfaceSelectionState"],"fitted");assert_eq!(unevaluated["state"],"acquired");assert_eq!(unevaluated["semanticSelectionExact"],false);
+}
+
+#[test]
+fn morphology_source_deletion_invalidates_every_dependent_derived_form(){
+    let row=|id:&str,lemma:&str,surface:&str,partition:&str|json!({"id":id,"sourceWork":format!("morphology-work:{id}"),"sourceRoots":[format!("morphology-original:{id}")],
+        "lemma":lemma,"surface":surface,"language":"en","category":"proposition","partition":partition,
+        "features":{"language":"en","number":"singular","polarity":"positive","onset":"consonant"}});
+    let result=dispatch(json!({"operation":"cognition.language.acquire_morphology","model":acquire(fixture()),
+        "observations":[row("a","walk","walks","fit"),row("b","jump","jumps","fit"),row("c","talk","talks","selection")],
+        "policy":{"maximumObservations":10,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":10,"minimumStemCharacters":2,"minimumDistinctLemmas":2,"minimumSelectionExactFraction":1.0}})).unwrap();
+    assert_eq!(result["state"],"fitted");
+    for source in ["morphology-work:a","morphology-original:c"]{
+        let deleted=dispatch(json!({"operation":"cognition.language.retract","model":result["model"],"removeSources":[source]})).unwrap();
+        assert_eq!(deleted["state"],"needs-reacquisition");assert!(deleted["model"].is_null());assert!(!deleted.to_string().contains("removeSuffix"));
+    }
+}
+
+fn discontinuous_example(id:&str,language:&str,subject:&str,verb:&str,predicate:&str,object:&str,partition:&str)->Value{
+    let features=json!({"language":language});let subject_end=subject.chars().count();
+    let lexical=|id:&str,category:&str,surface:&str,meaning:Value,spans:Value,anchor:Value|json!({"id":id,"category":category,"features":features,"children":[],
+        "lexeme":format!("{language}:{category}:{surface}"),"lemma":surface,"language":language,"lexicalFeatures":features,"lexicalSpan":anchor,"spans":spans,"meaning":meaning,"lexicalMeaning":meaning});
+    let mut nodes=vec![lexical("subject","entity",subject,json!(subject.to_lowercase()),json!([[0,subject_end]]),json!([0,subject_end]))];
+    let literal;
+    if language=="en"{
+        literal=format!("{subject} {verb} {object} up.");let a=subject_end+1;let z=a+verb.chars().count();let oa=z+1;let oz=oa+object.chars().count();let pa=oz+1;
+        nodes.push(lexical("verb","predicate",verb,json!(predicate),json!([[a,z],[pa,pa+2]]),json!([a,z])));
+        nodes.push(lexical("object","entity",object,json!(object.to_lowercase()),json!([[oa,oz]]),json!([oa,oz])));
+        nodes.push(json!({"id":"root","category":"utterance","features":features,"children":[{"role":"subject","id":"subject"},{"role":"predicate","id":"verb"},{"role":"object","id":"object"}],
+            "lexeme":null,"spans":[[0,literal.chars().count()]],"meaning":atom(predicate,&subject.to_lowercase(),&object.to_lowercase(),false)}));
+    }else{
+        literal=format!("{subject} ne {verb} pas {object}.");let na=subject_end+1;let va=na+3;let vz=va+verb.chars().count();let pa=vz+1;let oa=pa+4;let oz=oa+object.chars().count();
+        nodes.push(lexical("polarity","polarity","ne",json!(true),json!([[na,na+2],[pa,pa+3]]),json!([na,na+2])));
+        nodes.push(lexical("object","entity",object,json!(object.to_lowercase()),json!([[oa,oz]]),json!([oa,oz])));
+        nodes.push(json!({"id":"root","category":"utterance","features":features,"children":[{"role":"subject","id":"subject"},{"role":"polarity","id":"polarity"},{"role":"object","id":"object"}],
+            "lexeme":format!("fr:utterance:{verb}"),"lemma":verb,"language":language,"lexicalFeatures":features,"lexicalSpan":[va,vz],"lexicalMeaning":predicate,
+            "spans":[[0,literal.chars().count()]],"meaning":atom(predicate,&subject.to_lowercase(),&object.to_lowercase(),true)}));
+    }
+    json!({"id":id,"sourceWork":format!("developer-discontinuous-evidence:{id}"),"sourceRoots":[format!("developer-discontinuous-original:{id}")],
+        "partition":partition,"language":language,"text":literal,"events":[],"tree":{"root":"root","nodes":nodes}})
+}
+
+#[test]
+fn acquired_discontinuous_yields_preserve_semantics_child_identity_and_renewable_gaps(){
+    for(language,first,fp,second,sp,target,expected)in[
+        ("en","picked","pick-up","lifted","lift-up","Nexus lifted Knowledge up.",atom("lift-up","nexus","knowledge",false)),
+        ("fr","lit","read","conserve","store","Control ne conserve pas Knowledge.",atom("store","control","knowledge",true)),
+    ]{
+        let rows=vec![discontinuous_example(&format!("{language}-a"),language,"Control",first,fp,"Knowledge","fit"),
+            discontinuous_example(&format!("{language}-b"),language,"Nexus",second,sp,"memory","fit"),
+            discontinuous_example(&format!("{language}-selection"),language,"Nexus",first,fp,"memory","selection")];
+        let model=acquire(rows);assert!(model["grammar"]["rules"].as_array().unwrap().iter().any(|rule|rule["segments"].as_array().unwrap().len()>1));
+        let mut request=json!({"operation":"cognition.language.parse","model":model,"language":language,"text":target,"grant":{"work":19,"memoryBytes":67108864}});
+        let mut observed_gap=false;let mut total=0;
+        loop{
+            let reply=dispatch(request.clone()).unwrap();assert!(reply["progress"]["totalWork"].as_u64().unwrap()>total);total=reply["progress"]["totalWork"].as_u64().unwrap();
+            if reply["state"]!="suspended"{assert_eq!(reply["state"],"understood","{reply}");assert_eq!(reply["interpretations"][0]["meaning"],expected);assert_eq!(reply["completeSearch"],true);break;}
+            assert_eq!(reply["checkpoint"]["schema"],"asterion.control.language.parse/2");
+            observed_gap|=reply["checkpoint"].to_string().contains("\"Gap\"");request["checkpoint"]=reply["checkpoint"].clone();
+        }
+        assert!(observed_gap,"segmented source positions must survive persistent suspension");
+        let generated=dispatch(json!({"operation":"cognition.language.realize","model":model,"language":language,"meaning":expected})).unwrap();
+        assert_eq!(generated["state"],"realized","{generated}");assert_eq!(generated["text"],target);
+    }
+}
+
+#[test]
+fn predecessor_continuous_checkpoint_migrates_without_replaying_committed_work(){
+    let model=acquire(fixture());let mut request=json!({"operation":"cognition.language.parse","model":model,"language":"en","text":"Nexus reads Knowledge.","grant":{"work":17,"memoryBytes":67108864}});
+    let pending=dispatch(request.clone()).unwrap();assert_eq!(pending["state"],"suspended");
+    // Controlled host fixture for the earlier schema: its unchanged fields and
+    // tasks are byte-equivalent to the continuous predecessor representation.
+    let mut predecessor=pending["checkpoint"].clone();predecessor["schema"]=json!("asterion.control.language.parse/1");predecessor["stateDigest"]=json!("");
+    predecessor["stateDigest"]=json!(asterion_store::operative::digest("control-language-parse-checkpoint",&predecessor).unwrap());
+    request["checkpoint"]=predecessor;request["grant"]["work"]=json!(100000);
+    let resumed=dispatch(request.clone()).unwrap();assert_eq!(resumed["state"],"understood","{resumed}");
+    request.as_object_mut().unwrap().remove("checkpoint");let uninterrupted=dispatch(request).unwrap();
+    assert_eq!(resumed["interpretations"],uninterrupted["interpretations"]);
+    assert_eq!(resumed["progress"]["totalWork"],uninterrupted["progress"]["totalWork"]);
+    assert_eq!(resumed["progress"]["grantWork"].as_u64().unwrap()+17,resumed["progress"]["totalWork"].as_u64().unwrap());
+}
+
+#[test]
+fn translation_owns_one_resumable_source_to_target_computation_without_parse_replay(){
+    let model=acquire(fixture());let text="Nexus does not read Artoria.";
+    let mut request=json!({"operation":"cognition.language.translate","model":model,"text":text,"sourceLanguage":"en","targetLanguage":"fr", "grant":{"work":17,"memoryBytes":67108864}});
+    let mut total=0;let mut completed_source=None;let mut target_suspensions=0;
+    let finished=loop{
+        let reply=dispatch(request.clone()).unwrap();let next=reply["progress"]["totalWork"].as_u64().unwrap();
+        assert!(next>total);assert!(next-total<=17);assert_eq!(next-total,reply["progress"]["grantWork"].as_u64().unwrap());total=next;
+        if reply["stage"]=="generate"{
+            let source_work=reply["progress"]["sourceWork"].as_u64().unwrap();
+            if let Some(previous)=completed_source{assert_eq!(source_work,previous);assert_eq!(reply["sourceParseReused"],true);}else{completed_source=Some(source_work);}
+        }
+        if reply["state"]!="suspended"{assert_eq!(reply["state"],"realized","{reply}");break reply;}
+        assert_eq!(reply["checkpoint"]["schema"],"asterion.control.language.translate/1");
+        request["checkpoint"]=serde_json::from_slice::<Value>(&serde_json::to_vec(&reply["checkpoint"]).unwrap()).unwrap();
+        if reply["stage"]=="generate"{
+            target_suspensions+=1;assert!(request["checkpoint"]["sourceCheckpoint"].is_null());assert_eq!(request["checkpoint"]["source"]["state"],"understood");
+            if target_suspensions==1{
+                let mut changed=request.clone();changed["targetLanguage"]=json!("en");assert!(dispatch(changed).is_err());
+                let mut changed=request.clone();changed["text"]=json!("Control uses Knowledge.");assert!(dispatch(changed).is_err());
+            }
+        }
+    };
+    assert!(target_suspensions>1);assert_eq!(finished["translation"]["text"],"Nexus ne lit pas Artoria.");
+    let parsed=parse(&model,text,"en");assert_eq!(finished["progress"]["sourceWork"],parsed["progress"]["totalWork"]);
+    let generated=dispatch(json!({"operation":"cognition.language.realize","model":model,"language":"fr","meaning":parsed["interpretations"][0]["meaning"]})).unwrap();
+    assert_eq!(finished["progress"]["generationWork"],generated["progress"]["totalWork"]);
+    assert_eq!(finished["translation"]["meaning"],parsed["interpretations"][0]["meaning"]);
 }

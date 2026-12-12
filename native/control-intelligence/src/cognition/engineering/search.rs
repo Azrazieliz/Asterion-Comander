@@ -14,6 +14,8 @@ struct SearchNode {
     derivation: Vec<String>,
     cost: u64,
     repair_path: Option<String>,
+    #[serde(default)]
+    input_correspondences: BTreeMap<String, String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
@@ -168,6 +170,40 @@ fn transfer(template:&Value,original:&Value,bindings:&mut BTreeMap<String,Value>
     }
 }
 
+/// Infer interface alpha-renaming from common record-field data flow. This is
+/// useful when acquired source and a target constructor use different local
+/// parameter names for the same output role. Only direct, unambiguous flows
+/// are admitted; neither names nor a desired corrected expression are given
+/// to the searcher. The resulting hypothesis is still checked behaviorally.
+fn input_correspondences(template:&Value,original:&Value)->BTreeMap<String,String>{
+    fn flows(node:&Value,prefix:&str,out:&mut BTreeMap<String,BTreeSet<String>>){
+        match node["op"].as_str().unwrap_or(""){
+            "record"=>if let Some(fields)=node["fields"].as_object(){for(key,value)in fields{
+                let path=format!("{prefix}/{}",analysis::escape(key));
+                if value["op"]=="input"{if let Some(input)=value["path"].as_str(){out.entry(path).or_default().insert(input.into());}}
+                else{flows(value,&path,out);}
+            }},
+            "merge"=>if let Some(parts)=node["args"].as_array(){for part in parts{flows(part,prefix,out);}},
+            _=>{},
+        }
+    }
+    let(mut left,mut right)=(BTreeMap::new(),BTreeMap::new());
+    flows(template,"",&mut left);flows(original,"",&mut right);
+    let mut alternatives:BTreeMap<String,BTreeSet<String>>=BTreeMap::new();
+    for(role,inputs)in left{if inputs.len()==1{if let Some(targets)=right.get(&role).filter(|v|v.len()==1){
+        alternatives.entry(inputs.into_iter().next().unwrap()).or_default().extend(targets.iter().cloned());
+    }}}
+    alternatives.into_iter().filter_map(|(source,targets)|if targets.len()==1{
+        let target=targets.into_iter().next().unwrap();(source!=target).then_some((source,target))
+    }else{None}).collect()
+}
+fn rename_inputs(node:&mut Value,correspondences:&BTreeMap<String,String>){
+    if node["op"]=="const"{return;}
+    if node["op"]=="input"{if let Some(replacement)=node["path"].as_str().and_then(|path|correspondences.get(path)){node["path"]=json!(replacement);}return;}
+    match node{Value::Array(items)=>for value in items{rename_inputs(value,correspondences);},
+        Value::Object(fields)=>for value in fields.values_mut(){rename_inputs(value,correspondences);},_=>{}}
+}
+
 pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
     let grammar=Grammar::read(required(request,"grammar")?)?;
     let observations=observations(required(request,"observations")?,true)?;
@@ -192,27 +228,29 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
             let original_target=target.clone();
             let repair_hole=json!({"$hole":"h0","type":node.result_type,"scope":node.lexical_scope});
             let replaced=resident_bytes(target)?.div_ceil(1024).max(1);*target=repair_hole;
-            insert(&mut state,SearchNode{body,derivation:vec![],cost:replaced,repair_path:Some(node.path.clone())})?;
+            insert(&mut state,SearchNode{body,derivation:vec![],cost:replaced,repair_path:Some(node.path.clone()),input_correspondences:BTreeMap::new()})?;
             let priority=if semantics["diagnostics"].as_array().is_some_and(|rows|rows.iter().any(|d|d["path"]==node.path&&d["kind"]=="binding-collision")){0}else{1};
             let productions=state.grammar.productions.clone();
             for production in &productions{
                 if production.requires.iter().any(|(name,kind)|
                     node.lexical_scope.get(name).is_none_or(|bound|!analysis::compatible(kind,bound))){continue;}
                 let mut holes=BTreeMap::new();grammar::holes(&production.template,&mut holes)?;
-                let replacement=if holes.is_empty()&&analysis::compatible(&node.result_type,&production.result_type){production.template.clone()}
+                let mut replacement=if holes.is_empty()&&analysis::compatible(&node.result_type,&production.result_type){production.template.clone()}
                     else if production.template["op"]==original_target["op"]{
                         let Some(value)=transfer(&production.template,&original_target,&mut BTreeMap::new())else{continue;};value
                     }else{continue;};
+                let input_correspondences=input_correspondences(&replacement,&original_target);
+                rename_inputs(&mut replacement,&input_correspondences);
                 if replacement==original_target{continue;}
                 let mut body=source["body"].clone();*body.pointer_mut(local).ok_or("E_INVARIANT: transferred original source")?=replacement;
-                insert(&mut state,SearchNode{body,derivation:vec![production.id.clone()],cost:priority,repair_path:Some(node.path.clone())})?;
+                insert(&mut state,SearchNode{body,derivation:vec![production.id.clone()],cost:priority,repair_path:Some(node.path.clone()),input_correspondences})?;
             }
         }
-        state.trial=Some(Trial{node:SearchNode{body:source["body"].clone(),derivation:vec![],cost:0,repair_path:None},next_case:0,vm:None,outputs:vec![],baseline:true,generated:None,construction_receipt:None,generated_semantics:None});
+        state.trial=Some(Trial{node:SearchNode{body:source["body"].clone(),derivation:vec![],cost:0,repair_path:None,input_correspondences:BTreeMap::new()},next_case:0,vm:None,outputs:vec![],baseline:true,generated:None,construction_receipt:None,generated_semantics:None});
         state.source=Some(source);
     }else{
         let body=json!({"$hole":"h0","type":state.grammar.start,"scope":{}});
-        insert(&mut state,SearchNode{body,derivation:vec![],cost:0,repair_path:None})?;
+        insert(&mut state,SearchNode{body,derivation:vec![],cost:0,repair_path:None,input_correspondences:BTreeMap::new()})?;
     }
     seal(&state)
 }
@@ -224,6 +262,7 @@ fn candidate(state:&Search,trial:&Trial)->Result<Value,String>{
     let mut result=json!({"schema":"asterion.control.constructed-procedure/1","program":emitted,
         "programDigest":digest("control.engineering.source",&emitted)?,"constructedBy":"native-typed-production-search",
         "constructionMechanisms":["source-acquired structural correspondence","typed executable composition"],
+        "inputCorrespondences":trial.node.input_correspondences,
         "productionDerivation":trial.node.derivation,"trainingRoots":training_roots,
         "fit":{"observations":state.observations.iter().map(|o|o.id.clone()).collect::<Vec<_>>(),"outputs":trial.outputs,
             "allObservedCasesMatched":true},"acquisitionScope":"observational fit within acquired source grammar",
@@ -303,8 +342,7 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
                 },
                 "completed"=>{
                     if observation.execution_input.is_some()&&trial.generated.is_none(){
-                        let constructed=if result["result"]["schema"]=="asterion.program/1"{result["result"].clone()}
-                            else{program(result["result"].clone(),&BTreeMap::new())};
+                        let constructed=super::generated_program(&result["result"],observation)?;
                         match analysis::pure_closed(&constructed){
                             Ok(())=>{
                                 trial.generated_semantics=Some(analysis::analyze_program(&constructed,None)?);
@@ -386,7 +424,7 @@ pub(crate) fn refine(request:&Value)->Result<Value,String>{
     state.observations.extend(added);
     if let Some(grammar)=request.get("grammar"){
         let next=Grammar::read(grammar)?;
-        if next.start!=state.grammar.start||next.functions!=state.grammar.functions||next.productions.len()<state.grammar.productions.len()||
+        if next.start!=state.grammar.start||state.grammar.functions.iter().any(|(name,body)|next.functions.get(name)!=Some(body))||next.productions.len()<state.grammar.productions.len()||
             state.grammar.productions.iter().zip(&next.productions).any(|(p,n)|n.id!=p.id||n.template!=p.template||n.result_type!=p.result_type||n.requires!=p.requires){
             return Err("E_REVISION: refinement can append productions; source semantics cannot change under a saved search".into());
         }
@@ -399,11 +437,23 @@ pub(crate) fn refine(request:&Value)->Result<Value,String>{
             }
         }
         state.grammar=next;
+        // Newly acquired complete procedures are directly testable. Existing
+        // function identities are immutable; appended dependencies cannot
+        // silently alter the behavior of a retained earlier candidate.
+        let proposals=state.grammar.productions[old_productions..].to_vec();
+        for production in proposals{
+            let mut holes=BTreeMap::new();grammar::holes(&production.template,&mut holes)?;
+            if holes.is_empty()&&production.requires.is_empty()&&analysis::compatible(&state.grammar.start,&production.result_type){
+                let path=state.source.as_ref().map(|_|"/body".to_owned());
+                insert(&mut state,SearchNode{body:production.template,derivation:vec![production.id],cost:0,repair_path:path,input_correspondences:BTreeMap::new()})?;
+            }
+        }
     }
     for candidate in state.candidates.drain(..){
         let body=candidate["program"]["body"].clone();
         let derivation=serde_json::from_value(candidate["productionDerivation"].clone()).map_err(|e|e.to_string())?;
-        let node=SearchNode{body,derivation,cost:0,repair_path:candidate["sourceProposal"]["patch"]["path"].as_str().map(str::to_owned)};
+        let node=SearchNode{body,derivation,cost:0,repair_path:candidate["sourceProposal"]["patch"]["path"].as_str().map(str::to_owned),
+            input_correspondences:serde_json::from_value(candidate.get("inputCorrespondences").cloned().unwrap_or_else(||json!({}))).map_err(|e|format!("E_TYPE: retained input correspondence: {e}"))?};
         let outputs=candidate["fit"]["outputs"].as_array().filter(|v|v.len()==old_len).ok_or("E_CHECKPOINT: retained fit observations")?.clone();
         state.retest.push_back(Trial{node,next_case:old_len,vm:None,outputs,baseline:false,generated:None,construction_receipt:None,generated_semantics:None});
     }

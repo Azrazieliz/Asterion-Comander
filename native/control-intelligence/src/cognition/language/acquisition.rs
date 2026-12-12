@@ -135,10 +135,14 @@ pub(super) fn acquire(request: &Value, cancel: &AtomicBool) -> Result<Value,Stri
             if node["id"]==row["tree"]["root"] { roots.insert(text(node,"category")?.into()); }
         }
     }
+    // Evaluation provenance also depends on its original source. Retention and
+    // deletion must cover it, although only fit rows supplied learned values.
+    for source in array(&grammar,"evidence")? { evidence.insert(source.as_str().ok_or("E_LANGUAGE_EVIDENCE: grammar source identity")?.into()); }
+    for row in rows { works.insert(text(row,"sourceWork")?.into()); }
     let model=seal_model(LanguageModel{schema:"asterion.control.language/1".into(),revision:String::new(),grammar,
         lexical_meanings,rule_meanings,root_categories:roots.into_iter().collect(),evidence:evidence.into_iter().collect(),source_works:works.into_iter().collect()})?;
     let mut semantic_selection=Vec::new();
-    for row in rows.iter().filter(|r|r["partition"]=="selection") {
+    for row in rows.iter().filter(|r|r["partition"]=="selection" && request["evaluateSemanticSelection"]!=false) {
         cancelled(cancel)?;
         let root=array(&row["tree"],"nodes")?.iter().find(|n|n["id"]==row["tree"]["root"]).ok_or("E_LANGUAGE_ALIGNMENT: selection root")?;
         if let Some(expected)=root.get("meaning") {
@@ -148,7 +152,13 @@ pub(super) fn acquire(request: &Value, cancel: &AtomicBool) -> Result<Value,Stri
                 "exact":check["state"]=="understood" && check["interpretations"][0]["meaning"]==*expected,"result":check}));
         }
     }
-    Ok(json!({"state":acquired["state"],"model":model,"surfaceSelection":acquired["selection"],"semanticSelection":semantic_selection,
+    let semantic_executed=request["evaluateSemanticSelection"]!=false;
+    let semantic_exact=semantic_executed&&!semantic_selection.is_empty()&&semantic_selection.iter().all(|row|row["exact"]==true);
+    let semantic_pending=semantic_selection.iter().any(|row|matches!(row["result"]["state"].as_str(),Some("suspended"|"incomplete-profile")));
+    let state=if acquired["state"]!="fitted"{"unresolved"}else if !semantic_executed{"acquired"}
+        else if semantic_exact{"fitted"}else if semantic_pending{"evaluation-pending"}else{"unresolved"};
+    Ok(json!({"state":state,"surfaceSelectionState":acquired["state"],"model":model,"surfaceSelection":acquired["selection"],"semanticSelection":semantic_selection,
+        "semanticSelectionExecuted":semantic_executed,"semanticSelectionExact":semantic_exact,
         "selectionParametersUpdated":false,"annotationAuthority":"supplied-grounded-evidence-not-world-truth",
         "generalLanguageQualified":false,"canonicalWrite":false,"wp09Revision":crate::foundation::WP09_REVISION}))
 }
@@ -193,6 +203,8 @@ pub(super) fn acquire_morphology(request:&Value,cancel:&AtomicBool)->Result<Valu
     let mut model=read_model(request)?;let predecessor=model.revision.clone();
     let acquired=native("text.acquire-morphology",json!({"observations":request["observations"],"policy":request["policy"]}),request,cancel)?;
     model.grammar["morphology"]=acquired["morphology"].clone();
+    for row in array(request,"observations")?{model.evidence.extend(source_ids(row)?);model.source_works.push(text(row,"sourceWork")?.into());}
+    model.evidence.sort();model.evidence.dedup();model.source_works.sort();model.source_works.dedup();
     let mut grammar=model.grammar.clone();grammar.as_object_mut().unwrap().remove("revision");
     model.grammar["revision"]=json!(digest("control-WP09-grammar-with-morphology",&grammar)?);
     let model=seal_model(model)?;

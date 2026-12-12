@@ -1,0 +1,42 @@
+//! Backward capability requirements are checked against separately specified
+//! causal chains and the independent existing forward transition verifier.
+use control_intelligence::{dispatch,dispatch_host};
+use serde_json::{json,Value};
+fn atom(p:&str,x:Value)->Value{json!({"predicate":p,"arguments":[x],"negative":false})}
+fn operator(id:&str,pre:&[&str],add:&[&str],delete:&[&str])->Value{
+    json!({"id":id,"action":{"perform":id,"target":{"var":"x"}},"preconditions":pre.iter().map(|p|atom(p,json!({"var":"x"}))).collect::<Vec<_>>(),
+        "add":add.iter().map(|p|atom(p,json!({"var":"x"}))).collect::<Vec<_>>(),"delete":delete.iter().map(|p|atom(p,json!({"var":"x"}))).collect::<Vec<_>>(),"sources":[format!("transition/original/{id}")]})
+}
+fn request(calibrated:bool)->Value{
+    let mut initial=vec![atom("ready",json!("specimen"))];if calibrated{initial.push(atom("calibrated",json!("specimen")));}
+    json!({"operation":"cognition.plan.regress","initial":initial,"goal":[atom("approved",json!("specimen"))],
+        "operators":[operator("measure",&["ready"],&["measured"],&[]),operator("approve",&["measured","calibrated"],&["approved"],&[])]})
+}
+#[test]
+fn a_missing_prerequisite_yields_an_exact_source_backed_acquisition_plan(){
+    let out=dispatch(request(false)).unwrap();assert_eq!(out["complete"],true);assert_eq!(out["objectiveComplete"],false);
+    let selected=&out["alternatives"][0];assert_eq!(selected["requirements"],json!([{"atom":atom("calibrated",json!("specimen")),"kind":"observe-precondition"}]));
+    let actions=selected["actions"].as_array().unwrap();assert_eq!(actions.len(),2);assert_eq!(actions[0]["operator"],"measure");assert_eq!(actions[1]["operator"],"approve");
+    assert_eq!(actions[1]["sources"],json!(["transition/original/approve"]));assert_eq!(selected["forwardVerified"],false);assert_eq!(selected["hypothesesAreFacts"],false);
+}
+#[test]
+fn a_fully_grounded_regressed_chain_must_pass_original_forward_replay(){
+    let input=request(true);let out=dispatch(input.clone()).unwrap();let candidate=out["alternatives"].as_array().unwrap().iter().find(|r|r["forwardVerified"]==true).expect("the independent chain is executable");
+    let proof=dispatch(json!({"operation":"cognition.plan.verify","initial":input["initial"],"goal":input["goal"],"operators":input["operators"],"plan":candidate["verifiedPlan"]})).unwrap();
+    assert_eq!(proof["verified"],true);assert_eq!(proof["executionObserved"],false);assert_eq!(candidate["requirements"],json!([]));assert_eq!(candidate["verifiedPlan"].as_array().unwrap().len(),2);
+}
+#[test]
+fn delete_threats_do_not_produce_a_falsely_verified_joint_goal(){
+    let out=dispatch(json!({"operation":"cognition.plan.regress","initial":[atom("ready",json!("document"))],"goal":[atom("signed",json!("document")),atom("staged",json!("document"))],
+        "operators":[operator("sign",&["ready"],&["signed"],&["staged"]),operator("stage",&["ready"],&["staged"],&["signed"])]})).unwrap();
+    assert_eq!(out["complete"],true);assert!(!out["alternatives"].as_array().unwrap().iter().any(|a|a["forwardVerified"]==true));assert_eq!(out["hostAuthorityGranted"],false);
+}
+#[test]
+fn regression_renews_each_cursor_without_repeating_completed_candidates(){
+    let expected=dispatch(request(false)).unwrap();let mut q=request(false);q["workGrant"]=json!(1);q["memoryBytes"]=json!(1);
+    let suspended=dispatch(q).unwrap();assert_eq!(suspended["state"],"suspended");assert_eq!(suspended["progress"]["workTotal"],0);
+    let mut cp=suspended["checkpoint"].clone();
+    for _ in 0..2000{let r=dispatch_host(json!({"operation":"cognition.plan.regress","checkpoint":cp,"workGrant":1})).unwrap();assert!(r["progress"]["workThisGrant"].as_u64().unwrap()<=1);
+        if r["complete"]==true{assert_eq!(r["alternatives"],expected["alternatives"]);assert_eq!(r["progress"]["workTotal"],expected["progress"]["workTotal"]);return;}cp=r["checkpoint"].clone();}
+    panic!("finite regression fixture exceeded its test watchdog")
+}

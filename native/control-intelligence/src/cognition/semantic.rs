@@ -4,6 +4,7 @@ mod terms;
 mod reason;
 mod learning;
 mod causal;
+mod proof;
 pub use terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};
 pub use reason::{Belief,Epistemic,Fact,Interval,Rule,ReasonState};
 use serde_json::{json,Value};

@@ -10,8 +10,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 
-const SCHEMA: &str = "asterion.control.program-continuation/1";
+// Version 2 distinguishes an absent slot from an actual JSON null result.
+const SCHEMA: &str = "asterion.control.program-continuation/2";
 type Scope = BTreeMap<String, Value>;
+
+mod value_slot {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::Value;
+    #[derive(Serialize,Deserialize)]
+    #[serde(tag="state",content="value",rename_all="camelCase")]
+    enum Slot<T>{Empty,Value(T)}
+    pub fn serialize<S:Serializer>(value:&Option<Value>,serializer:S)->Result<S::Ok,S::Error>{
+        match value{None=>Slot::<&Value>::Empty.serialize(serializer),Some(value)=>Slot::Value(value).serialize(serializer)}
+    }
+    pub fn deserialize<'de,D:Deserializer<'de>>(deserializer:D)->Result<Option<Value>,D::Error>{
+        Ok(match Slot::<Value>::deserialize(deserializer)?{Slot::Empty=>None,Slot::Value(value)=>Some(value)})
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -42,7 +57,9 @@ struct Machine {
     program_digest: String,
     input_digest: String,
     frames: Vec<Frame>,
+    #[serde(with="value_slot")]
     pending: Option<Value>,
+    #[serde(with="value_slot")]
     result: Option<Value>,
     total_steps: u64,
     native_work: u64,
@@ -95,8 +112,18 @@ fn literal(v: Value) -> Value { json!({"op":"const", "value":v}) }
 fn take_value(machine: &mut Machine) -> Result<Value, String> {
     machine.pending.take().ok_or_else(||"E_CONTINUATION: missing child result".into())
 }
-fn push_child(machine: &mut Machine, frame: Frame, path: String, scope: Scope) {
-    machine.frames.push(frame);machine.frames.push(Frame::new(path,scope));
+fn source_frame(machine:&Machine,path:String,scope:Scope)->Result<Frame,String>{
+    // Missing syntax is a source program error. Never persist an unresolvable
+    // expression reference and then misreport it as corrupted continuation.
+    if machine.program.pointer(&path).is_none(){return Err("E_TYPE: expected op".into());}
+    Ok(Frame::new(path,scope))
+}
+fn push_child(machine: &mut Machine, frame: Frame, path: String, scope: Scope)->Result<(),String> {
+    let child=source_frame(machine,path,scope)?;
+    machine.frames.push(frame);machine.frames.push(child);Ok(())
+}
+fn tail_child(machine:&mut Machine,path:String,scope:Scope)->Result<(),String>{
+    let child=source_frame(machine,path,scope)?;machine.frames.push(child);Ok(())
 }
 
 pub fn start(program: &Value, input: &Value) -> Result<Value, String> {
@@ -166,6 +193,7 @@ pub fn resume(checkpoint:&Value, grant:&Value, cancel:&AtomicBool)->Result<Value
             let frame=machine.frames.last().cloned();
             let pending=machine.pending.clone();let stack_len=machine.frames.len();
             let prior_work=machine.native_work;
+            let prior_collection=machine.next_collection;
             let result=step(&mut machine, primitive_work, memory/2, cancel);
             match result {
                 Ok(())=>{
@@ -181,6 +209,11 @@ pub fn resume(checkpoint:&Value, grant:&Value, cancel:&AtomicBool)->Result<Value
                     machine.frames.truncate(stack_len.saturating_sub(1));
                     if let Some(frame)=frame {machine.frames.push(frame);}
                     machine.pending=pending;machine.native_work=prior_work;
+                    // A step can allocate a collection before discovering a
+                    // missing child expression. Roll back only new handles;
+                    // established collections are never cloned or replayed.
+                    machine.collections.retain(|id,_|*id<prior_collection);
+                    machine.next_collection=prior_collection;
                     if resource_error(&error) {
                         reason=json!({"kind":"primitive-grant", "detail":error,"requestedPrimitiveWork":primitive_work.saturating_mul(2),
                             "minimumMemoryBytes":memory.saturating_mul(2),"replayScope":"unfinished indivisible primitive only"});
@@ -195,6 +228,7 @@ pub fn resume(checkpoint:&Value, grant:&Value, cancel:&AtomicBool)->Result<Value
     machine.revision=machine.revision.checked_add(1).ok_or("E_RESOURCE: exact continuation revision")?;
     let receipt=json!({"stepsThisGrant":machine.total_steps-before,"totalSteps":machine.total_steps,
         "nativeWorkThisGrant":machine.native_work-before_work,"totalNativeWork":machine.native_work,
+        "nativeWorkAccounting":"completed native primitives; unsuccessful indivisible attempts can consume additional work",
         "revision":machine.revision,"wp09Revision":crate::foundation::WP09_REVISION,
         "sourceProgramDigest":machine.program_digest,"inputDigest":machine.input_digest,
         "scope":"resumable WP09 control flow; atomic pure primitives use exact native runtime",
@@ -216,7 +250,10 @@ fn atomic(expression:&Value,input:&Value,work:u64,memory:u64,cancel:&AtomicBool)
     Ok((value,budget.work))
 }
 fn finish(machine:&mut Machine,value:Value){
-    if machine.frames.is_empty(){machine.result=Some(value);machine.pending=None;}else{machine.pending=Some(value);}
+    if machine.frames.is_empty(){
+        machine.result=Some(if machine.program["returnTrace"]==true{json!({"result":value,"rewrites":[]})}else{value});
+        machine.pending=None;
+    }else{machine.pending=Some(value);}
 }
 
 /// Static operand metadata belongs to the existing programming language, not
@@ -224,13 +261,26 @@ fn finish(machine:&mut Machine,value:Value){
 fn operand_paths(e:&Value)->Result<Vec<String>,String>{
     let op=string(e,"op")?;
     let fields:&[&str]=match op {
-        "entries"|"length"|"keys"|"normalize"|"digest"|"not"|"text.chars"|"text.byte-length"=>&["value"],
+        "entries"|"length"|"keys"|"normalize"|"digest"|"not"|"text.chars"|"text.byte-length"|"match"=>&["value"],
         "identity"=>&["namespace","seed"],
         "object"=>&["entries"], "at"=>&["value","key"],
         "rational"=>&["value","phasePeriod","scale","offset"],
         "text.slice"=>&["value","start","end"],
         "linear.solve"=>&["matrix","right"],
-        "chunk.digest"|"bytes.length"|"bytes.sha256"=>&["bytes","value"],
+        "chunk.digest"|"bytes.length"|"bytes.sha256"=>{
+            let operand=match(e.get("bytes"),e.get("value")){
+                (Some(_),None)=>"bytes",(None,Some(_)) if op!="chunk.digest"=>"value",
+                _=>return Err("E_TYPE: exactly one byte operand required".into()),
+            };
+            let mut paths=vec![format!("/{operand}")];if op=="chunk.digest"{paths.push("/kind".into());}return Ok(paths);
+        },
+        "bytes.concat"=>{
+            if e.get("parts").is_some(){
+                if e.get("args").is_some(){return Err("E_TYPE: choose fixed native byte arguments or one ordered page collection".into());}
+                return Ok(vec!["/parts".into()]);
+            }
+            return Ok(e["args"].as_array().ok_or("E_TYPE: primitive args")?.iter().enumerate().map(|(i,_)|format!("/args/{i}")).collect());
+        },
         "compare"|"integer"|"arithmetic"|"concat"|"merge"=>return Ok(e["args"].as_array().ok_or("E_TYPE: primitive args")?.iter().enumerate().map(|(i,_)|format!("/args/{i}")).collect()),
         "array"=>return Ok(e["items"].as_array().ok_or("E_TYPE: array items")?.iter().enumerate().map(|(i,_)|format!("/items/{i}")).collect()),
         "record"=>return Ok(e["fields"].as_object().ok_or("E_TYPE: record fields")?.keys().map(|k|format!("/fields/{}",pointer_key(k))).collect()),
@@ -251,25 +301,25 @@ fn step(machine:&mut Machine, work:u64, memory:u64, cancel:&AtomicBool)->Result<
         ("const","enter")=>finish(machine,e.get("value").ok_or("E_TYPE: constant body")?.clone()),
         ("input","enter")=>finish(machine,machine.input.pointer(e["path"].as_str().unwrap_or("")).ok_or("E_PATH: native input selection")?.clone()),
         ("var","enter")=>finish(machine,f.scope.get(string(&e,"name")?).ok_or("E_SCOPE: unbound native variable")?.clone()),
-        ("if","enter")|("assert","enter")=>{f.phase="condition".into();let p=child(&f.path,"condition");let scope=f.scope.clone();push_child(machine,f,p,scope);},
+        ("if","enter")|("assert","enter")=>{f.phase="condition".into();let p=child(&f.path,"condition");let scope=f.scope.clone();push_child(machine,f,p,scope)?;},
         ("if","condition")=>{
             let truth=take_value(machine)?.as_bool().ok_or("E_TYPE: exact conditional boolean")?;
-            let path=child(&f.path,if truth{"then"}else{"else"});machine.frames.push(Frame::new(path,f.scope));
+            let path=child(&f.path,if truth{"then"}else{"else"});tail_child(machine,path,f.scope)?;
         },
         ("assert","condition")=>{
             if !take_value(machine)?.as_bool().ok_or("E_TYPE: exact assertion boolean")?{
                 let code=match e.get("code"){None=>"required owned constraint",Some(v)=>v.as_str().ok_or("E_TYPE: owned predicate identifier")?};
                 return Err(format!("E_PREDICATE: {code}"));
             }
-            machine.frames.push(Frame::new(child(&f.path,"value"),f.scope));
+            tail_child(machine,child(&f.path,"value"),f.scope)?;
         },
         ("let","enter")|("let","binding")=>{
             let bindings=e["bindings"].as_array().ok_or("E_TYPE: lexical bindings")?;
             if f.phase=="binding" {
                 let name=string(&bindings[f.index],"name")?;f.scope.insert(name.into(),take_value(machine)?);f.index+=1;
             }
-            if f.index==bindings.len(){machine.frames.push(Frame::new(child(&f.path,"body"),f.scope));}
-            else{f.phase="binding".into();let path=format!("{}/bindings/{}/value",f.path,f.index);let scope=f.scope.clone();push_child(machine,f,path,scope);}
+            if f.index==bindings.len(){tail_child(machine,child(&f.path,"body"),f.scope)?;}
+            else{f.phase="binding".into();let path=format!("{}/bindings/{}/value",f.path,f.index);let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
         },
         ("and","enter")|("or","enter")|("and","boolean")|("or","boolean")=>{
             let items=e["items"].as_array().ok_or("E_TYPE: boolean terms")?;let conjunction=op=="and";
@@ -278,7 +328,7 @@ fn step(machine:&mut Machine, work:u64, memory:u64, cancel:&AtomicBool)->Result<
                 if value!=conjunction{finish(machine,json!(value));return Ok(());}f.index+=1;
             }
             if f.index==items.len(){finish(machine,json!(conjunction));}
-            else{f.phase="boolean".into();let path=format!("{}/items/{}",f.path,f.index);let scope=f.scope.clone();push_child(machine,f,path,scope);}
+            else{f.phase="boolean".into();let path=format!("{}/items/{}",f.path,f.index);let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
         },
         ("call","enter")|("call","argument")=>{
             let args=e["args"].as_array().ok_or("E_TYPE: call arguments")?;
@@ -288,16 +338,22 @@ fn step(machine:&mut Machine, work:u64, memory:u64, cancel:&AtomicBool)->Result<
             if f.index==args.len(){
                 if parameters.len()!=f.values.len(){return Err("E_TYPE: owned function arity".into());}
                 let mut scope=Scope::new();for(p,v)in parameters.iter().zip(f.values){scope.insert(p.as_str().ok_or("E_TYPE: parameter name")?.into(),v);}
-                machine.frames.push(Frame::new(format!("/functions/{}/body",pointer_key(name)),scope));
-            }else{f.phase="argument".into();let path=format!("{}/args/{}",f.path,f.index);let scope=f.scope.clone();push_child(machine,f,path,scope);}
+                tail_child(machine,format!("/functions/{}/body",pointer_key(name)),scope)?;
+            }else{f.phase="argument".into();let path=format!("{}/args/{}",f.path,f.index);let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
         },
         ("map"|"filter"|"fold"|"group"|"sort"|"unique","enter")=>{
-            f.phase="collection".into();let path=child(&f.path,"value");let scope=f.scope.clone();push_child(machine,f,path,scope);
+            if matches!(op,"sort"|"unique")&&!matches!(e["order"].as_str(),Some("canonical"|"numeric"))&&!e["order"].is_null(){
+                return Err("E_TYPE: native sort order must be canonical or numeric".into());
+            }
+            f.phase="collection".into();let path=child(&f.path,"value");let scope=f.scope.clone();push_child(machine,f,path,scope)?;
         },
         ("map"|"filter"|"fold"|"group"|"sort"|"unique","collection")=>{
             let Value::Array(items)=take_value(machine)? else{return Err("E_TYPE: native collection".into())};
+            if op=="group"&&e["itemName"].as_str().unwrap_or("item")==e["indexName"].as_str().unwrap_or("index"){
+                return Err("E_TYPE: group item/index bindings must differ".into());
+            }
             f.collection=Some(new_collection(machine,items)?);
-            if op=="fold"{f.phase="initial".into();let path=child(&f.path,"initial");let scope=f.scope.clone();push_child(machine,f,path,scope);}
+            if op=="fold"{f.phase="initial".into();let path=child(&f.path,"initial");let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
             else {f.phase="loop".into();machine.frames.push(f);}
         },
         ("fold","initial")=>{f.accumulator=take_value(machine)?;f.phase="loop".into();machine.frames.push(f);},
@@ -336,12 +392,16 @@ fn step(machine:&mut Machine, work:u64, memory:u64, cancel:&AtomicBool)->Result<
                 if op=="fold"{scope.insert(e["accumulatorName"].as_str().unwrap_or("acc").into(),f.accumulator.clone());}
                 f.phase="item".into();
                 if matches!(op,"sort"|"unique")&&e.get("key").is_none(){machine.pending=Some(item);machine.frames.push(f);}
-                else{let path=child(&f.path,if matches!(op,"group"|"sort"|"unique"){"key"}else{"body"});push_child(machine,f,path,scope);}
+                else{let path=child(&f.path,if matches!(op,"group"|"sort"|"unique"){"key"}else{"body"});push_child(machine,f,path,scope)?;}
             }
         },
-        ("iterate","enter")=>{f.phase="iterate-initial".into();let path=child(&f.path,"initial");let scope=f.scope.clone();push_child(machine,f,path,scope);},
+        ("iterate","enter")=>{
+            let state_name=e["stateName"].as_str().unwrap_or("state");let index_name=e["indexName"].as_str().unwrap_or("iteration");
+            if state_name.is_empty()||index_name.is_empty()||state_name==index_name{return Err("E_TYPE: distinct iterate state/index bindings".into());}
+            f.phase="iterate-initial".into();let path=child(&f.path,"initial");let scope=f.scope.clone();push_child(machine,f,path,scope)?;
+        },
         ("iterate","iterate-initial")=>{
-            f.accumulator=take_value(machine)?;f.phase="iterate-maximum".into();let path=child(&f.path,"maximum");let scope=f.scope.clone();push_child(machine,f,path,scope);
+            f.accumulator=take_value(machine)?;f.phase="iterate-maximum".into();let path=child(&f.path,"maximum");let scope=f.scope.clone();push_child(machine,f,path,scope)?;
         },
         ("iterate","iterate-maximum")=>{
             f.maximum=take_value(machine)?.as_u64().ok_or("E_TYPE: exact source iterate maximum")?;f.phase="iterate-test".into();machine.frames.push(f);
@@ -354,11 +414,11 @@ fn step(machine:&mut Machine, work:u64, memory:u64, cancel:&AtomicBool)->Result<
             if f.phase=="iterate-condition"{
                 let active=take_value(machine)?.as_bool().ok_or("E_TYPE: exact iterate condition")?;
                 if !active||f.iterations==f.maximum{finish(machine,json!({"state":f.accumulator,"iterations":f.iterations,"complete":!active}));}
-                else{f.phase="iterate-body".into();let path=child(&f.path,"body");push_child(machine,f,path,scope);}
-            }else{f.phase="iterate-condition".into();let path=child(&f.path,"condition");push_child(machine,f,path,scope);}
+                else{f.phase="iterate-body".into();let path=child(&f.path,"body");push_child(machine,f,path,scope)?;}
+            }else{f.phase="iterate-condition".into();let path=child(&f.path,"condition");push_child(machine,f,path,scope)?;}
         },
-        ("range","enter")=>{f.phase="range-start".into();let path=child(&f.path,"start");let scope=f.scope.clone();push_child(machine,f,path,scope);},
-        ("range","range-start")=>{f.values.push(take_value(machine)?);f.phase="range-end".into();let path=child(&f.path,"end");let scope=f.scope.clone();push_child(machine,f,path,scope);},
+        ("range","enter")=>{f.phase="range-start".into();let path=child(&f.path,"start");let scope=f.scope.clone();push_child(machine,f,path,scope)?;},
+        ("range","range-start")=>{f.values.push(take_value(machine)?);f.phase="range-end".into();let path=child(&f.path,"end");let scope=f.scope.clone();push_child(machine,f,path,scope)?;},
         ("range","range-end"|"range-item")=>{
             if f.phase=="range-end"{f.values.push(take_value(machine)?);f.phase="range-item".into();f.collection=Some(new_collection(machine,vec![])?);machine.frames.push(f);return Ok(());}
             let start=f.values[0].as_i64().ok_or("E_TYPE: range start")?;let end=f.values[1].as_i64().ok_or("E_TYPE: range end")?;
@@ -368,7 +428,7 @@ fn step(machine:&mut Machine, work:u64, memory:u64, cancel:&AtomicBool)->Result<
         },
         (_,"enter"|"operand")=>{
             if f.phase=="enter"{f.paths=operand_paths(&e)?;}else{f.values.push(take_value(machine)?);f.index+=1;}
-            if f.index<f.paths.len(){f.phase="operand".into();let path=format!("{}{}",f.path,f.paths[f.index]);let scope=f.scope.clone();push_child(machine,f,path,scope);}
+            if f.index<f.paths.len(){f.phase="operand".into();let path=format!("{}{}",f.path,f.paths[f.index]);let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
             else{
                 let mut expression=e.clone();
                 for(path,value)in f.paths.iter().zip(f.values){*expression.pointer_mut(path).ok_or("E_CONTINUATION: primitive operand path")?=literal(value);}
@@ -376,7 +436,7 @@ fn step(machine:&mut Machine, work:u64, memory:u64, cancel:&AtomicBool)->Result<
                     let source=&expression["value"]["value"];
                     let path=if e["path"].is_string(){e["path"].as_str()}else{expression["path"]["value"].as_str()}.ok_or("E_TYPE: computed JSON pointer")?;
                     if !path.is_empty()&&!path.starts_with('/'){return Err("E_PATH: JSON pointer must be empty or begin with slash".into());}
-                    if source.pointer(path).is_none() && e.get("default").is_some(){machine.frames.push(Frame::new(child(&f.path,"default"),f.scope));return Ok(());}
+                    if source.pointer(path).is_none() && e.get("default").is_some(){tail_child(machine,child(&f.path,"default"),f.scope)?;return Ok(());}
                     expression.as_object_mut().ok_or("E_TYPE")?.remove("default");
                 }
                 let(value,spent)=atomic(&expression,&Value::Null,work,memory,cancel)?;

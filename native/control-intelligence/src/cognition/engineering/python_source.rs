@@ -129,7 +129,7 @@ pub(crate) fn import(request:&Value)->Result<Value,String>{
         "profile":"pure JSON constructor expressions; strict JSON equality, numeric ordered comparisons and nonnegative subscripts",
         "parserAuthority":"host CPython AST and source spans; semantic lowering performed natively","sourceAstAuthenticatedByThisOperation":false});
     Ok(json!({"state":"imported","program":compiled,"binding":binding,"dependencies":compiler.used,
-        "actualSourceSemantics":true,"sourceProfileComplete":false,"generalPythonComprehension":false}))
+        "sourceSemanticLoweringPerformed":true,"sourceProfileComplete":false,"generalPythonComprehension":false}))
 }
 
 fn literal(value:&Value)->Result<String,String>{

@@ -48,3 +48,36 @@ fn finish(s:&mut ReasonState){let mut steps=0;while s.step().unwrap(){steps+=1;a
     let q=json!({"operation":"cognition.semantic.abduce","facts":[],"rules":[rule("cycle","p","p")],"query":atom("p",json!([{"var":"unknown"}]))});
     let r=execute_cancelable(&q,&AtomicBool::new(false)).unwrap();assert_eq!(r["complete"],true);assert_eq!(r["hypothesesAreFacts"],false);
 }
+#[test]
+fn source_removal_rebases_a_partially_consumed_join_without_skipping_survivors(){
+    let r=Rule{id:"join".into(),premises:vec![atom("enabled",json!([])),atom("member",json!([{"var":"x"}]))],conclusion:atom("eligible",json!([{"var":"x"}])),sources:vec!["rule/original".into()],epistemic:Epistemic::Trusted};
+    let mut s=ReasonState::new(vec![fact("earlier","member",json!(["earlier"]),"remove/me"),fact("later","member",json!(["later"]),"keep/me")],vec![r]).unwrap();finish(&mut s);
+    s.revise(&BTreeSet::new(),&BTreeSet::new(),vec![fact("switch","enabled",json!([]),"switch/source")],vec![]).unwrap();
+    let mut located=false;
+    for _ in 0..1000{
+        let value=serde_json::to_value(&s).unwrap();
+        if value["joins"].as_array().unwrap().iter().any(|j|j["premise"]==1&&j["candidate"]==1&&j["anchor"]==0){located=true;break;}
+        if !s.step().unwrap(){break;}
+    }
+    assert!(located,"fixture must cut a real partially visited index cursor");
+    s.revise(&BTreeSet::from(["remove/me".into()]),&BTreeSet::new(),vec![],vec![]).unwrap();finish(&mut s);
+    assert_eq!(s.query(&atom("eligible",json!(["later"])),None).unwrap()["status"],"supported");
+    assert_eq!(s.query(&atom("eligible",json!(["earlier"])),None).unwrap()["status"],"unknown");s.validate_resume().unwrap();
+}
+#[test]
+fn an_invalid_revision_is_transactional_and_empty_sources_are_rejected(){
+    let original=fact("keep","p",json!(["value"]),"original");let mut s=ReasonState::new(vec![original.clone()],vec![]).unwrap();let before=serde_json::to_value(&s).unwrap();
+    assert!(s.revise(&BTreeSet::from(["unrelated".into()]),&BTreeSet::new(),vec![original],vec![]).is_err());assert_eq!(serde_json::to_value(&s).unwrap(),before);
+    let mut malformed=before;malformed["bases"][0]["sources"]=json!([]);
+    assert!(execute_cancelable(&json!({"operation":"cognition.semantic.reason","checkpoint":malformed}),&AtomicBool::new(false)).is_err());
+}
+#[test]
+fn independent_certificate_replay_resumes_and_rejects_forged_bindings(){
+    let f=vec![fact("root","p",json!(["object"]),"measured/original")];let r=vec![rule("derive","p","q")];let mut s=ReasonState::new(f.clone(),r.clone()).unwrap();finish(&mut s);
+    let mut request=json!({"operation":"cognition.semantic.verify","facts":f,"rules":r,"beliefs":s.beliefs,"workGrant":1});let cancel=AtomicBool::new(false);let mut rounds=0;
+    let verified=loop{let out=execute_cancelable(&request,&cancel).unwrap();assert!(out["progress"]["workThisGrant"].as_u64().unwrap()<=1);if out["complete"]==true{break out;}request=json!({"operation":"cognition.semantic.verify","checkpoint":out["checkpoint"],"workGrant":1});rounds+=1;assert!(rounds<100);};
+    assert_eq!(verified["verified"],true);assert!(rounds>0);
+    let mut forged=serde_json::to_value(&s.beliefs).unwrap();let last=forged.as_array().unwrap().len()-1;forged[last]["bindings"]=json!({"x":"invented"});
+    let rejected=execute_cancelable(&json!({"operation":"cognition.semantic.verify","facts":f,"rules":r,"beliefs":forged}),&cancel).unwrap();
+    assert_eq!(rejected["state"],"blocked");assert_eq!(rejected["verified"],false);assert_eq!(rejected["blocker"]["kind"],"invalid-proof");
+}

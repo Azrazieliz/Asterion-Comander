@@ -21,11 +21,12 @@ pub fn acquire(q:&Value)->Result<Value,String>{
     let examples:Vec<Example>=decode(&q["examples"],"concept examples")?;
     if examples.len()<2{return Err("E_ACQUISITION: distinct observed examples required to form an abstraction".into());}
     let sources=evidence(&examples)?;let pattern=anti_unify(&examples.iter().map(|e|e.value.clone()).collect::<Vec<_>>())?;
-    let validations=q.get("validation").and_then(Value::as_array).cloned().unwrap_or_default();let mut outcomes=Vec::new();let mut ids=examples.iter().map(|e|e.id.clone()).collect::<BTreeSet<_>>();
+    let validations=q.get("validation").map(|v|v.as_array().cloned().ok_or("E_TYPE: concept validation must be an array")).transpose()?.unwrap_or_default();let mut outcomes=Vec::new();let mut ids=examples.iter().map(|e|e.id.clone()).collect::<BTreeSet<_>>();
     for v in validations{let id=v["id"].as_str().filter(|v|!v.is_empty()).ok_or("E_PROVENANCE: validation ID")?;
         let source=v["source"].as_str().filter(|v|!v.is_empty()).ok_or("E_PROVENANCE: validation source")?;
         if sources.contains(source)||!ids.insert(id.into()){return Err("E_EVALUATION: source-disjoint concept validation required".into());}
-        let expected=v["matches"].as_bool().ok_or("E_TYPE: independently expected concept membership")?;let mut bindings=Bindings::new();let actual=unify(&pattern,&v["value"],&mut bindings)?;
+        let value=v.get("value").ok_or("E_EVALUATION: independent grounded validation value")?;if !variables(value).is_empty(){return Err("E_GROUND: validation observations contain unresolved variables".into());}
+        let expected=v["matches"].as_bool().ok_or("E_TYPE: independently expected concept membership")?;let mut bindings=Bindings::new();let actual=unify(&pattern,value,&mut bindings)?;
         outcomes.push(json!({"id":id,"source":source,"actual":actual,"expected":expected,"passed":actual==expected,"bindings":bindings}));
     }
     let passed=!outcomes.is_empty()&&outcomes.iter().all(|v|v["passed"]==true);
@@ -71,12 +72,13 @@ fn standardized(rule:&Rule,serial:u64)->Result<Rule,String>{
 impl AbductState{
     fn enqueue(&mut self,mut h:Hypothesis)->Result<(),String>{
         h.goals=h.goals.iter().map(|g|substitute_atom(g,&h.bindings)).collect::<Result<_,_>>()?;
+        let mut unique=BTreeSet::new();h.goals.retain(|g|unique.insert(g.key()));
         h.assumptions=h.assumptions.iter().map(|g|substitute_atom(g,&h.bindings)).collect::<Result<_,_>>()?;
         let key=digest("control.abduction.state",&json!({"goals":h.goals,"assumptions":h.assumptions,"sources":h.sources,"rules":h.rules}))?;
         if self.visited.insert(key){self.agenda.push_back(h);}Ok(())
     }
     fn step(&mut self)->Result<bool,String>{
-        if let Some(mut ex)=self.expansion.take(){
+        if let Some(mut ex)=self.expansion.clone(){
             if ex.fact<self.facts.len(){let f=&self.facts[ex.fact];ex.fact+=1;let mut b=ex.node.bindings.clone();
                 if !f.epistemic.conditional()&&unify_atom(&ex.goal,&f.atom,&mut b)?&&!known_opposite(&substitute_atom(&ex.goal,&b)?,&self.facts,&b)?{
                     let mut h=ex.node.clone();h.goals=ex.rest.clone();h.bindings=b;h.sources.extend(f.sources.iter().cloned());self.enqueue(h)?;
@@ -90,7 +92,7 @@ impl AbductState{
                 if !known_opposite(&grounded,&self.facts,&ex.node.bindings)?{
                     let mut h=ex.node.clone();h.goals=ex.rest.clone();if !h.assumptions.contains(&grounded){h.assumptions.push(grounded);}self.enqueue(h)?;
                 }else{self.contradictions.insert(grounded.key());}
-            }else{self.work+=1;return Ok(true);}
+            }else{self.expansion=None;self.work+=1;return Ok(true);}
             self.expansion=Some(ex);
         }else if let Some(mut h)=self.agenda.pop_front(){
             if h.goals.is_empty(){
@@ -99,7 +101,8 @@ impl AbductState{
                 if !dominated{self.explanations.retain(|e|{let old=e["assumptions"].as_array().unwrap().iter().filter_map(|v|decode::<Atom>(v,"stored assumption").ok()).map(|a|a.key()).collect::<BTreeSet<_>>();!keys.is_subset(&old)});
                     self.explanations.push(json!({"assumptions":h.assumptions,"bindings":h.bindings,"sources":h.sources,"rules":h.rules,"epistemic":"hypothesis","established":false}));}
             }else{let goal=h.goals.remove(0);let key=alpha_key(&json!(goal));
-                if h.ancestors.insert(key){let rest=h.goals.clone();self.expansion=Some(Expand{node:h,goal,rest,fact:0,rule:0,assumption_done:false});}
+                // A repeated variant may use evidence or a disclosed assumption, but does not expand rules again.
+                let rule=if h.ancestors.insert(key){0}else{self.rules.len()};let rest=h.goals.clone();self.expansion=Some(Expand{node:h,goal,rest,fact:0,rule,assumption_done:false});
             }
         }else{return Ok(false);}
         self.work+=1;Ok(true)
@@ -122,7 +125,7 @@ pub fn abduce(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let count=s.agenda.len();s.step()?;if s.agenda.len()>count{size=size.saturating_add((s.agenda.len()-count)as u64*8192);}
     }
     let complete=s.agenda.is_empty()&&s.expansion.is_none();
-    Ok(json!({"state":if complete{"alternatives-enumerated"}else{"suspended"},"complete":complete,"explanations":s.explanations,"contradictions":s.contradictions,
+    Ok(json!({"state":if complete{"alternatives-enumerated"}else{"suspended"},"complete":complete,"objectiveComplete":false,"explanations":s.explanations,"contradictions":s.contradictions,
         "reason":if complete{"hypotheses-require-discriminating-observation"}else{reason},"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousWorkReplayed":0},"checkpoint":s,"hypothesesAreFacts":false}))
 }
 

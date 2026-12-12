@@ -84,8 +84,7 @@ pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Res
             },
             "completed"=>{
                 if row.execution_input.is_some()&&state.generated.is_none(){
-                    let constructed=if actual["result"]["schema"]=="asterion.program/1"{actual["result"].clone()}
-                        else{super::program(actual["result"].clone(),&BTreeMap::new())};
+                    let constructed=super::generated_program(&actual["result"],row)?;
                     match analysis::pure_closed(&constructed){
                         Ok(())=>{state.generated=Some(constructed);state.construction_receipt=Some(actual["receipt"].clone());state.vm=None;continue;},
                         Err(error)=>{state.results.push(json!({"observation":row.id,"sourceRoot":row.source_root,"partition":row.partition,"passed":false,"constructionError":error}));}

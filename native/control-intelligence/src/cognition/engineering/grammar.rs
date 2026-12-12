@@ -101,7 +101,10 @@ fn abstract_children(node: &Value, path: &str, root: &analysis::Node, nodes: &BT
     next: &mut usize, names: &mut BTreeMap<String, String>) -> Result<Value, String> {
     if path != root.path && node.get("op").and_then(Value::as_str).is_some() {
         let child = nodes.get(path).ok_or("E_INVARIANT: source semantic child missing")?;
-        let signature = digest("control.engineering.operand", node)?;
+        // Identical spelling under distinct binders does not establish one
+        // shared computation. Preserve declaration identity, including an
+        // inner shadowing declaration whose inferred type is unchanged.
+        let signature = digest("control.engineering.operand", &json!({"expression":node,"definitions":child.lexical_definitions}))?;
         let name = names.entry(signature).or_insert_with(|| { let id = format!("p{next}"); *next += 1; id }).clone();
         let bind: BTreeMap<_, _> = child.lexical_scope.iter().filter(|(k, v)| root.lexical_scope.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
         return Ok(json!({"$hole":name,"type":child.result_type,"bind":bind}));
@@ -116,7 +119,10 @@ fn abstract_children(node: &Value, path: &str, root: &analysis::Node, nodes: &BT
 
 pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let mut state: Acquisition = if let Some(checkpoint) = request.get("checkpoint") {
-        serde_json::from_value(checkpoint.clone()).map_err(|e| format!("E_CHECKPOINT: program acquisition: {e}"))?
+        if checkpoint["digest"]!=digest("control.engineering.acquisition-checkpoint",&checkpoint["state"])?{
+            return Err("E_INTEGRITY: program source acquisition checkpoint".into());
+        }
+        serde_json::from_value(checkpoint["state"].clone()).map_err(|e| format!("E_CHECKPOINT: program acquisition: {e}"))?
     } else {
         let corpus = request["corpus"].as_array().filter(|a| !a.is_empty()).ok_or("E_EVIDENCE: original program corpus required")?.clone();
         let grammar = if let Some(prior) = request.get("prior") { Grammar::read(prior)? } else {
@@ -192,6 +198,8 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
             let whole_id=digest("control.engineering.production",&original_shape)?;
             if !state.signatures.contains_key(&whole_id){
                 let whole=Production{id:whole_id.clone(),result_type:node.result_type.clone(),template:source.clone(),requires:BTreeMap::new(),source_roots:vec![nonempty(row,"sourceRoot")?]};
+                let projected=resident_bytes(&encode(&state)?)?.saturating_mul(2).saturating_add(resident_bytes(&encode(&whole)?)?.saturating_mul(2));
+                if projected>memory{reason="memory-grant";break;}
                 state.signatures.insert(whole_id,state.grammar.productions.len());state.grammar.productions.push(whole);
             }
         }
@@ -199,8 +207,9 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
     }
     let complete = state.source_index == state.corpus.len();
     if complete { state.grammar.validate()?; }
+    let checkpoint=encode(&state)?;
     Ok(json!({"state":if complete{"acquired"}else{"suspended"},"reason":if complete{Value::Null}else{json!(reason)},
-        "grammar":state.grammar,"checkpoint":state,"receipt":{"nodesThisGrant":used,"totalNodes":state.total_nodes,
+        "grammar":state.grammar,"checkpoint":{"state":checkpoint,"digest":digest("control.engineering.acquisition-checkpoint",&checkpoint)?},"receipt":{"nodesThisGrant":used,"totalNodes":state.total_nodes,
         "originalSourcesRead":state.source_index},"generalizationStatus":"productions inferred from original program syntax; behavioral qualification required",
         "canonicalWrite":false,"independentQualification":false}))
 }

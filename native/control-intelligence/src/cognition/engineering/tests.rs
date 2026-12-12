@@ -116,6 +116,37 @@ fn variable_scopes_control_flow_and_literal_data_are_not_conflated(){
 }
 
 #[test]
+fn source_abstraction_distinguishes_same_spelling_under_distinct_binders(){
+    let source=program(json!({"op":"let","bindings":[{"name":"x","value":{"op":"const","value":1}}],"body":{
+        "op":"let","bindings":[{"name":"x","value":{"op":"var","name":"x"}}],"body":{"op":"var","name":"x"}}}),&BTreeMap::new());
+    let report=analyze_program(&source,None).unwrap();
+    let nodes=report["nodes"].as_array().unwrap();
+    let before=nodes.iter().find(|n|n["path"]=="/body/body/bindings/0/value").unwrap();
+    let after=nodes.iter().find(|n|n["path"]=="/body/body/body").unwrap();
+    assert_eq!(before["lexicalScope"],after["lexicalScope"]);
+    assert_ne!(before["lexicalDefinitions"],after["lexicalDefinitions"]);
+    let acquired=acquire_grammar(&json!({"corpus":[{"sourceRoot":"two-distinct-original-declarations","program":source}],"grant":{"steps":100}}),&stop()).unwrap();
+    assert_eq!(acquired["state"],"acquired");
+    let production=acquired["grammar"]["productions"].as_array().unwrap().iter().find(|p|{
+        p["template"]["op"]=="let"&&p["requires"].get("x").is_some()
+    }).unwrap();
+    assert_ne!(production["template"]["bindings"][0]["value"]["$hole"],production["template"]["body"]["$hole"]);
+    let mut corrupted=acquired["checkpoint"].clone();corrupted["state"]["corpus"][0]["sourceRoot"]=json!("substituted-origin");
+    assert!(acquire_grammar(&json!({"checkpoint":corrupted}),&stop()).unwrap_err().starts_with("E_INTEGRITY"));
+}
+
+#[test]
+fn generated_procedure_can_execute_on_an_actual_null_input(){
+    let source=program(json!({"op":"const","value":{"op":"input"}}),&BTreeMap::new());
+    let checkpoint=start_evaluation(&json!({"program":source,"cases":[{"id":"null-context","sourceRoot":"external-null-context", "partition":"evaluation",
+        "input":{},"executionInput":null,"output":null}]})).unwrap();
+    let mut result=resume_evaluation(&checkpoint,&json!({"steps":1,"executionSteps":1}),&stop()).unwrap();
+    while result["state"]=="suspended"{result=resume_evaluation(&result["checkpoint"],&json!({"steps":1,"executionSteps":1}),&stop()).unwrap();}
+    assert_eq!(result["passed"],true);assert_eq!(result["results"][0]["actual"],Value::Null);
+    assert!(!result["results"][0]["constructionReceipt"].is_null());
+}
+
+#[test]
 fn protected_labels_cannot_enter_fit_and_cannot_be_read_by_candidate(){
     let mut request=construct_request();request["observations"][0]["partition"]=json!("evaluation");
     assert!(start_search(&request,false).is_err());

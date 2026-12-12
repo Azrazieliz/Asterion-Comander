@@ -1,0 +1,160 @@
+//! Host-facing interaction regressions assert independently specified answers and
+//! evidence boundaries. These do not qualify unrestricted language or agency.
+use control_intelligence::{dispatch as public_dispatch,dispatch_host};
+fn dispatch(q:Value)->Result<Value,String>{if q.get("checkpoint").is_some()||q.get("rebaseContext").is_some(){dispatch_host(q)}else{public_dispatch(q)}}
+use serde_json::{json,Value};
+use std::sync::OnceLock;
+fn model()->Value{static MODEL:OnceLock<Value>=OnceLock::new();MODEL.get_or_init(||dispatch(json!({"operation":"cognition.language.bootstrap"})).unwrap()["model"].clone()).clone()}
+fn atom(p:&str,args:Value,negative:bool)->Value{json!({"predicate":p,"arguments":args,"negative":negative})}
+fn fact(id:&str,p:&str,args:Value,negative:bool,source:&str)->Value{json!({"id":id,"atom":atom(p,args,negative),"epistemic":"observed","sources":[source]})}
+fn request(text:&str,source:&str)->Value{json!({"operation":"cognition.interact","model":model(),"text":text,"sourceId":source,"language":"en","objectiveId":format!("objective:{source}")})}
+fn brief(r:&Value)->Value{json!({"state":r["state"],"phase":r["phase"],"answers":r["answers"],"blocker":r["blocker"]})}
+fn finish(mut q:Value,work:u64)->Value{
+    let grant=json!({"work":work,"transitions":32,"memoryBytes":268435456u64});q["grant"]=grant.clone();let mut previous=0;
+    for _ in 0..2000{
+        let result=dispatch(q).unwrap();let used=result["progress"]["workThisGrant"].as_u64().unwrap();let total=result["progress"]["workTotal"].as_u64().unwrap();
+        assert!(used<=work,"one grant is shared by all cognitive phases: {used} > {work}");assert!(total>=previous);previous=total;
+        if result["state"]!="suspended"{return result;}
+        assert!(!result["progress"]["zeroProgress"].as_bool().unwrap(),"{}",brief(&result));
+        q=json!({"operation":"cognition.interact","checkpoint":result["checkpoint"],"grant":grant});
+    }
+    panic!("finite workspace fixture failed its test watchdog; production has no total-call ceiling")
+}
+#[test]
+fn attributed_statement_supports_a_later_grounded_variable_answer(){
+    let statement=finish(request("Control uses Knowledge.","owner/turn-one"),20000);
+    assert_eq!(statement["state"],"answered","{}",brief(&statement));assert_eq!(statement["answer"],"Control uses Knowledge.");
+    assert_eq!(statement["objectiveComplete"],true);assert_eq!(statement["grounding"]["worldEffectsExecuted"],false);
+    let mut q=request("What does Control use?","owner/turn-two");q["knowledge"]=statement["context"]["knowledge"].clone();
+    let answer=finish(q,20000);assert_eq!(answer["state"],"answered","{}",brief(&answer));assert_eq!(answer["answer"],"Control uses Knowledge.");
+    assert_eq!(answer["answers"]["solutions"][0]["bindings"]["object"],"knowledge");
+    assert_eq!(answer["answers"]["solutions"][0]["evidence"][0]["sources"],json!(["owner/turn-one"]));
+    assert_eq!(answer["answers"]["solutions"][0]["evidence"][0]["epistemic"],"trusted");
+}
+#[test]
+fn negative_evidence_and_unknown_answers_have_distinct_authority(){
+    let mut q=request("Does Nexus preserve source?","question/refutation");q["facts"]=json!([fact("negative","preserve",json!(["nexus","source"]),true,"observation/negative")]);
+    let negative=finish(q,20000);assert_eq!(negative["answers"]["status"],"refuted","{}",brief(&negative));
+    assert_eq!(negative["answer"],"Nexus does not preserve source.");assert_eq!(negative["objectiveComplete"],true);
+    let unknown=finish(request("Does Nexus preserve source?","question/unknown"),20000);
+    assert_eq!(unknown["answers"]["status"],"unknown","{}",brief(&unknown));assert_eq!(unknown["objectiveComplete"],false);
+    assert_eq!(unknown["answers"]["hypothesesAreFacts"],false);assert_eq!(unknown["context"]["knowledge"]["bases"],json!([]));
+}
+#[test]
+fn a_variable_question_reports_conflicting_grounded_candidates(){
+    let mut q=request("What does Control use?","question/conflict");q["facts"]=json!([
+        fact("positive","use",json!(["control","knowledge"]),false,"measurement/positive"),
+        fact("negative","use",json!(["control","knowledge"]),true,"measurement/negative")]);
+    let result=finish(q,20000);assert_eq!(result["answers"]["status"],"inconsistent","{}",brief(&result));
+    assert!(!result["answers"]["conflicts"].as_array().unwrap().is_empty());assert_eq!(result["objectiveComplete"],false);
+    assert_eq!(result["context"]["knowledge"]["bases"].as_array().unwrap().len(),2);
+}
+#[test]
+fn resumed_input_identity_and_original_time_cannot_drift(){
+    let mut q=request("Does Control use Knowledge?","question/time");q["time"]=json!(20);
+    let mut bounded=fact("historical","use",json!(["control","knowledge"]),false,"measurement/past");bounded["valid"]=json!({"from":0,"until":10});q["facts"]=json!([bounded]);q["grant"]=json!({"work":1,"memoryBytes":268435456u64});
+    let first=dispatch(q.clone()).unwrap();assert_eq!(first["state"],"suspended");
+    for(key,value)in [("text",json!("Does Nexus preserve source?")),("sourceId",json!("changed")),("language",json!("fr")),("time",json!(5)),("objectiveId",json!("other")),("facts",json!([])),("operators",json!([{}])),("model",json!({}))]{
+        let changed=json!({"operation":"cognition.interact","checkpoint":first["checkpoint"],key:value});assert!(dispatch(changed).is_err(),"changed {key} must not resume a prior objective");
+    }
+    q["checkpoint"]=first["checkpoint"].clone();assert!(dispatch(q).is_ok(),"identical repeated original fields are allowed");
+    let result=finish(json!({"operation":"cognition.interact","checkpoint":first["checkpoint"]}),20000);
+    assert_eq!(result["answers"]["status"],"unknown","omitting time on resume must retain time20: {}",brief(&result));assert_eq!(result["objectiveComplete"],false);
+}
+#[test]
+fn one_step_cognitive_grants_preserve_total_search_and_answer_work(){
+    let mut q=request("What does Control use?","question/grants");q["facts"]=json!([fact("available","use",json!(["control","knowledge"]),false,"observation/use")]);
+    let single=finish(q.clone(),500000);let renewed=finish(q,257);
+    assert_eq!(renewed["answer"],single["answer"]);assert_eq!(renewed["answers"],single["answers"]);
+    assert_eq!(renewed["progress"]["workTotal"],single["progress"]["workTotal"]);
+    assert!(renewed["progress"]["revision"].as_u64().unwrap()>single["progress"]["revision"].as_u64().unwrap());
+}
+#[test]
+fn learned_transition_plan_waits_for_actual_execution_observation(){
+    let obs=|id:&str,object:&str|json!({"id":id,"source":format!("observed/{id}"),"before":[atom("available",json!([object]),false)],
+        "action":{"activate":object},"after":[atom("available",json!([object]),false),atom("use",json!(["control",object]),false)]});
+    let learned=dispatch(json!({"operation":"cognition.plan.learn","observations":[obs("one","source"),obs("two","knowledge")],"validation":[obs("held-out","new-tool")]})).unwrap();
+    assert_eq!(learned["validation"][0]["predictedTransitionMatches"],true);
+    let mut q=request("Use Nexus.","goal/activation");q["facts"]=json!([fact("available","available",json!(["nexus"]),false,"measurement/available")]);q["operators"]=json!([learned["operator"]]);
+    let result=finish(q,20000);assert_eq!(result["state"],"awaiting-action","{}",brief(&result));assert_eq!(result["objectiveComplete"],false);
+    assert_eq!(result["plan"]["verification"]["verified"],true);assert_eq!(result["plan"]["parallelism"]["state"],"decomposed");
+    assert_eq!(result["plan"]["hostAuthorityGranted"],false);assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+}
+#[test]
+fn source_deletion_purges_pending_values_and_preserves_independent_evidence(){
+    let mut q=request("What does Control use?","private-conversation");q["facts"]=json!([
+        fact("private-fact","private-predicate",json!(["classified-value-73"]),false,"private-conversation"),
+        fact("independent-fact","use",json!(["control","knowledge"]),false,"independent-observation")]);q["grant"]=json!({"work":1,"memoryBytes":268435456u64});
+    let pending=dispatch(q).unwrap();assert_eq!(pending["state"],"suspended");
+    let deleted=dispatch(json!({"operation":"cognition.interact","checkpoint":pending["checkpoint"],"removeSources":["private-conversation"]})).unwrap();
+    assert_eq!(deleted["state"],"deleted");assert_eq!(deleted["objectiveComplete"],false);assert_eq!(deleted["context"]["knowledge"]["bases"].as_array().unwrap().len(),1);
+    let serialized=serde_json::to_string(&deleted).unwrap();assert!(!serialized.contains("classified-value-73"));assert!(!serialized.contains("private-predicate"));
+    assert!(!deleted["context"]["sourceDependencies"].as_array().unwrap().iter().any(|v|v=="private-conversation"));
+    assert_eq!(deleted["checkpoint"]["value"]["text"],"");assert!(deleted["checkpoint"]["value"]["pending"].is_null());
+}
+#[test]
+fn automatic_language_uses_the_witnessed_tree_and_honors_explicit_choice(){
+    for(text,language,expected)in[("What does Control use?","en","Control uses Knowledge."),("Quels objets utilise Control ?","fr","Control utilise Knowledge.")]{
+        let mut q=request(text,"question/automatic-language");q["language"]=json!("auto");q["facts"]=json!([fact("use","use",json!(["control","knowledge"]),false,"observation/use")]);
+        let result=finish(q,20000);assert_eq!(result["state"],"answered","{}",brief(&result));assert_eq!(result["responseLanguage"],language);assert_eq!(result["answer"],expected);
+    }
+    let mut explicit=request("Quels objets utilise Control ?","question/explicit-language");explicit["language"]=json!("en");
+    let result=finish(explicit,20000);assert_eq!(result["state"],"unresolved");assert_eq!(result["objectiveComplete"],false);
+}
+#[test]
+fn original_full_formal_parser_remains_available_without_language_claims(){
+    let result=finish(request("1 + 2 * 3","formal/arithmetic"),20000);
+    assert_eq!(result["state"],"answered","{}",brief(&result));assert_eq!(result["answer"],"7");assert_eq!(result["answers"]["result"],7);
+    assert_eq!(result["meaning"]["act"],"formal-computation");assert_eq!(result["answers"]["naturalLanguageAcquired"],false);assert_eq!(result["objectiveComplete"],true);
+    assert_eq!(result["context"]["knowledge"]["bases"],json!([]));
+    let rejected=finish(request("1 + 2 * 3 trailing","formal/incomplete-parse"),20000);assert_eq!(rejected["state"],"unresolved");assert_eq!(rejected["objectiveComplete"],false);
+}
+#[test]
+fn an_atomic_formal_resource_block_retains_source_without_retrying_or_completing(){
+    let mut q=request("1 + 2 * 3","formal/resource-renewal");q["grant"]=json!({"work":20000,"transitions":1,"memoryBytes":268435456u64});
+    let parsed=dispatch(q).unwrap();assert_eq!(parsed["phase"],"formal");
+    let limited=dispatch(json!({"operation":"cognition.interact","checkpoint":parsed["checkpoint"],"grant":{"work":1,"transitions":32,"memoryBytes":268435456u64}})).unwrap();
+    assert_eq!(limited["phase"],"formal");assert_eq!(limited["state"],"suspended");assert_eq!(limited["objectiveComplete"],false);
+    assert_eq!(limited["progress"]["zeroProgress"],true);assert_eq!(limited["progress"]["workThisGrant"],0);assert_eq!(limited["blocker"]["kind"],"formal-primitive-admission");
+    let renewed=finish(json!({"operation":"cognition.interact","checkpoint":limited["checkpoint"]}),20000);assert_eq!(renewed["answer"],"7");assert_eq!(renewed["objectiveComplete"],true);
+}
+#[test]
+fn a_changed_context_reuses_the_parsed_query_but_recomputes_its_answer(){
+    let mut q=request("Does Control use Knowledge?","question/rebase");q["facts"]=json!([fact("old-positive","use",json!(["control","knowledge"]),false,"old/measurement")]);q["grant"]=json!({"work":20000,"transitions":1,"memoryBytes":268435456u64});
+    let parsed=dispatch(q).unwrap();assert_eq!(parsed["phase"],"interpret");
+    let latest=dispatch(json!({"operation":"cognition.semantic.reason","facts":[fact("new-negative","use",json!(["control","knowledge"]),true,"latest/measurement")],"rules":[]})).unwrap();
+    let context=json!({"knowledge":latest["checkpoint"],"selfModel":{},"modelRevision":model()["revision"]});
+    let rebased=dispatch(json!({"operation":"cognition.interact","checkpoint":parsed["checkpoint"],"rebaseContext":context,"grant":{"work":0,"memoryBytes":268435456u64}})).unwrap();
+    assert_eq!(rebased["phase"],"reason");assert_eq!(rebased["interpretations"],parsed["interpretations"]);
+    assert_eq!(rebased["progress"]["workTotal"],parsed["progress"]["workTotal"]);
+    let repeated=dispatch(json!({"operation":"cognition.interact","checkpoint":rebased["checkpoint"],"rebaseContext":context,"grant":{"work":0,"memoryBytes":268435456u64}})).unwrap();
+    assert_eq!(repeated["context"]["selfModel"]["context.rebase"]["invocations"],1);
+    let answer=finish(json!({"operation":"cognition.interact","checkpoint":repeated["checkpoint"]}),20000);
+    assert_eq!(answer["answers"]["status"],"refuted");assert_eq!(answer["answer"],"Control does not use Knowledge.");
+    assert_eq!(answer["interpretations"],parsed["interpretations"]);assert_eq!(answer["context"]["knowledge"]["bases"].as_array().unwrap().len(),1);
+    let mut wrong=context;wrong["modelRevision"]=json!("different-language-model");
+    assert!(dispatch(json!({"operation":"cognition.interact","checkpoint":parsed["checkpoint"],"rebaseContext":wrong})).is_err());
+}
+#[test]
+fn rebasing_an_attributed_assertion_merges_only_its_current_source_into_latest_roots(){
+    let mut q=request("Control uses Knowledge.","owner/rebased-statement");q["facts"]=json!([fact("obsolete","obsolete",json!(["discarded-value"]),false,"obsolete/context")]);q["grant"]=json!({"work":20000,"transitions":1,"memoryBytes":268435456u64});
+    let parsed=dispatch(q).unwrap();assert_eq!(parsed["phase"],"interpret");
+    let latest=dispatch(json!({"operation":"cognition.semantic.reason","facts":[fact("retained","preserve",json!(["nexus","source"]),false,"latest/context")],"rules":[]})).unwrap();
+    let result=finish(json!({"operation":"cognition.interact","checkpoint":parsed["checkpoint"],"rebaseContext":{"knowledge":latest["checkpoint"],"selfModel":{},"modelRevision":model()["revision"]}}),20000);
+    assert_eq!(result["answer"],"Control uses Knowledge.");let bases=result["context"]["knowledge"]["bases"].as_array().unwrap();assert_eq!(bases.len(),2);
+    assert!(bases.iter().any(|b|b["sources"]==json!(["latest/context"])));assert!(bases.iter().any(|b|b["sources"]==json!(["owner/rebased-statement"])));
+    assert!(!bases.iter().any(|b|b["sources"]==json!(["obsolete/context"])));
+}
+#[test]
+fn a_goal_gap_produces_a_structural_acquisition_plan_and_source_scoped_self_observation(){
+    let obs=|id:&str,object:&str|json!({"id":id,"source":format!("observed/{id}"),"before":[atom("available",json!([object]),false),atom("calibrated",json!([object]),false)],
+        "action":{"activate":object},"after":[atom("available",json!([object]),false),atom("calibrated",json!([object]),false),atom("use",json!(["control",object]),false)]});
+    let learned=dispatch(json!({"operation":"cognition.plan.learn","observations":[obs("one","source"),obs("two","knowledge")],"validation":[obs("held","new-tool")]})).unwrap();
+    let mut q=request("Use Nexus.","goal/missing-capability");q["facts"]=json!([fact("available","available",json!(["nexus"]),false,"measurement/available")]);q["operators"]=json!([learned["operator"]]);
+    let result=finish(q,20000);assert_eq!(result["state"],"unresolved");assert_eq!(result["objectiveComplete"],false);
+    let alternatives=result["capabilityPlans"]["alternatives"].as_array().unwrap();
+    assert!(alternatives.iter().any(|a|a["requirements"]==json!([{"atom":atom("calibrated",json!(["nexus"]),false),"kind":"observe-precondition"}])&&a["actions"].as_array().unwrap().len()==1));
+    assert_eq!(result["context"]["selfModel"]["plan.regress"]["unresolved"],1);
+    assert!(result["context"]["selfModel"]["plan.regress"]["dependencies"].as_array().unwrap().iter().any(|v|v=="goal/missing-capability"));
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+}

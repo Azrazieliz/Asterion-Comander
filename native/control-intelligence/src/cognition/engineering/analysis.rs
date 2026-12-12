@@ -12,6 +12,8 @@ pub(crate) struct Node {
     pub operation: String,
     pub result_type: String,
     pub lexical_scope: BTreeMap<String, String>,
+    #[serde(default)]
+    pub lexical_definitions: BTreeMap<String, String>,
     pub control_parent: Option<String>,
 }
 #[derive(Default)]
@@ -47,9 +49,11 @@ pub(crate) fn inferred_type(node: &Value, scope: &BTreeMap<String, String>, inpu
         "integer" | "length" | "bytes.length" | "text.byte-length" => "integer".into(),
         "arithmetic" => "number".into(),
         "compare" | "and" | "or" | "not" => "boolean".into(),
-        "array" | "range" | "map" | "filter" | "keys" | "entries" | "sort" | "unique" | "group" | "text.chars" => "array".into(),
-        "record" | "object" | "merge" | "iterate" | "match" | "attempt" => "object".into(),
-        "normalize" | "digest" | "identity" | "text.slice" | "bytes.sha256" => "string".into(),
+        "array" | "range" | "map" | "filter" | "keys" | "entries" | "sort" | "unique" | "group" | "text.chars" | "linear.solve" => "array".into(),
+        "record" | "object" | "merge" | "iterate" | "match" | "attempt" | "bytes.concat" => "object".into(),
+        "normalize" | "identity" | "text.slice" | "bytes.sha256" | "chunk.digest" => "string".into(),
+        "digest" => if node["bytes"]==true{"array"}else{"string"}.into(),
+        "rational" => if node["float"]==true{"number"}else{"object"}.into(),
         "get" => {
             let path = node["path"].as_str().unwrap_or("");
             if node["value"]["op"] == "input" {
@@ -93,7 +97,7 @@ fn walk(node: &Value, path: &str, scope: &BTreeMap<String, String>, definitions:
     if depth > 256 { return Err("E_RESOURCE: engineering syntax stack admission".into()); }
     let operation = nonempty(node, "op")?;
     let result_type = inferred_type(node, scope, input);
-    a.nodes.push(Node { path: path.into(), operation: operation.clone(), result_type: result_type.clone(), lexical_scope: scope.clone(), control_parent: parent.map(str::to_owned) });
+    a.nodes.push(Node { path: path.into(), operation: operation.clone(), result_type: result_type.clone(), lexical_scope: scope.clone(), lexical_definitions:definitions.clone(), control_parent: parent.map(str::to_owned) });
     if result_type == "any" { a.diagnostics.push(json!({"path":path,"kind":"unresolved-static-type"})); }
     match operation.as_str() {
         "const" => { if node.get("value").is_none() { return Err("E_TYPE: actual constant value required".into()); } return Ok(()); },

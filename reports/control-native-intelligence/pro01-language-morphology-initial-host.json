@@ -1,0 +1,150 @@
+{
+  "schema": "asterion.control.linguistic-morphology-qualification/1",
+  "state": "unresolved",
+  "modelRevision": "1d7e99ec4c74952ee0fdb8709bd2ca37323fa2c740b656d41f9834248758f99c",
+  "rules": 52,
+  "observations": 1302,
+  "selectionCount": 235,
+  "exactSelection": 103,
+  "exactFraction": 0.43829787234042555,
+  "novelLemmaCases": 187,
+  "novelLemmaExact": 68,
+  "sourceDocuments": [
+    {
+      "acceptedSentences": 27,
+      "id": "en-dev.conllu",
+      "partition": "fit",
+      "rejectedSentences": 13,
+      "sourceSha256": "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+    },
+    {
+      "acceptedSentences": 7,
+      "id": "en-test.conllu",
+      "partition": "selection",
+      "rejectedSentences": 1,
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu"
+    },
+    {
+      "acceptedSentences": 24,
+      "id": "fr-dev.conllu",
+      "partition": "fit",
+      "rejectedSentences": 16,
+      "sourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+    },
+    {
+      "acceptedSentences": 4,
+      "id": "fr-test.conllu",
+      "partition": "selection",
+      "rejectedSentences": 4,
+      "sourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu"
+    }
+  ],
+  "unresolvedSourceAlignments": 34,
+  "nonIdentitySelection": 63,
+  "exactNonIdentity": 10,
+  "novelNonIdentity": 58,
+  "exactNovelNonIdentity": 9,
+  "exactNonIdentityExamples": [
+    {
+      "lemma": "fou",
+      "surface": "fous",
+      "language": "fr",
+      "category": "ADJ",
+      "novelLemma": true
+    },
+    {
+      "lemma": "scientifique",
+      "surface": "scientifiques",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    },
+    {
+      "lemma": "médecin",
+      "surface": "médecins",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    },
+    {
+      "lemma": "film",
+      "surface": "films",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": false
+    },
+    {
+      "lemma": "dent",
+      "surface": "dents",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    },
+    {
+      "lemma": "prononcer",
+      "surface": "prononcé",
+      "language": "fr",
+      "category": "VERB",
+      "novelLemma": true
+    },
+    {
+      "lemma": "montrer",
+      "surface": "montre",
+      "language": "fr",
+      "category": "VERB",
+      "novelLemma": true
+    },
+    {
+      "lemma": "institution",
+      "surface": "institutions",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    },
+    {
+      "lemma": "attaquer",
+      "surface": "attaque",
+      "language": "fr",
+      "category": "VERB",
+      "novelLemma": true
+    },
+    {
+      "lemma": "montre",
+      "surface": "montres",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    }
+  ],
+  "selectionUsedToFit": false,
+  "generalLanguageQualified": false,
+  "worldFactsAsserted": false,
+  "execution": "Native kernel process; exact executable identity recorded below",
+  "kernelSha256": "73526c30ac7467da443cd6970ca68ebb3212431a90b81dcfb36660ab5add1036",
+  "evaluationPolicy": {
+    "maximumObservations": 100000,
+    "minimumFitWorks": 2,
+    "minimumSelectionWorks": 1,
+    "maximumRules": 8192,
+    "minimumStemCharacters": 2,
+    "minimumDistinctLemmas": 2,
+    "minimumSelectionExactFraction": 1.0
+  },
+  "sourceAnnotationsAuthoredBy": "Universal Dependencies source contributors",
+  "nativeAuthored": [
+    "productive affix transformation induction",
+    "source-disjoint morphology evaluation"
+  ],
+  "externalDevelopmentAuthored": [
+    "importer",
+    "induction algorithms",
+    "evaluation harness"
+  ],
+  "elapsedSeconds": 1.098270753000179,
+  "interpretation": "Identity transformations and orthographic case changes are separated from nonidentity morphological transfer; the aggregate remains unresolved.",
+  "noveltyMetricScope": "Preserved initial novelLemma fields report absence from retained induced rules. That native metric can include lemmas seen in fit observations whose patterns were not retained; use the independently audited current report for claims of previously unseen fit lemmas."
+}

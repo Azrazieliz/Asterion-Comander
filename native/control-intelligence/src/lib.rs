@@ -5,12 +5,22 @@ pub mod reasoning;
 pub mod evolution;
 pub mod cognition;
 use serde_json::{json, Value};
-pub fn dispatch(mut request: Value) -> Result<Value, String> {
+/// Public requests cannot introduce continuation state. A content digest detects
+/// changed bytes but does not authenticate a candidate-created proof or result.
+pub fn dispatch(request:Value)->Result<Value,String>{dispatch_with_authority(request,false)}
+/// Trusted host entry for freshly produced or authenticated retained continuations.
+/// The host must not route a caller-supplied checkpoint here merely because the
+/// caller put it in a durable task. Authority is outside the request JSON.
+pub fn dispatch_host(request:Value)->Result<Value,String>{dispatch_with_authority(request,true)}
+fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result<Value, String> {
     if !request.is_object() { return Err("E_TYPE: computation request object required".into()); }
     if request.get("operation").is_none() {
         if let Some(op) = request.get("op").cloned() { request["operation"] = op; }
     }
     let operation = request["operation"].as_str().ok_or("E_TYPE: operation required")?;
+    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","generationCheckpoint","rebaseContext"].iter().any(|key|request.get(*key).is_some()){
+        return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
+    }
     match operation.split('.').next().unwrap_or("") {
         "foundation" => foundation::execute(&request),
         "reasoning" => foundation::with_work(&request,|signal|reasoning::execute_cancelable(&request,signal)),
@@ -20,10 +30,13 @@ pub fn dispatch(mut request: Value) -> Result<Value, String> {
     }
 }
 /// A failure envelope never falls back to another intelligence or a fabricated result.
-pub fn invoke_json(input: &str) -> String {
+pub fn invoke_json(input:&str)->String{invoke_with_authority(input,false)}
+/// The same failure envelope through the separately authorized host boundary.
+pub fn invoke_host_json(input:&str)->String{invoke_with_authority(input,true)}
+fn invoke_with_authority(input: &str, host_continuation:bool) -> String {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let value: Value = serde_json::from_str(input).map_err(|e| format!("E_SYNTAX: {e}"))?;
-        dispatch(value)
+        if host_continuation{dispatch_host(value)}else{dispatch(value)}
     }));
     let envelope = match outcome {
         Ok(Ok(result)) => json!({"ok":true,"result":result}),
@@ -39,6 +52,16 @@ pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invoke(
     let input:String = match env.get_string(&request) {Ok(s) => s.into(),Err(_) => return std::ptr::null_mut()};
     match env.new_string(invoke_json(&input)) {Ok(reply) => reply.into_raw(),Err(_) => std::ptr::null_mut()}
 }
+/// Invoked only by the package-private host bridge after encrypted-task or live
+/// transient continuation provenance has been established by trusted Java code.
+#[no_mangle]
+pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeAuthenticatedContinuation(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
+) -> jni::sys::jstring {
+    let input:String = match env.get_string(&request) {Ok(s) => s.into(),Err(_) => return std::ptr::null_mut()};
+    match env.new_string(invoke_host_json(&input)) {Ok(reply) => reply.into_raw(),Err(_) => std::ptr::null_mut()}
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

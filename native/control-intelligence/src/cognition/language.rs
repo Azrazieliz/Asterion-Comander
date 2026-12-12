@@ -14,6 +14,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/corpus.rs"] mod corpus;
 #[path="language/generation.rs"] mod generation;
 #[path="language/parser.rs"] mod parser;
+#[path="language/translation.rs"] mod translation;
 
 pub type Features = BTreeMap<String, String>;
 
@@ -68,6 +69,13 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.acquire_morphology" => acquisition::acquire_morphology(request, cancel),
         "cognition.language.import_conllu" => corpus::import(request, cancel),
         "cognition.language.acquire_conllu" => corpus::acquire(request, cancel),
+        "cognition.language.acquire_corpus_morphology" => corpus::morphology(request, cancel),
+        "cognition.language.verify_tree" => {
+            let model=read_model(request)?;
+            let meaning=verify_tree(&model,request.get("tree").ok_or("E_LANGUAGE_INPUT: tree")?)?;
+            Ok(json!({"state":"verified-semantic-derivation","meaning":meaning,"modelRevision":model.revision,"worldFactVerified":false}))
+        },
+        "cognition.language.retract" => retract(request),
         "cognition.language.inspect" => Ok(json!({
             "schema":"asterion.control.language.capabilities/1",
             "mechanisms":["WP09-aligned-syntax-induction","compositional-semantic-correspondence-induction",
@@ -76,7 +84,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
                 "cross-language-semantic-transfer","source-bound-lexical-extension","WP09-productive-morphology"],
             "scope":"acquired annotated linguistic constructions; unknown words and unsupported structures remain unresolved",
             "pretrainedModel":false,"generalLanguageQualified":false,"worldFactsAsserted":false,
-            "externalEffectsAuthorized":false,"continuationSchema":"asterion.control.language.parse/1"
+            "externalEffectsAuthorized":false,"continuationSchema":"asterion.control.language.parse/2","acceptedPredecessorContinuationSchema":"asterion.control.language.parse/1"
         })),
         _ => Err("E_OPERATION: unknown native language operation".into()),
     }
@@ -90,6 +98,25 @@ pub fn bootstrap_model(cancel: &AtomicBool) -> Result<Value, String> {
     bootstrap::model(cancel)
 }
 
+/// A grammar rule can share forms and feature domains across source works.
+/// Their original acquisition does not retain an independent justification DAG
+/// for every byte. Invalidate the affected derived model as a whole; never keep
+/// conversation-derived lexical data behind a merely removed evidence label.
+/// Independent original files remain available for separate reacquisition.
+pub fn retract(request:&Value)->Result<Value,String>{
+    let model=read_model(request)?;
+    let removed=array(request,"removeSources")?.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_LANGUAGE_INPUT: source identity".into()))
+        .collect::<Result<std::collections::BTreeSet<String>,String>>()?;
+    let mut dependent=model.evidence.iter().chain(&model.source_works).filter(|s|removed.contains(*s)).cloned().collect::<Vec<_>>();
+    for source in array(&model.grammar,"evidence")?{if let Some(source)=source.as_str(){if removed.contains(source){dependent.push(source.into());}}}
+    dependent.sort();dependent.dedup();
+    if dependent.is_empty(){return Ok(json!({"state":"unchanged","model":model,"invalidated":false}));}
+    Ok(json!({"state":"needs-reacquisition","model":null,"invalidated":true,"previousRevision":model.revision,
+        "removedSources":dependent,"survivingOriginalSourceIdentities":model.evidence.iter().filter(|s|!removed.contains(*s)).collect::<Vec<_>>(),
+        "derivedGrammarRetained":false,"derivedLexiconRetained":false,"derivedSemanticsRetained":false,
+        "reason":"shared learned structures lack independently separable source justification; rebuild only from surviving authorized originals"}))
+}
+
 pub fn parse(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     parser::parse(request, cancel)
 }
@@ -99,17 +126,7 @@ pub fn realize(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
 }
 
 pub fn translate(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
-    let parsed = parse(request, cancel)?;
-    if parsed["state"] != "understood" {
-        return Ok(json!({"state":parsed["state"],"source":parsed,"translation":null,
-            "reason":"a unique supported interpretation is required before translation"}));
-    }
-    let mut target = request.clone();
-    target["meaning"] = parsed["interpretations"][0]["meaning"].clone();
-    target["language"] = request.get("targetLanguage").cloned().ok_or("E_LANGUAGE_INPUT: targetLanguage")?;
-    let realized = realize(&target, cancel)?;
-    Ok(json!({"state":realized["state"],"source":parsed,"translation":realized,
-        "semanticTransfer":true,"generalTranslationQualified":false}))
+    translation::translate(request,cancel)
 }
 
 fn read_model(request: &Value) -> Result<LanguageModel, String> {
@@ -155,6 +172,7 @@ const SEMANTIC_CORRESPONDENCE: &str = "controlSemanticCorrespondence";
 /// Different meanings can share one category; an otherwise cheaper surface
 /// must not substitute a different polarity or speech act after composition.
 fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    let meaning=verify_tree(model,&tree)?;
     let mut grammar = model.grammar.clone();
     if grammar["featureDomains"].get(SEMANTIC_CORRESPONDENCE).is_some() {
         return Err("E_LANGUAGE_MODEL: reserved Control semantic-correspondence feature".into());
@@ -170,7 +188,40 @@ fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &
     let mut result=native("text.realize-grammar",json!({"grammar":grammar,"tree":tree,"events":[]}),request,cancel)?;
     result["acquiredGrammarRevision"]=model.grammar["revision"].clone();
     result["semanticCorrespondencesPinned"]=json!(true);
+    result["meaning"]=meaning;
     Ok(result)
+}
+
+/// Independent replay of a finished tree. It does not trust a candidate's
+/// declared meaning, score, success flag or stored chart node conclusion.
+fn verify_tree(model:&LanguageModel,tree:&Value)->Result<Value,String>{
+    let mut meanings=BTreeMap::<String,Value>::new();
+    for node in array(tree,"nodes")?{
+        let id=text(node,"id")?;
+        if meanings.contains_key(id){return Err("E_LANGUAGE_PROOF: duplicate semantic tree identity".into());}
+        let features=feature_values(&node["features"])?;
+        let rule_id=features.get(SEMANTIC_CORRESPONDENCE).ok_or("E_LANGUAGE_PROOF: exact semantic correspondence required")?;
+        let rule=array(&model.grammar,"rules")?.iter().find(|r|r["id"]==*rule_id).ok_or("E_LANGUAGE_PROOF: unknown grammar rule")?;
+        if rule["category"]!=node["category"]{return Err("E_LANGUAGE_PROOF: category differs from semantic correspondence".into());}
+        let recipe=node["controlRecipe"].as_u64().ok_or("E_LANGUAGE_PROOF: acquired recipe index")? as usize;
+        let correspondence=model.rule_meanings.get(rule_id).and_then(|r|r.get(recipe)).ok_or("E_LANGUAGE_PROOF: unknown semantic recipe")?;
+        if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Err("E_LANGUAGE_PROOF: witnessed semantic conditions do not hold".into());}
+        let mut children=BTreeMap::new();
+        for edge in array(node,"children")?{
+            let role=text(edge,"role")?;let child=text(edge,"id")?;
+            if !array(rule,"children")?.iter().any(|r|r["role"]==role)||children.insert(role.into(),meanings.get(child).cloned().ok_or("E_LANGUAGE_PROOF: child must have an earlier verified meaning")?).is_some(){
+                return Err("E_LANGUAGE_PROOF: incompatible or duplicate child role".into());
+            }
+        }
+        if children.len()!=array(rule,"children")?.len(){return Err("E_LANGUAGE_PROOF: semantic premise omitted".into());}
+        let lexical=if node["lexeme"].is_null(){None}else{
+            let lexeme=text(node,"lexeme")?;let meaning=node.get("controlLexicalMeaning").ok_or("E_LANGUAGE_PROOF: grounded lexical meaning")?;
+            if !model.lexical_meanings.get(lexeme).is_some_and(|rows|rows.iter().any(|r|&r.value==meaning)){return Err("E_LANGUAGE_PROOF: lexical meaning has no acquisition evidence".into());}
+            Some(meaning)
+        };
+        meanings.insert(id.into(),instantiate(&correspondence.value,&children,lexical)?);
+    }
+    meanings.get(text(tree,"root")?).cloned().ok_or("E_LANGUAGE_PROOF: semantic root missing".into())
 }
 
 fn unify_features(pattern: &Value, actual: &Features, bindings: &mut Features) -> Result<bool, String> {

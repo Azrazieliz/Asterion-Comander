@@ -24,7 +24,7 @@ enum Task{
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 struct State{schema:String,input_digest:String,model_revision:String,goals:Vec<Goal>,goal_keys:BTreeMap<String,usize>,plans:Vec<Plan>,
-    agenda:VecDeque<Task>,tested:BTreeSet<String>,roots:Vec<usize>,total_work:u64,state_digest:String}
+    agenda:VecDeque<Task>,tested:BTreeSet<String>,roots:Vec<usize>,total_work:u64,realization_cursor:usize,realized:Vec<Value>,state_digest:String}
 
 fn match_recipe(recipe:&Value,meaning:&Value,children:&mut BTreeMap<String,Value>,lexical:&mut Option<Value>)->Result<bool,String>{
     if let Some(object)=recipe.as_object(){
@@ -123,7 +123,8 @@ fn assemble(state:&State,plan:&Plan,selection:&[usize],features:Features,rule:&V
     if let Some(lexical)=&plan.lexical{cost=cost.checked_add(lexical.cost).ok_or("E_LANGUAGE_RESOURCE: generation cost overflow")?;evidence.extend(lexical.evidence.iter().cloned());}
     let root=format!("node-{}",nodes.len());
     let mut pinned_features=features.clone();pinned_features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
-    nodes.push(json!({"id":root,"category":rule["category"],"features":pinned_features,"children":children,"lexeme":plan.lexical.as_ref().map(|l|&l.lexeme),"event":null}));
+    nodes.push(json!({"id":root,"category":rule["category"],"features":pinned_features,"children":children,"lexeme":plan.lexical.as_ref().map(|l|&l.lexeme),"event":null,
+        "controlRecipe":plan.recipe,"controlLexicalMeaning":plan.lexical.as_ref().map(|l|&l.meaning)}));
     evidence.sort();evidence.dedup();let count=nodes.len();
     Ok(Derivation{tree:json!({"root":root,"nodes":nodes}),features,evidence,cost,nodes:count})
 }
@@ -275,7 +276,7 @@ pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if state.schema!="asterion.control.language.generate/1"||state.model_revision!=model.revision||state.input_digest!=input_digest{return Err("E_LANGUAGE_CHECKPOINT: changed generation meaning or model".into());}
         let old=state.state_digest.clone();seal(&mut state)?;if old!=state.state_digest{return Err("E_LANGUAGE_CHECKPOINT: corrupted generation state".into());}state
     }else{
-        let mut state=State{schema:"asterion.control.language.generate/1".into(),input_digest:input_digest.clone(),model_revision:model.revision.clone(),goals:Vec::new(),goal_keys:BTreeMap::new(),plans:Vec::new(),agenda:VecDeque::new(),tested:BTreeSet::new(),roots:Vec::new(),total_work:0,state_digest:String::new()};
+        let mut state=State{schema:"asterion.control.language.generate/1".into(),input_digest:input_digest.clone(),model_revision:model.revision.clone(),goals:Vec::new(),goal_keys:BTreeMap::new(),plans:Vec::new(),agenda:VecDeque::new(),tested:BTreeSet::new(),roots:Vec::new(),total_work:0,realization_cursor:0,realized:Vec::new(),state_digest:String::new()};
         for category in roots{let index=add_goal(&mut state,&category,meaning)?;state.roots.push(index);}state
     };
     let lexicon=choices(&model,request,cancel)?;
@@ -301,20 +302,36 @@ pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if next<0||next>memory as i128{journal.rollback(&mut state);state.agenda.push_front(task);suspended=Some("memory");break;}
         resident=next as u64;state.total_work=state.total_work.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: generation progress counter")?;consumed+=1;
     }
-    let complete=state.agenda.is_empty();let mut candidates=Vec::new();
-    if complete{
-        for root in &state.roots{for index in state.goals[*root].best.values(){
-            let derivation=&state.goals[*root].derivations[*index];
-            let result=native_realize(&model,derivation.tree.clone(),request,cancel)?;
-            if result["state"]=="realized"{candidates.push(json!({"text":result["text"],"meaning":meaning,"tree":derivation.tree,"evidence":derivation.evidence,"cost":derivation.cost,"nativeRealization":result}));}
-        }}
-        candidates.sort_by_key(|c|(c["cost"].as_u64().unwrap_or(u64::MAX),c["text"].as_str().unwrap_or("").to_owned()));
+    let mut verification_error=None;
+    let candidate_refs=state.roots.iter().flat_map(|root|state.goals[*root].best.values().map(move|index|(*root,*index))).collect::<Vec<_>>();
+    if state.agenda.is_empty()&&suspended.is_none(){
+        while state.realization_cursor<candidate_refs.len(){
+            if cancel.load(Ordering::Acquire){suspended=Some("cancelled");break;}
+            if consumed>=work{suspended=Some("work");break;}
+            let(root,index)=candidate_refs[state.realization_cursor];let derivation=&state.goals[root].derivations[index];
+            let result=match native_realize(&model,derivation.tree.clone(),request,cancel){
+                Ok(result)=>result,
+                Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{
+                    suspended=Some("native-realization-resource");verification_error=Some(error);break;
+                },Err(error)=>return Err(error),
+            };
+            if result["state"]=="realized"&&result["meaning"]==*meaning{
+                let candidate=json!({"text":result["text"],"meaning":meaning,"tree":derivation.tree,"evidence":derivation.evidence,"cost":derivation.cost,"nativeRealization":result});
+                let extra=resident_bytes(&candidate)?;
+                if resident.saturating_add(extra)>memory{suspended=Some("memory");break;}
+                resident=resident.saturating_add(extra);state.realized.push(candidate);
+            }
+            state.realization_cursor+=1;consumed+=1;state.total_work+=1;
+        }
     }
+    let complete=state.agenda.is_empty()&&state.realization_cursor>=candidate_refs.len();
+    let mut candidates=state.realized.clone();
+    candidates.sort_by_key(|c|(c["cost"].as_u64().unwrap_or(u64::MAX),c["text"].as_str().unwrap_or("").to_owned()));
     let selected=candidates.first().cloned().unwrap_or(Value::Null);
     let checkpoint=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
     Ok(json!({"state":if !complete{"suspended"}else if candidates.is_empty(){"unresolved"}else{"realized"},"text":selected["text"],"meaning":meaning,
-        "selected":selected,"alternatives":candidates,"generationCheckpoint":checkpoint,"suspension":suspended,
-        "progress":{"grantWork":consumed,"totalWork":state.total_work,"semanticGoals":state.goals.len(),"candidatePlans":state.plans.len(),"pendingTransitions":state.agenda.len()},
+        "selected":selected,"alternatives":candidates,"generationCheckpoint":checkpoint,"suspension":suspended,"verificationDiagnostic":verification_error,
+        "progress":{"grantWork":consumed,"totalWork":state.total_work,"semanticGoals":state.goals.len(),"candidatePlans":state.plans.len(),"pendingTransitions":state.agenda.len(),"realizationCursor":state.realization_cursor},
         "modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
 }

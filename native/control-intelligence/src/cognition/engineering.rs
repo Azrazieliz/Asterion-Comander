@@ -10,6 +10,8 @@ mod grammar;
 mod search;
 mod evaluation;
 mod python_source;
+mod python_scan;
+mod hygiene;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -75,12 +77,25 @@ pub struct Observation {
     /// When present, the procedure constructs a WP09 expression/program which
     /// is then executed on this separately supplied input. The constructor
     /// cannot inspect this context or its expected output.
-    #[serde(default, skip_serializing_if="Option::is_none")]
+    #[serde(default, skip_serializing_if="Option::is_none",deserialize_with="present_value")]
     pub execution_input: Option<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub execution_scope: Option<BTreeMap<String,Value>>,
     #[serde(default="fit_partition")]
     pub partition: String,
 }
 fn fit_partition() -> String { "fit".into() }
+fn present_value<'de,D:serde::Deserializer<'de>>(deserializer:D)->Result<Option<Value>,D::Error>{
+    Value::deserialize(deserializer).map(Some)
+}
+pub(crate) fn generated_program(value:&Value,observation:&Observation)->Result<Value,String>{
+    let mut result=if value["schema"]=="asterion.program/1"{value.clone()}else{program(value.clone(),&BTreeMap::new())};
+    if let Some(scope)=&observation.execution_scope{
+        if scope.keys().any(String::is_empty){return Err("E_TYPE: actual caller scope requires nonempty identifiers".into());}
+        let body=result["body"].take();result["body"]=json!({"op":"let","bindings":scope.iter().map(|(name,value)|
+            json!({"name":name,"value":{"op":"const","value":value}})).collect::<Vec<_>>(),"body":body});
+    }Ok(result)
+}
 
 pub(crate) fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observation>, String> {
     let rows: Vec<Observation> = serde_json::from_value(value.clone()).map_err(|e| format!("E_TYPE: engineering observations: {e}"))?;
@@ -93,6 +108,7 @@ pub(crate) fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observat
         if fit_only && row.partition != "fit" {
             return Err("E_SCOPE: protected evaluation observations cannot enter construction".into());
         }
+        if row.execution_scope.is_some()&&row.execution_input.is_none(){return Err("E_SCOPE: constructor caller scope requires explicit executionInput".into());}
         if !matches!(row.partition.as_str(), "fit" | "evaluation" | "retention") {
             return Err("E_TYPE: explicit observation partition required".into());
         }
@@ -108,9 +124,12 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             "programFormat":"asterion.program/1",
             "mechanisms":["source-grounded typed production acquisition","lexical-scope and control/data-flow analysis",
                 "persistent version-space program construction","type-directed source repair","independent experiment execution",
-                "exact candidate/source provenance","continuation of individual program trials"],
+                "exact candidate/source provenance","continuation of individual program trials",
+                "native pure-Python constructor semantics and source reconstruction","source-wide conditional generated-binding discovery",
+                "source-inferred interface correspondence through record-field data flow"],
             "limitations":["search completeness is relative to acquired productions and physical resources",
-                "source profile is WP09 term programs, not arbitrary Rust/Java repositories",
+                "source profiles are WP09 term programs and admitted pure Python constructors; generic host AST parsing is required",
+                "source scan hypotheses require independent behavior evidence; unsupported source stays unresolved",
                 "fit and evaluation receipts do not grant publication or successor authority"],
             "generalEngineeringQualified":false,"generalSelfEvolutionQualified":false
         })),
@@ -118,6 +137,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.acquire" => acquire_grammar(request, cancel),
         "cognition.engineering.python.import" => python_source::import(request),
         "cognition.engineering.python.emit" => python_source::emit(request),
+        "cognition.engineering.python.scan" => python_scan::scan(request,cancel),
+        "cognition.engineering.hygienize" => hygiene::propose(request),
         "cognition.engineering.construct" | "cognition.engineering.repair" => {
             let state = start_search(request, operation.ends_with("repair"))?;
             resume_search(&state, request.get("grant").unwrap_or(&Value::Null), cancel)

@@ -150,12 +150,14 @@ fn transition_shape(t:&Transition)->Result<Value,String>{
 }
 mod acquisition;
 mod parallel;
+mod regression;
 pub fn learn(q:&Value)->Result<Value,String>{acquisition::execute(q,&AtomicBool::new(false))}
 
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     match q["operation"].as_str().ok_or("E_TYPE: planning operation")?{
         "cognition.plan.learn"=>return acquisition::execute(q,cancel),
         "cognition.plan.parallelize"=>return parallel::execute(q,cancel),
+        "cognition.plan.regress"=>return regression::execute(q,cancel),
         "cognition.plan.verify"=>return verify(&decode::<Vec<Atom>>(&q["initial"],"initial")?,&decode::<Vec<Atom>>(&q["goal"],"goal")?,&decode::<Vec<Operator>>(&q["operators"],"trusted operators")?,&decode::<Vec<PlanStep>>(&q["plan"],"plan")?),
         "cognition.plan.search"=>{},_=>return Err("E_UNSUPPORTED: planning operation".into())
     }

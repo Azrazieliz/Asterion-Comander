@@ -73,7 +73,7 @@ pub fn validate_rule(rule:&Rule)->Result<(),String>{
         return Err("E_RULE: conclusion variables must be bound by structural premises".into());
     }Ok(())
 }
-fn validate_fact(f:&Fact)->Result<(),String>{
+pub(super) fn validate_fact(f:&Fact)->Result<(),String>{
     if f.id.is_empty(){return Err("E_ID: source fact identity".into());}f.atom.validate(true)?;validate_sources(&f.sources)?;f.valid.validate()?;
     if matches!(f.epistemic,Epistemic::Inferred){return Err("E_PROVENANCE: source facts cannot self-certify inferred proofs".into());}Ok(())
 }
@@ -163,6 +163,11 @@ impl ReasonState{
     /// Conversation deletion removes the original values and learned dependent beliefs.
     pub fn revise(&mut self,remove_sources:&BTreeSet<String>,remove_rules:&BTreeSet<String>,facts:Vec<Fact>,rules:Vec<Rule>)->Result<Value,String>{
         for f in &facts{validate_fact(f)?;}for r in &rules{validate_rule(r)?;}
+        if remove_sources.iter().chain(remove_rules).any(String::is_empty){return Err("E_PROVENANCE: nonempty retracted source and rule identities".into());}
+        let mut fact_ids=self.bases.iter().filter(|f|!f.sources.iter().any(|s|remove_sources.contains(s))).map(|f|f.id.clone()).collect::<BTreeSet<_>>();
+        for f in &facts{if !fact_ids.insert(f.id.clone()){return Err("E_ID: replacement fact needs explicit source retraction or a new identity".into());}}
+        let mut rule_ids=self.rules.iter().filter(|r|!remove_rules.contains(&r.id)&&!r.sources.iter().any(|s|remove_sources.contains(s))).map(|r|r.id.clone()).collect::<BTreeSet<_>>();
+        for r in &rules{if !rule_ids.insert(r.id.clone()){return Err("E_ID: replacement rule requires explicit retraction".into());}}
         let mut removals=Vec::new();
         self.bases.retain(|f|!f.sources.iter().any(|s|remove_sources.contains(s)));
         for (i,b)in self.beliefs.iter_mut().enumerate(){if b.as_ref().is_some_and(|v|!v.sources.is_disjoint(remove_sources)||!v.rules_used.is_disjoint(remove_rules)){
@@ -170,7 +175,11 @@ impl ReasonState{
         }}
         let old_rules=self.rules.clone();self.rules.retain(|r|!remove_rules.contains(&r.id)&&!r.sources.iter().any(|s|remove_sources.contains(s)));
         let old_to_new=old_rules.iter().map(|r|self.rules.iter().position(|v|v.id==r.id)).collect::<Vec<_>>();
-        self.joins.retain_mut(|j|{let Some(next)=old_to_new.get(j.rule).copied().flatten()else{return false};j.rule=next;
+        self.joins.retain_mut(|j|{let Some(next)=old_to_new.get(j.rule).copied().flatten()else{return false};
+            // Rebase a paused scan after earlier indexed candidates are deleted.
+            if let Some(pattern)=old_rules[j.rule].premises.get(j.premise){if let Some(previous)=self.index.get(&pattern.index_key()){
+                j.candidate=previous.iter().take(j.candidate).filter(|&&slot|self.beliefs.get(slot).is_some_and(Option::is_some)).count();
+            }}j.rule=next;
             j.support.iter().filter(|&&i|i!=usize::MAX).all(|&i|self.beliefs.get(i).is_some_and(Option::is_some))});
         if let Some(mut seed)=self.seed.take(){if let Some(next)=old_to_new.get(seed.rule).copied().flatten(){seed.rule=next;self.seed=Some(seed);}else if self.beliefs.get(seed.fact).is_some_and(Option::is_some){self.deltas.push_front(seed.fact);}}
         self.deltas.retain(|&i|self.beliefs.get(i).is_some_and(Option::is_some));
@@ -196,6 +205,16 @@ impl ReasonState{
     }
     pub fn validate_resume(&self)->Result<(),String>{
         if self.schema!="asterion.control.semantic-continuation/1"{return Err("E_VERSION: semantic continuation".into());}
+        if self.revision!=digest("control.semantic.inputs",&json!({"facts":self.bases,"rules":self.rules}))?{return Err("E_REVISION: semantic source identity changed".into());}
+        let mut ids=BTreeSet::new();for f in &self.bases{validate_fact(f)?;if !ids.insert(&f.id){return Err("E_ID: checkpoint duplicate source fact".into());}}
+        let mut ids=BTreeSet::new();for r in &self.rules{validate_rule(r)?;if !ids.insert(&r.id){return Err("E_ID: checkpoint duplicate rule".into());}}
+        for (slot,b) in self.beliefs.iter().enumerate(){if let Some(b)=b{
+            b.atom.validate(true)?;b.valid.validate()?;
+            if b.sources.is_empty()||b.sources.iter().any(String::is_empty){return Err("E_PROVENANCE: checkpoint belief source dependencies".into());}
+            if b.parents.iter().any(|&p|p>=slot||!self.beliefs.get(p).is_some_and(Option::is_some)){return Err("E_CONTINUATION: checkpoint proof dependency".into());}
+            if self.keys.get(&b.key()?)!=Some(&slot)||!self.index.get(&b.atom.index_key()).is_some_and(|rows|rows.contains(&slot)){return Err("E_CONTINUATION: checkpoint belief index".into());}
+        }}
+        if self.index.values().flatten().any(|&slot|!self.beliefs.get(slot).is_some_and(Option::is_some)){return Err("E_CONTINUATION: checkpoint stale index".into());}
         if self.seed.as_ref().is_some_and(|s|s.fact>=self.beliefs.len())||self.deltas.iter().any(|&i|i>=self.beliefs.len()){
             return Err("E_CONTINUATION: fact cursor".into());
         }
@@ -208,42 +227,43 @@ impl ReasonState{
     }
 }
 
-/// The replay uses caller-supplied trusted observations and rules, independently of
-/// the producer agenda, indexes, memo table, epistemic labels or source assertions.
+/// Replay one certificate using independently supplied roots and already verified
+/// parents. Producer labels, bindings and source sets have no evidentiary authority.
+pub(super) fn replay_belief(facts:&[Fact],rules:&[Rule],verified:&[Option<Belief>],index:usize,b:&Belief)->Result<Belief,String>{
+    let expected=if let Some(rule_id)=&b.rule{
+        let rule=rules.iter().find(|r|r.id==*rule_id).ok_or("E_PROOF: independent rule missing")?;
+        if b.parents.len()!=rule.premises.len(){return Err("E_PROOF: every premise requires a prior witness".into());}
+        let mut sources=rule.sources.iter().cloned().collect::<BTreeSet<_>>();let mut bases=BTreeSet::new();let mut used=BTreeSet::from([rule.id.clone()]);
+        let mut valid=Interval::default();let mut conditional=rule.epistemic.conditional();let mut bindings=Bindings::new();
+        for(premise,&parent)in rule.premises.iter().zip(&b.parents){if parent>=index{return Err("E_PROOF: forward or cyclic witness".into());}
+            let parent=verified.get(parent).and_then(Option::as_ref).ok_or("E_PROOF: missing parent")?;
+            if !unify_atom(premise,&parent.atom,&mut bindings)?{return Err("E_PROOF: inconsistent premise binding".into());}
+            sources.extend(parent.sources.iter().cloned());bases.extend(parent.bases.iter().cloned());used.extend(parent.rules_used.iter().cloned());conditional|=parent.epistemic.conditional();
+            valid=valid.intersect(&parent.valid).ok_or("E_PROOF: disjoint temporal evidence")?;
+        }
+        let atom=substitute_atom(&rule.conclusion,&bindings)?;atom.validate(true)?;
+        let mut out=Belief{id:String::new(),atom,epistemic:if conditional{Epistemic::Hypothesis}else{Epistemic::Inferred},sources,bases,rules_used:used,valid,rule:Some(rule.id.clone()),parents:b.parents.clone(),bindings};out.id=out.key()?;out
+    }else{let fact=facts.iter().find(|f|f.id==b.id).ok_or("E_PROOF: independent source observation missing")?;ReasonState::from_fact(fact)};
+    if expected.id!=b.id||expected.atom!=b.atom||expected.sources!=b.sources||expected.bases!=b.bases||expected.rules_used!=b.rules_used||expected.valid!=b.valid||expected.epistemic!=b.epistemic||expected.parents!=b.parents||expected.bindings!=b.bindings{
+        return Err("E_PROOF: candidate evidence or conclusion disagrees with independent replay".into());
+    }
+    Ok(expected)
+}
+/// Synchronous core for already admitted internal callers. The dispatch API uses
+/// a renewable independent replay cursor instead of rechecking earlier proofs.
 pub fn verify(facts:&[Fact],rules:&[Rule],beliefs:&[Option<Belief>],cancel:&AtomicBool)->Result<Value,String>{
     let mut verified=Vec::<Option<Belief>>::with_capacity(beliefs.len());let mut derived=0;
     let mut source_ids=BTreeSet::new();for f in facts{validate_fact(f)?;if !source_ids.insert(&f.id){return Err("E_ID: verifier duplicate source fact".into());}}
     let mut rule_ids=BTreeSet::new();for r in rules{validate_rule(r)?;if !rule_ids.insert(&r.id){return Err("E_ID: verifier duplicate rule".into());}}
     for(index,item)in beliefs.iter().enumerate(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: semantic proof replay".into());}
-        let Some(b)=item else{verified.push(None);continue};
-        let expected=if let Some(rule_id)=&b.rule{
-            let rule=rules.iter().find(|r|r.id==*rule_id).ok_or("E_PROOF: independent rule missing")?;
-            if b.parents.len()!=rule.premises.len(){return Err("E_PROOF: every premise requires a prior witness".into());}
-            let mut sources=rule.sources.iter().cloned().collect::<BTreeSet<_>>();let mut bases=BTreeSet::new();let mut used=BTreeSet::from([rule.id.clone()]);
-            let mut valid=Interval::default();let mut conditional=rule.epistemic.conditional();let mut bindings=Bindings::new();
-            for(premise,&parent)in rule.premises.iter().zip(&b.parents){if parent>=index{return Err("E_PROOF: forward or cyclic witness".into());}
-                let parent=verified.get(parent).and_then(Option::as_ref).ok_or("E_PROOF: missing parent")?;
-                if !unify_atom(premise,&parent.atom,&mut bindings)?{return Err("E_PROOF: inconsistent premise binding".into());}
-                sources.extend(parent.sources.iter().cloned());bases.extend(parent.bases.iter().cloned());used.extend(parent.rules_used.iter().cloned());conditional|=parent.epistemic.conditional();
-                valid=valid.intersect(&parent.valid).ok_or("E_PROOF: disjoint temporal evidence")?;
-            }
-            let atom=substitute_atom(&rule.conclusion,&bindings)?;atom.validate(true)?;derived+=1;
-            let mut out=Belief{id:String::new(),atom,epistemic:if conditional{Epistemic::Hypothesis}else{Epistemic::Inferred},sources,bases,rules_used:used,valid,rule:Some(rule.id.clone()),parents:b.parents.clone(),bindings};out.id=out.key()?;out
-        }else{let fact=facts.iter().find(|f|f.id==b.id).ok_or("E_PROOF: independent source observation missing")?;ReasonState::from_fact(fact)};
-        if expected.id!=b.id||expected.atom!=b.atom||expected.sources!=b.sources||expected.bases!=b.bases||expected.rules_used!=b.rules_used||expected.valid!=b.valid||expected.epistemic!=b.epistemic{
-            return Err("E_PROOF: candidate evidence or conclusion disagrees with independent replay".into());
-        }
-        verified.push(Some(expected));
+        let next=if let Some(b)=item{let out=replay_belief(facts,rules,&verified,index,b)?;derived+=usize::from(out.rule.is_some());Some(out)}else{None};verified.push(next);
     }
     Ok(json!({"verified":true,"beliefs":verified.iter().flatten().count(),"derived":derived,"scope":"exact structural derivations from supplied trusted observations and rules","sourceTruthIndependentlyEstablished":false}))
 }
 
 pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let operation=q["operation"].as_str().ok_or("E_TYPE: semantic operation")?;
-    if operation=="cognition.semantic.verify"{
-        let facts:Vec<Fact>=decode(&q["facts"],"trusted facts")?;let rules:Vec<Rule>=decode(&q["rules"],"trusted rules")?;
-        let beliefs:Vec<Option<Belief>>=decode(&q["beliefs"],"proof beliefs")?;return verify(&facts,&rules,&beliefs,cancel);
-    }
+    if operation=="cognition.semantic.verify"{return super::proof::execute(q,cancel);}
     let mut state=if let Some(checkpoint)=q.get("checkpoint"){
         let s:ReasonState=decode(checkpoint,"semantic checkpoint")?;s.validate_resume()?;s
     }else{ReasonState::new(decode(&q["facts"],"facts")?,decode(q.get("rules").unwrap_or(&json!([])),"rules")?)?};

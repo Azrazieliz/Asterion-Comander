@@ -16,7 +16,8 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.inspect"{
         return Ok(json!({"schema":"asterion.control.cognition/1",
             "wp09Revision":crate::foundation::WP09_REVISION,
-            "continuation":"asterion.control.program-continuation/1",
+            "continuation":"asterion.control.program-continuation/2",
+            "continuationAuthority":"authenticated host entry; caller-provided hashes do not confer trust",
             "sharedRuntimeReused":true,"externalIntelligence":false,
             "generalIntelligenceQualified":false,"targetDeviceQualified":false,
             "independentRetentionAuthority":"existing host cognition and task stores"}));

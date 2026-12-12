@@ -47,6 +47,13 @@
       "integratedSha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
       "compilerError": "E0502",
       "correction": "Own the derivative identifier across mutation of the acquisition state."
+    },
+    {
+      "path": "native/src/native_linguistic_acquisition.rs",
+      "originalSha256": "07cadeaa8f0d067306b38c69cef1b0e4ef78c4054d997c0056bbad8763ff2ee9",
+      "integratedSha256": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+      "defect": "Unknown held-out lexical evidence aborted acquisition instead of remaining a failed evaluation; shared selection now retains the exact failure and uses its declared physical scope.",
+      "correctionProducer": "External development session; tested against unchanged original corpus evidence, not attributed to native source authorship."
     }
   ],
   "initialCheck": {
@@ -54,5 +61,17 @@
     "errors": 8,
     "claim": "Actual compilation exposed defects in source-closed upstream; source closure did not establish runtime competence."
   },
-  "qualification": "No phone execution or learned intelligence qualification is implied."
+  "qualification": "No phone execution or learned intelligence qualification is implied.",
+  "pro01BaseRevision": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+  "upstreamAuthority": "The immutable upstream reference and original .asterion repository are unchanged; corrections apply only to this Control integration copy.",
+  "candidateCorrectionsUnderRefinement": [
+    {
+      "path": "asterion/owned/resolver_native.py",
+      "candidateSha256": "f2f0984e652ca82b5c03c713e0ba09f42cdf00318d6af0245dddcf1572667c30",
+      "applied": false,
+      "status": "initial native candidate withdrawn after independent free-variable capture counterexample",
+      "evidence": "native/control-intelligence/evidence/engineering/source-binder-repair.json",
+      "requiredCorrection": "Derive a fresh ordinal binding against actual variable references, including nested binders and execution scope; independently requalify before application."
+    }
+  ]
 }

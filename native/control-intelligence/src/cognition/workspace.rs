@@ -7,9 +7,11 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
+mod query;
+
 const SCHEMA:&str="asterion.control.interaction/1";
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
-struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value}
+struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] dependencies:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Interaction{
@@ -17,82 +19,160 @@ struct Interaction{
     knowledge:ReasonState,operators:Vec<planning::Operator>,phase:String,
     pending:Option<Value>,meaning:Value,interpretations:Value,answers:Value,
     response_meanings:Vec<Value>,response_index:usize,responses:Vec<Value>,
-    plan:Value,blocker:Value,turn:u64,total_work:u64,
-    experiences:BTreeMap<String,CapabilityExperience>,
+    plan:Value,#[serde(default)] capability_plans:Value,blocker:Value,turn:u64,total_work:u64,
+    experiences:BTreeMap<String,CapabilityExperience>,input_bindings:BTreeMap<String,String>,time:Option<i64>,revision_receipt:Value,
+    #[serde(default)] context_revisions:BTreeSet<String>,#[serde(default)] latest_context_revision:String,
 }
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}
 fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{serde_json::from_value(v.clone()).map_err(|e|format!("E_TYPE: {name}: {e}"))}
 fn digest(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or_else(||format!("E_INPUT: nonempty {key}"))}
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
+fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA{return Err("E_REVISION: interaction checkpoint".into());}
+        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+            return Err("E_REVISION: interaction checkpoint shape".into());
+        }
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel"]{
+            if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
+        }
         s.knowledge.validate_resume()?;return Ok(s);
     }
     let text=nonempty(q,"text")?;let source=nonempty(q,"sourceId")?;
-    let model=if let Some(model)=q.get("model"){model.clone()}else{
-        language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone()
-    };
-    let knowledge=if let Some(k)=q.get("knowledge"){
-        let s:ReasonState=decode(k,"host-owned semantic context")?;s.validate_resume()?;s
-    }else{ReasonState::new(decode(q.get("facts").unwrap_or(&json!([])),"facts")?,decode(q.get("rules").unwrap_or(&json!([])),"rules")?)?};
-    let operators=decode(q.get("operators").unwrap_or(&json!([])),"acquired transitions")?;
+    let language=q.get("language").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: language")).transpose()?.unwrap_or_else(||"en".into());
+    let time=q.get("time").map(|v|if v.is_null(){Ok(None)}else{v.as_i64().map(Some).ok_or("E_TYPE: exact interaction time")}).transpose()?.flatten();
+    let model=if let Some(model)=q.get("model"){model.clone()}else{language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone()};
+    let knowledge=if let Some(k)=q.get("knowledge"){let s:ReasonState=decode(k,"host-owned semantic context")?;s.validate_resume()?;s}
+        else{ReasonState::new(decode(q.get("facts").unwrap_or(&json!([])),"facts")?,decode(q.get("rules").unwrap_or(&json!([])),"rules")?)?};
+    let operators:Vec<planning::Operator>=decode(q.get("operators").unwrap_or(&json!([])),"acquired transitions")?;
+    for op in &operators{planning::validate_operator(op)?;}
     let experiences=q.get("selfModel").map(|v|decode(v,"capability experiences")).transpose()?.unwrap_or_default();
-    Ok(Interaction{schema:SCHEMA.into(),id:q["objectiveId"].as_str().map(str::to_owned).unwrap_or(digest("control.interaction.objective",&json!({"source":source,"text":text}))?),
-        text,language:q["language"].as_str().unwrap_or("en").into(),source,model,knowledge,operators,
-        phase:"parse".into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences})
+    let id=q.get("objectiveId").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: objectiveId")).transpose()?
+        .unwrap_or(digest("control.interaction.objective",&json!({"source":source,"text":text}))?);
+    let initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
+        "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences});
+    let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
+    Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,input_bindings,time,revision_receipt:Value::Null,
+        context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:"parse".into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
+        response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences})
 }
+fn dependencies(s:&Interaction)->BTreeSet<String>{
+    let mut sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter()))
+        .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
+    if !s.source.is_empty(){sources.insert(s.source.clone());}
+    for key in ["evidence","sourceWorks"]{if let Some(rows)=s.model[key].as_array(){sources.extend(rows.iter().filter_map(Value::as_str).map(str::to_owned));}}
+    for e in s.experiences.values(){sources.extend(e.dependencies.iter().cloned());}sources
+}
+fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
+    if q.get("removeSources").is_none()&&q.get("removeRules").is_none(){return Ok(());}
+    let removed:BTreeSet<String>=decode(q.get("removeSources").unwrap_or(&json!([])),"retracted source identities")?;
+    let rules:BTreeSet<String>=decode(q.get("removeRules").unwrap_or(&json!([])),"retracted rule identities")?;
+    if removed.is_empty()&&rules.is_empty(){return Ok(());}
+    let receipt=s.knowledge.revise(&removed,&rules,vec![],vec![])?;
+    let language=if s.model.is_null(){json!({"invalidated":true,"model":null})}else{language::retract(&json!({"model":s.model,"removeSources":removed}))?};
+    s.model=language["model"].clone();s.operators.retain(|op|!op.sources.iter().any(|source|removed.contains(source)));
+    // Every pending computation or cached response can contain copied deleted
+    // values. Retain only independently surviving source-backed knowledge.
+    s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
+    for key in ["model","knowledge","facts","rules","operators","selfModel"]{s.input_bindings.remove(key);}
+    if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
+    else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
+    else if s.meaning.is_null(){s.phase="parse".into();}else{s.phase="reason".into();}
+    s.revision_receipt=json!({"semantic":receipt,"languageInvalidated":language["invalidated"]==true,"pendingComputationsDiscarded":true,"deletedSourceCount":removed.len(),"deletedRuleCount":rules.len()});Ok(())
+}
+
+/// This input is admitted only by the out-of-payload authenticated host entry.
+/// A new world-context revision invalidates dependent reasoning, not the acquired
+/// interpretation of the unchanged utterance under the same language model.
+fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
+    let Some(context)=q.get("rebaseContext")else{return Ok(())};
+    if s.phase=="deleted"{return Err("E_PROVENANCE: a deleted utterance cannot be rebased".into());}
+    if !context.is_object(){return Err("E_TYPE: authenticated rebaseContext".into());}
+    if context.get("modelRevision").is_some_and(|r|r!=&s.model["revision"]){return Err("E_REVISION: a changed language model requires a new interpretation".into());}
+    let revision=digest("control.interaction.context-rebase",context)?;
+    if revision==s.latest_context_revision{return Ok(());}
+    if s.context_revisions.contains(&revision){return Err("E_REVISION: stale context cannot replace a later accepted context".into());}
+    let knowledge:ReasonState=decode(&context["knowledge"],"latest host-owned knowledge")?;knowledge.validate_resume()?;
+    let experiences:BTreeMap<String,CapabilityExperience>=context.get("selfModel").map(|v|decode(v,"latest capability observations")).transpose()?.unwrap_or_default();
+    let operators=if let Some(value)=context.get("operators"){let values:Vec<planning::Operator>=decode(value,"latest acquired transitions")?;for op in &values{planning::validate_operator(op)?;}values}else{s.operators.clone()};
+    let previous=s.knowledge.revision.clone();let phase=s.phase.clone();s.knowledge=knowledge;s.operators=operators;s.experiences=experiences;
+    s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
+    let parsed=!s.meaning.is_null();
+    if parsed&&s.meaning["act"]!="formal-computation"{
+        s.pending=None;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;
+        // Reattach the original attributed assertion or rule to the latest roots.
+        // The normal identity check prevents duplicate facts already retained there.
+        s.phase=if s.meaning["act"]=="assert"||s.meaning["act"]=="rule"{"interpret"}else{"reason"}.into();
+    }
+    s.revision_receipt=json!({"kind":"context-rebase","previousKnowledgeRevision":previous,"knowledgeRevision":s.knowledge.revision,"contextRevision":revision,
+        "previousPhase":phase,"languageInterpretationPreserved":parsed,"parseCursorPreserved":s.phase=="parse","priorObjectiveWorkPreserved":s.total_work,
+        "experienceStatisticsFromLatestContext":true,"previousLanguageWorkReplayed":0});
+    experience(s,"context.rebase",0,Some(true),Value::Null);Ok(())
+}
+
 fn atoms(value:&Value)->Result<Vec<Atom>,String>{
     let rows=value.get("atoms").ok_or("E_SEMANTIC_GAP: acquired speech act lacks compositional atoms")?;
     let a:Vec<Atom>=decode(rows,"interpreted atoms")?;if a.is_empty(){return Err("E_SEMANTIC_GAP: no interpreted proposition".into());}
     for atom in &a{atom.validate(false)?;}Ok(a)
 }
 fn experience(s:&mut Interaction,mechanism:&str,work:u64,resolved:Option<bool>,gap:Value){
-    let e=s.experiences.entry(mechanism.into()).or_default();e.invocations=e.invocations.saturating_add(1);e.work=e.work.saturating_add(work);
+    let sources=dependencies(s);let e=s.experiences.entry(mechanism.into()).or_default();e.dependencies.extend(sources);e.invocations=e.invocations.saturating_add(1);e.work=e.work.saturating_add(work);
     if let Some(ok)=resolved{if ok{e.resolved=e.resolved.saturating_add(1);}else{e.unresolved=e.unresolved.saturating_add(1);e.last_gap=gap;}}
     s.total_work=s.total_work.saturating_add(work);
 }
 fn reject(s:&mut Interaction,kind:&str,detail:Value){s.phase="blocked".into();s.blocker=json!({"kind":kind,"detail":detail});}
 
-/// Conjunctive variable binding shares one substitution across all predicates.
-/// A contradictory grounded fact is not silently selected as a true answer.
-fn query(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>)->Result<Value,String>{
-    let mut solutions=vec![(Bindings::new(),Vec::<Value>::new())];let mut summaries=Vec::new();
-    for query in queries{
-        let answer=knowledge.query(query,time)?;let mut next=Vec::new();
-        for(bindings,evidence)in &solutions{
-            for candidate in answer["positive"].as_array().ok_or("E_INVARIANT: semantic positive evidence")?{
-                let atom:Atom=decode(&candidate["atom"],"grounded answer")?;
-                if knowledge.query(&atom,time)?["status"]!="supported"{continue;}
-                let mut b=bindings.clone();if semantic::unify_atom(query,&atom,&mut b)?{
-                    let mut e=evidence.clone();e.push(candidate.clone());next.push((b,e));
-                }
-            }
-        }solutions=next;summaries.push(answer);
-    }
-    let inconsistent=summaries.iter().any(|a|a["status"]=="inconsistent");
-    let refuted=summaries.iter().any(|a|a["status"]=="refuted");
-    let status=if inconsistent{"inconsistent"}else if !solutions.is_empty(){"supported"}else if refuted{"refuted"}else{"unknown"};
-    Ok(json!({"status":status,"conjuncts":summaries,"solutions":solutions.iter().map(|(b,e)|json!({"bindings":b,"evidence":e})).collect::<Vec<_>>(),
-        "closureComplete":knowledge.complete(),"absenceIsFalse":false}))
-}
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
         "parse"=>{
-            let mut request=json!({"model":s.model,"text":s.text,"language":s.language,"grant":grant});
+            let mut request=json!({"model":s.model,"text":s.text,"grant":grant});if s.language!="auto"{request["language"]=json!(s.language);}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=language::parse(&request,cancel)?;s.interpretations=result["interpretations"].clone();
             let terminal=result["state"]!="suspended";
             experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),result.clone());
             if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=result["suspension"].clone();}
-            else if result["state"]=="understood"{s.meaning=result["interpretations"][0]["meaning"].clone();s.pending=None;s.phase="interpret".into();}
+            else if result["state"]=="understood"{
+                let interpretation=&result["interpretations"][0];
+                if s.language=="auto"{
+                    let tree=&interpretation["tree"];let language=tree["nodes"].as_array().and_then(|nodes|nodes.iter().find(|node|node["id"]==tree["root"])).and_then(|node|node["features"]["language"].as_str());
+                    let Some(language)=language else{reject(s,"linguistic-language-grounding",result);return Ok(());};s.language=language.into();
+                }
+                s.meaning=interpretation["meaning"].clone();s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
+            }
+            else if result["state"]=="unresolved"{s.pending=None;s.phase="formal".into();s.blocker=json!({"kind":"linguistic-evidence","detail":result});}
             else{reject(s,"linguistic-evidence",result);}
         },
+        "formal"=>{
+            // Preserve the actual WP09 source compiler/evaluator. Successful full
+            // formal parsing is the only selection criterion; there is no text
+            // keyword classifier and no natural-language acquisition claim.
+            let limit=grant["work"].as_u64().unwrap_or(10000).clamp(1,10_000_000);
+            let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20).clamp(1,256<<20);
+            let request=json!({"operation":"foundation.evaluate","source":s.text,"executionBudget":{"maxSteps":limit,"maxValueBytes":memory}});
+            match crate::foundation::evaluate_source_cancelable(&request,cancel){
+                Ok(result)=>{
+                    experience(s,"foundation.formal",result["receipt"]["steps"].as_u64().unwrap_or(1),Some(true),Value::Null);
+                    s.meaning=json!({"act":"formal-computation","source":s.text,"sourceProfile":result["sourceProfile"]});
+                    s.answers=json!({"status":"formal-computed","result":result["result"],"receipt":result["receipt"],"sourceProfile":result["sourceProfile"],"naturalLanguageAcquired":false});
+                    let text=result["result"].as_str().map(str::to_owned).unwrap_or_else(||result["result"].to_string());
+                    s.responses.push(json!({"state":"computed","text":text,"formalEvaluation":result,"naturalLanguageAcquired":false}));s.blocker=Value::Null;s.phase="done".into();
+                },
+                Err(error)=>{
+                    if error.starts_with("E_CANCELLED"){return Err(error);}
+                    if error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){
+                        // A failed atomic compatibility evaluation has produced
+                        // no durable computational progress. Retain the source
+                        // and wait for a different grant instead of retrying it.
+                        s.blocker=json!({"kind":"formal-primitive-admission","detail":error,"renewableGrantRequired":true});
+                    }else{experience(s,"foundation.formal",1,Some(false),json!({"detail":error}));let linguistic=s.blocker.clone();reject(s,"linguistic-or-formal-evidence",json!({"linguistic":linguistic,"formalDiagnostic":error}));}
+                }
+            }
+        },
         "interpret"=>{
+            experience(s,"semantic.interpret",1,None,Value::Null);
             let act=s.meaning["act"].as_str().unwrap_or("");
             match act{
                 "assert"=>{
@@ -119,20 +199,35 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)}),cancel)?;
             s.knowledge=decode(&result["checkpoint"],"semantic result")?;
             experience(s,"semantic.reason",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(true),Value::Null);
-            if result["complete"]==true{
-                let proof=semantic::execute_cancelable(&json!({"operation":"cognition.semantic.verify","facts":s.knowledge.bases,"rules":s.knowledge.rules,"beliefs":s.knowledge.beliefs}),cancel)?;
-                if proof["verified"]!=true{return Err("E_PROOF: semantic closure was not independently replayed".into());}
-                s.phase=if s.meaning["act"]=="goal"{"plan"}else{"answer"}.into();s.blocker=Value::Null;
-            }else{s.blocker=result["suspensionReason"].clone();}
+            if result["state"]=="blocked"{reject(s,"semantic-inference",result);}
+            else if result["complete"]==true{s.pending=None;s.phase="verify".into();s.blocker=Value::Null;}
+            else{s.blocker=result["suspensionReason"].clone();}
+
         },
         _=>return continue_step(s,grant,time,cancel),
     }Ok(())
 }
 fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
+        "verify"=>{
+            let mut request=json!({"operation":"cognition.semantic.verify","workGrant":grant["work"],"memoryBytes":grant["memoryBytes"]});
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}else{request["facts"]=json!(s.knowledge.bases);request["rules"]=json!(s.knowledge.rules);request["beliefs"]=json!(s.knowledge.beliefs);}
+            let result=semantic::execute_cancelable(&request,cancel)?;
+            experience(s,"semantic.verify",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(true),Value::Null);
+            if result["state"]=="blocked"{reject(s,"independent-proof",result);}
+            else if result["verified"]==true{s.pending=None;s.phase=if s.meaning["act"]=="goal"{"plan"}else{"answer"}.into();s.blocker=Value::Null;}
+            else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
+        },
         "answer"=>{
+            if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
+            let queries=atoms(&s.meaning)?;let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,cancel)?;
+            experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
+            if result["complete"]==true{s.answers=result["answer"].clone();s.pending=None;s.phase="formulate".into();s.blocker=Value::Null;}
+            else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
+        },
+        "formulate"=>{
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();return Ok(());}
-            let queries=atoms(&s.meaning)?;s.answers=query(&s.knowledge,&queries,time)?;let mut seen=BTreeSet::new();
+            let queries=atoms(&s.meaning)?;let mut seen=BTreeSet::new();
             if s.answers["status"]=="supported"{
                 for solution in s.answers["solutions"].as_array().ok_or("E_INVARIANT: query solutions")?{
                     for evidence in solution["evidence"].as_array().ok_or("E_INVARIANT: query evidence")?{
@@ -142,22 +237,24 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 }
             }else if s.answers["status"]=="refuted"{
                 for answer in s.answers["conjuncts"].as_array().ok_or("E_INVARIANT: conjuncts")?{
+                    if answer["status"]!="refuted"{continue;}
                     for evidence in answer["negative"].as_array().ok_or("E_INVARIANT: negative evidence")?{
                         s.response_meanings.push(json!({"act":"assert","atoms":[evidence["atom"]]}));
                     }
                 }
             }else{s.response_meanings.push(json!({"act":s.answers["status"],"atoms":queries}));}
-            experience(s,"semantic.query",1,Some(s.answers["status"]=="supported"||s.answers["status"]=="refuted"),s.answers.clone());
+            experience(s,"semantic.formulate",1,None,Value::Null);
             s.phase=if s.answers["status"]=="unknown"{"investigate"}else{"realize"}.into();
         },
         "investigate"=>{
-            let mut request=json!({"operation":"cognition.semantic.abduce","query":atoms(&s.meaning)?,"facts":s.knowledge.bases,"rules":s.knowledge.rules,
+            let mut request=json!({"operation":"cognition.semantic.abduce","query":atoms(&s.meaning)?,"facts":s.knowledge.bases.iter().filter(|f|f.valid.contains(time)).collect::<Vec<_>>(),"rules":s.knowledge.rules,"time":time,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)});
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=semantic::execute_cancelable(&request,cancel)?;
             experience(s,"semantic.abduce",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(true),Value::Null);
             s.answers["hypotheses"]=result["explanations"].clone();s.answers["hypothesesAreFacts"]=json!(false);
-            if result["complete"]==true{s.pending=None;s.phase="realize".into();}else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
+            if result["state"]=="blocked"{reject(s,"missing-evidence-search",result);}
+            else if result["complete"]==true{s.pending=None;s.phase="realize".into();s.blocker=Value::Null;}else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
         },
         "plan"=>{
             let initial=s.knowledge.beliefs.iter().flatten().filter(|b|!b.epistemic.conditional()&&b.valid.contains(time))
@@ -168,7 +265,18 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             let result=planning::execute_cancelable(&request,cancel)?;
             experience(s,"plan.search",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="plan_found"),result["missingCompetence"].clone());
             if result["state"]=="suspended"{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
-            else{s.pending=None;s.plan=result.clone();if result["state"]=="plan_found"{s.phase="awaiting-action".into();}else{reject(s,"transition-evidence",result);}}
+            else{s.pending=None;s.plan=result.clone();if result["state"]=="plan_found"{s.phase="awaiting-action".into();}else if result["state"]=="unresolved"{s.phase="regress".into();s.blocker=Value::Null;}else{reject(s,"transition-evidence",result);}}
+        },
+        "regress"=>{
+            let mut request=json!({"operation":"cognition.plan.regress","initial":s.plan["checkpoint"]["initial"],"goal":atoms(&s.meaning)?,"operators":s.operators,
+                "workGrant":grant["work"],"memoryBytes":grant["memoryBytes"]});
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+            let result=planning::execute_cancelable(&request,cancel)?;
+            let gap=json!({"goal":atoms(&s.meaning)?,"acquisitionAlternatives":result["alternatives"],"scope":result["scope"]});
+            experience(s,"plan.regress",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(false),gap.clone());
+            s.capability_plans=result.clone();s.capability_plans.as_object_mut().unwrap().remove("checkpoint");
+            if result["state"]=="suspended"{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
+            else{s.pending=None;reject(s,"transition-evidence",gap);}
         },
         "realize"=>{
             if s.response_index==s.response_meanings.len(){s.phase="done".into();return Ok(());}
@@ -180,36 +288,45 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             else if result["state"]=="realized"{s.responses.push(result);s.pending=None;s.response_index+=1;}
             else{reject(s,"expressive-knowledge",json!({"communicativeState":s.response_meanings[s.response_index],"generation":result}));}
         },
-        "done"|"blocked"|"awaiting-action"=>{},
+        "done"|"blocked"|"awaiting-action"|"deleted"=>{},
         _=>return Err("E_CONTINUATION: unknown cognitive phase".into()),
     }Ok(())
 }
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let mut s=open(q,cancel)?;let grant=q.get("grant").cloned().unwrap_or(json!({}));
+    let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
+    if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
     let turns=grant.get("transitions").map(|v|v.as_u64().ok_or("E_TYPE: cognitive transition grant")).transpose()?.unwrap_or(8);
+    let limit=grant.get("work").map(|v|v.as_u64().ok_or("E_TYPE: cognitive work grant")).transpose()?.unwrap_or(10000);
+    let memory=grant.get("memoryBytes").map(|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: cognitive memory grant")).transpose()?.unwrap_or(64<<20);grant["memoryBytes"]=json!(memory);
     if turns==0{return Err("E_RESOURCE: positive renewable cognitive transition grant".into());}
     let before=s.total_work;let mut transitions=0;let mut zero_progress=false;
     for _ in 0..turns{
-        if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){break;}
+        if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){break;}
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
-        let phase=s.phase.clone();let work=s.total_work;
-        step(&mut s,&grant,q["time"].as_i64(),cancel)?;transitions+=1;
-        if phase==s.phase&&s.total_work==work&&!matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
+        let remaining=limit.saturating_sub(s.total_work-before);if remaining==0{s.blocker=json!({"kind":"renewable-work-grant"});break;}grant["work"]=json!(remaining);
+        let admitted=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;
+        if admitted>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":admitted});zero_progress=true;break;}
+        let phase=s.phase.clone();let work=s.total_work;let time=s.time;
+        if let Err(error)=step(&mut s,&grant,time,cancel){
+            if error.starts_with("E_CANCELLED")||error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){s.blocker=json!({"kind":"resource","detail":error});zero_progress=true;}
+            else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));}break;
+        }transitions+=1;
+        if phase==s.phase&&s.total_work==work&&!matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){
             zero_progress=true;break;
         }
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"));
-    let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action",_=>"suspended"};
-    let sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter())).cloned().collect::<BTreeSet<_>>();
-    Ok(json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,
+    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"));
+    let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
+    let sources=dependencies(&s);
+    Ok(json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
-        "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"blocker":s.blocker,
+        "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
         "context":{"knowledge":s.knowledge,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources},
-        "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress},
+        "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
         "generalLanguageQualified":false,"generalIntelligenceQualified":false}))

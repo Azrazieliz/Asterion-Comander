@@ -90,7 +90,7 @@ impl State{
 pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut state=if let Some(v)=q.get("checkpoint"){
         let s:State=decode(v,"causal continuation")?;
-        if s.schema!="asterion.control.causal-continuation/1"||s.model_revision!=digest("control.structural-causal-model",&json!(s.model))?||s.row>s.model.background.len()||s.node>s.order.len(){return Err("E_CONTINUATION: causal model or cursor identity".into());}s
+        if s.schema!="asterion.control.causal-continuation/1"||s.model_revision!=digest("control.structural-causal-model",&json!(s.model))?||s.row>s.model.background.len()||s.node>s.order.len()||s.order.len()!=s.model.mechanisms.len()||s.order.iter().any(|&i|i>=s.model.mechanisms.len())||!matches!(s.phase.as_str(),"begin-factual"|"factual"|"begin-counterfactual"|"counterfactual"){return Err("E_CONTINUATION: causal model or cursor identity".into());}s
     }else{State::start(q)?};
     let grant=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
     let memory=q.get("memoryBytes").map_or(Ok(64u64<<20),|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: memoryBytes"))?;
@@ -99,11 +99,11 @@ pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     while state.row<state.model.background.len()&&state.work-start<grant{
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"cancelled"});break;}
         if admitted>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":admitted});break;}
-        if let Some(reason)=state.step(native,memory/2,cancel)?{blocker=reason;break;}
+        match state.step(native,memory/2,cancel){Ok(Some(reason))=>{blocker=reason;break;},Ok(None)=>{},Err(error)=>{blocker=json!({"kind":if error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){"resource"}else{"mechanism"},"detail":error});break;}}
     }
     let complete=state.row==state.model.background.len();let selected=state.selected_weight;
     let distribution=if complete&&selected>0.{state.outcomes.values().map(|o|json!({"values":o.values,"probability":o.weight/selected,"supportingBackgroundCases":o.cases})).collect::<Vec<_>>()}else{vec![]};
-    Ok(json!({"state":if complete&&selected>0.{"model-evaluated"}else if complete{"unresolved"}else{"suspended"},"complete":complete,"objectiveComplete":false,
+    Ok(json!({"state":if complete&&selected>0.{"model-evaluated"}else if complete{"unresolved"}else if blocker["kind"]=="mechanism"{"blocked"}else{"suspended"},"complete":complete,"objectiveComplete":false,
         "distribution":distribution,"factualEvidenceMass":if complete{json!(selected/state.total_weight)}else{Value::Null},
         "progress":{"workThisGrant":state.work-start,"workTotal":state.work,"backgroundCasesCompleted":state.row,"previousWorldsReplayed":0},"checkpoint":state,"blocker":blocker,
         "scope":"counterfactual distribution conditional on supplied structural mechanisms and weighted background cases","causalIdentificationEstablished":false,

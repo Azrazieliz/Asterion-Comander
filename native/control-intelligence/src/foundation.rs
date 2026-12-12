@@ -111,7 +111,13 @@ pub fn run_program(q:&Value)->Result<Value,String>{
         "receipt":{"work":budget.work,"readBytes":budget.read_bytes,"outputBytes":budget.output_bytes,"branches":budget.branches,"numericPolicy":"strict-reference-v1"}}))
 }
 fn evaluate_source(q:&Value)->Result<Value,String>{
-    let work=WorkSignal::new(q)?;let source=field(q,"source")?;
+    let work=WorkSignal::new(q)?;evaluate_source_cancelable(q,&work.stop)
+}
+/// Evaluate through the original exact source compiler with the caller's active
+/// cancellation signal. Nested cognitive work must not create another signal.
+pub fn evaluate_source_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let check=||if cancel.load(Ordering::Acquire){Err("E_CANCELLED: formal source evaluation".to_owned())}else{Ok(())};
+    check()?;let source=field(q,"source")?;
     let temp=tempfile::tempdir().map_err(fail)?;let output=temp.path().join("ControlExpression.asterion");
     let inputs=q.get("inputs").cloned().unwrap_or_else(||json!({}));
     let (source,entry)=if source.trim_start().starts_with("asterion 2;") {
@@ -128,10 +134,10 @@ fn evaluate_source(q:&Value)->Result<Value,String>{
         (format!("asterion 2; package Control intelligence; export fn result({}) -> json = {source};",parameters.join(",")),"Control/result".into())
     };
     // The existing compiler receives no external package import authority.
-    let revision=ast::compiler::compile(&source,&output,&[]).map_err(fail)?;let package=ast::Package::open(&output).map_err(fail)?;
+    check()?;let revision=ast::compiler::compile(&source,&output,&[]).map_err(fail)?;check()?;let package=ast::Package::open(&output).map_err(fail)?;
     let environment=ast::executor::Environment::new(&package,&[]).map_err(fail)?;
     let budget=ast::execution_budget::ExecutionBudget::from_request(q.get("executionBudget")).map_err(fail)?;
-    let receipt=environment.run_budget(&entry,&inputs,0,false,&work.stop,&budget).map_err(fail)?;
+    check()?;let receipt=environment.run_budget(&entry,&inputs,0,false,cancel,&budget).map_err(fail)?;check()?;
     Ok(json!({"result":receipt["result"],"receipt":receipt,"revision":revision,"sourceProfile":"asterion-2-source-compatibility","wp09Revision":WP09_REVISION}))
 }
 fn inspect_package(q:&Value)->Result<Value,String>{
