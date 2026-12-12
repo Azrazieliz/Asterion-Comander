@@ -172,7 +172,7 @@ public abstract class UtteranceProgressListener{
     "android.speech.tts.TextToSpeech": """
 import java.util.*;
 public class TextToSpeech{
-    public static final int SUCCESS=0,LANG_MISSING_DATA=-1,LANG_NOT_SUPPORTED=-2,QUEUE_FLUSH=0;
+    public static final int SUCCESS=0,ERROR=-1,LANG_MISSING_DATA=-1,LANG_NOT_SUPPORTED=-2,QUEUE_FLUSH=0;
     public static class Engine{public static final String KEY_FEATURE_NOT_INSTALLED="missing";}
     public static int languageStatus,queued,stops;public static String token;
     public static UtteranceProgressListener events;public static Runnable onInstall=()->{};
@@ -186,12 +186,12 @@ public class TextToSpeech{
     public Set<Voice> getVoices(){return Set.of(voice);}
     public Voice getVoice(){return voice;}public int setVoice(Voice v){voice=v;return SUCCESS;}
     public static int styleChanges;
-    public static String rejectStyle="";
+    public static String rejectStyle="",refusedStyle="";
     public static float queuedRate,queuedPitch;
     private float rate,pitch;
     private void update(String field){styleChanges++;if(field.equals(rejectStyle))throw new IllegalStateException();}
-    public int setSpeechRate(float n){update("rate");rate=n;return SUCCESS;}
-    public int setPitch(float n){update("pitch");pitch=n;return SUCCESS;}
+    public int setSpeechRate(float n){update("rate");if("rate".equals(refusedStyle))return ERROR;rate=n;return SUCCESS;}
+    public int setPitch(float n){update("pitch");if("pitch".equals(refusedStyle))return ERROR;pitch=n;return SUCCESS;}
     public int setOnUtteranceProgressListener(UtteranceProgressListener e){events=e;onInstall.run();return SUCCESS;}
     public int speak(String ignored,int queue,Object extras,String id){
         queuedRate=rate;queuedPitch=pitch;queued++;token=id;return SUCCESS;
@@ -366,6 +366,8 @@ def dialogue_runner(tmp_path_factory):
     "style_gate_destroyed", "style_gate_speaking", "style_gate_listening", "style_gate_processing",
     "style_save_idle", "style_save_initializing", "style_save_after_playback",
     "style_save_retry", "style_save_stop", "style_save_normal",
+    "style_status_say_rate", "style_status_say_pitch", "style_status_ask_rate", "style_status_ask_pitch",
+    "style_status_talk_rate", "style_status_talk_pitch", "style_status_test_rate", "style_status_test_pitch",
     "speaker_then_ambient", "test_missing_locale", "stop_before_playback", "stop_before_done",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
@@ -415,6 +417,7 @@ def test_voice_lifecycle(dialogue_runner, case):
     "native_cleanup_failure", "explicit_playback", "explicit_talk",
     "explicit_test",
     "native_timeout", "native_unavailable", "native_unrelated_pref",
+    "native_style_status_rate", "native_style_status_pitch",
     "native_no_review", "quiet_preserves_wake", "native_explicit_overlap",
 ])
 def test_quiet_mode(dialogue_runner, case):

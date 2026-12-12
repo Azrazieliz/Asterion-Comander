@@ -670,9 +670,41 @@ public final class ControlReasoningContinuationTest {
             retiredHandle(second.get(),"current-complete");
         }finally{release.countDown();}
     }
+    /** A submitted prefix may already be a fixed point. No additional work
+     * is required in that case, but the worker still owes the exact prefix. */
+    private static void seededClosure(File directory,String mode)throws Exception{
+        JSONObject spec=specification("seeded"),seed=fixture(2,false).getJSONObject("checkpoint");
+        if("foreign".equals(mode))seed.put("branch_digest","c".repeat(64));
+        if("malformed".equals(mode))seed.put("derivations","not-a-list");
+        spec.getJSONObject("request").put("checkpoint",seed);
+        String expected=ControlCognitiveTasks.requestSha256(spec.getJSONObject("request"));
+        AtomicInteger calls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            calls.incrementAndGet();
+            if(!expected.equals(e.requestSha256()))throw new AssertionError("Preseeded identity changed");
+            JSONObject complete=fixture("missing".equals(mode)?1:2,true);
+            if("changed".equals(mode))complete.getJSONArray("derivations").getJSONObject(0).put("hypothetical",true);
+            if("rebound".equals(mode))complete.getJSONObject("verification").put("input_digest","e".repeat(64));
+            if("duplicate".equals(mode))complete.getJSONArray("derivations").put(complete.getJSONArray("derivations").getJSONObject(1));
+            return complete;
+        },codec())){
+            start(tasks);tasks.submit(spec);JSONObject task=waitStopped(tasks,"seeded");
+            if(mode.equals("exact")){
+                check("completed".equals(task.getString("status"))&&calls.get()==1,"Rejected an already closed, exact seed");
+                check(task.getJSONObject("result").getJSONArray("derivations").length()==2,"Completion removed the supplied proof");
+            }else{
+                check("blocked".equals(task.getString("status"))&&!task.has("completedAt")&&"reasoning_checkpoint_invalid".equals(task.optString("reason")),
+                    "Mismatched first-slice closure was accepted: "+mode);
+                check(calls.get()==(("foreign".equals(mode)||"malformed".equals(mode))?0:1),"Preflight or no-retry rule failed: "+mode);
+            }
+            check(expected.equals(ControlCognitiveTasks.requestSha256(task.getJSONObject("request"))),"Seed was mutated in durable work");
+        }
+    }
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        for(String mode:new String[]{"exact","missing","changed","rebound","duplicate","foreign","malformed"})
+            seededClosure(new File(base,"seed-"+mode),mode);
         workerIdentity(new File(base,"worker-identity"));
         unknownAfterRestart(new File(base,"unknown-after-restart"));
         for(String mode:new String[]{"known","delayed","missing"})estimateAndOwnership(new File(base,"estimate-"+mode),mode);

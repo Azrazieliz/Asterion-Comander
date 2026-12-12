@@ -369,6 +369,18 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         for(int i=0;i<before.length();i++)valid(same(before.get(i),after.get(i)));
         if(advance&&before.length()==after.length())throw new InvalidContinuation("reasoning_no_progress");
     }
+    private static void validateProofIds(JSONArray steps)throws Exception{
+        valid(steps!=null);
+        Set<String> ids=new HashSet<>();
+        for(int i=0;i<steps.length();i++){
+            JSONObject row=steps.optJSONObject(i);
+            valid(row!=null&&row.opt("id") instanceof String&&!row.getString("id").isEmpty()&&ids.add(row.getString("id")));
+        }
+    }
+    private static void validateSeed(JSONObject seed)throws Exception{
+        valid(seed!=null&&pin(seed.opt("input_digest"))&&!seed.has("branch_digest"));
+        validateProofIds(seed.optJSONArray("derivations"));
+    }
     // Persistence protects the transport. The native operation must still
     // replay the steps: this boundary does not confer truth or qualification.
     private static void validateEnvelope(JSONObject task,JSONObject value,long attempt)throws Exception{
@@ -383,11 +395,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         valid(kernel!=null&&pin(kernel.opt("input_digest"))&&!kernel.has("branch_digest"));
         JSONArray steps=kernel.optJSONArray("derivations");
         valid(steps!=null&&integer(value.opt("completedWork"),steps.length()));
-        Set<String> ids=new HashSet<>();
-        for(int i=0;i<steps.length();i++){
-            JSONObject row=steps.optJSONObject(i);
-            valid(row!=null&&row.opt("id") instanceof String&&!row.getString("id").isEmpty()&&ids.add(row.getString("id")));
-        }
+        validateProofIds(steps);
         JSONObject seed=request.optJSONObject("checkpoint");
         if(request.has("checkpoint")){
             valid(seed!=null&&kernel.getString("input_digest").equals(seed.opt("input_digest")));
@@ -496,12 +504,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
      * holder of a shared resource. Estimation is not an execution grant:
      * the worker still has to acquire ownership and pass live admission. */
     private boolean prepareAdmissionLocked(JSONObject task,long now)throws Exception{
-        JSONObject resume=continuation(task);
-        if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
-            try{valid(pending(task));validateStored(task,resume);}
-            catch(Exception invalid){
-                mutateLocked(()->blockInvalid(task,"reasoning_checkpoint_invalid",now));return false;
+        JSONObject resume=continuation(task),request=task.getJSONObject("request");
+        try{
+            if(DEDUCE.equals(task.opt("operation"))&&request.has("checkpoint"))
+                validateSeed(request.optJSONObject("checkpoint"));
+            if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
+                valid(pending(task));validateStored(task,resume);
             }
+        }catch(Exception invalid){
+            mutateLocked(()->blockInvalid(task,"reasoning_checkpoint_invalid",now));return false;
         }
         MemoryEstimator estimator=memoryEstimator;
         boolean known=task.optBoolean("memoryKnown",task.optLong("memoryBytes",-1)>=0);
@@ -592,13 +603,18 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         valid(verification!=null&&Boolean.TRUE.equals(verification.opt("proof_replayed"))&&steps!=null&&slice!=null
             &&pin(verification.opt("query_digest"))&&pin(verification.opt("input_digest")));
         JSONObject current=continuation(task);
-        if(current!=null){
-            JSONObject kernel=current.getJSONObject("kernelCheckpoint");
-            valid(kernel.getString("input_digest").equals(verification.opt("input_digest"))
-                &&current.getString("queryDigest").equals(verification.opt("query_digest")));
-            extendsProof(kernel.optJSONArray("derivations"),steps,false);
+        if(current!=null)valid(current.getString("queryDigest").equals(verification.opt("query_digest")));
+        // A request can be submitted with a valid proof prefix that is
+        // already closed. Even its very first successful result must retain
+        // the input binding and exact steps; growth is only required to yield.
+        JSONObject prior=current==null?task.getJSONObject("request").optJSONObject("checkpoint"):
+            current.getJSONObject("kernelCheckpoint");
+        if(prior!=null){
+            valid(prior.getString("input_digest").equals(verification.opt("input_digest")));
+            extendsProof(prior.optJSONArray("derivations"),steps,false);
         }
         if(!signal){
+            validateProofIds(steps);
             valid(!execution.advanced&&"complete".equals(result.opt("status"))&&result.opt("checkpoint")==JSONObject.NULL
                 &&"fixed_point".equals(slice.opt("stop"))&&Boolean.FALSE.equals(slice.opt("round_incomplete"))
                 &&(!result.has("objectiveComplete")||Boolean.TRUE.equals(result.opt("objectiveComplete"))));

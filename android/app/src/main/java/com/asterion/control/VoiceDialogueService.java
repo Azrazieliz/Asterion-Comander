@@ -830,8 +830,8 @@ public final class VoiceDialogueService extends Service {
   private static final String VOICE_PREFS="voice_style";
   /** Default to an installed, high-quality OFFLINE voice for the requested accent.
    * Never substitute another country/accent silently or require network audio. */
-  private void applyNaturalVoice(Locale language){
-    if(speaker==null)return;
+  private String applyNaturalVoice(Locale language){
+    if(speaker==null)return "Android speaker unavailable";
     try{
       Set<Voice> installed=speaker.getVoices();
       Voice best=null;
@@ -853,8 +853,11 @@ public final class VoiceDialogueService extends Service {
         language.toLanguageTag(),applied.getLocale().toLanguageTag(),appliedVoiceNeedsNetwork,
         applied.getFeatures()!=null&&applied.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED),
         systemSpeechAllowed(this));
-    speaker.setSpeechRate(naturalRate);
-    speaker.setPitch(naturalPitch);
+    // A provider can reject a setter by status instead of throwing. Never
+    // queue a mixture of the previous turn's style and this saved pair.
+    if(speaker.setSpeechRate(naturalRate)!=TextToSpeech.SUCCESS)return "Android rejected the saved speech rate";
+    if(speaker.setPitch(naturalPitch)!=TextToSpeech.SUCCESS)return "Android rejected the saved speech pitch";
+    return null;
   }
   // Android JSON widens a float to double. Preserve the float's decimal
   // form so that even 0.90f and 1.10f survive our strict input bounds on replay.
@@ -984,7 +987,12 @@ public final class VoiceDialogueService extends Service {
         speakerUnavailableBeforeQueue(id,locale,token,"Requested speech voice data is unavailable");return;
       }
       appliedVoiceConfirmed=false;
-      applyNaturalVoice(language);
+      String setupFailure=applyNaturalVoice(language);
+      if(setupFailure!=null){
+        // Like an exception during setup this cannot authorize microphone fallback.
+        speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,setupFailure,-1);
+        return;
+      }
       if(!appliedVoiceConfirmed){
         speakerUnavailableBeforeQueue(id,locale,token,"Exact installed voice unavailable or network speech not authorized");return;
       }

@@ -143,6 +143,42 @@ public final class VoiceDialogueLifecycleTest {
             }
         }finally{service.onDestroy();Handler.flush();}
     }
+    private static void refusedStyle(String mode)throws Exception{
+        service.sayOnly("before","en-US");Handler.flush();start();done();
+        String previous=service.report().getJSONObject("playback_receipt").toString();
+        service.configureVoiceSettings(new JSONObject().put("rate",0.93).put("pitch",1.07));
+        String field=mode.endsWith("rate")?"rate":"pitch";
+        TextToSpeech.refusedStyle=field;
+        if(mode.contains("_say_"))service.sayOnly("current","en-US");
+        else if(mode.contains("_ask_"))queuedQuestion();
+        else send(new Intent(mode.contains("_talk_")?"TALK":"TEST"));
+        Handler.flush();
+        JSONObject status=service.report();
+        require(TextToSpeech.queued==1,"Provider refused "+field+" but queued a mismatched pair: "
+            +TextToSpeech.queuedRate+", "+TextToSpeech.queuedPitch);
+        require("failed".equals(status.getString("phase"))&&status.getString("error").contains(field)
+            &&!status.getBoolean("speaker_started")&&!status.getBoolean("speaker_finished")
+            &&!status.getBoolean("bounded_cpu_wake_held")&&!Handler.waiting(90000)&&SpeechRecognizer.starts==0,
+            "Provider refusal lost failure evidence or opened listening");
+        JSONObject playback=status.getJSONObject("playback_receipt");
+        if(mode.contains("_say_")){
+            require("failed".equals(playback.getString("phase"))&&playback.getString("error").contains(field)
+                &&playback.getString("speech_id").equals(status.getString("question_id")),"Wrong playback receipt");
+        }else require(previous.equals(playback.toString()),"Other turn overwrote the prior explicit receipt");
+        if(mode.contains("_test_")){
+            JSONObject test=status.getJSONObject("local_test_receipt");
+            require("failed".equals(test.getString("phase"))&&test.getString("error").contains(field)
+                &&test.getString("id").equals(status.getString("question_id")),"Wrong self-test receipt");
+        }
+        require(status.getDouble("speech_rate")==0.93&&status.getDouble("speech_pitch")==1.07
+            &&service.prefs.getFloat("rate",0)==0.93f&&service.prefs.getFloat("pitch",0)==1.07f,
+            "Provider refusal rewrote the owner's preferences");
+        TextToSpeech.refusedStyle="";
+        service.sayOnly("retry","en-US");Handler.flush();start();done();
+        require(TextToSpeech.queued==2&&TextToSpeech.queuedRate==0.93f&&TextToSpeech.queuedPitch==1.07f
+            &&"completed".equals(service.report().getJSONObject("playback_receipt").getString("phase"))
+            &&SpeechRecognizer.starts==0,"A valid retry did not reapply the complete saved pair");
+    }
     private static void queuedQuestion()throws Exception{
         service.ask("fixture","fr-FR","host-request");Handler.flush();
     }
@@ -173,6 +209,7 @@ public final class VoiceDialogueLifecycleTest {
         create(args[0].startsWith("ambient_")||args[0].equals("speaker_then_ambient")||args[0].equals("blank_ambient")||args[0].equals("wake_release_race"));
         try{
             if(args[0].startsWith("style_reject_")){rejectedStyle(args[0]);return;}
+            if(args[0].startsWith("style_status_")){refusedStyle(args[0]);return;}
             switch(args[0]){
                 case "style_default":styleRoundTrip(0.96,1.0,false);break;
                 case "style_low":styleRoundTrip(0.85,0.90,true);break;

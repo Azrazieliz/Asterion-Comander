@@ -165,6 +165,17 @@ public final class VoiceQuietModeTest {
                     require("timed_out".equals(service.report().getString("native_readback_status"))&&TextToSpeech.queued==0
                         &&!service.report().getBoolean("bounded_cpu_wake_held"),"Expired readback counted as manual interruption");
                     saved();break;
+                case "native_style_status_rate":case "native_style_status_pitch":{
+                    TextToSpeech.refusedStyle=mode.endsWith("rate")?"rate":"pitch";
+                    respond();Handler.flush();JSONObject r=service.report();
+                    require(TextToSpeech.queued==0&&SpeechRecognizer.starts==0
+                        &&"failed".equals(r.getString("native_readback_status"))
+                        &&r.getString("error").contains(TextToSpeech.refusedStyle)
+                        &&!r.getBoolean("bounded_cpu_wake_held")&&!Handler.waiting(90000)
+                        &&r.getJSONObject("playback_receipt").length()==0,
+                        "Rejected automatic style was queued or misattributed");
+                    saved();break;
+                }
                 case "native_unavailable":
                     TextToSpeech.languageStatus=TextToSpeech.LANG_MISSING_DATA;respond();Handler.flush();
                     require(TextToSpeech.queued==0&&"failed".equals(service.report().getString("native_readback_status"))
