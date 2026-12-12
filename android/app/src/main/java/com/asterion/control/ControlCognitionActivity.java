@@ -53,7 +53,7 @@ public final class ControlCognitionActivity extends Activity {
     private final ElysiumCharacterPicker characters=new ElysiumCharacterPicker(this,this::characterChanged,this::showNotice);
     private ImageView characterHero;
     private LinearLayout characterPanel;
-    private AlertDialog characterComparison;
+    private AlertDialog characterTransform;
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
     private SeekBar presenceSize;
@@ -181,11 +181,11 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
     private void select(String selection){
-        // A delayed Work submission can navigate while Compare is still open.
+        // A delayed Work submission can navigate during a Character edit.
         // Retire that unconfirmed action synchronously, not the selected view.
-        if(characterComparison!=null&&!"Presence".equals(selection)){
-            AlertDialog old=characterComparison;
-            characterComparison=null;
+        if(characterTransform!=null&&!"Presence".equals(selection)){
+            AlertDialog old=characterTransform;
+            characterTransform=null;
             old.dismiss();
         }
         tab=selection;renderTabs();renderBody();
@@ -1313,11 +1313,30 @@ public final class ControlCognitionActivity extends Activity {
         syncCharacterHero();
         bindCharacterPanel();
     }
+    private boolean canChooseCharacterTransform(ElysiumCharacter.Selected expected){
+        return alive&&started&&"Presence".equals(tab)&&!characters.busy()&&expected!=null
+            &&expected==characters.selected()&&expected.mode()==ElysiumCharacter.MODEL
+            &&(characterTransform==null||!characterTransform.isShowing());
+    }
+    private AlertDialog showCharacterTransform(String title,ScrollView content,String action,Runnable render){
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(content)
+            .setNegativeButton("Cancel",null).setPositiveButton(action,(d,w)->{
+                // A re-opened dialog can target the same selection. Only its
+                // own visible confirmation may submit a new projection.
+                if(!alive||!started||!"Presence".equals(tab)||characterTransform==null
+                        ||characterTransform!=d||!characterTransform.isShowing())return;
+                characterTransform=null;
+                render.run();
+            }).create();
+        characterTransform=dialog;
+        track(dialog);
+        return dialog;
+    }
     private void chooseCharacterSample(ElysiumCharacter.Selected expected){
         chooseCharacterSample(expected,false);
     }
     private void chooseCharacterSample(ElysiumCharacter.Selected expected,boolean exact){
-        if(!alive||!started||characters.busy()||characters.selected()!=expected)return;
+        if(!canChooseCharacterTransform(expected))return;
         ElysiumCharacter.Timeline timeline=expected.timeline();
         java.util.ArrayList<ElysiumCharacter.Clip> choices=new java.util.ArrayList<>();
         for(ElysiumCharacter.Clip source:timeline.clips())if(!exact||source.keys()>0)choices.add(source);
@@ -1366,20 +1385,17 @@ public final class ControlCognitionActivity extends Activity {
         };
         clip.setOnSeekBarChangeListener(changed);phase.setOnSeekBarChangeListener(changed);describe.run();
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        track(new AlertDialog.Builder(this).setTitle(exact?"Select source key":"Sample authored motion").setView(scroll)
-            .setNegativeButton("Cancel",null).setPositiveButton("Render frame",(d,w)->{
-                int index=choices.get(clip.getProgress()).index();
-                if(exact)characters.selectKey(expected,index,phase.getProgress());
-                else characters.sample(expected,index,phase.getProgress());
-            }).create());
+        showCharacterTransform(exact?"Select source key":"Sample authored motion",scroll,"Render frame",()->{
+            int index=choices.get(clip.getProgress()).index();
+            if(exact)characters.selectKey(expected,index,phase.getProgress());
+            else characters.sample(expected,index,phase.getProgress());
+        });
     }
     private void chooseCharacterAngle(ElysiumCharacter.Selected expected){
         chooseCharacterAngle(expected,false);
     }
     private void chooseCharacterAngle(ElysiumCharacter.Selected expected,boolean compare){
-        if(!alive||!started||characters.busy()||expected==null||characters.selected()!=expected||expected.mode()!=ElysiumCharacter.MODEL)return;
-        if(compare&&(!"Presence".equals(tab)||characters.companion()!=null
-                ||characterComparison!=null&&characterComparison.isShowing()))return;
+        if(!canChooseCharacterTransform(expected)||compare&&characters.companion()!=null)return;
         LinearLayout form=form();
         TextView position=text("",16,DesignSystem.TEXT,true);
         SeekBar angle=new SeekBar(this);
@@ -1392,16 +1408,11 @@ public final class ControlCognitionActivity extends Activity {
         form.addView(text(compare?"Keep the current pose at "+present*15+"° in A. Choose a second angle for B, then adjust either view independently.":
                 "Go directly to another angle without changing the model’s pose.",13,DesignSystem.MUTED,false));
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(compare?"Compare another angle":"Choose view angle").setView(scroll)
-                .setNegativeButton("Cancel",null).setPositiveButton(compare?"Add view B":"Render view",(d,w)->{
-                    if(!compare){characters.viewAt(expected,angle.getProgress());return;}
-                    if(characterComparison==null||characterComparison!=d
-                            ||!"Presence".equals(tab)||!characterComparison.isShowing())return;
-                    characterComparison=null;
-                    characters.compare(expected,angle.getProgress());
-                }).create();
-        if(compare)characterComparison=dialog;
-        track(dialog);
+        AlertDialog dialog=showCharacterTransform(compare?"Compare another angle":"Choose view angle",scroll,
+            compare?"Add view B":"Render view",()->{
+                if(compare)characters.compare(expected,angle.getProgress());
+                else characters.viewAt(expected,angle.getProgress());
+            });
         Runnable describe=()->{
             boolean same=compare&&angle.getProgress()==present;
             String label=(compare?"View B angle: ":"View angle: ")+angle.getProgress()*15+"°"
@@ -1873,7 +1884,7 @@ public final class ControlCognitionActivity extends Activity {
         evidenceDialogs.put(dialog,work);
         dialog.setOnDismissListener(d->{
             evidenceDialogs.remove(dialog);
-            if(characterComparison==dialog)characterComparison=null;
+            if(characterTransform==dialog)characterTransform=null;
         });
         dialog.show();
     }

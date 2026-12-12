@@ -120,7 +120,7 @@ final class ElysiumCharacterSheetHost {
     private final View presence=new View();
     private final java.util.Map<String,Runnable> controls=new java.util.HashMap<>();
     private AlertDialog dialog;
-    private AlertDialog characterComparison;
+    private AlertDialog characterTransform;
     private TextView keeper;
     private String tab="Presence";
     private static class WorkEvidence {}
@@ -280,6 +280,33 @@ final class ElysiumCharacterSheetHost {
             throw new AssertionError("retired comparison displaced the new one or changed current focus");
         return current;
     }
+    void abandonTransform(String title,int target){
+        var original=characters.selected();
+        Runnable open=action(title);
+        open.run();
+        AlertDialog old=dialog;
+        if(old==null||!old.isShowing()||characters.busy())throw new AssertionError("missing "+title);
+        position.setProgress(target);
+        select("Work");
+        old.positive.onClick(old,0);
+        if(old.isShowing()||characters.busy()||characters.selected()!=original)
+            throw new AssertionError(title+" survived leaving Presence");
+        open.run();
+        if(dialog!=old)throw new AssertionError("reopened "+title+" outside Presence");
+        select("Presence");
+        action(title).run();
+        AlertDialog current=dialog;
+        old.deliverDismiss();
+        old.positive.onClick(old,0);
+        if(current==old||current!=characterTransform||!current.isShowing()||characters.busy())
+            throw new AssertionError("stale confirmation displaced "+title);
+        position.setProgress(target);
+        current.dismiss();
+        current.positive.onClick(current,0);
+        current.deliverDismiss();
+        if(!evidenceDialogs.isEmpty()||characterTransform!=null||characters.busy()||characters.selected()!=original)
+            throw new AssertionError("cancelled "+title+" changed the view");
+    }
     void keep(String side,boolean keyboard,boolean reader,boolean touch){
         Runnable click=action("Keep "+side+" only");
         TextView old=keeper;
@@ -288,7 +315,7 @@ final class ElysiumCharacterSheetHost {
         dialog.dismiss();
         click.run();
         dialog.deliverDismiss();
-        if(old.isShown()||!evidenceDialogs.isEmpty()||characterComparison!=null
+        if(old.isShown()||!evidenceDialogs.isEmpty()||characterTransform!=null
                 ||hero().contains("View ")||characterHero.key!=(keyboard&&!touch)||characterHero.reader!=reader)
             throw new AssertionError("wrong focus or stale comparison after keeping "+side);
         characterHero.key=characterHero.reader=false;

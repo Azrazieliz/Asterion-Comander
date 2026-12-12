@@ -40,6 +40,11 @@ public final class ElysiumCharacterComparisonHost {
     }
     private void exercise()throws Exception{
         picker.start();open();
+        var base=picker.image();
+        panel().abandonTransform("Choose view angle",3);
+        panel().abandonTransform("Sample authored motion",500);
+        panel().abandonTransform("Select source key",1);
+        check(picker.image()==base&&screen.resolver.opens==1,"abandoned transform reopened the selected file");
         panel().selectKey(picker.selected());finish();
         var first=picker.selected();
         var a=picker.image();

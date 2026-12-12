@@ -226,20 +226,47 @@ def verify_native_manifest_tree(tree):
         if len(declarations) != 1 or declarations[0].get("required") not in ("false", "(type 0x12)0x0"):
             raise ValueError("Packaged application requires one optional FastRPC declaration for " + name)
 
+def verify_native_members(archive, files):
+    # Validate the complete inventory before any payload lookup. ZIP's
+    # name lookup alone does not establish a one-to-one member identity.
+    paths, members = set(), {}
+    for entry in archive.infolist():
+        name = entry.filename
+        path = name.removesuffix("/")
+        if (entry.orig_filename != name or "\\" in name or "\x00" in name
+                or re.match(r"^[A-Za-z]:", name)
+                or any(part in ("", ".", "..") for part in path.split("/"))):
+            raise ValueError("Noncanonical native package member")
+        if path in paths:
+            raise ValueError("Duplicate or ambiguous native package member")
+        paths.add(path)
+        if path == name:
+            members[path] = entry
+    if any(parent.as_posix() in members for path in paths for parent in pathlib.PurePosixPath(path).parents):
+        raise ValueError("Native package member is both a file and directory")
+    if any(re.search(r"(^|/)(libasterion_llm\.so|.*\.gguf)$", name) for name in members):
+        raise ValueError("APK retained a conventional-model fallback")
+    for item in files:
+        source = item["path"]
+        if source.startswith("jniLibs/"):
+            target = "lib/" + source[len("jniLibs/"):]
+        elif source.startswith("assets/"):
+            target = source
+        else:
+            continue
+        if target not in members:
+            raise ValueError("Native delivery member missing from APK: " + target)
+        with archive.open(members[target]) as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != item["sha256"]:
+                raise ValueError("APK differs from verified native delivery: " + target)
+
 def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=None):
     report=verify_stage(directory,readelf)
     from control_ai_release_pack import _tool_output, _verify_owner_apk_identity
     certificate=_verify_owner_apk_identity(pathlib.Path(apk),apksigner,aapt,version_code,version_name);manifest=load_json(pathlib.Path(directory)/MANIFEST)
     verify_native_manifest_tree(_tool_output(aapt, *manifest_dump_args(aapt, apk)))
     with zipfile.ZipFile(apk) as archive:
-        for item in manifest["files"]:
-            source=item["path"]
-            if source.startswith("jniLibs/"):target="lib/"+source[len("jniLibs/"):]
-            elif source.startswith("assets/"):target=source
-            else:continue
-            with archive.open(target) as stream:
-                if hashlib.file_digest(stream,"sha256").hexdigest()!=item["sha256"]:raise ValueError("APK differs from verified native delivery: "+target)
-        if any(re.search(r"(^|/)(libasterion_llm\.so|.*\.gguf)$",name) for name in archive.namelist()):raise ValueError("APK retained a conventional-model fallback")
+        verify_native_members(archive, manifest["files"])
     return dict(report,signerSha256=certificate,apkSha256=sha(pathlib.Path(apk)),apkVerified=True)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
