@@ -36,6 +36,19 @@ public final class VoiceWakeWordsTest {
     expect("アステリオン、こんにちは",false,0,t,"こんにちは",false,true,"Japanese command");
     expect("아스테리온",false,0,t,"",true,true,"Korean wake");
     expect("Astérionique",false,0,t,"",false,false,"French false prefix");
+    // Typographic separators must not turn a bare wake into a command, or
+    // expand the parser's authorized wake vocabulary or follow-up window.
+    for(String space:new String[]{"\u00a0","\u2007","\u202f","\u3000"}){
+      expect("Astérion"+space+"!",true,t-100,t,"",false,false,"French repeated punctuation");
+      expect("Salut"+space+"Astérion !",true,t-100,t,"",false,false,"French repeated greeting");
+      expect("Asterion,"+space+"!",false,0,t,"",false,true,"empty punctuated tail");
+      expect("アステリオン"+space+"！",true,t-100,t,"",false,false,"Japanese repeated punctuation");
+      String amount="compare 12"+space+"345";
+      expect("Asterion, "+amount,false,0,t,amount,false,true,"preserve command formatting");
+      expect(amount,true,t-500,t,amount,false,false,"preserve ordinary follow-up");
+      expect("Asterion"+space+amount,false,0,t,"",false,false,"no new command boundary");
+      check(!VoiceWakeWords.matchesWake("Asterion"+space+amount),"no new preview boundary");
+    }
     check(VoiceWakeWords.matchesWake("ASTERION?"),"wake preview");
     check(!VoiceWakeWords.matchesWake("asterionics"),"preview false prefix");
     System.out.println("VOICE_WAKE_WORDS_PASS "+assertions+" assertions");

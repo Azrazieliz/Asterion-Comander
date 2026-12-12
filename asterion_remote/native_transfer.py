@@ -387,7 +387,10 @@ def finalize_verified_android_transfer(
                 raise RuntimeError(error)
             if phase not in ("verifying","publishing","receiving"):
                 raise _AndroidReceiptUnverified("android_unknown_publication_phase")
-            publish_state(phase)
+            # A status read may overtake the original finish. Android's
+            # "receiving" is still a Windows transfer, not a new job state
+            # or a reason to interrupt the batch or repeat the finish.
+            publish_state("transferring" if phase=="receiving" else phase)
         else:
             raise RuntimeError("android_publication_outcome_unknown")
     return _android_publication_receipt(receipt,transfer_id,checksum,size)

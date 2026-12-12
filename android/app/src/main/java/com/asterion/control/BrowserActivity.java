@@ -2507,15 +2507,26 @@ public final class BrowserActivity extends Activity {
         }catch(Exception ignored){return null;}
     }
     private void addHomeBookmark(){
+        addHomeBookmark(null,()->{});
+    }
+    private void addHomeBookmark(AlertDialog library,Runnable onSaved){
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(8),dp(20),0);
         EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Name (optional)");add(fields,name);
         EditText link=new EditText(this);link.setSingleLine(true);link.setHint("https://example.com");link.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);add(fields,link);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Add shortcut").setView(fields).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
+        if(library!=null)dialog.setOnDismissListener(ignored->{
+            BrowserTab tab=current();
+            if(tab==null||tab.privateProfile!=null)library.dismiss();
+        });
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+            BrowserTab tab=current();
+            if(!dialog.isShowing()||tab==null||tab.privateProfile!=null||(library!=null&&!library.isShowing())){
+                dialog.dismiss();return;
+            }
             String raw=link.getText().toString().trim();if(!raw.contains("://"))raw="https://"+raw;
             String url=safeSessionUrl(raw);if(url.equals(START)){link.setError("This address is invalid, sensitive or not safely restorable. Use a public page link.");return;}
             String title=name.getText().toString().trim();if(title.isEmpty())title=Uri.parse(url).getHost();
-            if(saveBookmark(url,title)){dialog.dismiss();showTab(active);}
+            if(saveBookmark(url,title)){dialog.dismiss();showTab(active);onSaved.run();}
         }));dialog.show();
     }
     private void bookmarkCurrent(){
@@ -2582,7 +2593,7 @@ public final class BrowserActivity extends Activity {
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Browsing library").setView(panel).setNegativeButton("Close",null);
         if(bookmarks){
-            builder.setPositiveButton("Add link",(d,w)->addHomeBookmark());
+            builder.setPositiveButton("Add link",null);
             BrowserTab reviewed=current();
             String page=currentCommittedPageLink();
             if(reviewed!=null&&reviewed.privateProfile==null&&!START.equals(safeSessionUrl(page))){
@@ -2640,10 +2651,12 @@ public final class BrowserActivity extends Activity {
         });
         render.run();
         dialog.show();
-        // Keep this filtered list mounted behind the confirmation. The
-        // default positive-button listener would dismiss it even on Cancel.
+        // Keep the filtered list mounted behind the editor or confirmation.
+        // A builder listener would dismiss it even if the user cancels.
         if(!bookmarks)dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->
             confirmClearBrowserHistory(dialog,render));
+        else dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->
+            addHomeBookmark(dialog,bookmarkLibraryRefresh(dialog,search,scroll,render)));
         if(dialog.getWindow()!=null){
             // Keep the search and close actions visible in portrait or landscape.
             android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
@@ -2780,14 +2793,17 @@ public final class BrowserActivity extends Activity {
         }));
         dialog.show();
     }
-    /** Edit over the existing library. The filter belongs only to that
-     * dialog, never to the browser session or to a later library window. */
     private void editBookmarkFromLibrary(String url,String name,AlertDialog library,EditText search,
             ScrollView scroll,Runnable redraw){
+        editBookmark(url,name,bookmarkLibraryRefresh(library,search,scroll,redraw));
+    }
+    /** The filter belongs only to this dialog, never to the browser
+     * session or to a later library window. */
+    private Runnable bookmarkLibraryRefresh(AlertDialog library,EditText search,ScrollView scroll,Runnable redraw){
         String filter=search.getText().toString();
         int anchor=search.getSelectionStart(),extent=search.getSelectionEnd(),position=scroll.getScrollY();
         boolean focused=search.hasFocus();
-        editBookmark(url,name,()->{
+        return ()->{
             if(!library.isShowing())return;
             if(current()!=null&&current().privateProfile!=null){library.dismiss();return;}
             redraw.run();
@@ -2798,7 +2814,7 @@ public final class BrowserActivity extends Activity {
                 if(anchor>=0&&extent>=0)search.setSelection(Math.min(anchor,search.length()),Math.min(extent,search.length()));
                 scroll.scrollTo(0,position);
             });
-        });
+        };
     }
     /** Policy changes must reach existing documents, not just future reloads.
      * Do not reload other tabs (or repeat an outstanding form submission). */

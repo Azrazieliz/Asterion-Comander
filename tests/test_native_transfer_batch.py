@@ -282,6 +282,66 @@ def test_pairing_change_stops_after_first_verified_child(env,monkeypatch):
     assert exc.value.status_code==409
 
 
+def test_batch_waits_for_receiving_status_after_lost_finish_reply(env, monkeypatch):
+    """The first GET can reach Android before its original finish has run."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    peer, safe, _, _, forward, _ = env
+    first = b._child_id(BATCH, 0)
+    blocked, sampled = threading.Event(), threading.Event()
+    handle, status = Peer.__call__, t.transfer_status
+    finish, reads, observed = [], [], []
+
+    def delayed(self, req):
+        if req.url.path == "/transfer/finish/" + first:
+            finish.append(req)  # Hold the single original request until after the first status.
+            raise httpx.ReadTimeout("lost finish reply", request=req)
+        reply = handle(self, req)
+        if req.url.path == "/transfer/status/" + first:
+            reads.append(req.method)
+            if len(reads) == 1:
+                return reply  # Android's ordinary receiving row, all bytes staged.
+            blocked.set()
+            if not sampled.wait(5):
+                raise AssertionError("Parent missed the active child")
+            result = handle(self, finish[0]).json()
+            return httpx.Response(200, json=dict(reply.json(), phase="completed", result=result))
+        return reply
+
+    def observe(ident):
+        if ident == first and not observed:
+            # Hold back the second GET until the real parent sees the first.
+            assert peer.started == [first] and not peer.finished
+            observed.append(status(ident))
+            sampled.set()
+            return observed[0]
+        return status(ident)
+
+    class Overlap(Immediate):
+        def submit(self, fn, ident, *args):
+            if ident != first:
+                return super().submit(fn, ident, *args)
+            children.submit(fn, ident, *args)
+            if not blocked.wait(8):
+                pytest.fail("No second status check: " + str(t._jobs[ident].get("error")))
+
+    monkeypatch.setattr(t, "time", SimpleNamespace(
+        time=t.time.time, monotonic=t.time.monotonic, sleep=lambda _: None))
+    monkeypatch.setattr(Peer, "__call__", delayed)
+    monkeypatch.setattr(t, "transfer_status", observe)
+    with ThreadPoolExecutor(max_workers=1) as children:
+        monkeypatch.setattr(t, "_workers", Overlap())
+        b.start(forward("one.bin", "empty.bin"), safe)
+    row = b.status(BATCH)
+    assert (row["state"], row["files_verified"], observed[0]["state"]) == ("completed", 2, "transferring")
+    assert observed[0]["worker_active"] and not observed[0]["result"]
+    assert observed[0]["bytes_sent"] == len(DATA["one.bin"])
+    assert reads == ["GET", "GET"] and len(finish) == 1
+    assert peer.started == peer.finished == [c["id"] for c in row["children"]]
+
+
 def test_lost_start_stops_batch_and_retains_exact_child_id(env):
     peer,safe,_,_,forward,_=env
     peer.lose_start=True

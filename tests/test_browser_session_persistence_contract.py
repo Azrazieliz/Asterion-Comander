@@ -661,6 +661,15 @@ def test_edit_returns_focus_and_position_only_to_the_live_unchanged_bookmarks_fi
     assert 'dialog.setOnCancelListener(ignored->resumeList.run())' in editor
     assert '"bookmarks",original,name,null,refresh)' in editor
     assert "refresh.run();" in editor.split('notice("Bookmark updated");', 1)[1]
+    rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory(")
+    assert 'builder.setPositiveButton("Add link",null)' in rows
+    button = "else dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->"
+    assert rows.index("dialog.show();") < rows.index(button)
+    add_action = area(rows, button, ");").strip()
+    assert add_action.startswith("addHomeBookmark(dialog,")
+    add = area(source, "private void addHomeBookmark(", "private void bookmarkCurrent()")
+    assert add.index("library!=null&&!library.isShowing()") < add.index("if(saveBookmark(url,title))")
+    assert "if(saveBookmark(url,title)){dialog.dismiss();showTab(active);onSaved.run();}" in add
     start = source.index("private void editBookmarkFromLibrary(")
     resume = source[start:source.index("/** Policy changes", start)]
     assert "browserPrefs" not in resume and "showEntryList(" not in resume
@@ -671,6 +680,7 @@ class BookmarkFocus {
     String privateProfile;
     BookmarkFocus current(){return this;}
     void editBookmark(String url,String title,Runnable done){resume=done;}
+    void addHomeBookmark(AlertDialog library,Runnable done){resume=done;}
     class AlertDialog {
         boolean visible=true;
         boolean isShowing(){return visible;}
@@ -695,26 +705,30 @@ class BookmarkFocus {
         void scrollTo(int x,int value){y=value;}
     }
 """ + resume + """
-    void check(String mode){
-        AlertDialog dialog=new AlertDialog();EditText input=new EditText();ScrollView scroll=new ScrollView();
-        boolean focused=!mode.equals("passive");input.active=focused;
-        editBookmarkFromLibrary("https://reader.example.test/book","Book",dialog,input,scroll,()->redraws++);
-        input.active=false;input.a=input.b=scroll.y=0;
+    void check(String mode,boolean adding){
+        AlertDialog dialog=new AlertDialog();EditText search=new EditText();ScrollView scroll=new ScrollView();
+        boolean focused=!mode.equals("passive");search.active=focused;
+        Runnable render=()->redraws++;
+        if(adding)""" + add_action + """;
+        else editBookmarkFromLibrary("https://reader.example.test/book","Book",dialog,search,scroll,render);
+        search.active=false;search.a=search.b=scroll.y=0;
         if(mode.equals("closed"))dialog.dismiss();
         if(mode.equals("private"))privateProfile="private";
         resume.run();
-        if(mode.equals("retyped"))input.text="new";
+        if(mode.equals("retyped"))search.text="new";
         if(mode.equals("later"))dialog.dismiss();
         if(queued!=null)queued.run();
         boolean restore=mode.equals("focused")||mode.equals("passive");
         boolean detached=mode.equals("private")||mode.equals("closed");
-        if(redraws!=(detached?0:1)||input.active!=(restore&&focused)||input.a!=(restore?2:0)||
-           input.b!=(restore?7:0)||scroll.y!=(restore?240:0)||detached&&dialog.visible)
-            throw new AssertionError(mode);
+        if(redraws!=(detached?0:1)||search.active!=(restore&&focused)||search.a!=(restore?2:0)||
+           search.b!=(restore?7:0)||scroll.y!=(restore?240:0)||detached&&dialog.visible)
+            throw new AssertionError((adding?"add ":"edit ")+mode);
     }
     public static void main(String[] args){
-        for(String mode:new String[]{"focused","passive","closed","private","retyped","later"})
-            new BookmarkFocus().check(mode);
+        for(String mode:new String[]{"focused","passive","closed","private","retyped","later"}){
+            new BookmarkFocus().check(mode,false);
+            new BookmarkFocus().check(mode,true);
+        }
     }
 }
 """)
