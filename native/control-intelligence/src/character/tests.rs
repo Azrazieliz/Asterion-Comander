@@ -69,6 +69,9 @@ const PLATE_PNG:&[u8]=&[
     174,66,96,130
 ];
 fn signed_surface_glb(with_channels:bool)->Vec<u8>{
+    surface_glb(with_channels,|_,_|{})
+}
+fn surface_glb(with_channels:bool,change:impl FnOnce(&mut Value,&mut Vec<u8>))->Vec<u8>{
     let mut buffer=Vec::new();
     for position in [-1f32,-1.,0.,1.,-1.,0.,0.2,1.,0.]{buffer.extend(position.to_le_bytes());}
     for index in 0u32..3{buffer.extend(index.to_le_bytes());}
@@ -99,12 +102,13 @@ fn signed_surface_glb(with_channels:bool)->Vec<u8>{
             document["accessors"].as_array_mut().unwrap().push(accessor);
             for sample in samples{buffer.extend(sample.to_le_bytes());}
         }
-        document["buffers"][0]["byteLength"]=json!(buffer.len());
         document["animations"]=json!([{
             "samplers":[{"input":2,"output":3,"interpolation":"LINEAR"},{"input":2,"output":4,"interpolation":"LINEAR"}],
             "channels":[{"sampler":0,"target":{"node":0,"path":"scale"}},
                 {"sampler":1,"target":{"node":0,"path":"rotation"}}]}]);
     }
+    change(&mut document,&mut buffer);
+    document["buffers"][0]["byteLength"]=json!(buffer.len());
     let mut scene=serde_json::to_vec(&document).unwrap();
     while scene.len()%4!=0{scene.push(b' ');}
     let mut out=b"glTF".to_vec();
@@ -135,8 +139,11 @@ fn binary_fixture(path:&Path,change:impl FnOnce(&mut Value)){
     binary_surface(path,false,change)
 }
 fn binary_surface(path:&Path,with_channels:bool,change:impl FnOnce(&mut Value)){
+    binary_bytes(path,&signed_surface_glb(with_channels),change);
+}
+fn binary_bytes(path:&Path,bytes:&[u8],change:impl FnOnce(&mut Value)){
     fixture(path,|q|{
-        let mut model=add_resource(q,&object(7),"model/gltf-binary",&signed_surface_glb(with_channels));
+        let mut model=add_resource(q,&object(7),"model/gltf-binary",bytes);
         model["frame"]=json!("native");model["units"]=json!("m");
         let mut plate=add_resource(q,&object(8),"image/png",PLATE_PNG);
         plate["width"]=json!(3);plate["height"]=json!(2);plate["independent"]=json!(true);
@@ -145,6 +152,67 @@ fn binary_surface(path:&Path,with_channels:bool,change:impl FnOnce(&mut Value)){
         q["records"]["objects"][object(4)]["payload"]=plate;
         change(q);
     });
+}
+
+#[test]
+fn binary_unassigned_active_surface_does_not_inherit_an_unused_palette(){
+    let dir=tempfile::tempdir().unwrap();
+    let c=Signal::default();
+    for mode in ["unassigned","absent","second","inactive","vertex"]{
+        let path=dir.path().join(format!("{mode}.asterion"));
+        let data=surface_glb(false,|doc,buffer|{
+            let mut plain=doc["meshes"][0].clone();
+            plain["primitives"][0].as_object_mut().unwrap().remove("material");
+            if matches!(mode,"second"|"inactive"){
+                doc["meshes"].as_array_mut().unwrap().push(plain);
+                doc["nodes"].as_array_mut().unwrap().push(json!({"mesh":1,"translation":[2.5,0,0]}));
+                if mode=="second"{doc["scenes"][0]["nodes"]=json!([0,1]);}
+            }else{
+                if matches!(mode,"absent"|"vertex"){
+                    doc.as_object_mut().unwrap().remove("materials");
+                    doc.as_object_mut().unwrap().remove("extensionsUsed");
+                }
+                if mode=="vertex"{
+                    doc["bufferViews"].as_array_mut().unwrap().push(json!({"buffer":0,"byteOffset":buffer.len(),"byteLength":48}));
+                    doc["accessors"].as_array_mut().unwrap().push(json!({"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"}));
+                    for _ in 0..3{for color in [0f32,0.,1.,1.]{buffer.extend(color.to_le_bytes());}}
+                    plain["primitives"][0]["attributes"]["COLOR_0"]=json!(2);
+                }
+                doc["meshes"][0]=plain;
+            }
+        });
+        let asset=NativeAsset::load(&data,&Value::Null,Value::Null,&RenderBudget::default(),&c.cancel).unwrap();
+        let rendered=asset.describe()["primitives"].as_array().unwrap();
+        assert_eq!(rendered.len(),if mode=="second"{2}else{1});
+        let target=if mode=="second"{1}else{0};
+        let selected=rendered.iter().find(|row|row["node"]==target).unwrap();
+        let expected=if matches!(mode,"unassigned"|"second"){1}else{0};
+        assert_eq!(selected["material"],expected,"{mode}: actual material slot");
+        binary_bytes(&path,&data,|q|{
+            // An unreferenced swatch outside the actual GLB is not a fallback.
+            q["records"]["objects"][object(3)]["payload"]["material"]=json!({"baseColor":[0,1,0,1]});
+        });
+        let unchanged=fs::read(&path).unwrap();
+        let selected=display(&path,AUTO,"",0.,&c).unwrap();
+        match mode{
+            "vertex"=>{
+                assert_eq!(selected.mode,MODEL,"the actual rendered vertex colors must remain usable");
+                let [a,r,_,b]=selected.pixels.argb[288*416+208].to_be_bytes();
+                assert!(a==255&&b>r,"the blue vertex attribute did not reach the projected surface");
+            },
+            "inactive"=>{
+                assert_eq!(selected.mode,MODEL,"a mesh outside this scene must not suppress the selected view");
+                assert_eq!(selected.pixels.argb[288*416+208]as u32,0xffff0000);
+            },
+            _=>{
+                assert_eq!(selected.mode,PLATE,"{mode}: renderer-generated white was shown as authored appearance");
+                assert_eq!(selected.candidates,PLATE);
+                assert!(display(&path,MODEL,&selected.revision,0.,&c).is_err());
+            },
+        }
+        assert_eq!(fs::read(&path).unwrap(),unchanged);
+        assert_eq!(c.host.load(Ordering::Acquire),0);
+    }
 }
 
 #[test]

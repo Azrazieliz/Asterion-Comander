@@ -880,10 +880,29 @@ public final class VoiceDialogueService extends Service {
       .put("phase","acknowledged");
   }
   private static final String VOICE_PREFS="voice_style";
+  // Snapshot provider data, not a mutable Voice object. A later selection
+  // with the same locale need not use the same voice or transport.
+  private record VoiceSelection(String name,int quality,boolean network,boolean allowed){
+    boolean stillMatches(VoiceSelection first){
+      return allowed&&first.allowed&&name.equals(first.name)&&network==first.network;
+    }
+  }
+  private VoiceSelection selectedVoice(Locale language){
+    Voice applied=speaker.getVoice();
+    if(applied==null)return new VoiceSelection("system_default",-1,false,false);
+    String name=applied.getName();
+    Locale locale=applied.getLocale();
+    boolean network=applied.isNetworkConnectionRequired();
+    Set<String> features=applied.getFeatures();
+    boolean allowed=name!=null&&!name.isBlank()&&locale!=null&&VoiceTransportPolicy.voiceAllowed(
+        language.toLanguageTag(),locale.toLanguageTag(),network,
+        features!=null&&features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED),
+        systemSpeechAllowed(this));
+    return new VoiceSelection(name==null?"system_default":name,applied.getQuality(),network,allowed);
+  }
   /** Default to an installed, high-quality OFFLINE voice for the requested accent.
    * Never substitute another country/accent silently or require network audio. */
-  private String applyNaturalVoice(Locale language){
-    if(speaker==null)return "Android speaker unavailable";
+  private VoiceSelection applyNaturalVoice(Locale language){
     try{
       Set<Voice> installed=speaker.getVoices();
       Voice best=null;
@@ -897,14 +916,9 @@ public final class VoiceDialogueService extends Service {
       }
       if(best!=null)speaker.setVoice(best);
     }catch(Exception ignored){/* Retain Android's selected locale voice. */}
-    Voice applied=speaker.getVoice();
-    chosenVoice=applied==null?"system_default":applied.getName();
-    chosenVoiceQuality=applied==null?-1:applied.getQuality();
-    appliedVoiceNeedsNetwork=applied!=null&&applied.isNetworkConnectionRequired();
-    appliedVoiceConfirmed=applied!=null&&applied.getLocale()!=null&&VoiceTransportPolicy.voiceAllowed(
-        language.toLanguageTag(),applied.getLocale().toLanguageTag(),appliedVoiceNeedsNetwork,
-        applied.getFeatures()!=null&&applied.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED),
-        systemSpeechAllowed(this));
+    return selectedVoice(language);
+  }
+  private String applySavedStyle(){
     // A provider can reject a setter by status instead of throwing. Never
     // queue a mixture of the previous turn's style and this saved pair.
     if(speaker.setSpeechRate(naturalRate)!=TextToSpeech.SUCCESS)return "Android rejected the saved speech rate";
@@ -955,7 +969,7 @@ public final class VoiceDialogueService extends Service {
       throw new IllegalStateException("Voice settings update could not be confirmed");
     }
     // Publish only after in-memory acceptance. apply() is not disk proof;
-    // applyNaturalVoice still configures the engine only at playback.
+    // applySavedStyle still configures the engine only at playback.
     naturalRate=nextRate;naturalPitch=nextPitch;
     return reply;
   }
@@ -1051,14 +1065,17 @@ public final class VoiceDialogueService extends Service {
         speakerUnavailableBeforeQueue(id,locale,token,"Requested speech voice data is unavailable");return;
       }
       appliedVoiceConfirmed=false;
-      String setupFailure=applyNaturalVoice(language);
+      VoiceSelection selected=applyNaturalVoice(language);
+      if(!currentPlayback(id,token))return;
+      if(!selected.allowed()){
+        appliedVoiceNeedsNetwork=selected.network();
+        speakerUnavailableBeforeQueue(id,locale,token,"Exact installed voice unavailable or network speech not authorized");return;
+      }
+      String setupFailure=applySavedStyle();
       if(setupFailure!=null){
         // Like an exception during setup this cannot authorize microphone fallback.
         speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,setupFailure,-1);
         return;
-      }
-      if(!appliedVoiceConfirmed){
-        speakerUnavailableBeforeQueue(id,locale,token,"Exact installed voice unavailable or network speech not authorized");return;
       }
       int callbackResult=speaker.setOnUtteranceProgressListener(new UtteranceProgressListener(){
         // Callback time is evidence, never authority. currentPlayback still
@@ -1088,6 +1105,17 @@ public final class VoiceDialogueService extends Service {
         speakerUnavailableBeforeQueue(id,locale,token,"Could not observe Android speech playback");return;
       }
       if(!currentPlayback(id,token))return;
+      // Style and listener setup may change the provider's actual selection.
+      // Re-read it before releasing any text. The read can itself block or
+      // trigger Stop, so re-check the exact turn before publishing evidence.
+      VoiceSelection current=selectedVoice(language);
+      if(!currentPlayback(id,token))return;
+      appliedVoiceNeedsNetwork=current.network();
+      if(!current.stillMatches(selected)){
+        speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,
+          "The selected voice changed or could not be verified before playback",-1);return;
+      }
+      chosenVoice=current.name();chosenVoiceQuality=current.quality();appliedVoiceConfirmed=true;
       int response=speaker.speak(text,TextToSpeech.QUEUE_FLUSH,null,token);
       if(response!=TextToSpeech.SUCCESS)
         speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Could not start speaker",-1);

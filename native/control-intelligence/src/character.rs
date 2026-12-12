@@ -323,6 +323,18 @@ fn can_model(native:&Value)->bool{
     }
 }
 
+// WP09 assigns a synthetic white material at the index immediately after
+// the original glTF palette. Inspect only the active scene's decoded
+// primitives: a material on another mesh cannot paint an unbound primitive.
+// COLOR_0 is independently authored and is actually read by the renderer.
+fn bound_glb_surfaces(description:&Value)->bool{
+    let default_slot=description["materials"].as_array().map_or(0,Vec::len) as u64;
+    description["primitives"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|{
+        row["material"].as_u64().is_some_and(|slot|slot<default_slot||(slot==default_slot&&
+            row["attributes"].as_array().is_some_and(|attrs|attrs.iter().any(|a|a=="Colors(0)"))))
+    }))
+}
+
 fn draw_plate(native:&Value,resources:&Resources<'_,'_>,binding:Option<Resource<'_>>)->Result<Pixels>{
     let extent=plate_extent(native)?;
     let (raster,_,_)=neutral_view::rasterize_illustration_bounded(native,Some(extent),
@@ -419,6 +431,7 @@ fn draw_model(id:&str,native:&Value,resources:&Resources<'_,'_>,binding:Option<R
     }else{
         NativeAsset::from_mesh_resources(native,origin,&budget,&|id,limit,c|resources.resolve(id,limit,c),cancel)
     }.map_err(|_|UNAVAILABLE)?;
+    if binding.is_some(){require(bound_glb_surfaces(asset.describe()),UNAVAILABLE)?;}
     let mut view=NativeView::default();
     view.yaw=yaw;
     view.pitch=0.;

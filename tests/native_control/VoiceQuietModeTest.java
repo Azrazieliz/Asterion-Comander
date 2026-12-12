@@ -243,6 +243,16 @@ public final class VoiceQuietModeTest {
                         "Rejected automatic style was queued or misattributed");
                     saved();break;
                 }
+                case "native_voice_changed":
+                    TextToSpeech.onInstall=()->android.speech.tts.Voice.network=true;
+                    respond();Handler.flush();
+                    require(TextToSpeech.queued==0&&SpeechRecognizer.starts==0
+                        &&"failed".equals(service.report().getString("native_readback_status"))
+                        &&!service.report().getBoolean("high_quality_offline_voice")
+                        &&service.report().getJSONObject("playback_receipt").length()==0
+                        &&!service.report().getBoolean("bounded_cpu_wake_held")&&!Handler.waiting(90000),
+                        "A changed voice received an automatic reply or lost its failure receipt");
+                    saved();break;
                 case "native_unavailable":
                     TextToSpeech.languageStatus=TextToSpeech.LANG_MISSING_DATA;respond();Handler.flush();
                     require(TextToSpeech.queued==0&&"failed".equals(service.report().getString("native_readback_status"))

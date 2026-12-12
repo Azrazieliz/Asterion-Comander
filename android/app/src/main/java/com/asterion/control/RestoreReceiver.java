@@ -41,24 +41,44 @@ public final class RestoreReceiver extends BroadcastReceiver {
     String action=event.getAction();
     if(!Intent.ACTION_BOOT_COMPLETED.equals(action)&&
        !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action))return;
-    if(context.getSharedPreferences("agent",Context.MODE_PRIVATE)
-        .getBoolean(AgentService.PREF_REMOTE_ENABLED,false)){
+    restorePrivateAgent(context);
+    // The notification is an independent, optional foreground handoff.
+    // Neither an unavailable agent preference nor failed telemetry grants
+    // new authority or prevents checking the separately enabled notice.
+    try{
+      VoiceDialogueService.migrateMusicSafePreferences(context);
+      if(context.getSharedPreferences("voice_style",Context.MODE_PRIVATE)
+         .getBoolean(VoiceDialogueService.ALWAYS_ON_PREF,false)){
+        // Never start a microphone service from a boot/package broadcast.
+        notifyVoiceRecovery(context);
+      }
+    }catch(RuntimeException unavailable){
+      Log.w("AsterionRestore","Voice recovery notice unavailable");
+    }
+  }
+  private static void restorePrivateAgent(Context context){
+    boolean enabled;
+    try{
+      enabled=context.getSharedPreferences("agent",Context.MODE_PRIVATE)
+        .getBoolean(AgentService.PREF_REMOTE_ENABLED,false);
+    }catch(RuntimeException unavailable){
+      Log.w("AsterionRestore","Private phone service recovery preference unavailable");
+      return;
+    }
+    if(enabled){
       try{
         Intent start=new Intent(context,AgentService.class);
         if(Build.VERSION.SDK_INT>=26)context.startForegroundService(start);
         else context.startService(start);
       }catch(RuntimeException e){
-        ConnectionDiagnostics.failure(context,"service_start_deferred",
-          "Android deferred the previously enabled phone service ("+e.getClass().getSimpleName()+")");
-        Log.w("AsterionRestore","Android deferred private phone agent",e);
+        try{
+          ConnectionDiagnostics.failure(context,"service_start_deferred",
+            "Android deferred the previously enabled phone service ("+e.getClass().getSimpleName()+")");
+        }catch(RuntimeException unavailable){
+          Log.w("AsterionRestore","Private phone service diagnostic unavailable");
+        }
+        Log.w("AsterionRestore","Android deferred private phone agent");
       }
-    }
-    VoiceDialogueService.migrateMusicSafePreferences(context);
-    if(context.getSharedPreferences("voice_style",Context.MODE_PRIVATE)
-       .getBoolean(VoiceDialogueService.ALWAYS_ON_PREF,false)){
-      // No background startForegroundService(MICROPHONE) here. Android 14+
-      // denies while-in-use microphone access and Android 17 also hardens audio.
-      notifyVoiceRecovery(context);
     }
   }
 }

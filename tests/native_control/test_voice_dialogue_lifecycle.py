@@ -191,12 +191,14 @@ import java.util.*;
 public class Voice{
     public static final int QUALITY_HIGH=400;
     public static boolean network,absent;
+    public static String suffix="";
+    public static Locale replacementLocale;
     private final Locale locale;
     public Voice(Locale locale){this.locale=locale;}
     public Set<String> getFeatures(){return absent?Set.of("missing"):Set.of();}
     public boolean isNetworkConnectionRequired(){return network;}
-    public String getName(){return "synthetic-"+locale.toLanguageTag();}
-    public Locale getLocale(){return locale;}public int getQuality(){return QUALITY_HIGH;}
+    public String getName(){return "synthetic-"+locale.toLanguageTag()+suffix;}
+    public Locale getLocale(){return replacementLocale==null?locale:replacementLocale;}public int getQuality(){return QUALITY_HIGH;}
 }""",
     "android.speech.tts.UtteranceProgressListener": """
 public abstract class UtteranceProgressListener{
@@ -219,7 +221,10 @@ public class TextToSpeech{
     public void shutdown(){shutdowns++;}public void setAudioAttributes(android.media.AudioAttributes a){}
     public int setLanguage(Locale locale){voice=new Voice(locale);return languageStatus;}
     public Set<Voice> getVoices(){return Set.of(voice);}
-    public Voice getVoice(){return voice;}public int setVoice(Voice v){voice=v;return SUCCESS;}
+    public static Runnable onVoiceRead=()->{};
+    public static boolean voiceMissing;
+    public Voice getVoice(){onVoiceRead.run();return voiceMissing?null:voice;}
+    public int setVoice(Voice v){voice=v;return SUCCESS;}
     public static int styleChanges;
     public static String rejectStyle="",refusedStyle="";
     public static float queuedRate,queuedPitch;
@@ -425,6 +430,9 @@ def dialogue_runner(tmp_path_factory):
     "ambient_owner_stop_notice_wake_throw", "ambient_owner_stop_notice_both_throw", "ambient_owner_stop_notice_normal",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
+    "handoff_say_network", "handoff_ask_network", "handoff_test_network", "handoff_talk_network",
+    "handoff_say_missing", "handoff_say_uninstalled", "handoff_say_locale", "handoff_say_identity",
+    "handoff_say_unavailable", "handoff_say_stop", "handoff_say_deadline", "handoff_say_stable",
     "stop_from_api", "stop_during_test", "blank_ambient", "format_only_answer", "completed_test_stop",
     "queued_worker_stop", "stop_on_speaker_setup", "stop_on_recognizer_setup", "wake_release_race",
     "ambient_setup_throws", "ambient_start_throws", "ambient_setup_late_result",
@@ -476,6 +484,7 @@ def test_voice_lifecycle(dialogue_runner, case):
     "explicit_test",
     "native_timeout", "native_unavailable", "native_unrelated_pref",
     "native_style_status_rate", "native_style_status_pitch",
+    "native_voice_changed",
     "native_no_review", "quiet_preserves_wake", "native_explicit_overlap",
 ])
 def test_quiet_mode(dialogue_runner, case):

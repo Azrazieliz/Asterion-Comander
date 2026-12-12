@@ -220,6 +220,62 @@ public final class VoiceDialogueLifecycleTest {
             &&"completed".equals(service.report().getJSONObject("playback_receipt").getString("phase"))
             &&SpeechRecognizer.starts==0,"A valid retry did not reapply the complete saved pair");
     }
+    private static void voiceHandoff(String mode)throws Exception{
+        // The provider initially exposes an installed offline voice. Change
+        // only synthetic provider state during callback installation.
+        String fault=mode.substring(mode.lastIndexOf('_')+1);
+        TextToSpeech.onInstall=()->{
+            switch(fault){
+                case "network":Voice.network=true;break;
+                case "missing":TextToSpeech.voiceMissing=true;break;
+                case "uninstalled":Voice.absent=true;break;
+                case "locale":Voice.replacementLocale=java.util.Locale.JAPAN;break;
+                case "identity":Voice.suffix="-other";break;
+                case "unavailable":TextToSpeech.onVoiceRead=()->{
+                    throw new IllegalStateException("private provider detail");
+                };break;
+                case "stop":TextToSpeech.onVoiceRead=VoiceDialogueLifecycleTest::stop;break;
+                case "deadline":TextToSpeech.onVoiceRead=()->android.os.SystemClock.now+=90000;break;
+                case "stable":break;
+                default:throw new AssertionError("Unexpected provider fixture");
+            }
+        };
+        boolean explicit=mode.startsWith("handoff_say_");
+        if(explicit)service.sayOnly("fixture","en-US");
+        else if(mode.startsWith("handoff_ask_"))queuedQuestion();
+        else send(new Intent(mode.startsWith("handoff_test_")?"TEST":"TALK"));
+        Handler.flush();
+        JSONObject r=service.report();
+        if(fault.equals("stable")){
+            require(TextToSpeech.queued==1&&r.getBoolean("high_quality_offline_voice"),"Valid local voice rejected");
+            start();done();
+            require(service.report().getBoolean("speaker_finished")&&SpeechRecognizer.starts==0,
+                "Local voice did not complete normally");return;
+        }
+        require(TextToSpeech.queued==0&&SpeechRecognizer.starts==0,
+            "Provider changed before handoff; queued="+TextToSpeech.queued+" recognition="+SpeechRecognizer.starts);
+        require(!r.getBoolean("bounded_cpu_wake_held")&&!Handler.waiting(90000)&&!r.getBoolean("speaker_finished")
+            &&!r.getBoolean("system_speech_explicitly_allowed")&&!r.toString().contains("private provider detail"),
+            "Failed handoff retained work, changed consent or exposed provider diagnostics");
+        if(fault.equals("stop")){
+            require(!r.getBoolean("enabled")&&"interrupted".equals(r.getJSONObject("playback_receipt").getString("phase")),
+                "Late provider result overrode owner Stop");return;
+        }
+        require("failed".equals(r.getString("phase"))&&!r.getBoolean("applied_voice_confirmed")
+            &&!r.getBoolean("high_quality_offline_voice"),"Stale voice was still presented as confirmed");
+        if(explicit)require((fault.equals("deadline")?"timed_out":"failed").equals(
+            r.getJSONObject("playback_receipt").getString("phase")),"Wrong terminal playback receipt");
+        else require(r.getJSONObject("playback_receipt").length()==0,"Other audio minted an explicit receipt");
+        if(mode.startsWith("handoff_test_"))require("failed".equals(r.getJSONObject("local_test_receipt").getString("phase")),
+            "Unverified speaker passed a self-test");
+        TextToSpeech.onInstall=()->{};TextToSpeech.onVoiceRead=()->{};TextToSpeech.voiceMissing=false;
+        Voice.network=false;Voice.absent=false;Voice.replacementLocale=null;Voice.suffix="";
+        service.sayOnly("next","en-US");Handler.flush();
+        require(TextToSpeech.queued==1&&service.report().getBoolean("high_quality_offline_voice"),
+            "Corrected local voice could not start a fresh turn");
+        start();done();
+        require(service.report().getBoolean("speaker_finished")&&SpeechRecognizer.starts==0,"Local retry failed");
+    }
     private static void systemProbe(String mode)throws Exception{
         // Test preferences and package inventory only. The system recognizer
         // factory in this fixture always throws if anything tries to use it.
@@ -392,6 +448,7 @@ public final class VoiceDialogueLifecycleTest {
             if(args[0].startsWith("style_reject_")){rejectedStyle(args[0]);return;}
             if(args[0].startsWith("style_write_")){styleWrite(args[0]);return;}
             if(args[0].startsWith("style_status_")){refusedStyle(args[0]);return;}
+            if(args[0].startsWith("handoff_")){voiceHandoff(args[0]);return;}
             if(args[0].startsWith("ambient_owner_stop_")){stopStorage(args[0]);return;}
             if(args[0].startsWith("probe_system_")){systemProbe(args[0]);return;}
             if(args[0].startsWith("probe_before_")||args[0].startsWith("probe_test_")){preflightProbe(args[0]);return;}
