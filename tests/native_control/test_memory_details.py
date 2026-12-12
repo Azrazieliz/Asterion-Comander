@@ -16,6 +16,7 @@ def test_original_evidence_keeps_exact_selected_passages(tmp_path):
         pytest.skip("JDK and CONTROL_JSON_JAR required")
     code = (SRC / "ControlCognitionActivity.java").read_text()
     details = code[code.index("    private void memoryDetails("):code.index("    private void searchMemory(")]
+    preview = code[code.index("    static String memoryPreview("):code.index("    static final class MemoryPage {")]
     presentation = code[code.index("    private static String trim("):
                         code.index("\n", code.index("    private static String human(")) + 1]
     disclosed = code[code.index("        private static boolean disclosed("):
@@ -49,7 +50,11 @@ final class DetailsHost {
     }
     LinearLayout form(){return new LinearLayout();}
     void gap(Object parent,int size){}
-    String summary(Object o,int n){throw new AssertionError();}
+    static String summary(Object o,int n){
+        String rendered=ControlCognitivePresentation.render(o,n);
+        if(rendered==null)throw new AssertionError("unexpected untyped summary");
+        return trim(rendered,n);
+    }
     TextView text(String s,int size,int style,boolean bold){labels.add(s);return new TextView();}
     Object button(String s,Runnable action){labels.add(s);return null;}
     void track(AlertDialog dialog){}
@@ -62,7 +67,7 @@ final class DetailsHost {
     JSONObject execute(JSONObject request){throw new AssertionError();}
     void perform(java.util.concurrent.Callable<JSONObject> f,java.util.function.Consumer<JSONObject> g){throw new AssertionError();}
     static class MemoryLinks {
-""" + disclosed + "    }\n" + presentation + details + r"""
+""" + disclosed + "    }\n" + presentation + preview + details + r"""
     static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     String render(JSONObject state,JSONObject row)throws Exception{
         this.state=state;labels.clear();
@@ -174,11 +179,51 @@ final class DetailsHost {
         String clipped=host.render(store.snapshot(),recall(store,prefix));
         check(clipped.contains(prefix+"\n…")&&!clipped.contains("\ud83d")&&clipped.length()<8500,
             "split a supplementary character at the preview boundary or omitted the truncation notice");
+
+        JSONObject rejected=new JSONObject().put("schema","asterion.control.grounded-reasoning/1")
+            .put("reason","reasoning_checkpoint_invalid").put("objectiveComplete",false).put("answer","not_verified");
+        JSONObject typed=new JSONObject().put("schema","asterion.control.exact-linear-result/1").put("status","unique")
+            .put("names",new JSONArray().put("x")).put("particular",new JSONArray().put("7/9"));
+        for(JSONObject value:new JSONObject[]{rejected,typed}){
+            String id=value==rejected?"rejected":"exact";
+            store.apply("memory.put",new JSONObject().put("id",id).put("project","Synthetic").put("value",value)
+                .put("subject",id).put("source_ids",new JSONArray().put("doc")),scope);
+            JSONObject row=recall(store,id);
+            check(row.getBoolean("textGeneratedFromValue")&&row.getString("text").startsWith("{"),"not a generated fixture");
+            host.render(store.snapshot(),row);
+            check(host.labels.get(0).equals(ControlCognitivePresentation.render(value,12000))
+                &&!host.labels.get(0).contains("not_verified"),"details bypassed typed result qualification: "+id);
+            row.remove("textGeneratedFromValue");
+            host.render(store.snapshot(),row);
+            check(host.labels.get(0).equals(row.getString("text")),"guessed an explicit JSON value was generated");
+        }
+        store.apply("memory.put",new JSONObject().put("id","derived").put("project","Synthetic")
+            .put("text","derived").put("record_ids",new JSONArray().put("rejected")),scope);
+        String indirect=host.render(store.snapshot(),recall(store,"derived"));
+        check(!indirect.contains("not_verified")&&indirect.contains("Reasoning result rejected"),
+            "supporting record exposed a rejected verdict");
+
+        String largeText="a".repeat(999)+"🙂"+"b".repeat(6998)+"🙂"+"c".repeat(3998)+"🙂"+"z".repeat(54535);
+        store.apply("source.put",new JSONObject().put("id","large-doc").put("project","Synthetic")
+            .put("kind","project").put("text",largeText),scope);
+        JSONObject longRow=span("large-row",0,largeText.length()).put("subject","lengthcheck");
+        longRow.getJSONObject("sourceSpan").put("source_id","large-doc");
+        store.apply("memory.put",longRow,scope);
+        JSONObject selected=recall(store,"lengthcheck");
+        host.render(store.snapshot(),selected);
+        String body=host.labels.get(0),card=memoryPreview(selected);
+        check(card.startsWith(largeText.substring(0,999)+"\n…")&&body.startsWith(largeText.substring(0,11999)+"\n…")
+            &&body.length()<12100&&selected.getString("text").equals(largeText),
+            "unbounded detail body, split surrogate, or lost full receipt");
+        store.apply("memory.put",new JSONObject().put("id","whole").put("project","Synthetic")
+            .put("text","whole").put("source_ids",new JSONArray().put("large-doc")),scope);
+        check(host.render(store.snapshot(),recall(store,"whole")).contains(largeText.substring(0,7999)+"\n…"),
+            "whole-source preview split a surrogate");
     }
 }
 """, encoding="utf-8")
     subprocess.run([javac, "-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
                     str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAffect.java"),
-                    str(host)], check=True, timeout=60)
+                    str(SRC / "ControlCognitivePresentation.java"), str(host)], check=True, timeout=60)
     subprocess.run([java, "-cp", str(tmp_path) + os.pathsep + jar, "com.asterion.control.DetailsHost",
                     str(tmp_path / "synthetic")], check=True, timeout=60)

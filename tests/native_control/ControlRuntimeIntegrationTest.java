@@ -300,6 +300,91 @@ public final class ControlRuntimeIntegrationTest {
         }
         NativeControlKernel.reasoning=null;
     }
+    private static JSONObject dependentConversation(String id,String parent)throws Exception{
+        JSONObject task=specification(id,"cognition.converse").put("dependencies",new JSONArray().put(parent));
+        task.getJSONObject("request").put("conversation_id","wait-scope").put("objectiveId",id).put("text","Count one.");
+        return task;
+    }
+    private static void stoppedConversationInputs(ControlCognitionRuntime runtime,ControlCognitiveTasks queue)throws Exception{
+        runtime.detach();
+        try{
+            runtime.submit(specification("wait-input","reasoning.probe"));runtime.taskAction("wait-input","cancel");
+            runtime.submit(dependentConversation("wait-dependency","wait-input"));
+            runtime.submit(dependentConversation("wait-cancelled","wait-input"));
+            JSONObject old=specification("wait-old","reasoning.probe");old.getJSONObject("request").put("conversation_id","removed-scope");
+            runtime.submit(old);
+            runtime.submit(dependentConversation("wait-deleted","wait-old").put("retentionAuthority","kept-fixture"));
+            queue.setRetentionVerifier((row,scope)->"kept-fixture".equals(row.opt("retentionAuthority")));
+            queue.discardConversation("removed-scope");
+        }finally{queue.setRetentionVerifier(null);runtime.attach();}
+        for(String[] pair:new String[][]{{"wait-dependency","dependency_unsatisfied"},{"wait-deleted","dependency_input_deleted"}}){
+            String id=pair[0];JSONObject before=awaitState(runtime,id,"blocked");
+            check(!before.has("result")&&!before.getBoolean("workerActive")&&before.getInt("attempts")==0,
+                "Expected a pre-execution dependency stop");
+            java.util.concurrent.atomic.AtomicInteger reads=new java.util.concurrent.atomic.AtomicInteger();
+            JSONObject reply=runtime.awaitConversation(id,"wait-scope",()->{
+                if(reads.incrementAndGet()>1)throw new AssertionError("Polled a final dependency stop with no producer: "+id);
+                return false;
+            });
+            check("blocked".equals(reply.opt("taskState"))&&pair[1].equals(reply.opt("blockKind"))
+                &&Boolean.TRUE.equals(reply.opt("blocked"))&&Boolean.FALSE.equals(reply.opt("objectiveComplete"))
+                &&id.equals(reply.opt("taskId"))&&!reply.has("answer"),"Wrong unresolved conversation receipt: "+reply);
+            JSONObject after=task(runtime,id);
+            check(!after.has("result")&&!after.has("completedAt")&&after.getInt("attempts")==0,
+                "Inspecting the stop manufactured a result or retried work");
+        }
+        boolean denied=false;
+        try{runtime.awaitConversation("wait-dependency","another-scope",()->false);}catch(SecurityException expected){denied=true;}
+        check(denied,"A different conversation received the dependency observation");
+        JSONObject cancelled=runtime.awaitConversation("wait-cancelled","wait-scope",()->true);
+        check("cancelled".equals(cancelled.opt("taskState"))&&"cancelled".equals(task(runtime,"wait-cancelled").opt("status")),
+            "An accepted owner stop returned a stale dependency state");
+    }
+    private static void stillWaiting(ControlCognitionRuntime runtime,ControlCognitiveTasks queue)throws Exception{
+        JSONObject healthy=runtime.snapshot().getJSONObject("health");
+        Slices probe=new Slices();NativeControlKernel.reasoning=probe;
+        String id="wait-thermal";JSONObject work=reasoning(id);
+        work.getJSONObject("request").put("conversation_id","wait-scope").put("project","pause:slice");
+        runtime.submit(work);
+        try{
+            check(probe.entering.await(8,TimeUnit.SECONDS),"No retained prefix before device pressure");
+            queue.updateHealth(new JSONObject(healthy.toString()).put("thermal_status",4));
+        }finally{probe.release.countDown();}
+        try{
+            JSONObject hot=awaitState(runtime,id,"blocked");
+            check("device_admission".equals(hot.opt("blockKind"))&&Boolean.TRUE.equals(hot.opt("continuationPending"))
+                &&Boolean.FALSE.equals(hot.opt("objectiveComplete"))&&!hot.has("result"),"No suspended checkpoint");
+            java.util.concurrent.atomic.AtomicInteger reads=new java.util.concurrent.atomic.AtomicInteger();
+            JSONObject paused=runtime.awaitConversation(id,"wait-scope",()->{
+                try{if(reads.incrementAndGet()==1)runtime.taskAction(id,"pause");}catch(Exception failure){throw new AssertionError(failure);}
+                if(reads.get()>2)throw new AssertionError("Owner pause did not release the observer");
+                return false;
+            });
+            check(reads.get()==2&&"paused".equals(paused.opt("taskState")),"Temporary device pressure was treated as a final answer");
+            runtime.taskAction(id,"resume");
+            check("blocked".equals(queue.task(id).opt("status"))&&probe.calls.size()==2,"Resume bypassed thermal admission");
+            queue.updateHealth(healthy);JSONObject done=awaitState(runtime,id,"completed");
+            check(probe.calls.size()==4&&done.getJSONObject("result").getJSONArray("derivations").length()==2
+                &&probe.calls.get(2).getJSONObject("checkpoint").getJSONArray("derivations").length()==1,
+                "Waiting or resuming lost the earlier committed proof");
+        }finally{NativeControlKernel.reasoning=null;queue.updateHealth(healthy);}
+        String review="wait-review";
+        JSONObject invalid=specification(review,"source.acquire");invalid.getJSONObject("request").put("conversation_id","wait-scope");
+        runtime.submit(invalid);
+        check("reconciliation_required".equals(awaitState(runtime,review,"blocked").opt("reason")),"Missing uncertain host return");
+        queue.setReceiptVerifier((r,x)->"checked".equals(x.opt("synthetic")));
+        try{
+            java.util.concurrent.atomic.AtomicInteger reads=new java.util.concurrent.atomic.AtomicInteger();
+            JSONObject settled=runtime.awaitConversation(review,"wait-scope",()->{
+                try{if(reads.incrementAndGet()==1)queue.reconcile(review,new JSONObject().put("completed",true)
+                    .put("objectiveComplete",false).put("synthetic","checked"),false);}catch(Exception failure){throw new AssertionError(failure);}
+                if(reads.get()>2)throw new AssertionError("Independent receipt was not observed");
+                return false;
+            });
+            check(reads.get()==2&&"checked".equals(settled.opt("synthetic"))&&Boolean.FALSE.equals(settled.opt("objectiveComplete")),
+                "Pending independent review was treated as a final stop");
+        }finally{queue.setReceiptVerifier(null);}
+    }
     public static void main(String[] args)throws Exception{
         Security.addProvider(new TestProvider());Context context=new Context(Files.createTempDirectory("control-runtime-integration-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
@@ -360,6 +445,7 @@ public final class ControlRuntimeIntegrationTest {
                     "Blocked qualification appraised as successful objective completion");}}
         check(blockedExperienceObserved,"Construction outcome was not connected to actual cognitive experience");
         reasoningSlices(runtime);
+        stillWaiting(runtime,oldQueue);stoppedConversationInputs(runtime,oldQueue);
         runtime.detach();
         System.out.println(checks+" runtime integration assertions passed with explicit Android/native doubles; real cognition and scheduler executed; no device/intelligence qualification");
     }

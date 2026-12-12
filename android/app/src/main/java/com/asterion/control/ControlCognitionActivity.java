@@ -980,11 +980,17 @@ public final class ControlCognitionActivity extends Activity {
             cards[index].addView(section);
         }
     }
-    static String memoryPreview(JSONObject memory){
+    static String memoryPreview(JSONObject memory){return memoryPreview(memory,1000);}
+    private static String memoryPreview(JSONObject memory,int limit){
         String content=memory.optString("text",memory.optString("content",""));
-        // The exact formatter must choose complete assignments at the final row budget.
+        // Cards and ordinary detail views must qualify the same typed result.
+        // Do not infer generation from text that merely resembles JSON.
         boolean generated=Boolean.TRUE.equals(memory.opt("textGeneratedFromValue"));
-        return memory.has("value")&&(generated||content.isBlank())?summary(memory.opt("value"),1000):trim(content,1000);
+        return memory.has("value")&&(generated||content.isBlank())?summary(memory.opt("value"),limit):memoryText(content,limit);
+    }
+    private static String memoryText(String content,int limit){
+        if(content.length()>limit&&Character.isSurrogatePair(content.charAt(limit-1),content.charAt(limit)))limit--;
+        return trim(content,limit);
     }
     // Recall covers both retained notes and observations. Browse precisely
     // those live categories too, without appending unrelated rows to a search.
@@ -1070,7 +1076,8 @@ public final class ControlCognitionActivity extends Activity {
         }).setNegativeButton("Cancel",null).create());
     }
     private void memoryDetails(String title,JSONObject memory){
-        LinearLayout content=form();String contentText=memory.optString("text");if(contentText.isBlank())contentText=summary(memory.opt("value"),12000);TextView value=text(contentText,14,DesignSystem.TEXT,false);value.setTextIsSelectable(true);content.addView(value);
+        LinearLayout content=form();TextView value=text(memoryPreview(memory,12000),14,DesignSystem.TEXT,false);
+        value.setTextIsSelectable(true);content.addView(value);
         gap(content,8);content.addView(text(MemoryHeading.from(memory).project(),12,DesignSystem.MUTED,false));
         gap(content,8);content.addView(text(human(memory.optString("epistemic","unknown"))+(memory.optBoolean("active",true)?"":" · historical"),12,DesignSystem.MUTED,false));
         JSONObject evidence=new JSONObject(),attached=memory.optJSONObject("evidence"),sources=state.optJSONObject("sources");
@@ -1127,7 +1134,13 @@ public final class ControlCognitionActivity extends Activity {
         JSONObject direct=memory.optJSONObject("sourceSpan");
         boolean cited=receipt!=null&&(receipt.has("text_is_passage")||
             (receipt.has("original_length")&&receipt.has("content_identity")&&receipt.has("sourceSpan")));
-        if(!cited&&(direct==null||!key.equals(direct.opt("source_id"))))return trim(source.optString("text"),8000);
+        if(!cited&&(direct==null||!key.equals(direct.opt("source_id")))){
+            // A linked record may carry generated display text. A source
+            // document, including owner-authored JSON, is never such a result.
+            if(current==null&&source.has("category")&&Boolean.TRUE.equals(source.opt("textGeneratedFromValue")))
+                return memoryPreview(source,8000);
+            return memoryText(source.optString("text"),8000);
+        }
         final String unavailable="Cited passage unavailable in this snapshot.";
         if(!MemoryLinks.disclosed(current)||!key.equals(current.opt("id"))
                 ||!(current.opt("sha256") instanceof String digest)||digest.isBlank()

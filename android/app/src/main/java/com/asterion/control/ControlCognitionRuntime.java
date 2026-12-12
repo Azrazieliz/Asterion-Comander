@@ -458,6 +458,20 @@ public final class ControlCognitionRuntime {
         submit(new JSONObject().put("id",id).put("objective",request.getString("text")).put("foreground",true).put("request",request));
         return awaitConversation(id,request.getString("conversation_id"),cancelled);
     }
+    // A lost input can stop the objective before it ever gets a worker.
+    // Only the scheduler's final dependency states have no result to await.
+    private static boolean finalDependencyStop(JSONObject task){
+        if(!Boolean.FALSE.equals(task.opt("workerActive"))||!Boolean.FALSE.equals(task.opt("objectiveComplete"))
+            ||task.has("continuationPending")||task.has("cognitiveContinuationPending")||task.has("deletionPending")
+            ||!task.optString("requestedControl").isEmpty())return false;
+        if("dependency_input_deleted".equals(task.opt("reason")))
+            return "dependency_input_deleted".equals(task.opt("blockKind"));
+        if(!"dependency_unsatisfied".equals(task.opt("reason"))||task.has("blockKind")
+            ||!(task.opt("blockedBy") instanceof String parent)||parent.isBlank())return false;
+        JSONArray dependencies=task.optJSONArray("dependencies");
+        if(dependencies!=null)for(int i=0;i<dependencies.length();i++)if(parent.equals(dependencies.opt(i)))return true;
+        return false;
+    }
     public JSONObject awaitConversation(String id,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
         final Object wake=new Object();Runnable changed=()->{synchronized(wake){wake.notifyAll();}};
         addObserver(changed);
@@ -467,9 +481,10 @@ public final class ControlCognitionRuntime {
                 JSONObject task=tasks.task(id);JSONArray provenance=task.optJSONArray("conversationSources");boolean associated=false;
                 if(provenance!=null)for(int i=0;i<provenance.length();i++)if(conversation.equals(provenance.getString(i)))associated=true;
                 if(!associated)throw new SecurityException("conversation_task_scope_changed");
-                if(cancelled.getAsBoolean()&&!stopSent){taskAction(id,"cancel");stopSent=true;}
+                if(cancelled.getAsBoolean()&&!stopSent){taskAction(id,"cancel");stopSent=true;continue;}
                 String state=task.optString("status");
-                if("completed".equals(state)||("blocked".equals(state)&&task.has("result"))||"paused".equals(state)||"cancelled".equals(state)){
+                if("completed".equals(state)||("blocked".equals(state)&&(task.has("result")||finalDependencyStop(task)))
+                    ||"paused".equals(state)||"cancelled".equals(state)){
                     JSONObject result=task.optJSONObject("result");if(result==null)result=new JSONObject().put("state",state)
                         .put("objectiveComplete",false).put("blocked",true).put("blockKind",task.optString("blockKind",task.optString("reason")));
                     return result.put("taskId",id).put("taskState",state);
