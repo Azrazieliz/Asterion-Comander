@@ -119,7 +119,13 @@ final class PhoneExportStore {
         }catch(Exception ignored){}
         name=name.replaceAll("[\\p{Cntrl}/\\\\:*?\"<>|]","_").strip();
         if(name.isEmpty()||name.equals(".")||name.equals(".."))name="phone-file";
-        if(name.length()>180)name=name.substring(0,180);
+        if(name.length()>180){
+            // A split surrogate becomes '?' in the UTF-8 snapshot and
+            // changes the name into one Windows cannot receive in a batch.
+            int end=180;
+            if(Character.isSurrogatePair(name.charAt(end-1),name.charAt(end)))end--;
+            name=name.substring(0,end);
+        }
         return name;
     }
     private static JSONObject read(Context c,String key)throws Exception{

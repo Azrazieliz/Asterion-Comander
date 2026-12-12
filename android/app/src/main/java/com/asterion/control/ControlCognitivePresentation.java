@@ -9,6 +9,7 @@ import org.json.JSONObject;
 public final class ControlCognitivePresentation {
     private static final String MORE="… Open or export complete evidence for omitted results.";
     private static final String GROUNDED="asterion.control.grounded-reasoning/1";
+    private static final String INVALID_PROOF="reasoning_checkpoint_invalid";
     private ControlCognitivePresentation(){}
     public static String render(Object value){return render(value,50000);}
     /** Returns null when the caller's general structured presentation is needed. */
@@ -17,6 +18,15 @@ public final class ControlCognitivePresentation {
         int budget=Math.max(0,maxChars);
         JSONObject nested=result.optJSONObject("result");
         boolean incomplete=Boolean.FALSE.equals(result.opt("objectiveComplete"));
+        // A replay can be internally valid but belong to a different query or
+        // proof prefix. Keep the receipt intact without presenting its verdicts.
+        if(rejectedProof(result)||((incomplete||Boolean.TRUE.equals(result.opt("ok")))&&rejectedProof(nested))){
+            String lead="Reasoning result rejected.";
+            String detail=lead+" The evidence could not be verified for this request. It cannot establish an answer.";
+            if(detail.length()<=budget)return detail;
+            if(lead.length()<=budget)return lead;
+            return budget==0?"":"…";
+        }
         if(nested!=null&&GROUNDED.equals(nested.opt("schema"))&&
             (incomplete||Boolean.TRUE.equals(result.opt("ok"))&&"checkpointed".equals(nested.opt("status")))){
             // The outer task outcome can stay unfinished even when the last
@@ -34,6 +44,10 @@ public final class ControlCognitivePresentation {
         if(schema.equals("asterion.control.exact-linear-result/1"))return linear(result,budget);
         if(schema.equals(GROUNDED))return reasoning(result,budget,result);
         if(schema.equals("asterion.control.source-structure/1"))return source(result,budget);return null;
+    }
+    private static boolean rejectedProof(JSONObject receipt){
+        return receipt!=null&&(Boolean.FALSE.equals(receipt.opt("objectiveComplete"))||GROUNDED.equals(receipt.opt("schema")))
+            &&(INVALID_PROOF.equals(receipt.opt("blockKind"))||INVALID_PROOF.equals(receipt.opt("reason")));
     }
     private static String preview(StringBuilder out,int budget,int complete){
         if(out.length()<=budget)return out.toString();
@@ -212,7 +226,6 @@ public final class ControlCognitivePresentation {
                     Boolean.TRUE.equals(state.opt("continuationSaved"))&&"reasoning_checkpoint".equals(state.opt("blockKind"))
                     ?"A verified step is saved.":null;
                 case "reasoning_no_progress" -> "The next step did not advance, so it was not retried.";
-                case "reasoning_checkpoint_invalid" -> "The continuation could not be verified.";
                 case "reasoning_resource_exhausted" -> "This computation could not advance with the available grant.";
                 case "counterfactual_resume_unsupported" -> "This version cannot resume this counterfactual.";
                 default -> null;

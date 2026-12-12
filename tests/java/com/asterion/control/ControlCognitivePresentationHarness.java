@@ -195,6 +195,41 @@ public final class ControlCognitivePresentationHarness {
                 "A clipped preview lost its partial qualification");
         }
     }
+    private static void rejectedGroundedEvidence()throws Exception{
+        // A replayed proof can still be rejected, e.g. when a resumed query digest changed.
+        JSONObject query=query("done",false).put("status","supported")
+            .put("support",new JSONArray().put(new JSONObject().put("proof","derived:2").put("hypothetical",false)));
+        JSONObject report=new JSONObject().put("schema","asterion.control.grounded-reasoning/1")
+            .put("status","complete").put("queries",new JSONArray().put(query))
+            .put("verification",new JSONObject().put("proof_replayed",true).put("query_digest","c".repeat(64)));
+        JSONObject rejection=new JSONObject().put("blocked",true).put("objectiveComplete",false)
+            .put("continuationSaved",false).put("reason","reasoning_checkpoint_invalid").put("blockKind","reasoning_checkpoint_invalid");
+        JSONObject rejected=new JSONObject(rejection.toString());
+        for(String key:new String[]{"schema","status","queries","verification"})rejected.put(key,report.get(key));
+        JSONObject outer=new JSONObject(rejection.toString()).put("result",report);
+        JSONObject nested=new JSONObject().put("ok",true).put("objectiveComplete",false).put("result",rejected);
+        for(JSONObject value:new JSONObject[]{rejected,outer,nested,rejection.put("status","proof_rejected")}){
+            String before=value.toString();
+            for(int budget:new int[]{1200,50000}){
+                String shown=ControlCognitivePresentation.render(value,budget);
+                require(shown!=null&&shown.contains("rejected")&&shown.contains("could not be verified")
+                    &&!shown.contains("done(")&&!shown.contains("replayed")&&!shown.contains("Supported"),
+                    "Rejected receipt was presented as a conclusion: "+shown);
+            }
+            require(before.equals(value.toString()),"Rejected evidence was altered");
+        }
+        rejected.put("status","checkpointed");
+        for(int budget=0;budget<=150;budget++){
+            String shown=ControlCognitivePresentation.render(rejected,budget);
+            require(shown.length()<=budget&&!shown.contains("Supported")&&!shown.contains("replayed"),
+                "A clipped preview promoted rejected evidence");
+        }
+        String verified=ControlCognitivePresentation.render(report);
+        require(verified.contains("done() — Supported")&&verified.contains("independently replayed"),
+            "A separate verified result lost its conclusion");
+        require(ControlCognitivePresentation.render(new JSONObject().put("reason","reasoning_checkpoint_invalid"))==null,
+            "A reason string alone turned an unrelated record into a rejected proof");
+    }
     private static void distinctQueries()throws Exception{
         JSONObject city=query("location",false,"Paris, France").put("status","supported")
             .put("support",new JSONArray().put(new JSONObject().put("proof","place").put("hypothetical",false)));
@@ -313,6 +348,7 @@ public final class ControlCognitivePresentationHarness {
         blockedResults();
         hypothesisLabels();
         incompleteGroundedEvidence();
+        rejectedGroundedEvidence();
         JSONObject unique=new JSONObject().put("schema","asterion.control.exact-linear-result/1").put("status","unique").put("names",new JSONArray().put("voltage").put("current")).put("particular",new JSONArray().put("31/7").put("-2/9"));
         String text=ControlCognitivePresentation.render(unique);require(text.contains("voltage = 31/7")&&text.contains("current = -2/9"),"Exact values lost their variable identity");require(!text.contains("independently"),"Absent verification was invented");
         unique.put("verification",new JSONObject().put("certificate_recomputed",true).put("original_residuals",new JSONArray().put("0").put("0")));require(ControlCognitivePresentation.render(unique).contains("independently recomputed"),"Actual certificate receipt was not shown");
