@@ -296,3 +296,19 @@ def test_windows_publication_through_status_route_and_android(
     assert rows[3]["android_name"] != dest.name == rows[3]["pc_name"]
     _run_host(host_classes, "TransferMonitorLifecycleTest", ident,
               {"receiveRows": rows, "lostCommit": lost_commit, "name": dest.name, "digest": EXPORT_SHA})
+
+
+@pytest.mark.parametrize("direction", ["pc_to_phone", "phone_to_pc"])
+@pytest.mark.parametrize("size,remaining", [(4 << 30, native_transfer.CHUNK), (native_transfer.TRANSFER_LIMIT, 1)])
+def test_large_progress_does_not_round_missing_bytes_to_completion(
+        host_classes, monkeypatch, direction, size, remaining):
+    """Exact active counters only, not a physical multi-gigabyte transfer."""
+    ident = "c" * 32
+    job = dict(id=ident, direction=direction, state="transferring", size=size,
+               bytes_sent=size - remaining, sha256="d" * 64)
+    monkeypatch.setattr(native_transfer, "_jobs", {ident: job})
+    monkeypatch.setattr(native_transfer, "_cancels", {ident: object()})
+    partial = native_transfer.transfer_status(ident)
+    job.update(state="verifying", bytes_sent=size)
+    _run_host(host_classes, "TransferMonitorLifecycleTest", ident,
+              {"partial": partial, "full": native_transfer.transfer_status(ident)})

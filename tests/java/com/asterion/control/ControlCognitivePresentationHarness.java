@@ -278,6 +278,14 @@ public final class ControlCognitivePresentationHarness {
         unique.put("verification",new JSONObject().put("certificate_recomputed",true).put("original_residuals",new JSONArray().put("0").put("0")));require(ControlCognitivePresentation.render(unique).contains("independently recomputed"),"Actual certificate receipt was not shown");
         exactPreviews(unique);
         JSONObject family=new JSONObject(unique.toString()).put("status","underdetermined").put("nullspace",new JSONArray().put(new JSONArray().put("1").put("2")));text=ControlCognitivePresentation.render(family);require(text.contains("family of solutions")&&!text.contains("Unique"),"Underdetermined system falsely presented as unique");
+        JSONObject checks=family.getJSONObject("verification");
+        for(Object flag:new Object[]{false,"true",1,JSONObject.NULL}){
+            checks.put("nullspace_recomputed",flag);
+            require(text.equals(ControlCognitivePresentation.render(family)),"Untyped or failed direction check claimed verification");
+        }
+        checks.put("nullspace_recomputed",true);
+        require((text+" Every solution direction was independently checked.").equals(ControlCognitivePresentation.render(family)),
+            "Verified direction check missing from the exact family");
         JSONObject impossible=new JSONObject().put("schema","asterion.control.exact-linear-result/1").put("status","inconsistent");require(ControlCognitivePresentation.render(impossible).startsWith("No solution"),"Inconsistency was hidden");
         JSONObject reasoning=new JSONObject().put("schema","asterion.control.grounded-reasoning/1").put("queries",new JSONArray().put(new JSONObject().put("query",new JSONObject().put("predicate","valid").put("args",new JSONArray().put("candidate"))).put("status","both")).put(new JSONObject().put("query",new JSONObject().put("predicate","safe").put("args",new JSONArray().put("candidate"))).put("status","unknown")));
         text=ControlCognitivePresentation.render(reasoning);require(text.contains("Conflicting evidence")&&text.contains("Unknown"),"Conflict or uncertainty was flattened");require(!text.contains("independently replayed"),"Missing proof replay was claimed");

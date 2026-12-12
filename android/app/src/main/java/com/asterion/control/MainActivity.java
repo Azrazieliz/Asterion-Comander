@@ -3286,7 +3286,8 @@ public final class MainActivity extends Activity {
             else transferStatus(reverse?"Receive unconfirmed. A resume check needs the original prepared file and Windows destination.":
               "Transfer unconfirmed. A resume check needs the original Windows file and retained Android identity.");
           }else{
-            double percent=total>0?Math.max(0,Math.min(100.0,100.0*sent/total)):0;
+            // A rounded 100.0% can still leave whole chunks on a large file.
+            double percent=total==0?0:sent==total?100.0:Math.min(99.9,100.0*sent/total);
             transferStatus(state+" · "+sent+" / "+total+" bytes · "+
               String.format(Locale.US,"%.1f",percent)+"%"+
               (job.optString("transport","").isEmpty()?"":" · "+job.optString("transport")));

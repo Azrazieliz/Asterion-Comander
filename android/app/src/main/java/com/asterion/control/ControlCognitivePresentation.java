@@ -152,7 +152,7 @@ public final class ControlCognitivePresentation {
                     .append(join(proof.optJSONArray("row_combination"))).append(']');
             }
             if(verification.has("original_residuals"))out.append(" Exact residuals: ").append(join(verification.optJSONArray("original_residuals"))).append('.');
-            if(verification.optBoolean("nullspace_recomputed")&&basis!=null&&basis.length()>0)out.append(" Every solution direction was independently checked.");
+            if(Boolean.TRUE.equals(verification.opt("nullspace_recomputed"))&&basis!=null&&basis.length()>0)out.append(" Every solution direction was independently checked.");
         }
         return preview(out,budget,complete);
     }

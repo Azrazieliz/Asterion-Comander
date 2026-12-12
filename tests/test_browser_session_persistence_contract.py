@@ -103,6 +103,8 @@ def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_pa
     close = source[start:source.index("private void removeTabView(", start)]
     popup_binding = area(source, "BrowserTab child=tabs.get(tabs.size()-1);", "((WebView.WebViewTransport)")
     close_window = area(source, "public void onCloseWindow(WebView web){", "}")
+    retirement = area(source, "private boolean retireFailedRenderer(", "private View createRendererRecovery(")
+    queued = area(retirement, "new Handler(Looper.getMainLooper()).post(()->{", "        });")
     start = source.index("private int normalActiveIndex()")
     normal_index = source[start:source.index("private void restorePersistedTabs()", start)]
     assert selection.index("selected.web.onResume()") < selection.index("refreshToolbar();")
@@ -118,6 +120,7 @@ class SelectedTabProgress {
     static final String START="about:blank";
     static class android {static class view {static class ViewGroup {
         WebView child;
+        int getChildCount(){return child==null?0:1;}
         void addView(Object view,Object params){if(view instanceof WebView web){child=web;web.parent=this;}}
         void removeView(WebView web){web.detachments++;web.parent=null;if(child==web)child=null;}
         void removeAllViews(){if(child!=null)removeView(child);}
@@ -237,6 +240,28 @@ class SelectedTabProgress {
         closeTab(0);
         if(current()!=deferred||savedIndex!=0)throw new AssertionError("Background close changed the active tab");
     }
+    boolean rendererRefreshQueued,rendererVisibleSurfaceNeedsRefresh;
+    int rendererRecoveryIndex;
+    boolean isFinishing(){return false;}
+    boolean isDestroyed(){return false;}
+    void queuedRendererRefresh(){
+""" + queued + """
+    }
+    void checkPartialRecovery(String mode){
+        BrowserTab prior=new BrowserTab(),failed=new BrowserTab(),pending=new BrowserTab(),alternate=new BrowserTab();
+        prior.rendererRecovery=mode.equals("manual");
+        pending.restorePending=true;pending.committedUrl=null;
+        select(prior);select(failed);tabs.add(pending);tabs.add(alternate);
+        rendererRecoveryIndex=active;
+        rendererRefreshQueued=rendererVisibleSurfaceNeedsRefresh=true;
+        removeTabView(failed);active=-1; // replacement allocation failed
+        BrowserTab expected=prior;
+        if(mode.equals("reselected")){select(alternate);expected=alternate;}
+        queuedRendererRefresh();
+        if(current()!=expected||savedIndex!=tabs.indexOf(expected)||pending.web.loads!=0||
+           !pending.restorePending||expected.web.loads!=0||rendererRefreshQueued||rendererVisibleSurfaceNeedsRefresh)
+            throw new AssertionError("Wrong selection after partial renderer recovery: "+mode);
+    }
     void checkPopupReturn(String mode){
         // Three regular tabs have the same address. Neither URL nor the
         // neighbor of the appended child identifies the actual opener.
@@ -296,6 +321,8 @@ class SelectedTabProgress {
         if(!deferredAfterRotation.web.desktopAtLoad)throw new AssertionError("Lost deferred desktop layout");
     }
     public static void main(String[] args){
+        for(String mode:List.of("regular","manual","reselected"))
+            new SelectedTabProgress().checkPartialRecovery(mode);
         for(String mode:List.of("active","manual","shifted","gone","background"))
             new SelectedTabProgress().checkPopupReturn(mode);
         new SelectedTabProgress().checkRotation();

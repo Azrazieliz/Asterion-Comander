@@ -800,9 +800,10 @@ public final class BrowserActivity extends Activity {
             boolean rebuild=rendererVisibleSurfaceNeedsRefresh;
             rendererVisibleSurfaceNeedsRefresh=false;
             if(tabs.isEmpty()){active=-1;newTab();return;}
-            if(rebuild||current()==null||viewport.getChildCount()==0)
-                showTab(active>=0?active:Math.max(0,Math.min(rendererRecoveryIndex,tabs.size()-1)));
-            else refreshTabs();
+            if(rebuild||current()==null||viewport.getChildCount()==0){
+                int neighbor=Math.max(0,Math.min(rendererRecoveryIndex,tabs.size()-1));
+                showTab(current()!=null?active:preferViewedTab(neighbor));
+            }else refreshTabs();
         });
         return true;
     }
@@ -843,15 +844,17 @@ public final class BrowserActivity extends Activity {
             int parent=opener==null?-1:tabs.indexOf(opener);
             if(parent>=0)next=parent;
         }
-        // Closing a new tab or popup should not start a deferred restore
-        // just because its neighbor is last in the list. Prefer a regular
-        // tab the owner was already viewing when one is still available.
-        if(selected==removed&&tabs.get(next).restorePending&&!regularSelectionOrder.isEmpty()){
-            BrowserTab previous=regularSelectionOrder.get(regularSelectionOrder.size()-1);
-            int previousIndex=tabs.indexOf(previous);
-            if(previousIndex>=0)next=previousIndex;
-        }
+        if(selected==removed)next=preferViewedTab(next);
         active=-1;leaveAddressEdit();showTab(next);
+    }
+    // Both closing a tab and failing to recreate its renderer can leave a
+    // deferred page in the vacated slot. After all retirements, prefer a
+    // known selection over starting that unrelated page solely by position.
+    private int preferViewedTab(int neighbor){
+        if(!tabs.get(neighbor).restorePending||regularSelectionOrder.isEmpty())return neighbor;
+        BrowserTab previous=regularSelectionOrder.get(regularSelectionOrder.size()-1);
+        int index=tabs.indexOf(previous);
+        return index>=0?index:neighbor;
     }
     /** Retire an exact authorized view without selecting another tab or
      * implicitly loading a deferred location between batch removals. */

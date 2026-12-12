@@ -154,6 +154,21 @@ public final class TransferMonitorLifecycleTest {
     public static void main(String[] args)throws Exception{
         String id=args[0];
         JSONObject input=TransferReceiptCodec.read(System.in);
+        if(input.has("partial")){
+            JSONObject partial=input.getJSONObject("partial");
+            var prefs=retained(id,partial.getString("direction"));
+            var old=new TransferMonitorLifecycleTest(id,prefs,partial);
+            old.restore(null);
+            long sent=partial.getLong("bytes_sent"),total=partial.getLong("size");
+            require(sent<total&&old.message.equals("transferring · "+sent+" / "+total+" bytes · 99.9%"),
+                "Incomplete transfer rounded to full: "+old.message);
+            Bundle saved=old.save();old.destroyed=true;old.tick();
+            var restored=new TransferMonitorLifecycleTest(id,prefs,input.getJSONObject("full"));
+            restored.restore(saved);
+            require(restored.message.equals("verifying · "+total+" / "+total+" bytes · 100.0%")&&
+                    restored.timer!=null&&id.equals(restored.activeTransferId),"Full bytes are not a release: "+restored.message);
+            return;
+        }
         if(input.has("receiveRows")){windowsPublication(id,input);return;}
         if(input.has("batchRows")){completedBatch(id,input.getJSONArray("batchRows"));return;}
         if(input.has("interruptedBatch")){
