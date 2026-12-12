@@ -18,6 +18,30 @@ public final class BrowserNavigationPolicyTest {
         for(String bad:new String[]{"javascript:alert(1)","file:///etc/passwd","data:text/html,test","intent://x","https://user:pass@example.com/","https://example.com:65536","https://example.com:0","https://example.com\\evil","https://example.com\nother","https://","https://example.com:bad"}){
             equal(home,BrowserNavigationPolicy.resolve(bad,P));
         }
+        // The configured search engines receive the same UTF-8 terms as data,
+        // never as new parameters. Repeated tab restoration preserves raw bytes.
+        for(String provider:new String[]{"https://www.google.com/search?q=",
+            "https://www.bing.com/search?q=",P,"https://search.brave.com/search?q="}){
+            String expected=provider+"caf%C3%A9+%26+C%2B%2B+100%25+2%2B2%3D4";
+            String entered=BrowserNavigationPolicy.resolve("café & C++ 100% 2+2=4",provider);
+            equal(expected,entered);
+            String accepted=BrowserNavigationPolicy.committedSessionUrl(entered,entered,null);
+            equal(expected,accepted);
+            for(int i=0;i<3;i++){
+                accepted=BrowserNavigationPolicy.sessionUrl(accepted);
+                equal(expected,accepted);
+            }
+            equal(expected.substring("https://".length()),BrowserNavigationPolicy.compactAddress(accepted,true));
+        }
+        String notes="https://reader.example.test/chapters/2?q=literal%2520space#/notes?word=R%26D";
+        equal(notes,BrowserNavigationPolicy.sessionUrl(notes));
+        equal(notes,BrowserNavigationPolicy.committedSessionUrl(notes,notes,null));
+        for(String excluded:new String[]{"https://reader.example.test/login",
+            "https://reader.example.test/?password=","https://reader.example.test/#/library?access_token="}){
+            equal(home,BrowserNavigationPolicy.sessionUrl(excluded));
+            equal(home,BrowserNavigationPolicy.committedSessionUrl(excluded,excluded,null));
+            equal("reader.example.test",BrowserNavigationPolicy.compactAddress(excluded,true));
+        }
         // The former path-only fallback silently reopened the wrong page.
         // Refusing a non-replayable/sensitive link preserves the privacy gate.
         equal(home,BrowserNavigationPolicy.sessionUrl("https://example.com/a%20b?token=secret#oauth"));
@@ -100,6 +124,26 @@ public final class BrowserNavigationPolicyTest {
         equal(home,BrowserNavigationPolicy.committedSessionUrl("https://example.com/?token=secret","https://example.com/?token=secret",null));
         equal(home,BrowserNavigationPolicy.sessionUrl("not a stored address"));
         equal(home,BrowserNavigationPolicy.sessionUrl("example.com"));
+        // Rotation and process recreation encode equivalent decisions using
+        // different representations. Missing markers in a recorded snapshot
+        // are not equivalent to a legacy snapshot without recovery metadata.
+        java.util.List<Integer> flags=java.util.List.of(0,1);
+        equal(false,BrowserNavigationPolicy.bundleRecovery(false,2,null,0));
+        equal(false,BrowserNavigationPolicy.diskRecovery(false,2,0,null));
+        for(int i=0;i<2;i++){
+            equal(i==1,BrowserNavigationPolicy.bundleRecovery(true,2,flags,i));
+            equal(i==1,BrowserNavigationPolicy.diskRecovery(true,2,2,i==1));
+            equal(true,BrowserNavigationPolicy.bundleRecovery(true,2,null,i));
+            equal(true,BrowserNavigationPolicy.bundleRecovery(true,2,java.util.List.of(0),i));
+            equal(true,BrowserNavigationPolicy.bundleRecovery(true,2,java.util.List.of(0,0,1),i));
+            equal(true,BrowserNavigationPolicy.diskRecovery(true,2,1,false));
+            equal(true,BrowserNavigationPolicy.diskRecovery(true,2,3,false));
+        }
+        equal(true,BrowserNavigationPolicy.bundleRecovery(true,2,java.util.Arrays.asList(0,null),1));
+        equal(true,BrowserNavigationPolicy.bundleRecovery(true,1,java.util.List.of(false),0));
+        equal(true,BrowserNavigationPolicy.diskRecovery(true,2,2,null));
+        equal(true,BrowserNavigationPolicy.diskRecovery(true,1,1,"false"));
+        equal(true,BrowserNavigationPolicy.diskRecovery(true,1,1,0));
         for(int mask=0;mask<8;mask++){
             equal(mask==7,BrowserNavigationPolicy.allowPopup((mask&1)!=0,(mask&2)!=0,(mask&4)!=0));
         }

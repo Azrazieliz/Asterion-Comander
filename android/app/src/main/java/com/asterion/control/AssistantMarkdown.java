@@ -21,6 +21,12 @@ import java.util.regex.Pattern;
 /** Native Markdown rendering. No HTML/WebView script execution or remote image fetches. */
 final class AssistantMarkdown {
     private AssistantMarkdown(){}
+    // Splitting on LF leaves CR on a Windows line. Ignore it for Markdown
+    // boundaries, but keep the original line endings inside copied code.
+    private static String lineText(String[] lines,int at){
+        String line=lines[at];
+        return at+1<lines.length&&line.endsWith("\r")?line.substring(0,line.length()-1):line;
+    }
     static void render(Context c,LinearLayout parent,String source,int text,int muted,int panel){
         render(c,parent,source,text,muted,panel,null,null);
     }
@@ -30,17 +36,22 @@ final class AssistantMarkdown {
     static void render(Context c,LinearLayout parent,String source,int text,int muted,int panel,java.util.function.Consumer<String> send,java.util.function.Consumer<AssistantArtifact> export,AssistantInterfaceView.Host interactive){
         String[] lines=source.split("\n",-1);
         for(int at=0;at<lines.length;){
-            String line=lines[at];
+            String line=lineText(lines,at);
             if(line.startsWith("```")){
                 int width=0;while(width<line.length()&&line.charAt(width)=='`')width++;
                 String fence=line.substring(0,width),language=line.substring(width).trim();
-                StringBuilder code=new StringBuilder();at++;
-                while(at<lines.length&&!lines[at].equals(fence)){
+                StringBuilder code=new StringBuilder();
+                int first=++at;
+                while(at<lines.length&&!lineText(lines,at).equals(fence)){
+                    if(at>first)code.append('\n');
                     code.append(lines[at++]);
-                    if(at<lines.length&&!lines[at].equals(fence))code.append('\n');
                 }
                 boolean closed=at<lines.length;
-                if(closed)at++;
+                if(closed){
+                    // The separator before the closing fence is not payload.
+                    if(code.length()>0&&code.charAt(code.length()-1)=='\r')code.setLength(code.length()-1);
+                    at++;
+                }
                 if(interactive!=null&&closed&&width==3&&language.equals(AssistantInterface.FENCE)){
                     try{
                         String raw=AssistantStructured.singleBlock(source,AssistantInterface.FENCE);

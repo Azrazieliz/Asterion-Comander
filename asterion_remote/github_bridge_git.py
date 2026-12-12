@@ -551,7 +551,12 @@ def _compact_unpublished_receipts():
 
 
 def sync_remote():
-    """Safely converge private bridge receipt history without conflicting rebases."""
+    """Converge receipts and record the time the origin confirmed a publication.
+
+    The next ordinary heartbeat flushes this field. Do not equate a clean poll,
+    a local commit, or yielding to a competing terminal with our publication.
+    This is transport evidence, not a native execution or delivery receipt.
+    """
     recover_interrupted_rebase()
     preserve_dirty_receipts()
     for attempt in range(10):
@@ -559,6 +564,11 @@ def sync_remote():
         unpublished=int(git('rev-list','--count','origin/main..HEAD'))
         if not unpublished:
             git('merge','--ff-only','origin/main')
+            # Only a failed push reaches a subsequent attempt. The fresh
+            # fetch now proves the exact previously attempted local tip is
+            # already in origin/main; a lost reply needs no second push.
+            if attempt:
+                HEALTH_STATE["last_publish_utc"]=_utc_now()
             return
         # Even fast-forward publication must never upload arbitrary local files.
         changed=git('log','--format=','--name-only','origin/main..HEAD').splitlines()
@@ -574,11 +584,13 @@ def sync_remote():
                 return
         try:
             git('push','--quiet','origin','HEAD:main')
-            return
         except RuntimeError:
             if attempt==9:
                 raise
             time.sleep(min(10,1+attempt))
+        else:
+            HEALTH_STATE["last_publish_utc"]=_utc_now()
+            return
 
 
 def setup():
@@ -720,7 +732,8 @@ def cycle(key):
     if tasks or unfinished:
         ensure_agent(key)
     # Already-durable previous results are publication-only, never replayed.
-    recover_unpublished()
+    if recover_unpublished():
+        health('idle',inflight_id=None)  # This can be the only publish this poll.
     # Coalesce finished historical jobs with new command results into a single
     # Git publication. A failed publication is still recovered on next sync.
     turn=reconcile_slice(unfinished)
@@ -844,8 +857,7 @@ def cycle(key):
     if batch:
         health('publishing',inflight_id=None)
         publish(batch)
-        health('idle',last_publish_utc=_utc_now(),
-               pending_count=max(0,pending_count),inflight_id=None)
+        health('idle',pending_count=max(0,pending_count),inflight_id=None)
     return processed
 
 def _run_owned_worker():

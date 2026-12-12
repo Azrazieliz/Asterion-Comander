@@ -295,11 +295,16 @@ public final class BrowserActivity extends Activity {
         else{
             // Explicitly empty means no regular tabs remained. A missing
             // bundle entry instead falls back to the durable regular session.
-            ArrayList<Integer> recovery=saved.getIntegerArrayList("renderer_recovery");
+            boolean hasRecovery=saved.containsKey("renderer_recovery");
+            ArrayList<Integer> recovery=null;
+            if(hasRecovery){
+                try{recovery=saved.getIntegerArrayList("renderer_recovery");}
+                catch(ClassCastException unreadable){/* Keep the saved page available for manual reopen. */}
+            }
             int index=0;
             for(String url:restoredUrls){
                 if(tabs.size()>=MAX_TABS)break;
-                restoreTab(url,recovery!=null&&index<recovery.size()&&Integer.valueOf(1).equals(recovery.get(index)));
+                restoreTab(url,BrowserNavigationPolicy.bundleRecovery(hasRecovery,restoredUrls.size(),recovery,index));
                 index++;
             }
             if(!tabs.isEmpty())showTab(Math.min(tabs.size()-1,Math.max(0,saved.getInt("current",0))));
@@ -758,7 +763,7 @@ public final class BrowserActivity extends Activity {
         LinearLayout surface=DesignSystem.vertical(this);
         surface.setPadding(dp(20),dp(20),dp(20),dp(20));surface.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout card=DesignSystem.card(this);
-        TextView heading=label("This tab stopped",23,DesignSystem.TEXT,true);
+        TextView heading=label("This tab was not reloaded",23,DesignSystem.TEXT,true);
         heading.setAccessibilityHeading(true);add(card,heading);
         boolean recoverable=!START.equals(tab.completedRestoreUrl);
         add(card,label(recoverable?"You can reopen the last completed page. In-progress work was not retried.":
@@ -900,7 +905,7 @@ public final class BrowserActivity extends Activity {
     }
     private void showSiteInfo(){
         BrowserTab t=current();
-        if(t!=null&&t.rendererRecovery){notice("This tab stopped. Use the recovery options on the page.");return;}
+        if(t!=null&&t.rendererRecovery){notice("Use the recovery options on the page before viewing site information.");return;}
         String url=t==null?START:t.pageUrl;String scheme=Uri.parse(url).getScheme();
         String origin=START.equals(url)?"Home":("https".equalsIgnoreCase(scheme)?"HTTPS address":"HTTP address (not encrypted)");
         new AlertDialog.Builder(this).setTitle("Site information")
@@ -2289,7 +2294,8 @@ public final class BrowserActivity extends Activity {
                 catch(org.json.JSONException|ClassCastException corrupt){/* Ambiguous data cannot authorize replay. */}
             }
             for(int i=0;i<stored.length()&&tabs.size()<MAX_TABS;i++){
-                restoreTab(stored.optString(i,START),hasRecovery&&(recovery==null||recovery.optBoolean(i,true)));
+                restoreTab(stored.optString(i,START),BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length(),
+                    recovery==null?0:recovery.length(),recovery==null?null:recovery.opt(i)));
             }
             if(!tabs.isEmpty())
                 showTab(Math.max(0,Math.min(tabs.size()-1,

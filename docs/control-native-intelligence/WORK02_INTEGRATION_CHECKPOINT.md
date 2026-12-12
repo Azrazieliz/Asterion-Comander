@@ -1,0 +1,16 @@
+# Control Work-02 integration checkpoint — 12 December 2026
+
+This is bounded development evidence. It does not update the installed app, satisfy Q62, or certify general intelligence. The owner requirements and all 15 work packages remain controlling; a passing fixture does not close an entire requirement.
+
+**Starting point:** `12a39f23599886aac90057ddeb67ca71d9558f3d` (Q01–Q64 authority); prior implementation/evidence `d77c49b8667132ae24342e9fde46789b7c7a3a81`. **Verified integration:** `1b62ed75f5f7fc6e58f93f64eb6c79ebf2041f75` (tree `a43e3907394eb3fb67d7c00624d7eaedc1fc8e49`).
+
+| Scope | Implemented and exercised | Still not established |
+| --- | --- | --- |
+| Native learning and evolution | Learns a bounded guarded affine rule from actual host runtime observations; tests cover withheld values, guard arms, new measurements, native execution and reopen. A verifier change now preserves retained lineage and requires fresh proof before reuse or rollback. | General acquisition, language, science and software engineering competence; physical measurements. |
+| Persistent cognition | Authenticated encrypted source paging, bounded restart/recall, exact source retrieval for compiler-backed construction, and scoped provenance. A synthetic million-word source survived restart under a 24 MiB host heap. | Project-scale real workloads, semantic retrieval and independently qualified Android storage behavior. |
+| Partner and transport | Bind approved partner actions and originals to exact selections; validate transfer identity, byte counters and publication receipts; rotate accepted work by identity so new arrivals cannot starve the same older entries. Control's existing signed Android bridge does not grant Nexus Library access. | Physical bidirectional transfer, VPN and owner audit closure. The simulated queue issue does not establish the historical relay outage’s cause. |
+| Observation, presence and arithmetic | Screen samples require existing sharing authority and do not enter durable cognition or the worker queue. Separate visible opt-in supports in-memory pixel comparisons, not semantic perception. Canonical affect drives the existing representation; canceled gestures do not masquerade as committed moves. Offline calculator receipts preserve approximation and exponent validity. | Native multimodal semantics, conversational voice, actual 3D embodiment, device interaction and full UI acceptance. |
+
+Verification at the exact integration source: all **161 production Java inputs** compiled against a host Android API fixture; **44 focused host tests**, **21 gesture-state assertions**, **9 transient-result assertions**, and **41 application/JNI host assertions** passed. The matching clean native component passed **67 Rust tests** and cross-version native checks. An earlier aggregate ran 231 Python tests (plus two subtests) and 18 browser fixtures; these are not counted as new device evidence. Standalone duplicate native compilation was killed by the host; the integrated Java/JNI runs used a checked library from identical native and shared Git trees.
+
+No owner APK, installation, new provider grant, or complete-release qualification is claimed. Full official Android and hardware qualification remain separate. Existing pairing, signer, data, release policy and unresolved non-intelligence corrective work remain in force.

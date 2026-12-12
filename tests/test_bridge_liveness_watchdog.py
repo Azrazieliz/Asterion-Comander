@@ -21,13 +21,24 @@ def prepare(tmp_path, monkeypatch):
         "phase":"starting", "last_sync_utc":None,
         "last_publish_utc":None, "inflight_id":None,
         "pending_count":None, "consecutive_errors":0})
-    monkeypatch.setattr(worker, "git", lambda *args, **kwargs:
-        "0" if args and args[0] == "rev-list" else "")
+    # Exercise the actual publication/health boundary. Simulate only
+    # local staging and an acknowledged fast-forward, not the heartbeat.
+    staged=[]
+    def git(*args, **kwargs):
+        if args[0]=="add":
+            staged[:]=[Path(path).as_posix() for path in args[2:]]
+        if args[0] in ("diff","log"):
+            return "\n".join(staged)
+        if args[0]=="rev-list":
+            return "1" if staged and args[-1]=="origin/main..HEAD" else "0"
+        if args[0]=="push":
+            staged.clear()
+        return ""
+    monkeypatch.setattr(worker, "git", git)
     monkeypatch.setattr(worker, "preserve_dirty_receipts", lambda: 0)
     # Cycle tests use temporary file fixtures, not a Git worktree. The
     # production unpublished-journal recovery is covered independently.
     monkeypatch.setattr(worker, "recover_unpublished", lambda: 0)
-    monkeypatch.setattr(worker, "publish", lambda paths: None)
     monkeypatch.setattr(worker, "ensure_agent", lambda key: {"ok":True})
     (tmp_path/"commands"/"active").mkdir(parents=True)
 

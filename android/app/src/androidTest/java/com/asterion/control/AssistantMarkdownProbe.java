@@ -1,0 +1,46 @@
+package com.asterion.control;
+
+import android.content.Context;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+
+/** Call run(context) on the UI thread. Export is captured in memory; no clipboard or files. */
+public final class AssistantMarkdownProbe {
+    private static TextView find(View view,String text){
+        if(view instanceof TextView label&&text.contentEquals(label.getText()))return label;
+        if(view instanceof ViewGroup group)for(int i=0;i<group.getChildCount();i++){
+            TextView found=find(group.getChildAt(i),text);
+            if(found!=null)return found;
+        }
+        return null;
+    }
+
+    public static void run(Context context){
+        String payload="prix,65.11\r\nécart,0.79\n\n```\r\nfin,65.9  ";
+        for(String nl:new String[]{"\r\n","\n"})for(boolean completed:new boolean[]{false,true}){
+            String source="````csv"+nl+payload+nl+"````"+nl+"After: **65.11**"+nl;
+            LinearLayout answer=new LinearLayout(context);
+            var exports=new ArrayList<AssistantArtifact>();
+            if(completed)AssistantMarkdown.render(context,answer,source,1,2,3,null,exports::add);
+            else AssistantMarkdown.render(context,answer,source,1,2,3);
+            if(find(answer,payload)==null||find(answer,"After: 65.11")==null)
+                throw new AssertionError("Corrupt code or swallowed post-fence text");
+            TextView save=find(answer,"Save file");
+            if((save!=null)!=completed)throw new AssertionError("Unexpected export availability");
+            if(save!=null){
+                save.performClick();
+                if(exports.size()!=1||!exports.get(0).verified(payload.getBytes(StandardCharsets.UTF_8)))
+                    throw new AssertionError("Export includes fence, prose, or altered line endings");
+            }
+        }
+        LinearLayout partial=new LinearLayout(context);
+        AssistantMarkdown.render(context,partial,"```csv\r\n65.11\r\n",1,2,3,null,
+            artifact->{throw new AssertionError("Exported an incomplete block");});
+        if(find(partial,"Save file")!=null||find(partial,"65.11\r\n")==null)
+            throw new AssertionError("Incomplete block data or action mismatch");
+    }
+}

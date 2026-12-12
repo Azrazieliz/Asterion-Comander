@@ -4,9 +4,11 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Original Browser navigation and privacy rules, independent of the Android view lifecycle. */
 final class BrowserNavigationPolicy {
@@ -72,6 +74,25 @@ final class BrowserNavigationPolicy {
             path.equals("/videos")||path.equals("/news")))return BRAVE_KEYS.contains(key);
         return false;
     }
+    private static final Pattern PRIVATE_ROUTE=Pattern.compile(
+        "(?i)(?:^|/)(?:oauth2?|auth|authorize|authorization|callback|sso|signin|sign-in|login|logout|token|password|reset|reset-password|verify|magic-link|session)(?:[/;?#]|$)");
+    private static final Pattern PRIVATE_ARGUMENT=Pattern.compile(
+        "(?i)https?://|(?:access_token|refresh_token|id_token|client_secret|password|authorization|oauth_token|api_key|signature|session_id|\\btoken|\\bjsessionid|\\bphpsessid)\\s*="+
+        "|[?&#;]\\s*[^?&#;=\\s]+\\s*=");
+    private static final Pattern ESCAPE=Pattern.compile("%[0-9A-Fa-f]{2}");
+    private static final Pattern LITERAL_PERCENT=Pattern.compile("%(?![0-9A-Fa-f]{2})");
+    // Inspect only. Do not retain nested arguments, credential routes, or
+    // ambiguous encoding beyond the inspection budget. A literal percent in
+    // a search term is data. The only replayable result is the original URL.
+    private static boolean retainablePart(String decoded,boolean path){
+        for(int layer=1;;layer++){
+            if(decoded.chars().anyMatch(c->c<32||c==127)||
+                PRIVATE_ARGUMENT.matcher(decoded).find()||(path&&PRIVATE_ROUTE.matcher(decoded).find()))return false;
+            if(!ESCAPE.matcher(decoded).find())return true;
+            if(layer==3)return false;
+            decoded=URLDecoder.decode(LITERAL_PERCENT.matcher(decoded).replaceAll("%25"),StandardCharsets.UTF_8);
+        }
+    }
     static String sessionUrl(String value){
         if(!isWeb(value)||value.length()>4096)return HOME;
         try{
@@ -81,7 +102,7 @@ final class BrowserNavigationPolicy {
             String path=u.getPath()==null?"":u.getPath().toLowerCase(Locale.ROOT);
             // Do not retain authentication, authorization or password-reset
             // destinations. Never accept nested/encoded query delimiters in keys.
-            if(path.matches("(?s).*(?:^|/)(?:oauth2?|auth|authorize|authorization|callback|sso|signin|sign-in|login|logout|token|password|reset|reset-password|verify|magic-link|session)(?:/|$).*"))return HOME;
+            if(!retainablePart(path,true))return HOME;
             String host=u.getHost().toLowerCase(Locale.ROOT);
             if(!safeQuery(u.getRawQuery(),host,path))return HOME;
             String fragment=u.getRawFragment();
@@ -112,8 +133,7 @@ final class BrowserNavigationPolicy {
             if(!key.matches("[a-z][a-z0-9_]{0,40}")||
                 (!NAVIGATION_KEYS.contains(key)&&!publicSearch(host,path,key)))return false;
             String decoded=URLDecoder.decode(part.substring(split+1),StandardCharsets.UTF_8);
-            if(decoded.length()>2048||decoded.chars().anyMatch(c->c<32||c==127)||
-                decoded.matches("(?is).*(?:https?://|(?:access_token|refresh_token|id_token|client_secret|password|authorization|oauth_token|api_key|signature|session_id)\\s*=).*"))return false;
+            if(decoded.length()>2048||!retainablePart(decoded,false))return false;
         }
         return true;
     }
@@ -123,10 +143,9 @@ final class BrowserNavigationPolicy {
     private static boolean safeFragmentRoute(String route){
         if(route.startsWith("!/"))route=route.substring(1);
         if(!route.matches("/[\\p{L}\\p{N}_.~/-]{1,512}")||route.contains("//"))return false;
-        for(String segment:route.toLowerCase(Locale.ROOT).split("/"))
-            if(segment.equals(".")||segment.equals("..")||
-                segment.matches("oauth2?|auth|authorize|authorization|callback|sso|signin|sign-in|login|logout|token|password|reset|reset-password|verify|magic-link|session"))
-                return false;
+        if(PRIVATE_ROUTE.matcher(route.toLowerCase(Locale.ROOT)).find())return false;
+        for(String segment:route.split("/"))
+            if(segment.equals(".")||segment.equals(".."))return false;
         return true;
     }
     enum FailureKind { HTTP, CERTIFICATE, DNS, NETWORK, TIMEOUT, OTHER }
@@ -268,6 +287,16 @@ final class BrowserNavigationPolicy {
         String path=uri.getRawPath(),query=uri.getRawQuery(),fragment=uri.getRawFragment();
         return authority+(path==null||"/".equals(path)&&query==null&&fragment==null?"":path)+
             (query==null?"":"?"+query)+(fragment==null?"":"#"+fragment);
+    }
+    // A legacy session has no recovery record. Once present the parallel
+    // list must align with the whole regular-tab snapshot; only an explicit
+    // normal marker in the originating format can resume automatically.
+    static boolean bundleRecovery(boolean recorded,int tabCount,List<?> flags,int index){
+        return recorded&&(flags==null||flags.size()!=tabCount||index<0||index>=tabCount||
+            !Integer.valueOf(0).equals(flags.get(index)));
+    }
+    static boolean diskRecovery(boolean recorded,int tabCount,int flagCount,Object flag){
+        return recorded&&(tabCount!=flagCount||!Boolean.FALSE.equals(flag));
     }
     static boolean allowPopup(boolean gesture,boolean foreground,boolean hasRoom){
         return gesture&&foreground&&hasRoom;

@@ -39,6 +39,17 @@ def test_durable_recovery_flag_prevents_implicit_reload_after_recreation():
     assert 'putIntegerArrayList("renderer_recovery",recovery)' in SOURCE
 
 
+def test_both_regular_session_sources_use_the_typed_recovery_gate_before_restore():
+    state = section("ArrayList<String> restoredUrls=", "loadHomeWallpaper();")
+    assert 'saved.containsKey("renderer_recovery")' in state
+    assert "restoreTab(url,BrowserNavigationPolicy.bundleRecovery(hasRecovery,restoredUrls.size(),recovery,index))" in state
+    disk = section("private void restorePersistedTabs()", "private String currentCommittedPageLink()")
+    assert 'browserPrefs.contains("renderer_recovery")' in disk
+    assert "BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length()," in disk
+    assert "recovery.length()" in disk and "recovery.opt(i)" in disk
+    assert "recovery.optBoolean" not in disk
+
+
 def test_recovery_checkpoint_is_not_the_provisional_or_failed_location():
     commit = section("private void commitNewBrowserLocation(", "private static BrowserNavigationPolicy.FailureKind")
     assert "tab.priorCompletedRestoreUrl=tab.completedRestoreUrl;" in commit

@@ -54,6 +54,7 @@ public final class ElysiumOverlayService extends Service {
     private String lastInteraction="";
     private ScaleGestureDetector scale;
     private final Runnable observer=this::refresh;
+    private final Runnable viewportChanged=()->{if(alive&&registered)reposition();};
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChanged=(prefs,key)->ui.post(()->{
         if(!alive)return;
         if("visible".equals(key)&&!prefs.getBoolean("visible",false)){stopSelf();return;}
@@ -66,7 +67,7 @@ public final class ElysiumOverlayService extends Service {
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;cancelGesture(true);}
-            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction()))screenOn=true;
+            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){screenOn=true;reposition();}
             if(presence!=null)presence.setVisibility(screenOn?View.VISIBLE:View.GONE);
         }
     };
@@ -114,6 +115,12 @@ public final class ElysiumOverlayService extends Service {
             }
         });
         presence.setOnTouchListener(this::touch);
+        // Insets can change without a Configuration change. The view's own
+        // insets are local to the overlay, so re-read the full window metrics.
+        presence.setOnApplyWindowInsetsListener((view,insets)->{
+            ui.removeCallbacks(viewportChanged);ui.post(viewportChanged);
+            return view.onApplyWindowInsets(insets);
+        });
         layout=new WindowManager.LayoutParams(DesignSystem.dp(this,96),DesignSystem.dp(this,146),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         layout.gravity=Gravity.TOP|Gravity.LEFT;layout.setTitle("Elysium — Asterion Control");layout.alpha=.95f;calculateBounds();applyPlacement();
@@ -243,24 +250,42 @@ public final class ElysiumOverlayService extends Service {
     private void calculateBounds(){
         if(Build.VERSION.SDK_INT>=30){
             android.view.WindowMetrics metrics=windows.getCurrentWindowMetrics();Rect full=metrics.getBounds();
-            android.graphics.Insets insets=metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            WindowInsets current=metrics.getWindowInsets();
+            android.graphics.Insets insets=android.graphics.Insets.max(
+                current.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()),
+                current.getInsets(WindowInsets.Type.ime()));
             // LAYOUT_IN_SCREEN uses display coordinates. Android retains authority over protected surfaces.
             usable.set(insets.left,insets.top,Math.max(insets.left+1,full.width()-insets.right),Math.max(insets.top+1,full.height()-insets.bottom));
         }else{Point size=new Point();windows.getDefaultDisplay().getSize(size);usable.set(0,0,size.x,size.y);}
-        int margin=DesignSystem.dp(this,6);if(usable.width()>margin*2&&usable.height()>margin*2)usable.inset(margin,margin);
+        int margin=DesignSystem.dp(this,6),minimum=DesignSystem.dp(this,48);
+        usable.inset(Math.min(margin,Math.max(0,(usable.width()-minimum)/2)),
+            Math.min(margin,Math.max(0,(usable.height()-minimum)/2)));
     }
     private void applyPlacement(){
-        layout.width=placement.width(usable.width(),DesignSystem.dp(this,96));layout.height=placement.height(usable.height(),DesignSystem.dp(this,146));
-        layout.x=usable.left+placement.x(usable.width(),layout.width);layout.y=usable.top+placement.y(usable.height(),layout.height);
+        ElysiumPlacement.Frame frame=placement.fit(usable.width(),usable.height(),
+            DesignSystem.dp(this,96),DesignSystem.dp(this,146),DesignSystem.dp(this,48));
+        layout.width=frame.width();layout.height=frame.height();
+        layout.x=usable.left+frame.x();layout.y=usable.top+frame.y();
     }
     private void reposition(){
-        if(presence==null||layout==null)return;calculateBounds();applyPlacement();
+        if(presence==null||layout==null)return;
+        Rect previous=new Rect(usable);
+        int x=layout.x,y=layout.y,width=layout.width,height=layout.height;
+        calculateBounds();
+        if(!usable.equals(previous))cancelGesture(false);
+        applyPlacement();
+        // Window updates may themselves deliver insets. Never feed an
+        // unchanged frame back into WindowManager.
+        if(layout.x==x&&layout.y==y&&layout.width==width&&layout.height==height)return;
         try{if(presence.isAttachedToWindow())windows.updateViewLayout(presence,layout);}catch(RuntimeException revoked){hide();}
     }
     private boolean moveTo(int x,int y) {
         ElysiumPlacement previous=placement;
         int oldX=layout.x,oldY=layout.y;
-        placement=placement.move(x-usable.left,y-usable.top,usable.width(),usable.height(),layout.width,layout.height);
+        // Touch deltas are absolute from DOWN, not incremental from the last
+        // rounded frame. Backtracking to the original pixel restores its anchor.
+        ElysiumPlacement basis=gesture==null?previous:gesture.original;
+        placement=basis.move(x-usable.left,y-usable.top,usable.width(),usable.height(),layout.width,layout.height);
         applyPlacement();
         // Keep the exact normalized anchor when clamping changed no pixels.
         if(layout.x==oldX&&layout.y==oldY){placement=previous;return false;}

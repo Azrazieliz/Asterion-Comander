@@ -238,6 +238,128 @@ class DirtyReceiptRecoveryTest(unittest.TestCase):
         self.assertFalse((self.base/'receipt-recovery').exists())
         self.assertEqual(git(self.worker,'status','--porcelain'),'')
 
+    def _health_fixture(self):
+        from contextlib import ExitStack
+        ctx=ExitStack()
+        self.addCleanup(ctx.close)
+        self.health_file=self.base/'test-health.json'
+        self.old='2026-12-10T09:30:00+00:00'
+        self.now='2026-12-12T10:15:00+00:00'
+        ctx.enter_context(patch.object(bridge,'ROOT',self.worker))
+        ctx.enter_context(patch.object(bridge,'_RECONCILE_CURSOR',None))
+        ctx.enter_context(patch.object(bridge,'HEALTH',self.health_file))
+        ctx.enter_context(patch.object(bridge,'HEALTH_STATE',dict(
+            phase='starting',last_publish_utc=self.old,pending_count=None,inflight_id=None,
+            consecutive_errors=0,last_sync_utc=None)))
+        ctx.enter_context(patch.object(bridge,'_utc_now',side_effect=lambda:self.now))
+        dispatch=ctx.enter_context(patch.object(bridge,'run',side_effect=AssertionError('no native dispatch')))
+        self.addCleanup(dispatch.assert_not_called)
+        ctx.enter_context(patch.object(bridge,'ensure_agent',side_effect=AssertionError('no device probes')))
+        self.receipt=self.worker/'results'/'test-job.json'
+        self.completed={'id':'test-job','ok':True,'status':'complete','result':{'exit_code':0}}
+        self.receipt.write_text(json.dumps(self.completed),encoding='utf8')
+
+    def test_quiet_cycle_reports_only_true_recovery_publication(self):
+        self._health_fixture()
+        self.assertEqual(bridge.cycle('offline'),0)
+        self.assertEqual(json.loads(git(self.bare,'show','main:results/test-job.json')),self.completed)
+        health=json.loads(self.health_file.read_text())
+        self.assertEqual(health['last_publish_utc'],self.now)
+        self.assertEqual(health['pending_count'],0)
+        previously=self.now
+        self.now='2026-12-12T11:55:00+00:00'
+        self.assertEqual(bridge.cycle('offline'),0)
+        health=json.loads(self.health_file.read_text())
+        self.assertEqual(health['last_publish_utc'],previously)
+        self.assertEqual(health['last_sync_utc'],self.now)
+
+    def test_exhausted_push_only_records_publication_on_later_recovery(self):
+        self._health_fixture()
+        original=bridge.git
+        def unavailable(*args,**kwargs):
+            if args[0]=='push':raise RuntimeError('simulated unavailable transport')
+            return original(*args,**kwargs)
+        with patch.object(bridge,'git',side_effect=unavailable),patch.object(bridge.time,'sleep'):
+            with self.assertRaisesRegex(RuntimeError,'simulated unavailable'):
+                bridge.cycle('offline')
+        self.assertEqual(json.loads(self.health_file.read_text())['last_publish_utc'],self.old)
+        self.assertEqual(git(self.worker,'status','--porcelain'),'')
+        self.assertEqual(git(self.worker,'rev-list','--count','origin/main..HEAD'),'1')
+        self.assertEqual(json.loads(git(self.bare,'show','main:results/test-job.json'))['status'],'accepted')
+        self.now='2026-12-12T11:55:00+00:00'
+        self.assertEqual(bridge.cycle('offline'),0)
+        self.assertEqual(json.loads(git(self.bare,'show','main:results/test-job.json')),self.completed)
+        self.assertEqual(json.loads(self.health_file.read_text())['last_publish_utc'],self.now)
+
+    def test_startup_recovery_records_ack_not_time_of_later_poll(self):
+        self._health_fixture()
+        with patch.object(bridge,'URL',git(self.worker,'remote','get-url','origin')):
+            bridge.setup()
+        self.assertEqual(json.loads(git(self.bare,'show','main:results/test-job.json')),self.completed)
+        recovered=self.now
+        self.now='2026-12-12T11:55:00+00:00'
+        self.assertEqual(bridge.cycle('offline'),0)
+        self.assertEqual(json.loads(self.health_file.read_text())['last_publish_utc'],recovered)
+
+    def test_competing_terminal_is_not_this_workers_publication(self):
+        self._health_fixture()
+        # Seed a prior terminal so no earlier job is executed. A status
+        # fixture creates one more local receipt while this cycle is active.
+        git(self.worker,'add','results')
+        git(self.worker,'commit','-m','Initial local terminal')
+        git(self.worker,'push')
+        git(self.publisher,'pull','--ff-only')
+        rival={'id':'already-published','status':'error','ok':False}
+        local=Path('results/already-published.json')
+        original=bridge.publish
+        def competing(paths):
+            (self.publisher/local).write_text(json.dumps(rival))
+            git(self.publisher,'add','results')
+            git(self.publisher,'commit','-m','Other worker terminal')
+            git(self.publisher,'push')
+            return original(paths)
+        def local_terminal(*a,**kw):
+            (self.worker/local).write_text(json.dumps(dict(self.completed,id=rival['id'])))
+            return [local]
+        with patch.object(bridge,'outstanding_jobs',return_value=[(self.worker/local,{'id':rival['id']})]), \
+             patch.object(bridge,'ensure_agent',return_value={'ok':True}), \
+             patch.object(bridge,'reconcile_jobs',side_effect=local_terminal), \
+             patch.object(bridge,'publish',side_effect=competing):
+            self.assertEqual(bridge.cycle('offline'),0)
+        self.assertEqual(json.loads((self.worker/local).read_text()),rival)
+        self.assertEqual(json.loads(git(self.bare,'show','main:'+local.as_posix())),rival)
+        self.assertEqual(json.loads(self.health_file.read_text())['last_publish_utc'],self.old)
+
+    def test_lost_reply_records_origin_confirmation_without_another_push(self):
+        self._health_fixture()
+        original=bridge.git
+        pushes=[]
+        def lose_reply(*args,**kwargs):
+            result=original(*args,**kwargs)
+            if args[0]=='push':
+                pushes.append(git(self.worker,'rev-parse','HEAD'))
+                self.now='2026-12-12T10:16:00+00:00'
+                raise RuntimeError('simulated dropped acknowledgement')
+            return result
+        with patch.object(bridge,'git',side_effect=lose_reply),patch.object(bridge.time,'sleep'):
+            self.assertEqual(bridge.cycle('offline'),0)
+        self.assertEqual(pushes,[git(self.bare,'rev-parse','main')])
+        self.assertEqual(json.loads(self.health_file.read_text())['last_publish_utc'],self.now)
+
+    def test_terminal_appearing_after_sync_is_reported_without_waiting_for_another_poll(self):
+        self._health_fixture()
+        git(self.worker,'add','results')
+        git(self.worker,'commit','-m','Initial local terminal')
+        git(self.worker,'push')
+        original=bridge.recover_unpublished
+        extra=dict(self.completed,id='late-terminal')
+        def late_receipt():
+            (self.worker/'results'/'late-terminal.json').write_text(json.dumps(extra))
+            return original()
+        with patch.object(bridge,'recover_unpublished',side_effect=late_receipt):
+            self.assertEqual(bridge.cycle('offline'),0)
+        self.assertEqual(json.loads(git(self.bare,'show','main:results/late-terminal.json')),extra)
+        self.assertEqual(json.loads(self.health_file.read_text())['last_publish_utc'],self.now)
 
 if __name__=='__main__':
     unittest.main()
