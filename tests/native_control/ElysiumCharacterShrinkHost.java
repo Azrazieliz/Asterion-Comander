@@ -9,6 +9,22 @@ public final class ElysiumCharacterShrinkHost {
         var base=ElysiumCharacter.project(0,request);
         if(!selection.accept(request,base)||base.mode()!=ElysiumCharacter.MODEL)
             throw new AssertionError("Shrunk JNI host did not display the signed input");
+        if(args.length==2&&args[1].equals("resources")){
+            if(!base.timeline().clips().isEmpty()||base.width()!=416||base.height()!=576
+                    ||base.argb()[288*416+208]!=0xffff0000||base.argb()[0]!=0)
+                throw new AssertionError("Original GLB geometry or authored color was not projected");
+            var angled=selection.viewAt(1);
+            var view=ElysiumCharacter.project(0,angled);
+            if(!selection.accept(angled,view)||java.util.Arrays.equals(base.argb(),view.argb()))
+                throw new AssertionError("Original GLB did not turn");
+            var plate=selection.switchTo(ElysiumCharacter.PLATE,0);
+            var png=ElysiumCharacter.project(0,plate);
+            if(!selection.accept(plate,png)||png.width()!=3||png.height()!=2||!java.util.Arrays.equals(
+                    png.argb(),new int[]{0xffff0000,0xff00ff00,0xff0000ff,0xff00ffff,0xffff00ff,0}))
+                throw new AssertionError("Original PNG color cells or alpha changed");
+            System.out.println("K01 actual JNI: signed multi-chunk GLB, owner turn, all original PNG color cells and alpha PASS");
+            return;
+        }
         var key=selection.selectKey(0,1);
         var selected=ElysiumCharacter.project(0,key);
         if(!selection.accept(key,selected)||!selected.timeline().sourceTime().equals("3/2")

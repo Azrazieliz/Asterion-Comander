@@ -1118,6 +1118,7 @@ def _resume_export_prefix(output,route,meta,row,offset,opened,stage_key,cancel,r
         if output.read(length)!=chunk:
             require_destination()
             output.seek(start)
+            if cancel.is_set():raise InterruptedError("Cancelled")
             output.write(chunk)
             repaired=True
         checksum.update(chunk)
@@ -1218,6 +1219,9 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 else:
                     if row.get("bytes_sent",0)>0:
                         raise ValueError("Retained partial bytes unavailable")
+                    # Destination checks and journal writes can block. Honor
+                    # a stop immediately before each staging mutation.
+                    if cancel.is_set():raise InterruptedError("Cancelled")
                     fd=os.open(part,flags,0o600)
                 with os.fdopen(fd,"r+b") as output:
                     opened=os.fstat(output.fileno())
@@ -1236,6 +1240,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                     # Bytes past the retained checkpoint were not committed
                     # to the journal. Recover from the exact durable offset.
                     if opened.st_size>offset:
+                        if cancel.is_set():raise InterruptedError("Cancelled")
                         output.truncate(offset);output.flush();os.fsync(output.fileno())
                     output.seek(offset)
                     while offset<size:
@@ -1244,6 +1249,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                         chunk=_read_export_chunk(route,meta,offset,length)
                         if cancel.is_set():raise InterruptedError("Cancelled")
                         require_destination()
+                        if cancel.is_set():raise InterruptedError("Cancelled")
                         output.write(chunk);output.flush();os.fsync(output.fileno())
                         checksum.update(chunk);offset+=len(chunk)
                         _update(key,bytes_sent=offset,transport=route.route,prefix_sha256=checksum.hexdigest())

@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -551,6 +552,87 @@ def test_repeat_receive_does_not_resume_after_uncertain_reply(receiver,tmp_path,
     assert peer.routes==previous and not dest.exists()
     assert receive(dest,expected_id=first["id"])["state"]=="completed"
     assert dest.read_bytes()==DATA
+
+@pytest.mark.parametrize("requested", [0, 1, 2, 3], ids=["before-create", "first", "body", "tail"])
+def test_stop_during_destination_check_preserves_last_written_range(
+        receiver, tmp_path, monkeypatch, requested):
+    peer, receive = receiver
+    dest = tmp_path / "stop-before-write.bin"
+    ident = t.export_receive_id(ID, dest)
+    part = tmp_path / (".asterion-export-" + ident + ".part")
+    parent_key = t._receive_parent_key
+    stops = []
+
+    def during_directory_lookup(parent):
+        identity = parent_key(parent)
+        # Deliver an ordinary Stop while the selected directory is being
+        # checked, after the list or a valid range arrived but before disk I/O.
+        if not stops and len(peer.offsets) == requested and peer.routes:
+            row = t.transfer_status(ident)
+            if row["state"] == "transferring":
+                stops.append(t.cancel_transfer(ident))
+        return identity
+
+    monkeypatch.setattr(t, "_receive_parent_key", during_directory_lookup)
+    observed = receive(dest)
+    assert stops == [{"ok": True, "state": "cancelling"}]
+    assert not dest.exists() and peer.offsets == [0, t.CHUNK, 2 * t.CHUNK][:requested]
+    assert observed["state"] == "outcome_unknown" and "Cancelled" in observed["error"]
+    t._jobs.clear()
+    saved = t.transfer_status(ident)
+    assert not saved["worker_active"] and not saved.get("result")
+    retained = DATA[:max(requested - 1, 0) * t.CHUNK]
+    assert saved["bytes_sent"] == observed["bytes_sent"] == len(retained)
+    if requested:
+        assert part.read_bytes() == retained
+        assert saved["prefix_sha256"] == hashlib.sha256(retained).hexdigest()
+    else:
+        assert not part.exists()
+
+
+@pytest.mark.parametrize("repair", [False, True], ids=["uncommitted-tail", "prefix-repair"])
+def test_stop_during_staging_recovery_leaves_existing_bytes_intact(
+        receiver, tmp_path, monkeypatch, repair):
+    peer, receive = receiver
+    dest = tmp_path / "stop-during-recovery.bin"
+    ident = t.export_receive_id(ID, dest)
+    part = tmp_path / (".asterion-export-" + ident + ".part")
+    # Seed a local worker interruption: the original staged object either
+    # had an extra flushed range, or needs a repair of its committed prefix.
+    original = DATA[:t.CHUNK]
+    staged = (b"x" + original[1:]) if repair else DATA[:2 * t.CHUNK]
+    part.write_bytes(staged)
+    journal.save_transfer_receipt({
+        "id": ident, "direction": "phone_to_pc", "state": "outcome_unknown", "export_id": ID,
+        "pairing_key": t._pairing_key(PAIR), "destination_parent_key": t._receive_parent_key(tmp_path),
+        "destination_key": hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest(),
+        "bytes_sent": t.CHUNK, "size": len(DATA), "sha256": SHA,
+        "staging_file_key": t._file_object_key(part.stat()),
+        "prefix_sha256": hashlib.sha256(original).hexdigest(),
+    })
+    stops = []
+    parent_key, update = t._receive_parent_key, t._update
+
+    def stop_before_repair(parent):
+        identity = parent_key(parent)
+        if repair and not stops and peer.offsets:
+            stops.append(t.cancel_transfer(ident))
+        return identity
+
+    def stop_before_truncate(key, **values):
+        update(key, **values)
+        if not repair and not stops and "recovered_bytes" in values:
+            stops.append(t.cancel_transfer(ident))
+
+    monkeypatch.setattr(t, "_receive_parent_key", stop_before_repair)
+    monkeypatch.setattr(t, "_update", stop_before_truncate)
+    row = receive(dest, expected_id=ident)
+    assert stops == [{"ok": True, "state": "cancelling"}]
+    assert row["state"] == "outcome_unknown" and "Cancelled" in row["error"]
+    assert row["bytes_sent"] == t.CHUNK and not dest.exists()
+    assert peer.offsets == ([0] if repair else [])
+    assert part.read_bytes() == staged
+
 
 @pytest.mark.parametrize("released", [False, True], ids=["before-release", "after-release"])
 def test_stop_during_destination_check_respects_local_publication_boundary(

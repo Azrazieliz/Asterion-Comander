@@ -46,6 +46,18 @@ public final class ElysiumCharacterPickerHost {
             check(screen.resolver.opens==1&&screen.resolver.closed==1&&screen.resolver.mode.equals("r"),"descriptor lifetime");
             var first=picker.selected();
             int[] initial=picker.image().argb;
+            if(args.length==2&&args[1].equals("resources")){
+                check(initial[288*416+208]==0xffff0000&&initial[0]==0&&first.timeline().clips().isEmpty(),
+                    "picker did not bind the authored GLB");
+                picker.display(first,ElysiumCharacter.PLATE,0);dispatch(screen);
+                check(java.util.Arrays.equals(picker.image().argb,
+                    new int[]{0xffff0000,0xff00ff00,0xff0000ff,0xff00ffff,0xffff00ff,0}),"bitmap did not bind original PNG");
+                check(screen.resolver.opens==2&&screen.resolver.closed==2,"resource projection leaked a descriptor");
+                picker.stop();
+                check(picker.image()==null&&picker.selected()==null,"resource image survived stop");
+                System.out.println("K01 picker doubles + actual JNI: GLB and PNG byte-backed view switching PASS");
+                return;
+            }
             new ElysiumCharacterSheetHost(picker).sample(first,750);dispatch(screen);
             check(picker.selected().timeline().seconds()==1.5&&!java.util.Arrays.equals(initial,picker.image().argb),
                 "signed phase not materialized in picker");

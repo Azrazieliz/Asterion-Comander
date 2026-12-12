@@ -161,20 +161,39 @@ struct Selection{identity:String,model:String,plate:String,form:String}
 
 // The renderer can only resolve actual resources in this signed revision.
 // Aggregate counts are bounded even when the file repeats one tiny texture many times.
+#[derive(Clone,Copy)]
+struct Resource<'a>{id:&'a str,size:u64,sha:&'a str}
 struct Resources<'a,'b>{doc:&'a Document<'b>,left:Cell<usize>,calls:Cell<u32>}
 impl Resources<'_,'_>{
-    fn fetch(&self,id:&str,limit:usize)->Result<Vec<u8>>{
-        self.calls.set(self.calls.get().checked_sub(1).ok_or(INVALID)?);
+    // A valid document signature alone does not establish that its selected
+    // representation and the separate owned byte record agree. Bind both
+    // before offering that view, but fetch bytes only if actually rendered.
+    fn binding<'a>(&self,native:&'a Value,mode:i32)->Result<Option<Resource<'a>>>{
+        let Some(reference)=native.get("resource")else{return Ok(None);};
+        let id=text(reference)?;
         let meta=self.doc.read(id,"native:resource")?;
-        let size=meta["size"].as_u64().filter(|&n|n>0&&n<=limit.min(self.left.get()) as u64).ok_or(INVALID)?;
-        self.left.set(self.left.get()-size as usize);
-        let raw=host::range(self.doc.id,id,0,size).map_err(|_|INVALID)?;
+        let size=meta["size"].as_u64().filter(|n|*n>0&&*n<=ASSET_BYTES as u64).ok_or(INVALID)?;
+        let sha=text(&native["sha256"])?;
+        let mime=text(&native["mime"])?;
+        require(native["bytes"]==size&&meta["sha256"]==sha&&meta["mime"]==mime&&
+            sha.len()==64&&sha.bytes().all(|c|c.is_ascii_digit()||matches!(c,b'a'..=b'f'))&&
+            ((mode==MODEL&&mime=="model/gltf-binary")||(mode==PLATE&&mime.starts_with("image/"))),INVALID)?;
+        Ok(Some(Resource{id,size,sha}))
+    }
+    fn fetch(&self,source:Resource<'_>,limit:usize)->Result<Vec<u8>>{
+        self.calls.set(self.calls.get().checked_sub(1).ok_or(INVALID)?);
+        require(source.size>0&&source.size<=limit.min(self.left.get()) as u64,INVALID)?;
+        self.left.set(self.left.get()-source.size as usize);
+        let raw=host::range(self.doc.id,source.id,0,source.size).map_err(|_|INVALID)?;
         self.doc.signal.check()?;
-        require(raw.len() as u64==size&&text(&meta["sha256"])?==format!("{:x}",Sha256::digest(&raw)),INVALID)?;
+        require(raw.len() as u64==source.size&&source.sha==format!("{:x}",Sha256::digest(&raw)),INVALID)?;
         Ok(raw)
     }
     fn resolve(&self,id:&str,limit:usize,_:&AtomicBool)->asterion_store::Result<Vec<u8>>{
-        self.fetch(id,limit).map_err(Into::into)
+        require(self.calls.get()!=0,INVALID)?;
+        let meta=self.doc.read(id,"native:resource")?;
+        let source=Resource{id,size:meta["size"].as_u64().ok_or(INVALID)?,sha:text(&meta["sha256"])?};
+        self.fetch(source,limit).map_err(Into::into)
     }
 }
 
@@ -246,10 +265,13 @@ fn can_model(native:&Value)->bool{
     }
 }
 
-fn draw_plate(native:&Value,resources:&Resources<'_,'_>)->Result<Pixels>{
+fn draw_plate(native:&Value,resources:&Resources<'_,'_>,binding:Option<Resource<'_>>)->Result<Pixels>{
     let extent=plate_extent(native)?;
     let (raster,_,_)=neutral_view::rasterize_illustration_bounded(native,Some(extent),
-        &|id,limit,cancel|resources.resolve(id,limit,cancel),&resources.doc.signal.cancel,
+        &|id,limit,cancel|match binding{
+            Some(source) if source.id==id=>resources.fetch(source,limit).map_err(Into::into),
+            _=>resources.resolve(id,limit,cancel),
+        },&resources.doc.signal.cancel,
         MEMORY as u64,450_000_000).map_err(|_|UNAVAILABLE)?;
     // A solid sheet, even an opaque one, is not a displayed character.
     require(raster.as_raw().chunks_exact(4).any(|p|p!=&raster.as_raw()[..4]),UNAVAILABLE)?;
@@ -326,16 +348,15 @@ impl Sample<'_>{
     }
 }
 
-fn draw_model(id:&str,native:&Value,resources:&Resources<'_,'_>,yaw:f32,sample:Sample<'_>)->Result<(Pixels,Timeline)>{
+fn draw_model(id:&str,native:&Value,resources:&Resources<'_,'_>,binding:Option<Resource<'_>>,yaw:f32,sample:Sample<'_>)->Result<(Pixels,Timeline)>{
     require(can_model(native),UNAVAILABLE)?;
     let cancel=&resources.doc.signal.cancel;
     let budget=RenderBudget{resource_bytes:ASSET_BYTES,decoded_bytes:MEMORY,
         vertices:250_000,triangles:500_000,texture_pixels:8_388_608,
         fragment_work:100_000_000,nodes:4096};
     let origin=json!({"address":id,"revision":resources.doc.revision,"namespace":resources.doc.namespace});
-    let asset=if let Some(source)=native.get("resource"){
-        let raw=resources.fetch(text(source)?,ASSET_BYTES)?;
-        require(native["bytes"]==raw.len()&&native["sha256"]==format!("{:x}",Sha256::digest(&raw)),INVALID)?;
+    let asset=if let Some(source)=binding{
+        let raw=resources.fetch(source,ASSET_BYTES)?;
         NativeAsset::load(&raw,native,origin,&budget,cancel)
     }else{
         NativeAsset::from_mesh_resources(native,origin,&budget,&|id,limit,c|resources.resolve(id,limit,c),cancel)
@@ -368,12 +389,18 @@ fn project(path:&Path,mode:i32,pin:&str,yaw:f32,sample:Sample<'_>,signal:&Signal
     let plate=doc.read(&selected.plate,"native:representation")?;
     let model=doc.read(&selected.model,"native:representation")?;
     let resources=Resources{doc:&doc,left:Cell::new(ASSET_BYTES),calls:Cell::new(32)};
+    let plate_source=resources.binding(&plate,PLATE);
+    let model_source=resources.binding(&model,MODEL);
+    signal.check()?;
+    // A mismatched selected resource never silently becomes a different view.
+    let model_supported=can_model(&model);
+    if mode==PLATE{plate_source?;}else if model_supported{model_source?;}
     let mut candidates=0;
-    if plate_extent(&plate).is_ok(){candidates|=PLATE;}
-    if can_model(&model){candidates|=MODEL;}
+    if plate_source.is_ok()&&plate_extent(&plate).is_ok(){candidates|=PLATE;}
+    if model_source.is_ok()&&model_supported{candidates|=MODEL;}
     signal.check()?;
     let model_result=if mode!=PLATE&&candidates&MODEL!=0{
-        draw_model(&selected.model,&model,&resources,yaw,sample)
+        draw_model(&selected.model,&model,&resources,model_source?,yaw,sample)
     }else{
         Err(UNAVAILABLE)
     };
@@ -384,7 +411,7 @@ fn project(path:&Path,mode:i32,pin:&str,yaw:f32,sample:Sample<'_>,signal:&Signal
             // A missing model capability isn't evidence of a rig. Only genuine
             // canonical artwork can substitute, never a projected placeholder.
             if mode==AUTO{candidates&=!MODEL;}
-            (PLATE,selected.plate,draw_plate(&plate,&resources)?,Timeline::absent())
+            (PLATE,selected.plate,draw_plate(&plate,&resources,plate_source?)?,Timeline::absent())
         },
         Err(message)=>return Err(message),
     };

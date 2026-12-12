@@ -60,6 +60,129 @@ fn fixture(path:&Path,change:impl FnOnce(&mut Value)){
     asterion_store::native_construct::construct(&request,&AtomicBool::new(false)).unwrap();
 }
 
+// A 3x2 true-color PNG: red, green, blue; cyan, magenta, transparent.
+// Stored DEFLATE block, no decoder or test dependency needed to author it.
+const PLATE_PNG:&[u8]=&[
+    137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,3,0,0,0,2,8,6,0,0,0,157,
+    116,102,26,0,0,0,37,73,68,65,84,120,1,1,26,0,229,255,0,255,0,0,255,0,255,0,255,0,0,255,
+    255,0,0,255,255,255,255,0,255,255,0,0,0,0,162,119,11,245,233,170,208,243,0,0,0,0,73,69,78,68,
+    174,66,96,130
+];
+fn signed_surface_glb()->Vec<u8>{
+    let mut buffer=Vec::new();
+    for position in [-1f32,-1.,0.,1.,-1.,0.,0.2,1.,0.]{buffer.extend(position.to_le_bytes());}
+    for index in 0u32..3{buffer.extend(index.to_le_bytes());}
+    let mut scene=serde_json::to_vec(&json!({
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+        "nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+        "buffers":[{"byteLength":buffer.len()}],"bufferViews":[
+            {"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},
+            {"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}],
+        "extensionsUsed":["KHR_materials_unlit"],
+        "materials":[{"extensions":{"KHR_materials_unlit":{}},"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}]
+    })).unwrap();
+    while scene.len()%4!=0{scene.push(b' ');}
+    let mut out=b"glTF".to_vec();
+    out.extend(2u32.to_le_bytes());out.extend(((28+scene.len()+buffer.len())as u32).to_le_bytes());
+    for (tag,bytes) in [(0x4e4f534au32,scene),(0x004e4942u32,buffer)]{
+        out.extend((bytes.len()as u32).to_le_bytes());out.extend(tag.to_le_bytes());out.extend(bytes);
+    }
+    out
+}
+fn add_resource(q:&mut Value,id:&str,mime:&str,raw:&[u8])->Value{
+    use asterion_store::neutral::{ChunkKind,Digest as ChunkDigest};
+    let mut references=Vec::new();
+    // Force range assembly across real native chunks, inside the GLB and PNG.
+    let (a,b)=raw.split_at(raw.len()/2);
+    for bytes in [a,b]{
+        let hash=ChunkDigest::chunk(ChunkKind::NATIVE,bytes).to_string();
+        q["ownedRoots"].as_array_mut().unwrap().push(json!(hash));
+        q["chunks"].as_array_mut().unwrap().push(json!({"kind":ChunkKind::NATIVE.0,
+            "bytes":bytes,"expectedSha256":format!("{:x}",Sha256::digest(bytes))}));
+        references.push(json!({"chunk":hash,"kind":ChunkKind::NATIVE.0,"bytes":bytes.len()}));
+    }
+    let sha=format!("{:x}",Sha256::digest(raw));
+    q["records"]["objects"][id]=json!({"id":id,"kind":"Object","type":"native:resource","authority":NS,
+        "payload":{"mime":mime,"size":raw.len(),"sha256":sha,"chunks":references}});
+    json!({"resource":id,"mime":mime,"bytes":raw.len(),"sha256":sha})
+}
+fn binary_fixture(path:&Path,change:impl FnOnce(&mut Value)){
+    fixture(path,|q|{
+        let mut model=add_resource(q,&object(7),"model/gltf-binary",&signed_surface_glb());
+        model["frame"]=json!("native");model["units"]=json!("m");
+        let mut plate=add_resource(q,&object(8),"image/png",PLATE_PNG);
+        plate["width"]=json!(3);plate["height"]=json!(2);plate["independent"]=json!(true);
+        plate["palette"]=json!([{"rgb":[255,0,0]}]);plate["legend"]=json!([{"text":"Synthetic color cells"}]);
+        q["records"]["objects"][object(3)]["payload"]=model;
+        q["records"]["objects"][object(4)]["payload"]=plate;
+        change(q);
+    });
+}
+
+#[test]
+fn binary_resources_render_original_glb_and_png_across_chunks(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("assets.asterion");
+    binary_fixture(&path,|_|{});
+    let before=fs::read(&path).unwrap();
+    let c=Signal::default();
+    let first=display(&path,AUTO,"",0.,&c).unwrap();
+    assert_eq!(first.mode,MODEL);
+    assert_eq!(first.candidates,MODEL|PLATE);
+    assert_eq!(first.pixels.argb[288*416+208]as u32,0xffff0000);
+    assert!(first.pixels.argb[0]==0&&first.timeline.windows.is_empty());
+    let turned=display(&path,MODEL,&first.revision,0.5,&c).unwrap();
+    assert!(turned.pixels.argb!=first.pixels.argb);
+    let drawing=display(&path,PLATE,&first.revision,0.,&c).unwrap();
+    assert_eq!((drawing.pixels.width,drawing.pixels.height),(3,2));
+    assert_eq!(drawing.pixels.argb.iter().map(|n|*n as u32).collect::<Vec<_>>(),
+        [0xffff0000,0xff00ff00,0xff0000ff,0xff00ffff,0xffff00ff,0]);
+    assert_eq!(fs::read(&path).unwrap(),before);
+    assert_eq!(c.host.load(Ordering::Acquire),0);
+}
+
+#[test]
+fn binary_resources_refuse_mismatched_canonical_image_binding(){
+    let dir=tempfile::tempdir().unwrap();
+    let mut incorrectly_shown=Vec::new();
+    for (field,wrong) in [("sha256",json!("0".repeat(64))),("bytes",json!(PLATE_PNG.len()+1)),("mime",json!("image/jpeg"))]{
+        let path=dir.path().join(format!("stale-{field}.asterion"));
+        binary_fixture(&path,|q|q["records"]["objects"][object(4)]["payload"][field]=wrong);
+        let c=Signal::default();
+        let model=display(&path,AUTO,"",0.,&c).unwrap();
+        assert_eq!(model.mode,MODEL);
+        if display(&path,PLATE,&model.revision,0.,&c).is_ok()||model.candidates&PLATE!=0{incorrectly_shown.push(field);}
+        assert_eq!(c.host.load(Ordering::Acquire),0);
+    }
+    assert!(incorrectly_shown.is_empty(),"canonical image ignored signed mismatches: {incorrectly_shown:?}");
+}
+
+#[test]
+fn binary_resources_require_matching_glb_media_type(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("mislabeled-glb.asterion");
+    binary_fixture(&path,|q|q["records"]["objects"][object(7)]["payload"]["mime"]=json!("image/png"));
+    let c=Signal::default();
+    let attempted=display(&path,AUTO,"",0.,&c);
+    assert!(!attempted.is_ok_and(|v|v.mode==MODEL),"a GLB was displayed from a signed image resource");
+    assert_eq!(c.host.load(Ordering::Acquire),0);
+}
+
+#[test]
+fn binary_resources_matching_declarations_are_not_proof_of_original_bytes(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("stale-pair.asterion");
+    binary_fixture(&path,|q|for n in [4,8]{
+        q["records"]["objects"][object(n)]["payload"]["sha256"]=json!("0".repeat(64));
+    });
+    let c=Signal::default();
+    let model=display(&path,AUTO,"",0.,&c).unwrap();
+    assert!(display(&path,PLATE,&model.revision,0.,&c).is_err(),
+        "matching stale records must not replace the original byte check");
+    assert_eq!(c.host.load(Ordering::Acquire),0);
+}
+
 #[test]
 fn signed_geometry_and_plate_are_distinct_exact_surfaces_and_never_edited(){
     let dir=tempfile::tempdir().unwrap();
@@ -128,13 +251,28 @@ fn mismatched_signed_identity_and_unsupported_policy_never_render(){
 #[test]
 #[ignore="Run after cargo build --lib, setting CONTROL_CHARACTER_TEST_LIBRARY to the absolute cdylib path"]
 fn jni_projects_the_selected_document_without_a_source_path_in_java(){
-    let library=PathBuf::from(std::env::var("CONTROL_CHARACTER_TEST_LIBRARY").unwrap()).canonicalize().unwrap();
-    let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir=tempfile::tempdir().unwrap();
     let path=dir.path().join("stdin.asterion");
     signed_timeline(&path);
+    run_jni(&path,&[]);
+}
+
+#[test]
+#[ignore="Run after cargo build --lib, setting CONTROL_CHARACTER_TEST_LIBRARY to the absolute cdylib path"]
+fn jni_projects_bound_binary_resources_from_one_descriptor(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("chunks.asterion");
+    binary_fixture(&path,|_|{});
+    let before=fs::read(&path).unwrap();
+    run_jni(&path,&["resources"]);
+    assert_eq!(fs::read(&path).unwrap(),before);
+}
+
+fn run_jni(path:&Path,options:&[&str]){
+    let library=PathBuf::from(std::env::var("CONTROL_CHARACTER_TEST_LIBRARY").unwrap()).canonicalize().unwrap();
+    let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let run=Command::new("python3").arg(root.join("tests/native_control/test_elysium_character.py"))
-        .arg(library).stdin(Stdio::from(fs::File::open(&path).unwrap())).status().unwrap();
+        .arg(library).args(options).stdin(Stdio::from(fs::File::open(path).unwrap())).status().unwrap();
     assert!(run.success());
 }
 

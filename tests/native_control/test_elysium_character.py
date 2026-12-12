@@ -201,7 +201,7 @@ final class ElysiumCharacterSheetHost {
 """ + activity[start:end] + "}"
 
 
-def run_shrunk(out, library, r8, defaults):
+def run_shrunk(out, library, r8, defaults, *options):
     # Optional integration proof, not an APK or a replacement for Android QA.
     # Include the real production class tree, but NOT the normal test classes:
     # their explicit Frame constructor calls would hide a missing JNI keep rule.
@@ -223,11 +223,13 @@ def run_shrunk(out, library, r8, defaults):
                     "--lib", java_home, "--pg-conf", defaults, "--pg-conf", ROOT / "android/app/proguard-rules.pro",
                     "--pg-conf", harness, "--output", shrunk, source],
                    stdin=subprocess.DEVNULL, check=True, timeout=90)
-    subprocess.run(["java", "-cp", shrunk, "com.asterion.control.ElysiumCharacterShrinkHost", library],
+    subprocess.run(["java", "-cp", shrunk, "com.asterion.control.ElysiumCharacterShrinkHost", library, *options],
                    check=True, timeout=60)
 
 
-def run_host(out, library=None):
+def run_host(out, library=None, *options):
+    if options and (options != ("resources",) or not library):
+        raise ValueError("Unexpected K01 fixture")
     files = []
     doubles = dict(DOUBLES)
     doubles["com/asterion/control/ElysiumCharacterSheetHost.java"] = motion_dialog_source()
@@ -241,13 +243,14 @@ def run_host(out, library=None):
                     HERE / "ElysiumCharacterHost.java", HERE / "ElysiumCharacterPickerHost.java",
                     HERE / "ElysiumCharacterShrinkHost.java"],
                    check=True, stdin=subprocess.DEVNULL)
-    for cls in ["ElysiumCharacterHost", "ElysiumCharacterPickerHost"]:
+    primary = "ElysiumCharacterShrinkHost" if options else "ElysiumCharacterHost"
+    for cls in [primary, "ElysiumCharacterPickerHost"]:
         command = ["java", "-cp", str(out), "com.asterion.control." + cls]
         if library:
-            command.append(library)
+            command.extend([library, *options])
         subprocess.run(command, check=True, timeout=60)
     if library and (r8 := os.environ.get("CONTROL_CHARACTER_TEST_R8")):
-        run_shrunk(out, library, r8, os.environ.get("CONTROL_CHARACTER_TEST_R8_DEFAULTS"))
+        run_shrunk(out, library, r8, os.environ.get("CONTROL_CHARACTER_TEST_R8_DEFAULTS"), *options)
 
 
 def test_k01_selection_and_picker(tmp_path):
