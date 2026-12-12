@@ -451,7 +451,9 @@ fn unknown_language_yields_actionable_evidence_gaps_without_learning_evaluator_a
     assert_eq!(diagnostic["modelRevision"],before);assert_eq!(diagnostic["modelMutated"],false);assert_eq!(diagnostic["selectionUsedToFit"],false);
     assert_eq!(diagnostic["causeCounts"]["unacquired-lexical-identity"],2);
     assert!(diagnostic["unacquiredSurfaces"].as_array().unwrap().iter().any(|r|r["text"]=="repairs"));
-    assert_eq!(parse(&model,"Nova repairs Nexus.","en")["state"],"unresolved");
+    let result=parse(&model,"Nova repairs Nexus.","en");assert_eq!(result["state"],"unresolved");
+    assert_eq!(result["completionProof"]["kind"],"uncovered-acquired-terminal-bytes");
+    assert_eq!(result["completionProof"]["expectedMeaningAccessed"],false);assert_eq!(result["completeSearch"],true);
 }
 
 #[test]
@@ -476,6 +478,7 @@ fn learned_relational_attachments_compose_an_unseen_dependency_structure_bidirec
     assert_eq!(generated["state"],"realized","{generated}");assert_eq!(generated["text"],"Artoria reads Nexus quickly.");
     assert!(!acquired["model"]["attachmentOrder"].as_array().unwrap().is_empty());
     assert_eq!(parse(&acquired["model"],"Artoria reads. quickly Nexus","en")["state"],"unresolved");
+    assert_eq!(parse(&acquired["model"],"Artoria reads Nexus quickly..","en")["state"],"unresolved");
     assert_eq!(acquired["acquisition"]["selectionParametersUpdated"],false);
 }
 
@@ -536,4 +539,25 @@ fn unfamiliar_lexical_roles_are_investigated_from_raw_context_without_assigning_
         assert_eq!(parse(&model,"Nova repairs Nexus.","en")["state"],"unresolved");return;
     }
     panic!("finite regression watchdog; contextual inference has no lifetime grant cap");
+}
+
+#[test]
+fn terminal_impossibility_proof_preserves_overlapping_surface_occurrences(){
+    let make=|id:&str,left:(&str,&str),right:(&str,&str),partition:&str|{
+        let literal=format!("{}{}",left.0,right.0);let split=left.0.len();let end=literal.len();
+        let node=|id:&str,pair:(&str,&str),start,end|json!({"id":id,"category":"atom","features":{"language":"z"},"children":[],
+            "lexeme":pair.1,"lemma":pair.0,"language":"z","lexicalFeatures":{"language":"z"},"lexicalSpan":[start,end],"spans":[[start,end]],
+            "meaning":pair.1,"lexicalMeaning":pair.1});
+        json!({"id":id,"sourceWork":format!("development-overlap-source:{id}"),"sourceRoots":[format!("development-overlap-root:{id}")],
+            "language":"z","partition":partition,"text":literal,"events":[],"tree":{"root":"sentence","nodes":[
+                node("left",left,0,split),node("right",right,split,end),
+                {"id":"sentence","category":"utterance","features":{"language":"z"},"children":[{"role":"left","id":"left"},{"role":"right","id":"right"}],
+                    "lexeme":null,"spans":[[0,end]],"meaning":[left.1,right.1],"semanticAlignment":{"/0":"left","/1":"right"}}
+            ]}})
+    };
+    let model=acquire(vec![make("a",("ab","alpha"),("aba","beta"),"fit"),make("b",("aba","beta"),("aba","beta"),"fit"),
+        make("held",("aba","beta"),("ab","alpha"),"selection")]);
+    let result=parse(&model,"ababa","z");assert_eq!(result["state"],"understood","{result}");
+    assert_eq!(result["interpretations"][0]["meaning"],json!(["alpha","beta"]));
+    assert!(result.get("completionProof").is_none());
 }

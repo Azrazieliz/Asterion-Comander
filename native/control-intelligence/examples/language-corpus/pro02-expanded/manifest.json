@@ -1,0 +1,91 @@
+{
+  "schema": "asterion.control.linguistic-corpus-evidence/1",
+  "sources": [
+    {
+      "file": "en-dev.conllu",
+      "language": "en",
+      "partition": "fit",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu",
+      "sourceUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu",
+      "sourceSha256": "575451a672fd3ff5503d896872ec91aedabfdbb19f174fb31f4f0b493c7f38d9",
+      "upstreamCompleteFileSha256": "ebd876f58675824910a380e1c28145739856a0d595fc44851d577d0e7047f356",
+      "upstreamCompleteFileBytes": 1899904,
+      "originalByteRange": [
+        0,
+        186854
+      ],
+      "selection": "consecutive sentence ordinals [0,120); frozen before retrieval or evaluation; no outcome-based filtering",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "Universal Dependencies contributors; original sentence and annotation attribution retained in source comments",
+      "sentenceOrdinalRange": [
+        0,
+        120
+      ]
+    },
+    {
+      "file": "en-test.conllu",
+      "language": "en",
+      "partition": "selection",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "upstreamCompleteFileSha256": "5b5df91ca23677345b941dc58d81617753e0d2d8bee12094e2a25cead3c18973",
+      "upstreamCompleteFileBytes": 1901339,
+      "originalByteRange": [
+        8807,
+        17060
+      ],
+      "selection": "consecutive sentence ordinals [8,16); frozen before retrieval or evaluation; no outcome-based filtering",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "Universal Dependencies contributors; original sentence and annotation attribution retained in source comments",
+      "sentenceOrdinalRange": [
+        8,
+        16
+      ]
+    },
+    {
+      "file": "fr-dev.conllu",
+      "language": "fr",
+      "partition": "fit",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu",
+      "sourceUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu",
+      "sourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "upstreamCompleteFileSha256": "09ee12adf242a1555fd9034c1002aefeefdf2fc36772d82f1100ec9130c14861",
+      "upstreamCompleteFileBytes": 2595547,
+      "originalByteRange": [
+        0,
+        211639
+      ],
+      "selection": "consecutive sentence ordinals [0,120); frozen before retrieval or evaluation; no outcome-based filtering",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "Universal Dependencies contributors; original sentence and annotation attribution retained in source comments",
+      "sentenceOrdinalRange": [
+        0,
+        120
+      ]
+    },
+    {
+      "file": "fr-test.conllu",
+      "language": "fr",
+      "partition": "selection",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+      "sourceUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+      "sourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "upstreamCompleteFileSha256": "3c79747e673809587088e2e3f62927aa050b1b7944eb7d6e7ffc2a2f4a0eb6aa",
+      "upstreamCompleteFileBytes": 729227,
+      "originalByteRange": [
+        20094,
+        35075
+      ],
+      "selection": "consecutive sentence ordinals [8,16); frozen before retrieval or evaluation; no outcome-based filtering",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "Universal Dependencies contributors; original sentence and annotation attribution retained in source comments",
+      "sentenceOrdinalRange": [
+        8,
+        16
+      ]
+    }
+  ],
+  "derivation": "Unmodified contiguous excerpts from the same byte-verified full originals; newly frozen fit expansion and independent next test cohort. Original12 evaluation remains unchanged.",
+  "selectionPlanSha256": "28427bbbdaf0d1079c13fa9a3d2bebcc56322b53785001a9c7ab1ca7a20e122e"
+}

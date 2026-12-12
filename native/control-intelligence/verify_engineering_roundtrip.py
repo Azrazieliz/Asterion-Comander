@@ -53,12 +53,23 @@ def invoke(function, inputs):
     return function(*positional, **keywords)
 
 def execute(kernel, program, inputs):
-    grant = {"steps": 100000, "primitiveWork": 10000000, "memoryBytes": 512 << 20}
+    # Physical grants keep long constructors observable and their committed
+    # computation recoverable. They do not impose a lifetime computation cap.
+    grant = {"steps": 2048, "primitiveWork": 1000000, "memoryBytes": 512 << 20}
     result = kernel({"operation": "cognition.program.run", "program": program, "input": inputs, "grant": grant})
     grants, previous = 1, 0
     while result["state"] == "suspended":
         progress = result["receipt"]["totalSteps"]
-        if progress <= previous:
+        blocker = result.get("blocker", {})
+        increased = False
+        if blocker.get("kind") == "primitive-grant":
+            requested = blocker.get("requestedPrimitiveWork", blocker.get("minimumPrimitiveWork", 0))
+            if requested > grant["primitiveWork"]:
+                grant["primitiveWork"] = requested
+                increased = True
+        elif blocker.get("kind") != "renewable-step-grant":
+            raise RuntimeError({"actualResourceBoundary": blocker, "receipt": result["receipt"], "checkpointPreservedByRecordedKernel": hasattr(kernel, "record")})
+        if progress <= previous and not increased:
             raise RuntimeError(f"no progress under admitted execution grant: {result.get('blocker')}")
         previous = progress
         result = kernel({"operation": "cognition.program.resume", "checkpoint": result["checkpoint"], "grant": grant})
@@ -69,6 +80,36 @@ def execute(kernel, program, inputs):
 
 def bound_input(kernel, binding, formals):
     return kernel({"operation": "cognition.engineering.python.arguments", "binding": binding, "formals": formals})["input"]
+
+def durable_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".writing")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+    temporary.replace(path)
+
+class RecordedKernel(Kernel):
+    """External evaluator journal; native continuation state is kept verbatim."""
+    def __init__(self, path, output):
+        super().__init__(path, host_continuation=True)
+        self.output = output
+        output.parent.mkdir(parents=True, exist_ok=True)
+        self.events = output.with_suffix(".events.jsonl")
+        self.events.write_text("")
+        self.context = {}
+    def record(self, value):
+        with self.events.open("a") as stream:
+            stream.write(json.dumps({"elapsedMonotonic": time.monotonic(), **self.context, **value}, ensure_ascii=False) + "\n")
+            stream.flush()
+    def __call__(self, request):
+        event = {"call": self.calls + 1, "operation": request["operation"], "entry": request.get("entry")}
+        self.record({**event, "phase": "start"})
+        start = time.monotonic()
+        result = super().__call__(request)
+        seconds = time.monotonic() - start
+        if result.get("state") == "suspended" and "checkpoint" in result:
+            durable_json(self.output.with_suffix(".checkpoint.json"), {"requestOperation": request["operation"], "context": self.context, "checkpoint": result["checkpoint"], "receipt": result.get("receipt"), "blocker": result.get("blocker")})
+        self.record({**event, "phase": "returned", "seconds": seconds, "state": result.get("state"), "receipt": result.get("receipt"), "blocker": result.get("blocker")})
+        return result
 
 def original_inputs(seed=12022026):
     rng = random.Random(seed)
@@ -100,14 +141,22 @@ def main():
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    kernel = Kernel(args.kernel.resolve(), host_continuation=True)
+    kernel = RecordedKernel(args.kernel.resolve(), args.output)
     started = time.monotonic()
     source = subprocess.check_output(["git", "show", f"{BASE}:{RELATIVE}"], cwd=ROOT, text=True)
     report = {"schema": "asterion.control.pro02-engineering-source-qualification/1", "baselineCommit": BASE, "sourcePath": RELATIVE,
         "sourceSha256": sha(source), "kernelSha256": sha(args.kernel.read_bytes()), "sourceHead": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "actualWorkingTreeChanged": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True) != "", "cases": [], "historicalGeneratedSource": [],
         "attribution": {"external": ["compiler implementation", "generic CPython syntax", "source selection", "independent CPython oracle", "post-implementation unfamiliar inputs"], "native": ["semantic lowering of exact original function syntax", "lexical and cross-function call binding", "native source emission", "reimported native execution"], "nativeCompilerInventionClaimed": False},
-        "qualifierSha256": sha(Path(__file__).read_bytes()), "generalEngineeringQualified": False, "generalSelfEvolutionQualified": False, "androidExecuted": False}
+        "qualifierSha256": sha(Path(__file__).read_bytes()), "completed": False, "generalEngineeringQualified": False, "generalSelfEvolutionQualified": False, "androidExecuted": False}
+    calls = {"kernelSha256": report["kernelSha256"], "firstCaseRawCalls": {}}
+    inputs = original_inputs()
+    report["suppliedInputCounts"] = {name: len(rows) for name, rows in inputs.items()}
+    def persist():
+        report["kernelCalls"] = kernel.calls
+        report["elapsedSeconds"] = time.monotonic() - started
+        durable_json(args.output, report)
+    persist()
     try:
         parsed = definitions(source)
         scan = kernel({"operation": "cognition.engineering.python.scan", "source": source, "sourcePath": RELATIVE, "definitions": parsed, "grant": {"steps": 3, "memoryBytes": 256 << 20}})
@@ -117,11 +166,13 @@ def main():
             scan = kernel({"operation": "cognition.engineering.python.scan", "checkpoint": scan["checkpoint"], "grant": {"steps": 3, "memoryBytes": 256 << 20}})
         report["originalSourceScan"] = {"provided": len(parsed), "admitted": [v["entry"] for v in scan["admitted"]], "unresolved": scan["unresolved"], "receipt": scan["receipt"], "pro01Admitted": 11, "pro01Unresolved": 13}
         namespace = isolated(source)
-        inputs = original_inputs()
+        persist()
         for row in scan["admitted"]:
             entry = row["entry"]
             item = {"entry": entry, "inputsAvailable": len(inputs.get(entry, [])), "passed": 0, "failed": 0, "outcomes": []}
             report["cases"].append(item)
+            kernel.context = {"caseEntry": entry, "stage": "source-preparation"}
+            persist()
             try:
                 imported = kernel({"operation": "cognition.engineering.python.import", "source": source, "sourcePath": RELATIVE, "definitions": parsed, "entry": entry})
                 emitted = kernel({"operation": "cognition.engineering.python.emit", "source": source, "binding": imported["binding"], "program": imported["program"]})
@@ -130,18 +181,29 @@ def main():
                 generated_namespace = isolated(generated)
                 item.update({"importedProgramDigest": imported["binding"]["programDigest"], "emittedSourceSha256": sha(generated), "reimportedProgramDigest": restored["binding"]["programDigest"]})
                 for index, inp in enumerate(inputs.get(entry, [])):
+                    kernel.context = {"caseEntry": entry, "caseIndex": index, "stage": "argument-binding"}
+                    report["activeCase"] = kernel.context.copy()
+                    persist()
                     expected = invoke(namespace[entry], inp)
                     native_input = bound_input(kernel, imported["binding"], inp)
                     restored_input = bound_input(kernel, restored["binding"], inp)
+                    if index == 0:
+                        physical_grant = {"steps": 2048, "primitiveWork": 1000000, "memoryBytes": 512 << 20}
+                        calls["firstCaseRawCalls"][entry] = {"original": {"operation": "cognition.program.run", "program": imported["program"], "input": native_input, "grant": physical_grant}, "reimported": {"operation": "cognition.program.run", "program": restored["program"], "input": restored_input, "grant": physical_grant}}
+                        durable_json(args.output.with_suffix(".calls.json"), calls)
+                    kernel.context["stage"] = "original-native"
                     actual, receipt = execute(kernel, imported["program"], native_input)
+                    kernel.context["stage"] = "reimported-native"
                     reimported, restored_receipt = execute(kernel, restored["program"], restored_input)
                     emitted_actual = invoke(generated_namespace[entry], inp)
                     matched = all(canonical(value) == canonical(expected) for value in (actual, reimported, emitted_actual))
                     item["passed" if matched else "failed"] += 1
                     item["outcomes"].append({"index": index, "input": inp, "expected": expected, "native": actual, "emittedPython": emitted_actual, "reimportedNative": reimported, "matched": matched, "nativeSteps": receipt["totalSteps"], "reimportedSteps": restored_receipt["totalSteps"]})
+                    persist()
             except Exception as error:
                 item["error"] = str(error)
                 item["failed"] += item["inputsAvailable"] - item["passed"] - item["failed"]
+                persist()
         # The frozen Pro01 source/outputs are not used to fit a new source model.
         retained = json.loads((ROOT / "native/control-intelligence/evidence/engineering/source-binder-hygiene.json").read_text())
         corrected = (ROOT / "shared/asterion-files/asterion/owned/resolver_native.py").read_text()
@@ -151,32 +213,38 @@ def main():
             cases = historical["priorRetentionCases"] + historical["freshScopeCases"] + [historical["captureFitCase"]]
             item = {"entry": entry, "sourceSha256": sha(corrected), "provided": len(cases), "passed": 0, "failed": 0, "outcomes": []}
             report["historicalGeneratedSource"].append(item)
+            kernel.context = {"caseEntry": entry, "stage": "historical-source-preparation"}
+            persist()
             try:
                 imported = kernel({"operation": "cognition.engineering.python.import", "source": corrected, "sourcePath": RELATIVE, "definitions": definitions(corrected), "entry": entry})
                 item["recognizedRuntimeHelpers"] = len(imported.get("recognizedCompilerRuntime", {}))
                 item["programDigest"] = imported["binding"]["programDigest"]
                 for case in cases:
+                    kernel.context = {"caseEntry": entry, "caseId": case["id"], "stage": "historical-native"}
+                    report["activeCase"] = kernel.context.copy()
                     inp = case["input"]
                     expected = invoke(namespace[entry], inp)
                     actual, receipt = execute(kernel, imported["program"], inp)
                     matched = canonical(actual) == canonical(expected)
                     item["passed" if matched else "failed"] += 1
                     item["outcomes"].append({"id": case["id"], "inputSha256": sha(canonical(inp)), "expectedSha256": sha(canonical(expected)), "actualSha256": sha(canonical(actual)), "matched": matched, "nativeSteps": receipt["totalSteps"]})
+                    persist()
             except Exception as error:
                 item["error"] = str(error)
                 item["failed"] += item["provided"] - item["passed"] - item["failed"]
+                persist()
         report["summary"] = {"originalFunctions": len(parsed), "sourceAdmitted": len(scan["admitted"]), "sourceUnresolved": len(scan["unresolved"]),
             "inputCasesProvided": sum(map(len, inputs.values())), "unsupportedInputCases": sum(len(inputs.get(v["entry"], [])) for v in scan["unresolved"]),
             "differentialInputs": sum(v["inputsAvailable"] for v in report["cases"]), "differentialPassed": sum(v["passed"] for v in report["cases"]), "differentialFailed": sum(v["failed"] for v in report["cases"]),
             "historicalConstructorPassed": sum(v["passed"] for v in report["historicalGeneratedSource"]), "historicalConstructorFailed": sum(v["failed"] for v in report["historicalGeneratedSource"]),
             "errors": sum("error" in v for v in report["cases"] + report["historicalGeneratedSource"])}
         report["completed"] = True
+        report.pop("activeCase", None)
     finally:
         report["kernelCalls"] = kernel.calls
         report["elapsedSeconds"] = time.monotonic() - started
         kernel.close()
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        persist()
     print(json.dumps(report.get("summary", {"completed": False})))
     return 0 if report.get("summary", {}).get("errors") == 0 and not report["summary"]["differentialFailed"] and not report["summary"]["historicalConstructorFailed"] else 1
 if __name__ == "__main__":

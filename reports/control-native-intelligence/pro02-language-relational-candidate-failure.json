@@ -1,0 +1,13 @@
+{
+  "schema": "asterion.control.linguistic-experiment-failure/1",
+  "state": "native-parser-failure-correction-awaiting-rebuild",
+  "kernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2",
+  "experiment": "all70 original aligned heldout subtrees, without expected answers in parser inputs",
+  "completedCaseReceipts": [],
+  "error": "E_SEMANTIC_RECIPE: relational extension cannot overwrite prior meaning",
+  "diagnosis": "a repeated relation label is an inapplicable chart branch; the parser previously propagated it as a fatal error before exploring other hypotheses",
+  "correction": "reject repeated-key and non-object attachment preconditions before semantic instantiation; never overwrite existing meaning",
+  "expectedAnswersChanged": false,
+  "fullCohortScoreAsserted": false,
+  "evidenceLogSha256": "05b286082afd1c43c6425f1bcf5c73c4fd731e96bbfdcb1d96782a33893ae525"
+}

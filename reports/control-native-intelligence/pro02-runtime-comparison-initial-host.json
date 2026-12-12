@@ -430,8 +430,10 @@
   "androidExecuted": false,
   "completed": true,
   "executableSha256": "2b35501a62d75bfa582d437d92f64ac2dfd84f323e7f21286646a2d3492e197d",
-  "sourceCommit": "675f2588a00d4cd7a28b9db75e4037bc6f9ea8ab",
   "runtimeSourceSha256": "18cd151c6aa28613a8e033b02672a04bb8a8bd469062ebb07c380a2d28ca490a",
   "measurementQualification": "exploratory: some trials overlapped independent engineering/language evaluation; final isolated replay required before using speedups as qualified performance evidence",
-  "runtimeCheckpoint": "shared iterative core with immutable scopes/exact streaming seals; before consumed-row release and detailed internal phase profiling"
+  "runtimeCheckpoint": "shared iterative core with immutable scopes/exact streaming seals; before consumed-row release and detailed internal phase profiling",
+  "baseCommit": "675f2588a00d4cd7a28b9db75e4037bc6f9ea8ab",
+  "workingTreeHadUncommittedSourceChanges": true,
+  "sourceRevisionBoundary": "baseCommit identifies ancestry, not an exact tested product commit; recorded source snapshots/digests pin the tested working source"
 }

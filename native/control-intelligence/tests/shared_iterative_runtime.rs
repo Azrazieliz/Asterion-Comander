@@ -98,6 +98,28 @@ fn fixed_native_profiles_do_not_request_repeated_work_or_memory_renewal(){
     assert_eq!(retried["blocker"]["kind"],"native-profile");
     assert_eq!(retried["receipt"]["totalSteps"],result["receipt"]["totalSteps"]);
 }
+
+#[test]
+fn consumed_collection_payloads_are_released_without_replaying_or_losing_outputs(){
+    let source=p(json!({"op":"map","value":{"op":"input"},"body":v("item")}));
+    let input=json!([{"id":1,"payload":"a".repeat(4096)},{"id":2,"payload":"b".repeat(4096)},{"id":3,"payload":"c".repeat(4096)}]);
+    let cancel=AtomicBool::new(false);
+    let partial=continuation::run(&source,&input,&json!({"steps":7,"memoryBytes":8<<20,"profile":true}),&cancel).unwrap();
+    assert_eq!(partial["state"],"suspended");
+    let rows=partial["checkpoint"]["state"]["collections"].as_object().unwrap().values().next().unwrap();
+    assert_eq!(rows["items"][0],Value::Null,"committed source payload must no longer occupy a retained collection slot");
+    assert_eq!(rows["output"][0],input[0],"the committed output remains owned by the collection");
+    assert_eq!(rows["items"][1],input[1],"unvisited input is retained exactly");
+    assert!(partial["profiling"]["phaseNanos"]["execution"].as_u64().is_some());
+    assert!(partial["checkpoint"]["state"].get("profiling").is_none());
+    let transferred:Value=serde_json::from_slice(&serde_json::to_vec(&partial["checkpoint"]).unwrap()).unwrap();
+    let resumed=continuation::resume(&transferred,&json!({"steps":1000,"memoryBytes":8<<20,"profile":true}),&cancel).unwrap();
+    let direct=continuation::run(&source,&input,&json!({"steps":1000,"memoryBytes":8<<20}),&cancel).unwrap();
+    assert_eq!(resumed["state"],"completed");assert_eq!(resumed["result"],input);
+    assert_eq!(resumed["receipt"]["totalSteps"],direct["receipt"]["totalSteps"]);
+    assert_eq!(resumed["receipt"]["totalNativeWork"],direct["receipt"]["totalNativeWork"]);
+    assert!(resumed["profiling"]["phaseNanos"]["checkpointVerification"].as_u64().is_some());
+}
 #[test]
 fn actual_primitive_work_failure_requests_only_work_and_interruption_requests_neither(){
     let source=p(json!({"op":"integer","operator":"mul","args":[c(json!(70001)),c(json!(100003))]}));

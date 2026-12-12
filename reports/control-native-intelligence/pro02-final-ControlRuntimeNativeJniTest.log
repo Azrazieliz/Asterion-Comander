@@ -1,0 +1,7 @@
+CONTROL_JNI_CRASH_AFTER_SEAL
+CONTROL_JNI_PROCESS_RESTART_PASS attempts=5 derivations=4 host_only=true
+CONTROL_GUARDED_JNI_OBSERVED source=4f7c09c9161f78ab06fc733aaa15dc6a2f2eabf9826d459fc82ee6f39aba0be6 threshold=1048576 acquired=8 withheld=2 branchcoverage=2 fresh=3 incomplete_blocked=true
+CONTROL_ACTIVE_JNI_PASS seed=4 rounds=21 remaining=[{"high":1048577,"low":1048576,"name":"x","alternate":"alternate-0"}] exact_equivalence_at=1048576 boundary=1048577
+CONTROL_BLIND_JNI_PASS generated=12 training=25 covered=2 fresh=4 no_prequalification_activation=true challenge=2feb659f0043c142e405aa3801707d584e2b595a86812c04c756b358c1f4ff3f
+CONTROL_DURABLE_DEDUCTION_PASS attempts=5 derivations=4 reopened=true host_only=true
+{"androidDeviceExecuted":false,"generalIntelligenceQualified":false,"checks":93,"platformServices":"explicit host doubles","actualNativeKernel":true,"ok":true,"applicationRuntimeExecuted":true}

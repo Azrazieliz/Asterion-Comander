@@ -87,3 +87,45 @@ Its timing is exploratory because another engineering workload overlapped it;
 the report explicitly records this qualification. Checkpoint serialization still
 dominates renewed execution. Further runtime improvements and a quiet repeat
 remain in progress. No application package was released or installed.
+
+## Checkpoint 3: retained regression, exact integration and deeper correction
+
+The complete ordinary native suite now passes 334 tests across 26 targets with
+the same source snapshot throughout. All three signed Character tests also pass
+through the current native library. Five actual application/JNI harnesses pass
+223 behavioral checks through that same library, including the original 193
+checks, 17 automatic-resource checks and 13 connected-acquisition checks. The
+164 production Java files compile again; five independent host suites and the
+separate original native resource-renewal wrapper pass. These counts establish
+regression retention within their stated scopes, not intelligence quality.
+
+The corrected runtime uses compact continuation frames, releases consumed
+collection payloads only after their cursor is committed, and caches exact
+immutable-scope residency. The Python compiler now lifts continuations using
+transitive lexical inputs; its first closure-capture failure is retained, and
+the corrected engineering gate passes. The source admission scan reaches 23/24
+functions, while the independent expanded execution replay is still underway.
+Admission and executed semantic agreement remain separate results.
+
+Original language qualification remains inadequate: the corrected relational
+model still gives 0/12 complete original interpretations and 0/70 exhaustive
+nontrivial original subtrees. Only two of those 70 excerpts have entirely acquired
+lexical forms, and both remain unresolved. These outcomes are preserved in full;
+larger, prospectively selected original-source acquisition and diagnosis continue.
+The connected native contextual-grounding experiment executes a newly composed
+procedure on unseen inputs, but its developer-supplied computational observations
+do not establish broad original-text understanding.
+
+The immutable WP09 comparison verifies all 1,666 original paths, ten explicitly
+recorded corrections and two new shared implementation files. The build verifier
+now checks the actual bytes and modes of those additions and rejects undeclared
+tracked shared sources. Eight source-integrity/build-host regressions pass. This
+closes a real identity gap: listing an added runtime file's digest in a manifest
+previously did not verify that its current bytes still matched that digest.
+
+Acquisition now retains proposed experiments and later attributed observations
+as separate historical events. Exact rational comparison also prevents a
+zero-tolerance observation from accepting distinct integers through binary64
+rounding. The next work continues scoped source construction, original-language
+deficiencies and controlled runtime measurements; this checkpoint is not a
+completed-intelligence or product-acceptance claim.

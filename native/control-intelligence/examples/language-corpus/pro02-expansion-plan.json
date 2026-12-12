@@ -1,0 +1,51 @@
+{
+  "schema": "asterion.control.linguistic-expansion-plan/1",
+  "stage": "frozen-before-retrieval-or-native-evaluation",
+  "fitSelection": "first 120 consecutive original development sentence blocks per language; the existing first40 are retained as a strict subset",
+  "evaluationSelection": "next8 consecutive original test blocks after the existing first8; neither expected annotations nor outcomes inform the fit cohort",
+  "sources": [
+    {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu",
+      "upstreamCompleteFileSha256": "ebd876f58675824910a380e1c28145739856a0d595fc44851d577d0e7047f356",
+      "language": "en",
+      "partition": "fit",
+      "sentenceOrdinalRange": [
+        0,
+        120
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "upstreamCompleteFileSha256": "5b5df91ca23677345b941dc58d81617753e0d2d8bee12094e2a25cead3c18973",
+      "language": "en",
+      "partition": "selection",
+      "sentenceOrdinalRange": [
+        8,
+        16
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu",
+      "upstreamCompleteFileSha256": "09ee12adf242a1555fd9034c1002aefeefdf2fc36772d82f1100ec9130c14861",
+      "language": "fr",
+      "partition": "fit",
+      "sentenceOrdinalRange": [
+        0,
+        120
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+      "upstreamCompleteFileSha256": "3c79747e673809587088e2e3f62927aa050b1b7944eb7d6e7ffc2a2f4a0eb6aa",
+      "language": "fr",
+      "partition": "selection",
+      "sentenceOrdinalRange": [
+        8,
+        16
+      ]
+    }
+  ],
+  "original12EvaluationUnchanged": true,
+  "originalEvidenceProvenance": "Universal Dependencies; pinned commit and license as existing manifest",
+  "selectionUsedToFit": false
+}

@@ -381,3 +381,27 @@ fn repository_snapshot_identity_covers_unused_bytes_and_rebinding_is_rejected() 
     );
     assert!(result.unwrap_err().contains("module binding"));
 }
+#[test]
+fn lexical_continuation_lifting_keeps_live_old_values_and_unused_failures() {
+    let source="def preserve(value):\n    prior = {'keep': value}\n    alias = prior\n    prior = {'replacement': value}\n    return [prior, alias]\n";
+    roundtrip(
+        source,
+        "preserve",
+        &[(
+            json!({"value":[3,{"named":"λ"}]}),
+            json!([{"replacement":[3,{"named":"λ"}]},{"keep":[3,{"named":"λ"}]}]),
+        )],
+    );
+    let source = "def checked(value):\n    discarded = value[-1]\n    return 7\n";
+    let imported = import(source, "checked").unwrap();
+    assert_eq!(run(&imported["program"], json!({"value":[9]})), json!(7));
+    let checkpoint = continuation::start(&imported["program"], &json!({"value":[]})).unwrap();
+    let result = continuation::resume(
+        &checkpoint,
+        &json!({"steps":10000,"primitiveWork":100000,"memoryBytes":256<<20}),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(result["state"], "blocked");
+    assert_eq!(result["blocker"]["kind"], "program");
+}

@@ -55,3 +55,32 @@ fn native_constructed_models_enter_existing_scientific_evidence_runtime(){
     }
     panic!("finite scientific regression did not complete");
 }
+#[test]
+fn constructed_competing_models_propose_experiment_then_new_evidence_changes_competence(){
+    let corpus:Vec<_>=["add","mul"].iter().map(|op|source(&format!("original:{op}"),json!({"op":"integer","operator":op,
+        "args":[{"op":"input","path":"/x"},{"op":"input","path":"/y"}]}))).collect();
+    let first=finish(json!({"operation":"cognition.acquire.start","corpus":corpus,
+        "observations":[observed("same-inputs",2,2,4,"fit")],"resultType":"integer"}));
+    assert_eq!(first["phase"],"awaiting-assessment");
+    let second=finish(json!({"operation":"cognition.acquire.alternative","checkpoint":first["checkpoint"]}));
+    assert_eq!(second["phase"],"awaiting-assessment");
+    assert_ne!(first["candidate"]["programDigest"],second["candidate"]["programDigest"]);
+    let experiment=finish(json!({"operation":"cognition.acquire.experiment","checkpoint":second["checkpoint"],"probeInputs":[{"x":4,"y":3}]}));
+    assert_eq!(experiment["phase"],"awaiting-observation");
+    assert_eq!(experiment["assessment"]["observationsAcquired"],false);assert_eq!(experiment["assessment"]["actionAuthorized"],false);
+    assert_eq!(experiment["assessment"]["experiment"]["distinctOutcomes"],2);
+    let observations_before=experiment["checkpoint"]["state"]["observations"].as_array().unwrap().len();
+    assert_eq!(observations_before,1,"Predictions must not enter the observation inventory");
+    let revised=dispatch_host(json!({"operation":"cognition.acquire.observe","checkpoint":experiment["checkpoint"],
+        "observations":[observed("actual-experiment",4,3,7,"fit")]})).unwrap();
+    let candidate=finish(json!({"operation":"cognition.acquire.resume","checkpoint":revised["checkpoint"]}));
+    assert_eq!(candidate["phase"],"awaiting-assessment");
+    assert_ne!(candidate["candidate"]["programDigest"],first["candidate"]["programDigest"]);
+    assert_ne!(candidate["candidate"]["programDigest"],second["candidate"]["programDigest"]);
+    let history=candidate["investigationHistory"].as_array().unwrap();
+    assert_eq!(history.len(),2);assert_eq!(history[0]["observed"],false);assert_eq!(history[1]["observations"][0]["output"],7);
+    let assessed=finish(json!({"operation":"cognition.acquire.assess","checkpoint":candidate["checkpoint"],
+        "cases":[observed("new1",-7,6,-1,"evaluation"),observed("new2",12,16,28,"evaluation"),observed("new3",0,5,5,"evaluation")]}));
+    assert_eq!(assessed["assessment"]["passed"],true,"{assessed}");
+    assert_eq!(assessed["investigationHistory"],candidate["investigationHistory"]);
+}

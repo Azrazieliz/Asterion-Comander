@@ -14,10 +14,12 @@ import subprocess
 import time
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--manifest", type=Path, help="Explicit frozen original-source cohort; defaults to the unchanged Pro01 manifest")
 parser.add_argument("--kernel", required=True, type=Path)
 parser.add_argument("--output", required=True, type=Path)
 parser.add_argument("--continuations", required=True, type=Path)
 parser.add_argument("--grant-work", type=int, default=10000)
+parser.add_argument("--selection-grant-work", type=int, help="Larger renewable selection slice after internally checkpointed fitting")
 parser.add_argument("--construction-profile", choices=("source-tree-v1", "relational-attachments-v1"), default="source-tree-v1")
 parser.add_argument("--generalize", action="store_true", help="Apply fit-only contrastive semantic abstraction before a separate protected evaluation")
 parser.add_argument("--diagnose", action="store_true", help="Record immutable per-node evaluation diagnoses without fitting heldout annotations")
@@ -29,8 +31,9 @@ parser.add_argument("--restart-between-grants", action="store_true", help="Reope
 args = parser.parse_args()
 if args.grant_work <= 0:
     parser.error("--grant-work must admit positive work")
-root = Path(__file__).resolve().parent
-manifest = json.loads((root / "manifest.json").read_text())
+manifest_file = args.manifest.resolve() if args.manifest else Path(__file__).resolve().parent / "manifest.json"
+root = manifest_file.parent
+manifest = json.loads(manifest_file.read_text())
 documents = []
 for source in manifest["sources"]:
     original = (root / source["file"]).read_bytes()
@@ -134,6 +137,7 @@ policy = {"maximumObservations": 256, "minimumFitWorks": 2, "minimumSelectionWor
           "grammarLimits": {"maximumNodes": 1024, "maximumStatesPerNode": 4096,
                             "maximumCombinations": 1000000, "maximumSegments": 32, "maximumTextBytes": 65536}}
 acquisition_grants = []
+resume_origin = None
 limits = {"work": 50000000, "read_bytes": 67108864, "output_bytes": 67108864,
           "memory_bytes": 536870912, "depth": 256, "branches": 1000000}
 if args.renewable_acquisition:
@@ -142,6 +146,7 @@ if args.renewable_acquisition:
     retained = args.continuations / "acquisition-request.json"
     if args.resume_saved and retained.exists():
         request["checkpoint"] = json.loads(retained.read_text())["checkpoint"]
+        resume_origin = {"totalWork": request["checkpoint"]["totalWork"], "stateDigest": request["checkpoint"]["stateDigest"], "committedInductionSteps": request["checkpoint"].get("committedInductionSteps", 0), "checkpointFileSha256": hashlib.sha256(retained.read_bytes()).hexdigest()}
     while True:
         acquired = invoke(request)
         acquisition_grants.append({"phase": acquired["phase"], "state": acquired["state"], "suspension": acquired["suspension"], "progress": acquired["progress"]})
@@ -156,6 +161,8 @@ if args.renewable_acquisition:
         pending.replace(retained)
         if acquired["suspension"] != "work":
             raise RuntimeError("Native acquisition retained its checkpoint for changed physical admission: " + str(acquired.get("diagnostic") or acquired["suspension"]))
+        if acquired["phase"] == "selection" and args.selection_grant_work:
+            request["grant"]["work"] = args.selection_grant_work
         if args.restart_between_grants:
             restart_kernel()
 else:
@@ -214,6 +221,8 @@ for row in imported["observations"]:
                          "progress": reply["progress"], "continuationSaved": reply.get("checkpoint") is not None,
                          "startedFromCommittedWork": started_from_work, "grants": None if selection_from_acquisition else grants,
                          "text": row["text"], "actualInterpretations": reply["interpretations"],
+                         "completionProof": reply.get("completionProof"),
+                         "nativeResponseSha256": hashlib.sha256(json.dumps(reply, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
                          "grantHistoryLocation": "acquisitionGrants" if selection_from_acquisition else "this.grants",
                          "seconds": None if selection_from_acquisition else time.perf_counter() - before})
     print(json.dumps({"id": row["id"], "state": reply["state"], "grants": None if selection_from_acquisition else len(grants),
@@ -239,7 +248,8 @@ report = {"schema": "asterion.control.linguistic-corpus-qualification/1",
           "worldUnderstandingQualified": False, "generalLanguageQualified": False,
           "selectionUsedToFit": False,
           "acquisitionMode": "native renewable sources, node/rule fitting, semantic induction and independent selection" if args.renewable_acquisition else "atomic acquisition; separate renewable selection",
-          "acquisitionGrants": acquisition_grants,
+          "acquisitionGrants": acquisition_grants, "resumeOrigin": resume_origin,
+          "executionTimingScope": "this harness invocation; earlier retained work is identified separately when resumed",
           "inductionBoundary": acquired.get("inductionBoundary"),
           "nativeProcessStarts": process_starts,
           "evaluationPolicy": policy,

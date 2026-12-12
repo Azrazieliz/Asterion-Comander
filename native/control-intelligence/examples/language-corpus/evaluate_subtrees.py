@@ -14,15 +14,18 @@ import subprocess
 import time
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--manifest", type=Path, help="Explicit frozen original-source cohort; defaults to the unchanged Pro01 manifest")
 parser.add_argument("--kernel", required=True, type=Path)
 parser.add_argument("--model", required=True, type=Path)
 parser.add_argument("--output", required=True, type=Path)
 parser.add_argument("--continuations", required=True, type=Path)
 parser.add_argument("--profile", required=True)
+parser.add_argument("--whole-utterances", action="store_true", help="Evaluate each unchanged complete original selection sentence with its original root categories")
 parser.add_argument("--grant-work", type=int, default=50000)
 args = parser.parse_args()
-root = Path(__file__).resolve().parent
-manifest = json.loads((root / "manifest.json").read_text())
+manifest_file = args.manifest.resolve() if args.manifest else Path(__file__).resolve().parent / "manifest.json"
+root = manifest_file.parent
+manifest = json.loads(manifest_file.read_text())
 model = json.loads(args.model.read_text())
 kernel_sha = hashlib.sha256(args.kernel.read_bytes()).hexdigest()
 model_sha = hashlib.sha256(args.model.read_bytes()).hexdigest()
@@ -57,7 +60,10 @@ unsupported = []
 for row in imported["observations"]:
     nodes = {node["id"]: node for node in row["tree"]["nodes"]}
     for node in nodes.values():
-        if node["category"] == "utterance":
+        if args.whole_utterances:
+            if node["id"] != row["tree"]["root"]:
+                continue
+        elif node["category"] == "utterance":
             continue
         descendants = []
         pending = [node["id"]]
@@ -66,7 +72,7 @@ for row in imported["observations"]:
             descendants.append(child)
             pending.extend(edge["id"] for edge in child["children"])
         lexical = [child for child in descendants if child.get("lexeme") is not None]
-        if len(lexical) < 3:
+        if not args.whole_utterances and len(lexical) < 3:
             continue
         identity = row["id"] + ":" + node["id"]
         if len(node["spans"]) != 1:
@@ -87,6 +93,8 @@ for row in imported["observations"]:
                       "unknownLexicalIdentities": unknown_identities, "unacquiredForms": unknown_forms})
 
 def normalize(meaning):
+    if args.whole_utterances:
+        return meaning
     return meaning["content"] if isinstance(meaning, dict) and meaning.get("kind") == "linguistic-dependency-interpretation" else meaning
 
 started = time.perf_counter()
@@ -94,11 +102,14 @@ results = []
 for index, case in enumerate(cases):
     # The source category and expected meaning intentionally stay out of request.
     request = {"operation": "cognition.language.parse", "model": model, "text": case["text"], "language": case["language"],
-               "rootCategories": model["grammar"]["categories"], "grant": {"work": args.grant_work, "memoryBytes": 536870912, "primitiveWork": 50000000}}
+               "rootCategories": model["rootCategories"] if args.whole_utterances else model["grammar"]["categories"], "grant": {"work": args.grant_work, "memoryBytes": 536870912, "primitiveWork": 50000000}}
     calls = 0
     checkpoint_file = args.continuations / (str(index) + ".json")
     while True:
-        result = invoke(request)
+        try:
+            result = invoke(request)
+        except RuntimeError as error:
+            result = {"state": "native-error", "error": str(error), "interpretations": [], "completeSearch": False, "progress": {"totalWork": request.get("checkpoint", {}).get("totalWork", 0)}}
         calls += 1
         if result["state"] != "suspended":
             break
@@ -120,8 +131,9 @@ for index, case in enumerate(cases):
                       "unknownLexemes": len(case["unknownLexicalIdentities"]), "work": result["progress"]["totalWork"]}), flush=True)
 report = {"schema": "asterion.control.original-subtree-qualification/1", "kernelSha256": kernel_sha, "nativeBuild": native_build, "modelFileSha256": model_sha,
           "modelRevision": model["revision"], "constructionProfile": args.profile,
-          "caseSelection": "every aligned selection subtree with at least three lexical nodes; exact single original span; no selection by parser success or lexical availability",
-          "parserInputs": "fit model, exact original excerpt, language, all acquired root categories; no source tree, expected category or semantic answer",
+          "caseSelection": "every complete aligned original selection utterance; unchanged text and expected meaning" if args.whole_utterances else "every aligned selection subtree with at least three lexical nodes; exact single original span; no selection by parser success or lexical availability",
+          "scope": "complete-original-utterances" if args.whole_utterances else "all-nontrivial-original-subtrees",
+          "parserInputs": "fit model, exact original text, language, acquired utterance roots" if args.whole_utterances else "fit model, exact original excerpt, language, all acquired root categories; no source tree, expected category or semantic answer",
           "cases": results, "sourceFragmentBoundaries": unsupported, "sourceAlignmentGaps": imported["unresolvedAlignments"],
           "denominator": len(results), "exact": sum(row["exactSemanticInterpretation"] for row in results),
           "expectedAmongAlternatives": sum(row["expectedAmongAlternatives"] for row in results),

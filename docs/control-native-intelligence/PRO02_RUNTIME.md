@@ -45,6 +45,23 @@ checkpoint. No verification, cancellation, ownership or deletion gate is
 removed. No live state is hidden in a global cache that could outlive source
 revocation.
 
+After the first measured comparison still showed full-snapshot costs dominating,
+the next change releases each consumed collection item's payload after its
+output or accumulator has committed. Its slot and cursor remain in place, so
+indices, unvisited input and restart behavior are unchanged. Immutable original
+input remains available and independently verified. Frame fields whose values
+already have documented deserialization defaults are omitted from snapshots.
+Required lexical-scope fields remain present, preserving version-3 readers.
+This compacts self-contained snapshots; it does not introduce an external page
+store, untracked cache or retained-source authorization exception.
+
+A larger source-constructor experiment exposed another cost: admission walked
+every immutable lexical value after every transition. Private scope objects now
+cache the same conservative byte total at insertion and recompute it on restore.
+Copy-on-write maps carry that total with their immutable bindings. The serialized
+scope remains the original name-to-value object; cached numbers are neither
+accepted from the host nor serialized as trusted memory claims.
+
 ## Continuation compatibility
 
 The producer schema is `asterion.control.program-continuation/3`. Its envelope
@@ -95,9 +112,14 @@ retains all grant transitions, persists checkpoints through disk, restarts the
 native process, verifies the independent Python result and compares committed
 steps/native work. The experiment separates measured Python encoding/decoding,
 request parsing, native operation, disk recovery and process-start costs where
-observable. Internal algorithm, checkpoint creation and verification remain
-included together in the native operation timer, rather than inventing a more
-precise decomposition.
+observable. The optional `grant.profile` flag additionally reports current-core
+step execution, state encoding/decoding, sealing, checkpoint/source verification
+and restored-state validation with a host monotonic clock. These observations
+are outside the computational seal and have no behavioral or proof authority.
+The immutable old component retains its whole-operation timer, since its source
+is compiled verbatim. Missing internal old-component measurements are not
+invented. Encrypted application task-store I/O is qualified by the independent
+host suites and is outside this isolated timer.
 
 The comparison is of continuation components with one linked strict primitive
 runtime, not two complete product revisions. The linked direct evaluator for

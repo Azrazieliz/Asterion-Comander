@@ -1,0 +1,33 @@
+{
+  "schema": "asterion.control.pro02-host-jni-gate/1",
+  "runs": [
+    {
+      "harness": "ControlRuntimeNativeJniTest",
+      "exitCode": 0,
+      "report": "reports/control-native-intelligence/pro02-final-ControlRuntimeNativeJniTest.json"
+    },
+    {
+      "harness": "ControlCognitionContinuationJniTest",
+      "exitCode": 0,
+      "report": "reports/control-native-intelligence/pro02-final-ControlCognitionContinuationJniTest.json"
+    },
+    {
+      "harness": "ControlCognitiveResourceRenewalTest",
+      "exitCode": 0,
+      "report": "reports/control-native-intelligence/pro02-final-ControlCognitiveResourceRenewalTest.json"
+    },
+    {
+      "harness": "ControlCognitiveAdaptiveResourcesTest",
+      "exitCode": 0,
+      "report": "reports/control-native-intelligence/pro02-final-ControlCognitiveAdaptiveResourcesTest.json"
+    },
+    {
+      "harness": "ControlIntellectualAcquisitionJniTest",
+      "exitCode": 0,
+      "report": "reports/control-native-intelligence/pro02-final-ControlIntellectualAcquisitionJniTest.json"
+    }
+  ],
+  "allPassed": true,
+  "elapsedSeconds": 39.863674575000005,
+  "androidDeviceExecuted": false
+}

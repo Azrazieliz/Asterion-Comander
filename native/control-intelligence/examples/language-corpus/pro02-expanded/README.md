@@ -1,0 +1,7 @@
+# Pro02 frozen source expansion
+
+These are unmodified contiguous original Universal Dependencies excerpts at the same pinned upstream revisions as the Pro01 cohort. The separate `pro02-expansion-plan.json` fixed the selection before retrieval or native evaluation: the first 120 development blocks per language for fit, and test blocks 8–15 for independent qualification. Every complete upstream file was retrieved and its bytes matched the original manifest SHA256 before extraction. `manifest.json` records exact source byte intervals, excerpt hashes, source URLs and ordinal ranges.
+
+The original first 40 fit blocks are a strict subset of the expanded fit evidence. The original first 8 test blocks are not included in this new cohort and remain unchanged in their original files and reports. Neither evaluation annotations nor expected results enter native fitting or parser inputs. Source alignment gaps, unknown vocabulary, ambiguity and resource suspensions must remain reported. These corpora provide human syntactic annotations and lexical lemmas; they do not supply grounded world facts or pretrained intelligence.
+
+The original English and French license files and full source attribution remain alongside the excerpts. Use `qualify.py --manifest pro02-expanded/manifest.json` with an explicitly pinned kernel, followed by `evaluate_subtrees.py` with the same manifest and the resulting model. Source presence is not execution qualification.

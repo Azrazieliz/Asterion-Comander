@@ -5,9 +5,11 @@
 //! Candidate code receives an input, never its expected output or evaluator.
 use super::{continuation, engineering};
 use engineering::{Grammar, Observation, Production};
+use num_bigint::BigInt;
+use num_rational::BigRational;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::{BTreeMap, BTreeSet}, sync::atomic::{AtomicBool, Ordering}};
+use std::{collections::{BTreeMap, BTreeSet}, str::FromStr, sync::atomic::{AtomicBool, Ordering}};
 
 const SCHEMA: &str = "asterion.control.behavioral-induction/1";
 const DOMAIN: &str = "control.behavioral-induction.checkpoint";
@@ -103,21 +105,32 @@ fn reaches_added_function(body:&Value,functions:&BTreeMap<String,Value>,added:&B
         match node{Value::Array(a)=>pending.extend(a),Value::Object(o)=>pending.extend(o.iter().filter(|(k,_)|node["op"]!="match"||*k!="pattern").map(|(_,v)|v)),_=>{}}
     }false
 }
+fn decimal_ratio(text:&str)->Option<BigRational>{
+    let (mantissa,exponent)=text.split_once(['e','E']).map(|(m,e)|Some((m,e.parse::<i32>().ok()?))).unwrap_or(Some((text,0)))?;
+    let (whole,fraction)=mantissa.split_once('.').unwrap_or((mantissa,""));
+    let numerator=BigInt::from_str(&format!("{whole}{fraction}")).ok()?;
+    let power=exponent.checked_sub(i32::try_from(fraction.len()).ok()?)?;
+    let scale=BigInt::from(10u8).pow(power.unsigned_abs());
+    Some(if power>=0{BigRational::from_integer(numerator*scale)}else{BigRational::new(numerator,scale)})
+}
+fn exact_number(value:&Value)->Option<BigRational>{value.as_number().and_then(|n|decimal_ratio(&n.to_string()))}
 fn consistent(rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> Result<(),String> {
-    let mut inputs:BTreeMap<String,(Value,Option<(f64,f64)>)>=BTreeMap::new();
+    let mut inputs:BTreeMap<String,(Value,Option<(BigRational,BigRational)>,Option<Value>)>=BTreeMap::new();
     for row in rows {
         if row.execution_input.is_some() || row.execution_scope.is_some() { return Err("E_PROFILE: behavioral induction expects direct outputs; use engineering constructor search for staged programs".into()); }
         let pin=digest("control.induction.observed-input",&row.input)?;
-        let tolerance=tolerances.get(&row.id).copied().unwrap_or(0.0);
-        let interval=row.output.as_f64().map(|n|(n-tolerance,n+tolerance));
-        if interval.is_some_and(|(lo,hi)|!lo.is_finite()||!hi.is_finite()){return Err("E_NUMERIC: observation uncertainty interval overflow".into());}
-        if let Some((prior,prior_interval))=inputs.get_mut(&pin) {
-            if let (Some((a,b)),Some((c,d)))=(*prior_interval,interval){
+        let tolerance=decimal_ratio(&tolerances.get(&row.id).copied().unwrap_or(0.0).to_string()).ok_or("E_NUMERIC: exact uncertainty representation")?;
+        let interval=exact_number(&row.output).map(|n|(&n-&tolerance,n+&tolerance));
+        let strict=if tolerances.contains_key(&row.id){None}else{Some(row.output.clone())};
+        if let Some((prior,prior_interval,required_exact))=inputs.get_mut(&pin) {
+            if let (Some(a),Some(b))=(&*required_exact,&strict){if a!=b{return Err("E_EVIDENCE: contradictory outputs for an identical input under exact JSON equality".into());}}
+            if required_exact.is_none(){*required_exact=strict;}
+            if let (Some((a,b)),Some((c,d)))=(prior_interval.clone(),interval){
                 let common=(a.max(c),b.min(d));
                 if common.0>common.1{return Err("E_EVIDENCE: contradictory outputs for an identical input; investigate missing state, variables, uncertainty or source conflict before deterministic induction".into());}
                 *prior_interval=Some(common);
             }else if prior!=&row.output{return Err("E_EVIDENCE: contradictory outputs for an identical input".into());}
-        }else{inputs.insert(pin,(row.output.clone(),interval));}
+        }else{inputs.insert(pin,(row.output.clone(),interval,strict));}
     } Ok(())
 }
 fn tolerances(q:&Value,rows:&[Observation])->Result<BTreeMap<String,f64>,String>{
@@ -160,7 +173,8 @@ fn advance(p: &mut Product) {
 }
 fn fitted(t: &Term, rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> bool {
     t.outcomes.len()==rows.len() && t.outcomes.iter().zip(rows).all(|(o,r)|o["state"]=="observed-execution"&&
-        (o.get("value")==Some(&r.output)||tolerances.get(&r.id).is_some_and(|t|o["value"].as_f64().zip(r.output.as_f64()).is_some_and(|(a,b)|(a-b).abs()<=*t))))
+        (o.get("value")==Some(&r.output)||tolerances.get(&r.id).is_some_and(|t|exact_number(&o["value"]).zip(exact_number(&r.output))
+            .zip(decimal_ratio(&t.to_string())).is_some_and(|((a,b),t)|if a>=b{a-b<=t}else{b-a<=t}))))
 }
 fn as_program(s: &State, t: &Term) -> Value { engineering::program(t.body.clone(),&s.grammar.functions) }
 fn candidate(s: &State, t: &Term) -> Result<Value,String> {

@@ -95,3 +95,15 @@ fn added_source_invalidates_only_observations_with_new_function_dependencies(){
     let mut lost=g;lost["productions"][0]["sourceRoots"]=json!(["replacement-root"]);
     assert!(dispatch_host(json!({"operation":"cognition.induction.refine","checkpoint":before["checkpoint"],"grammar":lost})).unwrap_err().contains("preserve existing"));
 }
+#[test]
+fn numeric_observation_uncertainty_never_rounds_distinct_large_integers_together(){
+    let g=json!({"schema":"asterion.control.program-productions/1","start":"number","functions":{},"sourceDigests":{},"productions":[
+        {"id":"input","resultType":"integer","template":{"op":"input","path":"/x"},"sourceRoots":["original:input"]}]});
+    let row=fit("large",9007199254740992,0,9007199254740993);
+    let r=dispatch(json!({"operation":"cognition.induction.start","grammar":g,"observations":[row],"absoluteTolerances":{"large":0.0}})).unwrap();
+    assert_eq!(r["state"],"awaiting-evidence","Binary64 rounding must not manufacture a matched observation");
+    let acceptable=dispatch(json!({"operation":"cognition.induction.start","grammar":g,"observations":[row],"absoluteTolerances":{"large":1.0}})).unwrap();
+    assert_eq!(acceptable["state"],"candidate");
+    let mut other=row.clone();other["id"]=json!("large-conflict");other["sourceRoot"]=json!("actual-fit:large-conflict");other["output"]=json!(9007199254740992i64);
+    assert!(dispatch(json!({"operation":"cognition.induction.start","grammar":g,"observations":[row,other]})).unwrap_err().contains("contradictory outputs"));
+}

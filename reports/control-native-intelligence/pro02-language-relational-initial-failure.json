@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.linguistic-experiment-failure/1",
-  "state": "failed-and-corrected-in-source-awaiting-rerun",
+  "state": "observed-failure-corrected-under-unchanged-native-mechanism-regression",
   "test": "learned_relational_attachments_compose_an_unseen_dependency_structure_bidirectionally",
   "evidenceLogSha256": "c40fcf0ce5234c55c7cd5dab2951d20486527f7e163fa8a6079498f99c80935d",
   "sourceAttribution": "external developer-authored regression evidence; candidate meanings and productions induced by native acquisition",
@@ -181,5 +181,12 @@
     "kernelSha256": "1f265ab031d2d5c4f22df9b45590d68f3a43eb4c988d594b4103b69100230709",
     "state": "interrupted-before-first-acquisition-grant-return",
     "reason": "Known representation defect from independent gate; corrected source replaces this invalid experiment. No completed corpus score claimed."
+  },
+  "correctionGate": {
+    "languageTestsPassed": 25,
+    "languageTestsFailed": 0,
+    "originalCorpusTestPassed": true,
+    "evidenceLogSha256": "d5d5960600b9217cf86dc14dcdfb24a49559f33200558c7ccfa23a5ba1c80ef6",
+    "orderedKernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2"
   }
 }

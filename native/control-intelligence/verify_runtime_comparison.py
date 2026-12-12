@@ -54,6 +54,8 @@ class Probe:
   self.timing['requestBytes']+=len(raw);self.timing['responseBytes']+=len(line)
   if not reply['ok']:raise RuntimeError(reply)
   self.timing['nativeRequestParseSeconds']+=reply['parseNanos']/1e9;self.timing['nativeOperationSeconds']+=reply['nativeNanos']/1e9
+  for phase,nanos in reply['result'].get('profiling',{}).get('phaseNanos',{}).items():
+   key=f'nativeInternal.{phase}Seconds';self.timing[key]=self.timing.get(key,0.)+nanos/1e9
   self.peak_rss=max(self.peak_rss,memory(self.p.pid)['processPeakRssBytes']or 0)
   return reply['result']
  def close(self):self.p.stdin.close();self.p.wait(timeout=20)
@@ -64,10 +66,10 @@ def trial(binary,legacy,count,grant,tmp):
   t=time.monotonic();direct=probe({'operation':'foundation.program.execute','program':PROGRAM,'input':values,'limits':{'work':1000000000,'memory_bytes':512<<20,'output_bytes':64<<20,'read_bytes':64<<20,'depth':1024,'branches':10000000}});record['strictDirectSeconds']=time.monotonic()-t
   assert direct['result']==expected
   phases={'strictDirect':probe.reset_timing()};peak_rss=probe.peak_rss
-  t=time.monotonic();one=probe({'operation':'cognition.program.run','program':PROGRAM,'input':values,'grant':{'steps':10000000,'memoryBytes':256<<20,'primitiveWork':100000000}});record['singleGrantSeconds']=time.monotonic()-t
+  t=time.monotonic();one=probe({'operation':'cognition.program.run','program':PROGRAM,'input':values,'grant':{'steps':10000000,'memoryBytes':256<<20,'primitiveWork':100000000,'profile':True}});record['singleGrantSeconds']=time.monotonic()-t
   assert one['state']=='completed'and one['result']==expected
   phases['singleGrant']=probe.reset_timing();peak_rss=max(peak_rss,probe.peak_rss)
-  t=time.monotonic();r=probe({'operation':'cognition.program.run','program':PROGRAM,'input':values,'grant':{'steps':grant,'memoryBytes':256<<20,'primitiveWork':100000000}});grants=1;last=0;persist=0.;restart=0.;maximum=0;timings=[]
+  t=time.monotonic();r=probe({'operation':'cognition.program.run','program':PROGRAM,'input':values,'grant':{'steps':grant,'memoryBytes':256<<20,'primitiveWork':100000000,'profile':True}});grants=1;last=0;persist=0.;restart=0.;maximum=0;timings=[]
   while r['state']=='suspended':
    steps=r['receipt']['totalSteps'];assert steps>last,r['blocker'];last=steps
    clock=time.monotonic();data=json.dumps(r['checkpoint'],ensure_ascii=False,separators=(',',':')).encode()
@@ -76,14 +78,15 @@ def trial(binary,legacy,count,grant,tmp):
    cp=json.loads((tmp/'checkpoint.json').read_bytes());persist+=time.monotonic()-clock;maximum=max(maximum,len(data))
    if grants==3:
     clock=time.monotonic();timings.append(probe.timing.copy());peak_rss=max(peak_rss,probe.peak_rss);probe.close();probe=Probe(binary,legacy);restart+=time.monotonic()-clock
-   r=probe({'operation':'cognition.program.resume','checkpoint':cp,'grant':{'steps':grant,'memoryBytes':256<<20,'primitiveWork':100000000}});grants+=1
+   r=probe({'operation':'cognition.program.resume','checkpoint':cp,'grant':{'steps':grant,'memoryBytes':256<<20,'primitiveWork':100000000,'profile':True}});grants+=1
   record.update({'renewedGrantSeconds':time.monotonic()-t,'renewedGrants':grants,'snapshotWriteReadSeconds':persist,'processRestartSeconds':restart,'maximumCheckpointBytes':maximum,'result':r.get('result'),'committedSteps':r['receipt']['totalSteps'],'committedNativeWork':r['receipt']['totalNativeWork']})
   assert r['state']=='completed'and r['result']==expected
   assert r['receipt']['totalSteps']==one['receipt']['totalSteps']and r['receipt']['totalNativeWork']==one['receipt']['totalNativeWork']
   assert not r['checkpoint']['state']['collections']
-  timings.append(probe.timing.copy());phases['renewedGrant']={key:sum(t[key]for t in timings)for key in probe.timing};record['phaseTimings']=phases
+  timings.append(probe.timing.copy());keys=set().union(*(t.keys()for t in timings));phases['renewedGrant']={key:sum(t.get(key,0)for t in timings)for key in sorted(keys)};record['phaseTimings']=phases
   record.update({'actualProcessRestart':grants>3,'actualCheckpointDiskRoundtrip':True,'checkpointFsyncEachGrant':True,'exactResultAndCommittedWorkAcrossGrantSizes':True,'temporaryCollectionsReleased':True,
-   'observedProcessPeakRssBytes':max(peak_rss,probe.peak_rss),'strictDirectNativeWork':direct['receipt']['work'],'stepsPerGrant':grant})
+   'observedProcessPeakRssBytes':max(peak_rss,probe.peak_rss),'strictDirectNativeWork':direct['receipt']['work'],'stepsPerGrant':grant,
+   'currentInternalPhasesMeasured':bool(r.get('profiling'))})
   return record
  finally:probe.close()
 def main():
@@ -93,7 +96,8 @@ def main():
  report={'schema':'asterion.control.independent-runtime-comparison/1','baselineCommit':BASE,'baselineComponentSha256':digest(baseline),'host':platform.platform(),'profile':'dev/debug0','compiler':subprocess.check_output(['rustc','--version'],text=True).strip(),'workload':PROGRAM,'inputRule':'values[i] = ((i * 7919) % 10007) - 5000','results':[],
  'attribution':'External implementation, workload, correctness oracle and harness. No acquired competence or autonomous improvement is claimed.',
  'comparisonBoundary':'Exact old continuation component and current adapter share the same current strict WP09 primitives. This is not a rebuilt prior whole product.',
- 'timingScope':'One descriptive trial per engine and size; no statistical significance claim. Wall times include process JSON transport, fsync per snapshot and restoration. Native operation time includes algorithm plus internal checkpoint encoding, sealing and verification; these are not falsely separated.',
+ 'timingScope':'One descriptive trial per engine and size; no statistical significance claim. Wall times include process JSON transport, fsync per snapshot and restoration. Current-engine profiling separately measures step execution, state encoding/decoding, sealing, checkpoint/source verification and restored-state validation. The verbatim old component has only whole-operation timing. Profiling is outside computational seals and identical flags are supplied to both engines.',
+ 'authorityScope':'Explicit trusted test-process launch; both engines verify checkpoint integrity and source identity. The independent host authentication/deletion suites qualify authority separately. This timer does not include encrypted application task-store I/O.',
  'memoryScope':'Actual Linux process RSS high-water observations across native responses and the restart, including linked runtime and allocator retention.',
  'androidExecuted':False,'completed':False}
  def save():args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
@@ -104,8 +108,8 @@ def main():
   example.write_text(RUST.replace('BASELINE_PATH',json.dumps(str(old))))
   try:
    if not args.skip_build:subprocess.run(['cargo','build','--locked','-j','1','--manifest-path',str(CRATE/'Cargo.toml'),'--example','pro02_runtime_compare'],cwd=ROOT,check=True)
-   report['executableSha256']=digest(binary.read_bytes());report['sourceCommit']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
-   report['runtimeSourceSha256']=digest((ROOT/'shared/asterion-files/native/src/native_program_continuation.rs').read_bytes())
+   report['executableSha256']=digest(binary.read_bytes());report['baseCommit']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
+   report['runtimeSourceSha256']=digest((ROOT/'shared/asterion-files/native/src/native_program_continuation.rs').read_bytes());report['harnessSha256']=digest(Path(__file__).read_bytes())
    for count in args.counts:
     for legacy in (True,False):
      row=trial(binary,legacy,count,args.grant,tmp);report['results'].append(row);save();print(json.dumps(row),flush=True)

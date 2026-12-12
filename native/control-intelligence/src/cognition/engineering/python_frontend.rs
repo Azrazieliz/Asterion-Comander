@@ -389,6 +389,7 @@ struct Compiler<'a> {
     used: BTreeSet<String>,
     intrinsics: BTreeMap<String, String>,
     next: u64,
+    lifted: u64,
 }
 impl<'a> Compiler<'a> {
     fn fresh(&mut self) -> String {
@@ -399,6 +400,28 @@ impl<'a> Compiler<'a> {
     fn expression_once(&mut self, value: Value) -> (Value, Value) {
         let n = self.fresh();
         (json!({"name":n,"value":value}), variable(&n))
+    }
+    fn statement_continuation(
+        &mut self,
+        bindings: Vec<Value>,
+        body: Value,
+    ) -> Result<Value, String> {
+        // A source assignment replaces a lexical value. Keeping every prior
+        // SSA version in one native scope retains entire obsolete records.
+        // Closure conversion gives the tail only the values it actually reads;
+        // WP09's ordinary tail-call transition can then release the old scope.
+        // Argument evaluation remains ordered and no source value is omitted.
+        let report = analysis::analyze_program(&program(body.clone(), &BTreeMap::new()), None)?;
+        let captures: Vec<String> = serde_json::from_value(report["freeVariables"].clone())
+            .map_err(|_| "E_INVARIANT: continuation free variables")?;
+        let id = format!("$python-statement-continuation:{}", self.fresh());
+        self.functions
+            .insert(id.clone(), json!({"parameters":captures,"body":body}));
+        self.lifted += 1;
+        Ok(local(
+            bindings,
+            json!({"op":"call","name":id,"args":captures.iter().map(|name|variable(name)).collect::<Vec<_>>()}),
+        ))
     }
     fn function_scope(
         &mut self,
@@ -676,10 +699,8 @@ impl<'a> Compiler<'a> {
                 if kind(&targets[0]) == "Name" && kind(&statement["value"]) == "Dict" {
                     owned.insert(name(&targets[0]["id"])?);
                 }
-                Ok(local(
-                    bindings,
-                    self.block(rest, scope, owned, end, depth + 1)?,
-                ))
+                let body = self.block(rest, scope, owned, end, depth + 1)?;
+                self.statement_continuation(bindings, body)
             }
             "AugAssign" if kind(&statement["target"]) == "Name" => {
                 let n = name(&statement["target"]["id"])?;
@@ -691,10 +712,8 @@ impl<'a> Compiler<'a> {
                 let value = self.binary(kind(&statement["op"]), left, right)?;
                 let bindings =
                     self.bind_target(&statement["target"], value, &mut scope, &mut owned)?;
-                Ok(local(
-                    bindings,
-                    self.block(rest, scope, owned, end, depth + 1)?,
-                ))
+                let body = self.block(rest, scope, owned, end, depth + 1)?;
+                self.statement_continuation(bindings, body)
             }
             "If" => {
                 let condition = self.expression(&statement["test"], &scope, depth + 1)?;
@@ -1461,6 +1480,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         used: BTreeSet::new(),
         intrinsics,
         next: 0,
+        lifted: 0,
     };
     let scope = compiler.function_scope(&signature, &definition["body"], Scope::new(), true);
     let statements = definition["body"]
@@ -1505,6 +1525,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         "definitionStartByte":offset(source,&definition["lineno"],&definition["col_offset"])?,"expressionStartByte":start,"expressionEndByte":end,"originalExpression":&source[start..end],
         "replacementKind":if expression_span{"return-expression"}else{"function-statements"},"programDigest":digest("control.engineering.source",&compiled)?,
         "profile":"pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "optimization":{"lexicalContinuationLifting":true,"liftedContinuations":compiler.lifted},
         "parserAuthority":"host CPython AST and source spans; semantic lowering performed natively","sourceAstAuthenticatedByThisOperation":false});
     Ok(
         json!({"state":"imported","program":compiled,"binding":binding,"dependencies":compiler.used,"recognizedCompilerRuntime":compiler.intrinsics,

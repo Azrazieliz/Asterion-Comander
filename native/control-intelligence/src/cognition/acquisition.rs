@@ -16,6 +16,7 @@ struct Cycle {
     assessment:Value,probe_cursor:Option<Value>,probe_inputs:Value,
     previous_candidates:Vec<Value>,gap:Value,transitions:u64,revision:u64,
     #[serde(default)] absolute_tolerances:Value,
+    #[serde(default)] investigations:Vec<Value>,
 }
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{engineering::encode(v)}
 fn seal(s:&Cycle)->Result<Value,String>{let v=encode(s)?;Ok(json!({"state":v,"digest":engineering::digest("control.acquisition-cycle",&v)?}))}
@@ -29,6 +30,7 @@ fn open(cp:&Value)->Result<Cycle,String>{
 fn report(s:&Cycle,state:&str,blocker:Value)->Result<Value,String>{
     Ok(json!({"state":state,"phase":s.phase,"checkpoint":seal(s)?,"candidate":s.candidate,
         "assessment":s.assessment,"gap":s.gap,"blocker":blocker,"sourceRoots":s.source_roots,
+        "investigationHistory":s.investigations,
         "progress":{"transitionsTotal":s.transitions,"revision":s.revision},
         "objectiveComplete":false,"computationComplete":s.phase=="assessed",
         "retention":"dependent host task state; independent Knowledge retention requires existing owner authority",
@@ -50,7 +52,7 @@ fn start(q:&Value)->Result<Cycle,String>{
         observations:json!(rows),grammar:Value::Null,source_cursor:None,induction_cursor:None,
         candidate:Value::Null,evaluation_cursor:None,assessment:Value::Null,probe_cursor:None,
         probe_inputs:q.get("probeInputs").cloned().unwrap_or(json!([])),previous_candidates:vec![],gap:Value::Null,transitions:0,revision:0,
-        absolute_tolerances:q.get("absoluteTolerances").cloned().unwrap_or(json!({}))})
+        absolute_tolerances:q.get("absoluteTolerances").cloned().unwrap_or(json!({})),investigations:vec![]})
 }
 fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut s=if q.get("checkpoint").is_some(){open(&q["checkpoint"])?}else{start(q)?};
@@ -98,7 +100,11 @@ fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if let Some(cp)=&s.probe_cursor{request["checkpoint"]=cp.clone();}
             else{request["programs"]=json!(s.previous_candidates.iter().chain(std::iter::once(&s.candidate)).map(|c|c["program"].clone()).collect::<Vec<_>>());}
             let r=engineering::execute_cancelable(&request,cancel)?;s.probe_cursor=Some(r["checkpoint"].clone());blocker=r["blocker"].clone();
-            if r["state"]=="proposed"{s.assessment=r;s.phase="awaiting-observation".into();result_state="awaiting-evidence";}
+            if r["state"]=="proposed"{
+                s.investigations.push(json!({"kind":"experimental-proposal","hypotheses":s.previous_candidates.iter().chain(std::iter::once(&s.candidate)).map(|c|c["programDigest"].clone()).collect::<Vec<_>>(),
+                    "proposedExperiment":r["experiment"],"predictedAlternatives":r["measurements"],"observed":false,"actionAuthorized":false}));
+                s.assessment=r;s.phase="awaiting-observation".into();result_state="awaiting-evidence";
+            }
         },
         "assessed"=>result_state="assessed",
         _=>result_state="awaiting-evidence",
@@ -142,6 +148,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let rows=engineering::observations(&q["observations"],true)?;
             // A completed independent assessment is not convertible into fitting data.
             let revised=induction::refine(&json!({"checkpoint":s.induction_cursor,"observations":rows,"absoluteTolerances":q.get("absoluteTolerances").cloned().unwrap_or(json!({}))}))?;
+            s.investigations.push(json!({"kind":"acquired-observations","observations":rows,
+                "provenance":"newly supplied attributed observations; distinct from prior model predictions",
+                "priorCandidateDigests":s.previous_candidates.iter().chain(std::iter::once(&s.candidate)).filter(|c|!c.is_null()).map(|c|c["programDigest"].clone()).collect::<Vec<_>>() }));
             if let Some(values)=q["absoluteTolerances"].as_object(){s.absolute_tolerances.as_object_mut().ok_or("E_CHECKPOINT: observation tolerances")?.extend(values.clone());}
             s.induction_cursor=Some(revised["checkpoint"].clone());s.observations.as_array_mut().ok_or("E_CHECKPOINT: observation inventory")?.extend(rows.iter().map(|r|json!(r)));
             s.source_roots.extend(rows.iter().map(|r|r.source_root.clone()));s.candidate=Value::Null;s.previous_candidates.clear();s.assessment=Value::Null;s.probe_cursor=None;s.gap=Value::Null;s.phase="construct".into();

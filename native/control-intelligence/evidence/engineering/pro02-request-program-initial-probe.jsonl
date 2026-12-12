@@ -1,0 +1,14 @@
+{"phase": "original-python", "state": "started"}
+{"phase": "original-python", "state": "completed", "seconds": 0.013477005999902758}
+{"phase": "original-native", "state": "started"}
+{"phase": "original-native", "state": "completed", "seconds": 65.4407773769999}
+{"phase": "original-native-result", "matched": true, "receipt": {"grants": 1, "independentProof": false, "inputDigest": "c5259c8b87ddf6ffd5b5715d88fce59115735927f4e9afb02def06742793c065", "lifetimeAllowance": null, "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work", "nativeWorkThisGrant": 7739091, "remainingFrames": 0, "revision": 1, "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime", "sourceProgramDigest": "0beed7687ef5e96874abf083a82b4310781064e74845a746e2c9f356f7262379", "stepsThisGrant": 20479, "totalNativeWork": 7739091, "totalSteps": 20479, "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"}}
+{"phase": "native-emit", "state": "started"}
+{"phase": "native-emit", "state": "completed", "seconds": 0.4087064499999542}
+{"phase": "emitted-source-size", "bytes": 51036}
+{"phase": "host-syntax", "state": "started"}
+{"phase": "host-syntax", "state": "completed", "seconds": 0.01923179200002778}
+{"phase": "native-reimport", "state": "started"}
+{"phase": "native-reimport", "state": "completed", "seconds": 0.43905461399981505}
+{"phase": "reimported-program-size", "bytes": 177473}
+{"phase": "restored-native", "state": "started"}

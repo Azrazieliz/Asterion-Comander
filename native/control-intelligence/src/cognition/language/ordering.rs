@@ -26,7 +26,11 @@ pub(super) fn allows(model:&LanguageModel,category:&str,features:&Features,recip
     let Some(base)=extension["base"].as_str().and_then(|role|children.get(role))else{return true;};
     let Some(path)=extension["path"].as_str()else{return true;};
     let Some(added)=extension["key"].as_str()else{return true;};
-    let Some(prior)=base.pointer(path).and_then(Value::as_object)else{return true;};
+    let Some(prior)=base.pointer(path).and_then(Value::as_object)else{return false;};
+    // Chart exploration may propose an already attached relation. This is an
+    // inapplicable candidate, not an instruction to overwrite meaning and not
+    // a fatal error for every other interpretation of the original text.
+    if prior.contains_key(added){return false;}
     let language=features.get("language");
     let witnessed=|before:&str,after:&str|model.attachment_order.iter().any(|order|order.category==category&&order.language.as_ref()==language&&order.path==path&&order.before==before&&order.after==after);
     prior.keys().all(|existing|!witnessed(added,existing)||witnessed(existing,added))

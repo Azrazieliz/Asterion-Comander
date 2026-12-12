@@ -214,19 +214,21 @@
     "branch": "pro/control-native-intelligence-02-20261212",
     "upstreamReferenceUnchanged": true,
     "priorCombinedReconciliationIsHistorical": true,
-    "qualification": "Shared runtime compiled; targeted iterative/default-stack/resource-boundary gates executed. Final campaign source-and-evidence reconciliation remains in progress; no Android device or release qualification.",
+    "qualification": "334 ordinary native tests passed with stable source digests, including shared runtime default-stack, continuation, original-source and language gates. Five actual application/JNI harnesses pass against one pinned library. Independent original corpus and runtime comparison outcomes remain separately scoped; no Android device or release qualification.",
     "addedFiles": [
       {
         "path": "native/src/native_program_continuation.rs",
-        "integratedSha256": "18cd151c6aa28613a8e033b02672a04bb8a8bd469062ebb07c380a2d28ca490a",
+        "integratedSha256": "44f7a4c66effae898d0b2c9d62b250dda4635bd820cedd8ff8f62cdec278f3a3",
         "originalSha256": null,
-        "producer": "External generic mechanism development"
+        "producer": "External generic mechanism development",
+        "mode": "100644"
       },
       {
         "path": "native/src/native_linguistic_fitting.rs",
         "integratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
         "originalSha256": null,
-        "producer": "External generic mechanism development"
+        "producer": "External generic mechanism development",
+        "mode": "100644"
       }
     ]
   }

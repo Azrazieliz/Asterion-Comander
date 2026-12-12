@@ -8,13 +8,57 @@
 use crate::{native_program, operative::{Budget, Limits}};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}}};
+use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Instant};
 
 // Version 3 retains logical depth and uses an exact streaming seal; version 2
 // tagged-null checkpoints migrate without replaying committed computation.
 const SCHEMA: &str = "asterion.control.program-continuation/3";
 const LEGACY_SCHEMA:&str="asterion.control.program-continuation/2";
-type Scope = Arc<BTreeMap<String, Arc<Value>>>;
+type Scope = Arc<ScopeData>;
+#[derive(Clone,Debug)]
+struct ResidentValue{value:Arc<Value>,bytes:u64}
+#[derive(Clone,Debug,Default)]
+struct ScopeData{values:BTreeMap<String,ResidentValue>,bytes:u64}
+impl ScopeData{
+    fn get(&self,key:&str)->Option<&Arc<Value>>{self.values.get(key).map(|v|&v.value)}
+    fn insert(&mut self,key:String,value:Arc<Value>){
+        // The value is immutable for its whole binding lifetime. Count it once
+        // when inserted, then preserve the exact conservative count through
+        // shared frames and copy-on-write lexical maps.
+        let bytes=128u64.saturating_add(key.len()as u64).saturating_add(value_bytes(&value));
+        let prior=self.values.insert(key,ResidentValue{value,bytes}).map_or(0,|v|v.bytes);
+        self.bytes=self.bytes.saturating_sub(prior).saturating_add(bytes);
+    }
+}
+impl Serialize for ScopeData{
+    fn serialize<S:serde::Serializer>(&self,serializer:S)->Result<S::Ok,S::Error>{
+        use serde::ser::SerializeMap;
+        let mut map=serializer.serialize_map(Some(self.values.len()))?;
+        for(key,value)in &self.values{map.serialize_entry(key,&value.value)?;}
+        map.end()
+    }
+}
+impl<'de> Deserialize<'de> for ScopeData{
+    fn deserialize<D:serde::Deserializer<'de>>(deserializer:D)->Result<Self,D::Error>{
+        let values=BTreeMap::<String,Arc<Value>>::deserialize(deserializer)?;
+        let mut scope=Self::default();for(key,value)in values{scope.insert(key,value);}Ok(scope)
+    }
+}
+fn zero_u32(value:&u32)->bool{*value==0}
+fn zero_u64(value:&u64)->bool{*value==0}
+fn zero_usize(value:&usize)->bool{*value==0}
+
+/// Optional host observations are deliberately outside the computational seal.
+/// They affect neither the state transition nor any correctness/proof receipt.
+#[derive(Default)]
+struct Profile{enabled:bool,phases:BTreeMap<&'static str,u64>}
+impl Profile{
+    fn new(grant:&Value)->Self{Self{enabled:grant["profile"]==true,..Default::default()}}
+    fn start(&self)->Option<Instant>{self.enabled.then(Instant::now)}
+    fn record(&mut self,phase:&'static str,start:Option<Instant>){
+        if let Some(start)=start{self.phases.insert(phase,u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX));}
+    }
+}
 
 mod value_slot {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -34,16 +78,16 @@ mod value_slot {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Frame {
     path: String,
-    #[serde(default)] depth: u32,
+    #[serde(default,skip_serializing_if="zero_u32")] depth: u32,
     scope: Scope,
     phase: String,
-    #[serde(default)] index: usize,
-    #[serde(default)] paths: Vec<String>,
-    #[serde(default)] values: Vec<Value>,
-    #[serde(default)] collection: Option<u64>,
-    #[serde(default)] accumulator: Value,
-    #[serde(default)] maximum: u64,
-    #[serde(default)] iterations: u64,
+    #[serde(default,skip_serializing_if="zero_usize")] index: usize,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] paths: Vec<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] values: Vec<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] collection: Option<u64>,
+    #[serde(default,skip_serializing_if="Value::is_null")] accumulator: Value,
+    #[serde(default,skip_serializing_if="zero_u64")] maximum: u64,
+    #[serde(default,skip_serializing_if="zero_u64")] iterations: u64,
 }
 impl Frame {
     fn new(path: String, scope: Scope, depth:u32) -> Self {
@@ -84,7 +128,7 @@ fn value_bytes(v:&Value)->u64{
 }
 fn live_bytes(m:&Machine)->u64{
     let frames=m.frames.iter().fold(0u64,|n,f|n.saturating_add(512+f.path.len()as u64)
-        .saturating_add(f.scope.iter().map(|(k,v)|128+k.len()as u64+value_bytes(v)).sum::<u64>())
+        .saturating_add(f.scope.bytes)
         .saturating_add(f.values.iter().map(value_bytes).sum::<u64>()).saturating_add(value_bytes(&f.accumulator)));
     m.base_bytes.saturating_add(frames).saturating_add(m.collections.values().map(|c|c.resident_bytes).sum::<u64>())
         .saturating_add(m.pending.as_ref().map(value_bytes).unwrap_or(0)).saturating_add(m.result.as_ref().map(value_bytes).unwrap_or(0))
@@ -102,6 +146,18 @@ fn append(m:&mut Machine,f:&Frame,value:Value,memory:u64)->Result<(),String>{
     c.output.push(value);c.resident_bytes=c.resident_bytes.saturating_add(bytes);Ok(())
 }
 fn consume_collection(m:&mut Machine,f:&Frame)->Result<Collection,String>{m.collections.remove(&f.collection.ok_or("E_CONTINUATION: collection handle")?).ok_or_else(||"E_CONTINUATION: missing collection".into())}
+fn release_consumed_item(m:&mut Machine,f:&Frame){
+    // The cursor has committed this item. Any required output/accumulator was
+    // retained above; no future transition reads the consumed source slot.
+    // Keep its position so exact indices and old checkpoint cursors retain
+    // their meaning, but release the owned payload before the next snapshot.
+    if let Some(c)=f.collection.and_then(|id|m.collections.get_mut(&id)){
+        if let Some(item)=c.items.get_mut(f.index){
+            let released=value_bytes(item).saturating_sub(value_bytes(&Value::Null));
+            *item=Value::Null;c.resident_bytes=c.resident_bytes.saturating_sub(released);
+        }
+    }
+}
 
 fn digest(domain: &str, value: &Value) -> Result<String, String> {
     crate::operative::digest(domain, value).map_err(|e| e.to_string())
@@ -137,7 +193,7 @@ fn fresh(program: &Value, input: &Value) -> Result<Machine, String> {
     if !program["body"].is_object() { return Err("E_TYPE: native program body".into()); }
     let m = Machine {schema:SCHEMA.into(), program:Arc::new(program.clone()), input:Arc::new(input.clone()),
         program_digest:digest("control.continuation.program",program)?, input_digest:digest("control.continuation.input",input)?,
-        frames:vec![Frame::new("/body".into(), Arc::new(BTreeMap::new()),0)], pending:None, result:None,
+        frames:vec![Frame::new("/body".into(), Arc::new(ScopeData::default()),0)], pending:None, result:None,
         total_steps:0, native_work:0, revision:0,collections:BTreeMap::new(),next_collection:0,
         base_bytes:value_bytes(program).saturating_add(value_bytes(input)).saturating_add(2048),failed_native_work:0};
     Ok(m)
@@ -156,15 +212,23 @@ fn raw_digest(state:&Value)->Result<String,String>{
     Ok(format!("{:x}",writer.0.finalize()))
 }
 fn seal(m: &Machine) -> Result<Value, String> {
+    seal_profiled(m,&mut Profile::default())
+}
+fn seal_profiled(m:&Machine,profile:&mut Profile)->Result<Value,String>{
+    let clock=profile.start();
     let state=enc(m)?;
+    profile.record("stateEncoding",clock);
+    let clock=profile.start();
     let hash=raw_digest(&state)?;
+    profile.record("stateSealing",clock);
     // Move the tree instead of json! cloning the complete retained computation.
     let mut envelope=serde_json::Map::new();
     envelope.insert("state".into(),state);envelope.insert("digest".into(),hash.into());
     envelope.insert("digestEncoding".into(),SEAL_ENCODING.into());
     Ok(Value::Object(envelope))
 }
-fn open(checkpoint: &Value) -> Result<Machine, String> {
+fn open(checkpoint:&Value,profile:&mut Profile)->Result<Machine,String>{
+    let clock=profile.start();
     let actual=match checkpoint.get("digestEncoding") {
         None=>digest("control.continuation.state",&checkpoint["state"])?,
         Some(value)if value==SEAL_ENCODING=>raw_digest(&checkpoint["state"])?,
@@ -173,11 +237,17 @@ fn open(checkpoint: &Value) -> Result<Machine, String> {
     if checkpoint["digest"] != actual {
         return Err("E_INTEGRITY: computational continuation digest".into());
     }
+    profile.record("checkpointVerification",clock);
+    let clock=profile.start();
     let mut m:Machine=Machine::deserialize(&checkpoint["state"]).map_err(|e|format!("E_CONTINUATION: {e}"))?;
+    profile.record("stateDecoding",clock);
+    let clock=profile.start();
     if (m.schema != SCHEMA && m.schema != LEGACY_SCHEMA) || m.program_digest!=digest("control.continuation.program",&m.program)? ||
         m.input_digest!=digest("control.continuation.input",&m.input)? {
         return Err("E_REVISION: computational continuation source identity".into());
     }
+    profile.record("sourceVerification",clock);
+    let clock=profile.start();
     m.schema=SCHEMA.into();
     if m.result.is_some() && (!m.frames.is_empty() || m.pending.is_some()) {
         return Err("E_CONTINUATION: completed state has outstanding work".into());
@@ -190,6 +260,7 @@ fn open(checkpoint: &Value) -> Result<Machine, String> {
     if m.frames.iter().filter_map(|f|f.collection).any(|id|!m.collections.contains_key(&id)){
         return Err("E_CONTINUATION: collection reference unavailable".into());
     }
+    profile.record("restoredStateValidation",clock);
     Ok(m)
 }
 fn resource_error(error:&str)->bool{
@@ -244,18 +315,21 @@ fn resource_admission(error:&str,work:u64,memory:u64)->Value{
 /// Each call's steps and primitive work are renewable physical grants. There is
 /// no cumulative task allowance. Completed children are never evaluated again.
 pub fn resume(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    resume_machine(open(checkpoint)?,grant,cancel)
+    let mut profile=Profile::new(grant);let machine=open(checkpoint,&mut profile)?;
+    resume_machine(machine,grant,cancel,profile)
 }
 pub fn run(program:&Value,input:&Value,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    resume_machine(fresh(program,input)?,grant,cancel)
+    let mut profile=Profile::new(grant);let clock=profile.start();let machine=fresh(program,input)?;
+    profile.record("newState",clock);resume_machine(machine,grant,cancel,profile)
 }
-fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
+fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profile:Profile)->Result<Value,String>{
     let steps=grant.get("steps").map(|v|v.as_u64().ok_or("E_TYPE: positive step grant")).transpose()?.unwrap_or(4096);
     let memory=grant.get("memoryBytes").map(|v|v.as_u64().ok_or("E_TYPE: memory grant")).transpose()?.unwrap_or(64<<20);
     let primitive_work=grant.get("primitiveWork").map(|v|v.as_u64().ok_or("E_TYPE: primitive work grant")).transpose()?.unwrap_or(1_000_000);
     if steps==0 || memory==0 || primitive_work==0 {return Err("E_RESOURCE: positive renewable grants required".into());}
     let before=machine.total_steps;let before_work=machine.native_work;
     let mut reason=Value::Null;let mut outcome="suspended";
+    let execution_clock=profile.start();
     // Admission counts retained JSON representation, conservatively including
     // serialization and rollback working copies; it is not an allocator peak
     // measurement. Native primitive allocation remains governed by WP09.
@@ -302,6 +376,7 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool)->Result<V
         }
     }
     if machine.result.is_some(){outcome="completed";reason=Value::Null;}
+    profile.record("execution",execution_clock);
     if outcome=="suspended" && reason.is_null(){reason=json!({"kind":"renewable-step-grant"});}
     machine.revision=machine.revision.checked_add(1).ok_or("E_RESOURCE: exact continuation revision")?;
     let receipt=json!({"stepsThisGrant":machine.total_steps-before,"totalSteps":machine.total_steps,
@@ -312,12 +387,15 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool)->Result<V
         "scope":"resumable WP09 control flow; atomic pure primitives use exact native runtime",
         "independentProof":false,"remainingFrames":machine.frames.len(),"lifetimeAllowance":Value::Null});
     let bounded_incomplete=machine.result.as_ref().is_some_and(|v|v.get("complete")==Some(&Value::Bool(false)));
-    let checkpoint=seal(&machine)?;
+    let checkpoint=seal_profiled(&machine,&mut profile)?;
     let mut result=json!({"state":outcome,"receipt":receipt,
         "computationComplete":outcome=="completed","objectiveComplete":outcome=="completed"&&!bounded_incomplete,
         "boundedResultIncomplete":bounded_incomplete,"suspended":outcome=="suspended","blocker":reason});
     result["checkpoint"]=checkpoint;
     if let Some(value)=machine.result {result["result"]=value;}
+    if profile.enabled{result["profiling"]=json!({"schema":"asterion.control.continuation-profile/1",
+        "clock":"host monotonic elapsed nanoseconds","phaseNanos":profile.phases,
+        "outsideComputationalSeal":true,"independentProof":false});}
     Ok(result)
 }
 
@@ -422,7 +500,7 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
             let parameters=function["parameters"].as_array().ok_or("E_TYPE: function parameters")?;
             if f.index==args.len(){
                 if parameters.len()!=f.values.len(){return Err("E_TYPE: owned function arity".into());}
-                let mut scope=Arc::new(BTreeMap::new());for(p,v)in parameters.iter().zip(f.values){Arc::make_mut(&mut scope).insert(p.as_str().ok_or("E_TYPE: parameter name")?.into(),Arc::new(v));}
+                let mut scope=Arc::new(ScopeData::default());for(p,v)in parameters.iter().zip(f.values){Arc::make_mut(&mut scope).insert(p.as_str().ok_or("E_TYPE: parameter name")?.into(),Arc::new(v));}
                 tail_child(machine,format!("/functions/{}/body",pointer_key(name)),scope,f.depth)?;
             }else{f.phase="argument".into();let path=format!("{}/args/{}",f.path,f.index);let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
         },
@@ -450,7 +528,7 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
                     "filter"=>{if value.as_bool().ok_or("E_TYPE: exact filter predicate")?{let item=collection(machine,&f)?.items.get(f.index).ok_or("E_CONTINUATION: collection cursor")?.clone();append(machine,&f,item,memory)?;}},
                     "group"|"sort"|"unique"=>{let item=collection(machine,&f)?.items.get(f.index).ok_or("E_CONTINUATION: collection cursor")?.clone();append(machine,&f,json!({"key":value,"value":item}),memory)?;},
                     _=>append(machine,&f,value,memory)?,
-                }f.index+=1;f.phase="loop".into();machine.frames.push(f);return Ok(());
+                }release_consumed_item(machine,&f);f.index+=1;f.phase="loop".into();machine.frames.push(f);return Ok(());
             }
             if f.index==collection(machine,&f)?.items.len(){
                 match op{

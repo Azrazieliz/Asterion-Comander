@@ -397,6 +397,33 @@ fn bytes<T:Serialize>(value:&T)->Result<u64,String>{
     Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len() as u64).saturating_mul(4).saturating_add(256))
 }
 
+/// A successful derivation can contain only acquired lexical forms and rule
+/// literals. A byte absent from every such terminal proves impossibility before
+/// exploring a large ambiguous prefix. Overlapping matches are essential: a
+/// later occurrence can be the one selected by a valid composition.
+fn terminal_gaps(chart:&Chart,cancel:&AtomicBool)->Result<Vec<(usize,usize)>,String>{
+    let mut covered=vec![false;chart.input.len()];
+    let mut mark=|surface:&str|{
+        if surface.is_empty(){return;}
+        let mut origin=0;
+        while origin<chart.input.len(){
+            let Some(relative)=chart.input[origin..].find(surface)else{break;};let start=origin+relative;
+            covered[start..start+surface.len()].fill(true);
+            origin=start+chart.input[start..].chars().next().unwrap().len_utf8();
+        }
+    };
+    for choice in &chart.lexicon{cancelled(cancel)?;if !chart.language.is_some_and(|language|choice.language!=language){mark(&choice.text);}}
+    for rule in chart.rules{cancelled(cancel)?;for segment in array(rule,"segments")?{for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: terminal yield")?{
+        if let Some(literal)=atom["text"].as_str(){mark(literal);}
+    }}}
+    let mut gaps=Vec::new();let mut start=None;
+    for(index,character)in chart.input.char_indices(){
+        if !covered[index]&&!character.is_whitespace(){if start.is_none(){start=Some(index);}}
+        else if let Some(first)=start.take(){gaps.push((first,index));}
+    }
+    if let Some(first)=start{gaps.push((first,chart.input.len()));}Ok(gaps)
+}
+
 fn seal(state:&mut Checkpoint)->Result<(),String>{
     state.state_digest.clear();state.state_digest=digest("control-language-parse-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())
 }
@@ -479,6 +506,21 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
     let mut consumed=0u64;let mut suspension=None;
     if resident>memory{suspension=Some("memory");}
+    if suspension.is_none()&&work>0&&resident.saturating_add(input.len()as u64)<=memory{
+        let gaps=terminal_gaps(&chart,cancel)?;
+        if !gaps.is_empty(){
+            if !state.verified.is_empty(){return Err("E_LANGUAGE_INVARIANT: verified surface contains no acquired terminal cover".into());}
+            return Ok(json!({"state":if chart.unsupported.is_empty(){"unresolved"}else{"incomplete-profile"},"interpretations":[],"checkpoint":null,"suspension":null,
+                "verificationDiagnostic":null,"policyBoundary":null,"completeSearch":chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
+                "completionProof":{"kind":"uncovered-acquired-terminal-bytes","byteSpans":gaps,"expectedMeaningAccessed":false,
+                    "reason":"every possible acquired derivation is a composition of these same literal and lexical terminal yields"},
+                "progress":{"grantWork":1,"totalWork":state.total_work.saturating_add(1),"chartEntries":state.nodes.len(),"pendingTransitions":0,
+                    "verificationCursor":state.verification_cursor,"residentEstimateBytes":resident.saturating_add(input.len()as u64)},
+                "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
+                "scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
+                "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}));
+        }
+    }
     while suspension.is_none()&&!state.agenda.is_empty(){
         if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
         if consumed>=work{suspension=Some("work");break;}

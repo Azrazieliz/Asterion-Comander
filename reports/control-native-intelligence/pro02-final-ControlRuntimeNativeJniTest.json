@@ -1,0 +1,25 @@
+{
+  "schema": "asterion.control.runtime-jni-evidence/1",
+  "harness": "ControlRuntimeNativeJniTest",
+  "exitCode": 0,
+  "nativeLibrarySha256": "30569d216f6cfa3d35e9e341402ca2111080ac6b17905fc6fd17e6e4083347e9",
+  "jsonDependencySha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed",
+  "sourceFiles": {
+    "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "7d6989c2289a66e7cfdfc749da4934d06f8774a2e25670b2af4d9ab8d2908be2",
+    "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "0dcb82f16f2c8578ab682e111ac7086f558da3a2967300c326acc09f9a2ce5a8",
+    "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "71ebb347c1d3a8482e2931584d24d47ad9840b6eb51cb6ef943e4e218d750ae1",
+    "android/app/src/main/java/com/asterion/control/ControlAffect.java": "b8d8cda3a7ffd5c7966e7b1cd04fce9298747fe64b2f70224ebd1b58de78865f",
+    "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "b227dfc02b8261794cbca07159266d68ee977650f843f775ae067a6b42cca9b0",
+    "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+    "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "b89145887691314d313d774765a747d0e11cb6c767abeeec3ecff5839c60e052",
+    "tests/native_control/ControlRuntimeNativeJniTest.java": "d7edd576f3ef1e9c5b8a597b9afcaddcc68edc367095eade5a32dfe2cf29a588",
+    "tests/native_control/test_ControlRuntimeIntegration.py": "91c6cd500f6454f9940529255c3392b3f65ce6d89e51b3807019fa93b4017753"
+  },
+  "hostDoubleSourceSha256": "91c6cd500f6454f9940529255c3392b3f65ce6d89e51b3807019fa93b4017753",
+  "sourcesUnchangedDuringExecution": true,
+  "stdout": "CONTROL_JNI_CRASH_AFTER_SEAL\nCONTROL_JNI_PROCESS_RESTART_PASS attempts=5 derivations=4 host_only=true\nCONTROL_GUARDED_JNI_OBSERVED source=4f7c09c9161f78ab06fc733aaa15dc6a2f2eabf9826d459fc82ee6f39aba0be6 threshold=1048576 acquired=8 withheld=2 branchcoverage=2 fresh=3 incomplete_blocked=true\nCONTROL_ACTIVE_JNI_PASS seed=4 rounds=21 remaining=[{\"high\":1048577,\"low\":1048576,\"name\":\"x\",\"alternate\":\"alternate-0\"}] exact_equivalence_at=1048576 boundary=1048577\nCONTROL_BLIND_JNI_PASS generated=12 training=25 covered=2 fresh=4 no_prequalification_activation=true challenge=2feb659f0043c142e405aa3801707d584e2b595a86812c04c756b358c1f4ff3f\nCONTROL_DURABLE_DEDUCTION_PASS attempts=5 derivations=4 reopened=true host_only=true\n{\"androidDeviceExecuted\":false,\"generalIntelligenceQualified\":false,\"checks\":93,\"platformServices\":\"explicit host doubles\",\"actualNativeKernel\":true,\"ok\":true,\"applicationRuntimeExecuted\":true}\n",
+  "stderr": "",
+  "actualNativeKernel": true,
+  "androidDeviceExecuted": false,
+  "generalIntelligenceQualified": false
+}
