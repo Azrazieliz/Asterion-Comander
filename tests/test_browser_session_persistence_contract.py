@@ -95,6 +95,8 @@ def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_pa
     selection = source[start:source.index("private boolean rendererRefreshQueued", start)]
     start = source.index("private void closeTab(")
     close = source[start:source.index("private void removeTabView(", start)]
+    popup_binding = area(source, "BrowserTab child=tabs.get(tabs.size()-1);", "((WebView.WebViewTransport)")
+    close_window = area(source, "public void onCloseWindow(WebView web){", "}")
     start = source.index("private int normalActiveIndex()")
     normal_index = source[start:source.index("private void restorePersistedTabs()", start)]
     assert selection.index("selected.web.onResume()") < selection.index("refreshToolbar();")
@@ -138,7 +140,8 @@ class SelectedTabProgress {
         WebView web=new WebView();
         String pageUrl="https://reader.example.test/",committedUrl=pageUrl,savedUrl=pageUrl,privateProfile;
         Object failure;
-        boolean rendererRecovery,restorePending;
+        boolean rendererRecovery,restorePending,popup;
+        java.lang.ref.WeakReference<BrowserTab> popupOpener;
         void emit(int n){web.amount=n;onProgressChanged(web,n);}
         BrowserTab tab=this;
 """ + callback + """
@@ -222,6 +225,26 @@ class SelectedTabProgress {
         closeTab(0);
         if(current()!=deferred||savedIndex!=0)throw new AssertionError("Background close changed the active tab");
     }
+    void checkPopupReturn(String mode){
+        // Three regular tabs have the same address. Neither URL nor the
+        // neighbor of the appended child identifies the actual opener.
+        BrowserTab opener=new BrowserTab(),sibling=new BrowserTab(),other=new BrowserTab(),child=new BrowserTab();
+        select(sibling);select(opener);select(other);select(opener);
+        BrowserTab tab=opener;
+""" + popup_binding + """
+        select(child);
+        BrowserTab expected=opener;
+        if(mode.equals("shifted"))closeTab(tabs.indexOf(sibling));
+        if(mode.equals("background")){select(sibling);expected=sibling;}
+        if(mode.equals("gone")){closeTab(tabs.indexOf(opener));expected=other;}
+        int count=tabs.size();
+        tab=child;
+        if(mode.equals("manual"))closeTab(tabs.indexOf(child));
+        else {""" + close_window + """}
+        if(current()!=expected||viewport.child!=expected.web||savedIndex!=tabs.indexOf(expected)||
+           tabs.contains(child)||tabs.size()!=count-1||expected.web.loads!=0)
+            throw new AssertionError("Wrong selection after closing popup: "+mode);
+    }
     void checkRotation(){
         BrowserTab first=new BrowserTab(),excluded=new BrowserTab(),second=new BrowserTab(),
             deferred=new BrowserTab(),extra=new BrowserTab();
@@ -250,6 +273,8 @@ class SelectedTabProgress {
         if(!fresh.tabs.get(1).restorePending)throw new AssertionError("Unselected tab loaded");
     }
     public static void main(String[] args){
+        for(String mode:List.of("active","manual","shifted","gone","background"))
+            new SelectedTabProgress().checkPopupReturn(mode);
         new SelectedTabProgress().checkRotation();
         new SelectedTabProgress().check();
         new SelectedTabProgress().checkRestoredClose(false);

@@ -28,6 +28,7 @@ from . import folder_bundle, folder_operations, session_journal
 
 from .native_phone_rpc import MAX_TRANSFER_BYTES as TRANSFER_LIMIT
 
+_NATIVE_PHONE_RPC = "http://127.0.0.1:8995/phone/rpc"
 MAX_PHONE_EXPORTS = 64
 CHUNK = 512 * 1024
 # Each round tries the current and alternate paired routes. Pause only after
@@ -129,7 +130,7 @@ class _TransferTransport:
             path,identity=path.rsplit("/",1)
             payload={"transfer_id":identity}
             method="POST"
-        rsp=self.client.post("http://127.0.0.1:8995/phone/rpc",
+        rsp=self.client.post(_NATIVE_PHONE_RPC,
             json={"path":path,"method":method,"payload":payload,"timeout_seconds":22},
             headers={"Authorization":"Bearer "+self.token},timeout=25)
         self._check_pairing(after_dispatch=True)
@@ -287,6 +288,22 @@ def _retained_publication_verified(row,direction):
     return True
 
 
+def _missing_android_status(exc: httpx.HTTPStatusError) -> bool:
+    # Direct AgentService emits 404. The native adapter instead wraps
+    # TransferStore.get's exact error as a 424 shared with policy denials.
+    # Neither a generic tool error nor a substring is a missing receipt.
+    if exc.response.status_code==404:return True
+    if (exc.response.status_code!=424 or exc.request.method!="POST"
+            or str(exc.request.url)!=_NATIVE_PHONE_RPC):
+        return False
+    try:body=exc.response.json()
+    except ValueError:return False
+    detail=body.get("detail") if isinstance(body,dict) else None
+    return (isinstance(detail,dict) and detail.get("state")=="phone_tool_error"
+            and detail.get("dispatched") is True
+            and detail.get("reason")=="IllegalArgumentException: Unknown or expired transfer ID")
+
+
 class _AndroidPublicationCancelRequested(RuntimeError):
     """Local abort still needs a single request on the original phone job."""
 
@@ -350,11 +367,9 @@ def finalize_verified_android_transfer(
                 if code in (408,429,500,502,503,504):
                     publish_state("outcome_unknown")
                     continue
-                if code==404:
-                    # AgentService also returns 404 when it cannot read the
-                    # status. After finish, that does not prove publication
-                    # failed. Stop here but keep exact-ID readback possible.
-                    raise _AndroidReceiptUnverified("android_transfer_receipt_http_404") from ex
+                if _missing_android_status(ex):
+                    # Stop here but keep exact-ID readback possible.
+                    raise _AndroidReceiptUnverified(f"android_transfer_receipt_http_{code}") from ex
                 raise RuntimeError(f"android_transfer_receipt_http_{code}") from ex
             try:
                 state=probe.json()

@@ -19,6 +19,20 @@ public final class VoiceDialogueLifecycleTest {
             .putBoolean(VoiceDialogueService.ALWAYS_ON_PREF,ambient).apply();
         service.onCreate();send(new Intent("START"));Handler.flush();
     }
+    private static void styleRoundTrip(double rate,double pitch,boolean configure)throws Exception{
+        if(configure)service.configureVoiceSettings(new JSONObject().put("rate",rate).put("pitch",pitch));
+        JSONObject wire=new JSONObject(service.voiceSettings().toString());
+        JSONObject status=new JSONObject(service.report().toString());
+        try{service.configureVoiceSettings(wire);}
+        catch(IllegalArgumentException invalid){
+            throw new AssertionError("Voice service rejected its own rate="+wire.getDouble("rate")+
+                " pitch="+wire.getDouble("pitch"),invalid);
+        }
+        require(wire.getDouble("rate")==rate&&wire.getDouble("pitch")==pitch
+            &&status.getDouble("speech_rate")==rate&&status.getDouble("speech_pitch")==pitch,
+            "Reported voice settings differ from requested decimals: "+wire.getDouble("rate")+", "+wire.getDouble("pitch"));
+        require(TextToSpeech.queued==0&&SpeechRecognizer.starts==0,"Settings access started audio");
+    }
     private static void queuedQuestion()throws Exception{
         service.ask("fixture","fr-FR","host-request");Handler.flush();
     }
@@ -47,6 +61,18 @@ public final class VoiceDialogueLifecycleTest {
         create(args[0].startsWith("ambient_")||args[0].equals("speaker_then_ambient")||args[0].equals("blank_ambient")||args[0].equals("wake_release_race"));
         try{
             switch(args[0]){
+                case "style_default":styleRoundTrip(0.96,1.0,false);break;
+                case "style_low":styleRoundTrip(0.85,0.90,true);break;
+                case "style_high":styleRoundTrip(1.15,1.10,true);break;
+                case "style_custom":styleRoundTrip(0.93,1.07,true);break;
+                case "style_neutral":styleRoundTrip(1.0,1.0,true);break;
+                case "style_bounds":
+                    for(double[] pair:new double[][]{{0.849999999,1},{1.150000001,1},{1,0.899999999},{1,1.100000001}}){
+                        try{service.configureVoiceSettings(new JSONObject().put("rate",pair[0]).put("pitch",pair[1]));
+                            throw new AssertionError("Settings validation rounded an invalid request into range");}
+                        catch(IllegalArgumentException expected){}
+                    }
+                    break;
                 case "speaker_then_ambient":{
                     service.sayOnly("fixture","fr-FR");Handler.flush();start();done();
                     require(service.report().getBoolean("speaker_finished"),"Speaker fixture did not finish");

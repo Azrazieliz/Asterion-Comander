@@ -806,9 +806,14 @@ public final class VoiceDialogueService extends Service {
     speaker.setSpeechRate(naturalRate);
     speaker.setPitch(naturalPitch);
   }
+  // Android JSON widens a float to double. Preserve the float's decimal
+  // form so that even 0.90f and 1.10f survive our strict input bounds on replay.
+  private static double reportedStyle(float value){
+    return Double.parseDouble(Float.toString(value));
+  }
   synchronized JSONObject voiceSettings()throws Exception{
-    return new JSONObject().put("ok",true).put("rate",naturalRate)
-      .put("pitch",naturalPitch).put("voice",chosenVoice)
+    return new JSONObject().put("ok",true).put("rate",reportedStyle(naturalRate))
+      .put("pitch",reportedStyle(naturalPitch)).put("voice",chosenVoice)
       .put("voice_quality",chosenVoiceQuality)
       .put("locale",listeningLocale)
       .put("owner_locale",VoiceLanguageSettings.locale(this))
@@ -1740,7 +1745,7 @@ public final class VoiceDialogueService extends Service {
       .put("playback_receipt",explicitSpeakerTurn()?playbackReceipt(speakerPlaybackStarted?"started":"queued",""):
         new JSONObject(lastPlaybackReceipt))
       .put("voice",chosenVoice).put("voice_quality",chosenVoiceQuality)
-      .put("speech_rate",naturalRate).put("speech_pitch",naturalPitch)
+      .put("speech_rate",reportedStyle(naturalRate)).put("speech_pitch",reportedStyle(naturalPitch))
       .put("exclusive_audio_focus",exclusiveSpeechAudio);
   }
   @Override public void onDestroy(){

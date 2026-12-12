@@ -539,6 +539,7 @@ public final class BrowserActivity extends Activity {
                 try{addTab(START,false,tab.privateProfile);}catch(RuntimeException failure){notice("New window unavailable");return false;}
                 BrowserTab child=tabs.get(tabs.size()-1);
                 child.popup=true;
+                child.popupOpener=new java.lang.ref.WeakReference<>(tab);
                 ((WebView.WebViewTransport)resultMsg.obj).setWebView(child.web);
                 resultMsg.sendToTarget();
                 showTab(tabs.size()-1);
@@ -830,6 +831,13 @@ public final class BrowserActivity extends Activity {
             refreshTabs();persistTabs();return;
         }
         int next=Math.min(index,tabs.size()-1);
+        // Windows are appended, not necessarily beside their opener. Return
+        // to that exact live tab, never an old slot or a same-URL replacement.
+        if(selected==removed&&removed.popupOpener!=null){
+            BrowserTab opener=removed.popupOpener.get();
+            int parent=opener==null?-1:tabs.indexOf(opener);
+            if(parent>=0)next=parent;
+        }
         // Closing a new tab or popup should not start a deferred restore
         // just because its neighbor is last in the list. Prefer a regular
         // tab the owner was already viewing when one is still available.
@@ -3214,6 +3222,8 @@ public final class BrowserActivity extends Activity {
         final BrowserNavigationPolicy.DocumentTitle title=new BrowserNavigationPolicy.DocumentTitle();
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
+        // A child may outlive its opener. Do not retain a closed WebView.
+        java.lang.ref.WeakReference<BrowserTab> popupOpener;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
         final java.util.Map<String,java.util.Set<String>> grantedDeviceOrigins=new java.util.LinkedHashMap<>();
         volatile String committedUrl; // worker interception reads the accepted document off the UI thread

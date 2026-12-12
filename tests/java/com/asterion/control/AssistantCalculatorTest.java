@@ -267,7 +267,12 @@ public final class AssistantCalculatorTest {
         if(compare==null||!compare.verified||!compare.answer.contains("No. 10 < 11"))throw new AssertionError("Symbol comparison");
         compare=AssistantCalculator.directQuestion("What is 1/3 and is it equal to 0.3333333333333333333333333333333333?");
         if(compare==null||compare.verified||!compare.answer.contains("not certified"))throw new AssertionError("Rounded comparison cannot be certified");
+        String minusThird="-0."+"3".repeat(34);
         for(String[] pair:new String[][]{
+                {"Is −1/3 < −0.3?",minusThird+" (rounded) and -0.3 (exact)"},
+                {"Is −0.3 > −1/3?","-0.3 (exact) and "+minusThird+" (rounded)"},
+                {"Is −1/3 ≠ 2/3?",minusThird+" (rounded) and 0."+"6".repeat(33)+"7 (rounded)"},
+                {"Is (1 + 0.1^40) - 1 = 0?","0 (rounded) and 0 (exact)"},
                 {"Is 2/3 × 3 = 2?","2 (rounded) and 2 (exact)"},
                 {"Is 2 = 2/3 × 3?","2 (exact) and 2 (rounded)"},
                 {"Is 2/3 × 3 = 2/3 × 3?","2 (rounded) and 2 (rounded)"},

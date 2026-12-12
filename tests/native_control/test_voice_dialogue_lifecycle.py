@@ -313,6 +313,7 @@ def dialogue_runner(tmp_path_factory):
 
 
 @pytest.mark.parametrize("case", [
+    "style_default", "style_low", "style_high", "style_custom", "style_neutral", "style_bounds",
     "speaker_then_ambient", "test_missing_locale", "stop_before_playback", "stop_before_done",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",

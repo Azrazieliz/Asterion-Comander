@@ -280,6 +280,47 @@ def test_transport_does_not_switch_after_ambiguous_write():
     assert calls==[('192.168.8.8','POST')]
 
 
+def test_native_missing_status_after_finish_is_not_a_permission_or_publication_failure(monkeypatch):
+    """Only in-memory status reads for a job already at verification."""
+    import json
+    import pytest
+    from asterion_remote import native_transfer as t
+
+    missing = {"state": "phone_tool_error", "dispatched": True,
+               "reason": "IllegalArgumentException: Unknown or expired transfer ID"}
+    identity = "b" * 32
+    base = "http://192.168.3.8:8973"
+    monkeypatch.setattr(t.time, "sleep", lambda _: None)
+
+    for route_name, detail, unknown in [
+        ("native-wss", missing, True),
+        ("native-wss", dict(missing, dispatched=False), False),
+        ("native-wss", dict(missing, dispatched=1), False),
+        ("native-wss", dict(missing, state="not_dispatched"), False),
+        ("native-wss", dict(missing, reason="SecurityException: Remote tool denied"), False),
+        ("native-wss", dict(missing, reason="Nested: " + missing["reason"]), False),
+        ("private-wifi", missing, False),
+    ]:
+        calls = []
+
+        def unavailable(request):
+            calls.append(request.url.path)
+            if route_name == "native-wss":
+                body = json.loads(request.content)
+                assert body["path"] == "/transfer/status" and body["payload"] == {"transfer_id": identity}
+            return httpx.Response(424, json={"detail": detail})
+
+        with httpx.Client(transport=httpx.MockTransport(unavailable)) as http:
+            route = t._TransferTransport(http, base, "offline")
+            route.route = route_name
+            with pytest.raises(RuntimeError, match="^android_transfer_receipt_http_424$") as caught:
+                t.finalize_verified_android_transfer(client=route, base=base, token="offline",
+                    transfer_id=identity, checksum=EXPECTED, size=SIZE, initial_phase="verifying",
+                    publish_state=lambda _: pytest.fail("No retry"), cancel=threading.Event())
+            assert isinstance(caught.value, t._AndroidReceiptUnverified) is unknown
+            assert calls == ["/phone/rpc" if route_name == "native-wss" else "/transfer/status/" + identity]
+
+
 def test_resumed_completed_transfer_reads_receipt_without_finish_replay():
     client=FakeClient(AssertionError('Must not finish again'),[
         {'phase':'completed','sha256':EXPECTED,'size':SIZE,'result':LEGACY}])
