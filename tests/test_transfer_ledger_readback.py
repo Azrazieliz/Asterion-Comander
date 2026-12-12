@@ -300,6 +300,60 @@ def test_windows_batch_reloads_actual_local_final_receipt_without_the_peer(env, 
     assert ledger.get_transfer_receipt(child_id) == saved and ledger.read_transfer_batch(BATCH) == parent
 
 
+@pytest.mark.parametrize("direction", ["pc_to_phone", "phone_to_pc"])
+def test_lost_checkpoint_ack_uses_the_same_retained_offset_before_and_after_restart(env, monkeypatch, direction):
+    from concurrent.futures import ThreadPoolExecutor
+
+    peer, safe, source, destination, forward, reverse = env
+    save = ledger.save_transfer_receipt
+    pairing = t.phone_pairing
+    committed = []
+
+    def interrupted_write(row):
+        durable = save(row)
+        if not committed and row["state"] == "transferring" and row["bytes_sent"] == t.CHUNK:
+            committed.append(durable)
+            raise OSError("First durable checkpoint acknowledgement lost")
+        return durable
+
+    # As in production, worker exceptions stay in their future. Take the
+    # synthetic peer offline immediately after committing the first range.
+    monkeypatch.setattr(ledger, "save_transfer_receipt", interrupted_write)
+    monkeypatch.setattr(t, "phone_pairing", lambda: None if committed else pairing())
+
+    def run_child(fn, *args):
+        # Join before the parent takes its first snapshot, as the peer fixture expects.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(fn, *args)
+
+    monkeypatch.setattr(t._workers, "submit", run_child)
+    request = forward("two.bin") if direction == "pc_to_phone" else reverse("2" * 32)
+    batches.start(request, safe)
+    assert len(committed) == 1 and not t._cancels and not t._active_sources
+    ident = committed[0]["id"]
+    saved = ledger.get_transfer_receipt(ident)
+    assert saved["state"] == "outcome_unknown" and saved["bytes_sent"] == t.CHUNK
+    expected = (source / "two.bin").read_bytes()[:t.CHUNK]
+    if direction == "pc_to_phone":
+        assert peer.started == [ident] and not peer.finished and bytes(peer.received[ident]) == expected
+        assert saved["phone_transfer_id"] == ident
+    else:
+        assert peer.reads == [("2" * 32, 0)] and not (destination / "two.bin").exists()
+        assert (destination / (".asterion-export-" + ident + ".part")).read_bytes() == expected
+        assert saved["prefix_sha256"] == hashlib.sha256(expected).hexdigest()
+
+    _deny_interaction(monkeypatch)
+    monkeypatch.setattr(t, "phone_pairing", lambda: None)
+    observed = t.transfer_status(ident)
+    assert not observed["worker_active"] and observed["state"] == saved["state"]
+    assert observed["bytes_sent"] == t.CHUNK and not observed.get("result")
+    batch = batches.status(BATCH)
+    assert batch["state"] == "outcome_unknown" and batch["bytes_sent"] == t.CHUNK
+    assert not batch["files_verified"] and not batch["replay_allowed"]
+    t._jobs.clear()
+    assert t.transfer_status(ident) == observed == saved
+
+
 @pytest.fixture(params=["prefix", "last-chunk"])
 def interrupted_receive(env, monkeypatch, request):
     peer, safe, _, destination, _, reverse = env

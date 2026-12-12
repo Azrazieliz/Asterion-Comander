@@ -676,15 +676,24 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
         else:
             _update(key,state=label,error=None if label=="cancelled" else type(e).__name__+": "+detail)
 
+def _release_worker(key):
+    with _guard:
+        _cancels.pop(key,None)
+        _active_sources.pop(key,None)
+        # A lost checkpoint acknowledgement can leave the journal's raw
+        # in-progress phase in memory after the worker stops. Drop only that
+        # stale cache entry. The next lookup reads the exact durable offset
+        # as an interrupted receipt, just as it would after a process restart.
+        row=_jobs.get(key)
+        if row is not None and row.get("state") not in ("completed","failed","cancelled","outcome_unknown"):
+            _jobs.pop(key,None)
+
+
 def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
     try:
         _copy(key,path,name,paired,cancel,signature,resume)
     finally:
-        # outcome_unknown is an honest retained result, not a live worker.
-        # It must not permanently consume one of the three active slots.
-        with _guard:
-            _cancels.pop(key,None)
-            _active_sources.pop(key,None)
+        _release_worker(key)
 
 
 def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,
@@ -1235,9 +1244,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
         # publication, delete the original Android file or replace a target.
         _update(key,state="outcome_unknown",error=type(e).__name__+": "+str(e)[:160])
     finally:
-        with _guard:
-            _cancels.pop(key,None)
-            _active_sources.pop(key,None)
+        _release_worker(key)
 
 def export_receive_id(export_id,dest):
     destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()

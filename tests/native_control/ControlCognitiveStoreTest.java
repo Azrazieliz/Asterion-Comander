@@ -250,6 +250,8 @@ public final class ControlCognitiveStoreTest {
         check(!expiredState.getJSONObject("sources").has("expiring-source")&&!expiredState.getJSONObject("records").has("expiring-observation"),"temporary source and exclusive representations expire automatically");
         check(expiredState.getLong("revision")==preExpiry+1,"time expiry is an actual committed cognitive transition");
 
+        documentCitations(key);
+
         // Two independent surfaces contend on the same durable state.
         ControlCognitiveStore surfaceTwo=new ControlCognitiveStore(directory.toFile(),key);
         int n=24;CountDownLatch start=new CountDownLatch(1);AtomicReference<Throwable> failed=new AtomicReference<>();List<Thread> threads=new ArrayList<>();
@@ -278,5 +280,37 @@ public final class ControlCognitiveStoreTest {
         check(later.getJSONObject("dimensions").getDouble("valence")<decay.getJSONObject("dimensions").getDouble("valence")/100,"time-linked affect decay");
         check(later.getJSONObject("personality").getDouble("curiosity")==decay.getJSONObject("personality").getDouble("curiosity"),"temperament outlives transient affect");
         System.out.println(assertions+" cognitive memory/world/affect behavior assertions passed; no intelligence or device qualification claimed");
+    }
+    private static void documentCitations(SecretKey key)throws Exception{
+        File dir=Files.createTempDirectory("control-cognition-citations-").toFile();
+        ControlCognitiveStore store=new ControlCognitiveStore(dir,key);
+        String scope="project:Engineering";
+        for(String id:new String[]{"first","second","third"}){
+            String text=id.equals("third")?"Guide annexe":"Guide principal";
+            store.apply("source.put",source(id,text).put("uri","fixture://"+id+"/README.md"),scope);
+            // The import writes an exact citation as its value, not a claim
+            // that a filename can only have one source or revision.
+            store.apply("memory.put",new JSONObject().put("id","citation-"+id).put("project","Engineering")
+                .put("subject","README.md").put("predicate","source_passage").put("epistemic","observation")
+                .put("sourceSpan",new JSONObject().put("source_id",id).put("start",0).put("end",text.length())),scope);
+        }
+        // A genuine typed disagreement in the same slot must still be visible,
+        // even when a claim cites a passage for its provenance.
+        store.apply("memory.put",row("claim-a","README.md","source_passage","approved","first")
+            .put("sourceSpan",new JSONObject().put("source_id","first").put("start",0).put("end",5)),scope);
+        store.apply("memory.put",row("claim-b","README.md","source_passage","rejected","second"),scope);
+        JSONObject rows=new ControlCognitiveStore(dir,key).snapshot().getJSONObject("records");
+        for(String id:new String[]{"first","second","third"}){
+            JSONObject citation=rows.getJSONObject("citation-"+id);
+            check(citation.getBoolean("active")&&citation.getJSONArray("conflicts").length()==0,
+                "same-title import misclassified as a conflicting claim: "+id);
+        }
+        JSONArray a=rows.getJSONObject("claim-a").getJSONArray("conflicts"),b=rows.getJSONObject("claim-b").getJSONArray("conflicts");
+        check(a.length()==1&&b.length()==1&&a.getString(0).equals("claim-b")&&b.getString(0).equals("claim-a"),
+            "explicit disagreement masked or linked to a filename-only citation");
+        store.deleteSource("first");
+        rows=store.metadataSnapshot().getJSONObject("records");
+        check(!rows.has("citation-first")&&!rows.has("claim-a")&&rows.has("citation-second")&&rows.has("citation-third")
+            &&rows.getJSONObject("claim-b").getJSONArray("conflicts").length()==0,"source cleanup altered unrelated citations");
     }
 }

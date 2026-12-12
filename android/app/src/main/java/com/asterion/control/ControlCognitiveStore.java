@@ -508,9 +508,8 @@ public final class ControlCognitiveStore {
 
     private static void reconcile(JSONObject next) throws Exception {
         JSONObject records=next.getJSONObject("records");
-        Map<String,List<String>> slots=new HashMap<>();
         for(String id:keys(records)){
-            JSONObject row=records.getJSONObject(id);row.put("active",true).put("conflicts",new JSONArray());row.remove("superseded_by");row.remove("inactive_reason");
+            JSONObject row=records.getJSONObject(id);row.put("active",true);row.remove("superseded_by");row.remove("inactive_reason");
         }
         for(String id:keys(records)){
             JSONArray supersedes=records.getJSONObject(id).getJSONArray("supersedes");
@@ -539,9 +538,23 @@ public final class ControlCognitiveStore {
             JSONObject row=records.getJSONObject(id);row.put("active",false)
                 .put("inactive_reason",row.has("superseded_by")?"superseded":"superseded_evidence");
         }
+        rebuildConflicts(records);
+    }
+
+    // An imported passage's value is the exact span itself. Its title is a
+    // display label, not a claim that only one source can have that name.
+    private static boolean importReference(JSONObject row)throws Exception{
+        if(!"memory".equals(row.opt("category"))||!"source_passage".equals(row.opt("predicate"))
+            ||!"observation".equals(row.opt("epistemic"))||!row.optString("text","").isEmpty())return false;
+        JSONObject span=row.optJSONObject("sourceSpan");
+        return span!=null&&row.optJSONObject("value")!=null&&canonical(span).equals(canonical(row.get("value")));
+    }
+    private static void rebuildConflicts(JSONObject records)throws Exception{
+        Map<String,List<String>> slots=new HashMap<>();
         for(String id:keys(records)){
-            JSONObject row=records.getJSONObject(id);
-            if(row.optBoolean("active")&&!"experience".equals(row.optString("category")))slots.computeIfAbsent(slot(row),unused->new ArrayList<>()).add(id);
+            JSONObject row=records.getJSONObject(id);row.put("conflicts",new JSONArray());
+            if(row.optBoolean("active")&&!"experience".equals(row.optString("category"))&&!importReference(row))
+                slots.computeIfAbsent(slot(row),unused->new ArrayList<>()).add(id);
         }
         for(List<String> group:slots.values())for(String id:group){
             JSONObject row=records.getJSONObject(id);JSONArray conflicts=row.getJSONArray("conflicts");
@@ -758,13 +771,21 @@ public final class ControlCognitiveStore {
     private Image liveImage()throws Exception{
         Image image=load();long now=System.currentTimeMillis();
         for(String collection:new String[]{"sources","records"}){
-            JSONObject rows=image.data.getJSONObject(collection);
-            for(String id:keys(rows))if(expired(rows.getJSONObject(id),now)){
-                JSONObject next=copy(image.data);
-                pruneUnsupported(next,now);reconcile(next);
-                commit(image,next,"time.advance","clock",new JSONArray(),now);
-                return load();
+            JSONObject rows=image.data.getJSONObject(collection);boolean staleLinks=false;
+            for(String id:keys(rows)){
+                JSONObject row=rows.getJSONObject(id);
+                if(expired(row,now)){
+                    JSONObject next=copy(image.data);
+                    pruneUnsupported(next,now);reconcile(next);
+                    commit(image,next,"time.advance","clock",new JSONArray(),now);
+                    return load();
+                }
+                JSONArray links=row.optJSONArray("conflicts");
+                if(!staleLinks&&"records".equals(collection)&&links!=null&&links.length()>0&&importReference(row))staleLinks=true;
             }
+            // Correct legacy derived links on this detached read. The next
+            // authorized write rebuilds the persisted index as usual.
+            if(staleLinks)rebuildConflicts(rows);
         }
         return image;
     }
