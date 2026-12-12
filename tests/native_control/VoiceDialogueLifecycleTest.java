@@ -34,6 +34,15 @@ public final class VoiceDialogueLifecycleTest {
         require(SpeechRecognizer.starts==1,"Expected one synthetic recognizer start");
         SpeechRecognizer.result("test answer");
     }
+    private static void requirePermissionSuspended()throws Exception{
+        JSONObject r=service.report();
+        require(!r.getBoolean("background_cpu_wake_held")&&!Handler.waiting(90000),
+            "Permission loss left an indefinitely refreshing CPU hold");
+        require(!r.getBoolean("ambient_recognizer_active")&&!r.getBoolean("always_listening_enabled")&&!Handler.waiting(20000)
+            &&"permission_required".equals(r.getString("phase")),"Wake was not suspended after permission loss");
+        require(r.getBoolean("wake_requested")&&!r.getBoolean("wake_paused_by_owner")&&VoiceDialogueService.wakeRequested(service),
+            "Permission suspension changed the owner's saved wake decision");
+    }
     public static void main(String[] args)throws Exception{
         create(args[0].startsWith("ambient_")||args[0].equals("speaker_then_ambient")||args[0].equals("blank_ambient")||args[0].equals("wake_release_race"));
         try{
@@ -281,6 +290,148 @@ public final class VoiceDialogueLifecycleTest {
                     Handler.advance(500);
                     require("ambient_retry".equals(service.report().getString("phase"))&&Handler.waiting(2000)
                         &&SpeechRecognizer.destroys==1&&!Handler.waiting(20000),"Provider cleanup aborted wake retry");break;
+                case "ambient_permission_before_start":
+                    service.syntheticPermission=-1;
+                    Handler.advance(500);
+                    requirePermissionSuspended();
+                    require(SpeechRecognizer.starts==0,"Revoked idle wake started a provider");break;
+                case "ambient_permission_on_refresh":
+                    service.syntheticPermission=-1;
+                    Handler.advance(90000);
+                    require(!service.report().getBoolean("background_cpu_wake_held")&&!Handler.waiting(90000),
+                        "Permission loss renewed the ambient CPU hold");
+                    require(SpeechRecognizer.starts==0,"Revoked wake refresh started a provider");break;
+                case "ambient_permission_during_setup":
+                    SpeechRecognizer.onInstall=()->service.syntheticPermission=-1;
+                    Handler.advance(500);
+                    requirePermissionSuspended();
+                    require(SpeechRecognizer.starts==0&&SpeechRecognizer.destroys==1&&!Handler.waiting(2000),
+                        "Denied registration was retried without permission");break;
+                case "ambient_permission_error":
+                    Handler.advance(500);service.syntheticPermission=-1;
+                    SpeechRecognizer.events.onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS);
+                    requirePermissionSuspended();
+                    require(SpeechRecognizer.destroys==1&&!Handler.waiting(1200),"Denied provider was retried");break;
+                case "ambient_permission_after_result":
+                    Handler.advance(500);service.syntheticPermission=-1;
+                    SpeechRecognizer.result("Asterion, synthetic fixture");
+                    require(PendingVoiceStore.writes==0&&service.report().getInt("recognized_wake_count")==0,
+                        "Result after permission loss reached wake dispatch");
+                    requirePermissionSuspended();break;
+                case "ambient_permission_late_ready":
+                    Handler.advance(500);service.syntheticPermission=-1;
+                    SpeechRecognizer.events.onReadyForSpeech(null);
+                    requirePermissionSuspended();
+                    require(!service.report().getBoolean("microphone_active")&&SpeechRecognizer.destroys==1,
+                        "Late ready callback reopened a denied microphone");break;
+                case "ambient_permission_test_receipt":{
+                    send(new Intent("TEST").putExtra("test_id","selftest-11111111-2222-3333-4444-555555555555"));Handler.flush();
+                    start();done();SpeechRecognizer.result("valid fixture");service.syntheticPermission=-1;
+                    Handler.advance(1500);
+                    JSONObject receipt=service.report().getJSONObject("local_test_receipt");
+                    require("answered".equals(receipt.getString("phase"))&&"valid fixture".equals(receipt.getString("transcript")),
+                        "Wake permission loss overwrote the prior completed self-test receipt");
+                    requirePermissionSuspended();break;
+                }
+                case "ambient_permission_manual_resume":
+                    service.syntheticPermission=-1;
+                    Handler.advance(500);
+                    requirePermissionSuspended();
+                    service.syntheticPermission=0;
+                    service.setWakePausedFromOwner(false);
+                    Handler.advance(250);
+                    require(SpeechRecognizer.starts==1&&service.report().getBoolean("background_cpu_wake_held")
+                        &&service.report().getBoolean("ambient_recognizer_active")&&Handler.waiting(90000),
+                        "Explicit permission-restored resume failed");break;
+                case "foreground_permission_after_result":
+                    queuedQuestion();start();done();service.syntheticPermission=-1;
+                    SpeechRecognizer.result("late synthetic answer");
+                    require("permission_required".equals(service.report().getString("phase"))
+                        &&!service.report().getBoolean("answer_pending_ack")&&service.report().getString("transcript").isEmpty()
+                        &&!service.report().getBoolean("bounded_cpu_wake_held"),"Revoked result accepted as a completed answer");break;
+                case "foreground_permission_on_test_setup":
+                    send(new Intent("TEST").putExtra("test_id","selftest-11111111-2222-3333-4444-555555555555"));Handler.flush();
+                    SpeechRecognizer.onInstall=()->service.syntheticPermission=-1;
+                    start();done();
+                    require("permission_required".equals(service.report().getJSONObject("local_test_receipt").getString("phase"))
+                        &&SpeechRecognizer.starts==0&&SpeechRecognizer.destroys==1,
+                        "Denied test setup reported a general speech failure");break;
+                case "ambient_permission_talk":
+                case "ambient_permission_test":{
+                    service.syntheticPermission=-1;Handler.advance(500);service.syntheticPermission=0;
+                    send(new Intent(args[0].equals("ambient_permission_talk")?"TALK":"TEST"));Handler.flush();
+                    // Both the speaker deadline and wake refresh use 90s.
+                    // Complete the speaker first, leaving only foreground audio.
+                    require(TextToSpeech.queued==1,"Foreground request did not reach speaker");
+                    start();done();
+                    require(SpeechRecognizer.starts==1&&Handler.waiting(45000)&&!Handler.waiting(90000)
+                        &&!service.report().getBoolean("background_cpu_wake_held")
+                        &&!service.report().getBoolean("always_listening_enabled"),
+                        "One explicit foreground action silently rearmed suspended wake");break;
+                }
+                case "ambient_permission_provider_refused":
+                    Handler.advance(500);
+                    SpeechRecognizer.events.onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS);
+                    requirePermissionSuspended();
+                    require(service.report().getBoolean("microphone_permission")&&service.report().getBoolean("wake_blocked_for_permission"),
+                        "Provider rejection was confused with the OS permission state");break;
+                case "ambient_permission_on_deadline":
+                    Handler.advance(500);service.syntheticPermission=-1;
+                    Handler.advance(20000);
+                    requirePermissionSuspended();
+                    require(SpeechRecognizer.destroys==1&&!Handler.waiting(2000),"No authorization for another timer retry");break;
+                case "ambient_permission_held_answer":
+                    completedQuestion();service.syntheticPermission=-1;
+                    Handler.advance(90000);
+                    require(service.report().getBoolean("answer_pending_ack")&&"test answer".equals(service.report().getString("transcript"))
+                        &&!service.report().getBoolean("background_cpu_wake_held"),"Wake suspension erased a completed answer");break;
+                case "ambient_permission_separate_playback":
+                    service.sayOnly("fixture","fr-FR");Handler.flush();start();service.syntheticPermission=-1;
+                    Handler.advance(90000);
+                    require(service.report().getBoolean("speaker_active")&&!service.report().getBoolean("background_cpu_wake_held"),
+                        "Wake suspension interrupted a speaker-only turn");
+                    done();
+                    require(service.report().getBoolean("speaker_finished")&&!Handler.waiting(800),"Speaker turn rearmed denied wake");break;
+                case "ambient_previous_test_engine_missing":{
+                    send(new Intent("TEST").putExtra("test_id","selftest-11111111-2222-3333-4444-555555555555"));Handler.flush();
+                    start();done();SpeechRecognizer.result("valid fixture");SpeechRecognizer.available=false;
+                    Handler.advance(1500);
+                    JSONObject r=service.report();
+                    require("answered".equals(r.getJSONObject("local_test_receipt").getString("phase"))
+                        &&"ambient_retry".equals(r.getString("phase"))&&!r.getBoolean("speaker_finished")
+                        &&!r.getBoolean("locale_recognition_observed"),"Unavailable wake pack reused a completed foreground receipt");break;
+                }
+                case "foreground_permission_cleanup_result":
+                    queuedQuestion();start();done();
+                    SpeechRecognizer.onDestroy=()->service.syntheticPermission=-1;
+                    SpeechRecognizer.result("late synthetic answer");
+                    require("permission_required".equals(service.report().getString("phase"))
+                        &&!service.report().getBoolean("answer_pending_ack"),"Permission changed during final callback cleanup");break;
+                case "foreground_permission_cleanup_stop":
+                    queuedQuestion();start();done();SpeechRecognizer.onDestroy=VoiceDialogueLifecycleTest::stop;
+                    SpeechRecognizer.result("late synthetic answer");
+                    require(!service.report().getBoolean("answer_pending_ack")&&service.report().getString("transcript").isEmpty(),
+                        "Stop during provider cleanup admitted a result");break;
+                case "foreground_permission_cleanup_error":
+                    send(new Intent("TEST").putExtra("test_id","selftest-11111111-2222-3333-4444-555555555555"));Handler.flush();
+                    start();done();SpeechRecognizer.onDestroy=VoiceDialogueLifecycleTest::stop;
+                    SpeechRecognizer.events.onError(SpeechRecognizer.ERROR_NO_MATCH);
+                    require("interrupted".equals(service.report().getJSONObject("local_test_receipt").getString("phase")),
+                        "Stale error replaced Stop during cleanup");break;
+                case "ambient_permission_cleanup_result":
+                    Handler.advance(500);SpeechRecognizer.onDestroy=()->service.syntheticPermission=-1;
+                    SpeechRecognizer.result("Asterion, synthetic fixture");
+                    require(PendingVoiceStore.writes==0,"Wake result retained after permission changed during cleanup");
+                    requirePermissionSuspended();break;
+                case "ambient_permission_throw":
+                    SpeechRecognizer.onInstall=()->{
+                        service.syntheticPermission=-1;
+                        throw new SecurityException("Synthetic revoked registration");
+                    };
+                    Handler.advance(500);
+                    requirePermissionSuspended();
+                    require(SpeechRecognizer.starts==0&&SpeechRecognizer.destroys==1&&!Handler.waiting(2000),
+                        "Registration exception hid permission loss");break;
                 default:throw new AssertionError("Unknown fixture");
             }
         }finally{service.onDestroy();Handler.flush();}

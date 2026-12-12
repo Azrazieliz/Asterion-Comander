@@ -74,36 +74,49 @@ final class BrowserDownloadPanel {
     }
     private JSONArray records(){
         try{return new JSONArray(journal.getString("specialist_download_receipts","[]"));}
-        catch(Exception e){return new JSONArray();}
+        catch(Exception unavailable){return null;} // Unreadable is never an empty journal.
     }
-    private JSONObject find(String id){
-        JSONArray all=records();
-        for(int i=0;i<all.length();i++){JSONObject row=all.optJSONObject(i);if(row!=null&&id.equals(row.optString("request_id")))return row;}
+    private static boolean readable(JSONObject row){
+        return row!=null&&BrowserDownloadContract.canReadReceipt(row.optString("package"))&&
+            BrowserDownloadContract.requestId(row.optString("request_id"));
+    }
+    private JSONObject find(String pkg,String id){
+        JSONArray all=records();if(all==null)return null;
+        for(int i=0;i<all.length();i++){
+            JSONObject row=all.optJSONObject(i);
+            if(readable(row)&&pkg.equals(row.opt("package"))&&id.equals(row.opt("request_id")))return row;
+        }
         return null;
     }
     private boolean store(JSONObject item){
         JSONArray old=records(),next=new JSONArray();
+        if(old==null||!readable(item))return false;
         next.put(item);
         for(int i=0;i<old.length();i++){
             JSONObject row=old.optJSONObject(i);
-            if(row!=null&&!item.optString("request_id").equals(row.optString("request_id")))next.put(row);
+            if(!readable(row)||!item.optString("package").equals(row.optString("package"))||
+                !item.optString("request_id").equals(row.optString("request_id")))next.put(old.opt(i));
         }
-        // Never evict active or uncertain operation receipts.
-        return journal.edit().putString("specialist_download_receipts",next.toString()).commit();
+        // Never evict active, uncertain or unrecognized receipts.
+        String encoded=next.toString();if(encoded==null)return false;
+        try{return journal.edit().putString("specialist_download_receipts",encoded).commit();}
+        catch(RuntimeException unavailable){return false;}
     }
     private void submit(String url,JSONObject engine){
         final String pkg=engine.optString("package"),action=engine.optString("action"),id="browser-"+UUID.randomUUID();
         if(!BrowserDownloadContract.canDispatch(pkg,"download",url,id)){notice("Invalid signed transfer");return;}
         IO.execute(()->{
+            boolean attempted=false;
             try{
                 JSONObject row=new JSONObject().put("request_id",id).put("package",pkg)
                     .put("host",Uri.parse(url).getHost()).put("created_ms",System.currentTimeMillis())
                     .put("status","submission_unknown");
-                if(!store(row))throw new IllegalStateException("Cannot save durable transfer receipt");
                 Bundle request=args(row);request.putString("url",url);request.putString("action",action);
                 request.putString("expected_authority_revision",engine.getString("authority_revision"));
                 request.putString("module",engine.getString("module"));
                 request.putInt("pack_version",engine.getInt("pack_version"));
+                if(!store(row))throw new IllegalStateException("Cannot save durable transfer receipt");
+                attempted=true;
                 JSONObject result=call("submit",request);
                 row.put("status",result.optString("status","outcome_unknown"));
                 // Only a bound pre-dispatch refusal proves there is no remote
@@ -117,7 +130,11 @@ final class BrowserDownloadPanel {
                 String feedback=notSent?"Not sent. "+row.getString("not_sent_detail"):
                     "Transfer: "+row.optString("status").replace('_',' ');
                 owner.runOnUiThread(()->notice(feedback));
-            }catch(Exception e){owner.runOnUiThread(()->notice("Transfer outcome unavailable; check receipts before retrying"));}
+            }catch(Exception e){
+                String feedback=attempted?"Transfer outcome unavailable; check receipts before retrying":
+                    "Not sent. Control could not prepare a local transfer receipt.";
+                owner.runOnUiThread(()->notice(feedback));
+            }
         });
     }
     private Bundle args(JSONObject row){
@@ -129,10 +146,17 @@ final class BrowserDownloadPanel {
         ScrollView scroll=new ScrollView(owner);scroll.addView(rows);
         AlertDialog dialog=new AlertDialog.Builder(owner).setTitle("Specialist transfers").setView(scroll).setPositiveButton("Close",null).create();
         JSONArray all=records();
+        if(all==null){
+            rows.addView(DesignSystem.text(owner,"Transfer receipts are unavailable. Existing records were not replaced.",
+                14,DesignSystem.MUTED,false));
+            dialog.show();return;
+        }
         if(all.length()==0)rows.addView(DesignSystem.text(owner,"No signed transfer receipts.",14,DesignSystem.MUTED,false));
+        boolean unreadable=false;
         for(int i=0;i<all.length();i++){
-            JSONObject row=all.optJSONObject(i);if(row==null)continue;
-            String id=row.optString("request_id"),status=row.optString("status","outcome_unknown");
+            JSONObject row=all.optJSONObject(i);
+            if(!readable(row)){unreadable=true;continue;}
+            String pkg=row.optString("package"),id=row.optString("request_id"),status=row.optString("status","outcome_unknown");
             TextView label=DesignSystem.text(owner,row.optString("host","Download")+" · "+status.replace('_',' '),15,DesignSystem.TEXT,true);
             label.setPadding(0,DesignSystem.dp(owner,12),0,DesignSystem.dp(owner,6));rows.addView(label);
             if("not_dispatched".equals(status)&&row.has("not_sent_detail")){
@@ -140,12 +164,14 @@ final class BrowserDownloadPanel {
                 continue;
             }
             LinearLayout actions=DesignSystem.horizontal(owner);
-            actions.addView(button("Check status",()->refresh(id,false,dialog)),new LinearLayout.LayoutParams(0,-2,1));
+            actions.addView(button("Check status",()->refresh(pkg,id,false,dialog)),new LinearLayout.LayoutParams(0,-2,1));
             if(canCancel(status))actions.addView(button("Cancel",()->
                 new AlertDialog.Builder(owner).setTitle("Request cancellation?").setMessage("Only the owning transfer engine can confirm cancellation.")
-                    .setPositiveButton("Request",(d,w)->refresh(id,true,dialog)).setNegativeButton("Keep transfer",null).show()),new LinearLayout.LayoutParams(0,-2,1));
+                    .setPositiveButton("Request",(d,w)->refresh(pkg,id,true,dialog)).setNegativeButton("Keep transfer",null).show()),new LinearLayout.LayoutParams(0,-2,1));
             rows.addView(actions);
         }
+        if(unreadable)rows.addView(DesignSystem.text(owner,
+            "Some saved receipts are unreadable in this version. Their records were kept.",14,DesignSystem.MUTED,false));
         dialog.show();
     }
     private static boolean canCancel(String state){
@@ -187,9 +213,9 @@ final class BrowserDownloadPanel {
         if(!saved)info.append("\nThis update could not be saved locally. Check status again.");
         return info.toString();
     }
-    private void refresh(String id,boolean cancel,AlertDialog dialog){
+    private void refresh(String pkg,String id,boolean cancel,AlertDialog dialog){
         IO.execute(()->{
-            JSONObject row=find(id);
+            JSONObject row=find(pkg,id);
             String feedback;
             if(row==null)feedback="This local transfer receipt is no longer available.";
             else try{feedback=checkReceipt(row,cancel);}

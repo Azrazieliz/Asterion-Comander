@@ -41,6 +41,7 @@ public final class ElysiumOverlayService extends Service {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
     private final AtomicBoolean pending=new AtomicBoolean();
+    private final Observation observation=new Observation();
     private final java.util.concurrent.atomic.AtomicLong refreshEpoch=new java.util.concurrent.atomic.AtomicLong();
     private ControlCognitionRuntime runtime;
     private WindowManager windows;
@@ -57,7 +58,7 @@ public final class ElysiumOverlayService extends Service {
     private final Runnable viewportChanged=()->{if(alive&&registered)reposition();};
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChanged=(prefs,key)->ui.post(()->{
         if(!alive)return;
-        if("visible".equals(key)&&!prefs.getBoolean("visible",false)){stopSelf();return;}
+        if("visible".equals(key)&&!prefs.getBoolean("visible",false)){observation.stop();stopSelf();return;}
         if("scale".equals(key)){
             float next=prefs.getFloat("scale",1);
             if(next!=(float)placement.scale){cancelGesture(false);placement=placement.resized(next);reposition();}
@@ -66,8 +67,8 @@ public final class ElysiumOverlayService extends Service {
     });
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
-            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;cancelGesture(true);}
-            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){screenOn=true;reposition();}
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;observation.stop();cancelGesture(true);}
+            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){screenOn=true;observation.start();reposition();}
             if(presence!=null)presence.setVisibility(screenOn?View.VISIBLE:View.GONE);
         }
     };
@@ -128,7 +129,9 @@ public final class ElysiumOverlayService extends Service {
         settings.registerOnSharedPreferenceChangeListener(preferenceChanged);
         IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);filter.addAction(Intent.ACTION_USER_PRESENT);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,filter,RECEIVER_NOT_EXPORTED);else registerReceiver(screen,filter);
-        registered=true;runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).apply();reportInteraction("show");refresh();
+        registered=true;runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).apply();
+        if(screenOn)observation.start();
+        reportInteraction("show");refresh();
     }
     /** One stream owns a single placement transaction. In particular, once a
      * second finger enters, pointer zero must never become a different drag. */
@@ -227,21 +230,71 @@ public final class ElysiumOverlayService extends Service {
         else if(intent!=null&&OBSERVE.equals(intent.getAction()))observeScreen();else if(!Settings.canDrawOverlays(this))stopSelf();return START_NOT_STICKY;
     }
     private void setQuiet(boolean quiet){settings.edit().putBoolean("quiet",quiet).apply();reportInteraction("quiet");refresh();}
-    private void hide(){cancelGesture(false);settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
+    private void hide(){observation.stop();cancelGesture(false);settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
+    /**
+     * A request belongs to one visible UI lifetime, not to the underlying
+     * screen-sharing grant. Start, stop and request run on the main thread.
+     * Workers never mint permission: the runtime still checks each sample.
+     */
+    static final class Observation {
+        interface Source { JSONObject sample() throws Exception; }
+        interface Poster { boolean post(Runnable render); }
+        private record Pending(Object ticket,JSONObject receipt) {}
+        private final java.util.concurrent.atomic.AtomicReference<Pending> pending=
+            new java.util.concurrent.atomic.AtomicReference<>();
+        private boolean active;
+
+        void start(){active=true;}
+        void stop(){active=false;pending.set(null);}
+
+        static boolean sampled(JSONObject receipt) {
+            JSONObject pixels=receipt==null?null:receipt.optJSONObject("pixels");
+            return receipt!=null&&receipt.optBoolean("ok",false)&&pixels!=null&&pixels.optBoolean("available",false);
+        }
+
+        void request(java.util.concurrent.Executor reads,Poster ui,
+                     Source source,java.util.function.Consumer<JSONObject> show) {
+            if(!active)return;
+            Object ticket=new Object();
+            Pending queued=new Pending(ticket,null);
+            pending.set(queued); // Only the latest request for the current screen is relevant.
+            try{reads.execute(()->{
+                if(pending.get()!=queued)return;
+                JSONObject result;
+                try{result=source.sample();}
+                catch(InterruptedException stopped){
+                    pending.compareAndSet(queued,null);
+                    Thread.currentThread().interrupt();
+                    return;
+                }catch(Exception unavailable){result=null;}
+                Pending reply=new Pending(ticket,sampled(result)?result:null);
+                if(!pending.compareAndSet(queued,reply))return;
+                // The posted callback holds the token only. Stop or replacement
+                // immediately drops any transient receipt awaiting presentation.
+                boolean accepted;
+                try{accepted=ui.post(()->{
+                    Pending ready=pending.get();
+                    if(ready!=null&&ready.ticket()==ticket&&pending.compareAndSet(ready,null))
+                        show.accept(ready.receipt());
+                });}catch(java.util.concurrent.RejectedExecutionException destroyed){accepted=false;}
+                if(!accepted)pending.compareAndSet(reply,null);
+            });}catch(java.util.concurrent.RejectedExecutionException destroyed){pending.compareAndSet(queued,null);}
+        }
+    }
+
     static String observationMessage(JSONObject receipt) {
-        JSONObject pixels=receipt==null?null:receipt.optJSONObject("pixels");
-        if(receipt!=null&&receipt.optBoolean("ok",false)&&pixels!=null&&pixels.optBoolean("available",false))
-            return "Screen sampled without saving its contents.";
+        if(Observation.sampled(receipt))return "Screen sampled without saving its contents.";
         return "Screen observation unavailable. Check screen sharing in Control.";
     }
     private void observeScreen(){
-        if(runtime==null||!alive)return;
-        try{reads.execute(()->{
-            String message;
-            try{message=observationMessage(runtime.execute(new JSONObject().put("operation","perception.screen.sample")));}
-            catch(Exception unavailable){message=observationMessage(null);}
-            final String result=message;ui.post(()->{if(alive)Toast.makeText(this,result,Toast.LENGTH_LONG).show();});
-        });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
+        if(runtime==null||!alive||!registered||!screenOn)return;
+        observation.request(reads,ui::post,()->{
+            if(!settings.getBoolean("visible",false)||!Settings.canDrawOverlays(this))return null;
+            return runtime.execute(new JSONObject().put("operation","perception.screen.sample"));
+        },result->{
+            if(alive&&registered&&screenOn&&settings.getBoolean("visible",false))
+                Toast.makeText(this,observationMessage(result),Toast.LENGTH_LONG).show();
+        });
     }
     private void openWorkspace(){
         try{startActivity(new Intent(this,ControlCognitionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
@@ -318,7 +371,7 @@ public final class ElysiumOverlayService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);cancelGesture(false);reposition();}
     @Override public void onDestroy(){
-        alive=false;cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
         if(registered)unregisterReceiver(screen);if(presence!=null){remember();try{windows.removeView(presence);}catch(RuntimeException alreadyDetached){}}
         presence=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();

@@ -35,7 +35,8 @@ final class AssistantCalculator {
         BigDecimal value=p.expression();
         p.space();
         if(p.index!=p.input.length())throw new IllegalArgumentException("unexpected_calculator_token");
-        return new NumberResult(bounded(value).stripTrailingZeros(),p.roundings==0);
+        value=p.round(value); // A literal on its own still follows the result precision.
+        return new NumberResult(value.stripTrailingZeros(),p.roundings==0);
     }
     private static String format(BigDecimal value){
         value=value.stripTrailingZeros();
@@ -62,6 +63,9 @@ final class AssistantCalculator {
         return result;
     }
     private static BigDecimal bounded(BigDecimal x){
+        // Zero's scale is formatting, not magnitude. Powers can amplify that
+        // scale even when the value is still exactly zero.
+        if(x.signum()==0)return BigDecimal.ZERO;
         if(Math.abs((long)x.precision()-x.scale())>1000)throw new ArithmeticException("calculation_magnitude_limit");
         return x;
     }
@@ -89,7 +93,7 @@ final class AssistantCalculator {
         if(++depth>24)throw new IllegalArgumentException("calculation_depth_limit");
         try{
             if(take('+')){count();return unary();}
-            if(take('-')){count();return unary().negate(MC);}
+            if(take('-')){count();return unary().negate();}
             BigDecimal x=atom();
             if(take('^')){
                 count();
@@ -131,7 +135,9 @@ final class AssistantCalculator {
             else break;
         }
         if(digits==0||digits>64)throw new IllegalArgumentException("invalid_decimal");
-        return round(new BigDecimal(input.substring(start,index)));
+        // Round arithmetic results, not their signed inputs. A discarded low
+        // digit may be the entire result of subtraction or remainder.
+        return bounded(new BigDecimal(input.substring(start,index)));
     }
 
     // Admit only an unambiguous standalone mathematical request. Never extract

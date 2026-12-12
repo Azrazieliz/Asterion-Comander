@@ -147,6 +147,8 @@ public final class VoiceDialogueService extends Service {
     }
   }
   private volatile boolean ambientEnabled=false;
+  // Session suspension is distinct from the owner's saved wake decision.
+  private volatile boolean wakePermissionBlocked=false;
   private volatile boolean ambientCapture=false;
   private volatile boolean ambientAwaitingCommand=false;
   private volatile long lastWakePhraseAtMs=0L;
@@ -165,8 +167,33 @@ public final class VoiceDialogueService extends Service {
   private Runnable ambientRetry;
   private PowerManager.WakeLock ambientWakeLock;
   private Runnable ambientWakeRefresh;
-  private void updateAmbientWake(){
-    if(!ambientEnabled||audioPausedByOwner||active!=this)return;
+  private boolean microphoneGranted(){
+    return checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+  }
+  private void suspendWakeForPermission(){
+    wakePermissionBlocked=true;ambientAwaitingCommand=false;
+    if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
+    ambientRetry=null;
+    stopAmbientWake();
+  }
+  private synchronized void recognitionPermissionLost(){
+    suspendWakeForPermission();
+    String id=questionId;
+    ambientCapture=false;clearDeadline();
+    long retired=closeRecognizer(true);
+    if(!ownsRecognitionSlot(id,retired))return;
+    ownerCommandMode=false;
+    state("permission_required","Android speech recognition requires microphone access");
+  }
+  private synchronized void updateAmbientWake(){
+    if(!ambientEnabled||audioPausedByOwner||wakePermissionBlocked||active!=this||ownerStopping)return;
+    if(!microphoneGranted()){
+      // The refresh timer must never renew a CPU hold without permission.
+      // Suspend wake only; an unrelated speaker turn or retained answer survives.
+      if(listener!=null||ambientCapture)recognitionPermissionLost();
+      else suspendWakeForPermission();
+      return;
+    }
     PowerManager pm=getSystemService(PowerManager.class);
     if(pm!=null){
       if(ambientWakeLock==null)
@@ -214,8 +241,14 @@ public final class VoiceDialogueService extends Service {
     return !ownerStopping&&VoiceReplyPolicy.currentExchange(active==this,id,questionId,
         generation,recognitionGeneration);
   }
-  private boolean currentRecognizer(String id,long generation,SpeechRecognizer source){
-    return listener==source&&ownsRecognitionSlot(id,generation);
+  private boolean allowRecognitionSlot(String id,long generation){
+    if(!ownsRecognitionSlot(id,generation))return false;
+    if(microphoneGranted())return true;
+    recognitionPermissionLost();
+    return false;
+  }
+  private boolean acceptRecognitionEvent(String id,long generation,SpeechRecognizer source){
+    return listener==source&&allowRecognitionSlot(id,generation);
   }
   private synchronized void cancelAmbient(){
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
@@ -229,7 +262,7 @@ public final class VoiceDialogueService extends Service {
     }
   }
   private boolean wakeMayStart(){
-    return active==this&&!ownerStopping&&ambientEnabled&&!audioPausedByOwner&&
+    return active==this&&!ownerStopping&&ambientEnabled&&!audioPausedByOwner&&!wakePermissionBlocked&&
       VoiceTransportPolicy.wakeMayStart(phase,consumed,ambientCapture||listener!=null||ownerCommandMode||
         startup.pending()!=null||!pendingOwnerSpeech.isEmpty()||
         nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.requiresReview(this));
@@ -237,7 +270,7 @@ public final class VoiceDialogueService extends Service {
   private synchronized void scheduleAmbient(long delayMs){
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
     ambientRetry=null;
-    if(!ambientEnabled||audioPausedByOwner||active!=this)return;
+    if(!ambientEnabled||audioPausedByOwner||wakePermissionBlocked||active!=this||ownerStopping)return;
     ambientRetry=new Runnable(){@Override public void run(){startAmbient(this);}};
     ui.postDelayed(ambientRetry,delayMs);
   }
@@ -245,17 +278,17 @@ public final class VoiceDialogueService extends Service {
     if(ambientRetry!=retry)return;
     ambientRetry=null;
     if(!wakeMayStart())return;
-    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-      state("permission_required","Android microphone permission revoked");return;
-    }
+    // A denied or unavailable wake attempt must not replace the previous
+    // foreground test's terminal receipt or inherit its audio evidence.
+    String id="ambient-"+UUID.randomUUID();
+    resetAudioEvidence();
+    questionId=id;question="";transcript="";consumed=true;
+    if(!microphoneGranted()){recognitionPermissionLost();return;}
     if(!recognitionAvailable()){
       state("ambient_retry","No authorized speech recognizer. Install an offline pack or explicitly allow Android system speech.");
       scheduleAmbient(30000L);
       return;
     }
-    String id="ambient-"+UUID.randomUUID();
-    resetAudioEvidence();
-    questionId=id;question="";transcript="";consumed=true;
     ambientCapture=true;
     boolean offline=onDeviceAvailable()&&(!preferSystemRecognizer||!systemRecognitionAllowed());
     try{beginRecognition(VoiceLanguageSettings.locale(this),id,offline);}
@@ -371,7 +404,9 @@ public final class VoiceDialogueService extends Service {
     if(deadline!=expired||active!=this||ownerStopping||!id.equals(questionId))return;
     deadline=null;
     if("answered".equals(phase)||"acknowledged".equals(phase))return;
-    closeRecognizer(true);
+    if((listener!=null||ambientCapture)&&!microphoneGranted()){recognitionPermissionLost();return;}
+    long retired=closeRecognizer(true);
+    if(!ownsRecognitionSlot(id,retired))return;
     if(ambientCapture&&ambientEnabled){
       ambientCapture=false;
       ambientErrors=Math.min(6,ambientErrors+1);
@@ -514,9 +549,10 @@ public final class VoiceDialogueService extends Service {
       stopSelf();return START_NOT_STICKY;
     }
     if(ownerStopping){stopSelf();return START_NOT_STICKY;}
-    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-      stopSelf();return START_NOT_STICKY;
+    if(!microphoneGranted()){
+      requestAudioStop();stopSelf();return START_NOT_STICKY;
     }
+    // A one-shot TALK or TEST is not consent to rearm suspended wake.
     startForeground(NOTIFICATION_ID,notification(),
       ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
     active=this;
@@ -583,7 +619,8 @@ public final class VoiceDialogueService extends Service {
       .put("wake_word","asterion").put("phase","initializing");
   }
   private synchronized void enableAmbientFromOwner(){
-    if(active!=this)return;
+    if(active!=this||ownerStopping)return;
+    wakePermissionBlocked=false;
     ambientEnabled=wakeRequested(this);
     audioPausedByOwner=wakePaused(this);
     if(ambientWakeRefresh==null)updateAmbientWake();
@@ -827,10 +864,7 @@ public final class VoiceDialogueService extends Service {
   }
   private synchronized void startListening(String locale,String id){
     if(active!=this||ownerStopping||!id.equals(questionId))return;
-    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-      clearDeadline();closeRecognizer(true);ownerCommandMode=false;
-      state("permission_required","Android microphone permission revoked");return;
-    }
+    if(!microphoneGranted()){recognitionPermissionLost();return;}
     boolean offline=onDeviceAvailable();
     boolean standard=systemRecognitionAllowed();
     if(!offline&&!standard){
@@ -851,11 +885,11 @@ public final class VoiceDialogueService extends Service {
       if(ambientEnabled)scheduleAmbient(30000L);
     }
   }
-  private void requireRecognitionAccess(boolean offline){
-    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
-      throw new SecurityException("Android microphone permission is required");
+  private boolean allowRecognition(boolean offline){
+    if(!microphoneGranted()){recognitionPermissionLost();return false;}
     if(!offline&&!systemRecognitionAllowed())
       throw new SecurityException("Android system speech has not been explicitly authorized");
+    return true;
   }
   /** The Android system recognizer is a one-time fallback when the offline
    * language model is missing (error 13). It may use Android's network speech
@@ -865,7 +899,7 @@ public final class VoiceDialogueService extends Service {
     if(active!=this||ownerStopping||!id.equals(questionId))return;
     if(Looper.myLooper()!=Looper.getMainLooper())
       throw new IllegalStateException("Recognition must start on Android main thread");
-    requireRecognitionAccess(offline);
+    if(!allowRecognition(offline))return;
     final long generation=closeRecognizer(true);
     if(!ownsRecognitionSlot(id,generation))return;
     listeningLocale=VoiceReplyPolicy.canonicalLocale(locale);
@@ -883,35 +917,37 @@ public final class VoiceDialogueService extends Service {
       source=offline?SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
         :SpeechRecognizer.createSpeechRecognizer(this);
     }catch(RuntimeException failure){
-      if(!ownsRecognitionSlot(id,generation))return;
+      if(!allowRecognitionSlot(id,generation))return;
       throw failure;
     }
     RecognitionListener callbacks=new RecognitionListener(){
       @Override public void onReadyForSpeech(Bundle extras){
         synchronized(VoiceDialogueService.this){
-          if(currentRecognizer(id,generation,source)){
+          if(acceptRecognitionEvent(id,generation,source)){
             microphoneActive=true;audioEvent(id,"microphone_ready");state("listening","");
           }
         }
       }
       @Override public void onBeginningOfSpeech(){
         synchronized(VoiceDialogueService.this){
-          if(currentRecognizer(id,generation,source))audioEvent(id,"speech_started");
+          if(acceptRecognitionEvent(id,generation,source))audioEvent(id,"speech_started");
         }
       }
       @Override public void onRmsChanged(float rmsdB){}
       @Override public void onBufferReceived(byte[] data){}
       @Override public void onEndOfSpeech(){
         synchronized(VoiceDialogueService.this){
-          if(currentRecognizer(id,generation,source)){
+          if(acceptRecognitionEvent(id,generation,source)){
             microphoneActive=false;audioEvent(id,"speech_ended");state("processing","");
           }
         }
       }
       @Override public void onError(int code){
         synchronized(VoiceDialogueService.this){
-          if(!currentRecognizer(id,generation,source))return;
+          if(!acceptRecognitionEvent(id,generation,source))return;
+          if(code==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){recognitionPermissionLost();return;}
           long closedGeneration=closeRecognizer(false);
+          if(!allowRecognitionSlot(id,closedGeneration))return;
           if(offline && (code==SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
               || code==SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
               || code==SpeechRecognizer.ERROR_CLIENT)
@@ -935,8 +971,12 @@ public final class VoiceDialogueService extends Service {
       }
       @Override public void onResults(Bundle results){
         synchronized(VoiceDialogueService.this){
-          if(!currentRecognizer(id,generation,source))return;
-          closeRecognizer(false);clearDeadline();
+          if(!acceptRecognitionEvent(id,generation,source))return;
+          long closedGeneration=closeRecognizer(false);
+          // Provider teardown may synchronously retire this exchange. Check
+          // generation and access again before touching any transcript.
+          if(!allowRecognitionSlot(id,closedGeneration))return;
+          clearDeadline();
           ArrayList<String> phrases=results==null?null:results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
           transcript=phrases==null||phrases.isEmpty()?"":phrases.get(0);
           if(!hasRecognizedText(transcript))transcript="";
@@ -966,7 +1006,7 @@ public final class VoiceDialogueService extends Service {
       }
       @Override public void onPartialResults(Bundle results){
         synchronized(VoiceDialogueService.this){
-          if(results==null||!ambientCapture||!currentRecognizer(id,generation,source))return;
+          if(results==null||!ambientCapture||!acceptRecognitionEvent(id,generation,source))return;
           ArrayList<String> partial=results.getStringArrayList(
             SpeechRecognizer.RESULTS_RECOGNITION);
           if(partial==null||partial.isEmpty())return;
@@ -985,7 +1025,7 @@ public final class VoiceDialogueService extends Service {
         if(!ownsRecognitionSlot(id,generation))return;
         source.setRecognitionListener(callbacks);
         if(!ownsRecognitionSlot(id,generation))return;
-        requireRecognitionAccess(offline);
+        if(!allowRecognition(offline))return;
         if(!ownsRecognitionSlot(id,generation))return;
         listener=source;
       }finally{
@@ -996,15 +1036,15 @@ public final class VoiceDialogueService extends Service {
       recognizerBackend=offline?"on_device":"android_system";
       scheduleDeadline(id,ambientCapture?20000L:ANSWER_TIMEOUT_MS);
       state("listening","");
-      if(currentRecognizer(id,generation,source))source.startListening(request);
+      if(acceptRecognitionEvent(id,generation,source))source.startListening(request);
     }catch(RuntimeException failure){
       // A synchronous terminal callback already retired this exact session.
       // Never undo its answer, its retry or a newer owner's request.
-      if(!ownsRecognitionSlot(id,generation))return;
+      if(!allowRecognitionSlot(id,generation))return;
       clearDeadline();
       if(listener==source){
         long retired=closeRecognizer(true);
-        if(!ownsRecognitionSlot(id,retired))return;
+        if(!allowRecognitionSlot(id,retired))return;
       }
       throw failure;
     }
@@ -1345,6 +1385,7 @@ public final class VoiceDialogueService extends Service {
       ambientAwaitingCommand=false;
       cancelAmbient();stopAmbientWake();
     }else{
+      wakePermissionBlocked=false;
       if(ambientWakeRefresh==null)updateAmbientWake();
       if(wakeMayStart())scheduleAmbient(250L);
     }
@@ -1412,6 +1453,8 @@ public final class VoiceDialogueService extends Service {
   synchronized JSONObject report()throws Exception {
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
     KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+    boolean granted=microphoneGranted();
+    boolean permissionBlocked=ambientEnabled&&(wakePermissionBlocked||!granted);
     return new JSONObject().put("screen_interactive",power!=null&&power.isInteractive())
       .put("device_locked",lock!=null&&lock.isDeviceLocked())
       .put("bounded_cpu_wake_held",speechWakeLock!=null&&speechWakeLock.isHeld())
@@ -1427,7 +1470,8 @@ public final class VoiceDialogueService extends Service {
       .put("retained_voice_review_available",canReviewRetainedVoice())
       .put("pending_voice_route",pendingOwnerSpeech.isEmpty()?"":pendingSpeechRoute)
       .put("voice_dispatch_claim_route",PendingVoiceStore.claimRoute(this))
-      .put("always_listening_enabled",ambientEnabled&&!audioPausedByOwner)
+      .put("always_listening_enabled",ambientEnabled&&!audioPausedByOwner&&!permissionBlocked&&!ownerStopping)
+      .put("wake_blocked_for_permission",permissionBlocked)
       .put("wake_requested",ambientEnabled)
       .put("wake_paused_by_owner",audioPausedByOwner)
       .put("audio_interruptible",canInterruptCurrentAudio())
@@ -1460,7 +1504,7 @@ public final class VoiceDialogueService extends Service {
       .put("applied_voice_confirmed",appliedVoiceConfirmed)
       .put("applied_voice_needs_network",appliedVoiceNeedsNetwork)
       .put("high_quality_offline_voice",appliedVoiceConfirmed&&!appliedVoiceNeedsNetwork&&chosenVoiceQuality>=Voice.QUALITY_HIGH)
-      .put("microphone_permission",checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
+      .put("microphone_permission",granted)
       .put("audio_timing",audioTrace.report(questionId,android.os.SystemClock.elapsedRealtime()))
       .put("local_test_receipt",new JSONObject(testReceiptJson))
       .put("voice",chosenVoice).put("voice_quality",chosenVoiceQuality)

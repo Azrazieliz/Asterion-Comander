@@ -307,6 +307,34 @@ public final class PartnerAuthorityTest {
             "final cancellation was not observed");
         check(host.invocations==1&&host.statusChecks==1&&host.cancellations==2,"extra transfer or cancellation call");
     }
+    private static void journalAvailability()throws Exception{
+        String key="specialist_download_receipts";
+        Host host=new Host();
+        BrowserDownloadPanel panel=new BrowserDownloadPanel(host);
+        AlertDialog offered=choose(host,panel);
+        android.content.SharedPreferences journal=host.getSharedPreferences("asterion_browser_session_v1",0);
+        // An interrupted local write is not a new, empty transfer history.
+        String incomplete="[";
+        journal.edit().putString(key,incomplete).commit();
+        renderTransfers(host,panel);
+        check(String.join(" ",host.labels).contains("unavailable"),"unreadable journal appeared empty");
+        offered.select.select(offered,0);
+        String note=host.notices.poll(4,TimeUnit.SECONDS);
+        check(note!=null&&note.startsWith("Not sent.")&&host.invocations==0,"submission without a durable journal");
+        check(incomplete.equals(journal.getString(key,"")),"unreadable journal overwritten");
+
+        Host migrated=new Host();
+        BrowserDownloadPanel recovered=new BrowserDownloadPanel(migrated);
+        android.content.SharedPreferences history=migrated.getSharedPreferences("asterion_browser_session_v1",0);
+        history.edit().putString(key,new JSONArray().put(JSONObject.NULL).toString()).commit();
+        AlertDialog available=choose(migrated,recovered);available.select.select(available,0);
+        if(migrated.notices.poll(4,TimeUnit.SECONDS)==null)throw new AssertionError("Missing new receipt");
+        JSONArray kept=new JSONArray(history.getString(key,"[]"));
+        check(kept.length()==2&&kept.isNull(1)&&migrated.invocations==1,"unrecognized local entry discarded");
+        renderTransfers(migrated,recovered);
+        check(migrated.buttons.containsKey("Check status")&&String.join(" ",migrated.labels).contains("unreadable"),
+            "partial journal did not distinguish available from unavailable entries");
+    }
     private static void evidence()throws Exception{
         String id="assistant-"+UUID.randomUUID();
         AssistantActionRecord r=new AssistantActionRecord(id,PKG,"status","accepted","completed");
@@ -328,7 +356,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();browserPresentation();receiptContinuity();pendingCancellation();evidence();
+            discovery();assistant();intent();browser();browserPresentation();receiptContinuity();pendingCancellation();journalAvailability();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

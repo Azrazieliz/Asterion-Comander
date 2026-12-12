@@ -263,6 +263,17 @@ def dialogue_runner(tmp_path_factory):
     "ambient_setup_permission", "foreground_setup_permission",
     "foreground_setup_cleanup_stop", "foreground_start_cleanup_stop",
     "ambient_setup_cleanup_throw",
+    "ambient_permission_before_start", "ambient_permission_on_refresh",
+    "ambient_permission_during_setup", "ambient_permission_error",
+    "ambient_permission_after_result", "ambient_permission_late_ready",
+    "ambient_permission_test_receipt", "ambient_permission_manual_resume",
+    "foreground_permission_after_result", "foreground_permission_on_test_setup",
+    "ambient_permission_talk", "ambient_permission_test",
+    "ambient_permission_provider_refused", "ambient_permission_on_deadline",
+    "ambient_permission_held_answer", "ambient_permission_separate_playback",
+    "ambient_previous_test_engine_missing", "foreground_permission_cleanup_result",
+    "foreground_permission_cleanup_stop", "foreground_permission_cleanup_error",
+    "ambient_permission_cleanup_result", "ambient_permission_throw",
 ])
 def test_voice_lifecycle(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner, case], text=True, capture_output=True, timeout=10)

@@ -59,7 +59,35 @@ public final class AssistantCalculatorTest {
             throw new AssertionError("Misleading calculator result: "+rendered);
         equal(request+rendered,AssistantCalculator.attachResult(request));
     }
+    private static void literalPrecision(){
+        String base="1"+"0".repeat(34),next="1"+"0".repeat(33)+"1";
+        receiptAccuracy(next+"-"+base,"1",true);
+        receiptAccuracy("-"+next+"+"+base,"-1",true);
+        receiptAccuracy("9".repeat(64)+"%10","9",true);
+        receiptAccuracy("1/(1."+"0".repeat(33)+"1-1)",base,true);
+        String zeros="0".repeat(19);
+        receiptAccuracy("sqrt(1"+zeros+"2"+zeros+"1)","1"+zeros+"1",true);
+        AssistantCalculator.DirectReceipt direct=AssistantCalculator.directQuestion(next+"-"+base+" > 0");
+        if(direct==null||!direct.verified||!direct.answer.contains("Yes. 1 > 0"))
+            throw new AssertionError("Premature rounding lost a positive difference");
+        // Retain the 34-significant-digit, half-even result policy and bounds.
+        String fraction="1."+"0".repeat(32);
+        receiptAccuracy(fraction+"15",fraction+"2",false);
+        receiptAccuracy(fraction+"25",fraction+"2",false);
+        receiptAccuracy("-"+next,"-"+base,false);
+        rejects("9".repeat(65)+"%10");
+    }
+    private static void zeroMagnitude(){
+        receiptAccuracy("0.00000000000^100","0",true);
+        receiptAccuracy("(1.00000000000-1.00000000000)^100+1","1",true);
+        receiptAccuracy("((-0.00000000000)^100)^100","0",true);
+        rejects("0.00000000000^-100");
+        rejects("0.00000000001^100"); // Nonzero, outside the magnitude limit.
+        rejects("10000000000^100");
+    }
     public static void main(String[] args){
+        literalPrecision();
+        zeroMagnitude();
         equal("0.3",AssistantCalculator.calculate("0.1+0.2"));
         equal("48",AssistantCalculator.calculate("72/(90/60)"));
         equal("19",AssistantCalculator.calculate("3+4*4"));

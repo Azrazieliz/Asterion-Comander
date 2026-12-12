@@ -41,6 +41,7 @@ public final class ControlCognitionActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
     private final AtomicBoolean refreshing=new AtomicBoolean();
+    private final ElysiumOverlayService.Observation observation=new ElysiumOverlayService.Observation();
     private final java.util.concurrent.atomic.AtomicLong refreshEpoch=new java.util.concurrent.atomic.AtomicLong();
     private final Runnable observer=this::refresh;
     private final ArrayList<AlertDialog> evidenceDialogs=new ArrayList<>();
@@ -94,16 +95,17 @@ public final class ControlCognitionActivity extends Activity {
         renderTabs();renderBody();refresh();
     }
     @Override protected void onStart(){super.onStart();started=true;if(runtime!=null&&!observing){runtime.attach();runtime.addObserver(observer);observing=true;}refresh();}
-    @Override protected void onResume(){super.onResume();bindPresence();refresh();}
+    @Override protected void onResume(){super.onResume();observation.start();bindPresence();refresh();}
+    @Override protected void onPause(){observation.stop();super.onPause();}
     @Override protected void onStop(){
-        started=false;memorySearchPending=false;refreshEpoch.incrementAndGet();if(memoryQuery!=null)query=memoryQuery.getText().toString();
+        started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();if(memoryQuery!=null)query=memoryQuery.getText().toString();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         state=new JSONObject();memoryMatches=null;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
     }
     @Override protected void onSaveInstanceState(Bundle out){out.putString("tab",tab);out.putString("query",memoryQuery==null?query:memoryQuery.getText().toString());out.putString("memoryProject",memoryProject);super.onSaveInstanceState(out);}
     @Override protected void onDestroy(){
-        alive=false;if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
+        alive=false;observation.stop();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
         reads.shutdownNow();ui.removeCallbacksAndMessages(null);pendingExport=null;super.onDestroy();
     }
@@ -333,12 +335,22 @@ public final class ControlCognitionActivity extends Activity {
         scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int progress,boolean user){if(user)prefs.edit().putFloat("scale",.65f+progress/100f).apply();}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){reportPresence("scale");}});presenceCard.addView(scale);card(presenceCard);
         LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversational voice is not yet available; you can continue by typing in the conversation.");
         gap(sensors,12);sensors.addView(button("Observe current screen",()->new AlertDialog.Builder(this).setTitle("Observe the current screen?").setMessage("This reads one sample from an already authorized sharing session and available accessibility controls. It does not start sharing or infer hidden text. For another app, use Observe in Elysium's visible notification while that app is open.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","perception.screen.sample")),result->{showResult("Current screen observation",result);refresh();})).show()));
+            .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->observeScreen()).show()));
         gap(sensors,12);sensors.addView(button("Review Android sensor permissions",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))));card(sensors);
         JSONObject affect=state.optJSONObject("affect");
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
+    }
+    private void observeScreen(){
+        if(!alive||!started)return;
+        if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
+        observation.request(reads,ui::post,
+            ()->runtime.execute(new JSONObject().put("operation","perception.screen.sample")),result->{
+                if(!alive||!started)return;
+                if(result==null){showNotice(ElysiumOverlayService.observationMessage(null));return;}
+                showNotice("");showResult("Current screen observation",result);refresh();
+            });
     }
     private void showOverlay(){
         if(!Settings.canDrawOverlays(this)){
