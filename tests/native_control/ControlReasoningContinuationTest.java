@@ -512,9 +512,65 @@ public final class ControlReasoningContinuationTest {
             check(awaitState(tasks,"proof","completed").getLong("attempts")==2&&keeperCalls.get()==1&&proofCalls.get()==2,"Pressure recovery duplicated a worker");
         }finally{keep.countDown();acknowledge.countDown();}
     }
+    /** Hold the worker between observing a stop and returning it to the
+     * scheduler. A stale thrown pause must not override a newer owner action. */
+    private static void supersededStop(File directory,String mode)throws Exception{
+        CountDownLatch live=new CountDownLatch(1),notice=new CountDownLatch(1),observed=new CountDownLatch(1),ack=new CountDownLatch(1);
+        AtomicInteger calls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            if(calls.incrementAndGet()==1){
+                next(e,1);live.countDown();
+                if(!notice.await(10,TimeUnit.SECONDS))throw new AssertionError("Missing signal");
+                try{e.checkCancelled();throw new AssertionError("Worker never saw the stop");}
+                catch(InterruptedException stopped){
+                    observed.countDown();
+                    if(!ack.await(10,TimeUnit.SECONDS))throw new AssertionError("Missing acknowledgement");
+                    throw stopped;
+                }
+            }
+            if(e.checkpoint().getJSONObject("continuation").getInt("completedWork")!=1)throw new AssertionError("Lost committed work");
+            return fixture(1,true);
+        },codec())){
+            start(tasks);tasks.submit(specification("race"));check(live.await(10,TimeUnit.SECONDS),"No committed checkpoint");
+            if(mode.equals("toOwner"))tasks.setExecutionAvailable(false);else tasks.pause("race");
+            notice.countDown();check(observed.await(10,TimeUnit.SECONDS),"Worker never saw initial request");
+            switch(mode){
+                case "toCancel":tasks.cancel("race");break;
+                case "toOwner":tasks.pause("race");break;
+                case "toResume":tasks.resume("race");break;
+                case "toThermal":tasks.updateHealth(health().put("thermal_status",4));tasks.resume("race");break;
+                case "toHost":tasks.setExecutionAvailable(false);tasks.resume("race");break;
+                default:throw new AssertionError(mode);
+            }
+            JSONObject liveState=tasks.task("race");
+            check(liveState.getBoolean("workerActive"),"Fabricated stop acknowledgement");
+            if(mode.equals("toThermal")||mode.equals("toHost"))check("suspend".equals(liveState.optString("requestedControl")),
+                "Owner resume overrode an independent host or device gate: "+mode);
+            ack.countDown();JSONObject row=waitStopped(tasks,"race");
+            switch(mode){
+                case "toCancel":
+                    check("cancelled".equals(row.optString("status")),"Older pause overrode cancellation");
+                    tasks.resume("race");tasks.updateHealth(health());
+                    check(calls.get()==1&&!row.has("completedAt"),"Cancellation allowed another attempt");return;
+                case "toOwner":
+                    check("checkpoint_paused".equals(row.optString("reason")),"Earlier host interruption overrode owner pause");
+                    tasks.setExecutionAvailable(true);check(calls.get()==1&&"paused".equals(tasks.task("race").getString("status")),"Owner pause was not durable");
+                    tasks.resume("race");break;
+                case "toThermal":
+                    check("thermal_critical".equals(row.optString("reason"))&&calls.get()==1,"Thermal lock lost");
+                    tasks.updateHealth(health());break;
+                case "toHost":
+                    check("host_suspended".equals(row.optString("reason"))&&calls.get()==1,"Host availability gate lost");
+                    tasks.setExecutionAvailable(true);break;
+                default:check("completed".equals(row.optString("status")),"Older pause overrode an accepted owner resume");
+            }
+            check(awaitState(tasks,"race","completed").getLong("attempts")==2&&calls.get()==2,"Stale stop duplicated or lost the continuation");
+        }finally{notice.countDown();ack.countDown();}
+    }
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        for(String mode:new String[]{"toCancel","toOwner","toResume","toThermal","toHost"})supersededStop(new File(base,"override-"+mode),mode);
         for(String mode:new String[]{"memory","thermal","saver","limit","unsafe"})pressure(new File(base,"pressure-"+mode),mode);
         fairness(new File(base,"fair"),false,false);
         fairness(new File(base,"restored-fair"),true,false);

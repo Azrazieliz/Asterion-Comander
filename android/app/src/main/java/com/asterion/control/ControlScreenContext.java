@@ -234,6 +234,11 @@ final class ControlScreenContext {
             hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
         String digest=hex.toString();
         Sample prior=session.previous;
+        // The one-shot path has the same freshness boundary as preview
+        // tracking. A new baseline must not imply changes or byte equality
+        // across a delivery gap, even if the sharing generation is unchanged.
+        if(prior!=null&&(frame.capturedElapsedMs<prior.elapsed||frame.capturedElapsedMs-prior.elapsed>=FRESH_MS))
+            prior=null;
         boolean repeat=prior!=null&&frame.capturedElapsedMs==prior.elapsed&&digest.equals(prior.digest);
         Sample sample=repeat?prior:decode(frame,digest);
         if(CaptureService.observationSession(frame)!=session)return unavailable();

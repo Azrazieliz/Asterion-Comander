@@ -158,7 +158,16 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public JSONObject resume(String id)throws Exception{
         JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
             if("paused".equals(task.optString("status")))mutateLocked(()->task.put("status","queued").put("requestedControl","").put("reason","resumed").put("updatedAt",System.currentTimeMillis()));
-            else if(active.containsKey(id)&&"pause".equals(task.optString("requestedControl")))mutateLocked(()->task.put("requestedControl","").put("reason","running"));
+            else if(active.containsKey(id)&&"pause".equals(task.optString("requestedControl"))){
+                // Withdrawing an owner pause does not withdraw a concurrent
+                // device or host gate. The worker may still be stopping.
+                if(!executionAvailable&&task.optBoolean("replaySafe",false))
+                    mutateLocked(()->task.put("requestedControl","suspend").put("reason","host_suspension_requested"));
+                else{
+                    mutateLocked(()->task.put("requestedControl","").put("reason","running"));
+                    reassessActiveLocked();
+                }
+            }
             scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
     }
@@ -446,13 +455,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         public void checkCancelled()throws InterruptedException{
             synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);
                 if(task==null||task.optBoolean("deletionPending",false)||"cancel".equals(task.optString("requestedControl")))throw new Cancelled();
-                if(closed||"suspend".equals(task.optString("requestedControl")))throw new Paused(true);
-                if("pause".equals(task.optString("requestedControl")))throw new Paused(false);
+                if(closed||"suspend".equals(task.optString("requestedControl"))||"pause".equals(task.optString("requestedControl")))throw new Paused();
                 if(!persistenceProblem.isEmpty())throw new InterruptedException("task_store_unavailable");
             }
         }
     }
-    private static final class Paused extends InterruptedException{final boolean host;Paused(boolean host){super("task_paused");this.host=host;}}
+    private static final class Paused extends InterruptedException{Paused(){super("task_paused");}}
     private static final class Cancelled extends InterruptedException{Cancelled(){super("task_cancelled");}}
     private static final class ComputationFailed extends Exception{final JSONObject result;ComputationFailed(JSONObject result){super("native_computation_failed");this.result=result;}}
     // Age by actual competing grants, not wall time, observer callbacks or
@@ -635,12 +643,18 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     }
                     if(!requested.isEmpty())task.put("controlTooLate",requested);
                 }
-                else if(error instanceof Paused){
-                    if(task.optBoolean("replaySafe",false)||!execution.invoked)task.put("status","paused").put("reason",((Paused)error).host?"host_suspended":"checkpoint_paused");
-                    else task.put("status","blocked").put("reason","reconciliation_required");
-                }else if(error instanceof Cancelled){
-                    if(task.optBoolean("replaySafe",false)||!execution.invoked)task.put("status","cancelled").put("reason","cancellation_acknowledged");
-                    else task.put("status","blocked").put("reason","reconciliation_required");
+                else if(error instanceof Paused||error instanceof Cancelled){
+                    // The exception only acknowledges that the worker stopped.
+                    // A newer control can supersede its original stop signal
+                    // while the handler is unwinding. Read that durable control
+                    // under the same lock as the final state transition.
+                    if(execution.invoked&&!task.optBoolean("replaySafe",false))
+                        task.put("status","blocked").put("reason","reconciliation_required");
+                    else if(error instanceof Cancelled||"cancel".equals(requested))
+                        task.put("status","cancelled").put("reason","cancellation_acknowledged");
+                    else if("pause".equals(requested))task.put("status","paused").put("reason","checkpoint_paused");
+                    else if(closed||"suspend".equals(requested))task.put("status","paused").put("reason","host_suspended");
+                    else task.put("status","queued").put("reason","resumed");
                 }else if(execution.invoked&&!task.optBoolean("replaySafe",false))task.put("status","blocked").put("reason","reconciliation_required").put("error",error.getClass().getSimpleName());
                 else{task.put("status","failed").put("reason","computation_failed").put("error",error.getClass().getSimpleName());if(error instanceof ComputationFailed)task.put("result",((ComputationFailed)error).result);}
                 task.put("requestedControl","").put("updatedAt",now);
