@@ -28,7 +28,15 @@ public final class ElysiumCharacterShrinkHost {
         var changed=ElysiumCharacter.project(0,oblique);
         if(!selection.accept(oblique,changed)||java.util.Arrays.equals(selected.argb(),changed.argb()))
             throw new AssertionError("Optimized host failed to change camera angle");
-        ElysiumCharacter.cancel(oblique.token());
-        System.out.println("K01 R8 classfile + actual JNI: signed geometry, exact key, changed pixels, revalidated view, cancellation symbol PASS");
+        var drawing=selection.switchTo(ElysiumCharacter.PLATE,0);
+        if(!selection.accept(drawing,ElysiumCharacter.project(0,drawing))||!selection.canResumePose())
+            throw new AssertionError("Optimized host lost the manual resume choice");
+        var resume=selection.resumePose();
+        var resumed=ElysiumCharacter.project(0,resume);
+        if(!selection.accept(resume,resumed)||selection.selected().turn()!=23||resumed.timeline().key()!=1
+                ||!java.util.Arrays.equals(resumed.argb(),changed.argb()))
+            throw new AssertionError("Optimized host lost the explicit angle and source key");
+        ElysiumCharacter.cancel(resume.token());
+        System.out.println("K01 R8 classfile + actual JNI: signed geometry, exact key, changed pixels, revalidated view, resumed pose, cancellation symbol PASS");
     }
 }

@@ -89,6 +89,12 @@ final class ElysiumCharacterPicker {
         load(source,state.switchTo(mode,delta));
     }
 
+    boolean canResumePose(){return active&&!picking&&source!=null&&state.canResumePose();}
+    void resumePose(ElysiumCharacter.Selected expected){
+        if(!canResumePose()||expected!=state.selected())return;
+        load(source,state.resumePose());
+    }
+
     void viewAt(ElysiumCharacter.Selected expected,int turn){
         if(!active||picking||busy()||expected==null||expected!=state.selected()||source==null
                 ||expected.mode()!=ElysiumCharacter.MODEL||turn<0||turn>=24

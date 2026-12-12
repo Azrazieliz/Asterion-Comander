@@ -14,6 +14,7 @@ final class ElysiumCharacter {
     private static final AtomicLong NEXT=new AtomicLong();
     private Request pending;
     private Selected selected;
+    private ModelPose pose;
 
     record Clip(int index,double start,double end,int keys){
         Clip {
@@ -122,9 +123,35 @@ final class ElysiumCharacter {
         }
     }
 
+    // A drawing may temporarily cover the last selected pose. Keep just its
+    // coordinates, never a bitmap, URI, native session, or another selector.
+    private record ModelPose(String representation,int turn,Clip clip,int phase,double seconds,int key,String sourceTime){
+        static ModelPose from(Selected model){
+            if(model==null||model.mode()!=MODEL)return null;
+            Timeline t=model.timeline();
+            if(model.turn()==0&&t.clip()==-1)return null;
+            return new ModelPose(model.representation(),model.turn(),t.selected(),t.phase(),t.seconds(),t.key(),t.sourceTime());
+        }
+        Request request(long token,String revision){
+            return new Request(token,MODEL,revision,turn,representation,clip==null?-1:clip.index(),phase,key);
+        }
+        boolean matches(Frame frame){
+            Timeline t=frame.timeline();
+            return representation.equals(frame.representation())&&java.util.Objects.equals(clip,t.selected())
+                    &&seconds==t.seconds()&&sourceTime.equals(t.sourceTime());
+        }
+    }
+    boolean canResumePose(){
+        return pending==null&&pose!=null&&selected!=null&&selected.mode()==PLATE&&selected.has(MODEL);
+    }
+    Request resumePose(){
+        if(!canResumePose())throw new IllegalStateException("No model pose for this drawing.");
+        return pending=pose.request(NEXT.incrementAndGet(),selected.revision());
+    }
+
     // Main-thread state. A revision alone is not proof of an outstanding picker gesture.
     Request choose(){
-        selected=null;
+        clear();
         return pending=new Request(NEXT.incrementAndGet(),AUTO,"",0,"",-1,0,-1);
     }
     Request switchTo(int mode,int delta){
@@ -173,7 +200,7 @@ final class ElysiumCharacter {
     boolean current(Request request){return request!=null&&request==pending;}
     boolean busy(){return pending!=null;}
     Selected selected(){return selected;}
-    void clear(){pending=null;selected=null;}
+    void clear(){pending=null;selected=null;pose=null;}
     boolean restoreView(Request request,Frame fresh){
         if(!current(request))return false;
         Request previous=previousView(request);
@@ -189,15 +216,18 @@ final class ElysiumCharacter {
     boolean accept(Request request,Frame frame){
         if(!current(request))return false;
         pending=null;
-        if(frame==null||frame.timeline().key()!=request.key()||frame.timeline().clip()!=request.clip()||frame.timeline().phase()!=request.phase()
+        boolean resuming=selected!=null&&selected.mode()==PLATE&&request.mode()==MODEL&&!request.representation().isEmpty();
+        if(frame==null||(resuming&&(pose==null||!pose.matches(frame)))
+                ||frame.timeline().key()!=request.key()||frame.timeline().clip()!=request.clip()||frame.timeline().phase()!=request.phase()
                 ||request.mode()!=AUTO&&(selected==null||request.mode()!=frame.mode()
                 ||!request.revision().equals(frame.revision())||!selected.namespace().equals(frame.namespace())
                 ||!selected.identity().equals(frame.identity())||!selected.form().equals(frame.form())
                 ||(selected.mode()==frame.mode()&&(!selected.representation().equals(frame.representation())
                     ||!selected.timeline().clips().equals(frame.timeline().clips()))))){
-            selected=null;
+            clear();
             return false;
         }
+        pose=frame.mode()==PLATE&&(frame.candidates()&MODEL)!=0?ModelPose.from(selected):null;
         selected=new Selected(frame.revision(),frame.namespace(),frame.identity(),frame.representation(),
                 frame.form(),frame.mode(),frame.candidates(),request.turn(),frame.timeline());
         return true;

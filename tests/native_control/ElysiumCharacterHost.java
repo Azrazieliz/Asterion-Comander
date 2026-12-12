@@ -7,6 +7,21 @@ public final class ElysiumCharacterHost {
         return new ElysiumCharacter.Frame(revision,"synthetic namespace","identity","surface-"+mode,"Synthetic geometry",
             mode,candidates,1,1,new int[]{0xfffed023},new double[0],-1,0,-1.,-1,"");
     }
+    private static ElysiumCharacter.Frame timed(String revision,String representation,String fraction){
+        boolean key=!fraction.isEmpty();
+        return new ElysiumCharacter.Frame(revision,"synthetic namespace","identity",representation,"Synthetic geometry",
+            ElysiumCharacter.MODEL,ElysiumCharacter.MODEL|ElysiumCharacter.PLATE,1,1,new int[]{0xfffed023},
+            new double[]{0,0.,2.,3},key?0:-1,0,key?1.5:-1.,key?1:-1,fraction);
+    }
+    private static ElysiumCharacter withDrawing(String revision){
+        ElysiumCharacter owner=new ElysiumCharacter();
+        check(owner.accept(owner.choose(),timed(revision,"mesh","")),"test model");
+        check(owner.accept(owner.selectKey(0,1),timed(revision,"mesh","3/2")),"test key");
+        check(owner.accept(owner.switchTo(ElysiumCharacter.PLATE,0),
+            sample(revision,ElysiumCharacter.PLATE,ElysiumCharacter.PLATE|ElysiumCharacter.MODEL)),"test drawing");
+        check(owner.canResumePose()&&!owner.busy(),"no explicit resume or a premature request");
+        return owner;
+    }
     private static void expectRejected(Runnable action){
         try{action.run();throw new AssertionError("Invalid request admitted");}
         catch(IllegalArgumentException|IllegalStateException expected){}
@@ -16,6 +31,22 @@ public final class ElysiumCharacterHost {
         String a="a".repeat(64),b="b".repeat(64);
         int plate=ElysiumCharacter.PLATE,model=ElysiumCharacter.MODEL,both=plate|model;
         expectRejected(()->owner.switchTo(model,0));
+        expectRejected(owner::resumePose);
+        for(var bad:new ElysiumCharacter.Frame[]{timed(b,"mesh","3/2"),timed(a,"substitute","3/2"),timed(a,"mesh","6/4")}){
+            var session=withDrawing(a);
+            var requested=session.resumePose();
+            check(!session.canResumePose()&&!session.accept(requested,bad)&&session.selected()==null,
+                "changed revision, representation or source fraction accepted for resume");
+        }
+        var fresh=withDrawing(a);
+        var baseAction=fresh.switchTo(model,0);
+        check(baseAction.turn()==0&&baseAction.clip()==-1&&baseAction.key()==-1
+            &&fresh.accept(baseAction,timed(a,"mesh",""))&&!fresh.canResumePose(),"base action unexpectedly resumed");
+        var replaced=withDrawing(a);
+        var staleResume=replaced.resumePose();
+        var replacement=replaced.choose();
+        check(!replaced.accept(staleResume,timed(a,"mesh","3/2"))&&replaced.accept(replacement,sample(a,plate,both))
+            &&!replaced.canResumePose(),"another selection inherited a cursor for identical content");
         ElysiumCharacter.Request late=owner.choose();
         check(late.mode()==0&&late.revision().isEmpty(),"selection incorrectly inherited a revision");
         owner.clear();

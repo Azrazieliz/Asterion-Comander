@@ -108,7 +108,7 @@ final class ElysiumCharacterSheetHost {
     private final ElysiumCharacterPicker characters;
     private AlertDialog dialog;
     private SeekBar position;
-    private Runnable next,previous,reset;
+    private Runnable next,previous,reset,resume,fresh;
     ElysiumCharacterSheetHost(ElysiumCharacterPicker picker){characters=picker;}
     private static class LinearLayout {void addView(Object v,Object... layout){}}
     private static class ScrollView extends LinearLayout {ScrollView(Object owner){}}
@@ -116,7 +116,10 @@ final class ElysiumCharacterSheetHost {
     private LinearLayout form(){return new LinearLayout();}
     private TextView text(String s,int size,int color,boolean bold){return new TextView();}
     private Object lp(int w,int h){return null;}
+    private void gap(LinearLayout panel,int size){}
     private TextView button(String title,Runnable run){
+        if(title.equals("Resume model pose"))resume=run;
+        if(title.equals("View 3D model"))fresh=run;
         if(title.equals("Next key"))next=run;
         if(title.equals("Reset to 0°"))reset=run;
         if(title.equals("Previous key"))previous=run;
@@ -156,6 +159,12 @@ final class ElysiumCharacterSheetHost {
         }
     }
     private void track(AlertDialog next){dialog=next;}
+    Runnable modelAction(ElysiumCharacter.Selected drawing,boolean expectResume,boolean restore){
+        bindCharacterAlternatives(form(),drawing);
+        if(fresh==null||(resume!=null)!=expectResume||characters.busy())
+            throw new AssertionError("incorrect model actions or premature projection");
+        return restore?resume:fresh;
+    }
     Runnable angle(ElysiumCharacter.Selected expected,int turn){
         chooseCharacterAngle(expected);
         if(dialog==null||position==null||position.getMax()!=23||reset==null

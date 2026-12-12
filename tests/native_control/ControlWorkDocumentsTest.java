@@ -47,9 +47,33 @@ public final class ControlWorkDocumentsTest {
             check(complete.equals(report.toString(2)),"Preview altered the export");
         }
     }
+    private static void suggestedNames(String full)throws Exception{
+        byte[] staged=full.getBytes(StandardCharsets.UTF_8);
+        String suffix="-"+hash(full).substring(0,12)+".json";
+        for(String title:new String[]{"数学の復習","流体力学"})
+            check(ControlCognitionActivity.suggestedJsonName(title,staged).equals(title+suffix),"Lost Unicode title");
+        for(String title:new String[]{"Énergie: débit / temps","E\u0301nergie: de\u0301bit / temps"})
+            check(ControlCognitionActivity.suggestedJsonName(title,staged).equals("énergie-débit-temps"+suffix),
+                "Accents or separators changed the suggestion");
+        String first=ControlCognitionActivity.suggestedJsonName("Source acquisition",staged);
+        byte[] other=imported(2).toString(2).getBytes(StandardCharsets.UTF_8);
+        check(first.equals("source-acquisition"+suffix)&&!first.equals(ControlCognitionActivity.suggestedJsonName("Source acquisition",other)),
+            "Same-title reports were not distinguished by the staged artifact");
+        String prefix="a".repeat(120001);
+        byte[] a=new JSONObject().put("text",prefix+"A").toString(2).getBytes(StandardCharsets.UTF_8);
+        byte[] b=new JSONObject().put("text",prefix+"B").toString(2).getBytes(StandardCharsets.UTF_8);
+        check(!ControlCognitionActivity.suggestedJsonName("Study",a).equals(ControlCognitionActivity.suggestedJsonName("Study",b)),
+            "The name ignored differences past the visible preview");
+        check(ControlCognitionActivity.suggestedJsonName("💡",staged).equals("report"+suffix),"No usable fallback");
+        String longName=ControlCognitionActivity.suggestedJsonName("𐐷".repeat(300),staged);
+        check(longName.endsWith(suffix)&&longName.getBytes(StandardCharsets.UTF_8).length<=240
+            &&StandardCharsets.UTF_8.newEncoder().canEncode(longName),"Suggestion clipped a character or exceeded the byte budget");
+        check(java.util.Arrays.equals(staged,full.getBytes(StandardCharsets.UTF_8)),"Naming changed the staged bytes");
+    }
     public static void main(String[] args)throws Exception{
         evidenceBoundaries();
         JSONObject report=imported(2000);String full=report.toString(2);
+        suggestedNames(full);
         check(full.length()>120000,"Fixture must exceed both Work previews");
         String shown=ControlCognitionActivity.importPreview(report);
         String lead=shown.substring(0,Math.min(500,shown.length()));
@@ -73,6 +97,6 @@ public final class ControlWorkDocumentsTest {
         check(partial.contains("unavailable")&&partial.contains("transform_1 · line 1"),"Lost the analysis or its limitation");
         small.put("receipt",report.getJSONObject("receipt"));
         check(ControlCognitionActivity.importPreview(small).contains("not confirmed"),"Another source's receipt confirmed this document");
-        System.out.println("Manual text import: short, large, absent, unavailable, partial and cross-receipt cases; full JSON preserved");
+        System.out.println("Work documents: import receipts, Unicode preview boundaries, distinct picker names and unchanged JSON passed");
     }
 }

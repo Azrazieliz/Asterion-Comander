@@ -1159,6 +1159,16 @@ public final class ControlCognitionActivity extends Activity {
                 .setNegativeButton("Cancel",null).setPositiveButton("Render view",(d,w)->
                     characters.viewAt(expected,angle.getProgress())).create());
     }
+    private void bindCharacterAlternatives(LinearLayout panel,ElysiumCharacter.Selected selected){
+        if(characters.busy()||selected==null||characters.selected()!=selected)return;
+        boolean model=selected.mode()==ElysiumCharacter.MODEL;
+        int other=model?ElysiumCharacter.PLATE:ElysiumCharacter.MODEL;
+        if(!selected.has(other))return;
+        if(!model&&characters.canResumePose()){
+            gap(panel,8);panel.addView(button("Resume model pose",()->characters.resumePose(selected)));
+        }
+        gap(panel,8);panel.addView(button(model?"View canonical drawing":"View 3D model",()->characters.display(selected,other,0)));
+    }
     private void bindCharacterPanel(){
         LinearLayout panel=characterPanel;
         if(panel==null)return;
@@ -1196,10 +1206,7 @@ public final class ControlCognitionActivity extends Activity {
                     }
                 }
             }
-            int other=model?ElysiumCharacter.PLATE:ElysiumCharacter.MODEL;
-            if(!characters.busy()&&selected.has(other)){
-                gap(panel,8);panel.addView(button(model?"View canonical drawing":"View 3D model",()->characters.display(selected,other,0)));
-            }
+            bindCharacterAlternatives(panel,selected);
         }
         gap(panel,10);
         if(characters.busy()){
@@ -1486,8 +1493,28 @@ public final class ControlCognitionActivity extends Activity {
         dialog.setOnDismissListener(d->evidenceDialogs.remove(dialog));dialog.show();
     }
     private void export(String title,Object value){
-        if(pendingExport!=null){toast("Finish the current export first.");return;}pendingExport=pretty(value).getBytes(StandardCharsets.UTF_8);String name=title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+","-")+".json";Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name);
+        if(pendingExport!=null){toast("Finish the current export first.");return;}
+        pendingExport=pretty(value).getBytes(StandardCharsets.UTF_8);
+        Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+    }
+    // Picker suggestion only. Distinguish same-title reports without looking up source names or IDs.
+    static String suggestedJsonName(String title,byte[] staged){
+        String stem=java.text.Normalizer.normalize(title.toLowerCase(Locale.ROOT),java.text.Normalizer.Form.NFC)
+            .replaceAll("[^\\p{L}\\p{M}\\p{Nd}]+","-").replaceFirst("^[\\p{M}-]+","");
+        // Even four-byte characters leave room for the report tag and extension.
+        if(stem.codePointCount(0,stem.length())>48)stem=stem.substring(0,stem.offsetByCodePoints(0,48));
+        if(stem.endsWith("-"))stem=stem.substring(0,stem.length()-1);
+        if(stem.isEmpty())stem="report";
+        StringBuilder name=new StringBuilder(stem).append('-');
+        try{
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(staged);
+            for(int i=0;i<6;i++)name.append(String.format(Locale.ROOT,"%02x",digest[i]&255));
+        }catch(java.security.NoSuchAlgorithmException unavailable){
+            name.append(java.util.UUID.randomUUID().toString(),0,8);
+        }
+        return name.append(".json").toString();
     }
     private static String pretty(Object value){try{return value instanceof JSONObject?((JSONObject)value).toString(2):value instanceof JSONArray?((JSONArray)value).toString(2):String.valueOf(value);}catch(org.json.JSONException impossible){return String.valueOf(value);}}
     private static String trim(String value,int limit){if(value==null)return "";return value.length()<=limit?value:value.substring(0,limit)+"\n… Open or export complete evidence for the remaining content.";}

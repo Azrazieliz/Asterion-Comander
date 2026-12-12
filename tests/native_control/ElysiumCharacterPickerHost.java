@@ -82,17 +82,38 @@ public final class ElysiumCharacterPickerHost {
             check(!picker.busy()&&screen.resolver.opens==10,"unchanged angle requested a redundant read");
             new ElysiumCharacterSheetHost(picker).selectKey(picker.selected());dispatch(screen);
             check(picker.selected().timeline().key()==1,"reopening source keys lost selection");
+            var savedPose=picker.image();
+            picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
+            check(picker.selected().mode()==ElysiumCharacter.PLATE&&picker.selected().timeline().clips().isEmpty(),
+                "drawing must not show a model clock");
+            Runnable resume=new ElysiumCharacterSheetHost(picker).modelAction(picker.selected(),true,true);
+            resume.run();dispatch(screen);
+            resume.run();check(!picker.busy()&&!picker.canResumePose(),"stale resume action still active");
+            check(picker.selected().turn()==23&&picker.selected().timeline().key()==1
+                &&picker.selected().timeline().sourceTime().equals("3/2")
+                &&savedPose!=picker.image()&&java.util.Arrays.equals(savedPose.argb,picker.image().argb),
+                "after 345 degrees at key 3/2 s and canonical drawing, returned angle="+(picker.selected().turn()*15)
+                    +" key="+picker.selected().timeline().key()+" timestamp="+picker.selected().timeline().sourceTime());
             new ElysiumCharacterSheetHost(picker).sample(picker.selected(),750);dispatch(screen);
             check(picker.selected().timeline().seconds()==1.5&&picker.selected().timeline().key()==-1,"switch to phase lost time");
             picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
             check(picker.selected().mode()==ElysiumCharacter.PLATE&&picker.image().argb[51]==0xffcf5a2e,"plate pixels lost");
-            picker.display(picker.selected(),ElysiumCharacter.MODEL,0);
+            new ElysiumCharacterSheetHost(picker).modelAction(picker.selected(),true,true).run();
             Runnable queued=screen.ui.poll(10,TimeUnit.SECONDS);check(queued!=null,"missing queued render");
             screen.allowed=false;
             queued.run();
-            check(picker.selected()==null&&picker.image()==null,"grant revoked before publish");
+            check(picker.selected()==null&&picker.image()==null&&!picker.canResumePose(),"grant revoked before resume publish");
             screen.allowed=true;
             picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
+            picker.sample(picker.selected(),0,375);dispatch(screen);
+            picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
+            Runnable stoppedResume=new ElysiumCharacterSheetHost(picker).modelAction(picker.selected(),true,true);
+            picker.stop();picker.start();stoppedResume.run();
+            check(!picker.busy()&&!picker.canResumePose()&&picker.selected()==null&&picker.image()==null,"pose survived stop");
+            picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
+            picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
+            new ElysiumCharacterSheetHost(picker).modelAction(picker.selected(),false,false).run();dispatch(screen);
+            check(picker.selected().turn()==0&&picker.selected().timeline().clip()==-1,"fresh model unexpectedly resumed");
             new ElysiumCharacterSheetHost(picker).angle(picker.selected(),6).run();
             queued=screen.ui.poll(10,TimeUnit.SECONDS);check(queued!=null,"missing recovery callback");
             screen.allowed=false;queued.run();
@@ -110,8 +131,8 @@ public final class ElysiumCharacterPickerHost {
             picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
             check(!notice.get().contains("PRIVATE")&&!notice.get().isEmpty(),"provider exception disclosed");
             check(!picker.busy()&&picker.image()==null,"failed request retained pixels");
-            check(screen.resolver.closed==18,"not all successful opens closed");
-            System.out.println("K01 Android boundary doubles + actual JNI: grants, selected pixels, exact key controls, turn recovery, angle jump, stale callbacks, release, private errors PASS");
+            check(screen.resolver.closed==25,"not all successful opens closed");
+            System.out.println("K01 Android boundary doubles + actual JNI: grants, selected pixels, exact key controls, turn recovery, angle jump, explicit pose resume, stale callbacks, release, private errors PASS");
         }finally{picker.destroy();}
     }
 }
