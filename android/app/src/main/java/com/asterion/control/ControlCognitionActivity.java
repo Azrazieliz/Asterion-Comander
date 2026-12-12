@@ -44,7 +44,7 @@ public final class ControlCognitionActivity extends Activity {
     private final ElysiumOverlayService.Observation observation=new ElysiumOverlayService.Observation();
     private final java.util.concurrent.atomic.AtomicLong refreshEpoch=new java.util.concurrent.atomic.AtomicLong();
     private final Runnable observer=this::refresh;
-    private final ArrayList<AlertDialog> evidenceDialogs=new ArrayList<>();
+    private final java.util.LinkedHashMap<AlertDialog,WorkEvidence> evidenceDialogs=new java.util.LinkedHashMap<>();
     private ControlCognitionRuntime runtime;
     private LinearLayout root,body,tabs,memoryResults;
     private TextView nativeBadge,subtitle,notice;
@@ -129,7 +129,7 @@ public final class ControlCognitionActivity extends Activity {
         started=false;pendingForeground=-1;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         closeDependencies();workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
-        state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
+        state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
     }
@@ -297,7 +297,13 @@ public final class ControlCognitionActivity extends Activity {
                 if(binding==MemoryRead.Binding.RETRY){refresh();return;}
                 boolean samePage="Memory".equals(tab)&&memoryQuery!=null&&!invalidate&&!read.lookup()&&memoryMatches==null&&memoryRevision(captured)>=0;
                 memorySearchPending=false;
-                if(removed)for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();
+                if(!evidenceDialogs.isEmpty())for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet())){
+                    WorkEvidence work=evidenceDialogs.get(dialog);
+                    if(removed||(work!=null&&previous!=captured&&!work.current(previous,captured))){
+                        // Do not wait for Android's deferred onDismiss before retiring callbacks.
+                        evidenceDialogs.remove(dialog);dialog.dismiss();
+                    }
+                }
                 state=captured;memoryMatches=capturedMatches;memoryUnavailable=memoryFailed;
                 CharSequence message=notice.getText();
                 if(read.manual()||!issue.isEmpty()||STATE_ERROR.contentEquals(message)||SEARCH_ERROR.contentEquals(message))
@@ -393,6 +399,38 @@ public final class ControlCognitionActivity extends Activity {
             return node!=null&&node.row>=0?node:null;
         }
     }
+    /** The scheduler withdraws work before memory cleanup can finish. Anchor
+     * only an open dialog's row, not a second copy of the task or its results. */
+    static final class WorkEvidence {
+        private final int index;
+        WorkEvidence(int index){this.index=index;}
+        private static boolean available(JSONObject task){
+            return WorkLinks.published(task)
+                &&(!task.has("deleted")||Boolean.FALSE.equals(task.opt("deleted")))
+                &&(!task.has("hidden")||Boolean.FALSE.equals(task.opt("hidden")))
+                &&(!task.has("revoked")||Boolean.FALSE.equals(task.opt("revoked")));
+        }
+        private JSONObject row(JSONObject state){
+            JSONArray tasks=state.optJSONArray("tasks");
+            return tasks==null?null:tasks.optJSONObject(index);
+        }
+        boolean current(JSONObject before,JSONObject after){
+            if(index<0||before==null||after==null||after.has("error"))return false;
+            long loaded=receipt(before.optJSONObject("work"),"revision");
+            if(loaded<0||receipt(after.optJSONObject("work"),"revision")<loaded)return false;
+            JSONObject a=row(before),b=row(after);
+            if(!available(a)||!available(b))return false;
+            String id=WorkLinks.key(a.opt("id"));
+            long created=receipt(a,"createdAt");
+            return id!=null&&id.equals(b.opt("id"))&&created>0&&created==receipt(b,"createdAt")
+                &&a.opt("operation") instanceof String op&&!op.isBlank()&&op.equals(b.opt("operation"))
+                &&(!a.has("result")||b.has("result"));
+        }
+    }
+    private static long receipt(JSONObject source,String field){
+        Object value=source==null?null:source.opt(field);
+        return value instanceof Integer||value instanceof Long?((Number)value).longValue():-1;
+    }
     private static boolean terminal(String status){return "completed".equals(status)||"succeeded".equals(status)||"failed".equals(status)||"cancelled".equals(status)||"canceled".equals(status);}
     private void bindPresence(){
         if(presence!=null)presence.bindFrame(presenceFrame,
@@ -435,7 +473,7 @@ public final class ControlCognitionActivity extends Activity {
         }
         if(tasks.length()==0){LinearLayout empty=card("Room to think","Create a native computational task. Its state, evidence and results stay here across conversations.");gap(empty,12);empty.addView(button("Choose a task",this::newWork));card(empty);return;}
         if(rows.links.limited)body.addView(text("Partial dependency map. Open Evidence for each task’s recorded inputs.",13,DesignSystem.WARNING,false));
-        int shown=rows.display(tasksVisible,index->renderTask(tasks.optJSONObject(index)));
+        int shown=rows.display(tasksVisible,index->renderTask(index,tasks.optJSONObject(index)));
         if(rows.size()>shown)body.addView(button("Show more work ("+(rows.size()-shown)+")",()->{
             if(!alive||!started||rows!=workRows||!"Work".equals(tab))return;
             tasksVisible=rows.nextLimit(shown);
@@ -498,7 +536,7 @@ public final class ControlCognitionActivity extends Activity {
             return late.isEmpty()?problem:late+"\n"+problem;
         }
     }
-    private void renderTask(JSONObject task){
+    private void renderTask(int index,JSONObject task){
         String id=task.optString("id"),status=task.optString("status","unknown"),objective=task.optString("objective",task.optString("title","Native task"));LinearLayout c=card(objective,"");LinearLayout row=DesignSystem.horizontal(this);
         int color=terminal(status)?("completed".equals(status)||"succeeded".equals(status)?DesignSystem.TEAL:DesignSystem.WARNING):"running".equals(status)?DesignSystem.PURPLE:DesignSystem.MUTED;row.addView(DesignSystem.pill(this,human(status),color));
         JSONObject request=task.optJSONObject("request");String operation=task.optString("operation",request==null?"":request.optString("operation",request.optString("op")));
@@ -517,7 +555,14 @@ public final class ControlCognitionActivity extends Activity {
         if(controls.cancel())addAction(actions,"Cancel",()->new AlertDialog.Builder(this).setTitle("Cancel this task?").setMessage("Completed evidence is retained. The task receives a cancellation request and releases its working resources when it reaches a safe checkpoint.")
             .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
         dependencyAction(actions,task);
-        if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->showResult(objective,result));addAction(actions,"Evidence",()->showEvidence(objective,task));actionsScroll.addView(actions);c.addView(actionsScroll);card(c);
+        WorkRows snapshot=workRows;
+        if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->{
+            if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showResult(objective,result,new WorkEvidence(index));
+        });
+        addAction(actions,"Evidence",()->{
+            if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
+        });
+        actionsScroll.addView(actions);c.addView(actionsScroll);card(c);
     }
     private void addAction(LinearLayout row,String title,Runnable action){LinearLayout.LayoutParams p=lp(-2,48);p.rightMargin=dp(8);row.addView(button(title,action),p);}
     private void taskAction(String id,String action){perform(()->{runtime.taskAction(id,action);return new JSONObject().put("accepted",true);},r->{toast(human(action)+" requested");refresh();});}
@@ -565,10 +610,6 @@ public final class ControlCognitionActivity extends Activity {
         void follow(String id,int start,int ticket){
             if(dependencyPanel!=this||generation!=ticket||!dialog.isShowing())return;
             selected=id;offset=start;bind(false);scroll.scrollTo(0,0);
-        }
-        long receipt(JSONObject source,String field){
-            Object value=source==null?null:source.opt(field);
-            return value instanceof Integer||value instanceof Long?((Number)value).longValue():-1;
         }
         void bind(boolean refreshed){
             WorkRows snapshot=workRows;
@@ -892,7 +933,7 @@ public final class ControlCognitionActivity extends Activity {
                 String sourceText=source.optString("text");if(!sourceText.isBlank()){TextView excerpt=text(trim(sourceText,8000),14,DesignSystem.TEXT,false);excerpt.setTextIsSelectable(true);content.addView(excerpt);}
                 if(sources!=null&&sources.has(key)){
                     gap(content,8);content.addView(button("Delete source & dependent knowledge",()->new AlertDialog.Builder(this).setTitle("Delete this source?").setMessage("The original private source and representations supported exclusively by it will be removed. Independently supported knowledge remains.")
-                        .setNegativeButton("Keep",null).setPositiveButton("Delete source",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","source.delete").put("id",key)),receipt->{for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();memoryMatches=null;toast("Source deleted");refresh();})).show()));
+                        .setNegativeButton("Keep",null).setPositiveButton("Delete source",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","source.delete").put("id",key)),receipt->{for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();memoryMatches=null;toast("Source deleted");refresh();})).show()));
                 }
             }
         }
@@ -1180,15 +1221,27 @@ public final class ControlCognitionActivity extends Activity {
             catch(Exception failure){String message=failure.getMessage();if(message==null||message.isBlank())message="The operation could not be completed.";final String issue=message;ui.post(()->{if(alive)showNotice(issue);});}
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
-    private void showResult(String title,Object value){
-        LinearLayout content=form();TextView result=text(summary(value,50000),15,DesignSystem.TEXT,false);result.setTextIsSelectable(true);content.addView(result);gap(content,12);HorizontalScrollView actions=new HorizontalScrollView(this);LinearLayout row=DesignSystem.horizontal(this);addAction(row,"Exact evidence",()->showEvidence(title,value));addAction(row,"Export result",()->export(title,value));actions.addView(row);content.addView(actions);
-        ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create());
+    private void showResult(String title,Object value){showResult(title,value,null);}
+    private void showResult(String title,Object value,WorkEvidence work){
+        LinearLayout content=form();TextView result=text(summary(value,50000),15,DesignSystem.TEXT,false);
+        result.setTextIsSelectable(true);content.addView(result);gap(content,12);
+        HorizontalScrollView actions=new HorizontalScrollView(this);LinearLayout row=DesignSystem.horizontal(this);
+        addAction(row,"Exact evidence",()->{
+            if(work==null||evidenceDialogs.containsValue(work))showEvidence(title,value,work);
+        });
+        addAction(row,"Export result",()->export(title,value));actions.addView(row);content.addView(actions);
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create(),work);
     }
-    private void showEvidence(String title,Object value){
+    private void showEvidence(String title,Object value){showEvidence(title,value,null);}
+    private void showEvidence(String title,Object value,WorkEvidence work){
         LinearLayout content=form();TextView exact=text(trim(pretty(value),120000),12,DesignSystem.TEXT,false);exact.setTypeface(android.graphics.Typeface.MONOSPACE);exact.setTextIsSelectable(true);content.addView(exact);gap(content,12);content.addView(button("Export complete evidence",()->export(title,value)));
-        ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title+" · evidence").setView(scroll).setPositiveButton("Close",null).create());
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title+" · evidence").setView(scroll).setPositiveButton("Close",null).create(),work);
     }
-    private void track(AlertDialog dialog){evidenceDialogs.add(dialog);dialog.setOnDismissListener(d->evidenceDialogs.remove(dialog));dialog.show();}
+    private void track(AlertDialog dialog){track(dialog,null);}
+    private void track(AlertDialog dialog,WorkEvidence work){
+        evidenceDialogs.put(dialog,work);
+        dialog.setOnDismissListener(d->evidenceDialogs.remove(dialog));dialog.show();
+    }
     private void export(String title,Object value){
         if(pendingExport!=null){toast("Finish the current export first.");return;}pendingExport=pretty(value).getBytes(StandardCharsets.UTF_8);String name=title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+","-")+".json";Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name);
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}

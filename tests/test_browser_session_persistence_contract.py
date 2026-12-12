@@ -62,6 +62,12 @@ def test_restored_selection_tracks_the_last_visible_regular_tab_not_private_tab_
     assert restore.index("restorePersistedTabs();") < search < restore.index("if(tabs.isEmpty())")
     assert search < restore.index("if(current()==null)showTab(normalActiveIndex());")
     assert restore.index("restoreRegularSelection(") < restore.index("showTab(selected);")
+    assert restore.index('restoreDesktopLayouts(saved.getIntegerArrayList("regular_desktop"))') < restore.index("showTab(selected);")
+    save = area(source, "@Override protected void onSaveInstanceState(", "@Override protected void onDestroy()")
+    regular = area(save, "for(BrowserTab tab:tabs)if(tab.privateProfile==null){", "}")
+    assert "desktop.add(tab.desktop?1:0);" in regular
+    assert 'out.putIntegerArrayList("regular_desktop",desktop)' in save
+    assert "desktop" not in area(source, "private void persistTabs()", "private int normalActiveIndex()")
     save = area(source, "protected void onSaveInstanceState(", "protected void onDestroy()")
     assert 'out.putIntegerArrayList("regular_selection",order)' in save
     assert "regular_selection" not in area(source, "private void persistTabs()", "private int normalActiveIndex()")
@@ -127,12 +133,14 @@ class SelectedTabProgress {
     static class WebView {
         int amount=100,pauses,resumes,detachments,loads;
         String expectedLoad;
+        boolean desktop,desktopAtLoad;
         Object parent;
         Object getParent(){return parent;}
         int getProgress(){return amount;}
         void onPause(){pauses++;}
         void onResume(){resumes++;}
         void loadUrl(String url){
+            desktopAtLoad=desktop;
             if(!url.equals(expectedLoad)||++loads!=1)throw new AssertionError("Unexpected navigation: "+url);
         }
     }
@@ -140,7 +148,7 @@ class SelectedTabProgress {
         WebView web=new WebView();
         String pageUrl="https://reader.example.test/",committedUrl=pageUrl,savedUrl=pageUrl,privateProfile;
         Object failure;
-        boolean rendererRecovery,restorePending,popup;
+        boolean rendererRecovery,restorePending,popup,desktop;
         java.lang.ref.WeakReference<BrowserTab> popupOpener;
         void emit(int n){web.amount=n;onProgressChanged(web,n);}
         BrowserTab tab=this;
@@ -156,6 +164,10 @@ class SelectedTabProgress {
     void applyCosmetic(WebView web,String url){}
     void leaveAddressEdit(){}
     void attachAddressToPage(){}
+    void applyViewportMode(BrowserTab tab){
+        if(tab.web!=viewport.child||tab.web.loads!=0)throw new AssertionError("Wrong viewport timing");
+        tab.web.desktop=tab.desktop;
+    }
     Object createRendererRecovery(BrowserTab tab){return new Object();}
     Object createNativeHome(){return new Object();}
     void refreshTabs(){}
@@ -263,14 +275,25 @@ class SelectedTabProgress {
             fresh.restoreRegularSelection(stale,3);
             if(!fresh.regularSelectionOrder.isEmpty())throw new AssertionError("Partial or stale selection");
         }
+        for(List<?> stale:List.of(List.of(1,0),List.of(1,0,2,0),List.of(1,0,"old",0))){
+            fresh.restoreDesktopLayouts(stale);
+            if(fresh.tabs.stream().anyMatch(tab->tab.desktop))throw new AssertionError("Partial or stale layout");
+        }
+        fresh.restoreDesktopLayouts(List.of(1,0,1,0));
         fresh.restoreRegularSelection(order,3);fresh.showTab(3);
         for(int index:new int[]{0,1}){
             BrowserTab target=fresh.tabs.get(index);
             target.web.expectedLoad=target.savedUrl;
             fresh.closeTab(fresh.active);
             if(fresh.current()!=target||target.web.loads!=1)throw new AssertionError("Wrong return after rotation: "+index);
+            if(target.web.desktopAtLoad!=(index==0))throw new AssertionError("Lost layout before load");
         }
-        if(!fresh.tabs.get(1).restorePending)throw new AssertionError("Unselected tab loaded");
+        BrowserTab deferredAfterRotation=fresh.tabs.get(1);
+        if(!deferredAfterRotation.restorePending||deferredAfterRotation.web.desktop)
+            throw new AssertionError("Unselected tab configured or loaded");
+        deferredAfterRotation.web.expectedLoad=deferredAfterRotation.savedUrl;
+        fresh.showTab(1);
+        if(!deferredAfterRotation.web.desktopAtLoad)throw new AssertionError("Lost deferred desktop layout");
     }
     public static void main(String[] args){
         for(String mode:List.of("active","manual","shifted","gone","background"))

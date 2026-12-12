@@ -65,6 +65,10 @@ public final class AssistantCalculatorTest {
         for(String[] pair:new String[][]{
                 {"65.9 − 65.11?","What is 65.9 - 65.11?"},{"−3−−4","Calculate -3--4"},
                 {".5\u202f−\u00a01.25.","Calculate .5 - 1.25"},
+                {"Is 65.9 greater  than 65.11?","65.9 > 65.11"},
+                {"Is −3 less\tthan or\u00a0 equal  to −2?","-3 <= -2"},
+                {"What is √64 ÷ 0.125 + 1.11 and is it bigger\u202f than 65.9?","√64 / 0.125 + 1.11 > 65.9"},
+                {"Is 1/3 not  equal to 0.3?","1/3 != 0.3"},
                 {"Is −3 ≥ −4?","-3 ≥ -4"},{"Is 2^3<=7?","2^3<=7"},
                 {"What is √64 ÷ 0.125 + 1.11 and is it > 65.9?","√64 / 0.125 + 1.11 > 65.9"},
                 {"Is\u00a02.5 × 4\u202f≠\u202f10?","2.5 * 4 != 10"},
@@ -80,6 +84,8 @@ public final class AssistantCalculatorTest {
             if(tool==null||tool.ok())throw new AssertionError("Question accepted as a tool expression");
         }
         for(String other:new String[]{"−42","3-4","−3-4","2026−12−05","01−23−45−67−89","123−456−7890",
+                "Is 2026-12-05 less  than 2026-12-04?","Is 0 lower\tthan 01-23-45-67-89?",
+                "Is 2 greaterthan 1?","Is 1 less\nthan 2?",
                 "Is 2026-12-04 < 2026-12-05?","Is 1 = 123-456-7890?",
                 "What is 04/12/2026 and is it > 0?","Is 2 < 3 < 4?","Is 2less than3?",
                 "Is 2 = 2 in the document?","Is 2 > 3?\nCheck the file"})

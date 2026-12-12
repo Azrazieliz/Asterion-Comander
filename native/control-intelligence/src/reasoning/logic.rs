@@ -165,6 +165,20 @@ fn parse(request: &Value) -> Result<(Vec<Fact>, Vec<Rule>), String> {
     }
     Ok((facts, rules))
 }
+// Test the substitution without expanding repeated large terms into a second
+// atom. The independent replay already demands every variable exactly once.
+fn instance(pattern: &Atom, bindings: &BTreeMap<String, String>, actual: &Atom) -> bool {
+    pattern.predicate == actual.predicate
+        && pattern.negative == actual.negative
+        && pattern.args.len() == actual.args.len()
+        && pattern.args.iter().zip(&actual.args).all(|(term, value)| {
+            if term.starts_with('?') {
+                bindings.get(term) == Some(value)
+            } else {
+                term == value
+            }
+        })
+}
 /// Independent of the closure join algorithm: replay every exact rule instance.
 fn replay(
     facts: &[Fact],
@@ -212,12 +226,12 @@ fn replay(
             let k = known
                 .get(id)
                 .ok_or("E_PROOF: premise missing or not earlier")?;
-            if instantiate(pattern, &s.substitution)? != k.atom {
+            if !instance(pattern, &s.substitution, &k.atom) {
                 return Err("E_PROOF: rule premise mismatch".into());
             }
             h |= k.hypothetical;
         }
-        if instantiate(&r.then, &s.substitution)? != s.atom || h != s.hypothetical {
+        if !instance(&r.then, &s.substitution, &s.atom) || h != s.hypothetical {
             return Err("E_PROOF: conclusion or epistemic status mismatch".into());
         }
         known.insert(
@@ -231,25 +245,21 @@ fn replay(
     }
     Ok(known)
 }
-pub(super) fn verify(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
-    let proof = request.get("proof").unwrap_or(request);
-    let (facts, rules) = parse(proof)?;
-    let steps: Vec<Step> = serde_json::from_value(field(proof, "derivations")?.clone())
-        .map_err(|e| format!("E_INPUT: derivations: {e}"))?;
-    let known = replay(&facts, &rules, &steps, cancel)?;
-    Ok(
-        json!({"schema":"asterion.control.proof-verification/1","valid":true,"premises":facts.len(),"derived":steps.len(),"replayed_nodes":known.len(),"method":"independent grounded rule replay"}),
+mod certificate;
+pub(super) use certificate::verify;
+
+fn input_digest(facts: &[Fact], rules: &[Rule]) -> String {
+    asterion_store::persistence::hash(
+        serde_json::to_string(&json!({"facts":facts,"rules":rules}))
+            .unwrap()
+            .as_bytes(),
     )
 }
 pub(super) fn deduce(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let (facts, rules) = parse(request)?;
     let mut steps = Vec::<Step>::new();
     if let Some(checkpoint) = request.get("checkpoint") {
-        let expected = asterion_store::persistence::hash(
-            serde_json::to_string(&json!({"facts":facts,"rules":rules}))
-                .unwrap()
-                .as_bytes(),
-        );
+        let expected = input_digest(&facts, &rules);
         if text(checkpoint, "input_digest")? != expected {
             return Err("E_CHECKPOINT: facts or rules changed".into());
         }
@@ -392,15 +402,13 @@ pub(super) fn deduce(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     } else {
         Vec::new()
     };
-    let input_digest = asterion_store::persistence::hash(
-        serde_json::to_string(&json!({"facts":facts,"rules":rules}))
-            .unwrap()
-            .as_bytes(),
-    );
+    let input_digest = input_digest(&facts, &rules);
+    let query_digest = certificate::query_digest(&queries)?;
     Ok(
         json!({"schema":"asterion.control.grounded-reasoning/1","status":if complete{"complete"}else{"checkpointed"},"facts":facts,"rules":rules,"derivations":steps,
         "conclusions":all.iter().map(|(a,p)|json!({"atom":a,"supports":p})).collect::<Vec<_>>(),"queries":queries,"conflicts":conflicts,"rounds_this_slice":rounds,
-        "verification":{"proof_replayed":true,"nodes":known.len(),"assumptions_are_explicit":true,"closed_world_assumption":false},
+        "verification":{"proof_replayed":true,"nodes":known.len(),"assumptions_are_explicit":true,"closed_world_assumption":false,
+          "input_digest":input_digest,"query_digest":query_digest},
         "checkpoint":if complete{Value::Null}else{json!({"input_digest":input_digest,"derivations":steps})}}),
     )
 }

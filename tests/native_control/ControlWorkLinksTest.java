@@ -1,6 +1,7 @@
 package com.asterion.control;
 
 import com.asterion.control.ControlCognitionActivity.WorkLinks;
+import com.asterion.control.ControlCognitionActivity.WorkEvidence;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -65,6 +66,55 @@ public final class ControlWorkLinksTest {
         WorkLinks cycle=read(new JSONArray().put(row("a","b")).put(row("b","a")));
         check(cycle.resolved("a").at(0).at(0)==cycle.resolved("a"),"local navigation lost a cyclic edge");
     }
+    private static JSONObject snapshot(JSONObject task)throws Exception{
+        return new JSONObject().put("tasks",new JSONArray().put(task)).put("work",new JSONObject().put("revision",7L));
+    }
+    private static JSONObject report()throws Exception{
+        return row("s").put("operation","synthetic").put("createdAt",99L).put("result",new JSONObject());
+    }
+    private static void evidence()throws Exception{
+        WorkEvidence open=new WorkEvidence(0);
+        JSONObject before=snapshot(report());
+        JSONObject next=snapshot(report().put("createdAt",99).put("status","completed"));
+        next.getJSONObject("work").put("revision",8);
+        check(open.current(before,next),"ordinary task progress closed evidence");
+        check(!new WorkEvidence(1).current(before,next),"missing ordinal accepted");
+        check(!new WorkEvidence(-1).current(before,next),"negative ordinal accepted");
+        for(String flag:new String[]{"withheld","deletionPending","redacted","hidden","deleted","revoked"}){
+            check(!open.current(before,snapshot(report().put(flag,true))),"withdrawn marker accepted: "+flag);
+            check(!open.current(before,snapshot(report().put(flag,"false"))),"coerced marker accepted: "+flag);
+            check(open.current(before,snapshot(report().put(flag,false))),"published receipt rejected: "+flag);
+        }
+        check(!open.current(before,snapshot(report().put("operation","revoked"))),"revoked task visible");
+        check(!open.current(before,snapshot(report().put("operation","different"))),"changed operation accepted");
+        check(!open.current(before,snapshot(report().put("createdAt",199L))),"new owner of reused task id");
+        check(!open.current(before,snapshot(report().put("createdAt","99"))),"coerced creation receipt");
+        check(!open.current(before,snapshot(report().put("id","S"))),"case folded identifier");
+        check(!open.current(before,snapshot(report().put("id","q".repeat(201)))),"unbounded identifier");
+        JSONObject removed=report();removed.remove("result");
+        check(!open.current(before,snapshot(removed)),"withdrawn result");
+        next.getJSONObject("work").put("revision",6L);
+        check(!open.current(before,next),"rollback");
+        next.getJSONObject("work").put("revision","8");
+        check(!open.current(before,next),"string revision");
+        JSONObject bounded=new JSONObject(){
+            @Override public Object opt(String key){
+                if("objective".equals(key)||"request".equals(key)||"result".equals(key)||"checkpoint".equals(key))
+                    throw new AssertionError("inspected private task material");
+                return super.opt(key);
+            }
+        };
+        bounded.put("id","s").put("operation","synthetic").put("createdAt",99L).put("result",new JSONObject());
+        check(open.current(before,snapshot(bounded)),"metadata-only evidence comparison failed");
+        JSONArray isolated=new JSONArray(){
+            @Override public JSONObject optJSONObject(int index){
+                if(index!=0)throw new AssertionError("unexpected task lookup");
+                return super.optJSONObject(index);
+            }
+        }.put(bounded).put(new JSONObject());
+        check(open.current(before,snapshot(report()).put("tasks",isolated)),"row-local comparison failed");
+    }
+
     private static void bounded()throws Exception{
         JSONArray rows=new JSONArray().put(row("root"));
         for(int n=0;n<WorkLinks.LIMIT+11;n++)rows.put(row("task-"+n,"root"));
@@ -79,7 +129,7 @@ public final class ControlWorkLinksTest {
         check(!read(exact).limited,"exactly full index labelled incomplete");
     }
     public static void main(String[] args)throws Exception{
-        ordinary();absent();bounded();
+        ordinary();absent();bounded();evidence();
         System.out.println(cases+" dependency index assertions passed");
     }
 }

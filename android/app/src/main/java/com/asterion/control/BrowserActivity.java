@@ -310,6 +310,10 @@ public final class BrowserActivity extends Activity {
             }
             if(!tabs.isEmpty()){
                 int selected=Math.min(tabs.size()-1,Math.max(0,saved.getInt("current",0)));
+                if(tabs.size()==restoredUrls.size()&&saved.containsKey("regular_desktop")){
+                    try{restoreDesktopLayouts(saved.getIntegerArrayList("regular_desktop"));}
+                    catch(ClassCastException unreadable){/* Use the default mobile layout. */}
+                }
                 if(tabs.size()==restoredUrls.size()&&saved.containsKey("regular_selection")){
                     try{restoreRegularSelection(saved.getIntegerArrayList("regular_selection"),selected);}
                     catch(ClassCastException unreadable){/* Keep the selected tab without an inferred return order. */}
@@ -719,6 +723,7 @@ public final class BrowserActivity extends Activity {
             }
             if(selected.restorePending){
                 selected.restorePending=false;
+                if(selected.desktop)applyViewportMode(selected);
                 selected.web.loadUrl(selected.savedUrl);
             }else if(selected.committedUrl!=null){
                 protection.applyCosmetic(selected.web,selected.committedUrl);
@@ -2428,6 +2433,16 @@ public final class BrowserActivity extends Activity {
         }
         regularSelectionOrder.addAll(earlier);
     }
+    // Temporary regular-tab layout choices travel with the Activity only.
+    // Validate the entire vector before assigning a mode to any position.
+    private void restoreDesktopLayouts(List<?> modes){
+        if(modes==null||modes.size()!=tabs.size())return;
+        for(Object value:modes)if(!(value instanceof Integer mode)||(mode!=0&&mode!=1))return;
+        for(int i=0;i<tabs.size();i++){
+            BrowserTab tab=tabs.get(i);
+            if(tab.privateProfile==null)tab.desktop=Integer.valueOf(1).equals(modes.get(i));
+        }
+    }
     private void restorePersistedTabs(){
         try{
             JSONArray stored=new JSONArray(browserPrefs.getString("tabs","[]"));
@@ -3181,12 +3196,14 @@ public final class BrowserActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         ArrayList<String> urls=new ArrayList<>();
-        ArrayList<Integer> recovery=new ArrayList<>();
+        ArrayList<Integer> recovery=new ArrayList<>(),desktop=new ArrayList<>();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
             urls.add(safeSessionUrl(tab.completedRestoreUrl));recovery.add(tab.manualCheckpoint?1:0);
+            desktop.add(tab.desktop?1:0);
         }
         out.putStringArrayList("urls",urls);
         out.putIntegerArrayList("renderer_recovery",recovery);
+        if(desktop.contains(1))out.putIntegerArrayList("regular_desktop",desktop);
         ArrayList<Integer> order=regularSelectionSlots();
         if(order.size()>1)out.putIntegerArrayList("regular_selection",order);
         out.putInt("current",normalActiveIndex());

@@ -143,7 +143,10 @@ final class AssistantCalculator {
 
     // Admit only an unambiguous standalone mathematical request. Never extract
     // an expression from a larger document, coding, action or research prompt.
-    private static final String RELATION="greater than or equal to|less than or equal to|bigger than or equal to|smaller than or equal to|greater than|bigger than|larger than|more than|less than|smaller than|lower than|at least|at most|equal to|the same as|not equal to";
+    // Allow copied spacing between comparison words without rewriting either operand.
+    private static final Pattern WORD_GAP=Pattern.compile("[ \\t]+");
+    private static final String RELATION="greater than or equal to|less than or equal to|bigger than or equal to|smaller than or equal to|greater than|bigger than|larger than|more than|less than|smaller than|lower than|at least|at most|equal to|the same as|not equal to"
+        .replace(" ",WORD_GAP.pattern());
     private static final Pattern ASK=Pattern.compile("(?i)^(?:what(?:'s| is)|(calculate|compute|evaluate))\\s+(.+)$");
     // A comparison alone does not make a date or phone number arithmetic.
     // Match whole operands with consistent separators; keep 12/3/2 and
@@ -212,7 +215,7 @@ final class AssistantCalculator {
     private static final String SIGNED_DECIMAL="[-−]?\\s*(?:\\d+(?:\\.\\d*)?|\\.\\d+)";
     private static final Pattern BARE_MINUS=Pattern.compile(SIGNED_DECIMAL+"\\s*−\\s*"+SIGNED_DECIMAL+"(?:\\.|\\s*\\?)?");
     private static String relation(String phrase){
-        String p=phrase.strip().toLowerCase(java.util.Locale.ROOT);
+        String p=WORD_GAP.matcher(phrase.strip().toLowerCase(java.util.Locale.ROOT)).replaceAll(" ");
         if(p.equals(">=")||p.equals("≥")||p.equals("at least")||p.contains("than or equal to")&&(p.startsWith("greater")||p.startsWith("bigger")))return ">=";
         if(p.equals("<=")||p.equals("≤")||p.equals("at most")||p.contains("than or equal to")&&(p.startsWith("less")||p.startsWith("smaller")))return "<=";
         if(p.equals(">")||p.equals("greater than")||p.equals("bigger than")||p.equals("larger than")||p.equals("more than"))return ">";
