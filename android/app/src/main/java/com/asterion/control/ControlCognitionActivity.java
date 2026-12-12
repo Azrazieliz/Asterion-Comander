@@ -113,7 +113,7 @@ public final class ControlCognitionActivity extends Activity {
         started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
-        state=new JSONObject();memoryMatches=null;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
+        state=new JSONObject();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
     }
@@ -162,6 +162,21 @@ public final class ControlCognitionActivity extends Activity {
 
         boolean lookup(){return manual||!query.isBlank();}
 
+        enum Rows { LOADING, SEARCHING, UNAVAILABLE, EMPTY, OUT_OF_SCOPE, NO_MATCH, READY }
+
+        Rows rows(boolean connected,boolean failed,JSONArray snapshot,JSONArray matches){
+            if(!connected)return Rows.UNAVAILABLE;
+            if(manual&&matches==null)return Rows.SEARCHING;
+            if(failed)return Rows.UNAVAILABLE;
+            // A filtered query may only bind its own receipt, never the unfiltered snapshot.
+            if(!query.isBlank()&&matches==null)return Rows.SEARCHING;
+            JSONArray visible=matches==null?snapshot:matches;
+            if(visible==null)return Rows.LOADING;
+            if(visible.length()!=0)return Rows.READY;
+            if(!query.isBlank())return Rows.NO_MATCH;
+            return "*".equals(project)?Rows.EMPTY:Rows.OUT_OF_SCOPE;
+        }
+
         Binding binding(MemoryRead current,boolean visible,boolean editing,boolean invalidate){
             if(!visible)return Binding.HIDDEN;
             if(!equals(current))return Binding.RETRY;
@@ -188,6 +203,8 @@ public final class ControlCognitionActivity extends Activity {
     }
 
     private MemoryRead memoryRead(){return new MemoryRead(refreshEpoch.get(),memoryInput.submitted(),memoryProject,memoryLimit,memorySearchPending);}
+    // Keep read health independent of the shared notice, which other actions can replace.
+    private boolean memoryUnavailable;
     private static final String STATE_ERROR="Current cognitive state could not be read.";
     private static final String SEARCH_ERROR="The memory search could not be completed.";
     private void refresh(){refresh(false);}
@@ -211,10 +228,13 @@ public final class ControlCognitionActivity extends Activity {
                     if(result==null||result.has("error")||(result.has("ok")&&!result.optBoolean("ok"))){
                         matches=new JSONArray();
                         error=SEARCH_ERROR;
-                    }else matches=memoryRows(result);
+                    }else{
+                        matches=memoryRows(result);
+                        if(matches==null)error=SEARCH_ERROR;
+                    }
                 }
             }catch(Exception failure){
-                error=searchOnly?SEARCH_ERROR:STATE_ERROR;
+                error=searchOnly||next!=null?SEARCH_ERROR:STATE_ERROR;
                 matches=new JSONArray();
             }
             final JSONObject captured=next==null?new JSONObject():next;
@@ -223,17 +243,18 @@ public final class ControlCognitionActivity extends Activity {
             final ElysiumPresenceView.Frame frame=ElysiumPresenceView.projectWorkspace(captured,rows::index);
             final JSONArray capturedMatches=matches;
             final String issue=error;
+            final boolean memoryFailed=!issue.isEmpty()||(matches==null&&captured.optJSONArray("memory")==null);
             final boolean removed=next==null||MemoryRead.evidenceRemoved(previous,captured);
             ui.post(()->{
                 refreshing.set(false);
                 MemoryRead.Binding binding=read.binding(memoryRead(),alive&&started,
-                    memoryQuery!=null&&memoryQuery.hasFocus(),removed||!issue.isEmpty());
+                    memoryQuery!=null&&memoryQuery.hasFocus(),removed||memoryFailed||memoryUnavailable||workRows==null);
                 if(binding==MemoryRead.Binding.HIDDEN)return;
                 // A failed obsolete read must also release a coalesced refresh.
                 if(binding==MemoryRead.Binding.RETRY){refresh();return;}
                 memorySearchPending=false;
                 if(removed)for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();
-                state=captured;memoryMatches=capturedMatches;
+                state=captured;memoryMatches=capturedMatches;memoryUnavailable=memoryFailed;
                 CharSequence message=notice.getText();
                 if(read.manual()||!issue.isEmpty()||STATE_ERROR.contentEquals(message)||SEARCH_ERROR.contentEquals(message))
                     showNotice(issue);
@@ -412,8 +433,19 @@ public final class ControlCognitionActivity extends Activity {
     private void renderMemoryRows(){
         if(memoryResults==null)return;
         memoryResults.removeAllViews();
-        JSONArray memories=memoryMatches==null?state.optJSONArray("memory"):memoryMatches;
-        if(memories==null||memories.length()==0){card(memoryResults,card(memoryInput.submitted().isBlank()?"No retained knowledge yet":"No matching knowledge",memoryInput.submitted().isBlank()?"Imported sources and independently useful learned knowledge appear here when the runtime retains them.":"Try an exact project name, decision or source phrase."));return;}
+        JSONArray snapshot=state.optJSONArray("memory");
+        MemoryRead.Rows rows=memoryRead().rows(runtime!=null,memoryUnavailable,snapshot,memoryMatches);
+        LinearLayout placeholder=switch(rows){
+            case LOADING -> card("Loading memory",null);
+            case SEARCHING -> card("Searching memory",null);
+            case UNAVAILABLE -> card("Memory unavailable","The current records could not be read.");
+            case EMPTY -> card("No retained knowledge yet","Imported sources and independently useful learned knowledge appear here when the runtime retains them.");
+            case OUT_OF_SCOPE -> card("No knowledge in this scope","Select another project or import a source for this project.");
+            case NO_MATCH -> card("No matching knowledge","Try an exact project name, decision or source phrase.");
+            case READY -> null;
+        };
+        if(placeholder!=null){card(memoryResults,placeholder);return;}
+        JSONArray memories=memoryMatches==null?snapshot:memoryMatches;
         JSONArray scoped=new JSONArray();for(int i=0;i<memories.length();i++){JSONObject record=memories.optJSONObject(i);if(record==null)continue;String project=record.optString("project","General");if("*".equals(memoryProject)||project.equals(memoryProject)||project.equals("General"))scoped.put(record);}
         if(scoped.length()==0)card(memoryResults,card("No knowledge in this scope","Select another project or import a source for this project."));
         for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
@@ -473,14 +505,16 @@ public final class ControlCognitionActivity extends Activity {
             if(memoryQuery==null)return;
             rememberMemoryDraft();
             memoryInput=memoryInput.submit();
+            memoryMatches=null;
         }
         memorySearchPending=true;
         if(memoryQuery!=null)memoryQuery.clearFocus();
+        if(memoryMatches==null)renderMemoryRows();
         refresh(true);
     }
     private static JSONArray memoryRows(JSONObject response){
         JSONObject result=response.optJSONObject("result");JSONArray rows=response.optJSONArray("memories");if(rows==null)rows=response.optJSONArray("records");if(rows==null)rows=response.optJSONArray("matches");
-        if(rows==null&&result!=null){rows=result.optJSONArray("memories");if(rows==null)rows=result.optJSONArray("records");if(rows==null)rows=result.optJSONArray("matches");}if(rows==null&&response.opt("result") instanceof JSONArray)rows=response.optJSONArray("result");return rows==null?new JSONArray():rows;
+        if(rows==null&&result!=null){rows=result.optJSONArray("memories");if(rows==null)rows=result.optJSONArray("records");if(rows==null)rows=result.optJSONArray("matches");}if(rows==null&&response.opt("result") instanceof JSONArray)rows=response.optJSONArray("result");return rows;
     }
     private void syncPresenceSize(SharedPreferences prefs){
         if(presenceSize==null||sizeEdit.tracking())return;

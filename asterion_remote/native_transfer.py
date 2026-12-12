@@ -768,7 +768,7 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
         raise HTTPException(503,"Transfer worker unavailable; retained receipt preserved")
     return {"id":key,"status":"queued","resuming":True,"phone_transfer_id":identity}
 
-def _reconcile_receipt(job: dict) -> dict:
+def _reconcile_receipt(job: dict, *, fresh_status: dict | None = None) -> dict:
     """Read only: an interrupted transfer must never dispatch a new start/finish."""
     if job.get("direction")=="phone_to_pc":return job
     identity=job.get("phone_transfer_id")
@@ -824,6 +824,21 @@ def _reconcile_receipt(job: dict) -> dict:
             if current is not None and current.get("updated_at")!=job.get("updated_at"):
                 return dict(current,worker_active=False)
             durable=session_journal.save_transfer_receipt(observed)
+            # Windows may have restarted while Android is still publishing.
+            # Forward only a current, fully matched observation. Do not retain
+            # this hint in the job or journal, or expose diagnostic text.
+            if (fresh_status is not None and phase in ("verifying","publishing")
+                    and offset==job["size"] and state.get("result") is None
+                    and state.get("verified",False) is False
+                    and state.get("cancellation_requested",False) is False
+                    and durable.get("state")=="outcome_unknown" and durable.get("result") is None
+                    and durable.get("direction","pc_to_phone")=="pc_to_phone"
+                    and durable.get("cancellation_requested",False) is False
+                    and durable.get("publication_pending",False) is False
+                    and all(durable.get(key)==observed.get(key) for key in
+                            ("id","phone_transfer_id","android_name","sha256","size","bytes_sent","updated_at"))
+                    and isinstance(checksum,str) and re.fullmatch(r"[a-f0-9]{64}",checksum)):
+                fresh_status["android_publication_phase"]=phase
             return dict(durable,worker_active=False,source='durable_transfer_receipt')
     except Exception:
         return job
@@ -844,7 +859,8 @@ def transfer_status(key: str):
             return dict(snapshot,state="outcome_unknown",result=None,error="Stored publication evidence inconsistent")
         return snapshot
     # Never hold the worker lock during network reads.
-    observed=_reconcile_receipt(snapshot)
+    fresh_status={}
+    observed=_reconcile_receipt(snapshot,fresh_status=fresh_status)
     with _guard:
         if key in _cancels:
             return dict(_jobs[key],worker_active=True)
@@ -853,7 +869,7 @@ def transfer_status(key: str):
                 _jobs[key].update(observed)
             else:
                 return dict(_jobs[key],worker_active=False)
-    return observed
+    return dict(observed,**fresh_status) if fresh_status and observed.get("id")==key else observed
 
 def cancel_transfer(key: str):
     with _guard:

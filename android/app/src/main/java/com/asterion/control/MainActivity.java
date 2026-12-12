@@ -3233,7 +3233,13 @@ public final class MainActivity extends Activity {
             :!expected.isEmpty()&&!expected.equals(job.opt("direction"));
           TransferCapacityPolicy.Observation observation=inconsistent?TransferCapacityPolicy.Observation.CONFLICT:
             window.observe(state,workerActive,file==null?job.opt("direction"):file.direction,
-              batch==null?null:batch.members(),job.opt("bytes_sent"),job.opt("size"),file==null?null:file.digest);
+              batch==null?null:batch.members(),job.opt("bytes_sent"),job.opt("size"),file==null?null:file.digest,
+              file!=null&&file.awaitingPublication&&retained&&retainedReadAllowed(id));
+          if(observation==TransferCapacityPolicy.Observation.AWAITING_PUBLICATION){
+            transferStatus("Android is finishing the file. Publication is not yet confirmed.");
+            handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),Math.min(10000L,1500L+attempts*250L));
+            return;
+          }
           if(observation==TransferCapacityPolicy.Observation.CONFLICT){
             transferStatus(!inconsistent?"Receipt conflicts with earlier progress. Checking the original transfer receipt.":
               "completed".equals(state)?"Completion receipt incomplete: file publication not verified.":

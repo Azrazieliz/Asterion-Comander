@@ -38,7 +38,7 @@ final class TransferCapacityPolicy {
     }
     /** Admission name and size, not the possibly collision-renamed published name. */
     record BatchMember(String name,long size){}
-    enum Observation { CURRENT, ADVANCED, CONFLICT }
+    enum Observation { CURRENT, ADVANCED, AWAITING_PUBLICATION, CONFLICT }
     /** One retained receipt, not a budget shared by unrelated submissions. */
     static final class PollWindow {
         static final int IDLE_LIMIT=1800;
@@ -154,6 +154,10 @@ final class TransferCapacityPolicy {
          * it. Queued receives initially report a placeholder size of zero. */
         Observation observe(String state,Object worker,Object route,Map<String,BatchMember> manifest,
                             Object bytes,Object size,String digest){
+            return observe(state,worker,route,manifest,bytes,size,digest,false);
+        }
+        Observation observe(String state,Object worker,Object route,Map<String,BatchMember> manifest,
+                            Object bytes,Object size,String digest,boolean pendingPublication){
             boolean multi=manifest!=null;
             if(!("pc_to_phone".equals(route)||"phone_to_pc".equals(route))||
                !(bytes instanceof Integer||bytes instanceof Long)||
@@ -165,10 +169,15 @@ final class TransferCapacityPolicy {
                (priorShape!=null&&!MessageDigest.isEqual(priorShape,shapeTag((String)route,extent,manifest)))||
                (priorDigest!=null&&digest!=null&&!MessageDigest.isEqual(priorDigest,digestTag(digest))))
                 return Observation.CONFLICT;
-            if(!Boolean.TRUE.equals(worker)||(!multi&&!"starting".equals(state)&&!"transferring".equals(state)&&
+            if(pendingPublication){
+                if(!"outcome_unknown".equals(state)||!Boolean.FALSE.equals(worker)||multi||
+                   !"pc_to_phone".equals(route)||sent!=extent||digest==null)return Observation.CONFLICT;
+                readOnly=true; // Follow the original receipt only, never restart or offer an update.
+            }else if(!Boolean.TRUE.equals(worker)||(!multi&&!"starting".equals(state)&&!"transferring".equals(state)&&
                !"verifying".equals(state)&&!"publishing".equals(state)))return Observation.CURRENT;
             total=extent;direction=(String)route;members=manifest;priorShape=null;
             if(!multi&&digest!=null){observedDigest=digest;priorDigest=null;}
+            if(pendingPublication)return Observation.AWAITING_PUBLICATION;
             // A first sample, replay, rollback, or later phase never resets
             // the idle budget. Only a higher typed byte count renews it.
             if(!"transferring".equals(state)||sent<=high)return Observation.CURRENT;

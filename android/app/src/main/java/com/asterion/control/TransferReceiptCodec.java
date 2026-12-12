@@ -76,10 +76,11 @@ final class TransferReceiptCodec {
         final String direction,digest;
         final long sent,total;
         final JSONObject publication;
-        final boolean recoveryBound;
-        private Single(String direction,String digest,long sent,long total,JSONObject publication,boolean recoveryBound){
+        final boolean recoveryBound,awaitingPublication;
+        private Single(String direction,String digest,long sent,long total,JSONObject publication,
+                       boolean recoveryBound,boolean awaitingPublication){
             this.direction=direction;this.digest=digest;this.sent=sent;this.total=total;
-            this.publication=publication;this.recoveryBound=recoveryBound;
+            this.publication=publication;this.recoveryBound=recoveryBound;this.awaitingPublication=awaitingPublication;
         }
     }
 
@@ -99,9 +100,9 @@ final class TransferReceiptCodec {
             if(!CHILD_STATES.contains(state)||"pending".equals(state)||"dispatching".equals(state)||
                "not_submitted".equals(state)||active!=TransferCapacityPolicy.isActive(state))return null;
             long total=integer(job,"size"),sent=integer(job,"bytes_sent");
-            if(sent>total)return null;
+            if(sent>total||(!job.isNull("android_publication_phase")&&!"outcome_unknown".equals(state)))return null;
             JSONObject result=null;
-            boolean recoveryBound=false;
+            boolean recoveryBound=false,awaitingPublication=false;
             String digest=job.opt("sha256") instanceof String value?value:null;
             if(active&&!job.isNull("sha256")&&(digest==null||!matchesBinding(job,digest)))return null;
             if("completed".equals(state)){
@@ -113,19 +114,25 @@ final class TransferReceiptCodec {
                     if(!direction.equals(text(result,"direction"))||!windowsLeaf(name)||
                        !name.equals(text(job,"pc_name")))return null;
                 }else if(!publishedDownload(result,name))return null;
-            }else if("outcome_unknown".equals(state)&&sent<total&&job.isNull("result")&&
+            }else if("outcome_unknown".equals(state)&&job.isNull("result")&&
                      (!job.has("cancellation_requested")||Boolean.FALSE.equals(job.opt("cancellation_requested")))&&
                      (!job.has("publication_pending")||Boolean.FALSE.equals(job.opt("publication_pending")))&&
                      digest!=null&&matchesBinding(job,digest)){
                 // A matching identity only supports recovery guidance. The
                 // original worker still decides whether recovery is possible.
-                if(reverse)recoveryBound=job.opt("export_id") instanceof String exportId&&
+                boolean partial=sent<total&&job.isNull("android_publication_phase");
+                if(reverse)recoveryBound=partial&&job.opt("export_id") instanceof String exportId&&
                     exportId.matches("[a-f0-9]{32}")&&job.opt("pc_name") instanceof String name&&windowsLeaf(name);
-                else recoveryBound=job.opt("phone_transfer_id") instanceof String phoneId&&
-                    phoneId.matches("[a-zA-Z0-9_-]{1,64}")&&job.opt("android_name") instanceof String name&&safeName(name);
+                else if(job.opt("phone_transfer_id") instanceof String phoneId&&
+                        phoneId.matches("[a-zA-Z0-9_-]{1,64}")&&job.opt("android_name") instanceof String name&&safeName(name)){
+                    recoveryBound=partial;
+                    Object phase=job.opt("android_publication_phase");
+                    awaitingPublication=sent==total&&"durable_transfer_receipt".equals(job.opt("source"))&&
+                        ("verifying".equals(phase)||"publishing".equals(phase));
+                }
             }
-            String observed=(active||result!=null||recoveryBound)?digest:null;
-            return new Single(direction,observed,sent,total,result,recoveryBound);
+            String observed=(active||result!=null||recoveryBound||awaitingPublication)?digest:null;
+            return new Single(direction,observed,sent,total,result,recoveryBound,awaitingPublication);
         }catch(Exception invalid){return null;}
     }
     record Batch(String summary,Map<String,TransferCapacityPolicy.BatchMember> members){}

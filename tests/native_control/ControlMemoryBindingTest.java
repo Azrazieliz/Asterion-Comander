@@ -3,6 +3,7 @@ package com.asterion.control;
 import com.asterion.control.ControlCognitionActivity.MemoryInput;
 import com.asterion.control.ControlCognitionActivity.MemoryRead;
 import com.asterion.control.ControlCognitionActivity.MemoryRead.Binding;
+import com.asterion.control.ControlCognitionActivity.MemoryRead.Rows;
 import java.io.File;
 import javax.crypto.KeyGenerator;
 import org.json.JSONArray;
@@ -65,6 +66,29 @@ public final class ControlMemoryBindingTest {
         }
     }
 
+    private static void rowReceipts() throws Exception {
+        MemoryRead all=new MemoryRead(1,"","*",100,false);
+        MemoryRead query=new MemoryRead(2,"term","*",100,false);
+        MemoryRead pending=new MemoryRead(3,"term","A",100,true);
+        MemoryRead clear=new MemoryRead(4,"","A",100,true);
+        MemoryRead scope=new MemoryRead(5,"","A",100,false);
+        JSONArray empty=new JSONArray(),rows=new JSONArray().put(new JSONObject().put("id","fixture"));
+        check(all.rows(true,false,null,null)==Rows.LOADING,"unread store is not empty");
+        check(all.rows(false,false,null,null)==Rows.UNAVAILABLE,"missing runtime");
+        check(all.rows(true,true,rows,empty)==Rows.UNAVAILABLE,"failed read with fallback arrays");
+        check(all.rows(true,false,empty,null)==Rows.EMPTY,"verified empty");
+        check(all.rows(true,false,rows,null)==Rows.READY,"fresh snapshot");
+        check(scope.rows(true,false,empty,null)==Rows.OUT_OF_SCOPE,"project is not the whole store");
+        check(scope.rows(true,false,rows,empty)==Rows.OUT_OF_SCOPE,"restricted blank recall");
+        check(query.rows(true,false,rows,null)==Rows.SEARCHING,"must not bind unfiltered snapshot");
+        check(query.rows(true,false,rows,empty)==Rows.NO_MATCH,"empty query result");
+        check(query.rows(true,false,empty,rows)==Rows.READY,"verified matches");
+        check(query.rows(true,true,rows,empty)==Rows.UNAVAILABLE,"failed query is not empty");
+        check(pending.rows(true,false,rows,null)==Rows.SEARCHING,"pending submitted query");
+        check(clear.rows(true,true,rows,null)==Rows.SEARCHING,"explicit blank retry");
+        check(clear.rows(false,true,rows,null)==Rows.UNAVAILABLE,"teardown during search");
+    }
+
     private static void keyChanges() throws Exception {
         for(String kind:new String[]{"sources","records","tombstones"}){
             JSONObject prior=new JSONObject().put(kind,new JSONObject().put("a",true));
@@ -124,7 +148,7 @@ public final class ControlMemoryBindingTest {
     }
 
     public static void main(String[] args) throws Exception {
-        drafts();reads();keyChanges();deletion(new File(args[0]));
+        drafts();reads();rowReceipts();keyChanges();deletion(new File(args[0]));
         System.out.println(cases+" memory UI binding assertions passed");
     }
 }
