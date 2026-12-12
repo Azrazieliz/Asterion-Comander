@@ -195,6 +195,9 @@ final class ControlNativeCognition {
                     .put("reason","A compatible acquired profile is required; physical grant renewal cannot change it");
                 return result;
             }
+            execution.yieldNativeQuantum();
+            result.remove("checkpoint");
+            return result.put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
         }
     }
     /** A typed operation continuation is protocol dispatch, not text interpretation. */
@@ -232,7 +235,9 @@ final class ControlNativeCognition {
                 if(unfinished&&policyBoundary(result)!=null)result.put("blocked",true).put("blockKind","native-profile");
                 result.remove(field);return result.put("continuationInTaskCheckpoint",checkpoint!=null).put("hostSchema",SCHEMA);
             }
-            request=next;
+            execution.yieldNativeQuantum();
+            result.remove(field);
+            return result.put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
         }
     }
     /** History-off conversations retain only the caller's live in-memory context. */

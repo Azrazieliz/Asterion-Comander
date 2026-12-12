@@ -155,7 +155,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
             // Pausing an objective that already stopped for missing evidence
             // must not turn a later resume into a retry of the same evidence.
-            boolean evidenceBlocked="blocked".equals(task.optString("status"))&&!pending(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+            boolean evidenceBlocked="blocked".equals(task.optString("status"))&&!runnableContinuation(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
             // A normal pause/cancel acknowledgement cannot settle an unknown
             // outcome. Preserve the checkpoint for independently verified reconciliation.
             boolean reconciliationBlocked="blocked".equals(task.optString("status"))&&"reconciliation_required".equals(task.optString("reason"));
@@ -193,7 +193,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
      * A new legitimate input must be submitted separately; pause/resume,
      * receipt verification and reuse of the old source ID cannot supply it. */
     private static void revokeInput(JSONObject task,boolean running,boolean uncertain)throws Exception{
-        task.remove("blockedBy");task.remove("readySinceTurn");task.remove("continuationPending");
+        task.remove("blockedBy");task.remove("readySinceTurn");task.remove("continuationPending");task.remove("cognitiveContinuationPending");
         task.put("checkpoint",new JSONObject()).put("updatedAt",System.currentTimeMillis());
         if(!"completed".equals(task.opt("status")))task.remove("result");
         if(terminal(task))return;
@@ -629,8 +629,20 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private static boolean pending(JSONObject task){
         return task.optBoolean("continuationPending",false);
     }
+    private static boolean cognitivePending(JSONObject task){return task.optBoolean("cognitiveContinuationPending",false);}
+    private static boolean runnableContinuation(JSONObject task){return pending(task)||cognitivePending(task);}
+    private static boolean hasNativeCursor(JSONObject task){
+        JSONObject envelope=task.optJSONObject("checkpoint");
+        if(envelope==null)return false;
+        JSONObject request;
+        if("cognition.converse".equals(task.optString("operation"))){
+            JSONObject context=envelope.optJSONObject("nativeCognition");
+            request=context==null?null:context.optJSONObject("nativeRequest");
+        }else request=envelope.optJSONObject("nativeComputation");
+        return request!=null&&(request.optJSONObject("checkpoint")!=null||request.optJSONObject("generationCheckpoint")!=null);
+    }
     public final class Execution{
-        private final String id;private final long attempt;private boolean invoked,advanced;
+        private final String id;private final long attempt;private boolean invoked,advanced,nativeQuantumSaved,nativeYield;
         private final Set<String> deletions=new HashSet<>();
         private Execution(String id,long attempt){this.id=id;this.attempt=attempt;}
         public String taskId(){return id;}public long attempt(){return attempt;}
@@ -684,8 +696,20 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 JSONObject detached=value==null?new JSONObject():copy(value);
                 requireEvidenceAvailable(detached);
                 mutateLocked(()->task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis()));
+                nativeQuantumSaved=true;
             }changed();checkCancelled();
         }
+        /** Only the authenticated host adapter can request another scheduler turn. */
+        void yieldNativeQuantum()throws Exception{
+            synchronized(ControlCognitiveTasks.this){
+                JSONObject task=requireTask(id);requireActive(task,this);checkCancelled();
+                if(!nativeQuantumSaved||!task.optBoolean("replaySafe",false)
+                    ||!task.optString("operation").startsWith("cognition.")||!hasNativeCursor(task))
+                    throw new IllegalStateException("native_continuation_not_committed");
+                nativeYield=true;
+            }
+        }
+        boolean nativeYieldRequested(){return nativeYield;}
         public void checkCancelled()throws InterruptedException{
             synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);
                 if(!ownsAttempt(task,this)||task.optBoolean("deletionPending",false)||"cancel".equals(task.optString("requestedControl")))throw new Cancelled();
@@ -728,6 +752,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         try{
             if(DEDUCE.equals(task.opt("operation"))&&request.has("checkpoint"))
                 validateSeed(request.optJSONObject("checkpoint"));
+            if(cognitivePending(task)&&(!task.optString("operation").startsWith("cognition.")||!hasNativeCursor(task)))
+                throw new InvalidContinuation("native_continuation_not_committed");
             if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
                 valid(pending(task));validateStored(task,resume);
             }
@@ -773,7 +799,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         for(JSONObject task:tasks.values()){
             String state=task.optString("status");
             if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
-            boolean objectiveIncomplete=!pending(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+            boolean objectiveIncomplete=!runnableContinuation(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
             if(objectiveIncomplete||task.optBoolean("deletionPending",false))continue;
             if(!"queued".equals(state)&&!("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind"))))continue;
             if(dependenciesReady(task,stoppedBy)&&prepareAdmissionLocked(task,now))eligible.add(task);
@@ -785,7 +811,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 JSONObject task=requireTask(edge.getKey());
                 task.put("status","blocked").put("reason","dependency_unsatisfied").put("blockedBy",edge.getValue())
                     .put("objectiveComplete",false).put("updatedAt",now);
-                task.remove("blockKind");task.remove("readySinceTurn");task.remove("continuationPending");
+                task.remove("blockKind");task.remove("readySinceTurn");task.remove("continuationPending");task.remove("cognitiveContinuationPending");
             }
         });
         eligible.sort(Comparator.comparingLong(this::readyTurn).thenComparing(
@@ -814,6 +840,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
      * A native checkpoint is not a completion and a generic success flag is
      * never a request to repeat another operation. */
     private static boolean yielded(JSONObject task,Execution execution,JSONObject result)throws Exception{
+        if(execution.nativeYieldRequested()){
+            if(!task.optString("operation").startsWith("cognition.")||!execution.nativeQuantumSaved
+                ||!hasNativeCursor(task)||!Boolean.FALSE.equals(result.opt("objectiveComplete")))
+                throw new InvalidContinuation("native_continuation_not_committed");
+            return true;
+        }
         boolean checkpoint="checkpointed".equals(result.opt("status"));
         boolean signal="reasoning_checkpoint".equals(result.opt("blockKind"));
         if(Boolean.FALSE.equals(result.opt("objectiveComplete"))&&!signal)return false;
@@ -854,15 +886,16 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private static void blockInvalid(JSONObject task,String kind,long now)throws Exception{
         task.put("status","blocked").put("objectiveComplete",false).put("blockKind",kind).put("reason",kind).put("updatedAt",now);
-        task.remove("continuationPending");task.remove("completedAt");
+        task.remove("continuationPending");task.remove("cognitiveContinuationPending");task.remove("completedAt");
     }
     private static void settleSlice(JSONObject task,String requested,long now)throws Exception{
-        task.put("objectiveComplete",false).put("continuationPending",true).put("sliceReturnedAt",now);
+        boolean cognitive=task.optString("operation").startsWith("cognition.");
+        task.put("objectiveComplete",false).put(cognitive?"cognitiveContinuationPending":"continuationPending",true).put("sliceReturnedAt",now);
         task.remove("result");task.remove("completedAt");task.remove("blockKind");task.remove("controlTooLate");
         if("cancel".equals(requested))task.put("status","cancelled").put("reason","cancellation_acknowledged");
         else if("pause".equals(requested))task.put("status","paused").put("reason","checkpoint_paused");
         else if("suspend".equals(requested))task.put("status","paused").put("reason","host_suspended");
-        else task.put("status","queued").put("reason","reasoning_checkpointed");
+        else task.put("status","queued").put("reason",cognitive?"cognitive_checkpointed":"reasoning_checkpointed");
     }
     private void run(Execution execution){
         JSONObject result=null;Throwable failure=null;
@@ -893,7 +926,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 else if(error instanceof InvalidContinuation&&task.optBoolean("replaySafe",false)){
                     blockInvalid(task,((InvalidContinuation)error).kind,now);
                 }else if(error==null){
-                    task.put("result",copy(outcome));task.remove("continuationPending");
+                    task.put("result",copy(outcome));task.remove("continuationPending");task.remove("cognitiveContinuationPending");
                     boolean incomplete=outcome.has("objectiveComplete")&&!outcome.getBoolean("objectiveComplete");
                     if(incomplete){
                         String kind=outcome.optString("blockKind","objective_incomplete");
@@ -903,6 +936,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                         task.remove("completedAt");
                     }else{
                         task.put("status","completed").put("reason","computation_returned").put("completedAt",now);
+                        if(task.optString("operation").startsWith("cognition."))task.put("objectiveComplete",true);
                         if(DEDUCE.equals(task.opt("operation"))){
                             task.put("objectiveComplete",true);task.getJSONObject("checkpoint").remove("continuation");
                             task.remove("blockKind");task.remove("suspensionReason");
@@ -952,7 +986,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             String status=parent.optString("status"),reason=parent.optString("reason");
             // An ID (including one starting with "failed:") is not a state.
             // Admission, running slices and pending reconciliation can recover.
-            boolean stopped="blocked".equals(status)&&!"reconciliation_required".equals(reason)&&!pending(parent)&&!renewableCognitive(parent)
+            boolean stopped="blocked".equals(status)&&!"reconciliation_required".equals(reason)&&!runnableContinuation(parent)&&!renewableCognitive(parent)
                 &&(Boolean.FALSE.equals(parent.opt("objectiveComplete"))||"dependency_unsatisfied".equals(reason));
             if(stoppedBy.containsKey(id)||stopped||"failed".equals(status)||"cancelled".equals(status)){
                 stoppedBy.put(task.getString("id"),id);return false;
@@ -979,7 +1013,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(report==null||!GROUND.equals(report.opt("schema"))||!"checkpointed".equals(report.opt("status")))return false;
         if(task.has("completedAt")&&!task.has("computationReturnedAt"))
             task.put("computationReturnedAt",task.get("completedAt"));
-        task.remove("completedAt");task.remove("continuationPending");task.remove("readySinceTurn");
+        task.remove("completedAt");task.remove("continuationPending");task.remove("cognitiveContinuationPending");task.remove("readySinceTurn");
         task.put("status","blocked").put("objectiveComplete",false).put("blockKind","reasoning_resume_unsupported")
             .put("reason","legacy_reasoning_checkpoint_requires_review").put("updatedAt",System.currentTimeMillis());
         return true;

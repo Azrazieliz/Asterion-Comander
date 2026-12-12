@@ -96,7 +96,7 @@ public final class ControlCognitionRuntime {
             if(operation.equals("competence.construct")&&!result.optBoolean("competence_acquired",false))
                 result.put("objectiveComplete",false).put("blocked",true).put("blockKind","independent_evidence");
             // A slice (including a terminally blocked one) is not completion.
-            if(!grounded(operation)||!Boolean.FALSE.equals(result.opt("objectiveComplete")))
+            if(!execution.nativeYieldRequested()&&(!grounded(operation)||!Boolean.FALSE.equals(result.opt("objectiveComplete"))))
                 recordExperience(operation,result,request,android.os.SystemClock.elapsedRealtime()-began,!result.has("ok")||result.optBoolean("ok"));
             if(!result.has("ok"))result.put("ok",true);return result;
         }catch(Exception failure){
