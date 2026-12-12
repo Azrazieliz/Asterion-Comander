@@ -120,6 +120,7 @@ public final class MainActivity extends Activity {
   private TextView healthBattery,healthTemp,healthMemory,healthStorage,healthThermal,healthWifi,healthActionStatus,pcPerformanceActionStatus;
   private TextView remoteConnection,screenConnection,remoteHeading,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
   private String activeTransferId=null;
+  private static final String TRANSFER_EVIDENCE="retained_transfer_observation_v1";
   private int transferPollGeneration=0;
   private TransferCapacityPolicy.PollWindow transferWindow;
   private boolean transferSubmitting=false;
@@ -240,7 +241,9 @@ public final class MainActivity extends Activity {
       activeTransferId=savedTransfer;
       if(retainedReadAllowed(savedTransfer)){
         transferStatus("Checking the original transfer receipt…");
-        beginTransferPolling(savedTransfer,true);
+        byte[] evidence=b!=null&&savedTransfer.equals(prefs.getString("last_transfer_id",""))
+          ?b.getByteArray(TRANSFER_EVIDENCE):null;
+        beginTransferPolling(savedTransfer,true,evidence);
       }else transferStatus("Original transfer retained. Automatic checks need paired access.");
     }else if(prefs.getBoolean("transfer_submission_uncertain",false)){
       transferStatus(TransferCapacityPolicy.unconfirmedReceipt(prefs.getString("last_transfer_id",""),
@@ -3112,9 +3115,10 @@ public final class MainActivity extends Activity {
     else prefs.edit().remove("active_transfer_id").commit();
   }
   private void beginTransferPolling(String id){beginTransferPolling(id,false);}
-  private void beginTransferPolling(String id,boolean readOnly){
+  private void beginTransferPolling(String id,boolean readOnly){beginTransferPolling(id,readOnly,null);}
+  private void beginTransferPolling(String id,boolean readOnly,byte[] evidence){
     int generation=++transferPollGeneration;
-    transferWindow=new TransferCapacityPolicy.PollWindow(id,readOnly);
+    transferWindow=new TransferCapacityPolicy.PollWindow(id,readOnly,evidence);
     pollWifiTransfer(id,0,generation);
   }
   private boolean retainedReadEnabled(){
@@ -5089,6 +5093,10 @@ public final class MainActivity extends Activity {
     out.putBoolean("pending_vpn_no_baseline",pendingProviderWithoutBaseline);
     out.putString("pending_vpn_provider_country",pendingProviderCountry);
     if(pendingFolderBundle!=null)out.putString("pending_folder_bundle",pendingFolderBundle.toString());
+    if(transferWindow!=null&&activeTransferId!=null&&retainedReadAllowed(activeTransferId)){
+      byte[] evidence=transferWindow.checkpoint(prefs.getString("last_transfer_id",""));
+      if(evidence!=null)out.putByteArray(TRANSFER_EVIDENCE,evidence);
+    }
     super.onSaveInstanceState(out);
   }
   @Override protected void onPause(){

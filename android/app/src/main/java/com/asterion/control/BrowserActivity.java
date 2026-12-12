@@ -561,7 +561,9 @@ public final class BrowserActivity extends Activity {
             @Override public void onReceivedTitle(WebView web, String title) {
                 if(!tabs.contains(tab)||web!=tab.web||tab.failure!=null||
                     !tab.title.observe(web.getUrl(),title,web.getTitle()))return;
-                updateExistingVisitTitle(tab,title);
+                // A confirmed cleared title must also remove the old search
+                // label from History. Use the same fallback as a first visit.
+                updateExistingVisitTitle(tab,tab.title.forPage(tab.committedUrl,tab.committedUrl));
                 refreshTabs();
             }
         });

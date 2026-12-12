@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import pathlib
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -20,17 +21,28 @@ def build(output,abis):
     output=output.resolve()
     if output.is_relative_to(ROOT/"shared/asterion-files"):raise ValueError("Build artifacts must remain outside the imported source")
     foundation=verify_foundation();sources=source_inventory();env=os.environ.copy()
-    phone=env.get("ASTERION_ANDROID_HOST")=="phone" or (os.uname().machine=="aarch64" and "PREFIX" in env and env.get("ANDROID_ROOT"))
+    system=platform.system()
+    profile=env.get("ASTERION_ANDROID_HOST","")
+    if profile not in ("","phone","ndk"):raise ValueError("Unsupported Android host profile")
+    phone=profile=="phone" or (not profile and system!="Windows" and platform.machine()=="aarch64" and bool(env.get("PREFIX") and env.get("ANDROID_ROOT")))
+    windows=system=="Windows"
     if not shutil.which("cargo") or not shutil.which("rustc"):raise ValueError("Installed Rust compiler and Cargo required")
     if not shutil.which("javac") or not shutil.which("jar"):raise ValueError("Installed JDK with javac and jar required for WP09 host SDK")
     if env.get("ASTERION_QAIRT_LOCAL_LICENSE_ACK")!="1":raise ValueError("Existing WP09 QAIRT build requires acknowledgment for the local licensed SDK")
     if phone and abis!=["arm64-v8a"]:raise ValueError("Phone builds must target the actual arm64-v8a ABI")
-    if phone:tool_bin=pathlib.Path(env["PREFIX"])/"bin"
+    if phone:
+        if windows or not env.get("PREFIX"):raise ValueError("Phone profile requires a local Android host with PREFIX")
+        tool_bin=pathlib.Path(env["PREFIX"])/"bin"
     else:
         ndk=env.get("ANDROID_NDK_HOME")
         if not ndk:raise ValueError("Android build needs installed ANDROID_NDK_HOME (or actual phone-host toolchain)")
-        tool_bin=pathlib.Path(ndk)/"toolchains/llvm/prebuilt"/env.get("ANDROID_NDK_HOST","linux-x86_64")/"bin"
-    readelf=tool_bin/"llvm-readelf"
+        host=env.get("ANDROID_NDK_HOST") or {"Windows":"windows-x86_64","Darwin":"darwin-x86_64"}.get(system,"linux-x86_64")
+        env["ANDROID_NDK_HOST"]=host
+        ndk=pathlib.Path(ndk)
+        if windows:env["ANDROID_NDK_HOME"]=ndk.as_posix()
+        tool_bin=ndk/"toolchains/llvm/prebuilt"/host/"bin"
+    executable_suffix=".exe" if windows else ""
+    readelf=tool_bin/("llvm-readelf"+executable_suffix)
     if not readelf.is_file():raise ValueError("Installed NDK/phone LLVM readelf required")
     api=env.get("ASTERION_ANDROID_API","29");env["ASTERION_ANDROID_API"]=api;output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="control-native-",dir=output.parent) as temp:
@@ -38,8 +50,9 @@ def build(output,abis):
         # The standalone root-pin check does not describe an embedded subtree
         # with explicit corrections. This wrapper binds the complete exact
         # baseline+patch identity above and below instead of weakening it.
-        shared_env=dict(env,ASTERION_EXPECTED_SOURCE_REVISION="");shared_env.setdefault("CARGO_TARGET_DIR",str(stage/"wp09-target"))
-        dependency=stage/"wp09";run(["bash",ROOT/"shared/asterion-files/native/android/build.sh",dependency,*abis],shared_env)
+        shared_env=dict(env,ASTERION_EXPECTED_SOURCE_REVISION="");shared_env.setdefault("CARGO_TARGET_DIR",(stage/"wp09-target").as_posix())
+        dependency=stage/"wp09";dependency_builder=ROOT/"shared/asterion-files/native/android/build.sh"
+        run(["bash",dependency_builder.as_posix(),dependency.as_posix(),*abis],shared_env)
         delivery=stage/"delivery";delivery.mkdir(mode=0o700)
         with zipfile.ZipFile(dependency/"asterion-runtime.aar") as archive:
             for entry in archive.infolist():
@@ -57,12 +70,14 @@ def build(output,abis):
                 for compiler in ("clang","clang++"):
                     wrapper=stage/compiler;wrapper.write_text(f'#!/usr/bin/env bash\nexec "{tool_bin/compiler}" --target={triple}{api} "$@"\n');wrapper.chmod(0o700)
                 cc,cxx=stage/"clang",stage/"clang++"
-            else:cc,cxx=tool_bin/(triple+api+"-clang"),tool_bin/(triple+api+"-clang++")
-            native_env.update({"CC_"+cargo_key:str(cc),"CXX_"+cargo_key:str(cxx),"AR_"+cargo_key:str(tool_bin/"llvm-ar"),"CARGO_TARGET_"+cargo_key.upper()+"_LINKER":str(cc),"ASTERION_CONTROL_ACCEL_LIB_DIR":str(native_dir),"RUSTFLAGS":env.get("RUSTFLAGS","")+" -C link-arg=-Wl,-z,max-page-size=16384"})
+            else:
+                compiler_suffix=".cmd" if windows else ""
+                cc,cxx=(tool_bin/(triple+api+compiler+compiler_suffix) for compiler in ("-clang","-clang++"))
+            native_env.update({"CC_"+cargo_key:str(cc),"CXX_"+cargo_key:str(cxx),"AR_"+cargo_key:str(tool_bin/("llvm-ar"+executable_suffix)),"CARGO_TARGET_"+cargo_key.upper()+"_LINKER":str(cc),"ASTERION_CONTROL_ACCEL_LIB_DIR":str(native_dir),"RUSTFLAGS":env.get("RUSTFLAGS","")+" -C link-arg=-Wl,-z,max-page-size=16384"})
             native_env.setdefault("CARGO_TARGET_DIR",str(stage/"cargo-target"))
             run(["cargo","build","--locked","--release","--lib","--target",triple,"--manifest-path",ROOT/"native/control-intelligence/Cargo.toml"],native_env)
             library=pathlib.Path(native_env["CARGO_TARGET_DIR"])/triple/"release/libcontrol_intelligence.so";shutil.copyfile(library,native_dir/library.name)
-            run([tool_bin/"llvm-strip","--strip-unneeded",native_dir/library.name],native_env)
+            run([tool_bin/("llvm-strip"+executable_suffix),"--strip-unneeded",native_dir/library.name],native_env)
         # Generated SDK host copies load the one unified runtime registry.
         for source in (ROOT/"shared/asterion-files/native/android/src").rglob("*.java"):
             target=delivery/"java"/source.relative_to(ROOT/"shared/asterion-files/native/android/src");target.parent.mkdir(parents=True,exist_ok=True)

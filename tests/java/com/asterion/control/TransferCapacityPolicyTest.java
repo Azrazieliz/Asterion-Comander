@@ -40,6 +40,7 @@ public final class TransferCapacityPolicyTest {
         checkPollWindow();
         checkObservationBinding();
         checkBatchIdentity();
+        checkSavedEvidence();
         checkVisibility();
         checkUnconfirmedReceipt();
         System.out.println("Transfer capacity and restart reconciliation: 21 assertions passed; "+
@@ -140,6 +141,60 @@ public final class TransferCapacityPolicyTest {
            window.observe("completed",false,route,same,7,7,null)!=TransferCapacityPolicy.Observation.CURRENT)
             throw new AssertionError("Unchanged batch lost after a conflicting receipt");
         System.out.println("Stable batch member identity checks passed");
+    }
+    private static void checkSavedEvidence(){
+        String id="a".repeat(32),other="b".repeat(32),route="pc_to_phone",sha="f".repeat(64),changed="e".repeat(64);
+        var original=new TransferCapacityPolicy.PollWindow(id,false);
+        original.observe("queued",true,route,null,0,0,null);
+        if(original.checkpoint(id)!=null)throw new AssertionError("Queued placeholder checkpointed");
+        original.observe("transferring",true,route,null,1,7,sha);
+        byte[] saved=original.checkpoint(id);
+        if(saved==null||saved.length!=96||original.checkpoint(other)!=null)
+            throw new AssertionError("Checkpoint is unbounded or for another job");
+        var restored=new TransferCapacityPolicy.PollWindow(id,true,saved);
+        if(!restored.readOnly()||restored.observe("completed",false,route,null,7,7,changed)!=TransferCapacityPolicy.Observation.CONFLICT||
+           restored.observe("completed",false,route,null,8,8,sha)!=TransferCapacityPolicy.Observation.CONFLICT||
+           restored.observe("completed",false,"phone_to_pc",null,7,7,sha)!=TransferCapacityPolicy.Observation.CONFLICT)
+            throw new AssertionError("Restored file changed");
+        restored.observe("transferring",true,route,null,4,7,null);
+        var again=new TransferCapacityPolicy.PollWindow(id,true,restored.checkpoint(id));
+        if(again.observe("completed",false,route,null,7,7,changed)!=TransferCapacityPolicy.Observation.CONFLICT||
+           again.observe("completed",false,route,null,7,7,sha)!=TransferCapacityPolicy.Observation.CURRENT)
+            throw new AssertionError("Missing digest erased the original comparison");
+        if(new TransferCapacityPolicy.PollWindow(other,true,saved).checkpoint(other)!=null||
+           new TransferCapacityPolicy.PollWindow(id,false,saved).checkpoint(id)!=null)
+            throw new AssertionError("A different job or non-restored request inherited old evidence");
+        saved[48]^=1;
+        for(byte[] malformed:new byte[][]{saved,new byte[0],new byte[64],new byte[65],new byte[97],new byte[10000]}){
+            if(new TransferCapacityPolicy.PollWindow(id,true,malformed).checkpoint(id)!=null)
+                throw new AssertionError("Unbound or malformed checkpoint used");
+        }
+        var batch=new TransferCapacityPolicy.PollWindow(id,true);
+        batch.observe("transferring",true,route,manifest(),1,7,null);
+        byte[] snapshot=batch.checkpoint(id);
+        if(snapshot==null||snapshot.length!=64)throw new AssertionError("Batch metadata retained");
+        var resumed=new TransferCapacityPolicy.PollWindow(id,true,snapshot);
+        if(resumed.observe("completed",false,route,null,7,7,sha)!=TransferCapacityPolicy.Observation.CONFLICT||
+           resumed.observe("completed",false,route,manifest(),7,7,null)!=TransferCapacityPolicy.Observation.CURRENT)
+            throw new AssertionError("Restored batch changed kind or rejected the same members");
+        var large=new java.util.LinkedHashMap<String,TransferCapacityPolicy.BatchMember>();
+        for(int i=0;i<64;i++)
+            large.put(String.format(java.util.Locale.ROOT,"%032x",i),
+                new TransferCapacityPolicy.BatchMember("é漢".repeat(85)+i+".bin",1));
+        var full=new TransferCapacityPolicy.PollWindow(id,true);
+        full.observe("transferring",true,route,large,1,64,null);
+        byte[] bounded=full.checkpoint(id);
+        if(bounded.length!=64)throw new AssertionError("Manifest increased saved state size");
+        var copy=new TransferCapacityPolicy.PollWindow(id,true,bounded);
+        java.util.Arrays.fill(bounded,(byte)0);
+        var reordered=new java.util.TreeMap<String,TransferCapacityPolicy.BatchMember>(java.util.Comparator.reverseOrder());
+        reordered.putAll(large);
+        if(copy.observe("completed",false,route,reordered,64,64,null)!=TransferCapacityPolicy.Observation.CURRENT)
+            throw new AssertionError("Order or buffer reuse affected restored members");
+        reordered.put("0".repeat(32),new TransferCapacityPolicy.BatchMember("e漢".repeat(85)+"0.bin",1));
+        if(copy.observe("completed",false,route,reordered,64,64,null)!=TransferCapacityPolicy.Observation.CONFLICT)
+            throw new AssertionError("Changed Unicode admission survived recreation");
+        System.out.println("Bounded same-ID saved observation checks passed");
     }
     private static void checkVisibility(){
         String id="a".repeat(32),other="b".repeat(32);

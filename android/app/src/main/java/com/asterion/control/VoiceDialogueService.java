@@ -1371,6 +1371,13 @@ public final class VoiceDialogueService extends Service {
     if(!"native_generating".equals(phase)){
       // An explicit foreground turn took the speaker while text was prepared.
       nativeReadbackStatus=quiet?"suppressed_quiet":"suppressed_foreground";
+      // If the speaker settled first, the outstanding native claim blocked
+      // its normal wake retry. Only the last owner to finish may schedule it.
+      // startAmbient rechecks both the current turn and permission at delivery.
+      if(wakeMayStart()){
+        if(microphoneGranted())scheduleAmbient(800L);
+        else suspendWakeForPermission();
+      }
       return;
     }
     state("ready","");

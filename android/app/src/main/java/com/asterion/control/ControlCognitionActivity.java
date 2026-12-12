@@ -49,6 +49,7 @@ public final class ControlCognitionActivity extends Activity {
     private LinearLayout root,body,tabs,memoryResults;
     private TextView nativeBadge,subtitle,notice;
     private ElysiumPresenceView presence;
+    private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private SeekBar presenceSize;
     private ElysiumPlacement.SizeEdit sizeEdit;
     private boolean deferredPresence;
@@ -110,6 +111,7 @@ public final class ControlCognitionActivity extends Activity {
     @Override protected void onStop(){
         started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
+        presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
         state=new JSONObject();memoryMatches=null;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
@@ -213,6 +215,7 @@ public final class ControlCognitionActivity extends Activity {
                 matches=new JSONArray();
             }
             final JSONObject captured=next==null?new JSONObject():next;
+            final ElysiumPresenceView.Frame frame=ElysiumPresenceView.project(captured);
             final JSONArray capturedMatches=matches;
             final String issue=error;
             final boolean removed=next==null||MemoryRead.evidenceRemoved(previous,captured);
@@ -229,8 +232,7 @@ public final class ControlCognitionActivity extends Activity {
                 if(read.manual()||!issue.isEmpty())showNotice(issue);
                 JSONObject nativeState=state.optJSONObject("native");boolean available=nativeState!=null&&nativeState.optBoolean("available");
                 nativeBadge.setText(available?"Native available":"Native unavailable");nativeBadge.setTextColor(available?DesignSystem.TEAL:DesignSystem.WARNING);
-                int running=0,queued=0;JSONArray tasks=tasks();for(int i=0;i<tasks.length();i++){JSONObject task=tasks.optJSONObject(i);if(task==null)continue;String status=task.optString("status");if("running".equals(status))running++;else if("queued".equals(status))queued++;}
-                subtitle.setText(running>0?running+" active "+(running==1?"lane":"lanes")+(queued>0?" · "+queued+" queued":""):queued>0?queued+" tasks queued":"Native intelligence workspace");
+                presenceFrame=frame;subtitle.setText(frame.headline());
                 bindPresence();
                 if(binding==MemoryRead.Binding.WORKSPACE)renderBody();
                 else if(binding==MemoryRead.Binding.ROWS)renderMemoryRows();
@@ -241,7 +243,7 @@ public final class ControlCognitionActivity extends Activity {
     private JSONArray tasks(){JSONArray list=state.optJSONArray("tasks");return list==null?new JSONArray():list;}
     private static boolean terminal(String status){return "completed".equals(status)||"succeeded".equals(status)||"failed".equals(status)||"cancelled".equals(status)||"canceled".equals(status);}
     private void bindPresence(){
-        if(presence!=null)presence.bindSnapshot(state,
+        if(presence!=null)presence.bindFrame(presenceFrame,
             getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false));
     }
     private void releasePresenceSize(){

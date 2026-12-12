@@ -13,7 +13,7 @@ def area(source, start, end):
 def test_history_metadata_never_recreates_an_erased_or_other_tabs_visit():
     source = SRC.read_text(encoding="utf-8")
     title_callback = area(source, "public void onReceivedTitle(", "view.setDownloadListener")
-    assert "updateExistingVisitTitle(tab,title)" in title_callback
+    assert "updateExistingVisitTitle(tab,tab.title.forPage(tab.committedUrl,tab.committedUrl))" in title_callback
     assert "rememberCommittedPage" not in title_callback
     metadata = area(source, "private void updateExistingVisitTitle(", "private String rememberPage(")
     assert 'url.equals(row.optString("url"))&&visitKey.equals(row.optString("visit_key"))' in metadata
@@ -34,7 +34,7 @@ def test_tab_and_bookmark_titles_are_bound_to_the_exact_query_not_the_last_title
     source = SRC.read_text(encoding="utf-8")
     callback = area(source, "public void onReceivedTitle(", "view.setDownloadListener")
     assert callback.index("web!=tab.web") < callback.index("tab.title.observe(web.getUrl(),title,web.getTitle())")
-    assert callback.index("tab.title.observe(") < callback.index("updateExistingVisitTitle(tab,title)")
+    assert callback.index("tab.title.observe(") < callback.index("updateExistingVisitTitle(tab,tab.title.forPage(")
     assert "tab.title.clear();" in area(source, "public void onPageStarted(", "public boolean onRenderProcessGone(")
     assert "tab.title.forPage(url,entryHost(url))" in area(source, "private void bookmarkCurrent()", "private boolean saveBookmark(")
     visit = area(source, "private void rememberCommittedPage(", "private void updateExistingVisitTitle(")

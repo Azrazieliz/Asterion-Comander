@@ -409,3 +409,150 @@ fn report_exact_utf8_operator_site_of_a_range_failure_inside_a_called_method() {
         assert_eq!(row["actual"], row["inputs"]["x"].as_i64().unwrap() * 60000);
     }
 }
+
+fn diagnose(mut q: Value) -> Value {
+    q["semanticTarget"]["diagnoseOverflow"] = json!(true);
+    let response = dispatch(q).unwrap();
+    let sem = &response["semantics"];
+    assert_eq!(sem["status"], "rejected_range");
+    assert_eq!(
+        sem["sourceFileSha256"],
+        response["files"][0]["source_sha256"]
+    );
+    assert_eq!(sem["activationPerformed"], false);
+    assert_eq!(sem["javaExecuted"], false);
+    assert_eq!(sem["wp09Executed"], false);
+    assert!(sem.get("expression").is_none());
+    sem.clone()
+}
+
+#[test]
+fn rejected_integer_schedule_products_have_concrete_adjacent_boundary_evidence() {
+    for (body, effect) in [
+        ("return x*60000;", "wrapped_int"),
+        ("return Math.multiplyExact(x,60000);", "ArithmeticException"),
+        ("long z=x*60000;return z;", "wrapped_int"),
+    ] {
+        let q = method(body, json!({"x":[1,525600]}));
+        assert!(dispatch(q.clone()).unwrap_err().starts_with("E_RANGE"));
+        let sem = diagnose(q);
+        let evidence = &sem["overflow"];
+        assert_eq!(evidence["outcome"], "observed");
+        let w = &evidence["witness"];
+        assert_eq!(w["inputs"]["x"], 35792);
+        assert_eq!(w["operator"], "mul");
+        assert_eq!(w["left"], 35792);
+        assert_eq!(w["right"], 60000);
+        assert_eq!(w["mathematicalInteger"], "2147520000");
+        assert_eq!(w["effect"], effect);
+        if effect == "wrapped_int" {
+            assert_eq!(w["wrappedValue"], 35792i32.wrapping_mul(60000));
+        } else {
+            assert_eq!(w["wrappedValue"], Value::Null);
+        }
+        assert_eq!(w["safeNeighbor"]["inputs"]["x"], 35791);
+        assert_eq!(w["safeNeighbor"]["returned"], 2_147_460_000i64);
+    }
+}
+
+#[test]
+fn failure_replay_respects_guard_regions_helper_scope_and_exact_utf8_sites() {
+    let source="class W{\n// © horaires\nstatic long trim(int x){if(x<1 || x>45000)return 0;return minutes(x+1);}\nprivate static long minutes(int n){return Math.multiplyExact(n,60000);}}";
+    let sem = diagnose(target(
+        source,
+        "trim",
+        json!({"x":[-500000,525600]}),
+        json!({}),
+    ));
+    let overflow = &sem["overflow"];
+    assert_eq!(overflow["liveDomain"]["x"], json!([1, 45000]));
+    let w = &overflow["witness"];
+    assert_eq!(w["inputs"]["x"], 35791);
+    assert_eq!(w["left"], 35792);
+    assert_eq!(w["byte"], source.find("Math.multiplyExact").unwrap());
+    assert_eq!(w["line"], 4);
+    assert_eq!(w["effect"], "ArithmeticException");
+    let low = diagnose(method("return x*60000;", json!({"x":[-525600,-1]})));
+    let w = &low["overflow"]["witness"];
+    assert_eq!(w["inputs"]["x"], -35792);
+    assert_eq!(w["mathematicalInteger"], "-2147520000");
+    assert_eq!(w["safeNeighbor"]["inputs"]["x"], -35791);
+}
+
+#[test]
+fn an_interval_rejection_alone_is_not_a_witness_and_opt_in_cannot_bypass_other_errors() {
+    let all = json!({"x":[i32::MIN,i32::MAX]});
+    let sem = diagnose(method("return x-x;", all.clone()));
+    assert_eq!(sem["overflow"]["outcome"], "not_established");
+    assert_eq!(sem["overflow"]["witness"], Value::Null);
+    let sem = diagnose(method("return x*x;", all));
+    let w = &sem["overflow"]["witness"];
+    assert_eq!(sem["overflow"]["outcome"], "observed");
+    assert!(
+        w["mathematicalInteger"]
+            .as_str()
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+            > i32::MAX as i64
+    );
+    for body in ["return x*60000L;", "return 0;"] {
+        let mut good = method(body, json!({"x":[1,525600]}));
+        good["semanticTarget"]["diagnoseOverflow"] = json!(true);
+        assert_eq!(semantics(good)["status"], "bounded_executable");
+    }
+    for body in [
+        "return x/0;",
+        "return missing(x);",
+        "return x*9007199254740991L;",
+    ] {
+        let mut bad = method(body, json!({"x":[1,525600]}));
+        bad["semanticTarget"]["diagnoseOverflow"] = json!(true);
+        assert!(dispatch(bad).is_err());
+    }
+    let mut invalid = method("return x;", json!({"x":[1,5]}));
+    invalid["semanticTarget"]["diagnoseOverflow"] = json!("yes");
+    assert!(dispatch(invalid).unwrap_err().contains("E_INPUT"));
+}
+
+#[test]
+fn overflow_observation_never_treats_the_intermediate_as_a_returned_method_value() {
+    let sem = diagnose(method(
+        "int unused=x*60000;return 7;",
+        json!({"x":[40000,50000]}),
+    ));
+    let w = &sem["overflow"]["witness"];
+    assert_eq!(w["effect"], "wrapped_int");
+    assert_eq!(w["safeNeighbor"], Value::Null);
+    assert!(w.get("returned").is_none());
+    let sem = diagnose(method("return x+1;", json!({"x":[0,i32::MAX]})));
+    assert_eq!(sem["overflow"]["witness"]["wrappedValue"], i32::MIN);
+    let sem = diagnose(method("return x-1;", json!({"x":[i32::MIN,0]})));
+    assert_eq!(sem["overflow"]["witness"]["wrappedValue"], i32::MAX);
+}
+
+#[test]
+fn isolate_a_single_live_axis_without_changing_the_other_scheduling_parameters() {
+    let src = "class Times{static long first(long now,int delay){return now+delay*60000;}}";
+    let q = target(
+        src,
+        "first",
+        json!({"now":[0,3_000_000_000_000i64],"delay":[1,525600]}),
+        json!({}),
+    );
+    let sem = diagnose(q.clone());
+    let witness = &sem["overflow"]["witness"];
+    let adjacent = &witness["safeNeighbor"];
+    assert_eq!(adjacent["axis"], "delay");
+    assert_eq!(adjacent["inputs"]["now"], witness["inputs"]["now"]);
+    assert_eq!(adjacent["inputs"]["delay"], 35791);
+    assert_eq!(witness["inputs"]["delay"], 35792);
+    let mut bad = q.clone();
+    bad["semanticTarget"]["diagnoseOverflow"] = json!(true);
+    bad["maximumWork"] = json!(sem["workUnits"].as_u64().unwrap() - 1);
+    assert!(dispatch(bad).unwrap_err().contains("E_RESOURCE"));
+    let mut invalid = q;
+    invalid["semanticTarget"]["diagnoseOverflow"] = json!(true);
+    invalid["semanticTarget"]["comparePath"] = json!("other.java");
+    assert!(dispatch(invalid).unwrap_err().contains("E_INPUT"));
+}

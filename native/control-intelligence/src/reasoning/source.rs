@@ -375,6 +375,7 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
     let mut meter = target.map(|_| java::meter(request, cancel)).transpose()?;
     let mut semantics = None;
     let mut candidate = None;
+    let mut range_rejection = None;
     let mut file_results = Vec::new();
     let mut all = Vec::<Symbol>::new();
     let mut calls = Vec::<Value>::new();
@@ -428,10 +429,12 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                 &ss,
                 meter.as_mut().ok_or("E_INPUT: missing target")?,
             )?;
-            if target == Some(path) {
-                semantics = Some(checked);
-            } else {
-                candidate = Some(checked);
+            match checked {
+                java::Assessment::Executable(unit) if target == Some(path) => {
+                    semantics = Some(unit)
+                }
+                java::Assessment::Executable(unit) => candidate = Some(unit),
+                java::Assessment::Rejected(report) => range_rejection = Some(report),
             }
         }
         let declarations = ss.iter().map(|s| s.index).collect::<BTreeSet<_>>();
@@ -501,7 +504,9 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
     }
     let mut result = json!({"schema":"asterion.control.source-structure/1","files":file_results,"calls":calls,"dependencies":dependencies,"observed":{"source_digests":true,"lexical_spans":true},
         "limitations":["Call targets are candidates until resolved by a language compiler/type checker.","Preprocessor expansion, dynamic dispatch, reflection, macros and generated sources are not resolved.","Source structure is a bootstrap mechanism, not independently qualified software-engineering intelligence."],"external_intelligence_used":false});
-    if let Some(mut meter) = meter {
+    if let Some(report) = range_rejection {
+        result["semantics"] = report;
+    } else if let Some(mut meter) = meter {
         let mut reference =
             semantics.ok_or("E_SCOPE: requested semantic source path not present")?;
         if compare.is_some() {

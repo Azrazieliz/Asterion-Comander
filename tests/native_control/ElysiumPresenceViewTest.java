@@ -223,9 +223,11 @@ public final class ElysiumPresenceViewTest {
         ElysiumPresenceView.Frame pending=ElysiumPresenceView.project(state);
         for(var field:ElysiumPresenceView.Frame.class.getRecordComponents()){
             Class<?> type=field.getType();
-            check(type==ControlAffect.Presence.class||type==ControlAffect.Motion.class||type.isEnum(),
+            check(type==ControlAffect.Presence.class||type==ControlAffect.Motion.class||type==ElysiumPresenceView.Work.class,
                 "no retained work or source objects in the pending frame");
         }
+        for(var field:ElysiumPresenceView.Work.class.getRecordComponents())
+            check(field.getType().isPrimitive(),"no task details retained in the work indicator");
         source.put("text","different source");task.put("objective","different task");
         check(pending.equals(ElysiumPresenceView.project(state)),"unrelated private text is not part of the pose");
         state.getJSONObject("affect").getJSONObject("expression").put("valence",-1);
@@ -238,6 +240,31 @@ public final class ElysiumPresenceViewTest {
         view.bindSnapshot(state,true);
         check(view.getContentDescription().toString().contains("available")&&!draw(view).equals(pose(affect,true,true,true)),
             "a fresh projection receives the newer state");
+    }
+
+    private static void workStatus() throws Exception {
+        ElysiumPresenceView view=new ElysiumPresenceView(new Context());
+        JSONObject state=new JSONObject();JSONArray tasks=new JSONArray();state.put("tasks",tasks);
+        String[] statuses={"paused","blocked","queued","running"};
+        String[] labels={"work paused","work blocked","work queued","active work"};
+        for(int i=0;i<statuses.length;i++){
+            tasks.put(new JSONObject().put("status",statuses[i]));
+            ElysiumPresenceView.Frame frame=ElysiumPresenceView.project(state);
+            view.bindFrame(frame,true);
+            check(view.getContentDescription().toString().contains(labels[i]),"work label for "+statuses[i]);
+            check(frame.headline().contains(i==3?"1 active lane":"1 "+statuses[i]),"count "+statuses[i]);
+        }
+        JSONArray reversed=new JSONArray();for(int i=tasks.length()-1;i>=0;i--)reversed.put(tasks.get(i));
+        check(ElysiumPresenceView.project(state).equals(ElysiumPresenceView.project(new JSONObject().put("tasks",reversed))),
+            "task order changed the projected work status");
+        check(ElysiumPresenceView.project(state).headline().equals("1 active lane · 1 queued · 1 blocked · 1 paused"),
+            "mixed task counts");
+        tasks.put(new JSONObject().put("status","running"));
+        check(ElysiumPresenceView.project(state).headline().startsWith("2 active lanes"),"plural live count");
+        state.put("tasks",new JSONArray().put(new JSONObject().put("status","unknown")));
+        view.bindSnapshot(state,false);
+        check(view.getContentDescription().toString().contains("unknown")
+            &&ElysiumPresenceView.project(state).headline().equals("Work status unavailable"),"unknown is not available");
     }
 
     private static void quietSwitch(JSONObject affect) throws Exception {
@@ -334,6 +361,7 @@ public final class ElysiumPresenceViewTest {
         temperament(store,directory,key);
         simultaneousFeedback();
         projection(affect);
+        workStatus();
         quietSwitch(affect);
         context(affect);
         balance(affect);

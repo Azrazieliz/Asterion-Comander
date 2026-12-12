@@ -242,7 +242,7 @@ class PendingVoiceStore{
     static String restore(Context c){return fixture&&clears==0?INPUT:"";}
     static String restoreLocale(Context c){return fixture?"en-US":"";}
     static String restoreRoute(Context c){return fixture?"native":"";}
-    static boolean requiresReview(Context c){return false;}
+    static boolean requiresReview(Context c){return hasNativeClaim(c);}
     static void save(Context c,String message,String locale,String route){writes++;throw new IllegalStateException("Recording disabled");}
     static boolean holdForOwnerStop(Context c){return true;}
     static String claimRoute(Context c){return "";}static boolean hasSaved(Context c){return false;}
@@ -289,7 +289,7 @@ def dialogue_runner(tmp_path_factory):
         "VoiceNativeAssistant"))
     sources.extend(str(Path(__file__).with_name(name)) for name in
                    ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java",
-                    "VoiceSelfTestIsolationTest.java"))
+                    "VoiceSelfTestIsolationTest.java", "VoiceWakeAfterReplyTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -377,5 +377,17 @@ def test_explicit_playback(dialogue_runner, case):
 ])
 def test_local_self_test_isolation(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceSelfTestIsolationTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "completed", "interrupted", "failed", "timeout", "quiet", "speaker_first", "reply_first",
+    "paused", "disabled", "denied", "unsettled_claim", "stopped",
+    "pause_before_retry", "stop_before_retry", "deny_before_retry",
+    "replace_with_test", "replace_with_speaker",
+])
+def test_wake_after_native_reply(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceWakeAfterReplyTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

@@ -3,6 +3,7 @@
 //! or WP09 expression code with the lowering pass. It shares the parser:
 //! checking the two is therefore not a Java compiler equivalence proof.
 use super::guards::{Predicate, Relation};
+use super::overflow::{Observation, Overflow};
 use super::{Form, Meter, Node, Op, Result, Site, Statement, Ty, SAFE};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -43,6 +44,7 @@ struct Interpreter<'a, 'b> {
     trace_bytes: Option<u64>,
     complete: bool,
     events: Vec<Value>,
+    overflow: Option<Overflow>,
 }
 impl Interpreter<'_, '_> {
     fn record(&mut self, site: &Site, build: impl FnOnce() -> Value) {
@@ -75,8 +77,13 @@ impl Interpreter<'_, '_> {
             Form::Binary(op, site, a, b) => {
                 let left = self.value(a, frame)?;
                 let right = self.value(b, frame)?;
-                let (operator, value) =
-                    arithmetic(*op, node.ty, left, right).map_err(|e| site.locate(&e))?;
+                let (operator, value) = match arithmetic(*op, node.ty, left, right) {
+                    Ok(pair) => pair,
+                    Err(detail) => {
+                        self.overflow = Overflow::at(site, *op, node.ty, left, right);
+                        return Err(site.locate(&detail));
+                    }
+                };
                 self.record(site, || {
                     json!({"event":"arithmetic","operator":operator,
                     "type":node.ty.name(),"left":left,"right":right,"value":value})
@@ -183,6 +190,28 @@ fn arguments(bindings: &Value, inputs: &Value, meter: &mut Meter<'_>) -> Result<
     }
     Ok(args)
 }
+pub(super) fn observe(
+    body: &[Statement],
+    bindings: &Value,
+    inputs: &Value,
+    meter: &mut Meter<'_>,
+) -> Result<Observation> {
+    let args = arguments(bindings, inputs, meter)?;
+    let mut vm = Interpreter {
+        meter,
+        trace_bytes: None,
+        complete: true,
+        events: Vec::new(),
+        overflow: None,
+    };
+    match vm.run(body, args) {
+        Ok(n) => Ok(Observation::Returned(n)),
+        Err(err) if err.starts_with("E_VERIFY:") => Ok(vm
+            .overflow
+            .map_or(Observation::Unavailable, Observation::Overflow)),
+        Err(err) => Err(err),
+    }
+}
 pub(super) fn verify(
     body: &[Statement],
     document: &mut Value,
@@ -198,6 +227,7 @@ pub(super) fn verify(
         trace_bytes: None,
         complete: true,
         events: Vec::new(),
+        overflow: None,
     };
     for row in rows {
         let args = arguments(&bindings, &row["inputs"], vm.meter)?;
@@ -224,6 +254,7 @@ pub(super) fn trace(
         trace_bytes: Some(bytes),
         complete: true,
         events: Vec::new(),
+        overflow: None,
     };
     let result = vm.run(body, args)?;
     Ok(

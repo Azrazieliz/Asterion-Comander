@@ -29,7 +29,8 @@ public final class ElysiumPresenceView extends View {
     private float confidence=target.confidence(),openness=target.openness(),attention=target.attention(),work;
     enum Surface { OVERLAY, WORKSPACE }
     private enum WorkStatus {
-        UNKNOWN("work status unknown"), AVAILABLE("available"), QUEUED("work queued"), RUNNING("attending to active work");
+        UNKNOWN("work status unknown"), AVAILABLE("available"), PAUSED("work paused"), BLOCKED("work blocked"),
+        QUEUED("work queued"), RUNNING("attending to active work");
         final String label;
         WorkStatus(String label){this.label=label;}
     }
@@ -56,25 +57,57 @@ public final class ElysiumPresenceView extends View {
 
     /** Project on the reader without touching a View. No source, task or
      * expression JSON travels with the queued overlay callback. */
-    record Frame(ControlAffect.Presence target,ControlAffect.Motion motion,WorkStatus status) {}
+    record Frame(ControlAffect.Presence target,ControlAffect.Motion motion,Work work) {
+        String headline(){return work.headline();}
+    }
+
+    /** The workspace and the spoken accessibility description use the same
+     * observed task states, independent of task ordering or quiet mode. */
+    record Work(int running,int queued,int blocked,int paused,boolean unknown) {
+        static Work read(JSONArray rows){
+            int running=0,queued=0,blocked=0,paused=0;
+            boolean unknown=rows==null;
+            for(int i=0;rows!=null&&i<rows.length();i++){
+                JSONObject task=rows.optJSONObject(i);
+                if(task==null&&rows.isNull(i))continue; // Retain support for sparse task arrays.
+                switch(task==null?"":task.optString("status")){
+                    case "running" -> running++;
+                    case "queued" -> queued++;
+                    case "blocked" -> blocked++;
+                    case "paused" -> paused++;
+                    case "completed","succeeded","failed","cancelled","canceled" -> {}
+                    default -> unknown=true;
+                }
+            }
+            return new Work(running,queued,blocked,paused,unknown);
+        }
+        WorkStatus status(){
+            if(running>0)return WorkStatus.RUNNING;
+            if(queued>0)return WorkStatus.QUEUED;
+            if(blocked>0)return WorkStatus.BLOCKED;
+            if(paused>0)return WorkStatus.PAUSED;
+            return unknown?WorkStatus.UNKNOWN:WorkStatus.AVAILABLE;
+        }
+        String headline(){
+            java.util.StringJoiner summary=new java.util.StringJoiner(" · ");
+            if(running>0)summary.add(running+" active "+(running==1?"lane":"lanes"));
+            if(queued>0)summary.add(queued+" queued");
+            if(blocked>0)summary.add(blocked+" blocked");
+            if(paused>0)summary.add(paused+" paused");
+            if(unknown)summary.add(summary.length()==0?"Work status unavailable":"Other status unknown");
+            return summary.length()==0?"Native intelligence workspace":summary.toString();
+        }
+    }
 
     static Frame project(JSONObject snapshot) {
         if(snapshot!=null&&snapshot.has("error"))snapshot=null;
         JSONArray tasks=snapshot==null?null:snapshot.optJSONArray("tasks");
-        WorkStatus status=tasks==null?WorkStatus.UNKNOWN:WorkStatus.AVAILABLE;
-        if(tasks!=null)for(int i=0;i<tasks.length();i++) {
-            JSONObject task=tasks.optJSONObject(i);
-            if(task==null)continue;
-            String state=task.optString("status");
-            if("running".equals(state)){status=WorkStatus.RUNNING;break;}
-            if("queued".equals(state))status=WorkStatus.QUEUED;
-        }
-        return project(snapshot==null?null:snapshot.optJSONObject("affect"),status);
+        return project(snapshot==null?null:snapshot.optJSONObject("affect"),Work.read(tasks));
     }
 
-    private static Frame project(JSONObject affect,WorkStatus status) {
+    private static Frame project(JSONObject affect,Work work) {
         ControlAffect.Presence next=ControlAffect.presence(affect);
-        return new Frame(next,ControlAffect.motion(affect,next),status);
+        return new Frame(next,ControlAffect.motion(affect,next),work);
     }
 
     void bindSnapshot(JSONObject snapshot,boolean quiet) {
@@ -82,13 +115,13 @@ public final class ElysiumPresenceView extends View {
     }
 
     public void bind(JSONObject affect,boolean active,boolean quiet) {
-        bindFrame(project(affect,active?WorkStatus.RUNNING:WorkStatus.AVAILABLE),quiet);
+        bindFrame(project(affect,new Work(active?1:0,0,0,0,false)),quiet);
     }
 
     void bindFrame(Frame frame,boolean quiet) {
         ControlAffect.Presence next=frame.target();
         ControlAffect.Motion nextMotion=frame.motion();
-        WorkStatus status=frame.status();
+        WorkStatus status=frame.work().status();
         boolean redraw=!bound||!target.equals(next)||!motion.equals(nextMotion)||this.quiet!=quiet
             ||(workStatus==WorkStatus.RUNNING)!=(status==WorkStatus.RUNNING);
         if(!redraw&&workStatus==status)return;

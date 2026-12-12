@@ -1,7 +1,13 @@
 package com.asterion.control;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 /** Active work and retained reconciliation receipts are separate capacities. */
 final class TransferCapacityPolicy {
@@ -43,7 +49,62 @@ final class TransferCapacityPolicy {
         private boolean readOnly;
         private int pausedAttempts=-1;
 
-        PollWindow(String id,boolean readOnly){this.id=id;this.readOnly=readOnly;}
+        // Saved Activity state carries fixed-size comparison tags only. No
+        // raw IDs, names, SHA values, pairing data, outcomes or permissions.
+        // These are consistency checks, not authentication or proof of delivery.
+        private static final int TAG=32;
+        private byte[] priorShape,priorDigest;
+
+        PollWindow(String id,boolean readOnly){this(id,readOnly,null);}
+        PollWindow(String id,boolean readOnly,byte[] saved){
+            this.id=id;this.readOnly=readOnly;
+            if(!readOnly||saved==null||(saved.length!=2*TAG&&saved.length!=3*TAG)||
+               !id.matches("[a-f0-9]{32}")||!MessageDigest.isEqual(scopeTag(saved),Arrays.copyOf(saved,TAG)))return;
+            priorShape=Arrays.copyOfRange(saved,TAG,2*TAG);
+            if(saved.length==3*TAG)priorDigest=Arrays.copyOfRange(saved,2*TAG,3*TAG);
+        }
+        private MessageDigest tag(int domain){
+            try{
+                MessageDigest hash=MessageDigest.getInstance("SHA-256");
+                hash.update((byte)domain);
+                hash.update(id.getBytes(StandardCharsets.US_ASCII));
+                return hash;
+            }catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
+        }
+        private byte[] scopeTag(byte[] saved){
+            MessageDigest hash=tag(1);
+            hash.update(saved,TAG,saved.length-TAG);
+            return hash.digest();
+        }
+        private byte[] digestTag(String digest){
+            return tag(2).digest(digest.getBytes(StandardCharsets.US_ASCII));
+        }
+        private static void field(MessageDigest hash,String value){
+            // Exact length-prefixed Java characters, including non-ASCII names.
+            ByteBuffer field=ByteBuffer.allocate(2+2*value.length()).putShort((short)value.length());
+            field.asCharBuffer().put(value);
+            hash.update(field.array());
+        }
+        private byte[] shapeTag(String route,long extent,Map<String,BatchMember> manifest){
+            MessageDigest hash=tag(3);
+            field(hash,route);field(hash,Long.toString(extent));
+            hash.update((byte)(manifest==null?0:1));
+            if(manifest!=null)new TreeMap<>(manifest).forEach((key,member)->{
+                field(hash,key);field(hash,member.name());field(hash,Long.toString(member.size()));
+            });
+            return hash.digest();
+        }
+        byte[] checkpoint(String retained){
+            if(!id.equals(retained)||!id.matches("[a-f0-9]{32}"))return null;
+            byte[] shape=total<0?priorShape:shapeTag(direction,total,members);
+            if(shape==null)return null; // No admitted observation yet.
+            byte[] digest=observedDigest==null?priorDigest:digestTag(observedDigest);
+            byte[] saved=new byte[digest==null?2*TAG:3*TAG];
+            System.arraycopy(shape,0,saved,TAG,TAG);
+            if(digest!=null)System.arraycopy(digest,0,saved,2*TAG,TAG);
+            System.arraycopy(scopeTag(saved),0,saved,0,TAG);
+            return saved;
+        }
         boolean readOnly(){return readOnly;}
         boolean paused(){return pausedAttempts>=0;}
         boolean pauseIfIdle(int attempts){
@@ -76,12 +137,14 @@ final class TransferCapacityPolicy {
             long sent=((Number)bytes).longValue(),extent=((Number)size).longValue();
             if(sent<0||sent>extent||extent>MAX_FILE_BYTES||
                (total>=0&&(total!=extent||!Objects.equals(members,manifest)||!direction.equals(route)))||
-               (observedDigest!=null&&digest!=null&&!observedDigest.equals(digest)))
+               (observedDigest!=null&&digest!=null&&!observedDigest.equals(digest))||
+               (priorShape!=null&&!MessageDigest.isEqual(priorShape,shapeTag((String)route,extent,manifest)))||
+               (priorDigest!=null&&digest!=null&&!MessageDigest.isEqual(priorDigest,digestTag(digest))))
                 return Observation.CONFLICT;
             if(!Boolean.TRUE.equals(worker)||(!multi&&!"starting".equals(state)&&!"transferring".equals(state)&&
                !"verifying".equals(state)&&!"publishing".equals(state)))return Observation.CURRENT;
-            total=extent;direction=(String)route;members=manifest;
-            if(!multi&&digest!=null)observedDigest=digest;
+            total=extent;direction=(String)route;members=manifest;priorShape=null;
+            if(!multi&&digest!=null){observedDigest=digest;priorDigest=null;}
             // A first sample, replay, rollback, or later phase never resets
             // the idle budget. Only a higher typed byte count renews it.
             if(!"transferring".equals(state)||sent<=high)return Observation.CURRENT;

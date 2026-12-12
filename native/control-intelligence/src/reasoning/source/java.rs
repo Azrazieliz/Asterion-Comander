@@ -6,6 +6,7 @@ mod extrema;
 mod guards;
 mod helpers;
 mod interpret;
+mod overflow;
 use super::{text, Symbol, Token};
 use crate::{
     evolution::{lowering, Domain, Expr, Meter, SAFE},
@@ -431,6 +432,8 @@ struct Context<'a, 'b> {
     bytes: u64,
     node_bytes: u64,
     meter: &'a mut Meter<'b>,
+    diagnose_overflow: bool,
+    rejected: Option<overflow::Failure>,
 }
 impl Context<'_, '_> {
     fn reserve(&mut self, nodes: u64) -> Result<()> {
@@ -519,10 +522,23 @@ impl Context<'_, '_> {
                 };
                 // Even if a later operation widens to long or discards the
                 // local, an int product must first fit its original Java type.
-                let extent = node
-                    .ty
-                    .check(lo, hi)
-                    .map_err(|detail| site.locate(&detail))?;
+                let extent = match node.ty.check(lo, hi) {
+                    Ok(extent) => extent,
+                    Err(detail) => {
+                        if self.diagnose_overflow
+                            && node.ty == Ty::Int
+                            && matches!(op, Op::Add | Op::Sub | Op::Mul)
+                        {
+                            self.meter.charge(1 + self.domain.len() as u64)?;
+                            self.rejected = Some(overflow::Failure {
+                                domain: self.domain.clone(),
+                                byte: site.byte,
+                                line: site.line,
+                            });
+                        }
+                        return Err(site.locate(&detail).into());
+                    }
+                };
                 if matches!(a.expr, Expr::Const { .. }) && matches!(b.expr, Expr::Const { .. }) {
                     return Ok(Evaluated::number(extent[0]));
                 }
@@ -548,6 +564,10 @@ impl Context<'_, '_> {
     }
 }
 
+pub(super) enum Assessment {
+    Executable(Box<Unit>),
+    Rejected(Value),
+}
 pub(super) struct Unit {
     pub compiled: lowering::Checked,
     body: Vec<Statement>,
@@ -587,8 +607,15 @@ pub(super) fn lower(
     tokens: &[Token],
     symbols: &[Symbol],
     meter: &mut Meter<'_>,
-) -> Result<Unit> {
+) -> Result<Assessment> {
     let target = &q["semanticTarget"];
+    let diagnose_overflow = target.get("diagnoseOverflow").map_or(Ok(false), |flag| {
+        flag.as_bool()
+            .ok_or("E_INPUT: diagnoseOverflow must be boolean")
+    })?;
+    if diagnose_overflow && target.get("comparePath").is_some() {
+        return Err("E_INPUT: overflow diagnosis requires a single target".into());
+    }
     let name = text(target, "method")?;
     let mut matches = symbols
         .iter()
@@ -652,13 +679,31 @@ pub(super) fn lower(
         bytes: memory(q)? / 4,
         node_bytes: 1024 + domain.keys().map(String::len).max().unwrap_or(0) as u64,
         meter,
+        diagnose_overflow,
+        rejected: None,
     };
-    let expr = context.program(&body)?;
+    let method = json!({"name":name,"symbol":symbol.id,"line":tokens[symbol.index].line,
+        "byteStart":tokens[start].byte,"byteEnd":tokens[symbol.end].end,"returnType":returns.name()});
+    let expr = match context.program(&body) {
+        Ok(expr) => expr,
+        Err(reason) => {
+            let Some(failure) = context.rejected else {
+                return Err(reason);
+            };
+            let replay = failure.replay(source, &body, &bindings, meter)?;
+            return Ok(Assessment::Rejected(json!({
+                "status":"rejected_range","reason":reason,"sourceFileSha256":hash(source.as_bytes()),
+                "method":method,"domain":domain,"bindings":bindings,"parameters":signature,
+                "overflow":replay,"workUnits":meter.spent,"activationPerformed":false,
+                "wp09Executed":false,"javaExecuted":false,"generalIntelligenceQualified":false,
+                "scope":"Original restricted Java syntax only. A conservative rejection is not proof of a runtime overflow."
+            })));
+        }
+    };
     let mut checked = lowering::check(q, &expr, &domain, meter)?;
     let result = &mut checked.document;
     result["sourceFileSha256"] = json!(hash(source.as_bytes()));
-    result["method"] = json!({"name":name,"symbol":symbol.id,"line":tokens[symbol.index].line,
-        "byteStart":tokens[start].byte,"byteEnd":tokens[symbol.end].end,"returnType":returns.name()});
+    result["method"] = method;
     result["parameters"] = signature;
     result["parameterOrder"] = json!(params.iter().map(|(name, _)| name).collect::<Vec<_>>());
     result["resolvedCalls"] = Value::Array(resolver.calls);
@@ -667,8 +712,8 @@ pub(super) fn lower(
     result["workUnits"] = json!(meter.spent);
     result["assumptions"]=json!(["Well-formed Java compilation unit; Math resolves to java.lang.Math.",
         "Pure static int/long arithmetic only. No external call resolution, class initialization, or JVM execution."]);
-    Ok(Unit {
+    Ok(Assessment::Executable(Box::new(Unit {
         compiled: checked,
         body,
-    })
+    })))
 }
