@@ -1,5 +1,8 @@
 package com.asterion.control;
 
+import java.util.Map;
+import java.util.Objects;
+
 /** Active work and retained reconciliation receipts are separate capacities. */
 final class TransferCapacityPolicy {
     // JSON offsets must be exactly representable in the Windows dashboard.
@@ -27,13 +30,17 @@ final class TransferCapacityPolicy {
             "pc_to_phone".equals(direction)?"Downloads/Asterion Control on the phone":"the original destination";
         return "Transfer result unknown. Original transfer ID retained. Check "+destination+". No automatic replay.";
     }
+    /** Admission name and size, not the possibly collision-renamed published name. */
+    record BatchMember(String name,long size){}
+    enum Observation { CURRENT, ADVANCED, CONFLICT }
     /** One retained receipt, not a budget shared by unrelated submissions. */
     static final class PollWindow {
         static final int IDLE_LIMIT=1800;
         private final String id;
-        private long total=-1,high;
-        private String direction;
-        private boolean batch,readOnly;
+        private long total=-1,high=-1;
+        private String direction,observedDigest;
+        private Map<String,BatchMember> members;
+        private boolean readOnly;
         private int pausedAttempts=-1;
 
         PollWindow(String id,boolean readOnly){this.id=id;this.readOnly=readOnly;}
@@ -58,23 +65,29 @@ final class TransferCapacityPolicy {
             return attempts;
         }
 
-        /** Only a new high-water mark with unchanged typed evidence renews
-         * observation. A first sample, replay, rollback, or phase is not proof
-         * of progress. This never establishes publication. */
-        boolean advanced(String state,Object worker,Object route,boolean multi,Object bytes,Object size){
-            if(!"transferring".equals(state)||!Boolean.TRUE.equals(worker)||
-               !("pc_to_phone".equals(route)||"phone_to_pc".equals(route))||
+        /** Compare each validated receipt with this window before presenting
+         * it. Queued receives initially report a placeholder size of zero. */
+        Observation observe(String state,Object worker,Object route,Map<String,BatchMember> manifest,
+                            Object bytes,Object size,String digest){
+            boolean multi=manifest!=null;
+            if(!("pc_to_phone".equals(route)||"phone_to_pc".equals(route))||
                !(bytes instanceof Integer||bytes instanceof Long)||
-               !(size instanceof Integer||size instanceof Long))return false;
+               !(size instanceof Integer||size instanceof Long))return Observation.CONFLICT;
             long sent=((Number)bytes).longValue(),extent=((Number)size).longValue();
-            if(sent<0||sent>extent||extent>MAX_FILE_BYTES)return false;
-            if(total<0){
-                total=extent;high=sent;direction=(String)route;batch=multi;
-                return false;
-            }
-            if(total!=extent||batch!=multi||!direction.equals(route)||sent<=high)return false;
+            if(sent<0||sent>extent||extent>MAX_FILE_BYTES||
+               (total>=0&&(total!=extent||!Objects.equals(members,manifest)||!direction.equals(route)))||
+               (observedDigest!=null&&digest!=null&&!observedDigest.equals(digest)))
+                return Observation.CONFLICT;
+            if(!Boolean.TRUE.equals(worker)||(!multi&&!"starting".equals(state)&&!"transferring".equals(state)&&
+               !"verifying".equals(state)&&!"publishing".equals(state)))return Observation.CURRENT;
+            total=extent;direction=(String)route;members=manifest;
+            if(!multi&&digest!=null)observedDigest=digest;
+            // A first sample, replay, rollback, or later phase never resets
+            // the idle budget. Only a higher typed byte count renews it.
+            if(!"transferring".equals(state)||sent<=high)return Observation.CURRENT;
+            boolean advanced=high>=0;
             high=sent;
-            return true;
+            return advanced?Observation.ADVANCED:Observation.CURRENT;
         }
     }
     static String recoveryAction(String phase,boolean staged,long actual,long recorded,long size,

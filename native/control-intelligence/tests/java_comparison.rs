@@ -67,8 +67,10 @@ fn a_single_wrong_integer_inside_a_large_interval_yields_an_executable_regressio
 
 #[test]
 fn no_sample_disagreement_is_not_a_proof_for_unsupported_nested_quotient_algebra() {
-    let a = "return (x/3)*3;";
-    let b = "return 3*(x/3);";
+    // No shared quotient term. Nested truncation does not qualify for
+    // polynomial substitution, even if the bounded behavior agrees.
+    let a = "return (x/3)/2;";
+    let b = "return x/6;";
     let large = decision(compare(a, b, -1_000_000, 1_000_000));
     assert_eq!(large["status"], "inconclusive");
     assert_eq!(large["equivalenceEstablished"], false);
@@ -153,8 +155,8 @@ fn different_guard_axes_and_order_are_partitioned_in_the_same_input_box() {
 #[test]
 fn an_unproved_first_region_cannot_mask_a_later_reproducible_difference() {
     let mut q = compare(
-        "if(x<100)return 3*(x/3); return 6;",
-        "if(x<100)return (x/3)*3; return 7;",
+        "if(x<100)return (x/3)/2; return 6;",
+        "if(x<100)return x/6; return 7;",
         -10000,
         10000,
     );
@@ -226,4 +228,167 @@ fn checked_source_execution_tracks_the_changed_helper_without_replaying_dead_cal
     assert_eq!(multiply["value"], d["witness"]["candidate"]);
     assert_eq!(trace["result"], d["witness"]["candidate"]);
     assert_eq!(d["javaExecuted"], false);
+}
+
+#[test]
+fn identical_integer_quotients_can_be_reordered_but_not_silently_substituted() {
+    for (a, b, count) in [
+        ("return (x/3)*3;", "return 3*(x/3);", 1),
+        ("return (x/3)*7+5*(x/11);", "return (x/11)*5+7*(x/3);", 2),
+        ("return (1+(x/15))*15;", "return (x/15)*15+15;", 1),
+        ("return (x/17)*(x/17);", "return 0+(x/17)*(x/17);", 1),
+    ] {
+        let d = decision(compare(a, b, -4_000_000, 4_000_000));
+        assert_eq!(d["status"], "equivalent", "{a}");
+        assert_eq!(d["evaluatedPairs"], 0);
+        let proof = &d["regions"][0];
+        assert_eq!(
+            proof["method"],
+            "exact_identity_over_shared_truncated_quotients"
+        );
+        assert_eq!(proof["atoms"].as_array().unwrap().len(), count);
+        for atom in proof["atoms"].as_array().unwrap() {
+            assert_eq!(atom["expressionSha256"].as_str().unwrap().len(), 64);
+        }
+        assert_eq!(d["comparisonRevision"].as_str().unwrap().len(), 64);
+        assert_eq!(d["authorizedForActivation"], false);
+    }
+    let unequal = decision(compare(
+        "return (x/3)*7+5*(x/11);",
+        "return (x/11)*7+5*(x/3);",
+        -4_000_000,
+        4_000_000,
+    ));
+    assert_eq!(unequal["status"], "different");
+    assert_ne!(
+        unequal["witness"]["reference"],
+        unequal["witness"]["candidate"]
+    );
+}
+
+#[test]
+fn positive_and_negative_toward_zero_quotient_edges_expose_single_tick_regressions() {
+    let period = 31_536_000_000i64;
+    let a = "return x/31536000000L;";
+    let b = "return (x+1)/31536000000L;";
+    for (before, after, lo, hi, expected) in [
+        (a, b, 0, period + 3, period - 1),
+        (a, b, -period - 3, -1, -period),
+        (
+            "return (-x)/31536000000L;",
+            "return (1-x)/31536000000L;",
+            2,
+            period + 11,
+            period,
+        ),
+        (
+            "return (3*x)/31536000000L;",
+            "return (3*x-1)/31536000000L;",
+            2,
+            period / 3 + 3,
+            period / 3,
+        ),
+    ] {
+        let d = decision(compare(before, after, lo, hi));
+        assert_eq!(d["status"], "different");
+        let w = &d["witness"];
+        assert_eq!(w["inputs"]["x"], expected);
+        assert_eq!(w["probe"]["kind"], "affine_integer_quotient_boundary");
+        assert_eq!(w["probe"]["axis"], "x");
+        assert_eq!(w["bothPackagesReplayed"], true);
+        assert_ne!(w["reference"], w["candidate"]);
+        assert_eq!(w["sourceReplay"]["reference"]["result"], w["reference"]);
+        assert_eq!(w["sourceReplay"]["candidate"]["result"], w["candidate"]);
+        assert!(d["evaluatedPairs"].as_u64().unwrap() <= 16);
+    }
+}
+
+#[test]
+fn pure_schedule_arithmetic_refactor_and_off_by_one_are_separated_without_activation() {
+    let mut q = compare("return x;", "return x;", 0, 1);
+    let source = |elapsed: &str| {
+        format!("class S{{static long next(long due,long now,int interval){{if(interval==0)return 0;long period=Math.multiplyExact(interval,60000L);if(now<due)return due;return due+period+({elapsed})*period;}}}}")
+    };
+    q["files"][0]["source"] = json!(include_str!(
+        "../../../android/app/src/main/java/com/asterion/control/AssistantSchedulePlan.java"
+    ));
+    q["files"][1]["source"] = json!(source("(now-due)/period"));
+    let due = 1_700_000_000_000i64;
+    let period = 525600i64 * 60000;
+    let t = &mut q["semanticTarget"];
+    t["method"] = json!("next");
+    t["domain"] = json!({"now":[0,due+period+17]});
+    t["bindings"] = json!({"due":due,"interval":525600});
+    let exact = decision(q.clone());
+    assert_eq!(exact["status"], "equivalent");
+    assert_eq!(
+        exact["regions"][1]["method"],
+        "exact_identity_over_shared_truncated_quotients"
+    );
+    q["files"][1]["source"] = json!(source("(now-due+1)/period"));
+    let different = decision(q);
+    assert_eq!(different["status"], "different");
+    let w = &different["witness"];
+    assert_eq!(w["inputs"]["now"], due + period - 1);
+    assert_eq!(w["reference"], due + period);
+    assert_eq!(w["candidate"], due + period * 2);
+    assert_eq!(w["probe"]["axis"], "now");
+    assert_eq!(different["authorizedForActivation"], false);
+}
+
+#[test]
+fn transition_probes_are_challenges_not_a_domain_equivalence_criterion() {
+    let d = decision(compare(
+        "return (x/3)/2;",
+        "return x/6;",
+        -4_000_000,
+        4_000_000,
+    ));
+    assert_eq!(d["status"], "inconclusive");
+    assert_eq!(d["equivalenceEstablished"], false);
+    assert_eq!(d["witness"], Value::Null);
+    assert!(d["quotientProbes"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn transition_probes_use_integer_indices_even_near_wp09_safe_limit_and_try_other_axes() {
+    let limit = 9_007_199_254_740_990i64;
+    let d = decision(compare(
+        "return x/9007199254740990L;",
+        "return (x+1)/9007199254740990L;",
+        0,
+        limit,
+    ));
+    assert_eq!(d["witness"]["inputs"]["x"], limit - 1);
+    let mut q = compare("return x;", "return x;", -100, 1_000_005);
+    q["semanticTarget"]["domain"]["y"] = json!([-1, 1]);
+    q["files"][0]["source"] =
+        json!("class S {static long amount(long x,int y){return y*(x/1000000);}}");
+    q["files"][1]["source"] =
+        json!("class S {static long amount(long x,int y){return y*((x+1)/1000000);}}");
+    let d = decision(q);
+    let w = &d["witness"];
+    assert_eq!(d["status"], "different");
+    assert_eq!(w["probe"]["axis"], "x");
+    assert_eq!(w["inputs"]["x"], 999999);
+    assert_ne!(w["inputs"]["y"], 0);
+}
+
+#[test]
+fn comparison_grant_covers_new_probes_and_proofs_not_just_compilation() {
+    for (a, b) in [
+        ("return x/7;", "return (x+1)/7;"),
+        ("return (x/3)*3;", "return 3*(x/3);"),
+    ] {
+        let mut q = compare(a, b, 0, 12);
+        // Make fresh points duplicates of explicit checks so this exact
+        // work receipt does not depend on entropy or sample collisions.
+        q["semanticTarget"]["points"] = json!((0..=12).map(|x| json!({"x":x})).collect::<Vec<_>>());
+        q["semanticTarget"]["exhaustiveLimit"] = json!(1);
+        let result = dispatch(q.clone()).unwrap();
+        let sem = &result["semantics"];
+        let spent = sem["workUnits"].as_u64().unwrap();
+        q["maximumWork"] = json!(spent - 1);
+        assert!(dispatch(q).unwrap_err().contains("E_RESOURCE"));
+    }
 }

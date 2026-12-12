@@ -275,21 +275,48 @@ public final class ControlCognitionActivity extends Activity {
         int shown=Math.min(ordered.size(),Math.max(tasksVisible,running));for(int i=0;i<shown;i++)renderTask(ordered.get(i));
         if(ordered.size()>shown)body.addView(button("Show more work ("+(ordered.size()-shown)+")",()->{tasksVisible+=40;renderBody();}));
     }
+    /** A blocked result is evidence, not necessarily resumable work. Review
+     * remains available even when a control would be ignored or lose an
+     * uncertain outcome that still needs reconciliation. */
+    record TaskControls(String primary,String requested,boolean cancel){
+        static TaskControls from(JSONObject task){
+            String status=task.optString("status"),reason=task.optString("reason");
+            if(!(task.opt("id") instanceof String id)||id.isBlank()
+                    ||!("queued".equals(status)||"running".equals(status)||"paused".equals(status)||"blocked".equals(status))
+                    ||"reconciliation_required".equals(reason)||"durability_uncertain".equals(reason))
+                return new TaskControls("","",false);
+            String requested=task.optString("requestedControl");
+            if(!requested.isBlank()||task.optBoolean("deletionPending"))
+                return new TaskControls("",requested,!"cancel".equals(requested)&&!task.optBoolean("deletionPending"));
+            boolean incomplete=task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+            boolean waiting="blocked".equals(status)&&(!"device_admission".equals(task.optString("blockKind"))
+                ||"dependency_unsatisfied".equals(reason));
+            String action=incomplete||waiting?"":"paused".equals(status)?"resume":"pause";
+            return new TaskControls(action,"",true);
+        }
+    }
     private void renderTask(JSONObject task){
         String id=task.optString("id"),status=task.optString("status","unknown"),objective=task.optString("objective",task.optString("title","Native task"));LinearLayout c=card(objective,"");LinearLayout row=DesignSystem.horizontal(this);
         int color=terminal(status)?("completed".equals(status)||"succeeded".equals(status)?DesignSystem.TEAL:DesignSystem.WARNING):"running".equals(status)?DesignSystem.PURPLE:DesignSystem.MUTED;row.addView(DesignSystem.pill(this,human(status),color));
         JSONObject request=task.optJSONObject("request");String operation=task.optString("operation",request==null?"":request.optString("operation",request.optString("op")));
         TextView type=text(operationLabel(operation),12,DesignSystem.MUTED,false);type.setPadding(dp(10),0,0,0);row.addView(type,new LinearLayout.LayoutParams(0,-2,1));gap(c,10);c.addView(row);
-        String problem=task.optString("error",task.optString("blocker",task.optString("reason","")));if(!problem.isBlank()&&!"null".equals(problem)){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
+        String problem=switch(task.optString("reason")){
+            case "reconciliation_required" -> "The outcome needs independent verification. Review the evidence before taking another action.";
+            case "durability_uncertain" -> "The final state could not be saved. Review the evidence before taking another action.";
+            default -> task.optString("error",task.optString("blocker",task.optString("reason","")));
+        };
+        if(!problem.isBlank()&&!"null".equals(problem)){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
         JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
         Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(summary(result,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
         gap(c,12);HorizontalScrollView actionsScroll=new HorizontalScrollView(this);actionsScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=DesignSystem.horizontal(this);
-        if(!terminal(status)){
-            boolean paused="paused".equals(status);String requested=task.optString("requestedControl");
-            if(requested.isBlank())addAction(actions,paused?"Resume":"Pause",()->taskAction(id,paused?"resume":"pause"));else{TextView pending=text(human(requested)+" requested",13,DesignSystem.MUTED,false);pending.setPadding(dp(8),0,dp(8),0);actions.addView(pending);}
-            addAction(actions,"Cancel",()->new AlertDialog.Builder(this).setTitle("Cancel this task?").setMessage("Completed evidence is retained. The task receives a cancellation request and releases its working resources when it reaches a safe checkpoint.")
-                .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
+        TaskControls controls=TaskControls.from(task);
+        if(!controls.primary().isBlank())addAction(actions,human(controls.primary()),()->taskAction(id,controls.primary()));
+        if(!controls.requested().isBlank()){
+            TextView pending=text(human(controls.requested())+" requested",13,DesignSystem.MUTED,false);
+            pending.setPadding(dp(8),0,dp(8),0);actions.addView(pending);
         }
+        if(controls.cancel())addAction(actions,"Cancel",()->new AlertDialog.Builder(this).setTitle("Cancel this task?").setMessage("Completed evidence is retained. The task receives a cancellation request and releases its working resources when it reaches a safe checkpoint.")
+            .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
         if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->showResult(objective,result));addAction(actions,"Evidence",()->showEvidence(objective,task));actionsScroll.addView(actions);c.addView(actionsScroll);card(c);
     }
     private void addAction(LinearLayout row,String title,Runnable action){LinearLayout.LayoutParams p=lp(-2,48);p.rightMargin=dp(8);row.addView(button(title,action),p);}

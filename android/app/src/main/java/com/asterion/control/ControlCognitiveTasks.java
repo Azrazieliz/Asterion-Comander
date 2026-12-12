@@ -142,7 +142,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             // Pausing an objective that already stopped for missing evidence
             // must not turn a later resume into a retry of the same evidence.
             boolean evidenceBlocked="blocked".equals(task.optString("status"))&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
-            if(!terminal(task)&&!(evidenceBlocked&&"pause".equals(control)))mutateLocked(()->{
+            // A normal pause/cancel acknowledgement cannot settle an unknown
+            // outcome. Preserve the checkpoint for independently verified reconciliation.
+            boolean reconciliationBlocked="blocked".equals(task.optString("status"))&&"reconciliation_required".equals(task.optString("reason"));
+            if(!terminal(task)&&!reconciliationBlocked&&!(evidenceBlocked&&"pause".equals(control)))mutateLocked(()->{
                 if(active.containsKey(id)){
                     if(!"cancel".equals(task.optString("requestedControl")))task.put("requestedControl",control).put("reason",control+"_requested");
                 }else task.put("status","pause".equals(control)?"paused":"cancelled").put("reason","owner_"+control).put("requestedControl","");

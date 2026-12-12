@@ -156,7 +156,11 @@ public final class ControlCognitiveTasksTest {
             invocations.incrementAndGet();e.checkpoint(new JSONObject().put("submission","outcome_unknown"));throw new java.io.IOException("Network broke after side effect");
         },codec())){
             tasks.setExecutionAvailable(true);tasks.updateHealth(health());tasks.submit(specification("transfer","host.transfer",false));JSONObject blocked=awaitState(tasks,"transfer","blocked");check(blocked.getString("reason").equals("reconciliation_required"),"Uncertain side effect treated as safe failure");
-            tasks.resume("transfer");Thread.sleep(20);check(invocations.get()==1,"Resume replayed uncertain effect");
+            for(JSONObject unchanged:new JSONObject[]{tasks.pause("transfer"),tasks.cancel("transfer"),tasks.resume("transfer")}){
+                check(unchanged.getString("status").equals("blocked")&&unchanged.getString("reason").equals("reconciliation_required"),"Ordinary control replaced unresolved reconciliation");
+                check(unchanged.getJSONObject("checkpoint").getString("submission").equals("outcome_unknown"),"Ordinary control lost checkpoint evidence");
+            }
+            Thread.sleep(20);check(invocations.get()==1,"Ordinary controls replayed uncertain effect");
             boolean rejected=false;try{tasks.reconcile("transfer",new JSONObject().put("completed",true),false);}catch(IllegalArgumentException expected){rejected=true;}check(rejected,"Candidate self-report replaced independent reconciliation authority");
             tasks.setReceiptVerifier((request,receipt)->receipt.optString("independentPostcondition").equals("checked-remote-object-42"));rejected=false;
             try{tasks.reconcile("transfer",new JSONObject().put("completed",true),false);}catch(IllegalArgumentException expected){rejected=true;}check(rejected,"Unverified receipt accepted");

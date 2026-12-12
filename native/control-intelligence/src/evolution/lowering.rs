@@ -9,6 +9,7 @@ use num_traits::ToPrimitive;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+pub(crate) mod affine;
 mod comparison;
 pub(crate) use comparison::compare;
 

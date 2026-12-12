@@ -3200,7 +3200,8 @@ public final class MainActivity extends Activity {
           return;
         }
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
-        String batchSummary="batch".equals(job.optString("kind"))?TransferReceiptCodec.summarizeBatch(job):null;
+        TransferReceiptCodec.Batch batch="batch".equals(job.optString("kind"))?TransferReceiptCodec.batch(job):null;
+        String batchSummary=batch==null?null:batch.summary();
         runOnUiThread(()->{
           if(!transferPollCurrent(id,attempts+1,generation,window))return;
           if(!id.equals(job.opt("id"))){
@@ -3225,15 +3226,17 @@ public final class MainActivity extends Activity {
           boolean inconsistent=batchSummary==null
             ?file==null||id.equals(prefs.getString("last_batch_id",""))
             :!expected.isEmpty()&&!expected.equals(job.opt("direction"));
-          if(inconsistent){
-            transferStatus("completed".equals(state)?"Completion receipt incomplete: file publication not verified.":
+          TransferCapacityPolicy.Observation observation=inconsistent?TransferCapacityPolicy.Observation.CONFLICT:
+            window.observe(state,workerActive,file==null?job.opt("direction"):file.direction,
+              batch==null?null:batch.members(),job.opt("bytes_sent"),job.opt("size"),file==null?null:file.digest);
+          if(observation==TransferCapacityPolicy.Observation.CONFLICT){
+            transferStatus(!inconsistent?"Receipt conflicts with earlier progress. Checking the original transfer receipt.":
+              "completed".equals(state)?"Completion receipt incomplete: file publication not verified.":
               "Transfer progress unconfirmed. Checking the original receipt.");
             handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),Math.min(10000L,1500L+attempts*250L));
             return;
           }
-          boolean advanced=window.advanced(state,workerActive,job.opt("direction"),batchSummary!=null,
-            job.opt("bytes_sent"),job.opt("size"));
-          int next=advanced&&retainedReadAllowed(id)?0:attempts+1;
+          int next=observation==TransferCapacityPolicy.Observation.ADVANCED&&retainedReadAllowed(id)?0:attempts+1;
           if(batchSummary!=null){
             if(retained)prefs.edit().putString("last_batch_id",id).putBoolean("transfer_submission_uncertain",false).apply();
             if(!job.optBoolean("worker_active",false)){

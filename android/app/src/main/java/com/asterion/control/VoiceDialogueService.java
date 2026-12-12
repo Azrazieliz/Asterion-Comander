@@ -90,9 +90,17 @@ public final class VoiceDialogueService extends Service {
   private volatile boolean speakerPlaybackCompleted=false;
   private final VoiceTransportPolicy.Startup startup=new VoiceTransportPolicy.Startup();
   private Runnable startupDeadline;
+  private static final String PHONE_TEST_ID="selftest-[a-f0-9-]{36}";
   private volatile String testRequestId="",testReceiptJson="{}";
+  private boolean testOpen;
   private void testReceipt(String id,String status,String problem){
-    if(!id.equals(testRequestId))return;
+    if(!testOpen||!id.equals(testRequestId))return;
+    // The global phase can subsequently change without a new question ID
+    // (for example enabling wake or a failed Talk). Keep the first terminal
+    // result for the phone's monitor until a distinct TEST is admitted.
+    if("answered".equals(status)||"failed".equals(status)||"permission_required".equals(status)||
+        "unavailable".equals(status)||"rejected".equals(status)||"interrupted".equals(status))
+      testOpen=false;
     try{
       boolean current=id.equals(questionId);
       JSONObject receipt=new JSONObject().put("id",id).put("phase",status).put("error",problem)
@@ -104,7 +112,7 @@ public final class VoiceDialogueService extends Service {
         .put("system_speech_explicitly_allowed",systemSpeechAllowed(this))
         .put("audio_timing",audioTrace.report(id,android.os.SystemClock.elapsedRealtime()));
       testReceiptJson=receipt.toString();
-    }catch(Exception ignored){}
+    }catch(Exception unavailable){testReceiptJson="{}";}
   }
   private volatile String recognizerBackend="none";
   private final ExecutorService voiceControlWorker=Executors.newSingleThreadExecutor();
@@ -370,7 +378,7 @@ public final class VoiceDialogueService extends Service {
     releaseTimedWake(speechWakeLock);
   }
   private synchronized void localVoiceTest(String id){
-    if(active!=this||ownerStopping||id.isEmpty()||!id.equals(testRequestId))return;
+    if(active!=this||ownerStopping||!testOpen||id.isEmpty()||!id.equals(testRequestId))return;
     try{
       if(!VoiceTransportPolicy.canInterrupt(!pendingOwnerSpeech.isEmpty(),voiceRequestDispatching.get(),
           nativeVoiceBusy,PendingVoiceStore.requiresReview(this))||ownerCommandMode||
@@ -386,7 +394,7 @@ public final class VoiceDialogueService extends Service {
       // Even without an installed offline speech pack, TEST must exercise the
       // speaker and then report the *specific* missing microphone prerequisite.
       if(recognitionAvailable()){
-        ask(prompt,locale,id);
+        admitQuestion(prompt,locale,id);
       }else{
         resetAudioEvidence();
         question=prompt;questionId=id;transcript="";consumed=true;listeningLocale=locale;
@@ -462,7 +470,7 @@ public final class VoiceDialogueService extends Service {
   private synchronized void state(String value,String message){
     audioTrace.admit(questionId,android.os.SystemClock.elapsedRealtime());
     phase=value;error=message;updatedAt=System.currentTimeMillis();
-    if(questionId.equals(testRequestId)&&!testRequestId.isEmpty())testReceipt(questionId,value,message);
+    if(testOpen&&questionId.equals(testRequestId))testReceipt(questionId,value,message);
     if("answered".equals(value)||"failed".equals(value)||"acknowledged".equals(value)
         ||"ready".equals(value)||"delivered".equals(value)
         ||"awaiting_device".equals(value)||"ambient_ready".equals(value)||"permission_required".equals(value)) {
@@ -596,14 +604,16 @@ public final class VoiceDialogueService extends Service {
       enqueueVoiceStartup(VoiceTransportPolicy.Startup.Kind.TALK,"");
     }else if(intent!=null&&"TEST".equals(intent.getAction())){
       String requested=intent.getStringExtra("test_id");
-      if(requested==null||!requested.matches("selftest-[a-f0-9-]{36}"))requested="selftest-"+UUID.randomUUID();
-      if(!requested.equals(testRequestId)){
-        VoiceTransportPolicy.Startup.Attempt pending=startup.pending();
-        // Keep the first test's receipt attached until it resolves.
-        if((pending==null||pending.kind()!=VoiceTransportPolicy.Startup.Kind.TEST)&&
-           !(questionId.equals(testRequestId)&&canInterruptCurrentAudio())){
-          testRequestId=requested;testReceipt(requested,"initializing","");
-          enqueueVoiceStartup(VoiceTransportPolicy.Startup.Kind.TEST,requested);
+      if(requested==null||!requested.matches(PHONE_TEST_ID))requested="selftest-"+UUID.randomUUID();
+      synchronized(this){
+        if(!requested.equals(testRequestId)){
+          VoiceTransportPolicy.Startup.Attempt pending=startup.pending();
+          // A pending Talk is not an in-progress TEST, even when both IDs
+          // are still empty. Its busy rejection must reach the test monitor.
+          if(!testOpen&&(pending==null||pending.kind()!=VoiceTransportPolicy.Startup.Kind.TEST)){
+            testRequestId=requested;testOpen=true;testReceipt(requested,"initializing","");
+            enqueueVoiceStartup(VoiceTransportPolicy.Startup.Kind.TEST,requested);
+          }
         }
       }
     }else if(!speakerInitializationFinished&&"stopped".equals(phase))state("initializing","");
@@ -699,6 +709,13 @@ public final class VoiceDialogueService extends Service {
     return ask(text,locale,"");
   }
   synchronized JSONObject ask(String text,String locale,String requestId)throws Exception {
+    // Reject the exact phone namespace before retries, wake cancellation or
+    // any audio work. Only localVoiceTest may admit one of these IDs.
+    if(requestId!=null&&requestId.matches(PHONE_TEST_ID))
+      throw new IllegalArgumentException("Question identifier reserved for a phone voice test");
+    return admitQuestion(text,locale,requestId);
+  }
+  private JSONObject admitQuestion(String text,String locale,String requestId)throws Exception {
     if(active!=this||ownerStopping)throw new IllegalStateException("Enable voice questions from the phone first");
     if(startup.pending()!=null)throw new IllegalStateException("Wait for the foreground audio request to start");
     if(!speakerReady)throw new IllegalStateException("Android speaker not ready");
@@ -737,7 +754,7 @@ public final class VoiceDialogueService extends Service {
     return new JSONObject().put("ok",true).put("question_id",id).put("phase","speaking");
   }
   synchronized JSONObject acknowledge(String id)throws Exception {
-    if(id==null||!id.equals(questionId)||!"answered".equals(phase))
+    if(id==null||!id.equals(questionId)||!"answered".equals(phase)||consumed)
       throw new IllegalStateException("No completed voice answer with this question ID");
     consumed=true;
     transcript="";question="";
@@ -1053,10 +1070,11 @@ public final class VoiceDialogueService extends Service {
           }
           boolean command=ownerCommandMode;
           ownerCommandMode=false;
-          if(id.equals(testRequestId)){consumed=true;command=false;}
+          boolean localTest=testOpen&&id.equals(testRequestId);
+          if(localTest){consumed=true;command=false;}
           state(transcript.isEmpty()?"failed":command?"processing":"answered",
             transcript.isEmpty()?"No recognized speech":"");
-          if(id.equals(testRequestId)&&ambientEnabled)scheduleAmbient(1500L);
+          if(localTest&&ambientEnabled)scheduleAmbient(1500L);
           if(command&&!transcript.isEmpty()){
             releaseAudioFocus();
             releaseCpuForExchange();

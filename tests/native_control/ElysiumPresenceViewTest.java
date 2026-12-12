@@ -215,6 +215,31 @@ public final class ElysiumPresenceViewTest {
         check(quiet.equals(draw(view))&&view.delayed==delayed,"quiet keeps placement live without extra animation");
     }
 
+    private static void projection(JSONObject affect) throws Exception {
+        JSONObject source=new JSONObject().put("text","synthetic fixture only");
+        JSONObject task=new JSONObject().put("status","running").put("objective","synthetic work");
+        JSONObject state=new JSONObject().put("affect",new JSONObject(affect.toString()))
+            .put("tasks",new JSONArray().put(task)).put("sources",new JSONArray().put(source));
+        ElysiumPresenceView.Frame pending=ElysiumPresenceView.project(state);
+        for(var field:ElysiumPresenceView.Frame.class.getRecordComponents()){
+            Class<?> type=field.getType();
+            check(type==ControlAffect.Presence.class||type==ControlAffect.Motion.class||type.isEnum(),
+                "no retained work or source objects in the pending frame");
+        }
+        source.put("text","different source");task.put("objective","different task");
+        check(pending.equals(ElysiumPresenceView.project(state)),"unrelated private text is not part of the pose");
+        state.getJSONObject("affect").getJSONObject("expression").put("valence",-1);
+        task.put("status","completed");
+        ElysiumPresenceView view=new ElysiumPresenceView(new Context());
+        view.bindFrame(pending,true);
+        check(view.getContentDescription().toString().contains("active work")&&view.delayed==0,
+            "work frozen on read, quiet selected at delivery");
+        check(draw(view).equals(pose(affect,true,true,true)),"queued pose cannot alias an updated snapshot");
+        view.bindSnapshot(state,true);
+        check(view.getContentDescription().toString().contains("available")&&!draw(view).equals(pose(affect,true,true,true)),
+            "a fresh projection receives the newer state");
+    }
+
     private static void quietSwitch(JSONObject affect) throws Exception {
         ElysiumPresenceView view=new ElysiumPresenceView(new Context());
         JSONObject state=new JSONObject().put("affect",affect).put("tasks",new JSONArray()
@@ -308,6 +333,7 @@ public final class ElysiumPresenceViewTest {
             "deleting sole experience restores initial expression");
         temperament(store,directory,key);
         simultaneousFeedback();
+        projection(affect);
         quietSwitch(affect);
         context(affect);
         balance(affect);

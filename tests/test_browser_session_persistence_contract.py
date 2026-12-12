@@ -157,9 +157,10 @@ def test_remove_history_confirms_the_exact_route_and_returns_to_the_existing_fil
     assert "if(!dialog.isShowing())return;" in manage and "else run();" in manage
     remove = area(source, "private void confirmRemoveSavedPage(", "private static int selectedHistoryVisit(")
     assert '.setMessage(name+"\\n"+url)' in remove and "showEntryList(" not in remove
-    assert remove.index("selectedHistoryVisit(old,reviewed,url)") < remove.index("if(history&&visit<0)")
-    assert remove.index("if(history&&visit<0)") < remove.index("browserPrefs.edit()")
-    assert "if(!selected)next.put(old.opt(i));" in remove and "finally{refresh.run();}" in remove
+    assert "history?selectedHistoryVisit(old,reviewed,url):selectedBookmark(old,url,name)" in remove
+    assert remove.index("selectedHistoryVisit(old,reviewed,url)") < remove.index("if(selected<0)")
+    assert remove.index("if(selected<0)") < remove.index("if(i!=selected)next.put(old.opt(i));") < remove.index("browserPrefs.edit()")
+    assert "finally{refresh.run();}" in remove
 
 
 def run_json_fixture(tmp_path, name, program):
@@ -273,6 +274,120 @@ class HomeThumbnails {
             throw new AssertionError("Rebuilt Home no longer captures a preview");
     }
     public static void main(String[] args){new HomeThumbnails().check();}
+}
+""")
+
+
+def test_save_bookmark_never_evicts_or_overwrites_an_existing_shortcut(tmp_path):
+    source = SRC.read_text(encoding="utf-8")
+    start = source.index("private boolean saveBookmark(")
+    save = source[start:source.index("private void showSavedPages()", start)]
+    run_json_fixture(tmp_path, "BookmarkSave", """
+import org.json.*;
+class BookmarkSave {
+    static final String START="about:blank", BASE="https://reader.example.test/book?page=";
+    BookmarkSave browserPrefs=this;
+    String saved,message;
+    int writes,invalidations,icons;
+    String getString(String key,String fallback){return saved;}
+    BookmarkSave edit(){return this;}
+    BookmarkSave putString(String key,String text){saved=text;return this;}
+    boolean commit(){writes++;return true;}
+    String safeSessionUrl(String url){return url;}
+    Object current(){return this;}
+    String currentBookmarkIcon(Object tab,String url){icons++;return "new";}
+    void invalidateHomePreviews(){invalidations++;}
+    void notice(String text){message=text;}
+""" + save + """
+    void check(JSONArray rows,int page,boolean accept)throws Exception{
+        String before=saved=rows.toString();
+        if(saveBookmark(BASE+page,"Generated title")!=accept||writes!=(accept?1:0)||
+           icons!=writes||invalidations!=writes||message==null||"Bookmark saved".equals(message)!=accept)
+            throw new AssertionError("Unexpected save result at "+rows.length()+" entries, page "+page);
+        if(!accept){
+            if(!saved.equals(before))throw new AssertionError("Changed an existing entry");
+            return;
+        }
+        JSONArray result=new JSONArray(saved),tail=new JSONArray();
+        for(int i=1;i<result.length();i++)tail.put(result.opt(i));
+        if(!(BASE+page).equals(result.getJSONObject(0).getString("url"))||!tail.toString().equals(before))
+            throw new AssertionError("Existing entries lost or reordered");
+    }
+    public static void main(String[] args)throws Exception{
+        JSONArray rows=new JSONArray();
+        for(int i=0;i<99;i++)rows.put(new JSONObject().put("url",BASE+i).put("title","Custom "+i).put("icon_png","old"));
+        new BookmarkSave().check(rows,99,true);
+        new BookmarkSave().check(rows,98,false);
+        rows.put(new JSONObject().put("url",BASE+99));
+        new BookmarkSave().check(rows,100,false);
+        new BookmarkSave().check(rows,99,false);
+        new BookmarkSave().check(rows.put("legacy"),101,false);
+        new BookmarkSave().check(new JSONArray().put(JSONObject.NULL).put("legacy"),1,true);
+    }
+}
+""")
+
+
+def test_bookmark_remove_confirmation_requires_one_unchanged_reviewed_destination(tmp_path):
+    source = SRC.read_text(encoding="utf-8")
+    start = source.index("private void confirmRemoveSavedPage(")
+    remove = source[start:source.index("private void editBookmark(", start)]
+    start = source.index("private String entryTitle(")
+    title = source[start:source.index("private String entrySubtitle(", start)]
+    run_json_fixture(tmp_path, "BookmarkRemoval", """
+import org.json.*;
+class BookmarkRemoval {
+    static final String A="https://reader.example.test/book?page=1",
+        B="https://reader.example.test/book?page=2",START="about:blank";
+    String pageUrl=B,privateProfile,saved,feedback;
+    int active,writes,invalidated,refreshed;
+    interface Click { void run(Object d,int w); }
+    Click approve;
+    static class AlertDialog {
+        static class Builder {
+            BookmarkRemoval owner;
+            Builder(BookmarkRemoval owner){this.owner=owner;}
+            Builder setTitle(String text){return this;}
+            Builder setMessage(String text){return this;}
+            Builder setPositiveButton(String label,Click yes){owner.approve=yes;return this;}
+            Builder setNegativeButton(String label,Click no){return this;}
+            void show(){}
+        }
+    }
+    BookmarkRemoval browserPrefs=this;
+    BookmarkRemoval current(){return this;}
+    BookmarkRemoval edit(){return this;}
+    BookmarkRemoval putString(String key,String text){saved=text;return this;}
+    boolean commit(){writes++;return true;}
+    void invalidateHomePreviews(){invalidated++;}
+    void showTab(int i){throw new AssertionError("Unexpected navigation");}
+    void notice(String text){feedback=text;}
+    String entryHost(String url){return "reader.example.test";}
+    JSONArray storedPages(String key)throws Exception{return new JSONArray(saved);}
+""" + title + remove + """
+    void check(JSONArray rows,boolean accepted)throws Exception{
+        JSONObject selected=new JSONObject().put("url",A).put("title","One");
+        saved=new JSONArray().put(selected).toString();
+        confirmRemoveSavedPage("bookmarks",A,"One",null,()->refreshed++);
+        String before=rows.toString();saved=before;
+        approve.run(null,0);
+        if(writes!=(accepted?1:0)||invalidated!=writes||refreshed!=1||accepted!="Page removed".equals(feedback))
+            throw new AssertionError("Incorrect confirmation outcome for "+before);
+        if(!accepted&&!before.equals(saved))throw new AssertionError("Replaced a changed bookmark");
+        if(accepted&&!saved.equals(new JSONArray().put(rows.getJSONObject(0)).toString()))
+            throw new AssertionError("Wrong bookmark removed");
+    }
+    public static void main(String[] args)throws Exception{
+        JSONObject first=new JSONObject().put("url",A).put("title","One");
+        JSONObject other=new JSONObject().put("url",B).put("title","One").put("icon_png","kept");
+        JSONObject renamed=new JSONObject().put("url",A).put("title","Different");
+        new BookmarkRemoval().check(new JSONArray().put(other).put(first.put("icon_png","updated")),true);
+        new BookmarkRemoval().check(new JSONArray().put(other),false);
+        new BookmarkRemoval().check(new JSONArray().put(renamed).put(other),false);
+        new BookmarkRemoval().check(new JSONArray().put(first).put(other).put(first),false);
+        new BookmarkRemoval().check(new JSONArray().put(first).put(other).put(renamed),false);
+        new BookmarkRemoval().check(new JSONArray().put(renamed).put(other).put(first),false);
+    }
 }
 """)
 

@@ -85,7 +85,25 @@ public final class AssistantCalculatorTest {
         rejects("0.00000000001^100"); // Nonzero, outside the magnitude limit.
         rejects("10000000000^100");
     }
+    private static void superscriptBoundaries(){
+        for(String question:new String[]{"2²³ = 8388608","Is 2³² equal to 4294967296?",
+                "(-2)²³ = -8388608","2² × 2³ = 32","2^3^2 = 512","2^3² = 512"}){
+            AssistantCalculator.DirectReceipt receipt=AssistantCalculator.directQuestion(question);
+            if(receipt==null||!receipt.verified||!receipt.answer.contains("Yes. "))
+                throw new AssertionError("Power was misread: "+question);
+        }
+        for(String malformed:new String[]{"2²3","2³.0","2²²²"}){
+            AssistantCalculator.DirectReceipt receipt=AssistantCalculator.directQuestion("Calculate "+malformed);
+            if(receipt==null||receipt.verified||!receipt.answer.contains("No result was certified"))
+                throw new AssertionError("Mixed or out-of-range power was certified: "+malformed);
+        }
+        AssistantCalculator.DirectReceipt sentence=AssistantCalculator.directQuestion("Calculate 2².");
+        if(sentence==null||!sentence.verified||!sentence.answer.startsWith("**4**"))
+            throw new AssertionError("An existing sentence-final square stopped working");
+        if(AssistantCalculator.looksDirect("2⁴ = 16"))throw new AssertionError("Unsupported superscript admitted");
+    }
     public static void main(String[] args){
+        superscriptBoundaries();
         literalPrecision();
         zeroMagnitude();
         equal("0.3",AssistantCalculator.calculate("0.1+0.2"));

@@ -21,6 +21,32 @@ public final class ControlCognitivePresentationHarness {
         require(direction.length()<=256&&!direction.contains("Direction 1:")&&direction.contains("complete evidence"),
             "A partial solution direction was exposed");
     }
+    private static void linearColumnIdentity()throws Exception{
+        // The equation form and solver both accept "x x" for two independent columns.
+        JSONObject result=new JSONObject().put("schema","asterion.control.exact-linear-result/1")
+            .put("status","unique").put("names",new JSONArray().put("x").put("x"))
+            .put("particular",new JSONArray().put("-1/3").put("2/3"));
+        JSONObject wrapped=new JSONObject().put("ok",true).put("result",result);
+        String before=wrapped.toString(),text=ControlCognitivePresentation.render(wrapped);
+        require(text.equals("Unique exact solution\nColumn 1 (\"x\") = -1/3\nColumn 2 (\"x\") = 2/3\n"),
+            "A unique solution assigned two different values to the same visible variable");
+        require(before.equals(wrapped.toString()),"Disambiguating columns mutated the solver output");
+        result.put("names",new JSONArray().put("x").put("X"));
+        require(ControlCognitivePresentation.render(result).equals("Unique exact solution\nx = -1/3\nX = 2/3\n"),
+            "Distinct case-sensitive names were unnecessarily relabeled");
+        result.put("status","underdetermined").put("names",new JSONArray().put("x").put("x").put("x [2]"))
+            .put("particular",new JSONArray().put("1/3").put("0").put("0"))
+            .put("nullspace",new JSONArray().put(new JSONArray().put("-1").put("1").put("0"))
+                .put(new JSONArray().put("-1").put("0").put("1")));
+        text=ControlCognitivePresentation.render(result,1200);
+        require(text.contains("Column 1 (\"x\") = 1/3\nColumn 2 (\"x\") = 0\nColumn 3 (\"x [2]\") = 0\n")&&
+            text.contains("Direction 1: Column 1 (\"x\") = -1, Column 2 (\"x\") = 1, Column 3 (\"x [2]\") = 0\n")&&
+            text.contains("Direction 2: Column 1 (\"x\") = -1, Column 2 (\"x\") = 0, Column 3 (\"x [2]\") = 1\n"),
+            "Particular and nullspace coordinates did not share the same column identity");
+        result.put("names",new JSONArray().put("").put("a\nb").put("z"));
+        require(ControlCognitivePresentation.render(wrapped).contains("Column 1 (\"\") = 1/3\nColumn 2 (\"a\\nb\") = 0\n"),
+            "A blank or multiline column name broke the assignment boundaries");
+    }
     private static void hypothesisLabels()throws Exception{
         JSONObject observation=new JSONObject().put("proof","sensor").put("hypothetical",false);
         JSONObject assumption=new JSONObject().put("proof","forecast").put("hypothetical",true);
@@ -179,6 +205,7 @@ public final class ControlCognitivePresentationHarness {
             "A failed response displayed the nested result as successful");
     }
     public static void main(String[] args)throws Exception{
+        linearColumnIdentity();
         sourcePreviews();
         distinctQueries();
         blockedResults();

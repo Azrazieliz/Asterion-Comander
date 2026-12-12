@@ -1,4 +1,5 @@
 package com.asterion.control;
+import java.util.Map;
 public final class TransferCapacityPolicyTest {
     public static void main(String[] args){
         for(String phase:new String[]{"receiving","verifying","publishing","unknown"})
@@ -37,6 +38,8 @@ public final class TransferCapacityPolicyTest {
             monitorChecks++;
         }
         checkPollWindow();
+        checkObservationBinding();
+        checkBatchIdentity();
         checkVisibility();
         checkUnconfirmedReceipt();
         System.out.println("Transfer capacity and restart reconciliation: 21 assertions passed; "+
@@ -59,28 +62,84 @@ public final class TransferCapacityPolicyTest {
             throw new AssertionError("Restored status check allowed an update prompt");
         for(String route:new String[]{"pc_to_phone","phone_to_pc"})for(boolean batch:new boolean[]{false,true}){
             window=new TransferCapacityPolicy.PollWindow(id,false);
-            if(window.advanced("transferring",true,route,batch,1,10)||
-               !window.advanced("transferring",true,route,batch,2L,10L))
+            if(advanced(window,"transferring",true,route,batch,1,10)||
+               !advanced(window,"transferring",true,route,batch,2L,10L))
                 throw new AssertionError("Expected two matching samples with increasing bytes");
             String otherRoute=route.equals("pc_to_phone")?"phone_to_pc":"pc_to_phone";
-            if(window.advanced("transferring",true,route,batch,1,10)||
-               window.advanced("transferring",true,route,batch,2,10)||
-               window.advanced("transferring",true,route,!batch,3,10)||
-               window.advanced("transferring",true,otherRoute,batch,3,10)||
-               window.advanced("transferring",true,route,batch,3,11)||
-               window.advanced("transferring",false,route,batch,3,10)||
-               window.advanced("transferring","true",route,batch,3,10)||
-               window.advanced("completed",true,route,batch,3,10))
+            if(advanced(window,"transferring",true,route,batch,1,10)||
+               advanced(window,"transferring",true,route,batch,2,10)||
+               advanced(window,"transferring",true,route,!batch,3,10)||
+               advanced(window,"transferring",true,otherRoute,batch,3,10)||
+               advanced(window,"transferring",true,route,batch,3,11)||
+               advanced(window,"transferring",false,route,batch,3,10)||
+               advanced(window,"transferring","true",route,batch,3,10)||
+               advanced(window,"completed",true,route,batch,3,10))
                 throw new AssertionError("Unrelated state extended the monitor");
             for(Object invalid:new Object[]{null,true,"3",3.0,3.5,-1,11,Long.MAX_VALUE}){
-                if(window.advanced("transferring",true,route,batch,invalid,10)||
-                   window.advanced("transferring",true,route,batch,3,invalid))
+                if(advanced(window,"transferring",true,route,batch,invalid,10)||
+                   advanced(window,"transferring",true,route,batch,3,invalid))
                     throw new AssertionError("Invalid byte counts extended the monitor");
             }
-            if(!window.advanced("transferring",true,route,batch,3,10))
+            if(!advanced(window,"transferring",true,route,batch,3,10))
                 throw new AssertionError("Malformed observations poisoned later progress");
         }
         System.out.println("Bounded same-ID receipt continuation: ownership and progress checks passed");
+    }
+    private static boolean advanced(TransferCapacityPolicy.PollWindow window,String state,Object worker,
+                                    Object direction,boolean batch,Object sent,Object size){
+        var files=batch?Map.of("1".repeat(32),new TransferCapacityPolicy.BatchMember("sample.bin",10)):null;
+        return window.observe(state,worker,direction,files,sent,size,null)==TransferCapacityPolicy.Observation.ADVANCED;
+    }
+    private static void checkObservationBinding(){
+        String id="a".repeat(32),sha="b".repeat(64),other="c".repeat(64);
+        for(String route:new String[]{"pc_to_phone","phone_to_pc"}){
+            TransferCapacityPolicy.PollWindow window=new TransferCapacityPolicy.PollWindow(id,true);
+            if(window.observe("queued",true,route,null,0,0,null)!=TransferCapacityPolicy.Observation.CURRENT||
+               window.observe("transferring",true,route,null,1,7,sha)!=TransferCapacityPolicy.Observation.CURRENT)
+                throw new AssertionError("Queued placeholder locked the file extent");
+            if(window.observe("transferring",true,route,null,6,7,other)!=TransferCapacityPolicy.Observation.CONFLICT||
+               window.observe("completed",false,route,null,8,8,sha)!=TransferCapacityPolicy.Observation.CONFLICT||
+               window.observe("completed",false,route,null,7,7,other)!=TransferCapacityPolicy.Observation.CONFLICT||
+               window.observe("completed",false,route,manifest(),7,7,null)!=TransferCapacityPolicy.Observation.CONFLICT)
+                throw new AssertionError("Conflicting progress or publication accepted");
+            if(window.observe("transferring",true,route,null,2,7,sha)!=TransferCapacityPolicy.Observation.ADVANCED||
+               window.observe("completed",false,route,null,7,7,sha)!=TransferCapacityPolicy.Observation.CURRENT)
+                throw new AssertionError("Changed evidence poisoned the original progress window");
+            window=new TransferCapacityPolicy.PollWindow(id,true);
+            window.observe("verifying",true,route,null,7,7,sha);
+            if(window.observe("completed",false,route,null,7,7,other)!=TransferCapacityPolicy.Observation.CONFLICT)
+                throw new AssertionError("Verification digest changed");
+            window=new TransferCapacityPolicy.PollWindow(id,true);
+            window.observe("transferring",true,route,manifest(),1,7,null);
+            if(window.observe("completed",false,route,manifest(),15,15,null)!=TransferCapacityPolicy.Observation.CONFLICT)
+                throw new AssertionError("Batch extent changed");
+        }
+        System.out.println("Same-ID progress and terminal consistency checks passed");
+    }
+    private static Map<String,TransferCapacityPolicy.BatchMember> manifest(){
+        return Map.of("1".repeat(32),new TransferCapacityPolicy.BatchMember("first.bin",2),
+                      "2".repeat(32),new TransferCapacityPolicy.BatchMember("other.bin",5));
+    }
+    private static void checkBatchIdentity(){
+        String route="pc_to_phone",left="1".repeat(32),right="2".repeat(32);
+        var original=manifest();
+        var window=new TransferCapacityPolicy.PollWindow("a".repeat(32),true);
+        window.observe("transferring",true,route,original,1,7,null);
+        for(var changed:java.util.List.of(
+            Map.of(left,original.get(right),right,original.get(left)),
+            Map.of(left,new TransferCapacityPolicy.BatchMember("first.bin",7)),
+            Map.of(left,new TransferCapacityPolicy.BatchMember("renamed.bin",2),right,original.get(right)),
+            Map.of(left,new TransferCapacityPolicy.BatchMember("first.bin",3),
+                   right,new TransferCapacityPolicy.BatchMember("other.bin",4)))){
+            if(window.observe("transferring",true,route,changed,6,7,null)!=TransferCapacityPolicy.Observation.CONFLICT||
+               window.observe("completed",false,route,changed,7,7,null)!=TransferCapacityPolicy.Observation.CONFLICT)
+                throw new AssertionError("Wrong files accepted under the original batch size");
+        }
+        var same=Map.of(right,original.get(right),left,original.get(left));
+        if(window.observe("transferring",true,route,same,2,7,null)!=TransferCapacityPolicy.Observation.ADVANCED||
+           window.observe("completed",false,route,same,7,7,null)!=TransferCapacityPolicy.Observation.CURRENT)
+            throw new AssertionError("Unchanged batch lost after a conflicting receipt");
+        System.out.println("Stable batch member identity checks passed");
     }
     private static void checkVisibility(){
         String id="a".repeat(32),other="b".repeat(32);

@@ -271,3 +271,150 @@ fn exact_domain_endpoint_predicates_never_increment_a_java_maximum() {
         .unwrap_err()
         .contains("E_RESOURCE"));
 }
+
+fn delegated(call: &str, helpers: &str, lo: i64, hi: i64) -> Value {
+    let mut q = target("return 0;", lo, hi);
+    q["files"][0]["source"] = json!(format!(
+        "class W {{static long trim(int x){{{call}}}{helpers}}}"
+    ));
+    q
+}
+
+#[test]
+fn guarded_helpers_lift_control_flow_through_aliases_and_nested_arithmetic() {
+    let helpers = r#"
+    private static long millis(int n){
+        if(n<1 || n>35791) return 0;
+        return Math.multiplyExact(n,60000);
+    }
+    private static long combined(int offset,int x){
+        long first=millis(x+offset);
+        return first + millis(x-1);
+    }"#;
+    let mut q = delegated(
+        "int offset=x;return 1+combined(offset,x);",
+        helpers,
+        -500_000,
+        500_000,
+    );
+    let points = [
+        -500000, -1, 0, 1, 2, 17895, 17896, 35791, 35792, 35793, 500000,
+    ];
+    q["semanticTarget"]["points"] = json!(points.map(|x| json!({"x":x})));
+    let result = dispatch(q).unwrap();
+    let sem = &result["semantics"];
+    assert_eq!(sem["expression"]["op"], "if_lt");
+    assert_eq!(sem["evolutionCompatible"], true);
+    assert_eq!(sem["resolvedCalls"].as_array().unwrap().len(), 3);
+    let millis = |n: i64| {
+        if (1..=35791).contains(&n) {
+            n * 60000
+        } else {
+            0
+        }
+    };
+    for row in sem["checks"].as_array().unwrap() {
+        let x = row["inputs"]["x"].as_i64().unwrap();
+        let expected = 1 + millis(x + x) + millis(x - 1);
+        assert_eq!(row["actual"], expected);
+        assert_eq!(row["sourceInterpreter"], expected);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let retained = dispatch(
+        json!({"operation":"evolution.optimize","workspace":dir.path(),"expectedCurrent":"",
+        "expression":sem["expression"],"domain":sem["domain"]}),
+    )
+    .unwrap();
+    for x in points {
+        let reply = dispatch(
+            json!({"operation":"evolution.invoke","workspace":dir.path(),"inputs":{"x":x}}),
+        )
+        .unwrap();
+        assert_eq!(reply["revision"], retained["current"]);
+        assert_eq!(
+            reply["receipt"]["result"],
+            1 + millis(2 * x) + millis(x - 1)
+        );
+    }
+}
+
+#[test]
+fn helper_in_an_outer_predicate_keeps_java_argument_order_and_short_circuit() {
+    let helper = "private static long choose(int n,int value){if(n>0)return 5;return value;}";
+    let eager = delegated(
+        "return choose(x,Math.multiplyExact(x,60000));",
+        helper,
+        1,
+        525600,
+    );
+    assert!(dispatch(eager).unwrap_err().contains("E_RANGE"));
+    let lazy = delegated(
+        "if(x>35791 || choose(x,Math.multiplyExact(x,60000))==5)return 2;return 1;",
+        helper,
+        1,
+        525600,
+    );
+    let result = dispatch(lazy).unwrap();
+    for row in result["semantics"]["checks"].as_array().unwrap() {
+        assert_eq!(row["actual"], 2);
+    }
+    let helpers="private static int positive(int n){if(n<=0)return 0;return 1;} private static int rate(int m){if(positive(m)==1)return 2;return 3;}";
+    let result = dispatch(delegated(
+        "if(rate(x-1)==2)return 5*x;return -1;",
+        helpers,
+        -30,
+        30,
+    ))
+    .unwrap();
+    for row in result["semantics"]["checks"].as_array().unwrap() {
+        let x = row["inputs"]["x"].as_i64().unwrap();
+        assert_eq!(row["actual"], if x >= 2 { 5 * x } else { -1 });
+    }
+}
+
+#[test]
+fn private_guard_regression_is_replayed_through_the_exact_helper_call() {
+    let code = |op: &str| {
+        delegated("return millis(x)+10;",&format!("private static long millis(int n){{if(n<=0 || n{op}35791)return 0;return n*60000;}}"),0,525600)
+    };
+    let mut q = code(">");
+    let mut revised = code(">=")["files"][0].clone();
+    revised["path"] = json!("after.java");
+    let site = revised["source"].as_str().unwrap().find(">=").unwrap();
+    q["files"].as_array_mut().unwrap().push(revised);
+    q["semanticTarget"]["comparePath"] = json!("after.java");
+    let result = dispatch(q).unwrap();
+    let w = &result["semantics"]["comparison"]["witness"];
+    assert_eq!(w["inputs"]["x"], 35791);
+    assert_eq!(w["reference"], 2_147_460_010i64);
+    assert_eq!(w["candidate"], 10);
+    let events = w["sourceReplay"]["candidate"]["events"].as_array().unwrap();
+    assert!(events
+        .iter()
+        .any(|e| e["event"] == "guard" && e["operatorByte"] == site && e["taken"] == true));
+    assert!(events
+        .iter()
+        .any(|e| e["event"] == "call" && e["method"] == "millis" && e["value"] == 0));
+}
+
+#[test]
+fn helper_splits_share_one_global_limit_and_cannot_hide_untaken_type_errors() {
+    let calls = (1..=20)
+        .map(|i| format!("step(x-{i})"))
+        .collect::<Vec<_>>()
+        .join("+");
+    let q = delegated(
+        &format!("return {calls};"),
+        "private static int step(int n){if(n<=0)return 0;return 1;}",
+        0,
+        40,
+    );
+    assert!(dispatch(q).unwrap_err().contains("E_RESOURCE"));
+    for def in [
+        "private static long helper(int n){if(n<0)return missing(n);return n;}",
+        "private static long helper(int n){if(n<0)return helper(n+1);return n;}",
+        "private static int helper(int n){if(n<0)return n*1L;return n;}",
+    ] {
+        assert!(dispatch(delegated("if(x>0)return x;return helper(x);", def, 1, 10)).is_err());
+    }
+}

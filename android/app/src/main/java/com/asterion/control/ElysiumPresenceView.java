@@ -54,8 +54,11 @@ public final class ElysiumPresenceView extends View {
         setContentDescription("Elysium, "+(quiet?"quiet, ":"")+workStatus.label+". Tap to "+action+".");
     }
 
-    /** Both the workspace and the overlay consume the same runtime snapshot. */
-    void bindSnapshot(JSONObject snapshot,boolean quiet) {
+    /** Project on the reader without touching a View. No source, task or
+     * expression JSON travels with the queued overlay callback. */
+    record Frame(ControlAffect.Presence target,ControlAffect.Motion motion,WorkStatus status) {}
+
+    static Frame project(JSONObject snapshot) {
         if(snapshot!=null&&snapshot.has("error"))snapshot=null;
         JSONArray tasks=snapshot==null?null:snapshot.optJSONArray("tasks");
         WorkStatus status=tasks==null?WorkStatus.UNKNOWN:WorkStatus.AVAILABLE;
@@ -66,16 +69,26 @@ public final class ElysiumPresenceView extends View {
             if("running".equals(state)){status=WorkStatus.RUNNING;break;}
             if("queued".equals(state))status=WorkStatus.QUEUED;
         }
-        bind(snapshot==null?null:snapshot.optJSONObject("affect"),status,quiet);
+        return project(snapshot==null?null:snapshot.optJSONObject("affect"),status);
+    }
+
+    private static Frame project(JSONObject affect,WorkStatus status) {
+        ControlAffect.Presence next=ControlAffect.presence(affect);
+        return new Frame(next,ControlAffect.motion(affect,next),status);
+    }
+
+    void bindSnapshot(JSONObject snapshot,boolean quiet) {
+        bindFrame(project(snapshot),quiet);
     }
 
     public void bind(JSONObject affect,boolean active,boolean quiet) {
-        bind(affect,active?WorkStatus.RUNNING:WorkStatus.AVAILABLE,quiet);
+        bindFrame(project(affect,active?WorkStatus.RUNNING:WorkStatus.AVAILABLE),quiet);
     }
 
-    private void bind(JSONObject affect,WorkStatus status,boolean quiet) {
-        ControlAffect.Presence next=ControlAffect.presence(affect);
-        ControlAffect.Motion nextMotion=ControlAffect.motion(affect,next);
+    void bindFrame(Frame frame,boolean quiet) {
+        ControlAffect.Presence next=frame.target();
+        ControlAffect.Motion nextMotion=frame.motion();
+        WorkStatus status=frame.status();
         boolean redraw=!bound||!target.equals(next)||!motion.equals(nextMotion)||this.quiet!=quiet
             ||(workStatus==WorkStatus.RUNNING)!=(status==WorkStatus.RUNNING);
         if(!redraw&&workStatus==status)return;

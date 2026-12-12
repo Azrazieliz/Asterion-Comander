@@ -5,10 +5,24 @@ use super::{
     count, execution, memory_grant, run_candidate, verifier, Checked, Domain, ExecutionBudget,
     Expr, Meter,
 };
+mod quotient;
 use num_traits::ToPrimitive;
 use serde_json::{json, Value};
 
 type Result<T> = std::result::Result<T, String>;
+
+fn comparison_revision() -> String {
+    super::hash(
+        concat!(
+            include_str!("comparison.rs"),
+            "\0",
+            include_str!("comparison/quotient.rs"),
+            "\0",
+            include_str!("affine.rs")
+        )
+        .as_bytes(),
+    )
+}
 
 fn pin(checked: &Checked) -> Value {
     let source = &checked.document;
@@ -66,7 +80,13 @@ fn restrict(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<Expr>
     substitute(&mut result, domain, meter)?;
     Ok(result)
 }
-fn proof(a: &Expr, b: &Expr, d: &Domain, meter: &mut Meter<'_>) -> Result<Option<Value>> {
+fn proof(
+    a: &Expr,
+    b: &Expr,
+    d: &Domain,
+    meter: &mut Meter<'_>,
+    proof_bytes: u64,
+) -> Result<Option<Value>> {
     if a == b {
         return Ok(Some(
             json!({"domain":d,"method":"identical_checked_expressions"}),
@@ -78,7 +98,9 @@ fn proof(a: &Expr, b: &Expr, d: &Domain, meter: &mut Meter<'_>) -> Result<Option
             json!({"domain":d,"method":p["kind"],"normalFormSha256":p["normalFormSha256"]}),
         )),
         // A failed algebraic proof is NOT evidence of a concrete regression.
-        Err(e) if e.starts_with("E_PROOF:") || e.starts_with("E_UNSUPPORTED:") => Ok(None),
+        Err(e) if e.starts_with("E_PROOF:") || e.starts_with("E_UNSUPPORTED:") => {
+            quotient::proof(a, b, d, meter, proof_bytes)
+        }
         Err(e) => Err(e),
     }
 }
@@ -90,6 +112,8 @@ struct Comparison<'a, 'b> {
     meter: &'a mut Meter<'b>,
     remaining_exhaustive: usize,
     remaining_bytes: u128,
+    proof_bytes: u64,
+    quotient_probes: u64,
     regions: Vec<Value>,
     witness: Value,
     inconclusive: bool,
@@ -159,7 +183,7 @@ impl Comparison<'_, '_> {
             .remaining_bytes
             .checked_sub(charge)
             .ok_or("E_RESOURCE: comparison evidence memory")?;
-        if let Some(evidence) = proof(a, b, d, self.meter)? {
+        if let Some(evidence) = proof(a, b, d, self.meter, self.proof_bytes)? {
             self.regions.push(evidence);
             return Ok(());
         }
@@ -179,6 +203,10 @@ impl Comparison<'_, '_> {
             if self.check(&input)? {
                 return Ok(());
             }
+        }
+        // A one-tick shift can be invisible to random inputs and both corners.
+        if self.check_quotient_transitions(a, b, d)? {
+            return Ok(());
         }
         for source in [self.original, self.revised] {
             let rows = source.document["checks"]
@@ -237,13 +265,16 @@ pub(crate) fn compare(
     {
         return Err("E_SCOPE: comparison requires exact ordered parameter signature, bindings, return type and input domain".into());
     }
+    let memory = memory_grant(q)?;
     let mut state = Comparison {
         original: before,
         revised: after,
         budget: execution(q)?,
         meter,
         remaining_exhaustive: count(&q["semanticTarget"], "exhaustiveLimit", 64)?,
-        remaining_bytes: memory_grant(q)? as u128 / 8,
+        remaining_bytes: memory as u128 / 8,
+        proof_bytes: (16 << 20) + memory.saturating_sub(16 << 20) / 4,
+        quotient_probes: 0,
         regions: Vec::new(),
         witness: Value::Null,
         inconclusive: false,
@@ -261,6 +292,7 @@ pub(crate) fn compare(
         json!({"schema":"asterion.control.java.bounded-comparison/1","reference":pin(before),"candidate":pin(after),
         "status":status,"equivalenceEstablished":status=="equivalent","regions":state.regions,"witness":state.witness,
         "evaluatedPairs":state.evaluated,"verifierRevision":verifier::revision(),
+        "quotientProbes":state.quotient_probes, "comparisonRevision":comparison_revision(),
         "scope":"Two bounded lowered WP09 expressions, not JVM or whole-application equivalence.",
         "authorizedForActivation":false,"activationPerformed":false,"javaExecuted":false,"generalIntelligenceQualified":false}),
     )

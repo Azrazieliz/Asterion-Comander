@@ -157,8 +157,26 @@ final class AssistantCalculator {
         DirectReceipt(String answer,boolean verified){this.answer=answer;this.verified=verified;}
     }
     private static String normalized(String s){
-        return normalizeSpaces(s).replace('×','*').replace('÷','/').replace('−','-').replace('’','\'')
-            .replace("²","^2").replace("³","^3").strip();
+        String text=normalizeSpaces(s).replace('×','*').replace('÷','/').replace('−','-').replace('’','\'').strip();
+        if(text.indexOf('²')<0&&text.indexOf('³')<0)return text;
+        // A run of raised digits is one exponent, not chained powers. Never
+        // fold an adjacent baseline digit into it: 2²³ is 2^23, but 2²3 is not.
+        StringBuilder out=new StringBuilder(text.length());
+        boolean raised=false;
+        for(int i=0;i<text.length();i++){
+            char c=text.charAt(i);
+            if(c=='²'||c=='³'){
+                if(!raised)out.append('^');
+                out.append(c=='²'?'2':'3');
+                raised=true;
+            }else{
+                // A final sentence period is not another digit of the exponent.
+                if(raised&&(Character.isDigit(c)||(c=='.'&&i+1<text.length())))out.append(' ');
+                out.append(c);
+                raised=false;
+            }
+        }
+        return out.toString();
     }
     private static boolean expressionShape(String expression){
         if(expression==null||expression.isBlank()||expression.length()>512)return false;

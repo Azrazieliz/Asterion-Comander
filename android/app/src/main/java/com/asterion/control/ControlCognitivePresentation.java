@@ -1,4 +1,5 @@
 package com.asterion.control;
+import java.util.HashSet;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -73,6 +74,22 @@ public final class ControlCognitivePresentation {
         }
         return preview(out,budget,complete);
     }
+    // The solver identifies variables by column, not by their display names.
+    // If any name is ambiguous, number every column to avoid label collisions.
+    private static boolean needsColumnNumbers(JSONArray names){
+        if(names==null)return false;
+        HashSet<String> seen=new HashSet<>();
+        for(int i=0;i<names.length();i++){
+            String name=names.optString(i);
+            if(name.isBlank()||!seen.add(name))return true;
+        }
+        return false;
+    }
+    private static String columnLabel(JSONArray names,int index,boolean numbered){
+        if(names==null)return "x"+index;
+        String name=names.optString(index);
+        return numbered?"Column "+(index+1)+" ("+quoted(name)+")":name;
+    }
     private static String linear(JSONObject result,int budget){
         // The caller also trims previews by character count. Never hand it a
         // partial numerator, denominator or direction that reads as a value.
@@ -84,15 +101,16 @@ public final class ControlCognitivePresentation {
         else out.append("Linear system: ").append(status).append('\n');
         int complete=out.length()<=previewLimit?out.length():0;
         JSONArray names=result.optJSONArray("names"),values=result.optJSONArray("particular");
+        boolean numbered=needsColumnNumbers(names);
         if(names!=null&&values!=null&&names.length()==values.length())for(int i=0;i<names.length()&&out.length()<=budget;i++){
-            out.append(names.optString(i)).append(" = ").append(String.valueOf(values.opt(i))).append('\n');
+            out.append(columnLabel(names,i,numbered)).append(" = ").append(String.valueOf(values.opt(i))).append('\n');
             if(out.length()<=previewLimit)complete=out.length();
         }
         JSONArray basis=result.optJSONArray("nullspace");if(basis!=null&&basis.length()>0){
             out.append("\nAdd any combination of these solution directions:\n");
             for(int i=0;i<basis.length()&&out.length()<=budget;i++){
                 JSONArray direction=basis.optJSONArray(i);if(direction==null)continue;out.append("Direction ").append(i+1).append(": ");
-                for(int j=0;j<direction.length()&&out.length()<=budget;j++){if(j>0)out.append(", ");out.append(names!=null?names.optString(j):"x"+j).append(" = ").append(String.valueOf(direction.opt(j)));}out.append('\n');
+                for(int j=0;j<direction.length()&&out.length()<=budget;j++){if(j>0)out.append(", ");out.append(columnLabel(names,j,numbered)).append(" = ").append(String.valueOf(direction.opt(j)));}out.append('\n');
                 if(out.length()<=previewLimit)complete=out.length();
             }
         }
@@ -190,6 +208,9 @@ public final class ControlCognitivePresentation {
         }
         return out.toString();
     }
+    private static String quoted(String value){
+        return JSONObject.quote(value).replace("\u0085","\\u0085").replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+    }
     // Native atoms use literal strings. Quote delimiters so one argument cannot
     // look like two, and a predicate named "!rain" cannot look like negation.
     private static String term(String value){
@@ -197,7 +218,7 @@ public final class ControlCognitivePresentation {
             char c=value.charAt(i);
             if((i==0&&c=='!')||",()\"\\".indexOf(c)>=0||Character.isISOControl(c)||c==0x2028||c==0x2029||
                 ((i==0||i==value.length()-1)&&Character.isSpaceChar(c)))
-                return JSONObject.quote(value).replace("\u0085","\\u0085").replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+                return quoted(value);
         }
         return value;
     }

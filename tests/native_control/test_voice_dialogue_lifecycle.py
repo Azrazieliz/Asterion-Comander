@@ -203,7 +203,7 @@ public class SpeechRecognizer{
     "com.asterion.control.InertBorders": """
 import android.content.*;import org.json.*;
 class ElysiumOverlayService{static final String PREFERENCES="control_native_presence";}
-class MainActivity{static Object foregroundActivity(){return null;}}
+class MainActivity{static Object syntheticForeground;static Object foregroundActivity(){return syntheticForeground;}}
 class VoiceLanguageSettings{static String locale(Context c){return "en-US";}}
 class AssistantConversation{
     static final class Message{
@@ -288,7 +288,8 @@ def dialogue_runner(tmp_path_factory):
         "VoiceDialogueService", "VoiceSessionTrace", "VoiceTransportPolicy", "VoiceReplyPolicy", "VoiceWakeWords",
         "VoiceNativeAssistant"))
     sources.extend(str(Path(__file__).with_name(name)) for name in
-                   ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java"))
+                   ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java",
+                    "VoiceSelfTestIsolationTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -362,5 +363,19 @@ def test_quiet_mode(dialogue_runner, case):
 ])
 def test_explicit_playback(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoicePlaybackReceiptTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "ordinary_before_test", "ordinary_during_test", "ordinary_after_playback",
+    "ambient_ordinary_after_wake", "ordinary_ack_test", "ordinary_valid_prefix",
+    "ordinary_loses_permission", "answered_enable", "permission_enable",
+    "answered_talk_no_engine", "permission_talk_no_engine", "ambient_denied_after_answer",
+    "startup_busy_talk", "startup_first_test", "active_first_test",
+    "permission_new_test", "ordinary_answer_then_test",
+])
+def test_local_self_test_isolation(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceSelfTestIsolationTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

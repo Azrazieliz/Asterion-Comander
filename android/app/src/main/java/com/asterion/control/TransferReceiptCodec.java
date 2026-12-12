@@ -5,7 +5,8 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.CodingErrorAction;
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -72,12 +73,12 @@ final class TransferReceiptCodec {
         return true;
     }
     static final class Single {
-        final String direction;
+        final String direction,digest;
         final long sent,total;
         final JSONObject publication;
         final boolean recoveryBound;
-        private Single(String direction,long sent,long total,JSONObject publication,boolean recoveryBound){
-            this.direction=direction;this.sent=sent;this.total=total;
+        private Single(String direction,String digest,long sent,long total,JSONObject publication,boolean recoveryBound){
+            this.direction=direction;this.digest=digest;this.sent=sent;this.total=total;
             this.publication=publication;this.recoveryBound=recoveryBound;
         }
     }
@@ -101,10 +102,12 @@ final class TransferReceiptCodec {
             if(sent>total)return null;
             JSONObject result=null;
             boolean recoveryBound=false;
+            String digest=job.opt("sha256") instanceof String value?value:null;
+            if(active&&!job.isNull("sha256")&&(digest==null||!matchesBinding(job,digest)))return null;
             if("completed".equals(state)){
                 result=job.getJSONObject("result");
-                String digest=text(job,"sha256"),name=text(result,"name");
-                if(sent!=total||integer(result,"size")!=total||!bool(result,"verified")||
+                String name=text(result,"name");
+                if(digest==null||sent!=total||integer(result,"size")!=total||!bool(result,"verified")||
                    !matchesBinding(job,digest)||!digest.equals(text(result,"sha256")))return null;
                 if(reverse){
                     if(!direction.equals(text(result,"direction"))||!windowsLeaf(name)||
@@ -113,7 +116,7 @@ final class TransferReceiptCodec {
             }else if("outcome_unknown".equals(state)&&sent<total&&job.isNull("result")&&
                      (!job.has("cancellation_requested")||Boolean.FALSE.equals(job.opt("cancellation_requested")))&&
                      (!job.has("publication_pending")||Boolean.FALSE.equals(job.opt("publication_pending")))&&
-                     job.opt("sha256") instanceof String digest&&matchesBinding(job,digest)){
+                     digest!=null&&matchesBinding(job,digest)){
                 // A matching identity only supports recovery guidance. The
                 // original worker still decides whether recovery is possible.
                 if(reverse)recoveryBound=job.opt("export_id") instanceof String exportId&&
@@ -121,11 +124,17 @@ final class TransferReceiptCodec {
                 else recoveryBound=job.opt("phone_transfer_id") instanceof String phoneId&&
                     phoneId.matches("[a-zA-Z0-9_-]{1,64}")&&job.opt("android_name") instanceof String name&&safeName(name);
             }
-            return new Single(direction,sent,total,result,recoveryBound);
+            String observed=(active||result!=null||recoveryBound)?digest:null;
+            return new Single(direction,observed,sent,total,result,recoveryBound);
         }catch(Exception invalid){return null;}
     }
+    record Batch(String summary,Map<String,TransferCapacityPolicy.BatchMember> members){}
     static String summarizeBatch(JSONObject job)throws Exception{
-        if(!"batch".equals(text(job,"kind"))||!text(job,"id").matches("[a-f0-9]{32}"))
+        return batch(job).summary();
+    }
+    static Batch batch(JSONObject job)throws Exception{
+        String parent=text(job,"id");
+        if(!"batch".equals(text(job,"kind"))||!parent.matches("[a-f0-9]{32}"))
             throw new IllegalStateException("Expected batch receipt");
         boolean active=bool(job,"worker_active");
         JSONArray files=job.getJSONArray("children");
@@ -135,16 +144,18 @@ final class TransferReceiptCodec {
            (!active&&TransferCapacityPolicy.isActive(state))||
            !java.util.Set.of("queued","transferring","completed","failed","cancelled","outcome_unknown").contains(state))
             throw new IllegalStateException("Invalid batch manifest");
-        HashSet<String> ids=new HashSet<>();
-        ids.add(text(job,"id")); // A child cannot be its own parent.
+        // Preserve the admitted shape by child ID. Progress, ordering and the
+        // actual Downloads collision suffix can change between observations.
+        Map<String,TransferCapacityPolicy.BatchMember> members=new HashMap<>();
         long total=0,sent=0;int verified=0;
         for(int i=0;i<files.length();i++){
             JSONObject row=files.getJSONObject(i);
             String id=text(row,"id"),phase=text(row,"state"),name=text(row,"name");
             long size=integer(row,"size"),bytes=integer(row,"bytes_sent");
-            if(!id.matches("[a-f0-9]{32}")||!ids.add(id)||bytes>size||
+            if(!id.matches("[a-f0-9]{32}")||id.equals(parent)||members.containsKey(id)||bytes>size||
                !safeName(name)||!CHILD_STATES.contains(phase))
                 throw new IllegalStateException("Invalid individual file progress");
+            members.put(id,new TransferCapacityPolicy.BatchMember(name,size));
             total=Math.addExact(total,size);sent=Math.addExact(sent,bytes);
             if(bool(row,"verified")){
                 JSONObject result=row.getJSONObject("result");
@@ -160,6 +171,7 @@ final class TransferReceiptCodec {
         if(total!=integer(job,"size")||sent!=integer(job,"bytes_sent")||verified!=integer(job,"files_verified")||
            ("completed".equals(state)!=(verified==files.length())))
             throw new IllegalStateException("Inconsistent batch totals");
-        return verified+" / "+files.length()+" files verified · "+sent+" / "+total+" bytes";
+        return new Batch(verified+" / "+files.length()+" files verified · "+sent+" / "+total+" bytes",
+            Map.copyOf(members));
     }
 }

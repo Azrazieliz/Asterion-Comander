@@ -143,10 +143,10 @@ impl<'s> Resolver<'s> {
                     Statement::Local(_, node) | Statement::Return(_, node) => {
                         depth = depth.max(node.depth)
                     }
-                    Statement::Guard { .. } => {
-                        return Err(
-                            "E_UNSUPPORTED: helper must have straight-line arithmetic".into()
-                        )
+                    Statement::Guard {
+                        predicate, answer, ..
+                    } => {
+                        depth = depth.max(answer.depth).max(predicate.depth());
                     }
                 }
             }

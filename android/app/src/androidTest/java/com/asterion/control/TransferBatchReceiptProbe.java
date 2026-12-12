@@ -66,8 +66,22 @@ final class TransferBatchReceiptProbe {
         job.put("cancellation_requested",true);
         require(!TransferReceiptCodec.single(job,id,"").recoveryBound,"cancellation suggests resume");
     }
+    private static void progressBinding()throws Exception{
+        String id="a".repeat(32),sha="b".repeat(64);
+        JSONObject progress=new JSONObject().put("id",id).put("state","transferring").put("worker_active",true)
+            .put("size",500).put("bytes_sent",40).put("sha256",sha);
+        require(sha.equals(TransferReceiptCodec.single(progress,id,"").digest),"progress digest");
+        progress.put("expected_sha256","c".repeat(64));
+        require(TransferReceiptCodec.single(progress,id,"")==null,"contradictory admitted digest");
+        progress.remove("expected_sha256");
+        progress.put("sha256","wrong");
+        require(TransferReceiptCodec.single(progress,id,"")==null,"malformed progress digest");
+        progress.remove("sha256");
+        require(TransferReceiptCodec.single(progress,id,"").digest==null,"legacy progress without digest");
+    }
     static void run()throws Exception{
         singleFileProof();
+        progressBinding();
         String digest="a".repeat(64),parent="f".repeat(32);
         JSONArray files=new JSONArray();
         long total=0;
@@ -89,6 +103,16 @@ final class TransferBatchReceiptProbe {
         require(raw.length>4000&&raw.length<TransferReceiptCodec.MAX_RESPONSE,"large bounded receipt fixture");
         JSONObject parsed=TransferReceiptCodec.read(new ByteArrayInputStream(raw));
         require(TransferReceiptCodec.summarizeBatch(parsed).startsWith("64 / 64 files verified"),"exact decoded batch");
+        TransferReceiptCodec.Batch snapshot=TransferReceiptCodec.batch(parsed);
+        require(snapshot.members().size()==64,"all admitted child IDs captured");
+        reject(()->snapshot.members().clear());
+        JSONObject first=parsed.getJSONArray("children").getJSONObject(0);
+        first.getJSONObject("result").put("name","fixture-0 (1).bin")
+            .put("location","Downloads/Asterion Control/fixture-0 (1).bin");
+        require(snapshot.members().equals(TransferReceiptCodec.batch(parsed).members()),"publication rename changed admission");
+        first.put("name","other.bin");
+        require(!snapshot.members().equals(TransferReceiptCodec.batch(parsed).members()),"changed admission went unnoticed");
+        first.put("name","fixture-0.bin");
         parsed.put("files_verified",63);
         reject(()->TransferReceiptCodec.summarizeBatch(parsed));
         parsed.put("files_verified",64);

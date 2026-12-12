@@ -2423,16 +2423,26 @@ public final class BrowserActivity extends Activity {
         if(url.equals(START)){notice("This link cannot be safely saved without changing its destination");return false;}
         try{
             JSONArray previous=new JSONArray(browserPrefs.getString("bookmarks","[]"));
+            // Unlike history, bookmarks are owner-managed. Adding a shortcut
+            // must not rename an existing one or silently evict the oldest.
+            final int limit=100;
+            for(int i=0;i<previous.length()&&i<limit;i++){
+                JSONObject entry=previous.optJSONObject(i);
+                if(entry!=null&&url.equals(entry.opt("url"))){
+                    notice("This address is already in Bookmarks. Use Edit to change it.");return false;
+                }
+            }
+            if(previous.length()>=limit){
+                notice("You can save up to "+limit+" bookmarks. Remove one before adding another.");return false;
+            }
             JSONArray next=new JSONArray();
             JSONObject bookmark=new JSONObject().put("url",url).put("title",title).put("url_format",2);
             String icon=currentBookmarkIcon(current(),url);
             if(!icon.isEmpty())bookmark.put("icon_png",icon);
             next.put(bookmark);
-            for(int i=0;i<previous.length()&&next.length()<100;i++){
-                JSONObject e=previous.optJSONObject(i);
-                if(e!=null&&!url.equals(e.optString("url")))next.put(e);
-            }
-            if(!browserPrefs.edit().putString("bookmarks",next.toString()).commit()){
+            for(int i=0;i<previous.length();i++)next.put(previous.opt(i));
+            String encoded=next.toString();
+            if(encoded==null||!browserPrefs.edit().putString("bookmarks",encoded).commit()){
                 notice("Unable to persist bookmark");return false;
             }
             invalidateHomePreviews();
@@ -2549,13 +2559,13 @@ public final class BrowserActivity extends Activity {
                 try{
                     if(current()!=null&&current().privateProfile!=null){notice("Switch to a regular tab first.");return;}
                     JSONArray old=storedPages(key),next=new JSONArray();
-                    int visit=history?selectedHistoryVisit(old,reviewed,url):-1;
-                    if(history&&visit<0){notice("This visit changed. Nothing was removed.");return;}
-                    for(int i=0;i<old.length();i++){
-                        JSONObject entry=old.optJSONObject(i);
-                        boolean selected=history?i==visit:entry!=null&&url.equals(entry.optString("url"));
-                        if(!selected)next.put(old.opt(i));
+                    int selected=history?selectedHistoryVisit(old,reviewed,url):selectedBookmark(old,url,name);
+                    if(selected<0){
+                        notice(history?"This visit changed. Nothing was removed.":
+                            "This bookmark changed or has a duplicate address. Nothing was removed.");
+                        return;
                     }
+                    for(int i=0;i<old.length();i++)if(i!=selected)next.put(old.opt(i));
                     String encoded=next.toString();
                     if(encoded==null||!browserPrefs.edit().putString(key,encoded).commit())throw new IllegalStateException();
                     if(!history)invalidateHomePreviews();
@@ -2563,6 +2573,18 @@ public final class BrowserActivity extends Activity {
                 }catch(Exception invalid){notice("Unable to remove page");}
                 finally{refresh.run();}
             }).setNegativeButton("Cancel",(d,w)->{if(!history)refresh.run();}).show();
+    }
+    // Bookmarks have no visit key. Recheck the exact address and title
+    // shown in the confirmation; icon refreshes and row moves are harmless.
+    private int selectedBookmark(JSONArray current,String url,String name){
+        int found=-1;
+        for(int i=0;i<current.length();i++){
+            JSONObject row=current.optJSONObject(i);
+            if(row==null||!url.equals(row.opt("url")))continue;
+            if(found>=0||!name.equals(entryTitle(row,url)))return -1;
+            found=i;
+        }
+        return found;
     }
     // A repeat visit may replace the displayed row while confirmation is
     // open. Never delete its replacement. A legacy row without a visit key

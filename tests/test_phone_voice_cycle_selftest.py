@@ -35,7 +35,11 @@ def test_owner_can_run_local_voice_test_without_remote_plugin():
     assert finish.index('Outcome.SPEAKER_FAILED') < finish.index('testReceipt(exact.testId(),"failed",') < finish.index('}else localVoiceTest(exact.testId())')
     test=voice.split("void localVoiceTest(String id){",1)[1].split("\n  }",1)[0]
     assert '!id.equals(testRequestId)' in test
-    assert 'ask(prompt,locale,id)' in test and 'speakNow(prompt,locale,id)' in test
+    assert '!testOpen' in test and 'admitQuestion(prompt,locale,id)' in test and 'speakNow(prompt,locale,id)' in test
+    ordinary=voice.split("JSONObject ask(String text,String locale,String requestId)",1)[1].split("\n  }",1)[0]
+    assert ordinary.index('requestId.matches(PHONE_TEST_ID)') < ordinary.index('throw new IllegalArgumentException') < ordinary.index('return admitQuestion(text,locale,requestId)')
+    assert 'requested.matches(PHONE_TEST_ID)' in request and '!testOpen' in request
+    assert 'testOpen=true;testReceipt(requested,"initializing","")' in request
     assert 'SpeechRecognizer.createOnDeviceSpeechRecognizer' in voice
     monitor=activity.split("private void monitorVoiceTest(",1)[1].split("\n  }",1)[0]
     assert 'optJSONObject("local_test_receipt")' in monitor

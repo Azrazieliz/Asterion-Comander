@@ -441,7 +441,7 @@ impl Context<'_, '_> {
             .ok_or("E_RESOURCE: local source expansion exceeds memory grant")?;
         Ok(())
     }
-    fn eval(&mut self, node: &Node) -> Result<Evaluated> {
+    fn eval(&mut self, node: &Node) -> guards::Step<Evaluated> {
         self.reserve(1)?;
         match &node.form {
             Form::Literal(n) => Ok(Evaluated::number(*n)),
@@ -465,27 +465,21 @@ impl Context<'_, '_> {
                     locals.insert(name.clone(), self.eval(arg)?);
                 }
                 let previous = std::mem::replace(&mut self.values, locals);
-                for statement in &helper.body {
-                    match statement {
-                        Statement::Local(name, term) => {
-                            let v = self.eval(term)?;
-                            self.values.insert(name.clone(), v);
-                        }
-                        Statement::Return(_, answer) => {
-                            let value = self.eval(answer);
-                            self.values = previous;
-                            return value;
-                        }
-                        Statement::Guard { .. } => return Err(UNSUPPORTED.into()),
-                    }
-                }
-                Err("E_SOURCE: missing helper return".into())
+                let value = self.frame(&helper.body);
+                self.values = previous;
+                value
             }
             Form::Binary(op, site, a, b) => {
                 let a = self.eval(a)?;
                 let b = self.eval(b)?;
                 if matches!(op, Op::Min | Op::Max) {
-                    return extrema::choose(a, b, matches!(op, Op::Max), &self.domain, self.meter);
+                    return Ok(extrema::choose(
+                        a,
+                        b,
+                        matches!(op, Op::Max),
+                        &self.domain,
+                        self.meter,
+                    )?);
                 }
                 let b = if matches!(op, Op::ShiftLeft) {
                     let Expr::Const { value } = b.expr else {
@@ -493,7 +487,9 @@ impl Context<'_, '_> {
                     };
                     let distance = value & if node.ty == Ty::Long { 63 } else { 31 };
                     if distance > 52 {
-                        return Err(site.locate("E_RANGE: shift scale exceeds WP09 safe integers"));
+                        return Err(site
+                            .locate("E_RANGE: shift scale exceeds WP09 safe integers")
+                            .into());
                     }
                     // Range admission below rejects shifts that would rely
                     // on discarded Java high bits, even for long operands.
@@ -516,7 +512,7 @@ impl Context<'_, '_> {
                         if !matches!(b.expr, Expr::Const { value } if value > 0) {
                             return Err(site.locate(
                                 "E_DOMAIN: require positive constant divisor after specialization",
-                            ));
+                            ).into());
                         }
                         [al / bl, ah / bl]
                     }

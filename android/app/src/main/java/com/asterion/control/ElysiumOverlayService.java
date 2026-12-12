@@ -40,9 +40,8 @@ public final class ElysiumOverlayService extends Service {
     private static final String CHANNEL="elysium_presence";private static final int NOTICE=2137;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
-    private final AtomicBoolean pending=new AtomicBoolean();
+    private final FrameGate frames=new FrameGate();
     private final Observation observation=new Observation();
-    private final java.util.concurrent.atomic.AtomicLong refreshEpoch=new java.util.concurrent.atomic.AtomicLong();
     private ControlCognitionRuntime runtime;
     private WindowManager windows;
     private WindowManager.LayoutParams layout;
@@ -67,9 +66,12 @@ public final class ElysiumOverlayService extends Service {
     });
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
-            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;observation.stop();cancelGesture(true);}
-            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){screenOn=true;observation.start();reposition();}
-            if(presence!=null)presence.setVisibility(screenOn?View.VISIBLE:View.GONE);
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;observation.stop();cancelGesture(true);frames.invalidate();}
+            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){screenOn=true;observation.start();reposition();refresh();}
+            if(presence!=null){
+                presence.setVisibility(screenOn?View.VISIBLE:View.GONE);
+                if(!screenOn)presence.bindSnapshot(null,settings.getBoolean("quiet",false));
+            }
         }
     };
     @Override public void onCreate(){
@@ -402,20 +404,44 @@ public final class ElysiumOverlayService extends Service {
             lastInteraction=committed;
         }catch(org.json.JSONException|java.util.concurrent.RejectedExecutionException destroyed){}
     }
+    /** One queued frame at a time. Hidden displays invalidate any earlier
+     * request without loading the working set on every observer notification. */
+    static final class FrameGate {
+        private final AtomicBoolean pending=new AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicLong epoch=new java.util.concurrent.atomic.AtomicLong();
+        long request(boolean visible){
+            long ticket=epoch.incrementAndGet();
+            return visible&&pending.compareAndSet(false,true)?ticket:0;
+        }
+        void invalidate(){epoch.incrementAndGet();}
+        boolean current(long ticket){return ticket!=0&&ticket==epoch.get();}
+        void release(){pending.set(false);}
+    }
+    private ElysiumPresenceView.Frame readPresence(){
+        try{return ElysiumPresenceView.project(runtime.snapshot());}
+        catch(RuntimeException unavailable){return ElysiumPresenceView.project(null);}
+    }
     private void refresh(){
-        long epoch=refreshEpoch.incrementAndGet();if(!alive||runtime==null||presence==null||!pending.compareAndSet(false,true))return;
+        if(!alive||runtime==null||presence==null)return;
+        long ticket=frames.request(screenOn);
+        if(!screenOn&&!Settings.canDrawOverlays(this)){hide();return;}
+        if(ticket==0)return;
         try{reads.execute(()->{
-            JSONObject state;try{state=runtime.snapshot();}catch(RuntimeException unavailable){state=new JSONObject();}JSONObject captured=state;
-            ui.post(()->{
-                pending.set(false);if(!alive||presence==null)return;if(!Settings.canDrawOverlays(this)){hide();return;}
-                if(epoch!=refreshEpoch.get()){refresh();return;}
-                presence.bindSnapshot(captured,settings.getBoolean("quiet",false));
-            });
-        });}catch(java.util.concurrent.RejectedExecutionException destroyed){pending.set(false);}
+            // The serial reader may have been occupied when the display went dark.
+            ElysiumPresenceView.Frame captured=frames.current(ticket)?readPresence():null;
+            if(!ui.post(()->{
+                frames.release();
+                if(!alive||presence==null)return;
+                if(!Settings.canDrawOverlays(this)){hide();return;}
+                if(!screenOn)return;
+                if(!frames.current(ticket)){refresh();return;}
+                presence.bindFrame(captured,settings.getBoolean("quiet",false));
+            }))frames.release();
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){frames.release();}
     }
     @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);cancelGesture(false);reposition();}
     @Override public void onDestroy(){
-        alive=false;observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;frames.invalidate();observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here

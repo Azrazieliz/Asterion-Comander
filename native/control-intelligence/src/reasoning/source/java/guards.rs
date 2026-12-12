@@ -203,75 +203,118 @@ impl Relation {
     }
 }
 
+impl Predicate {
+    pub(super) fn depth(&self) -> usize {
+        match self {
+            Self::Test(_, _, a, b) => 1 + a.depth.max(b.depth),
+            Self::All(terms) | Self::Any(terms) => {
+                1 + terms.iter().map(Self::depth).max().unwrap_or(0)
+            }
+        }
+    }
+}
+
+// Suspend the entire expression on an uncertain guard, even when it
+// occurred in a deeply nested helper. It must not be evaluated eagerly on
+// the union of both branches, or mistaken for a normal integer result.
+pub(super) enum Stop {
+    Split(String, i64),
+    Failure(String),
+}
+impl From<String> for Stop {
+    fn from(message: String) -> Self {
+        Self::Failure(message)
+    }
+}
+impl From<&str> for Stop {
+    fn from(message: &str) -> Self {
+        Self::Failure(message.to_owned())
+    }
+}
+pub(super) type Step<T> = std::result::Result<T, Stop>;
+
 impl Context<'_, '_> {
-    fn test(&mut self, p: &Predicate) -> Result<Verdict> {
+    fn test(&mut self, p: &Predicate) -> Step<bool> {
         self.meter.charge(1)?;
         match p {
             Predicate::Test(relation, _, left, right) => {
                 let a = self.eval(left)?;
                 let b = self.eval(right)?;
-                relation.classify(self, a, b)
+                match relation.classify(self, a, b)? {
+                    Verdict::Known(value) => Ok(value),
+                    Verdict::Split(name, cut) => Err(Stop::Split(name, cut)),
+                }
             }
             Predicate::All(terms) | Predicate::Any(terms) => {
                 let and = matches!(p, Predicate::All(_));
                 for term in terms {
-                    match self.test(term)? {
-                        Verdict::Known(v) if v == and => continue,
-                        // Resolve a split before examining the RHS. It may
-                        // be undefined where evaluation is short-circuited.
-                        outcome => return Ok(outcome),
+                    // A suspended call propagates before touching the RHS.
+                    if self.test(term)? != and {
+                        return Ok(!and);
                     }
                 }
-                Ok(Verdict::Known(and))
+                Ok(and)
             }
         }
     }
 
-    fn path(&mut self, body: &[Statement], remaining: &mut usize) -> Result<Expr> {
+    pub(super) fn frame(&mut self, body: &[Statement]) -> Step<Evaluated> {
         let mut declared = Vec::new();
-        let mut result = None;
-        for (i, statement) in body.iter().enumerate() {
-            match statement {
-                Statement::Local(name, term) => {
-                    let value = self.eval(term)?;
-                    self.values.insert(name.clone(), value);
-                    declared.push(name);
-                    continue;
-                }
-                Statement::Return(_, answer) => result = Some(self.eval(answer)?.expr),
-                Statement::Guard {
-                    predicate, answer, ..
-                } => match self.test(predicate)? {
-                    Verdict::Known(true) => result = Some(self.eval(answer)?.expr),
-                    Verdict::Known(false) => continue,
-                    Verdict::Split(name, threshold) => {
-                        *remaining = remaining
-                            .checked_sub(1)
-                            .ok_or("E_RESOURCE: WP09 conditional extent")?;
-                        self.reserve(1)?;
-                        let [lo, hi] = self.domain[&name];
-                        // Both continuations restart at this pure predicate,
-                        // not at the start of the method. Earlier locals are
-                        // shared and later declarations stay branch-local.
-                        self.domain.insert(name.clone(), [lo, threshold - 1]);
-                        let low = self.path(&body[i..], remaining)?;
-                        self.domain.insert(name.clone(), [threshold, hi]);
-                        let high = self.path(&body[i..], remaining)?;
-                        self.domain.insert(name.clone(), [lo, hi]);
-                        result = Some(Expr::IfLt {
-                            name,
-                            threshold,
-                            args: [Box::new(low), Box::new(high)],
-                        });
+        let value = (|| {
+            for statement in body {
+                self.meter.charge(1)?;
+                match statement {
+                    Statement::Local(name, term) => {
+                        let value = self.eval(term)?;
+                        self.values.insert(name.clone(), value);
+                        declared.push(name);
                     }
-                },
+                    Statement::Return(_, answer) => return self.eval(answer),
+                    Statement::Guard {
+                        predicate, answer, ..
+                    } => {
+                        if self.test(predicate)? {
+                            return self.eval(answer);
+                        }
+                    }
+                }
             }
-            break;
-        }
+            Err("E_SOURCE: no reachable return".into())
+        })();
+        // Keep parameters and immutable parser state, never declarations
+        // or results computed for a sibling branch or a different call site.
         for name in declared {
             self.values.remove(name);
         }
-        result.ok_or_else(|| "E_SOURCE: no reachable return".into())
+        value
+    }
+
+    fn path(&mut self, body: &[Statement], remaining: &mut usize) -> Result<Expr> {
+        match self.frame(body) {
+            Ok(value) => Ok(value.expr),
+            Err(Stop::Failure(message)) => Err(message),
+            Err(Stop::Split(name, threshold)) => {
+                *remaining = remaining
+                    .checked_sub(1)
+                    .ok_or("E_RESOURCE: WP09 conditional extent")?;
+                self.reserve(1)?;
+                let [lo, hi] = self.domain[&name];
+                // Replay the pure entry under each narrower region so a
+                // callee's decision also constrains every caller expression.
+                // All earlier eager evaluations already succeeded on the
+                // wider box; each replay spends the same global work grant.
+                self.domain.insert(name.clone(), [lo, threshold - 1]);
+                let low = self.path(body, remaining)?;
+                self.domain.insert(name.clone(), [threshold, hi]);
+                let high = self.path(body, remaining)?;
+                self.domain.insert(name.clone(), [lo, hi]);
+                Ok(Expr::IfLt {
+                    name,
+                    threshold,
+                    args: [Box::new(low), Box::new(high)],
+                })
+            }
+        }
     }
     pub(super) fn program(&mut self, body: &[Statement]) -> Result<Expr> {
         // Also bound terminal min/max guards when distributing them over
