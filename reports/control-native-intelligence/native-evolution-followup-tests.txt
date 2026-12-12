@@ -1,0 +1,31 @@
+    Finished `test` profile [unoptimized] target(s) in 7.30s
+     Running unittests src/lib.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/a0a20a9ec1dc7fc8/out/control_intelligence-a0a20a9ec1dc7fc8)
+running 8 tests
+test foundation::tests::prepared_request_preserves_cancellation_before_execution_and_releases_on_failure ... ok
+test evolution::verifier::tests::checker_rejects_semantic_drift_even_if_development_examples_could_match ... ok
+test foundation::tests::duplicate_live_ids_and_releasing_running_signals_are_rejected ... ok
+test tests::malformed_and_unknown_calls_fail_explicitly ... ok
+test evolution::verifier::tests::unbounded_polynomial_identity_cannot_hide_unsafe_intermediates ... ok
+test evolution::verifier::tests::quotient_proof_binds_exact_divisor_and_runtime_rounding ... ok
+test foundation::tests::strict_portable_program_respects_resource_admission_and_no_native_capability ... ok
+test foundation::tests::real_wp09_source_executes_inputs_and_refuses_undeclared_imports ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/evolution_source.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/e7cf6ba476ef36f4/out/evolution_source-e7cf6ba476ef36f4)
+running 10 tests
+test unchanged_source_does_not_manufacture_improvement_and_cancellation_does_not_promote ... ok
+test package_corruption_is_detected_and_never_reported_as_candidate_success ... ok
+test interrupted_or_corrupt_activation_recovers_previous_functional_revision ... ok
+test failed_or_unqualified_candidates_cannot_replace_working_source ... ok
+test same_request_replays_only_verified_receipt_and_resumes_after_resource_interruption ... ok
+test dense_source_construction_respects_host_memory_admission_before_candidate_allocation ... ok
+test source_rewrite_is_compiled_proved_executed_retained_and_rollbackable ... ok
+test constant_divisor_source_evolves_with_exact_wp09_signed_quotient_semantics ... ok
+test equivalent_original_source_reuses_exact_successor_without_mutating_lineage ... ok
+test unfamiliar_coefficients_and_multivariate_structure_generalize ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+     Running tests/integrated_competence.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/7e8cc0bc8e016330/out/integrated_competence-7e8cc0bc8e016330)
+running 3 tests
+test incomplete_observations_do_not_claim_unknown_target_correctness ... ok
+test unfamiliar_integer_valued_rational_source_is_constructed_evolved_and_retained ... ok
+test unknown_multivariate_program_is_constructed_validated_evolved_and_reused ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s

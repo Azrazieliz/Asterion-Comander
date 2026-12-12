@@ -139,7 +139,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public JSONObject cancel(String id)throws Exception{return requestControl(id,"cancel");}
     private JSONObject requestControl(String id,String control)throws Exception{
         JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
-            if(!terminal(task))mutateLocked(()->{
+            // Pausing an objective that already stopped for missing evidence
+            // must not turn a later resume into a retry of the same evidence.
+            boolean evidenceBlocked="blocked".equals(task.optString("status"))&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+            if(!terminal(task)&&!(evidenceBlocked&&"pause".equals(control)))mutateLocked(()->{
                 if(active.containsKey(id)){
                     if(!"cancel".equals(task.optString("requestedControl")))task.put("requestedControl",control).put("reason",control+"_requested");
                 }else task.put("status","pause".equals(control)?"paused":"cancelled").put("reason","owner_"+control).put("requestedControl","");
@@ -289,7 +292,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         for(JSONObject task:tasks.values()){
             String state=task.optString("status");
             if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
-            if("queued".equals(state)||("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind"))))eligible.add(task);
+            boolean objectiveIncomplete=task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+            if(!objectiveIncomplete&&("queued".equals(state)||("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind")))))eligible.add(task);
         }
         long now=System.currentTimeMillis();eligible.sort(Comparator.comparingDouble((JSONObject value)->ControlAttentionPolicy.priority(value,now)).reversed());
         for(JSONObject task:eligible){
@@ -334,7 +338,18 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             try{mutateLocked(()->{
                 long now=System.currentTimeMillis();String requested=task.optString("requestedControl","");
                 if(task.optBoolean("deletionPending",false)){tasks.remove(execution.id);return;}
-                if(error==null){task.put("status","completed").put("reason","computation_returned").put("result",copy(outcome)).put("completedAt",now);if(!requested.isEmpty())task.put("controlTooLate",requested);}
+                if(error==null){
+                    task.put("result",copy(outcome));
+                    boolean incomplete=outcome.has("objectiveComplete")&&!outcome.getBoolean("objectiveComplete");
+                    if(incomplete){
+                        String kind=outcome.optString("blockKind","objective_incomplete");
+                        String reason=outcome.optString("reason",kind.equals("independent_evidence")?"independent_evidence_required":"objective_incomplete");
+                        task.put("status","blocked").put("reason",reason).put("blockKind",kind)
+                            .put("objectiveComplete",false).put("computationReturnedAt",now);
+                        task.remove("completedAt");
+                    }else task.put("status","completed").put("reason","computation_returned").put("completedAt",now);
+                    if(!requested.isEmpty())task.put("controlTooLate",requested);
+                }
                 else if(error instanceof Paused){
                     if(task.optBoolean("replaySafe",false)||!execution.invoked)task.put("status","paused").put("reason",((Paused)error).host?"host_suspended":"checkpoint_paused");
                     else task.put("status","blocked").put("reason","reconciliation_required");

@@ -1,0 +1,1063 @@
+{
+  "schema": "asterion.control.implementation-evidence/1",
+  "campaign": "WORK-01",
+  "branch": "work/control-native-intelligence-reconstruction-20261212",
+  "upstream": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+  "upstreamModified": false,
+  "integratedCompatibilityCorrections": 6,
+  "requirements": [
+    {
+      "id": "CI-001",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Native kernel is embedded in the incumbent app path.",
+      "remainingObligation": "General independently functioning intelligence remains unacquired."
+    },
+    {
+      "id": "CI-002",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py"
+      ],
+      "mechanism": "Capabilities explicitly distinguish loading and qualification.",
+      "remainingObligation": "No moving-frontier parity has been established."
+    },
+    {
+      "id": "CI-003",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "New cognition uses original native computation without model/API fallback.",
+      "remainingObligation": "Full native speech, language and perception remain unacquired."
+    },
+    {
+      "id": "CI-004",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Conversation, workers and presence share one persisted cognitive core.",
+      "remainingObligation": "General autonomous identity continuity needs device and varied-context qualification."
+    },
+    {
+      "id": "CI-005",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlSelfSource.java",
+        "scripts/control_self_source.py",
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java"
+      ],
+      "mechanism": "Exact built-source inventory, structural analysis and grounded loader/world state.",
+      "remainingObligation": "Semantic architectural comprehension and autonomous defect discovery remain incomplete."
+    },
+    {
+      "id": "CI-006",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Existing signed execution authority remains separate from computation.",
+      "remainingObligation": "All ecosystem permission workflows need real-device acceptance."
+    },
+    {
+      "id": "CI-007",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/"
+      ],
+      "mechanism": "Exact reasoning, proof replay, counterfactuals, induction and experiment discrimination.",
+      "remainingObligation": "These typed bootstrap mechanisms are not general cognition."
+    },
+    {
+      "id": "CI-008",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "Adaptive ultra-default attention, resource grants, alternatives and independent checks.",
+      "remainingObligation": "General adaptive problem formulation and reasoning are incomplete."
+    },
+    {
+      "id": "CI-009",
+      "workPackages": [
+        "C04"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/",
+        "android/app/src/main/java/com/asterion/control/ControlSelfSource.java",
+        "scripts/control_self_source.py"
+      ],
+      "mechanism": "Applied source graphs retain exact spans and uncertain call targets.",
+      "remainingObligation": "Compiler-level semantics, general code invention and autonomous repository repair are incomplete."
+    },
+    {
+      "id": "CI-010",
+      "workPackages": [
+        "C04"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/"
+      ],
+      "mechanism": "Exact rational systems, inconsistency witnesses, polynomial/quotient construction.",
+      "remainingObligation": "Calculus, broad scientific models and independent experimental understanding are incomplete."
+    },
+    {
+      "id": "CI-011",
+      "workPackages": [
+        "C05"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java"
+      ],
+      "mechanism": "Source acquisition with exact provenance and hypothesis-discriminating experiments.",
+      "remainingObligation": "Autonomous web/paper research, broad extraction and novel-domain acquisition are incomplete."
+    },
+    {
+      "id": "CI-012",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "status": "specified-not-implemented",
+      "source": [],
+      "mechanism": "No general-language or multilingual capability is claimed.",
+      "remainingObligation": "English/French understanding, translation and creative language acquisition remain required."
+    },
+    {
+      "id": "CI-013",
+      "workPackages": [
+        "C07"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlScreenContext.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Fresh authorized pixels, temporal raster differences and accessible controls.",
+      "remainingObligation": "No general visual, audio/video, document or spatial semantic understanding is claimed."
+    },
+    {
+      "id": "CI-014",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Persistent source/proof/task scopes and restart recovery.",
+      "remainingObligation": "Whole-state working sets and lexical retrieval do not qualify million-scale project cognition."
+    },
+    {
+      "id": "CI-015",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Typed scopes, deduplication, source spans, supersession, expiry and provenance.",
+      "remainingObligation": "Automatic intelligent semantic memory selection remains incomplete."
+    },
+    {
+      "id": "CI-016",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Conversation source/dependency cascades, revocation tombstones and native artifact cleanup.",
+      "remainingObligation": "OS/backup/storage behavior and large cross-device deletion require qualification."
+    },
+    {
+      "id": "CI-017",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Existing signed partner discovery/execution is reused.",
+      "remainingObligation": "Nexus broad corpus is private to Nexus UID; the authorized cross-app Library contract is missing."
+    },
+    {
+      "id": "CI-018",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java"
+      ],
+      "mechanism": "Native source compilation, retained Executables and reusable invocation descriptors.",
+      "remainingObligation": "Complete authorized Library Engine composition and Nexus document sessions remain incomplete."
+    },
+    {
+      "id": "CI-019",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Encrypted private working sets and original specialist/provider ownership.",
+      "remainingObligation": "Nexus/TeraBox streaming and offline evidence-cache integration remain required."
+    },
+    {
+      "id": "CI-020",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "android/app/src/main/java/com/asterion/control/ControlSelfSource.java",
+        "scripts/control_self_source.py"
+      ],
+      "mechanism": "Actual protected source/component optimization and own-source observation.",
+      "remainingObligation": "General source invention and reconstruction of cognitive architecture are not implemented."
+    },
+    {
+      "id": "CI-021",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Restartable construction, withheld validation, experiment and succession pipeline.",
+      "remainingObligation": "General autonomous engineering and research loops remain incomplete."
+    },
+    {
+      "id": "CI-022",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Independent verifier, exact revisions, atomic succession, rollback and recovery.",
+      "remainingObligation": "Whole-app successor installation/migration/signing and device recovery remain unqualified."
+    },
+    {
+      "id": "CI-023",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/"
+      ],
+      "mechanism": "Original executable construction and source evolution, beyond parameter adaptation.",
+      "remainingObligation": "Broader learned mechanisms and new architecture invention remain required."
+    },
+    {
+      "id": "CI-024",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "Durable authorized goals and experience-derived interests.",
+      "remainingObligation": "Autonomous opportunity discovery, initiative and useful creation are not established."
+    },
+    {
+      "id": "CI-025",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/"
+      ],
+      "mechanism": "Scope-specific improvement can recur without external teacher dependency.",
+      "remainingObligation": "Competitive continuous improvement against current frontier capabilities is unqualified."
+    },
+    {
+      "id": "CI-026",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java"
+      ],
+      "mechanism": "Owner/project sources, explicit preferences and historical supersession.",
+      "remainingObligation": "Natural correction understanding and independent author-specific methodological learning remain incomplete."
+    },
+    {
+      "id": "CI-027",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Typed signed app capabilities and native computational composition.",
+      "remainingObligation": "Full ecosystem understanding/actions and Nexus access remain incomplete."
+    },
+    {
+      "id": "CI-028",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "Exact request ownership, no ambiguous replay, preserved receipts and blocked verification.",
+      "remainingObligation": "General independent postcondition checkers and compensating actions remain required."
+    },
+    {
+      "id": "CI-029",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "Actual parallel workers, dependency results, ownership locks and resource admission.",
+      "remainingObligation": "Autonomous goal decomposition and independently competent cognitive workers remain incomplete."
+    },
+    {
+      "id": "CI-030",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Durable checkpoints, interruption/cancellation and host availability without task duration cap.",
+      "remainingObligation": "Multi-hour real-device execution and recovery remain unqualified."
+    },
+    {
+      "id": "CI-031",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "Native construction/evolution, independent proof checks and applied repository evidence.",
+      "remainingObligation": "Independent implementation of substantial unfamiliar software systems is not established."
+    },
+    {
+      "id": "CI-032",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "status": "specified-not-implemented",
+      "source": [],
+      "mechanism": "Existing authorized host services are preserved.",
+      "remainingObligation": "Native binary/protocol compatibility and reverse-engineering competence remain required."
+    },
+    {
+      "id": "CI-033",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Working computational forms, memory, source import, evidence and artifact export.",
+      "remainingObligation": "General assistant products, rich documents/media and specialist orchestration remain incomplete."
+    },
+    {
+      "id": "CI-034",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Incumbent authenticated services, data, identity and transport remain preserved.",
+      "remainingObligation": "Original physical defects and combined service acceptance remain open."
+    },
+    {
+      "id": "CI-035",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Elysium reads the same cognition and affect as conversation/work.",
+      "remainingObligation": "Broad embodied intelligence is not qualified."
+    },
+    {
+      "id": "CI-036",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Experience-derived personality dimensions and persisted expressive state.",
+      "remainingObligation": "Varied real interactions, natural expressive language and personality coherence remain unqualified."
+    },
+    {
+      "id": "CI-037",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java"
+      ],
+      "mechanism": "Quantitative appraisal, decay and extensible affect influence expression.",
+      "remainingObligation": "Computational affect is not a consciousness claim; device/context qualification remains."
+    },
+    {
+      "id": "CI-038",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Draggable/scalable private native overlay with bounds, rotation and accessibility.",
+      "remainingObligation": "Real phone interaction, grant revocation and UI coexistence require acceptance."
+    },
+    {
+      "id": "CI-039",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlScreenContext.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Explicit one-shot screen observations and shared placement/visibility events.",
+      "remainingObligation": "Contextual translation, semantic GUI perception, camera and microphone cognition remain required."
+    },
+    {
+      "id": "CI-040",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "specified-not-implemented",
+      "source": [],
+      "mechanism": "The new default surface does not silently select system/pretrained speech.",
+      "remainingObligation": "Native recognition, synthesis, dialogue, multilingual barge-in and voice replacement remain unacquired."
+    },
+    {
+      "id": "CI-041",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Original procedural native visual presence with affect-driven expression.",
+      "remainingObligation": "Character/Animation/Voice-based rigged embodiment and measured rendering remain incomplete."
+    },
+    {
+      "id": "CI-042",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java"
+      ],
+      "mechanism": "Quiet, visibility, placement and shared-state lifecycle controls.",
+      "remainingObligation": "Genuine context-sensitive autonomous initiative remains incomplete."
+    },
+    {
+      "id": "CI-043",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Placement/presentation property tests and source implementation.",
+      "remainingObligation": "All prescribed real-device embodiment acceptance scenarios remain unexecuted."
+    },
+    {
+      "id": "CI-044",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Native workspace with actual computational forms, work, memory and evidence.",
+      "remainingObligation": "Premium complete conversation/artifacts/voice experience and device UX acceptance remain incomplete."
+    },
+    {
+      "id": "CI-045",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "Actual running/queued/blocked work, controls, evidence and no fabricated percentages.",
+      "remainingObligation": "Long-term multi-agent productive autonomy remains unqualified."
+    },
+    {
+      "id": "CI-046",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Outcome forms, explicit controls and optional exact evidence/expert source workflows.",
+      "remainingObligation": "Owner workflows across every incumbent operation need integrated acceptance."
+    },
+    {
+      "id": "CI-047",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "No task time ceiling; attention defaults to high quality with resource adaptation.",
+      "remainingObligation": "End-to-end meaningful output, quality and energy metrics require device measurement."
+    },
+    {
+      "id": "CI-048",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java"
+      ],
+      "mechanism": "Application sources compile; host interactions and properties are tested.",
+      "remainingObligation": "All required phone workflows remain unexecuted."
+    },
+    {
+      "id": "CI-049",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Phone-local Java/Rust runtime and existing phone-native build profile.",
+      "remainingObligation": "Target phone native ABI/link/run/offline acceptance is not established."
+    },
+    {
+      "id": "CI-050",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "WP09 compute machinery, resource admission and actual numerical reference execution.",
+      "remainingObligation": "No CPU/GPU/NPU end-to-end cognitive performance or allocation peak is inferred."
+    },
+    {
+      "id": "CI-051",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Actual Android health observation, reserve memory, admission and cooperative suspension.",
+      "remainingObligation": "Sustained phone health/voice/capture/VPN coexistence remains unqualified."
+    },
+    {
+      "id": "CI-052",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py"
+      ],
+      "mechanism": "Actual interpreter work comparisons are kept separate from historical matrix diagnostics.",
+      "remainingObligation": "Phone throughput, energy, thermal and complete graph measurements remain required."
+    },
+    {
+      "id": "CI-053",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java"
+      ],
+      "mechanism": "Exact baseline plus six source fixes, locked dependencies and native delivery/signing gates.",
+      "remainingObligation": "Complete licensed Android native payload, signed packaging and installed-device linkage remain unexecuted."
+    },
+    {
+      "id": "CI-054",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/",
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
+      ],
+      "mechanism": "Generated unfamiliar cases, protected proofs, withheld validation and actual workflow checks.",
+      "remainingObligation": "These are scoped development checks, not frontier or product qualification."
+    },
+    {
+      "id": "CI-055",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/"
+      ],
+      "mechanism": "Candidate code cannot rewrite verifier answers or source succession receipts.",
+      "remainingObligation": "Dynamic broad comparative qualification remains required."
+    },
+    {
+      "id": "CI-056",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/",
+        "android/app/src/main/java/com/asterion/control/ControlSelfSource.java",
+        "scripts/control_self_source.py"
+      ],
+      "mechanism": "Applied production-source span/reference verification and real native construction.",
+      "remainingObligation": "Substantial unfamiliar engineering completion remains unqualified."
+    },
+    {
+      "id": "CI-057",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/"
+      ],
+      "mechanism": "Actual source transformation, independent equivalence, retained competence and rollback.",
+      "remainingObligation": "Whole intelligence architecture evolution and general newly invented competence remain incomplete."
+    },
+    {
+      "id": "CI-058",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "status": "specified-not-implemented",
+      "source": [],
+      "mechanism": "No final product or frontier parity is claimed.",
+      "remainingObligation": "Full independent product, phone, owner and intelligence acceptance remain open."
+    },
+    {
+      "id": "CI-059",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "status": "partial-source-not-product-qualified",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "scripts/build_control_native.py",
+        "scripts/control_native_delivery.py",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+        "native/control-intelligence/src/evolution.rs",
+        "native/control-intelligence/src/evolution/",
+        "native/control-intelligence/src/reasoning.rs",
+        "native/control-intelligence/src/reasoning/",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+        "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java",
+        "android/app/src/main/java/com/asterion/control/ControlScreenContext.java",
+        "android/app/src/main/java/com/asterion/control/ControlSelfSource.java",
+        "scripts/control_self_source.py"
+      ],
+      "mechanism": "Exact implementation/evidence paths and explicit limits are retained.",
+      "remainingObligation": "Continue from current repository head; no source/build result constitutes general intelligence."
+    }
+  ],
+  "workPackages": {
+    "C01": "partial; see requirement coverage",
+    "C02": "partial; see requirement coverage",
+    "C03": "partial; see requirement coverage",
+    "C04": "partial; see requirement coverage",
+    "C05": "partial; see requirement coverage",
+    "C06": "partial; see requirement coverage",
+    "C07": "partial; see requirement coverage",
+    "C08": "partial; see requirement coverage",
+    "C09": "partial; see requirement coverage",
+    "C10": "partial; see requirement coverage",
+    "C11": "partial; see requirement coverage",
+    "C12": "partial; see requirement coverage",
+    "C13": "partial; see requirement coverage",
+    "C14": "partial; see requirement coverage",
+    "C15": "partial; see requirement coverage"
+  },
+  "sourceAuthored": true,
+  "nativeHostExecuted": true,
+  "applicationJavaCompiled": true,
+  "apkBuilt": false,
+  "deviceExecuted": false,
+  "generalIntelligenceQualified": false,
+  "frontierParityClaimed": false,
+  "evidence": [
+    "reports/control-native-intelligence/",
+    "docs/control-native-intelligence/evidence/WORK01_APPLIED_SOURCE_STRUCTURE.json"
+  ],
+  "unresolvedBlockers": [
+    "Nexus corpus interface is non-exported/same-UID; existing signed bridge does not expose Library reads.",
+    "Licensed QAIRT/V81 + installed Android NDK/Vulkan shader toolchain required for full heterogeneous native payload.",
+    "Installed phone/owner signer deployment and all device empirical qualification remain unperformed."
+  ],
+  "nextCodeActions": [
+    "Complete native document sessions with trusted host grants and reconcile the Nexus cross-app Library capability.",
+    "Extend native cognition and acquisition beyond the present formal/numerical/bootstrap mechanisms.",
+    "Build and qualify phone-native perception, language, conversational voice and Elysium rigged embodiment.",
+    "Extend persistent storage to paged project-scale cognition and perform full target-device workflows."
+  ]
+}

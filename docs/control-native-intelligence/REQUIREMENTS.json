@@ -1,7 +1,7 @@
 {
   "schema": "asterion.control.native-intelligence.requirements/1",
   "date": "2026-12-12",
-  "status": "owner-requirements-recorded; no implementation or qualification claimed",
+  "status": "implementation-underway; scoped native host execution verified; full product/intelligence qualification outstanding",
   "controlBase": {
     "repository": "Azrazieliz/Asterion-Comander",
     "branch": "work/control-owner-audit-corrections-20261204",
@@ -734,8 +734,10 @@
       ]
     }
   ],
-  "implementationPerformed": false,
-  "buildPerformed": false,
+  "implementationPerformed": true,
+  "buildPerformed": true,
   "deviceExecutionPerformed": false,
-  "qualificationPerformed": false
+  "qualificationPerformed": false,
+  "buildScope": "native host and production Java source compilation; not APK or target-device execution",
+  "implementationEvidence": "IMPLEMENTATION_STATUS.json"
 }

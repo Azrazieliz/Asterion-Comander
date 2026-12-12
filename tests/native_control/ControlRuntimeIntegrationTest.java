@@ -88,7 +88,12 @@ public final class ControlRuntimeIntegrationTest {
         runtime.detach();JSONObject recovering=specification("pending-delete-before-admission","reasoning.deletion_probe");recovering.getJSONObject("request").put("conversationId","recover-priority");runtime.submit(recovering);
         context.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE).edit().putBoolean("delete:recover-priority",true).commit();runtime.attach();Thread.sleep(25);
         check(NativeControlKernel.deletionProbeExecutions.get()==0,"Recovered execution began before committed conversation deletion intent reconciled");check(task(runtime,"pending-delete-before-admission")==null,"Recovery did not remove exclusively derived queued task");
-        check(!context.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE).getAll().containsKey("delete:recover-priority"),"Completed pending deletion journal not finalized");runtime.detach();
+        check(!context.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE).getAll().containsKey("delete:recover-priority"),"Completed pending deletion journal not finalized");
+        runtime.submit(specification("unqualified-objective","competence.construct"));
+        JSONObject evidenceBlocked=awaitState(runtime,"unqualified-objective","blocked");
+        check(!evidenceBlocked.getBoolean("objectiveComplete")&&evidenceBlocked.getString("blockKind").equals("independent_evidence"),"Runtime returned a completed objective from construction lacking independent qualification");
+        check(evidenceBlocked.getJSONObject("result").getString("status").equals("qualification_blocked")&&!evidenceBlocked.has("completedAt"),"Runtime lost construction evidence or fabricated objective completion");
+        runtime.detach();
         System.out.println(checks+" runtime integration assertions passed with explicit Android/native doubles; real cognition and scheduler executed; no device/intelligence qualification");
     }
 }

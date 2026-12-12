@@ -1,0 +1,9 @@
+{
+  "androidDeviceExecuted": false,
+  "generalIntelligenceQualified": false,
+  "checks": 32,
+  "platformServices": "explicit host doubles",
+  "actualNativeKernel": true,
+  "ok": true,
+  "applicationRuntimeExecuted": true
+}

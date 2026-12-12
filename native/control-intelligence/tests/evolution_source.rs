@@ -212,3 +212,42 @@ fn dense_source_construction_respects_host_memory_admission_before_candidate_all
     assert!(dispatch(json!({"operation":"evolution.optimize","workspace":oversized.path(),"expectedCurrent":"",
         "expression":redundant(3,5,-11),"domain":{"x":[-23,29]},"maximumCandidates":1_000_000_000u64,"memory_bytes":64u64<<20})).is_err());
 }
+
+#[test]
+fn equivalent_original_source_reuses_exact_successor_without_mutating_lineage(){
+    for expression in [redundant(3,5,-11),json!({"op":"quot","args":[redundant(3,5,-11),n(3)]})]{
+        let root=tempfile::tempdir().unwrap();
+        let completed=optimize(&root,expression.clone());
+        let before=dispatch(json!({"operation":"evolution.inspect","workspace":root.path()})).unwrap();
+        assert_ne!(before["record"]["expression"],expression);
+        let mut request=json!({"operation":"evolution.verify_current","workspace":root.path(),"expectedCurrent":completed["current"],
+            "expression":expression,"domain":{"x":[-23,29]},"memory_bytes":64u64<<20});
+        let verified=dispatch(request.clone()).unwrap();
+        assert_eq!(verified["equivalent"],true);
+        assert_eq!(verified["reused"],true);
+        assert_eq!(verified["improved"],false);
+        assert_eq!(verified["promotionPerformed"],false);
+        assert_eq!(verified["sourceRewritten"],false);
+        assert_eq!(verified["current"],completed["current"]);
+        assert_eq!(verified["packageIntegrityVerified"],true);
+        assert_eq!(verified["exactDomainVerified"],true);
+        request["expectedCurrent"]=json!("0".repeat(64));
+        assert!(dispatch(request.clone()).unwrap_err().starts_with("E_CONFLICT:"));
+        request["expectedCurrent"]=completed["current"].clone();
+        request["domain"]=json!({"x":[-23,30]});
+        assert!(dispatch(request.clone()).unwrap_err().starts_with("E_CONFLICT:"));
+        request["domain"]=json!({"x":[-23,29]});
+        request["expression"]=n(0);
+        assert!(dispatch(request.clone()).unwrap_err().starts_with("E_PROOF:"));
+        let after=dispatch(json!({"operation":"evolution.inspect","workspace":root.path()})).unwrap();
+        assert_eq!(after["current"],before["current"]);
+        assert_eq!(after["previous"],before["previous"]);
+        assert_eq!(after["epoch"],before["epoch"]);
+        assert_eq!(after["history"],before["history"]);
+        assert_eq!(after["checkpoint"],before["checkpoint"]);
+        // The original optimizer boundary remains strict. Independent reuse
+        // proof must never turn an old AST into the active mutation baseline.
+        assert!(dispatch(json!({"operation":"evolution.optimize","workspace":root.path(),"expectedCurrent":completed["current"],
+            "expression":expression,"domain":{"x":[-23,29]}})).unwrap_err().contains("supplied baseline differs"));
+    }
+}

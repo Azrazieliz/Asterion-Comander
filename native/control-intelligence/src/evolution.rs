@@ -205,6 +205,7 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let mut store = store::Store::open(Path::new(path))?;
     match op {
         "evolution.inspect" => store.inspect(),
+        "evolution.verify_current" => verify_current(q,&store,cancel),
         "evolution.optimize" => optimize(q, &mut store, cancel),
         "evolution.rollback" => store.rollback(q["expectedCurrent"].as_str().ok_or("E_CONFLICT: exact current revision required")?),
         "evolution.invoke" => {
@@ -223,6 +224,47 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
         }
         _ => Err(format!("E_UNSUPPORTED: evolution operation {op}")),
     }
+}
+
+/// Verify that an already retained successor implements the caller's exact
+/// source contract. This never rebases the original source onto the successor,
+/// promotes a revision, rewrites an experiment, or changes the live lineage.
+fn verify_current(q:&Value,store:&store::Store,cancel:&AtomicBool)->Result<Value,String>{
+    let current=store.current()?;
+    let expected=q["expectedCurrent"].as_str().filter(|pin|!pin.is_empty()).ok_or("E_CONFLICT: exact current revision required for source reuse")?;
+    if current!=expected{return Err("E_CONFLICT: current revision changed before independent reuse verification".into());}
+    let record=store.current_record()?;
+    let original:Expr=serde_json::from_value(q["expression"].clone()).map_err(|e|format!("E_TYPE: requested source expression: {e}"))?;
+    let retained:Expr=serde_json::from_value(record["expression"].clone()).map_err(|e|format!("E_INTEGRITY: retained expression: {e}"))?;
+    let domain:Domain=serde_json::from_value(q["domain"].clone()).map_err(|e|format!("E_TYPE: requested input domain: {e}"))?;
+    let retained_domain:Domain=serde_json::from_value(record["domain"].clone()).map_err(|e|format!("E_INTEGRITY: retained input domain: {e}"))?;
+    if domain!=retained_domain{return Err("E_CONFLICT: requested reuse domain differs from the retained exact source contract".into());}
+    let mut meter=Meter::new(work_grant(q)?,cancel)?;
+    validate_domain(&original,&domain,&mut meter)?;
+    validate_domain(&retained,&domain,&mut meter)?;
+    let admission=admit_source_memory(&original,&domain,1,memory_grant(q)?,&mut meter)?;
+    let proof=verifier::equivalent(&original,&retained,&domain,&mut meter)?;
+    let mut inputs=record["retainedInputs"].as_array().cloned().filter(|rows|!rows.is_empty())
+        .ok_or("E_EVIDENCE: current executable lacks retained independently checked inputs")?;
+    let fresh=count(q,"challengeCount",8)?;
+    inputs.extend(independent_inputs(&domain,fresh,&mut meter)?);
+    let mut distinct=BTreeSet::new();inputs.retain(|row|distinct.insert(row.to_string()));
+    let package=store.open_package(&record)?;
+    let budget=execution_budget(q)?;
+    let mut steps=0u64;
+    for row in &inputs{
+        meter.charge(original.nodes().saturating_add(retained.nodes()))?;
+        verifier::validate_inputs(row,&domain)?;
+        let expected=verifier::evaluate(&original,row,&mut meter)?;
+        if expected!=verifier::evaluate(&retained,row,&mut meter)?{return Err("E_VERIFICATION: source reuse arithmetic disagrees after exact proof".into());}
+        let receipt=run_candidate(&package,row,&budget,cancel)?;
+        if receipt["result"].as_i64()!=expected.to_i64(){return Err("E_VERIFICATION: current native package disagrees with the requested source contract".into());}
+        steps=steps.checked_add(receipt["steps"].as_u64().ok_or("E_RECEIPT: current native execution steps missing")?).ok_or("E_RESOURCE: source reuse step accounting overflow")?;
+    }
+    Ok(json!({"equivalent":true,"verified":true,"proof":proof,"current":current,"artifact":store.artifact()?,
+        "reused":true,"improved":false,"promotionPerformed":false,"sourceRewritten":false,
+        "packageIntegrityVerified":true,"exactDomainVerified":true,"checkedInputs":inputs.len(),"runtimeSteps":steps,
+        "memoryAdmission":admission,"work":meter.spent,"generalIntelligenceQualified":false}))
 }
 
 fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<Value, String> {

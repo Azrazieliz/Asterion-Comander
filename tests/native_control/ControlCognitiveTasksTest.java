@@ -183,6 +183,37 @@ public final class ControlCognitiveTasksTest {
             fail.set(false);tasks.retryPersistence();awaitState(tasks,"completion-outage","completed");check(calls.get()==2,"Durability recovery did not recompute safe unknown outcome");awaitNoWorkers(tasks);
         }
     }
+    private static void incompleteObjectiveRetainsEvidence(File directory)throws Exception{
+        AtomicInteger constructions=new AtomicInteger(),dependents=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(request,execution)->{
+            if(request.getString("id").equals("requires-evidence")){
+                constructions.incrementAndGet();execution.checkpoint(new JSONObject().put("stage","source_constructed"));
+                return new JSONObject().put("ok",true).put("objectiveComplete",false).put("blocked",true)
+                    .put("blockKind","independent_evidence").put("reason","A withheld source-domain observation is still required")
+                    .put("competence_acquired",false).put("source","operational candidate source retained for further evidence")
+                    .put("verification",new JSONObject().put("validation_passed",false).put("observed_counterexample",17));
+            }
+            dependents.incrementAndGet();return success(1);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.updateHealth(health());tasks.submit(specification("requires-evidence","competence.construct",false));
+            tasks.submit(specification("dependent-objective","reasoning.compose",true).put("dependencies",new JSONArray().put("requires-evidence")));
+            tasks.setExecutionAvailable(true);JSONObject blocked=awaitState(tasks,"requires-evidence","blocked");awaitNoWorkers(tasks);
+            check(!blocked.getBoolean("objectiveComplete")&&blocked.getString("blockKind").equals("independent_evidence"),"Successful computation falsely completed an unqualified objective");
+            check(blocked.getString("reason").equals("A withheld source-domain observation is still required"),"Actual independent-evidence blocker was lost");
+            check(blocked.getJSONObject("result").getString("source").contains("operational candidate source")&&
+                blocked.getJSONObject("result").getJSONObject("verification").getInt("observed_counterexample")==17,"Source/verification evidence lost when objective remained blocked");
+            check(!blocked.has("completedAt")&&blocked.getLong("computationReturnedAt")>0,"Objective completion timestamp fabricated from a returned computation");
+            tasks.pause("requires-evidence");tasks.resume("requires-evidence");tasks.setExecutionAvailable(false);tasks.setExecutionAvailable(true);tasks.updateHealth(health());tasks.start();
+            check(constructions.get()==1&&dependents.get()==0,"Lifecycle, health or pause/resume retried missing evidence or released dependent work");
+            check(tasks.task("requires-evidence").getString("status").equals("blocked"),"Evidence-dependent objective left its blocked state without new evidence");
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.updateHealth(health());tasks.setExecutionAvailable(true);tasks.start();
+            check(tasks.task("requires-evidence").getString("status").equals("blocked")&&constructions.get()==1&&dependents.get()==0,"Restart replayed an independently unqualified objective");
+            check(tasks.task("requires-evidence").getJSONObject("result").getJSONObject("verification").getInt("observed_counterexample")==17,"Restart lost independent-evidence continuation checkpoint");
+        }
+    }
     private static void crashDuringDeletion(File directory)throws Exception{
         String java=new File(System.getProperty("java.home"),"bin/java").toString();Process child=new ProcessBuilder(java,"-cp",System.getProperty("java.class.path"),ControlCognitiveTasksTest.class.getName(),"delete-crash",directory.toString()).redirectErrorStream(true).start();
         String report=new String(child.getInputStream().readAllBytes(),StandardCharsets.UTF_8);check(child.waitFor(10,TimeUnit.SECONDS)&&child.exitValue()==74,"Pending deletion crash fixture failed: "+report);AtomicInteger calls=new AtomicInteger();
@@ -213,6 +244,7 @@ public final class ControlCognitiveTasksTest {
         }
         File base=Files.createTempDirectory("control-native-tasks-test-").toFile();parallelDagAndOwnership(new File(base,"parallel"));checkpointPauseCancelAndLifecycle(new File(base,"checkpoint"));deviceAdmission(new File(base,"health"));
         conversationDeletion(new File(base,"deletion"));uncertainEffects(new File(base,"effects"));writerLeaseAndTamper(new File(base,"tamper"));durabilityFailure(new File(base,"outage"));crashDuringDeletion(new File(base,"crash-deletion"));
+        incompleteObjectiveRetainsEvidence(new File(base,"incomplete-objective"));
         crashRecovery(new File(base,"crash-safe"),"safe");crashRecovery(new File(base,"crash-effect"),"unsafe");
         System.out.println(checks+" durable worker behavior assertions passed; actual parallel execution and crash recovery tested; no phone/intelligence qualification claimed");
     }

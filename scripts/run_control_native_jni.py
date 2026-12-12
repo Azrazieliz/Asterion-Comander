@@ -9,7 +9,7 @@ def run(library,javac,java,json_jar):
     library=library.resolve(strict=True)
     if library.name!="libcontrol_intelligence.so":raise ValueError("Exact built native Control shared library required")
     with tempfile.TemporaryDirectory(prefix="control-native-jni-") as temp:
-        subprocess.run([str(javac),"--release","17","-cp",str(json_jar),"-d",temp,str(ROOT/"android/app/src/main/java/com/asterion/control/NativeControlKernel.java"),str(ROOT/"tests/native_control/ControlNativeJniTest.java")],check=True)
+        subprocess.run([str(javac),"-J-XX:-UsePerfData","--release","17","-cp",str(json_jar),"-d",temp,str(ROOT/"android/app/src/main/java/com/asterion/control/NativeControlKernel.java"),str(ROOT/"tests/native_control/ControlNativeJniTest.java")],check=True)
         subprocess.run([str(java),"--enable-native-access=ALL-UNNAMED","-XX:-UsePerfData","-Djava.library.path="+str(library.parent),"-cp",temp+":"+str(json_jar),"com.asterion.control.ControlNativeJniTest"],check=True)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("--library",type=pathlib.Path,required=True);parser.add_argument("--javac",type=pathlib.Path,required=True)

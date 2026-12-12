@@ -1,8 +1,8 @@
 {
   "schema": "asterion.control.native-host-verification/1",
-  "recordedAtUtc": "2026-12-12T09:00:25.313170+00:00",
+  "recordedAtUtc": "2026-12-12T09:10:16.000851+00:00",
   "branch": "work/control-native-intelligence-reconstruction-20261212",
-  "repositoryHeadWhenRecorded": "09f505f022ad1745159f06db42543d9e06388cfe",
+  "repositoryHeadWhenRecorded": "9ac0fa28c8ddc260cae5b5cd69e05a56e6410818",
   "workingTreeHadChanges": true,
   "foundationIntegrity": {
     "ok": true,
@@ -18,7 +18,7 @@
       "diagnostic": "Availability and numerical qualification must be established by real WP09 workload receipts.",
       "sharedMachineryIncluded": true
     },
-    "controlSourceRevision": "09f505f022ad1745159f06db42543d9e06388cfe",
+    "controlSourceRevision": "9ac0fa28c8ddc260cae5b5cd69e05a56e6410818",
     "foundationCapabilities": [
       "strict-portable-programs",
       "typed-source-compiler",
@@ -135,7 +135,7 @@
     },
     {
       "path": "native/control-intelligence/src/evolution.rs",
-      "sha256": "a6f57b087bdeac47d41d493309562d38d4a765d20b91c6f3a75dc776765df5ee"
+      "sha256": "fcc013cf90be012595efe9e9a32e2599e93453ced8170d3c55ed72ed56a1857b"
     },
     {
       "path": "native/control-intelligence/src/foundation.rs",
@@ -171,7 +171,7 @@
     },
     {
       "path": "native/control-intelligence/tests/evolution_source.rs",
-      "sha256": "c03be1817063bf8c1478e35051479720f0ab42ac3b84e2c8fb08dc66c734433a"
+      "sha256": "f519742a9337711fadb5ac0c7b0e977fd05d8a0ac58e2c9fbf3ad5bebeaa41fd"
     },
     {
       "path": "native/control-intelligence/tests/integrated_competence.rs",
@@ -217,22 +217,25 @@
     },
     {
       "path": "scripts/run_control_native_jni.py",
-      "sha256": "d77f5442c97195387696702f3c751889107a780d9feb430c38452a9617b0087f"
+      "sha256": "4dda98cecc2b2b2018edff505fdcd5e59ffcd1158035921a61c03f6c359c68fd"
     }
   ],
-  "hostLibrarySha256": "dcb1428283b31811a0af988b7e49580ffb18841337abb5c84600a5c3833f62ef",
+  "hostLibrarySha256": "5ff968f18853f73d74cd4834d6fab75238c1f88e95105eb480d7b3ad6a6ad66f",
   "cargo": {
     "command": "cargo test --tests --offline --locked --manifest-path native/control-intelligence/Cargo.toml",
-    "passed": 55,
+    "passed": 57,
     "failed": 0,
     "suiteCounts": {
       "kernelAndVerifierUnit": 8,
-      "sourceEvolution": 8,
+      "sourceEvolution": 10,
       "integratedAcquisitionEvolution": 3,
       "reasoningIntegration": 9,
       "retainedWp09": 27
     },
-    "fullLogSha256": "2f62623e216ce93518607358e82736a142fc9bb0e9b41969d03a87c9e0f9f328"
+    "fullLogSha256": "2f62623e216ce93518607358e82736a142fc9bb0e9b41969d03a87c9e0f9f328",
+    "changedModuleCommand": "cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml --lib --test evolution_source --test integrated_competence",
+    "changedModuleLogSha256": "77c1d4ff8db4ad33662ba6df8d977dc07c267e91e37956611a01719939476dab",
+    "counting": "57 distinct current regression cases: latest changed module21 plus unchanged reasoning9 and retained WP09 27; repeated execution batches are not added as extra cases."
   },
   "jni": {
     "generalIntelligenceQualified": false,
@@ -255,5 +258,62 @@
       "No locally licensed QAIRT/V81 SDK archive or explicit local packaging acknowledgment identified.",
       "Vulkan shader compiler/header closure must be present for the unchanged WP09 acceleration build."
     ]
-  }
+  },
+  "applicationRuntimeJni": {
+    "androidDeviceExecuted": false,
+    "generalIntelligenceQualified": false,
+    "checks": 32,
+    "platformServices": "explicit host doubles",
+    "actualNativeKernel": true,
+    "ok": true,
+    "applicationRuntimeExecuted": true
+  },
+  "applicationRuntimeSourceInventory": [
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "sha256": "4560a66d9edf447e92da0a14ff5fd475e9f3c3495f6ad10fc98d7a6c3d850e23"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+      "sha256": "e068341b1a2d80ec6451327515e664979a1479773e76a067b9e474f0d580abb1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+      "sha256": "7aa977c75d982533ba92658bffd1407b20ecd635887f531afd247a683f80aeff"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+      "sha256": "d2dadf0483713959a22957f5fc02d3152882e12575b9087a65499aa81403b835"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+      "sha256": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
+      "sha256": "90427f4fa9b2c9254e4bad4eb6582b8763cb24a6a075401c4cab6eb032ec8b96"
+    },
+    {
+      "path": "tests/native_control/ControlRuntimeNativeJniTest.java",
+      "sha256": "732d7bf7fc66e262e9b5d823c2e800f4b63dad602c119ea809beb56b6ae84d52"
+    },
+    {
+      "path": "tests/native_control/test_ControlRuntimeIntegration.py",
+      "sha256": "b81ca99ed0fa75553104dec6a67fd405c740e7c02f9c0006b2d2771cd2a3c363"
+    },
+    {
+      "path": "scripts/run_control_runtime_jni.py",
+      "sha256": "8258be5e44e34c45d52fe66d4e0766033c8db7eb433110a452eda31fdf021c1b"
+    }
+  ],
+  "applicationRuntimeChecks": [
+    "source.acquire invokes actual native structural analysis and links exact scoped source to encrypted memory",
+    "same source text remains independently project scoped",
+    "competence.construct runs actual synthesis, withheld validation, exact source evolution and retained invocation",
+    "same-labeled skills remain separated across projects and generations",
+    "repeated same-generation construction verifies and reuses current source without manufacturing improvement",
+    "failed independent validation remains a blocked incomplete objective",
+    "host runtime, workers and store are reconstructed and retained source is invoked again",
+    "conversation deletion removes its source, analysis and executable while preserving independently retained competence"
+  ]
 }

@@ -1,0 +1,140 @@
+package com.asterion.control;
+
+import android.content.Context;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.security.Key;
+import java.security.KeyStoreSpi;
+import java.security.Provider;
+import java.security.SecureRandom;
+import java.security.Security;
+import java.security.cert.Certificate;
+import java.security.spec.AlgorithmParameterSpec;
+import java.util.Collections;
+import java.util.Date;
+import java.util.Enumeration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import javax.crypto.KeyGeneratorSpi;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+
+/** Real application cognition, encrypted stores, workers and Rust/JNI.
+ * Android services and hardware KeyStore are explicit host doubles. */
+public final class ControlRuntimeNativeJniTest {
+    private static int checks;
+    private static final Map<String,Key> KEYS=new ConcurrentHashMap<>();
+    private static void check(boolean value,String reason){checks++;if(!value)throw new AssertionError(reason);}
+    public static final class TestProvider extends Provider{
+        public TestProvider(){super("AndroidKeyStore","1.0","Host test double; no Android qualification");put("KeyStore.AndroidKeyStore",TestKeys.class.getName());put("KeyGenerator.AES",TestGenerator.class.getName());}
+    }
+    public static final class TestKeys extends KeyStoreSpi{
+        public Key engineGetKey(String alias,char[] password){return KEYS.get(alias);}public Certificate[] engineGetCertificateChain(String alias){return null;}
+        public Certificate engineGetCertificate(String alias){return null;}public Date engineGetCreationDate(String alias){return new Date(0);}
+        public void engineSetKeyEntry(String alias,Key key,char[] password,Certificate[] chain){KEYS.put(alias,key);}
+        public void engineSetKeyEntry(String alias,byte[] key,Certificate[] chain){throw new UnsupportedOperationException();}
+        public void engineSetCertificateEntry(String alias,Certificate cert){throw new UnsupportedOperationException();}public void engineDeleteEntry(String alias){KEYS.remove(alias);}
+        public Enumeration<String> engineAliases(){return Collections.enumeration(KEYS.keySet());}public boolean engineContainsAlias(String alias){return KEYS.containsKey(alias);}
+        public int engineSize(){return KEYS.size();}public boolean engineIsKeyEntry(String alias){return KEYS.containsKey(alias);}public boolean engineIsCertificateEntry(String alias){return false;}
+        public String engineGetCertificateAlias(Certificate cert){return null;}public void engineStore(OutputStream stream,char[] password){}public void engineLoad(InputStream stream,char[] password){}
+    }
+    public static final class TestGenerator extends KeyGeneratorSpi{
+        String alias;SecureRandom random=new SecureRandom();protected void engineInit(SecureRandom random){this.random=random;}protected void engineInit(int size,SecureRandom random){this.random=random;}
+        protected void engineInit(AlgorithmParameterSpec parameters,SecureRandom random){alias=((android.security.keystore.KeyGenParameterSpec)parameters).alias;}
+        protected SecretKey engineGenerateKey(){byte[] bytes=new byte[32];random.nextBytes(bytes);SecretKey key=new SecretKeySpec(bytes,"AES");KEYS.put(alias,key);return key;}
+    }
+    private static JSONObject request(String operation)throws Exception{return new JSONObject().put("operation",operation);}
+    private static JSONObject task(ControlCognitionRuntime runtime,String id)throws Exception{
+        JSONArray tasks=runtime.snapshot().getJSONArray("tasks");for(int i=0;i<tasks.length();i++)if(tasks.getJSONObject(i).getString("id").equals(id))return tasks.getJSONObject(i);return null;
+    }
+    private static JSONObject completed(ControlCognitionRuntime runtime,String id)throws Exception{
+        long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
+        while(System.nanoTime()<end){JSONObject task=task(runtime,id);if(task!=null){String status=task.getString("status");
+            if(status.equals("completed"))return task.getJSONObject("result");
+            if(status.equals("failed")||status.equals("blocked"))throw new AssertionError("Actual runtime task failed: "+task);}
+            Thread.sleep(5);}
+        throw new AssertionError("Actual runtime task did not finish: "+task(runtime,id));
+    }
+    private static long hidden(long x,int seed){return (2L*seed+1)*x*(x-1)/2+(seed+2)*x+7;}
+    private static JSONObject blocked(ControlCognitionRuntime runtime,String id)throws Exception{
+        long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
+        while(System.nanoTime()<end){JSONObject row=task(runtime,id);if(row!=null){String status=row.getString("status");
+            if(status.equals("blocked"))return row;
+            if(status.equals("completed")||status.equals("failed"))throw new AssertionError("Expected evidence block: "+row);}
+            Thread.sleep(5);}
+        throw new AssertionError("Expected independent evidence block");
+    }
+    private static JSONObject sample(long x,int seed)throws Exception{return new JSONObject().put("inputs",new JSONObject().put("x",x)).put("output",hidden(x,seed));}
+    private static JSONObject construction(String project,int seed)throws Exception{
+        JSONArray examples=new JSONArray(),validation=new JSONArray();for(long x:new long[]{-5,-2,0,1,3})examples.put(sample(x,seed));
+        for(long x:new long[]{-13,17})validation.put(sample(x,seed));
+        return request("competence.construct").put("project",project).put("skill_id","shared-label")
+            .put("variables",new JSONArray().put("x")).put("max_degree",2).put("examples",examples).put("validation",validation)
+            .put("domain",new JSONObject().put("x",new JSONArray().put(-20).put(20)));
+    }
+    private static long invoke(ControlCognitionRuntime runtime,JSONObject descriptor,long x)throws Exception{
+        JSONObject actual=runtime.execute(new JSONObject(descriptor.toString()).put("inputs",new JSONObject().put("x",x)));
+        return actual.getJSONObject("receipt").getLong("result");
+    }
+    public static void main(String[] args)throws Exception{
+        check(NativeControlKernel.available(),"Actual native library unavailable");Security.addProvider(new TestProvider());
+        Context context=new Context(Files.createTempDirectory("control-runtime-real-jni-").toFile());
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        String source="package inspected; class RuntimeImported501 { static long square(long x) { return x * x; } }";
+        JSONObject acquired=runtime.execute(request("source.acquire").put("content",source).put("language","java").put("title","RuntimeImported501.java")
+            .put("project","Runtime project A").put("conversation_id","jni-private-source"));
+        check(acquired.has("analysis"),"Source acquisition did not invoke actual structural analyzer");
+        JSONObject analysis=acquired.getJSONObject("analysis");check(analysis.getString("schema").equals("asterion.control.source-structure/1"),"Source analysis receipt missing");
+        check(analysis.getJSONArray("files").getJSONObject(0).getJSONArray("symbols").length()>=2,"No actual class/function symbols observed");
+        check(runtime.snapshot().toString().contains("source_structure"),"Analyzed structure not connected to persistent memory");
+        String shared="package retained; class SharedReusable882 { static int sum(int x,int y) { return x+y; } }";
+        JSONObject sharedA=runtime.execute(request("source.acquire").put("content",shared).put("language","java").put("project","Runtime project A").put("retention","project"));
+        JSONObject sharedB=runtime.execute(request("source.acquire").put("content",shared).put("language","java").put("project","Runtime project B").put("retention","project"));
+        check(!sharedA.getString("source_id").equals(sharedB.getString("source_id")),"Equal source text collided across independently owned projects");
+        JSONObject a=construction("Runtime project A",2).put("conversation_id","jni-private-source");
+        JSONObject b=construction("Runtime project B",4);
+        runtime.submit(new JSONObject().put("id","jni-construct-a").put("objective","Construct a validated native mechanism").put("request",a));
+        JSONObject resultA=completed(runtime,"jni-construct-a");
+        check(resultA.getBoolean("competence_acquired"),"Validated construction did not retain operational source");
+        check(resultA.getJSONObject("synthesis").getJSONObject("verification").getBoolean("validation_passed"),"Withheld validation not passed");
+        check(resultA.getJSONObject("evolution").getJSONObject("independentChecks").getBoolean("exactProgramEquivalence"),"Independent verifier was bypassed");
+        JSONObject descriptorA=resultA.getJSONObject("invocation");
+        check(descriptorA.getString("project").equals("Runtime project A")&&descriptorA.has("source_generation"),"Retained invocation lost project/generation binding");
+        runtime.submit(new JSONObject().put("id","jni-construct-b").put("objective","Construct a separate validated mechanism").put("request",b));
+        JSONObject resultB=completed(runtime,"jni-construct-b"),descriptorB=resultB.getJSONObject("invocation");
+        check(resultB.getBoolean("competence_acquired"),"Second project mechanism was not acquired");
+        runtime.submit(new JSONObject().put("id","jni-construct-b-repeated").put("objective","Reconstruct the same validated mechanism under a new task").put("request",construction("Runtime project B",4)));
+        JSONObject repeated=completed(runtime,"jni-construct-b-repeated");
+        check(repeated.getBoolean("competence_acquired"),"Repeated independently retained construction changed original source authority");
+        check(repeated.getJSONObject("evolution").getBoolean("reused")&&!repeated.getJSONObject("evolution").getBoolean("improved"),"Verified reuse manufactured a new improvement");
+        check(repeated.getJSONObject("invocation").getString("source_generation").equals(descriptorB.getString("source_generation")),"Identical scoped construction invented a different generation");
+        for(long x:new long[]{-17,-1,0,1,19}){
+            check(invoke(runtime,descriptorA,x)==hidden(x,2),"Project A invocation changed learned source");
+            check(invoke(runtime,descriptorB,x)==hidden(x,4),"Project B invocation collided with same-labeled skill");
+        }
+        JSONObject rejected=construction("Runtime project C",3);rejected.getJSONArray("validation").getJSONObject(0).put("output",-999);
+        runtime.submit(new JSONObject().put("id","jni-unqualified").put("objective","Evaluate a contradictory withheld result").put("request",rejected));
+        JSONObject denied=blocked(runtime,"jni-unqualified");
+        check(!denied.getJSONObject("result").getBoolean("competence_acquired"),"Failed independent validation became retained competence");
+        check(!denied.getBoolean("objectiveComplete")&&denied.getString("blockKind").equals("independent_evidence"),"Blocked qualification was reported as completed objective");
+        // Recreate actual runtime/worker/store objects, retaining only this
+        // explicitly fake platform keystore and its existing AES keys.
+        runtime.detach();java.lang.reflect.Field work=ControlCognitionRuntime.class.getDeclaredField("tasks");work.setAccessible(true);
+        ((ControlCognitiveTasks)work.get(runtime)).close();java.lang.reflect.Field singleton=ControlCognitionRuntime.class.getDeclaredField("instance");singleton.setAccessible(true);singleton.set(null,null);
+        runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        check(invoke(runtime,descriptorA,-19)==hidden(-19,2),"Native source invocation failed after host runtime reconstruction");
+        check(runtime.snapshot().toString().contains("native_executable_invocation"),"Durable invocation memory did not recover");
+        runtime.forgetConversation("jni-private-source");
+        check(!runtime.snapshot().toString().contains("RuntimeImported501"),"Deleted conversation retained imported source/analysis");
+        boolean absent=false;try{invoke(runtime,descriptorA,3);}catch(Exception expected){absent=true;}check(absent,"Deleted conversation retained its native executable");
+        check(invoke(runtime,descriptorB,3)==hidden(3,4),"Conversation deletion erased independently retained project competence");
+        JSONArray caps=runtime.snapshot().getJSONArray("capabilities");boolean missing=false;for(int i=0;i<caps.length();i++)if(caps.getJSONObject(i).optString("id").equals("native.language.general"))missing=caps.getJSONObject(i).optString("status").equals("not_acquired");
+        check(missing,"Successful bounded runtime manufactured general language competence");runtime.detach();
+        System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("applicationRuntimeExecuted",true).put("actualNativeKernel",true)
+            .put("platformServices","explicit host doubles").put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
+    }
+}
