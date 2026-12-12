@@ -1,0 +1,104 @@
+package com.asterion.control;
+
+import android.content.Context;
+import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import java.util.ArrayList;
+import org.json.JSONObject;
+
+/** Host-only production service plus production panel. No real UI, audio or storage. */
+public class MainActivity extends Context {
+    static Object foregroundActivity(){return null;}
+    static final AlertDialog dialog=new AlertDialog();
+    static final ArrayList<TextView> fields=new ArrayList<>();
+    static final ArrayList<LinearLayout> actions=new ArrayList<>();
+    static Runnable acknowledge,review;
+    static int reviews;
+    boolean destroyed;
+    static void require(boolean valid,String message){if(!valid)throw new AssertionError(message);}
+    static class Timer {
+        Runnable pending;
+        void postDelayed(Runnable job,int ms){require(pending==null&&ms==500,"Duplicate refresh");pending=job;}
+        void removeCallbacks(Runnable job){if(job==pending)pending=null;}
+    }
+    final Timer handler=new Timer();
+    static class DesignSystem {static int TEXT,MUTED,WARNING;static int dp(MainActivity a,int n){return n;}}
+    static class View {static int VISIBLE=0,GONE=8;}
+    static class TextView {String value="";void setText(String s){value=s;}}
+    static class LinearLayout {
+        int visibility;
+        void setPadding(int... n){} void setVisibility(int value){visibility=value;}
+    }
+    static class android {static class widget {static class ScrollView {
+        ScrollView(MainActivity a){} void addView(Object v){}
+    }}}
+    interface Action {void accept(Object ignored);}
+    static class AlertDialog {
+        static int BUTTON_NEUTRAL;
+        boolean showing,enabled;
+        Action onShow,onDismiss,interrupt;
+        static class Builder {
+            Builder(MainActivity a){} Builder setTitle(String s){return this;} Builder setView(Object v){return this;}
+            Builder setPositiveButton(String s,Object a){return this;} Builder setNeutralButton(String s,Object a){return this;}
+            AlertDialog create(){return dialog;}
+        }
+        AlertDialog getButton(int n){return this;} void setEnabled(boolean v){enabled=v;}
+        void setOnClickListener(Action a){interrupt=a;} void setOnShowListener(Action a){onShow=a;}
+        void setOnDismissListener(Action a){onDismiss=a;}boolean isShowing(){return showing;}
+        void show(){showing=true;onShow.accept(null);} void dismiss(){showing=false;onDismiss.accept(null);}
+    }
+    LinearLayout v(){return new LinearLayout();}
+    TextView t(String s,int n,int style,boolean emph){TextView t=new TextView();fields.add(t);return t;}
+    void wide(Object a,Object b){} void gap(Object a,int n){} void toast(String s){}
+    void button(LinearLayout row,String title,String icon,boolean mode,Runnable action){
+        actions.add(row);if(title.equals("Review saved voice request"))review=action;else acknowledge=action;
+    }
+    void reviewRetainedVoiceRequest(){reviews++;}
+    static boolean visible(String term){return fields.stream().anyMatch(f->f.value.contains(term));}
+    /* LIVE_PANEL */
+    public static void main(String[] args)throws Exception{
+        String event=args[0],state=args[1];
+        boolean answer=event.equals("answer"),saved=event.equals("review"),current=state.equals("current");
+        VoiceDialogueService service=new VoiceDialogueService();
+        service.prefs.edit().putBoolean(VoiceDialogueService.MUSIC_SAFE_MIGRATION_PREF,true).apply();
+        service.onCreate();
+        try{
+            service.onStartCommand(new Intent("START"),0,1);Handler.flush();
+            if(saved)PendingVoiceStore.claimed=true;
+            else{
+                service.ask("synthetic prompt","en-US","ordinary-turn");Handler.flush();
+                TextToSpeech.events.onStart(TextToSpeech.token);Handler.flush();
+                TextToSpeech.events.onDone(TextToSpeech.token);Handler.flush();
+                SpeechRecognizer.events.onReadyForSpeech(null);
+                if(answer)SpeechRecognizer.result("synthetic answer");
+            }
+            MainActivity ui=new MainActivity();ui.showVoiceAnswerStatus();
+            require(ui.handler.pending!=null,"Missing timer");
+            require(answer?actions.get(0).visibility==View.VISIBLE:saved?actions.get(1).visibility==View.VISIBLE:
+                dialog.enabled&&visible("Listening: Active"),"No live control to exercise");
+            if(state.equals("dismissed"))dialog.dismiss();
+            else if(!current){
+                if(state.equals("command"))service.onStartCommand(new Intent("STOP"),0,2);
+                else{Looper.worker=true;VoiceDialogueService.stopFromOwnerApi(service);Looper.worker=false;}
+                require(VoiceDialogueService.active==service&&!service.report().getBoolean("enabled"),
+                    "Stop must precede onDestroy and the next UI timer");
+            }
+            if(answer)acknowledge.run();else if(saved)review.run();else dialog.interrupt.accept(null);
+            JSONObject receipt=service.report();
+            if(answer)require(receipt.getBoolean("answer_pending_ack")!=current,
+                "Late acknowledgement consumed retained answer or current acknowledgement was lost");
+            else if(saved)require(reviews==(current?1:0),"Unexpected review action");
+            else if(current||state.equals("dismissed"))
+                require(receipt.getBoolean("microphone_active")!=current,"Wrong interrupt target");
+            if(!current&&dialog.isShowing()){
+                require(!visible("Listening: Active")&&!visible("synthetic")&&visible("Session ending"),
+                    "Stale capture or answer visible after Stop before timer");
+                require(!dialog.enabled&&actions.stream().allMatch(row->row.visibility==View.GONE)
+                    &&ui.handler.pending==null,"Stopped panel retained live transport controls");
+            }
+        }finally{Looper.worker=false;service.onDestroy();Handler.flush();}
+    }
+}

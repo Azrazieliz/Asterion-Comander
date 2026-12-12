@@ -49,7 +49,7 @@ public final class ElysiumCharacterComparisonHost {
         check(notice.get().isEmpty()&&!picker.busy()&&screen.resolver.opens==2,
             "same angle created stale workspace feedback, a duplicate view or provider read");
         var oldDialog=panel().angle(first,5);
-        var add=panel().compare(3);
+        var add=panel().compareAfterNavigation(3);
         add.run();add.run();
         check(picker.busy(),"second view did not start or superseded the first");
         check(header.hero().equals(single),"announced unverified second view");

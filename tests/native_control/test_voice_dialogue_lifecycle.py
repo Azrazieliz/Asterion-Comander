@@ -652,3 +652,30 @@ def test_wake_pause_storage(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoicePauseStorageTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.fixture(scope="module")
+def live_controls(dialogue_runner, tmp_path_factory):
+    # Reuse the compiled production service, replacing only its inert activity
+    # shell with the production live panel. Never dispatch its 500ms timer.
+    java, _, cp, _ = dialogue_runner
+    temp = tmp_path_factory.mktemp("live-controls")
+    main = (ROOT / "android/app/src/main/java/com/asterion/control/MainActivity.java").read_text()
+    methods = "\n".join(
+        main[main.index("  private " + sig):].split("\n  }", 1)[0] + "\n  }"
+        for sig in ("String observedAudioTime(", "static boolean sessionOnlyWakePause(",
+                    "static String wakeStatus(", "void showVoiceAnswerStatus(")
+    )
+    fixture = Path(__file__).with_name("VoiceLiveControls.java.in").read_text()
+    source = temp / "MainActivity.java"
+    source.write_text(fixture.replace("/* LIVE_PANEL */", methods), encoding="utf-8")
+    subprocess.run([str(Path(java).with_name("javac")), "-cp", cp, "-d", str(temp), str(source)],
+                   check=True, timeout=30)
+    return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.MainActivity"]
+
+
+@pytest.mark.parametrize("event", ["answer", "review", "listening"])
+@pytest.mark.parametrize("state", ["current", "command", "worker", "dismissed"])
+def test_live_controls_before_refresh(live_controls, event, state):
+    result = subprocess.run([*live_controls, event, state], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -171,10 +171,52 @@ def verify_stage(directory,readelf=None):
             raise ValueError("WP09 DSP host profile differs from Control")
         verify_v81_dsp(directory / "assets/asterion/qairt/v81/manifest.json", wp09.get("profile"))
     return {"ok":True,"nativeFilesVerified":len(expected),"abis":abis,"deliverySha256":sha(manifest_path),"compiledArtifactVerified":True,"deviceExecutionPerformed":False,"intelligenceQualified":False}
+
+def manifest_dump_args(aapt, apk):
+    option = ["--file"] if pathlib.Path(aapt).stem.lower().startswith("aapt2") else []
+    return ["dump", "xmltree", apk, *option, "AndroidManifest.xml"]
+
+def verify_native_manifest_tree(tree):
+    """Require the final application contract, not just JNI files in the ZIP."""
+    applications, libraries, stack = [], [], []
+    for raw in tree.splitlines():
+        line = raw.lstrip()
+        depth = len(raw) - len(line)
+        if line.startswith("E: "):
+            while stack and depth <= stack[-1][0]:
+                stack.pop()
+            name = line[3:].split(" ", 1)[0]
+            attrs = {}
+            stack.append((depth, name, attrs))
+            path = tuple(item[1] for item in stack)
+            if path == ("manifest", "application"):
+                applications.append(attrs)
+            elif path == ("manifest", "application", "uses-native-library"):
+                libraries.append(attrs)
+        elif stack and depth > stack[-1][0] and line.startswith("A: "):
+            match = re.fullmatch(
+                r"A: (?:android|http://schemas\.android\.com/apk/res/android):"
+                r"(extractNativeLibs|required|name)(?:\(0x[0-9a-fA-F]+\))?=(.+?)(?: \(Raw: \".*\"\))?", line)
+            if match:
+                key, value = match.groups()
+                attrs = stack[-1][2]
+                if key in attrs:
+                    raise ValueError("Duplicate Android manifest attribute: " + key)
+                attrs[key] = value
+    # AAPT prints compiled TYPE_INT_BOOLEAN; AAPT2 prints true/false.
+    if len(applications) != 1 or applications[0].get("extractNativeLibs") not in (
+            "true", "(type 0x12)0xffffffff", "(type 0x12)0x1"):
+        raise ValueError("WP09 requires explicit native extraction in the packaged application")
+    for name in ("libcdsprpc.so", "libadsprpc.so"):
+        declarations = [attrs for attrs in libraries if attrs.get("name") == f'"{name}"']
+        if len(declarations) != 1 or declarations[0].get("required") not in ("false", "(type 0x12)0x0"):
+            raise ValueError("Packaged application requires one optional FastRPC declaration for " + name)
+
 def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=None):
     report=verify_stage(directory,readelf)
-    from control_ai_release_pack import _verify_owner_apk_identity
+    from control_ai_release_pack import _tool_output, _verify_owner_apk_identity
     certificate=_verify_owner_apk_identity(pathlib.Path(apk),apksigner,aapt,version_code,version_name);manifest=load_json(pathlib.Path(directory)/MANIFEST)
+    verify_native_manifest_tree(_tool_output(aapt, *manifest_dump_args(aapt, apk)))
     with zipfile.ZipFile(apk) as archive:
         for item in manifest["files"]:
             source=item["path"]

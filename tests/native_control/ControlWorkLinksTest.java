@@ -78,6 +78,18 @@ public final class ControlWorkLinksTest {
         JSONObject next=snapshot(report().put("createdAt",99).put("status","completed"));
         next.getJSONObject("work").put("revision",8);
         check(open.current(before,next),"ordinary task progress closed evidence");
+        WorkEvidence preview=open.resultPreview();
+        JSONObject pending=snapshot(report().put("status","blocked").put("reason","reconciliation_required"));
+        JSONObject reviewed=snapshot(report().put("status","blocked").put("reason","reconciled_objective_incomplete"));
+        check(!preview.current(pending,reviewed)&&open.current(pending,reviewed),"A stale result survived a changed review");
+        check(!preview.current(reviewed,next)&&open.current(reviewed,next),"An old result still described the new outcome");
+        JSONObject same=new JSONObject(reviewed.toString());
+        same.getJSONObject("work").put("revision",9);
+        check(preview.current(reviewed,same),"Unrelated task progress closed the current preview");
+        same.getJSONArray("tasks").getJSONObject(0).put("objectiveComplete",false);
+        check(!preview.current(reviewed,same),"Changed objective receipt left a stale preview");
+        check(!preview.current(reviewed,snapshot(report().put("status","blocked").put("reason","reconciled_objective_incomplete")
+            .put("withheld",true))),"Result preview survived a withdrawal");
         check(!new WorkEvidence(1).current(before,next),"missing ordinal accepted");
         check(!new WorkEvidence(-1).current(before,next),"negative ordinal accepted");
         for(String flag:new String[]{"withheld","deletionPending","redacted","hidden","deleted","revoked"}){

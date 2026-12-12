@@ -101,6 +101,8 @@ def motion_dialog_source():
     activity = (SRC / "ControlCognitionActivity.java").read_text(encoding="utf-8")
     start = activity.index("    private void syncCharacterHero(")
     end = activity.index("    private void renderPresence(", start)
+    select = activity[activity.index("    private void select(String selection)"):activity.index("    private void renderTabs(")]
+    track = activity[activity.index("    private void track(AlertDialog dialog)"):activity.index("    private void export(String title,")]
     return """package com.asterion.control;
 final class ElysiumCharacterSheetHost {
     private static final class DesignSystem {
@@ -114,6 +116,12 @@ final class ElysiumCharacterSheetHost {
     private final View presence=new View();
     private final java.util.Map<String,Runnable> controls=new java.util.HashMap<>();
     private AlertDialog dialog;
+    private AlertDialog characterComparison;
+    private String tab="Presence";
+    private static class WorkEvidence {}
+    private final java.util.Map<AlertDialog,WorkEvidence> evidenceDialogs=new java.util.LinkedHashMap<>();
+    private void renderTabs(){}
+    private void renderBody(){}
     private SeekBar position;
     private Runnable next,previous,reset,resume,fresh;
     ElysiumCharacterSheetHost(ElysiumCharacterPicker picker){characters=picker;}
@@ -219,6 +227,24 @@ final class ElysiumCharacterSheetHost {
         AlertDialog requested=dialog;
         return ()->{if(requested.confirm.enabled)requested.positive.onClick(requested,0);};
     }
+    Runnable compareAfterNavigation(int turn){
+        ElysiumCharacter.Selected original=characters.selected();
+        Runnable late=compare(turn);
+        AlertDialog old=dialog;
+        // A delayed submit callback can navigate while Android still owns the modal.
+        select("Work");
+        late.run();
+        if(old.isShowing()||characters.busy()||characters.selected()!=original)
+            throw new AssertionError("Compare survived leaving Presence: visible="+old.isShowing()+", projection="+characters.busy());
+        select("Presence");
+        Runnable current=compare(turn);
+        old.deliverDismiss();
+        late.run();
+        select("Presence");
+        if(!dialog.isShowing()||characters.busy()||characters.selected()!=original)
+            throw new AssertionError("retired comparison displaced the new one or changed current focus");
+        return current;
+    }
     private static class SeekBar {
         interface OnSeekBarChangeListener{
             void onProgressChanged(SeekBar s,int value,boolean user);
@@ -245,6 +271,12 @@ final class ElysiumCharacterSheetHost {
         static class Confirm {boolean enabled=true;void setEnabled(boolean value){enabled=value;}}
         final Confirm confirm=new Confirm();
         boolean shown;
+        java.util.function.Consumer<AlertDialog> dismissed;
+        void show(){shown=true;}
+        boolean isShowing(){return shown;}
+        void dismiss(){shown=false;}
+        void setOnDismissListener(java.util.function.Consumer<AlertDialog> action){dismissed=action;}
+        void deliverDismiss(){if(shown||dismissed==null)throw new AssertionError();dismissed.accept(this);}
         Confirm getButton(int which){
             if(which!=BUTTON_POSITIVE||!shown)throw new AssertionError("unexpected button or premature lookup");
             return confirm;
@@ -252,7 +284,7 @@ final class ElysiumCharacterSheetHost {
         Click positive;
         static class Builder {
             final AlertDialog result=new AlertDialog();
-            Builder(Object context){}
+            Builder(Object context){((ElysiumCharacterSheetHost)context).dialog=result;}
             Builder setTitle(String text){return this;}
             Builder setView(ScrollView scroll){return this;}
             Builder setNegativeButton(String text,Click action){return this;}
@@ -260,7 +292,6 @@ final class ElysiumCharacterSheetHost {
             AlertDialog create(){return result;}
         }
     }
-    private void track(AlertDialog next){dialog=next;dialog.shown=true;}
     Runnable modelAction(ElysiumCharacter.Selected drawing,boolean expectResume,boolean restore){
         bindCharacterAlternatives(form(),drawing);
         if(fresh==null||(resume!=null)!=expectResume||characters.busy())
@@ -305,7 +336,7 @@ final class ElysiumCharacterSheetHost {
         if(!position.label.contains(seconds)||characters.busy())throw new AssertionError("phase not labelled or loaded too early");
         dialog.positive.onClick(dialog,0);
     }
-""" + activity[start:end] + "}"
+""" + select + track + activity[start:end] + "}"
 
 
 def run_shrunk(out, library, r8, defaults, *options):

@@ -135,7 +135,58 @@ public final class ControlWorkDocumentsTest {
         check(ControlCognitionActivity.workResultPreview("cognition.converse",task,1200).contains("rejected"),
             "A wrapped report lost its rejection after a status change");
     }
+    private static void reviewedWork()throws Exception{
+        JSONObject observed=new JSONObject().put("completed",true).put("objectiveComplete",false)
+            .put("blocked",true).put("postcondition","private-fixture-observation");
+        JSONObject task=new JSONObject().put("status","blocked").put("reason","reconciled_objective_incomplete")
+            .put("objectiveComplete",false).put("reconciliation",new JSONObject(observed.toString())).put("result",observed);
+        String exact=observed.toString(2);
+        for(String op:new String[]{"cognition.converse","cognition.language.translate","foundation.evaluate"}){
+            for(int limit:new int[]{1200,50000,16,1,0}){
+                String preview=ControlCognitionActivity.workResultPreview(op,task,limit);
+                check(preview.length()<=limit&&!preview.contains("Completed: Yes")&&!preview.contains("private-fixture"),
+                    "Confirmed operation reported as a completed objective or leaked observation");
+                if(limit>=1200)check(preview.contains("confirmed")&&preview.contains("incomplete"),
+                    "Review did not separate the operation from the objective");
+            }
+        }
+        check(exact.equals(ControlCognitionActivity.EvidencePreview.from(observed).text()),
+            "Review changed the requested evidence");
+        task.getJSONObject("reconciliation").put("completed","true");
+        check(!ControlCognitionActivity.workResultPreview("cognition.converse",task,1200).contains("operation was confirmed"),
+            "Untyped independent review endorsed the operation");
+        task.put("status","cancelled").put("reason","owner_cancel");
+        String cancelled=ControlCognitionActivity.workResultPreview("cognition.converse",task,1200);
+        check(cancelled.contains("cancelled")&&!cancelled.contains("private-fixture"),"Cancellation revived the old review");
+    }
+    private static void lateCancellation()throws Exception{
+        String op="cognition.converse",answer="Completed fixture answer.";
+        JSONObject result=new JSONObject().put("schema","asterion.control.interaction-result/1")
+            .put("state","answered").put("phase","done").put("objectiveComplete",true)
+            .put("ok",true).put("blocked",false).put("answer",answer)
+            .put("answers",new JSONObject().put("status","supported").put("closureComplete",true));
+        JSONObject task=new JSONObject().put("operation",op).put("status","completed")
+            .put("reason","computation_returned").put("controlTooLate","cancel").put("result",result);
+        for(int limit:new int[]{1200,50000})
+            check(answer.equals(ControlCognitionActivity.workResultPreview(op,task,limit)),
+                "A late request erased a completed answer");
+        result.put("state","suspended").put("phase","realize").put("objectiveComplete",false)
+            .put("blocked",true).put("blockKind","resource-admission").put("continuationInTaskCheckpoint",true);
+        task.put("status","blocked").put("reason","objective_incomplete").put("objectiveComplete",false);
+        check(ControlCognitionActivity.workResultPreview(op,task,1200).contains("waiting for resources"),
+            "A late request became a cancellation before acknowledgement");
+        String exact=result.toString(2);
+        task.put("status","cancelled").put("reason","owner_cancel");
+        for(int limit:new int[]{1200,50000}){
+            String preview=ControlCognitionActivity.workResultPreview(op,task,limit);
+            check(preview.contains("cancelled")&&!preview.contains("waiting")&&!preview.contains(answer),
+                "A retained suspension overrode an acknowledged cancellation");
+        }
+        check(exact.equals(ControlCognitionActivity.EvidencePreview.from(result).text()),"Cancellation rewrote the receipt");
+    }
     public static void main(String[] args)throws Exception{
+        lateCancellation();
+        reviewedWork();
         rejectedWork();
         languageWork();
         evidenceBoundaries();

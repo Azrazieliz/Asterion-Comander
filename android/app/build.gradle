@@ -75,7 +75,16 @@ android {
     }
   }
   androidResources { noCompress += ['gguf'] }
-  packaging { jniLibs { keepDebugSymbols += ['**/libasterion_llm.so', '**/libcontrol_intelligence.so', '**/libasterion_accel.so', '**/libQnn*.so'] } }
+  packaging {
+    jniLibs {
+      // The staged AAR's manifest is not merged. WP09 NativeAcceleration
+      // requires a real nativeLibraryDir and tests libQnnHtp.so as a file.
+      if (nativeDelivery != null) {
+        useLegacyPackaging = true
+      }
+      keepDebugSymbols += ['**/libasterion_llm.so', '**/libcontrol_intelligence.so', '**/libasterion_accel.so', '**/libQnn*.so']
+    }
+  }
   // CI must explicitly use the original installed application's signing key.
   // Never silently substitute a runner-generated debug identity.
   signingConfigs {

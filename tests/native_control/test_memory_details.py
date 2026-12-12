@@ -16,7 +16,8 @@ def test_original_evidence_keeps_exact_selected_passages(tmp_path):
         pytest.skip("JDK and CONTROL_JSON_JAR required")
     code = (SRC / "ControlCognitionActivity.java").read_text()
     details = code[code.index("    private void memoryDetails("):code.index("    private void searchMemory(")]
-    trim = code[code.index("    private static String trim("):code.index("    private static String human(")]
+    presentation = code[code.index("    private static String trim("):
+                        code.index("\n", code.index("    private static String human(")) + 1]
     disclosed = code[code.index("        private static boolean disclosed("):
                      code.index("        private static boolean current(JSONObject row)")]
     host = tmp_path / "DetailsHost.java"
@@ -48,7 +49,6 @@ final class DetailsHost {
     }
     LinearLayout form(){return new LinearLayout();}
     void gap(Object parent,int size){}
-    String human(String s){return s;}
     String summary(Object o,int n){throw new AssertionError();}
     TextView text(String s,int size,int style,boolean bold){labels.add(s);return new TextView();}
     Object button(String s,Runnable action){labels.add(s);return null;}
@@ -62,13 +62,14 @@ final class DetailsHost {
     JSONObject execute(JSONObject request){throw new AssertionError();}
     void perform(java.util.concurrent.Callable<JSONObject> f,java.util.function.Consumer<JSONObject> g){throw new AssertionError();}
     static class MemoryLinks {
-""" + disclosed + "    }\n" + trim + details + r"""
+""" + disclosed + "    }\n" + presentation + details + r"""
     static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     String render(JSONObject state,JSONObject row)throws Exception{
         this.state=state;labels.clear();
         String before=state.toString(),receipt=row.toString();
         memoryDetails("Fixture",row);
         check(before.equals(state.toString())&&receipt.equals(row.toString()),"mutated state or export receipt");
+        check(labels.contains("Project · "+row.getString("project")),"detail view lost project identity");
         check(labels.contains("Original evidence")&&labels.contains("Exact provenance evidence"),"missing evidence");
         return String.join("\n",labels.subList(labels.indexOf("Original evidence")+1,labels.size()));
     }
@@ -101,6 +102,34 @@ final class DetailsHost {
         store=new ControlCognitiveStore(new File(args[0]),key);
         DetailsHost host=new DetailsHost();
         JSONObject snapshot=store.snapshot();
+        JSONObject directRow=recall(store,"cited"),note=recall(store,"broad");
+        check(directRow.getString("subject").startsWith("source:doc:")&&note.getString("subject").startsWith("note:"),
+            "expected original generated subjects");
+        check(MemoryHeading.from(directRow).title().equals("Cited passage")
+            &&MemoryHeading.from(note).title().equals("Retained note"),"storage identity used as heading");
+        for(String project:new String[]{"General","Other"}){
+            store.apply("source.put",new JSONObject().put("id",project).put("project",project)
+                .put("kind","project").put("text","equal observation"),"project:"+project);
+            store.apply("world.observe",new JSONObject().put("project",project).put("text","equal observation")
+                .put("source_ids",new JSONArray().put(project)),"project:"+project);
+        }
+        JSONArray found=store.recall("observation","Other",10);
+        check(found.length()==2,"missing same-content project pair");
+        MemoryHeading one=MemoryHeading.from(found.getJSONObject(0)),two=MemoryHeading.from(found.getJSONObject(1));
+        check(one.title().equals("World knowledge")&&two.title().equals(one.title())
+            &&Set.of(one.project(),two.project()).equals(Set.of("Project · General","Project · Other")),
+            "indistinguishable records in project scope");
+        check(one.forgetMessage().startsWith(one.project()+"\n\n")
+            &&!one.forgetMessage().equals(two.forgetMessage()),"ambiguous project confirmation");
+        JSONObject owner=new JSONObject(note.toString()).put("title","source: my project");
+        check(MemoryHeading.from(owner).title().equals("source: my project"),"overwrote authored title");
+        owner.remove("title");
+        for(String subject:new String[]{"source: my project","note: experiment","December plan"}){
+            owner.put("subject",subject).put("predicate","delivery_method");
+            check(MemoryHeading.from(owner).title().equals(subject+" · Delivery method"),"lost authored subject");
+        }
+        check(MemoryHeading.from(new JSONObject(directRow.toString()).put("subject","source:doc:0:1"))
+            .title().equals("source:doc:0:1"),"guessed source identity from the prefix alone");
         for(String mode:new String[]{"before","after","indirect"}){
             JSONObject row=recall(store,mode);
             check(row.getJSONObject("evidence").getJSONObject("doc").getJSONArray("passages").length()==2,

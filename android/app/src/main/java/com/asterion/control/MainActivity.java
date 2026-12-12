@@ -4410,14 +4410,6 @@ public final class MainActivity extends Activity {
     gap(content,12);wide(content,timings);gap(content,12);wide(content,transcript);gap(content,8);wide(content,error);
     LinearLayout acknowledgeRow=v(),reviewRow=v();
     final String[] displayedAnswer={""};
-    button(acknowledgeRow,"Acknowledge this answer","check",false,()->{
-      if(VoiceDialogueService.active!=session||displayedAnswer[0].isEmpty())return;
-      try{session.acknowledge(displayedAnswer[0]);toast("Voice answer acknowledged.");}
-      catch(Exception stale){toast("This answer changed. Check its current status before acknowledging.");}
-    });
-    button(reviewRow,"Review saved voice request","activity",false,()->{
-      if(VoiceDialogueService.active==session)reviewRetainedVoiceRequest();
-    });
     acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
     wide(content,acknowledgeRow);wide(content,reviewRow);
     android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(content);
@@ -4472,9 +4464,33 @@ public final class MainActivity extends Activity {
       }
       handler.postDelayed(this,500);
     }};
+    // Stop retires the session before Android releases the service instance.
+    // A queued tap must not rely on either that instance or the last timer tick.
+    java.util.function.BooleanSupplier liveTap=()->{
+      if(destroyed||!dialog.isShowing())return false;
+      if(VoiceDialogueService.active==session)try{
+        if(session.wakeDisplay().getBoolean("enabled")&&VoiceDialogueService.active==session)return true;
+      }catch(Exception unavailable){
+        if(VoiceDialogueService.active==session){
+          clearLive.accept("Live voice status temporarily unavailable");return false;
+        }
+      }
+      handler.removeCallbacks(refresh);
+      clearLive.accept(VoiceDialogueService.active==session?"Session ending":"Session ended");
+      return false;
+    };
+    button(acknowledgeRow,"Acknowledge this answer","check",false,()->{
+      if(!liveTap.getAsBoolean()||displayedAnswer[0].isEmpty())return;
+      try{session.acknowledge(displayedAnswer[0]);toast("Voice answer acknowledged.");}
+      catch(Exception stale){toast("This answer changed. Check its current status before acknowledging.");}
+    });
+    button(reviewRow,"Review saved voice request","activity",false,()->{
+      if(liveTap.getAsBoolean())reviewRetainedVoiceRequest();
+    });
     dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));
     dialog.setOnShowListener(d->{
       dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+        if(!liveTap.getAsBoolean())return;
         try{session.interruptAudioFromOwner();toast("Audio interrupted. Wake preference unchanged.");}
         catch(Exception unavailable){toast(unavailable.getMessage());}
       });

@@ -172,6 +172,7 @@ public class MainActivity {
         boolean unavailable, replaced;
         static boolean wakeRequested(MainActivity a){if(settingsLost)throw new IllegalStateException("private settings");return false;}
         static boolean wakePaused(MainActivity a){return false;}
+        JSONObject wakeDisplay()throws Exception{return report();}
         JSONObject report()throws Exception{
             if(replaced)active=new VoiceDialogueService();
             if(unavailable)throw new Exception("private provider failure");

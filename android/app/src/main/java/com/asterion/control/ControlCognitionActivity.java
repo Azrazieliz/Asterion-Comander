@@ -53,6 +53,7 @@ public final class ControlCognitionActivity extends Activity {
     private final ElysiumCharacterPicker characters=new ElysiumCharacterPicker(this,this::characterChanged,this::showNotice);
     private ImageView characterHero;
     private LinearLayout characterPanel;
+    private AlertDialog characterComparison;
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
     private SeekBar presenceSize;
@@ -173,7 +174,16 @@ public final class ControlCognitionActivity extends Activity {
         MemoryInput submit(){return new MemoryInput(draft,draft);}
     }
     private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
-    private void select(String selection){tab=selection;renderTabs();renderBody();}
+    private void select(String selection){
+        // A delayed Work submission can navigate while Compare is still open.
+        // Retire that unconfirmed action synchronously, not the selected view.
+        if(characterComparison!=null&&!"Presence".equals(selection)){
+            AlertDialog old=characterComparison;
+            characterComparison=null;
+            old.dismiss();
+        }
+        tab=selection;renderTabs();renderBody();
+    }
     private void renderTabs(){
         tabs.removeAllViews();for(String name:new String[]{"Work","Memory","Presence","Capabilities"}){
             TextView item=button(name,()->select(name));boolean selected=name.equals(tab);item.setSelected(selected);item.setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);
@@ -412,7 +422,10 @@ public final class ControlCognitionActivity extends Activity {
      * only an open dialog's row, not a second copy of the task or its results. */
     static final class WorkEvidence {
         private final int index;
-        WorkEvidence(int index){this.index=index;}
+        private final boolean preview;
+        WorkEvidence(int index){this(index,false);}
+        private WorkEvidence(int index,boolean preview){this.index=index;this.preview=preview;}
+        WorkEvidence resultPreview(){return new WorkEvidence(index,true);}
         private static boolean available(JSONObject task){
             return WorkLinks.published(task)
                 &&(!task.has("deleted")||Boolean.FALSE.equals(task.opt("deleted")))
@@ -429,6 +442,12 @@ public final class ControlCognitionActivity extends Activity {
             if(loaded<0||receipt(after.optJSONObject("work"),"revision")<loaded)return false;
             JSONObject a=row(before),b=row(after);
             if(!available(a)||!available(b))return false;
+            // A result sheet describes the current outcome. A separate exact
+            // evidence view is a snapshot, still subject to the same withdrawal
+            // rules. Reconciliation can change the reason while staying blocked.
+            if(preview&&(!(a.opt("status") instanceof String prior)||!prior.equals(b.opt("status"))
+                ||!java.util.Objects.equals(a.opt("reason"),b.opt("reason"))
+                ||!java.util.Objects.equals(a.opt("objectiveComplete"),b.opt("objectiveComplete"))))return false;
             String id=WorkLinks.key(a.opt("id"));
             long created=receipt(a,"createdAt");
             return id!=null&&id.equals(b.opt("id"))&&created>0&&created==receipt(b,"createdAt")
@@ -755,16 +774,17 @@ public final class ControlCognitionActivity extends Activity {
         if(scoped.length()==0)card(memoryResults,card("No knowledge in this scope","Select another project or import a source for this project."));
         RelatedEntries related=new RelatedEntries(scoped,positions);
         for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
-            JSONObject memory=scoped.optJSONObject(i);if(memory==null)continue;String subject=memory.optString("subject"),predicate=memory.optString("predicate");
-            String title=memory.optString("title",subject.isBlank()?memory.optString("key",memory.optString("kind","Retained knowledge")):subject+(predicate.isBlank()?"":" · "+human(predicate)));
+            JSONObject memory=scoped.optJSONObject(i);if(memory==null)continue;
+            MemoryHeading heading=MemoryHeading.from(memory);String title=heading.title();
             LinearLayout c=card(title,memoryPreview(memory));
+            gap(c,8);c.addView(text(heading.project(),12,DesignSystem.MUTED,false));
             String status=memory.optString("epistemic",memory.optString("status",memory.optString("kind","")));if(!status.isBlank()){gap(c,10);c.addView(DesignSystem.pill(this,(memory.optBoolean("active",true)?"":"Historical · ")+human(status),DesignSystem.MUTED));}
             JSONArray conflicts=memory.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0){gap(c,10);c.addView(text("Conflicting evidence is retained for review",13,DesignSystem.WARNING,false));}
             gap(c,10);HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout actions=DesignSystem.horizontal(this);addAction(actions,"Sources & details",()->memoryDetails(title,memory));
-            related.attach(i,c,actions,memory.opt("title") instanceof String named?named:predicate.isBlank()?"":human(predicate));
+            related.attach(i,c,actions,title);
             JSONObject invocation=memory.optJSONObject("value");
             if(invocation!=null&&"evolution.invoke".equals(invocation.optString("operation")))addAction(actions,"Use mechanism",()->useMechanism(invocation));
-            if(!memory.optString("id").isBlank())addAction(actions,"Forget",()->new AlertDialog.Builder(this).setTitle("Forget this knowledge?").setMessage("This record and representations that depend exclusively on it will be removed. Separately governed original sources remain available.")
+            if(!memory.optString("id").isBlank())addAction(actions,"Forget",()->new AlertDialog.Builder(this).setTitle("Forget this knowledge?").setMessage(heading.forgetMessage())
                 .setNegativeButton("Keep",null).setPositiveButton("Forget",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","memory.forget").put("id",memory.optString("id"))),result->{memoryMatches=null;toast("Knowledge forgotten");refresh();})).show());scroll.addView(actions);c.addView(scroll);card(memoryResults,c);
         }
         if(selected!=null&&selected.matches(previous,state,positions,related.links))
@@ -1051,6 +1071,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void memoryDetails(String title,JSONObject memory){
         LinearLayout content=form();String contentText=memory.optString("text");if(contentText.isBlank())contentText=summary(memory.opt("value"),12000);TextView value=text(contentText,14,DesignSystem.TEXT,false);value.setTextIsSelectable(true);content.addView(value);
+        gap(content,8);content.addView(text(MemoryHeading.from(memory).project(),12,DesignSystem.MUTED,false));
         gap(content,8);content.addView(text(human(memory.optString("epistemic","unknown"))+(memory.optBoolean("active",true)?"":" · historical"),12,DesignSystem.MUTED,false));
         JSONObject evidence=new JSONObject(),attached=memory.optJSONObject("evidence"),sources=state.optJSONObject("sources");
         try{
@@ -1075,6 +1096,30 @@ public final class ControlCognitionActivity extends Activity {
             }
         }
         gap(content,12);content.addView(button("Exact provenance evidence",()->showEvidence(title,memory)));ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create());
+    }
+    // Store-generated subjects are identity keys, not names. Keep the actual
+    // subject and coordinates intact in the explicit provenance receipt.
+    record MemoryHeading(String title,String project){
+        private static final java.util.regex.Pattern NOTE=java.util.regex.Pattern.compile("note:[a-f0-9]{64}");
+        String forgetMessage(){
+            return project+"\n\nThis record and representations that depend exclusively on it will be removed. Separately governed original sources remain available.";
+        }
+        private static String field(JSONObject row,String key){return row.opt(key) instanceof String value?value:"";}
+        static MemoryHeading from(JSONObject row){
+            String project=field(row,"project");
+            String label=project.isBlank()||"*".equals(project)?"Project unavailable":"Project · "+project;
+            String title=field(row,"title");
+            if(!title.isBlank())return new MemoryHeading(title,label);
+            String subject=field(row,"subject"),predicate=field(row,"predicate");
+            JSONObject span=row.optJSONObject("sourceSpan");
+            boolean passage=span!=null&&subject.equals("source:"+span.opt("source_id")+":"+span.opt("start")+":"+span.opt("end"));
+            if(passage)title="Cited passage";
+            else if(!subject.isBlank()&&!NOTE.matcher(subject).matches())title=subject;
+            else if(subject.isBlank()&&!field(row,"key").isBlank())title=field(row,"key");
+            else title="world".equals(row.opt("category"))?"World knowledge":"Retained note";
+            if(!predicate.isBlank()&&!"content".equals(predicate))title+=" · "+human(predicate);
+            return new MemoryHeading(title,label);
+        }
     }
     // The full snapshot supplies current metadata and source controls, not a
     // replacement for the narrower passage(s) selected through a support path.
@@ -1277,7 +1322,8 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void chooseCharacterAngle(ElysiumCharacter.Selected expected,boolean compare){
         if(!alive||!started||characters.busy()||expected==null||characters.selected()!=expected||expected.mode()!=ElysiumCharacter.MODEL)return;
-        if(compare&&characters.companion()!=null)return;
+        if(compare&&(!"Presence".equals(tab)||characters.companion()!=null
+                ||characterComparison!=null&&characterComparison.isShowing()))return;
         LinearLayout form=form();
         TextView position=text("",16,DesignSystem.TEXT,true);
         SeekBar angle=new SeekBar(this);
@@ -1292,9 +1338,13 @@ public final class ControlCognitionActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(compare?"Compare another angle":"Choose view angle").setView(scroll)
                 .setNegativeButton("Cancel",null).setPositiveButton(compare?"Add view B":"Render view",(d,w)->{
-                    if(compare)characters.compare(expected,angle.getProgress());
-                    else characters.viewAt(expected,angle.getProgress());
+                    if(!compare){characters.viewAt(expected,angle.getProgress());return;}
+                    if(characterComparison==null||characterComparison!=d
+                            ||!"Presence".equals(tab)||!characterComparison.isShowing())return;
+                    characterComparison=null;
+                    characters.compare(expected,angle.getProgress());
                 }).create();
+        if(compare)characterComparison=dialog;
         track(dialog);
         Runnable describe=()->{
             boolean same=compare&&angle.getProgress()==present;
@@ -1644,15 +1694,16 @@ public final class ControlCognitionActivity extends Activity {
         showResult(title,value,work,summary(value,50000));
     }
     private void showResult(String title,Object value,WorkEvidence work,String preview){
+        WorkEvidence sheet=work==null?null:work.resultPreview();
         LinearLayout content=form();
         HorizontalScrollView actions=new HorizontalScrollView(this);LinearLayout row=DesignSystem.horizontal(this);
         addAction(row,"Exact evidence",()->{
-            if(work==null||evidenceDialogs.containsValue(work))showEvidence(title,value,work);
+            if(sheet==null||evidenceDialogs.containsValue(sheet))showEvidence(title,value,work);
         });
         addAction(row,"Export result (JSON)",()->export(title,value));actions.addView(row);content.addView(actions);
         gap(content,12);TextView result=text(preview,15,DesignSystem.TEXT,false);
         result.setTextIsSelectable(true);content.addView(result);
-        ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create(),work);
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create(),sheet);
     }
     record EvidencePreview(String text,boolean partial){
         static EvidencePreview from(Object value){
@@ -1678,7 +1729,11 @@ public final class ControlCognitionActivity extends Activity {
     private void track(AlertDialog dialog){track(dialog,null);}
     private void track(AlertDialog dialog,WorkEvidence work){
         evidenceDialogs.put(dialog,work);
-        dialog.setOnDismissListener(d->evidenceDialogs.remove(dialog));dialog.show();
+        dialog.setOnDismissListener(d->{
+            evidenceDialogs.remove(dialog);
+            if(characterComparison==dialog)characterComparison=null;
+        });
+        dialog.show();
     }
     private void export(String title,Object value){
         if(pendingExport!=null){toast("Finish the current export first.");return;}
@@ -1721,8 +1776,29 @@ public final class ControlCognitionActivity extends Activity {
                 :"Result rejected. This report does not establish completion.";
             return limit<=0?"":text.length()<=limit?text:"…";
         }
+        // A late request is not an acknowledgement. A later owner stop
+        // does change the task, but preserves the previous result verbatim.
+        if("cancelled".equals(task.opt("status"))||"canceled".equals(task.opt("status"))){
+            String text="This objective was cancelled.";
+            return limit<=0?"":text.length()<=limit?text:"…";
+        }
+        // A reviewed effect may be complete while its objective remains
+        // blocked. The generic renderer otherwise labels it "Completed: Yes".
+        boolean partial="reconciled_objective_incomplete".equals(task.opt("reason"));
+        if(partial||result!=null&&Boolean.TRUE.equals(result.opt("completed"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))){
+            JSONObject review=task.optJSONObject("reconciliation");
+            boolean verified=partial&&"blocked".equals(task.opt("status"))&&Boolean.FALSE.equals(task.opt("objectiveComplete"))
+                &&partialObservation(result)&&partialObservation(review);
+            String text=verified?"The operation was confirmed. The objective is still incomplete.":
+                "This report does not establish completion.";
+            return limit<=0?"":text.length()<=limit?text:"…";
+        }
         String language=ControlLanguageWorkPreview.render(operation,task,limit);
         return language==null?summary(task.opt("result"),limit):language;
+    }
+    private static boolean partialObservation(JSONObject value){
+        return value!=null&&Boolean.TRUE.equals(value.opt("completed"))&&Boolean.FALSE.equals(value.opt("objectiveComplete"))
+            &&(!value.has("blocked")||value.opt("blocked") instanceof Boolean);
     }
     private static String operationLabel(String operation){
         switch(operation){case "reasoning.solve_linear":return "Exact linear algebra";case "reasoning.analyze_source":return "Source structure";case "reasoning.deduce":return "Deduction and proof";case "reasoning.counterfactual":return "Counterfactual investigation";case "reasoning.synthesize":return "Program construction";case "competence.construct":return "Reusable mechanism construction";case "source.acquire":return "Knowledge acquisition";case "foundation.inspect":return "Native runtime inspection";default:return human(operation);}
