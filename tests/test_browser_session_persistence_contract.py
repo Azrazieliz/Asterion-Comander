@@ -535,7 +535,9 @@ def test_completed_tab_keeps_its_history_and_restore_point_if_cookie_flush_fails
     source = SRC.read_text(encoding="utf-8")
     finish = source[source.index("public void onPageFinished("):source.index("        });\n        view.setWebChromeClient(")]
     tabs = source[source.index("private static final class BrowserTab {"):source.rindex("}")]
-    commit = source[source.index("private boolean commitHistoryNavigation("):
+    visual = source[source.index("public void onPageCommitVisible("):source.index("@Override public void onReceivedError(")]
+    title = source[source.index("public void onReceivedTitle("):source.index("        });\n        view.setDownloadListener(")]
+    commit = source[source.index("private static android.webkit.WebHistoryItem currentHistoryItem("):
                     source.index("private static BrowserNavigationPolicy.FailureKind webFailureKind")]
     failure = source[source.index("private void applyNavigationFailure("):source.index("private void actOnNavigationFailure()")]
     session = source[source.index("private JSONArray storedPages("):source.index("// Activity recreation only.")]
@@ -549,7 +551,24 @@ import java.util.concurrent.atomic.AtomicInteger;
 class PageFinish {
     static final String START="about:blank",PAGE="https://reader.example.test/chapter",PRIOR="https://reader.example.test/contents";
     static class android {
-        static class webkit {record WebHistoryItem(String getUrl,String getTitle){}}
+        static class webkit {
+            record WebBackForwardList(String mode){
+                WebHistoryItem getCurrentItem(){
+                    if(mode.equals("cursor"))throw new IllegalStateException("History cursor unavailable");
+                    return mode.equals("absent")?null:new WebHistoryItem(mode);
+                }
+            }
+            record WebHistoryItem(String mode){
+                String getUrl(){
+                    if(mode.equals("address"))throw new IllegalStateException("History URL unavailable");
+                    return mode.equals("mismatch")?PRIOR:PAGE;
+                }
+                String getTitle(){
+                    if(mode.equals("title"))throw new IllegalStateException("History title unavailable");
+                    return "Chapter";
+                }
+            }
+        }
         static class graphics {static class Bitmap {}}
         static class util {static class Log {static void w(String tag,String message){}}}
         static class os {static class SystemClock {static long elapsedRealtime(){return 100;}}}
@@ -558,7 +577,17 @@ class PageFinish {
         WebView getSettings(){return this;}
         String getUserAgentString(){return "fixture";}
         String getUrl(){return PAGE;}
-        String getTitle(){return "Chapter";}
+        String mode="normal";
+        int snapshots;
+        String getTitle(){
+            if(mode.equals("liveTitle"))throw new IllegalStateException("Page title unavailable");
+            return "Chapter";
+        }
+        android.webkit.WebBackForwardList copyBackForwardList(){
+            snapshots++;
+            if(mode.equals("snapshot"))throw new IllegalStateException("History snapshot unavailable");
+            return mode.equals("empty")?null:new android.webkit.WebBackForwardList(mode);
+        }
     }
     static class CookieManager {
         static int attempts;
@@ -573,8 +602,6 @@ class PageFinish {
     SiteRequest pendingSiteRequest;
     static class SiteRequest {BrowserTab tab;}
     void finishSiteRequest(SiteRequest request,boolean allowed){throw new AssertionError();}
-    String currentHistoryUrl(WebView web){return web.getUrl();}
-    android.webkit.WebHistoryItem currentHistoryItem(WebView web){return new android.webkit.WebHistoryItem(web.getUrl(),web.getTitle());}
     final Map<String,String> prefs=new HashMap<>();
     final PageFinish browserPrefs=this,protection=this;
     PageFinish edit(){return this;}
@@ -591,7 +618,46 @@ class PageFinish {
     void refreshTabs(){strip++;}
     void refreshToolbar(){toolbar++;}
     void rememberBookmarkIcon(BrowserTab ignored){icons++;}
-""" + tabs + commit + failure + session + history + flushing + finish + """
+""" + tabs + commit + failure + session + history + flushing + visual + title + finish + """
+    void checkHistoryMove(String mode){
+        tab=current=new BrowserTab(new WebView(),null);tabs.add(tab);
+        tab.pageUrl=tab.committedUrl=tab.completedRestoreUrl=PRIOR;
+        tab.web.mode=mode;
+        if(commitHistoryNavigation(tab,tab.web,PAGE)||!PRIOR.equals(tab.committedUrl)||!prefs.isEmpty())
+            throw new AssertionError("unconfirmed history navigation replaced a completed page");
+    }
+    void checkHistory(String mode,String scenario)throws Exception{
+        CookieManager.mode="normal";CookieManager.attempts=0;
+        boolean hidden=scenario.startsWith("private"),cached=scenario.endsWith("cache");
+        boolean named=scenario.equals("named");
+        boolean exact=mode.equals("title")||mode.equals("liveTitle");
+        tab=new BrowserTab(new WebView(),hidden?"private":null);
+        tabs.add(tab);current=tab;tab.pageUrl=PAGE;tab.completedRestoreUrl=PRIOR;tab.manualCheckpoint=true;
+        if(!cached)onPageCommitVisible(tab.web,PAGE);
+        if(named)onReceivedTitle(tab.web,"Chapter");
+        tab.web.mode=mode;
+        onPageFinished(tab.web,PAGE);
+        JSONArray saved=storedPages("tabs"),visits=storedPages("history");
+        if(hidden){
+            if(saved.length()!=0||visits.length()!=0||CookieManager.attempts!=0||(!cached&&tab.web.snapshots!=0))
+                throw new AssertionError("private completion touched regular state");
+            if(cached&&!exact&&tab.committedUrl!=null)throw new AssertionError("unconfirmed private location");
+            return;
+        }
+        if(cached&&!exact){
+            if(tab.committedUrl!=null||!PRIOR.equals(saved.getString(0))||!tab.manualCheckpoint||visits.length()!=0)
+                throw new AssertionError("cache finish promoted an unconfirmed location");
+            // A later matching observation can establish a new visit. The
+            // unavailable snapshot itself must neither retry nor navigate.
+            if(tab.web.snapshots!=1)throw new AssertionError("unexpected retries");
+            tab.web.mode="normal";onPageFinished(tab.web,PAGE);
+            saved=storedPages("tabs");visits=storedPages("history");
+        }
+        String expected=named||cached&&!exact?"Chapter":PAGE;
+        if(!PAGE.equals(saved.getString(0))||tab.manualCheckpoint||visits.length()!=1||
+           !PAGE.equals(visits.getJSONObject(0).getString("url"))||!expected.equals(visits.getJSONObject(0).getString("title")))
+            throw new AssertionError("lost committed location or invented a title");
+    }
     void check(String mode,String scenario)throws Exception{
         CookieManager.mode=mode;CookieManager.attempts=0;
         boolean hidden=scenario.equals("private"),failed=scenario.equals("failed"),background=scenario.equals("background");
@@ -628,6 +694,13 @@ class PageFinish {
     }
     public static void main(String[] args)throws Exception{
         List<String> failures=new ArrayList<>();
+        for(String mode:List.of("snapshot","cursor","address","empty","absent","mismatch"))
+            try{new PageFinish().checkHistoryMove(mode);}
+            catch(IllegalStateException|AssertionError problem){failures.add(mode+" history: "+problem.getMessage());}
+        for(String mode:List.of("snapshot","cursor","address","title","liveTitle","empty","absent","mismatch"))
+            for(String scenario:List.of("visual","named","cache","private","private-cache"))
+                try{new PageFinish().checkHistory(mode,scenario);}
+                catch(IllegalStateException|AssertionError problem){failures.add(mode+" "+scenario+": "+problem.getMessage());}
         for(String mode:List.of("normal","provider","flush"))
             for(String scenario:List.of("active","cached","background","private","failed","closed","stale"))
                 try{new PageFinish().check(mode,scenario);}

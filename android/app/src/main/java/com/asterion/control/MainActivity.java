@@ -195,6 +195,11 @@ public final class MainActivity extends Activity {
   private void metricRow(LinearLayout parent,String title,String desc,TextView current,int color){
     LinearLayout r=h();DesignSystem.Icon ic=icon("activity",color,19);r.addView(ic);LinearLayout values=v();values.setPadding(dp(12),0,0,0);values.addView(t(title,13,DesignSystem.MUTED,false));margin(values,current,4);r.addView(values,new LinearLayout.LayoutParams(0,-2,1));if(desc!=null){TextView tag=t(desc,11,DesignSystem.MUTED,false);r.addView(tag);}wide(parent,r);
   }
+  static boolean opensLandingChat(Intent entry,boolean newInstance,boolean root){
+    return newInstance&&root&&entry!=null&&Intent.ACTION_MAIN.equals(entry.getAction())
+      &&entry.hasCategory(Intent.CATEGORY_LAUNCHER)&&!entry.getBooleanExtra("assistant_settings",false)
+      &&!entry.getBooleanExtra("open_schedules",false)&&!entry.getBooleanExtra("open_public_ip_settings",false);
+  }
   @Override public void onCreate(Bundle b){super.onCreate(b);DesignSystem.configure(this);
     if(b!=null){
       pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
@@ -275,6 +280,10 @@ public final class MainActivity extends Activity {
     if(!prefs.getString("url","").isEmpty()&&!prefs.getString("token","").isEmpty()){
       handler.postDelayed(()->{if(AgentService.running)registerPhone();},1500);
     }
+    // Keep Control's dashboard underneath chat for explicit access to paired
+    // devices and tools. Do not steal a restored task or a named entry route.
+    if(opensLandingChat(getIntent(),b==null,isTaskRoot()))
+      startActivity(new Intent(this,AssistantActivity.class).putExtra(AssistantActivity.FROM_LAUNCHER,true));
   }
   private void buildHeader(){
     LinearLayout header=h();header.setPadding(dp(20),dp(16),dp(20),dp(14));mark(header,43);
@@ -1272,7 +1281,7 @@ public final class MainActivity extends Activity {
 
   private void showVpnDetails(){
     try{
-      JSONObject tunnel=ControlPrivateVpn.status(this);
+      JSONObject tunnel=vpnDisplaySnapshot();
       boolean active=tunnel.optBoolean("active"),full=tunnel.optBoolean("full_tunnel_owner_approved");
       boolean systemVpn=!active&&activeVpnRoute();
       boolean changing=tunnel.optBoolean("transition_in_progress");
@@ -1444,7 +1453,7 @@ public final class MainActivity extends Activity {
     // The menu can outlive a disconnect or the Windows return proof.
     // Read local status once on tap; never initiate a measurement here.
     JSONObject tunnel;
-    try{tunnel=ControlPrivateVpn.status(this);}
+    try{tunnel=vpnDisplaySnapshot();}
     catch(Exception unavailable){toast("VPN status unavailable.");return;}
     OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection details");
     page.add(page.body,page.text("Snapshot when opened. Reopen for the latest status.",13,DesignSystem.MUTED,false));
@@ -1454,12 +1463,25 @@ public final class MainActivity extends Activity {
       "Windows link verified in both directions.":"Waiting for a verified Windows return connection.",14,DesignSystem.TEXT,true));
     page.heading("Tunnel");
     page.add(page.body,page.text(active?"WireGuard running":"WireGuard stopped",14,DesignSystem.TEXT,true));
-    page.add(page.body,page.text(tunnel.optBoolean("peer_reachability_verified")?"Peer handshake verified.":"Peer handshake not verified.",13,DesignSystem.MUTED,false));
-    page.add(page.body,page.text("Data transferred: "+tunnel.optLong("real_bytes_received",0)/1024+
-        " KiB received / "+tunnel.optLong("real_bytes_sent",0)/1024+" KiB sent",13,DesignSystem.MUTED,false));
+    if(!tunnel.optString("peer_statistics_error_code","").isEmpty()){
+      page.add(page.body,page.text("Peer handshake and transfer totals unavailable. Reopen to check again.",13,DesignSystem.WARNING,false));
+    }else{
+      page.add(page.body,page.text(tunnel.optBoolean("peer_reachability_verified")?"Peer handshake verified.":"Peer handshake not verified.",13,DesignSystem.MUTED,false));
+      page.add(page.body,page.text("Data transferred: "+tunnel.optLong("real_bytes_received",0)/1024+
+          " KiB received / "+tunnel.optLong("real_bytes_sent",0)/1024+" KiB sent",13,DesignSystem.MUTED,false));
+    }
     if(!tunnel.optString("error_code","").isEmpty())
       page.add(page.body,page.text("Connection issue: "+tunnel.optString("error_code").replace('_',' '),13,DesignSystem.WARNING,false));
     page.show();
+  }
+  private JSONObject vpnDisplaySnapshot()throws Exception{
+    JSONObject tunnel=ControlPrivateVpn.status(this);
+    // The backend reports state and statistics errors in the same field.
+    // If the state read failed, false is the default, not evidence of a stop.
+    // A statistics error after a confirmed UP still leaves that state usable.
+    if(!tunnel.optBoolean("active")&&!tunnel.optString("peer_statistics_error_code","").isEmpty())
+      throw new IllegalStateException("Tunnel state unavailable");
+    return tunnel;
   }
   private String exitCountryName(String country){return new Locale("",country).getDisplayCountry();}
   private void beginDefaultRegionalExit(){

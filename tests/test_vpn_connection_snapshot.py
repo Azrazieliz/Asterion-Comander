@@ -38,14 +38,27 @@ def run_host(tmp_path, name, source):
 
 def test_vpn_details_show_the_state_at_tap_not_when_the_menu_opened(tmp_path):
     button, render = snapshot_source()
+    source = MAIN.read_text(encoding="utf-8")
+    # Keep the actual first menu classification and its exception path. The
+    # host does not inflate buttons or construct Android settings intents.
+    menu_start = source.index("  private void showVpnDetails(){")
+    menu = (source[menu_start:source.index("      OwnerWorkspace page=", menu_start)]
+            + source[source.index("      String current=changing?"):source.index("      TextView publicStatus=t(current")]
+            + "      report=current;\n"
+            + source[source.index('    }catch(Exception e){toast("VPN status unavailable.");}', menu_start):
+                     source.index("  private void showVpnProviderFiles()", menu_start)])
     run_host(tmp_path, "VpnDetails", """import org.json.JSONObject;
 final class VpnDetails {
     Runnable tap;
     String report;
+    final StringBuilder issues=new StringBuilder();
+    boolean route;
+    boolean activeVpnRoute(){return route;}
     static final class DesignSystem { static final int TEXT=1,MUTED=2,WARNING=3; }
     static final class ControlPrivateVpn {
         static int reads;
         static JSONObject current;
+        static boolean regionalDefaultAvailable(VpnDetails owner){return true;}
         static JSONObject status(VpnDetails owner) throws Exception {
             reads++;
             if(current==null)throw new Exception("Unavailable");
@@ -65,6 +78,12 @@ final class VpnDetails {
         void show(){owner.report=body.toString();}
     }
     void toast(String message){report=message;}
+    void checkMenu(JSONObject tunnel,boolean vpnRoute,String expected){
+        ControlPrivateVpn.current=tunnel;ControlPrivateVpn.reads=0;report="";route=vpnRoute;
+        showVpnDetails();
+        if(!report.contains(expected)||ControlPrivateVpn.reads!=1)
+            issues.append("Expected "+expected+"; got "+report+"; reads="+ControlPrivateVpn.reads+" / ");
+    }
     void check(JSONObject tunnel,JSONObject after,String expected,String stale) {
         OwnerWorkspace page=new OwnerWorkspace(this,"menu");
         ControlPrivateVpn.current=tunnel;ControlPrivateVpn.reads=0;report="";
@@ -73,9 +92,9 @@ final class VpnDetails {
         ControlPrivateVpn.current=after;
         tap.run();
         if(!report.contains(expected)||report.contains(stale)||ControlPrivateVpn.reads!=1)
-            throw new AssertionError("Expected "+expected+"; got "+report+"; reads="+ControlPrivateVpn.reads);
+            issues.append("Expected "+expected+" without "+stale+"; got "+report+"; reads="+ControlPrivateVpn.reads+" / ");
     }
-""" + render + """
+""" + menu + render + """
     public static void main(String[] args) throws Exception {
         VpnDetails screen=new VpnDetails();
         JSONObject down=new JSONObject().put("active",false);
@@ -87,6 +106,34 @@ final class VpnDetails {
         screen.check(verified,waiting,"8 KiB received","4 KiB received");
         screen.check(down,verified,"Windows link verified in both directions.","WireGuard stopped");
         screen.check(verified,null,"unavailable","Windows link verified");
+
+        // ControlPrivateVpn.status returns active=false and the initial zero
+        // counters if getState throws, but active=true if only getStatistics fails.
+        JSONObject unavailable=new JSONObject().put("active",false)
+            .put("peer_statistics_error_code","IllegalStateException")
+            .put("real_bytes_received",0L).put("real_bytes_sent",0L);
+        screen.check(verified,unavailable,"unavailable","WireGuard stopped");
+        screen.check(verified,unavailable,"unavailable","VPN off");
+        screen.check(verified,unavailable,"unavailable","KiB received");
+        JSONObject noStats=new JSONObject().put("active",true)
+            .put("peer_statistics_error_code","IllegalStateException")
+            .put("control_coexistence_roundtrip_verified",true)
+            .put("real_bytes_received",0L).put("real_bytes_sent",0L);
+        screen.check(verified,noStats,"WireGuard running","KiB received");
+        screen.check(verified,noStats,"Windows link verified in both directions.","KiB sent");
+        screen.check(verified,noStats,"unavailable","IllegalStateException");
+        screen.check(verified,noStats,"unavailable","Peer handshake not verified.");
+        screen.checkMenu(noStats,true,"VPN active");
+        JSONObject idle=new JSONObject().put("active",true).put("peer_statistics_error_code","")
+            .put("real_bytes_received",0L).put("real_bytes_sent",0L);
+        screen.check(noStats,idle,"0 KiB received / 0 KiB sent","unavailable");
+        screen.check(noStats,verified,"4 KiB received","unavailable");
+        screen.check(unavailable,down,"WireGuard stopped","unavailable");
+        screen.checkMenu(unavailable,true,"unavailable");
+        screen.checkMenu(unavailable,false,"unavailable");
+        screen.checkMenu(down,true,"Another Android VPN is active");
+        screen.checkMenu(down,false,"Not connected");
+        if(screen.issues.length()>0)throw new AssertionError(screen.issues.toString());
     }
 }
 """)

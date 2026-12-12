@@ -68,7 +68,7 @@ public class Context{
     public int syntheticPermission;public int checkSelfPermission(String permission){return syntheticPermission;}
     public SharedPreferences getSharedPreferences(String name,int mode){return "control_native_presence".equals(name)?presence:prefs;}
     public void startForegroundService(Intent i){throw new AssertionError("Unexpected service launch");}
-    public boolean stopService(Intent i){return true;}
+    public int stopRequests;public boolean stopService(Intent i){stopRequests++;return true;}
     public void registerReceiver(BroadcastReceiver r,IntentFilter f,int... flags){}
     public void unregisterReceiver(BroadcastReceiver r){}
     public Object getSystemService(String k){return k.equals(POWER_SERVICE)?new android.os.PowerManager():null;}
@@ -86,7 +86,11 @@ public class SharedPreferences{
     public int listeners(){return observers.size();}
     public void quietBeforeNotification(boolean value){entries.put("quiet",value);}
     private String changed;
-    public boolean getBoolean(String k,boolean v){return (boolean)entries.getOrDefault(k,v);}
+    public String unreadable="";public int commitAttempts;public boolean throwCommit,refuseCommit;
+    public boolean getBoolean(String k,boolean v){
+        if(k.equals(unreadable))throw new IllegalStateException("private preference diagnostic");
+        return (boolean)entries.getOrDefault(k,v);
+    }
     public float getFloat(String k,float v){return (float)entries.getOrDefault(k,v);}
     public String getString(String k,String v){return (String)entries.getOrDefault(k,v);}
     public SharedPreferences edit(){return this;}
@@ -94,7 +98,11 @@ public class SharedPreferences{
     public SharedPreferences putString(String k,String v){entries.put(k,v);changed=k;return this;}
     public SharedPreferences putFloat(String k,float v){entries.put(k,v);return this;}
     public SharedPreferences remove(String k){entries.remove(k);return this;}
-    public boolean commit(){apply();return true;}public void apply(){
+    public boolean commit(){
+        commitAttempts++;if(throwCommit)throw new IllegalStateException("private commit diagnostic");
+        apply();return !refuseCommit;
+    }
+    public void apply(){
         String key=changed;changed=null;
         if(key!=null)for(var o:java.util.Set.copyOf(observers))o.onSharedPreferenceChanged(this,key);
     }
@@ -116,7 +124,7 @@ public abstract class BroadcastReceiver{public abstract void onReceive(Context c
 public class Service extends android.content.Context{
     public static final int START_NOT_STICKY=2,START_STICKY=1;
     public void onCreate(){}public void startForeground(int id,Notification n,int flags){}
-    public void stopSelf(){} // onDestroy is deliberately later than owner Stop
+    public int selfStops;public void stopSelf(){selfStops++;} // onDestroy is deliberately later than owner Stop
     public int onStartCommand(android.content.Intent i,int flags,int id){return START_NOT_STICKY;}
     public android.os.IBinder onBind(android.content.Intent i){return null;}public void onDestroy(){}
 }""",
@@ -265,9 +273,16 @@ class PendingVoiceStore{
     static String restore(Context c){return fixture&&clears==0?INPUT:"";}
     static String restoreLocale(Context c){return fixture?"en-US":"";}
     static String restoreRoute(Context c){return fixture?"native":"";}
-    static boolean requiresReview(Context c){return hasNativeClaim(c);}
+    static int holdAttempts;static boolean throwHold,refuseHold,throwReview;
+    static boolean requiresReview(Context c){
+        if(throwReview)throw new IllegalStateException("private review diagnostic");
+        return hasNativeClaim(c);
+    }
     static void save(Context c,String message,String locale,String route){writes++;throw new IllegalStateException("Recording disabled");}
-    static boolean holdForOwnerStop(Context c){return true;}
+    static boolean holdForOwnerStop(Context c){
+        holdAttempts++;if(throwHold)throw new IllegalStateException("private hold diagnostic");
+        return !refuseHold;
+    }
     static String claimRoute(Context c){return "";}static boolean hasSaved(Context c){return false;}
     static boolean hasNativeClaim(Context c){return claimed;}static boolean releaseClaim(Context c,String claim){return false;}
     static String claimForDispatch(Context c,String s,String locale,String route){
@@ -374,6 +389,11 @@ def dialogue_runner(tmp_path_factory):
     "probe_before_device", "probe_before_system", "probe_before_normal",
     "probe_test_device", "probe_test_system", "probe_test_normal",
     "probe_system_unknown", "probe_system_registry", "probe_system_local", "probe_system_denied",
+    "ambient_owner_stop_api_hold_throw", "ambient_owner_stop_api_wake_throw", "ambient_owner_stop_api_review_throw",
+    "ambient_owner_stop_api_both_throw", "ambient_owner_stop_api_worker_hold_throw", "ambient_owner_stop_api_worker_wake_throw",
+    "ambient_owner_stop_api_hold_refused", "ambient_owner_stop_api_wake_refused", "ambient_owner_stop_api_normal",
+    "ambient_owner_stop_notice_migration_throw", "ambient_owner_stop_notice_hold_throw",
+    "ambient_owner_stop_notice_wake_throw", "ambient_owner_stop_notice_both_throw", "ambient_owner_stop_notice_normal",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
     "stop_from_api", "stop_during_test", "blank_ambient", "format_only_answer", "completed_test_stop",

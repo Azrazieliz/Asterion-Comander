@@ -274,6 +274,51 @@ public final class VoiceDialogueLifecycleTest {
             &&"listening".equals(status.getString("phase"))&&!status.getBoolean("system_speech_explicitly_allowed"),
             "A failed independent inventory blocked available offline speech or switched provider");
     }
+    private static void stopStorage(String mode)throws Exception{
+        Handler.advance(500);SpeechRecognizer.events.onReadyForSpeech(null);
+        require(service.report().getBoolean("microphone_active"),"Missing initial wake fixture");
+        boolean notice=mode.contains("_notice_"),worker=mode.contains("_worker_");
+        boolean hold=mode.endsWith("hold_throw")||mode.endsWith("both_throw");
+        boolean wake=mode.endsWith("wake_throw")||mode.endsWith("both_throw");
+        boolean review=mode.endsWith("review_throw");
+        boolean saved=!hold&&!wake&&!mode.endsWith("_refused");
+        int commits=service.prefs.commitAttempts;
+        PendingVoiceStore.claimed=true;PendingVoiceStore.throwHold=hold;PendingVoiceStore.throwReview=review;
+        PendingVoiceStore.refuseHold=mode.endsWith("hold_refused");
+        service.prefs.throwCommit=wake;service.prefs.refuseCommit=mode.endsWith("wake_refused");
+        if(mode.endsWith("migration_throw"))service.prefs.unreadable=VoiceDialogueService.MUSIC_SAFE_MIGRATION_PREF;
+        JSONObject receipt=null;
+        android.os.Looper.worker=worker;
+        try{
+            if(notice)require(service.onStartCommand(new Intent("STOP"),0,2)==android.app.Service.START_NOT_STICKY,
+                "Notification Stop requested restart");
+            else receipt=VoiceDialogueService.stopFromOwnerApi(service);
+        }catch(RuntimeException storage){
+            throw new AssertionError("Storage escaped Stop: hold attempts="+PendingVoiceStore.holdAttempts+
+                ", wake commits="+(service.prefs.commitAttempts-commits)+", service stops="+(service.stopRequests+service.selfStops));
+        }finally{
+            android.os.Looper.worker=false;service.prefs.unreadable="";service.prefs.throwCommit=false;
+            PendingVoiceStore.throwHold=false;PendingVoiceStore.throwReview=false;
+        }
+        if(worker)SpeechRecognizer.result("Asterion, stale turn");
+        Handler.flush();SpeechRecognizer.result("Asterion, late turn");Handler.flush();
+        JSONObject status=service.report();
+        require(service.stopRequests==(notice?0:1)&&service.selfStops==(notice?1:0)
+            &&PendingVoiceStore.holdAttempts==1&&service.prefs.commitAttempts==commits+1,
+            "One failed save prevented the independent hold, wake save or Android stop request");
+        require(!status.getBoolean("enabled")&&!status.getBoolean("microphone_active")
+            &&!status.getBoolean("ambient_recognizer_active")&&!status.getBoolean("background_cpu_wake_held")
+            &&!Handler.waiting(90000)&&!Handler.waiting(20000)&&SpeechRecognizer.cancels==1&&SpeechRecognizer.destroys==1
+            &&SpeechRecognizer.starts==1&&PendingVoiceStore.claimed&&PendingVoiceStore.writes==0&&PendingVoiceStore.clears==0,
+            "Stop revived wake, retained a late transcript or consumed an existing review claim");
+        if(!wake&&!mode.endsWith("wake_refused"))require(!VoiceDialogueService.wakeRequested(service),
+            "An independent hold failure left the wake preference enabled");
+        if(!notice)require(receipt.getBoolean("stop_requested")&&receipt.getBoolean("was_running")
+            &&receipt.getBoolean("ok")==saved&&receipt.getBoolean("stop_preferences_saved")==saved
+            &&receipt.has("retained_voice_requires_review")
+            &&(review?receipt.isNull("retained_voice_requires_review"):receipt.getBoolean("retained_voice_requires_review"))
+            &&!receipt.toString().contains("private "),"Stop receipt confused persistence, review and cancellation");
+    }
     private static void queuedQuestion()throws Exception{
         service.ask("fixture","fr-FR","host-request");Handler.flush();
     }
@@ -305,6 +350,7 @@ public final class VoiceDialogueLifecycleTest {
         try{
             if(args[0].startsWith("style_reject_")){rejectedStyle(args[0]);return;}
             if(args[0].startsWith("style_status_")){refusedStyle(args[0]);return;}
+            if(args[0].startsWith("ambient_owner_stop_")){stopStorage(args[0]);return;}
             if(args[0].startsWith("probe_system_")){systemProbe(args[0]);return;}
             if(args[0].startsWith("probe_before_")||args[0].startsWith("probe_test_")){preflightProbe(args[0]);return;}
             if(args[0].startsWith("ambient_probe_")||args[0].startsWith("probe_")){probeFailure(args[0]);return;}

@@ -528,10 +528,8 @@ public final class BrowserActivity extends Activity {
                 protection.applyCosmetic(web,url);
                 if(tab.privateProfile==null){
                     flushRegularCookies();
-                    if(tab.visitPending&&tab.failure==null&&url.equals(tab.committedUrl)){
-                        android.webkit.WebHistoryItem item=currentHistoryItem(web);
-                        if(item!=null&&url.equals(item.getUrl()))tab.title.observe(url,item.getTitle(),web.getTitle());
-                    }
+                    if(tab.visitPending&&tab.failure==null&&url.equals(tab.committedUrl))
+                        observeHistoryTitle(tab,web,url);
                     rememberCommittedPage(tab);
                     updateExistingVisitTitle(tab,tab.title.forPage(url,null));
                     rememberBookmarkIcon(tab);
@@ -604,8 +602,22 @@ public final class BrowserActivity extends Activity {
         return list==null?null:list.getCurrentItem();
     }
     private static String currentHistoryUrl(WebView web){
-        android.webkit.WebHistoryItem item=currentHistoryItem(web);
-        return item==null?null:item.getUrl();
+        // A missing snapshot cannot confirm a cached or same-document move.
+        try{
+            android.webkit.WebHistoryItem item=currentHistoryItem(web);
+            return item==null?null:item.getUrl();
+        }catch(RuntimeException unavailable){return null;}
+    }
+    private static void observeHistoryTitle(BrowserTab tab,WebView web,String url){
+        // The location is already confirmed. Missing optional title evidence
+        // must not erase a verified label or interrupt the restore checkpoint.
+        String recorded,live;
+        try{
+            android.webkit.WebHistoryItem item=currentHistoryItem(web);
+            if(item==null||!url.equals(item.getUrl()))return;
+            recorded=item.getTitle();live=web.getTitle();
+        }catch(RuntimeException unavailable){return;}
+        tab.title.observe(url,recorded,live);
     }
     private boolean commitHistoryNavigation(BrowserTab tab,WebView web,String url){
         if(!tabs.contains(tab)||tab.committedUrl==null||!BrowserNavigationPolicy.confirmsHistoryNavigation(

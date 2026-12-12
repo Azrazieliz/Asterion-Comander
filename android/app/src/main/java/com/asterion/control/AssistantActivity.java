@@ -18,6 +18,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,8 +30,13 @@ import java.util.UUID;
 
 /** Local assistant workspace. No changes to the paired agent, signer or specialist engines. */
 public final class AssistantActivity extends Activity {
+    static final String FROM_LAUNCHER="com.asterion.control.CHAT_LANDING";
     private final AssistantSession session=AssistantSession.INSTANCE;
     private final Runnable observer=this::render;
+    private final ElysiumCharacterPicker landingCharacter=new ElysiumCharacterPicker(this,this::bindLandingCharacter,this::reportLandingCharacter);
+    private ImageView landingCharacterImage;
+    private TextView landingCharacterChoose,landingCharacterClear,landingCharacterInfo;
+    private String landingCharacterIssue="";
     private LinearLayout root,body;
     private ScrollView transcript;
     private TextView title,status,send,model,project,selectedDocument,artifactStatus;
@@ -183,6 +189,8 @@ public final class AssistantActivity extends Activity {
         setContentView(root);root.requestApplyInsets();
         if(!dark)root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout bar=DesignSystem.horizontal(this);bar.setPadding(dp(12),dp(8),dp(12),dp(8));
+        if(getIntent().getBooleanExtra(FROM_LAUNCHER,false))
+            bar.addView(iconControl("settings","Control devices and tools",this::finish));
         bar.addView(iconControl("menu","Conversation history",this::history));
         title=label("",19,text,true);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(dp(12),0,dp(8),0);title.setMinHeight(dp(48));title.setGravity(Gravity.CENTER_VERTICAL);
@@ -191,6 +199,7 @@ public final class AssistantActivity extends Activity {
         LinearLayout meta=DesignSystem.horizontal(this);meta.setPadding(dp(16),0,dp(16),dp(8));
         project=control("General",this::changeProject);project.setSingleLine(true);project.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(project,new LinearLayout.LayoutParams(0,-2,1));
         model=control("",()->startActivity(new Intent(this,ControlCognitionActivity.class)));model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(model,new LinearLayout.LayoutParams(0,-2,1));root.addView(meta);
+        addLandingCharacter();
         body=DesignSystem.vertical(this);transcript=new ScrollView(this);transcript.setFillViewport(true);
         body.setPadding(dp(20),dp(8),dp(20),dp(20));transcript.addView(body);
         root.addView(transcript,new LinearLayout.LayoutParams(-1,0,1));
@@ -247,6 +256,46 @@ public final class AssistantActivity extends Activity {
         }
         restoreSavedConversation(state);
     }
+    private void addLandingCharacter(){
+        LinearLayout row=DesignSystem.horizontal(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12),dp(6),dp(6),dp(6));
+        row.setBackground(DesignSystem.shape(this,panel,edge,18));
+        landingCharacterImage=new ImageView(this);
+        landingCharacterImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        landingCharacterImage.setSaveEnabled(false);
+        row.addView(landingCharacterImage,new LinearLayout.LayoutParams(dp(54),dp(64)));
+        LinearLayout identity=DesignSystem.vertical(this);identity.setPadding(dp(6),0,dp(6),0);
+        identity.addView(label("Elysium",17,text,true));
+        landingCharacterInfo=label("",12,muted,false);
+        landingCharacterInfo.setMaxLines(3);
+        landingCharacterInfo.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        landingCharacterInfo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        identity.addView(landingCharacterInfo);row.addView(identity,new LinearLayout.LayoutParams(0,-2,1));
+        landingCharacterChoose=control("Choose Character",landingCharacter::choose);
+        landingCharacterClear=control("Clear",()->{reportLandingCharacter("");landingCharacter.clear();});
+        landingCharacterClear.setContentDescription("Clear Elysium character preview");
+        row.addView(landingCharacterChoose);row.addView(landingCharacterClear);
+        LinearLayout.LayoutParams inset=new LinearLayout.LayoutParams(-1,-2);inset.setMargins(dp(12),0,dp(12),dp(6));
+        root.addView(row,inset);bindLandingCharacter();
+    }
+    private void reportLandingCharacter(String issue){landingCharacterIssue=issue;bindLandingCharacter();}
+    private void bindLandingCharacter(){
+        if(landingCharacterImage==null)return;
+        ElysiumCharacter.Selected selected=landingCharacter.selected();
+        android.graphics.Bitmap image=landingCharacter.image();
+        boolean shown=selected!=null&&image!=null,busy=landingCharacter.busy();
+        landingCharacterImage.setImageBitmap(shown?image:null);
+        landingCharacterImage.setVisibility(shown?View.VISIBLE:View.GONE);
+        landingCharacterImage.setContentDescription(shown?"Elysium: "+selected.displayName():null);
+        landingCharacterChoose.setText(shown?"Change":"Choose Character");
+        landingCharacterChoose.setContentDescription(shown?"Change Elysium Character file":"Choose Elysium Character file");
+        landingCharacterChoose.setEnabled(!busy);
+        landingCharacterClear.setVisibility(shown||busy?View.VISIBLE:View.GONE);
+        landingCharacterInfo.setText(!landingCharacterIssue.isBlank()?landingCharacterIssue:
+            busy?"Opening the selected Character file…":shown?selected.displayName():"No Character file selected.");
+    }
+    @Override protected void onStart(){super.onStart();landingCharacter.start();}
+    @Override protected void onStop(){landingCharacter.stop();reportLandingCharacter("");super.onStop();}
     private void restoreSavedConversation(Bundle state){
         if(!ControlAssistantPreferences.saveHistory(this))return;
         if(state!=null&&session.processInstance.equals(state.getString("assistant_process","")))return;
@@ -313,7 +362,7 @@ public final class AssistantActivity extends Activity {
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        alive=false;sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
@@ -1350,6 +1399,7 @@ public final class AssistantActivity extends Activity {
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));review.show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+        if(request==ElysiumCharacterPicker.REQUEST){landingCharacter.receive(result,data);return;}
         if(AssistantTextAttachment.isPickerRequest(request)){onDraftTextSelection(request,result,data);return;}
         if(AssistantArtifactExport.isPickerRequest(request)){onExportDestination(request,result,data);return;}
         if(AssistantSourceIntake.isPickerRequest(request)){acceptSelectedSource(request,result,data);return;}

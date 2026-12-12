@@ -648,13 +648,17 @@ public final class VoiceDialogueService extends Service {
       .setOngoing(true).build();
   }
   @Override public int onStartCommand(Intent intent,int flags,int startId){
+    // Owner Stop must not depend on reading startup or migration settings.
+    if(intent!=null&&"STOP".equals(intent.getAction())){
+      try{
+        if(!prepareOwnerStop(this,this))
+          android.util.Log.w("AsterionVoice","Stop requested; wake preference or review hold could not be saved");
+      }finally{stopSelf();}
+      return START_NOT_STICKY;
+    }
     migrateMusicSafePreferences(this);
     if(intent==null && !getSharedPreferences("voice_style",MODE_PRIVATE)
         .getBoolean(ALWAYS_ON_PREF,false)){
-      stopSelf();return START_NOT_STICKY;
-    }
-    if(intent!=null&&"STOP".equals(intent.getAction())){
-      prepareOwnerStop(this,this);
       stopSelf();return START_NOT_STICKY;
     }
     if(ownerStopping){stopSelf();return START_NOT_STICKY;}
@@ -774,18 +778,28 @@ public final class VoiceDialogueService extends Service {
   }
   private static boolean prepareOwnerStop(Context owner,VoiceDialogueService running){
     if(running!=null)running.requestAudioStop();
-    boolean held=PendingVoiceStore.holdForOwnerStop(owner);
-    boolean saved=owner.getSharedPreferences("voice_style",MODE_PRIVATE).edit()
-      .putBoolean(ALWAYS_ON_PREF,false).remove(OWNER_WAKE_PAUSED_PREF).commit();
+    // Independent writes: failure to hold a retained request must not
+    // prevent disabling wake, or vice versa. Never clear a record on Stop.
+    boolean held,saved;
+    try{held=PendingVoiceStore.holdForOwnerStop(owner);}
+    catch(RuntimeException unavailable){held=false;}
+    try{
+      saved=owner.getSharedPreferences("voice_style",MODE_PRIVATE).edit()
+        .putBoolean(ALWAYS_ON_PREF,false).remove(OWNER_WAKE_PAUSED_PREF).commit();
+    }catch(RuntimeException unavailable){saved=false;}
     return held&&saved;
   }
   static JSONObject stopFromOwnerApi(Context owner)throws Exception{
     VoiceDialogueService running=active;
-    boolean saved=prepareOwnerStop(owner,running);
-    boolean stopRequested=owner.stopService(new Intent(owner,VoiceDialogueService.class));
+    boolean saved,stopRequested;
+    try{saved=prepareOwnerStop(owner,running);}
+    finally{stopRequested=owner.stopService(new Intent(owner,VoiceDialogueService.class));}
+    Object review;
+    try{review=PendingVoiceStore.requiresReview(owner);}
+    catch(RuntimeException unavailable){review=JSONObject.NULL;}
     return new JSONObject().put("ok",saved).put("stop_requested",stopRequested||running==null)
       .put("was_running",running!=null).put("stop_preferences_saved",saved)
-      .put("retained_voice_requires_review",PendingVoiceStore.requiresReview(owner));
+      .put("retained_voice_requires_review",review);
   }
   synchronized JSONObject ask(String text,String locale)throws Exception {
     return ask(text,locale,"");
