@@ -1,0 +1,46 @@
+name: Isolated Pro01 and Dot79 retained application regressions
+on:
+  push:
+    branches:
+      - integration/pro01-dot79-ci-20261212
+    paths:
+      - .github/workflows/control-pro01-dot79-app.yml
+permissions:
+  contents: read
+jobs:
+  retained-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4bc8b1897d083db13902fe9e99870b0b0244e702
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pin source and dependencies
+        run: |
+          set -eux
+          test "$(git rev-parse HEAD)" = "4bc8b1897d083db13902fe9e99870b0b0244e702"
+          git rev-parse HEAD HEAD^{tree}
+          echo "CONTROL_JSON_JAR=$RUNNER_TEMP/control-json.jar" >> "$GITHUB_ENV"
+          echo "ASTERION_JSON_JAR=$RUNNER_TEMP/control-json.jar" >> "$GITHUB_ENV"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          echo "ASTERION_ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          curl --retry 2 --retry-delay 4 --fail --location --silent --show-error https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar --output "$RUNNER_TEMP/control-json.jar"
+          sha256sum "$RUNNER_TEMP/control-json.jar" "$ANDROID_HOME/platforms/android-36/android.jar"
+          python -m pip install -r requirements.txt pytest
+          python -m pip freeze
+      - name: Actual retained source and host regressions (no phone or production transport)
+        run: |
+          python -m pytest -ra tests/test_audio_focus_0910.py tests/test_bidirectional_native_transfer.py tests/test_browser_renderer_recovery_source.py tests/test_browser_research_board.py tests/test_browser_research_dialog.py tests/test_browser_session_persistence_contract.py tests/test_control_chat_landing.py tests/test_control_partner_scope.py tests/test_folder_bundle.py tests/test_folder_bundle_interop.py tests/test_folder_operation_receipts.py tests/test_native_transfer_batch.py tests/test_nexus_inspection.py tests/test_phone_export_interop.py tests/test_transfer_android_receipt_interop.py tests/test_transfer_ledger_readback.py tests/test_v6_native_transfer_finalization.py tests/test_vpn_connection_snapshot.py tests/native_control/test_capture_tracking_lifecycle.py tests/native_control/test_voice_dialogue_lifecycle.py tests/native_control/test_voice_wake_presentation.py tests/native_control/test_elysium_presence.py
+      - name: Source unchanged
+        if: always()
+        run: |
+          git rev-parse HEAD HEAD^{tree}
+          git diff --exit-code
