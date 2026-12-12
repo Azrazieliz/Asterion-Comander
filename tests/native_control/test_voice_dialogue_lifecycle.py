@@ -197,8 +197,15 @@ public class SpeechRecognizer{
     public static final String RESULTS_RECOGNITION="result";
     public static int starts,cancels,destroys;public static boolean available=true;
     public static RecognitionListener events;public static Runnable onFactory=()->{},onInstall=()->{},onStart=()->{},onDestroy=()->{};
-    public static boolean isOnDeviceRecognitionAvailable(Context c){return available;}
-    public static boolean isRecognitionAvailable(Context c){return false;}
+    public static boolean deviceProbeFails,systemProbeFails;
+    public static boolean isOnDeviceRecognitionAvailable(Context c){
+        if(deviceProbeFails)throw new IllegalStateException("synthetic resource detail");
+        return available;
+    }
+    public static boolean isRecognitionAvailable(Context c){
+        if(systemProbeFails)throw new IllegalStateException("synthetic registry detail");
+        return false;
+    }
     public static SpeechRecognizer createOnDeviceSpeechRecognizer(Context c){onFactory.run();return new SpeechRecognizer();}
     public static SpeechRecognizer createSpeechRecognizer(Context c){throw new AssertionError("No external engine allowed");}
     public void setRecognitionListener(RecognitionListener l){events=l;onInstall.run();}
@@ -364,6 +371,7 @@ def test_quiet_mode(dialogue_runner, case):
 @pytest.mark.parametrize("case", [
     "ambient_empty_question", "ambient_empty_reply",
     "playback_completed", "playback_empty_after_completion",
+    "report_device_error", "report_system_error", "report_both_error", "report_legacy", "report_absent",
     "playback_provider_error", "playback_provider_stop",
     "playback_unconfirmed", "playback_interrupted_queue",
     "playback_interrupted_active", "playback_session_stop",

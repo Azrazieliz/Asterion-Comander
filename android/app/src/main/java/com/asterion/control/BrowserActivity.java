@@ -860,7 +860,8 @@ public final class BrowserActivity extends Activity {
         if(counter!=null){counter.setText(Integer.toString(tabs.size()));counter.setContentDescription(tabs.size()==1?"1 tab":tabs.size()+" tabs");}
     }
     private void captureTabPreview(BrowserTab tab){
-        if(tab==null||tab.privateProfile!=null||tab!=current()||viewport.getWidth()<1||viewport.getHeight()<1)return;
+        if(tab==null||tab.privateProfile!=null||tab.rendererRecovery||tab!=current()||
+            viewport.getWidth()<1||viewport.getHeight()<1)return;
         boolean home=START.equals(tab.pageUrl);
         if(home&&(address.hasFocus()||homePreviewNeedsRebuild)||!home&&START.equals(safeSessionUrl(tab.committedUrl)))return;
         if(!home&&(!BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl())||
@@ -925,30 +926,47 @@ public final class BrowserActivity extends Activity {
             tile.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,item==current()?DesignSystem.TEAL:DesignSystem.EDGE,16));
             tile.setPadding(dp(7),dp(5),dp(7),dp(7));
             LinearLayout titleRow=DesignSystem.horizontal(this);
-            String name=START.equals(item.pageUrl)?"Start page":item.title.forPage(item.committedUrl,entryHost(item.pageUrl));
+            String name=item.rendererRecovery?"Stopped tab":START.equals(item.pageUrl)?"Start page":
+                item.title.forPage(item.committedUrl,entryHost(item.pageUrl));
+            String subtitle=item.rendererRecovery?
+                (START.equals(item.completedRestoreUrl)?"No saved page":entryHost(item.completedRestoreUrl)):
+                (START.equals(item.pageUrl)?"New tab":entryHost(item.pageUrl));
+            String description=item.rendererRecovery?name+", "+subtitle:name;
             TextView title=label(name,14,DesignSystem.TEXT,true);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
             TextView close=control("×",()->{
+                if(!dialog.isShowing()||isFinishing()||isDestroyed())return;
                 int index=tabs.indexOf(item);dialog.dismiss();if(index>=0)closeTab(index);showTabSwitcher(privateMode);
-            });close.setTextSize(21);close.setPadding(0,0,0,0);close.setContentDescription("Close "+name);
+            });close.setTextSize(21);close.setPadding(0,0,0,0);close.setContentDescription("Close "+description);
             titleRow.addView(close,new LinearLayout.LayoutParams(dp(44),dp(44)));add(tile,titleRow);
             FrameLayout preview=new FrameLayout(this);preview.setBackground(DesignSystem.shape(this,DesignSystem.BG,0,9));preview.setClipToOutline(true);
-            if(!privateMode&&item.preview!=null&&item.pageUrl.equals(item.previewUrl)){
+            if(!privateMode&&item.preview!=null&&!item.rendererRecovery&&item.pageUrl.equals(item.previewUrl)){
                 android.widget.ImageView picture=new android.widget.ImageView(this);picture.setImageBitmap(item.preview);
                 picture.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);preview.addView(picture,new FrameLayout.LayoutParams(-1,-1));
             }else{
                 LinearLayout fallback=DesignSystem.vertical(this);fallback.setGravity(Gravity.CENTER);fallback.setPadding(dp(8),0,dp(8),0);
                 View glyph=privateMode?new DesignSystem.Icon(this,"shield",DesignSystem.PURPLE):START.equals(item.pageUrl)?new DesignSystem.AsterionMark(this):new DesignSystem.Icon(this,"globe",DesignSystem.MUTED);
                 fallback.addView(glyph,new LinearLayout.LayoutParams(dp(38),dp(38)));
-                TextView note=label(privateMode?"Private preview hidden":START.equals(item.pageUrl)?"Start page":item.restorePending?"Open to load":"Preview unavailable",11,DesignSystem.MUTED,false);
+                TextView note=label(privateMode?"Private preview hidden":item.rendererRecovery?"View recovery options":
+                    START.equals(item.pageUrl)?"Start page":item.restorePending?"Open to load":"Preview unavailable",11,DesignSystem.MUTED,false);
                 note.setGravity(Gravity.CENTER);note.setPadding(0,dp(10),0,0);add(fallback,note);preview.addView(fallback,new FrameLayout.LayoutParams(-1,-1));
             }
             tile.addView(preview,new LinearLayout.LayoutParams(-1,dp(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE?132:188)));
-            TextView domain=label(START.equals(item.pageUrl)?"New tab":entryHost(item.pageUrl),11,DesignSystem.MUTED,false);
+            TextView domain=label(subtitle,11,DesignSystem.MUTED,false);
             domain.setMaxLines(1);domain.setEllipsize(android.text.TextUtils.TruncateAt.END);domain.setPadding(dp(3),dp(8),0,dp(3));add(tile,domain);
-            Runnable open=()->{int index=tabs.indexOf(item);dialog.dismiss();if(index>=0)showTab(index);};
+            Runnable open=()->{
+                if(!dialog.isShowing()||isFinishing()||isDestroyed())return;
+                int index=tabs.indexOf(item);dialog.dismiss();
+                if(index>=0)showTab(index);
+                else{
+                    // A stopped renderer can replace the tab while this
+                    // chooser is open. Never select its old position.
+                    notice("This tab changed. Choose a tab again.");
+                    showTabSwitcher(privateMode);
+                }
+            };
             preview.setOnClickListener(v->open.run());title.setOnClickListener(v->open.run());domain.setOnClickListener(v->open.run());
-            preview.setFocusable(true);preview.setContentDescription("Open "+name);
+            preview.setFocusable(true);preview.setContentDescription("Open "+description);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(shown%columns!=columns-1)lp.rightMargin=dp(10);
             row.addView(tile,lp);shown++;
         }

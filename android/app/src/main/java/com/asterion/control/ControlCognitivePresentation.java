@@ -1,4 +1,5 @@
 package com.asterion.control;
+import java.text.Normalizer;
 import java.util.HashSet;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -82,7 +83,9 @@ public final class ControlCognitivePresentation {
         HashSet<String> seen=new HashSet<>();
         for(int i=0;i<names.length();i++){
             String name=names.optString(i);
-            if(name.isBlank()||!seen.add(name))return true;
+            // Composed and combining accents can render identically. Normalize
+            // only the collision key; columnLabel preserves the receipt text.
+            if(name.isBlank()||!seen.add(Normalizer.normalize(name,Normalizer.Form.NFC)))return true;
         }
         return false;
     }

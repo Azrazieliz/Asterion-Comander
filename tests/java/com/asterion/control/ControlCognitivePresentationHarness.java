@@ -34,6 +34,13 @@ public final class ControlCognitivePresentationHarness {
         result.put("names",new JSONArray().put("x").put("X"));
         require(ControlCognitivePresentation.render(result).equals("Unique exact solution\nx = -1/3\nX = 2/3\n"),
             "Distinct case-sensitive names were unnecessarily relabeled");
+        result.put("names",new JSONArray().put("débit").put("de\u0301bit"));
+        require(ControlCognitivePresentation.render(wrapped).equals(
+            "Unique exact solution\nColumn 1 (\"débit\") = -1/3\nColumn 2 (\"de\u0301bit\") = 2/3\n"),
+            "Canonically identical names hid two distinct columns or lost the original spelling");
+        result.put("names",new JSONArray().put("x₁").put("x1"));
+        require(ControlCognitivePresentation.render(result).equals("Unique exact solution\nx₁ = -1/3\nx1 = 2/3\n"),
+            "Compatibility normalization conflated a subscript with an ordinary digit");
         result.put("status","underdetermined").put("names",new JSONArray().put("x").put("x").put("x [2]"))
             .put("particular",new JSONArray().put("1/3").put("0").put("0"))
             .put("nullspace",new JSONArray().put(new JSONArray().put("-1").put("1").put("0"))

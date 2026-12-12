@@ -41,6 +41,62 @@ def test_durable_recovery_flag_prevents_implicit_reload_after_recreation():
     assert 'putIntegerArrayList("renderer_recovery",recovery)' in SOURCE
 
 
+def test_switcher_never_opens_a_replacement_or_revives_a_dismissed_sheet(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+
+    compiler, runtime = shutil.which("javac"), shutil.which("java")
+    if not compiler or not runtime:
+        pytest.skip("JDK required")
+    switcher = section("private void showTabSwitcher(boolean privateMode)", "private void showSiteInfo()")
+    tap = switcher[switcher.index("Runnable open="):switcher.index("preview.setOnClickListener(")]
+    program = """
+import java.util.*;
+class CardTap {
+    List<Object> tabs=new ArrayList<>();
+    boolean visible=true;
+    int opened=-1,refreshes,notices;
+    boolean isFinishing(){return false;}
+    boolean isDestroyed(){return false;}
+    boolean isShowing(){return visible;}
+    void dismiss(){visible=false;}
+    void notice(String text){notices++;}
+    void showTab(int index){opened=index;}
+    void showTabSwitcher(boolean isolated){if(isolated)throw new AssertionError();refreshes++;}
+    Runnable bind(Object item){
+        CardTap dialog=this;
+        boolean privateMode=false;
+""" + tap + """
+        return open;
+    }
+    void check(boolean replaced,boolean closed){
+        Object item=new Object();tabs.add(item);
+        Runnable tap=bind(item);
+        if(replaced)tabs.set(0,new Object());
+        if(closed)dismiss();
+        tap.run();
+        if(visible||opened!=(closed||replaced?-1:0)||refreshes!=(replaced&&!closed?1:0)||notices!=refreshes)
+            throw new AssertionError("Wrong result after replacement="+replaced+", dismissed="+closed);
+    }
+    public static void main(String[] args){
+        for(boolean replaced:new boolean[]{true,false})for(boolean closed:new boolean[]{true,false})
+            new CardTap().check(replaced,closed);
+    }
+}
+"""
+    fixture = tmp_path / "CardTap.java"
+    fixture.write_text(program, encoding="utf-8")
+    subprocess.run([compiler, "-d", tmp_path, fixture], check=True, timeout=30)
+    subprocess.run([runtime, "-cp", tmp_path, "CardTap"], check=True, timeout=15)
+    assert 'item.rendererRecovery?"Stopped tab"' in switcher
+    assert 'item.rendererRecovery?"View recovery options"' in switcher
+    assert '"No saved page"' in switcher
+    assert "!item.rendererRecovery" in switcher
+    capture = section("private void captureTabPreview(", "private void invalidateHomePreviews()")
+    assert capture.index("tab.rendererRecovery") < capture.index("viewport.draw(")
+
+
 def test_contextual_reload_matches_the_selected_tab_and_never_acts_during_refresh(tmp_path):
     import shutil
     import subprocess

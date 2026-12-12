@@ -1670,6 +1670,13 @@ public final class VoiceDialogueService extends Service {
     if(microphoneActive)return "listening_for_owner";
     return "processing".equals(phase)?"recognizing_owner_speech":"owner_speech_requested";
   }
+  // Diagnostics only: missing Android resources or a failed package-manager
+  // query leave that engine unknown, not absent. Never lose an independent
+  // playback receipt or the ability to interrupt it over an unrelated probe.
+  private Object reportedRecognitionEngine(boolean onDevice){
+    try{return onDevice?onDeviceAvailable():SpeechRecognizer.isRecognitionAvailable(this);}
+    catch(RuntimeException unavailable){return JSONObject.NULL;}
+  }
   synchronized JSONObject report()throws Exception {
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
     KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
@@ -1716,10 +1723,9 @@ public final class VoiceDialogueService extends Service {
       .put("speaker_active",!audioRetired&&VoiceTransportPolicy.speakerPlaying(phase,speakerPlaybackStarted,speakerPlaybackCompleted))
       .put("answer_pending_ack","answered".equals(phase)&&!consumed)
       .put("error",error).put("updated_at_ms",updatedAt)
-      .put("on_device_recognition",Build.VERSION.SDK_INT>=31
-         && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
-       .put("android_system_recognition",SpeechRecognizer.isRecognitionAvailable(this))
-       .put("recognizer_backend",recognizerBackend)
+      .put("on_device_recognition",reportedRecognitionEngine(true))
+      .put("android_system_recognition",reportedRecognitionEngine(false))
+      .put("recognizer_backend",recognizerBackend)
       .put("locale",listeningLocale)
       .put("system_speech_explicitly_allowed",systemSpeechAllowed(this))
       .put("locale_recognition_observed",localeRecognitionObserved)

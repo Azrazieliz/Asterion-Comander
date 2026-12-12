@@ -60,6 +60,34 @@ public final class VoicePlaybackReceiptTest {
                     require(service.report().getBoolean("ambient_recognizer_active")&&SpeechRecognizer.destroys==0
                         &&TextToSpeech.queued==0&&!service.report().getBoolean("bounded_cpu_wake_held"),
                         "Rejected input disturbed the authorized wake turn");break;
+                case "report_device_error":case "report_system_error":case "report_both_error":
+                case "report_legacy":case "report_absent":{
+                    send("TEST");Handler.flush();TextToSpeech.events.onError(TextToSpeech.token);Handler.flush();
+                    String test=service.report().getJSONObject("local_test_receipt").toString();
+                    submit();start();
+                    boolean legacy=mode.equals("report_legacy"),absent=mode.equals("report_absent");
+                    boolean device=mode.equals("report_device_error")||mode.equals("report_both_error");
+                    boolean system=mode.equals("report_system_error")||mode.equals("report_both_error");
+                    if(legacy)android.os.Build.VERSION.SDK_INT=30;
+                    SpeechRecognizer.available=!absent;
+                    SpeechRecognizer.deviceProbeFails=device||legacy;SpeechRecognizer.systemProbeFails=system;
+                    JSONObject r=service.report();
+                    require(r.has("on_device_recognition")&&r.has("android_system_recognition")
+                        &&(device?r.isNull("on_device_recognition"):r.getBoolean("on_device_recognition")==(!absent&&!legacy))
+                        &&(system?r.isNull("android_system_recognition"):!r.getBoolean("android_system_recognition")),
+                        "Failed probe hid its peer or appeared to confirm an absent engine");
+                    require(r.getBoolean("audio_interruptible")&&r.getBoolean("speaker_active")
+                        &&!r.toString().contains("synthetic resource detail")&&!r.toString().contains("synthetic registry detail")
+                        &&test.equals(r.getJSONObject("local_test_receipt").toString()),
+                        "Readiness check changed speaker control or earlier test evidence");
+                    verify("started",true,false);done();verify("completed",true,true);
+                    SpeechRecognizer.deviceProbeFails=false;SpeechRecognizer.systemProbeFails=false;
+                    SpeechRecognizer.available=true;
+                    JSONObject recovered=service.report();
+                    require(recovered.getBoolean("on_device_recognition")==!legacy&&!recovered.getBoolean("android_system_recognition")
+                        &&SpeechRecognizer.starts==0&&TextToSpeech.queued==2,"A failed probe stuck or triggered an audio operation");
+                    break;
+                }
                 case "playback_completed":{
                     submit();verify("queued",false,false);SystemClock.now+=7;start();verify("started",true,false);
                     SystemClock.now+=19;done();
