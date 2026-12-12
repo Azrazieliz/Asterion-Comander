@@ -37,6 +37,14 @@ counterfactual processing can return partial evidence but cannot resume its
 branch reliably; the host reports that limitation without replaying the
 first slice or treating it as success.
 
+Exhaustion can happen before the first derivation. A recognized native
+work or memory exhaustion receipt blocks the unfinished objective without
+inventing a checkpoint or repeating the same grant. Invalid grant fields,
+unsupported proof depth, and unknown error strings are not exhaustion
+receipts. If an earlier slice was already sealed, its proof remains visible
+and bound to the task. Control exposes Pause and Resume for genuine pending
+continuations, not for returned results that have no resumable state.
+
 Only a replay-verified fixed point, with no pending checkpoint and no
 incomplete-round flag, can close this supported deduction objective. Progress
 may not receive successful affective appraisal. A direct, unscheduled
@@ -50,3 +58,12 @@ checkpoint format, supported operation or resume semantics must be checked
 explicitly and integrated with a new contract version when incompatible. A
 host receipt alone does not establish independent competence qualification,
 Android target execution or approval to replace the installed app.
+
+For integration, the Dot branch adds the signed Character Knowledge
+foreground renderer in `character.rs` and registers that module in
+`native/control-intelligence/src/lib.rs`. Pro Campaign 01 has separate
+native cognition and dispatch work touching that same module root.
+Preserve both registrations and their distinct entry paths. Verify
+continuation and Character JNI behavior against the same pinned build
+before accepting any shared commit. This note is not a review or merge
+approval for the Pro branch.

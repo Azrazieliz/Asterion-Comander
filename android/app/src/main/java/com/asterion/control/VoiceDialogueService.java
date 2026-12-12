@@ -66,14 +66,32 @@ public final class VoiceDialogueService extends Service {
   static boolean systemSpeechAllowed(Context c){
     return c.getSharedPreferences("voice_style",MODE_PRIVATE).getBoolean(SYSTEM_SPEECH_PREF,false);
   }
-  private boolean onDeviceAvailable(){
-    return Build.VERSION.SDK_INT>=31&&SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
+  // Android resource or package inventory can be temporarily unavailable.
+  // Unknown is not absence, and never authorizes switching to a network engine.
+  private Boolean recognitionEngine(boolean local){
+    try{return local?Build.VERSION.SDK_INT>=31&&SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+                    :SpeechRecognizer.isRecognitionAvailable(this);}
+    catch(RuntimeException unavailable){return null;}
+  }
+  private record RecognitionOptions(Boolean local,boolean consent,Boolean system){
+    boolean offline(){return Boolean.TRUE.equals(local);}
+    boolean standard(){return VoiceTransportPolicy.systemAllowed(consent,Boolean.TRUE.equals(system));}
+    boolean available(){return VoiceTransportPolicy.canRecognize(offline(),consent,Boolean.TRUE.equals(system));}
+    String reason(String absent){
+      return local==null||system==null?"Android speech recognition availability could not be verified; try again":absent;
+    }
+  }
+  // One snapshot per decision. Never consult a disallowed system engine to
+  // admit an on-device turn. Later fallback and setup still check live consent.
+  private RecognitionOptions recognitionOptions(){
+    Boolean local=recognitionEngine(true);
+    boolean consent=systemSpeechAllowed(this);
+    Boolean system=consent&&local!=null?recognitionEngine(false):Boolean.FALSE;
+    return new RecognitionOptions(local,consent,system);
   }
   private boolean systemRecognitionAllowed(){
-    return VoiceTransportPolicy.systemAllowed(systemSpeechAllowed(this),SpeechRecognizer.isRecognitionAvailable(this));
-  }
-  private boolean recognitionAvailable(){
-    return VoiceTransportPolicy.canRecognize(onDeviceAvailable(),systemSpeechAllowed(this),SpeechRecognizer.isRecognitionAvailable(this));
+    boolean consent=systemSpeechAllowed(this);
+    return VoiceTransportPolicy.systemAllowed(consent,consent&&Boolean.TRUE.equals(recognitionEngine(false)));
   }
   // Admit only an actual speaker, microphone or authorized wake turn.
   // Recognition setup, fallback, cancellation tokens and status changes
@@ -340,15 +358,16 @@ public final class VoiceDialogueService extends Service {
     resetAudioEvidence();
     questionId=id;question="";transcript="";consumed=true;
     if(!microphoneGranted()){recognitionPermissionLost();return;}
-    if(!recognitionAvailable()){
-      state("ambient_retry","No authorized speech recognizer. Install an offline pack or explicitly allow Android system speech.");
+    RecognitionOptions options=recognitionOptions();
+    if(!options.available()){
+      state("ambient_retry",options.reason("No authorized speech recognizer. Install an offline pack or explicitly allow Android system speech."));
       scheduleAmbient(30000L);
       return;
     }
     ambientCapture=true;
     admitAudioTiming();
     scheduleDeadline(id,20000L);
-    boolean offline=onDeviceAvailable()&&(!preferSystemRecognizer||!systemRecognitionAllowed());
+    boolean offline=options.offline()&&(!preferSystemRecognizer||!options.standard());
     try{beginRecognition(VoiceLanguageSettings.locale(this),id,offline);}
     catch(Exception e){
       if(!withinDeadline(id))return;
@@ -429,7 +448,7 @@ public final class VoiceDialogueService extends Service {
       if(prompt.isEmpty())throw new IllegalStateException("Use an explicit test question in the selected language.");
       // Even without an installed offline speech pack, TEST must exercise the
       // speaker and then report the *specific* missing microphone prerequisite.
-      if(recognitionAvailable()){
+      if(recognitionOptions().available()){
         admitQuestion(prompt,locale,id);
       }else{
         resetAudioEvidence();
@@ -799,8 +818,9 @@ public final class VoiceDialogueService extends Service {
       throw new IllegalStateException("Another voice exchange is active");
     if("answered".equals(phase)&&!consumed)
       throw new IllegalStateException("Previous voice answer has not been acknowledged");
-    if(!recognitionAvailable())
-      throw new IllegalStateException("No authorized speech recognizer; check offline pack or system speech consent");
+    RecognitionOptions options=recognitionOptions();
+    if(!options.available())
+      throw new IllegalStateException(options.reason("No authorized speech recognizer; check offline pack or system speech consent"));
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
       throw new IllegalStateException("Android microphone consent is missing");
     cancelAmbient();
@@ -1041,11 +1061,11 @@ public final class VoiceDialogueService extends Service {
   private synchronized void startListening(String locale,String id,Runnable exact){
     if(deadline!=exact||!withinDeadline(id))return;
     if(!microphoneGranted()){recognitionPermissionLost();return;}
-    boolean offline=onDeviceAvailable();
-    boolean standard=systemRecognitionAllowed();
-    if(!offline&&!standard){
+    RecognitionOptions options=recognitionOptions();
+    boolean offline=options.offline(),standard=options.standard();
+    if(!options.available()){
       clearDeadline();closeRecognizer(true);ownerCommandMode=false;
-      state("failed","No authorized speech recognition engine; check offline language pack or system speech consent");
+      state("failed",options.reason("No authorized speech recognition engine; check offline language pack or system speech consent"));
       if(ambientEnabled)scheduleAmbient(30000L);
       return;
     }
@@ -1271,7 +1291,8 @@ public final class VoiceDialogueService extends Service {
            ("answered".equals(phase)&&!consumed))throw new IllegalStateException("Another voice exchange is active");
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
           throw new IllegalStateException("Android microphone consent is missing");
-        if(!recognitionAvailable())throw new IllegalStateException("No authorized speech recognizer; check offline pack or system speech consent");
+        RecognitionOptions options=recognitionOptions();
+        if(!options.available())throw new IllegalStateException(options.reason("No authorized speech recognizer; check offline pack or system speech consent"));
         acquireAudioFocus();
         try{keepCpuForExchange();}catch(Exception failure){releaseAudioFocus();throw failure;}
         speakOnly=false;question="";transcript="";consumed=false;
@@ -1741,8 +1762,8 @@ public final class VoiceDialogueService extends Service {
   // query leave that engine unknown, not absent. Never lose an independent
   // playback receipt or the ability to interrupt it over an unrelated probe.
   private Object reportedRecognitionEngine(boolean onDevice){
-    try{return onDevice?onDeviceAvailable():SpeechRecognizer.isRecognitionAvailable(this);}
-    catch(RuntimeException unavailable){return JSONObject.NULL;}
+    Boolean known=recognitionEngine(onDevice);
+    return known==null?JSONObject.NULL:known;
   }
   synchronized JSONObject report()throws Exception {
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);

@@ -205,14 +205,14 @@ public class SpeechRecognizer{
     public static final String RESULTS_RECOGNITION="result";
     public static int starts,cancels,destroys;public static boolean available=true;
     public static RecognitionListener events;public static Runnable onFactory=()->{},onInstall=()->{},onStart=()->{},onDestroy=()->{};
-    public static boolean deviceProbeFails,systemProbeFails;
+    public static boolean deviceProbeFails,systemProbeFails,systemAvailable;
     public static boolean isOnDeviceRecognitionAvailable(Context c){
         if(deviceProbeFails)throw new IllegalStateException("synthetic resource detail");
         return available;
     }
     public static boolean isRecognitionAvailable(Context c){
         if(systemProbeFails)throw new IllegalStateException("synthetic registry detail");
-        return false;
+        return systemAvailable;
     }
     public static SpeechRecognizer createOnDeviceSpeechRecognizer(Context c){onFactory.run();return new SpeechRecognizer();}
     public static SpeechRecognizer createSpeechRecognizer(Context c){throw new AssertionError("No external engine allowed");}
@@ -369,6 +369,11 @@ def dialogue_runner(tmp_path_factory):
     "style_status_say_rate", "style_status_say_pitch", "style_status_ask_rate", "style_status_ask_pitch",
     "style_status_talk_rate", "style_status_talk_pitch", "style_status_test_rate", "style_status_test_pitch",
     "speaker_then_ambient", "test_missing_locale", "stop_before_playback", "stop_before_done",
+    "ambient_probe_device", "ambient_probe_system", "probe_after_device", "probe_after_system", "probe_error_system",
+    "ambient_probe_normal", "probe_after_normal", "probe_error_normal",
+    "probe_before_device", "probe_before_system", "probe_before_normal",
+    "probe_test_device", "probe_test_system", "probe_test_normal",
+    "probe_system_unknown", "probe_system_registry", "probe_system_local", "probe_system_denied",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
     "stop_from_api", "stop_during_test", "blank_ambient", "format_only_answer", "completed_test_stop",

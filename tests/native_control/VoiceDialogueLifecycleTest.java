@@ -179,6 +179,101 @@ public final class VoiceDialogueLifecycleTest {
             &&"completed".equals(service.report().getJSONObject("playback_receipt").getString("phase"))
             &&SpeechRecognizer.starts==0,"A valid retry did not reapply the complete saved pair");
     }
+    private static void systemProbe(String mode)throws Exception{
+        // Test preferences and package inventory only. The system recognizer
+        // factory in this fixture always throws if anything tries to use it.
+        boolean consent=!mode.endsWith("denied");
+        service.prefs.edit().putBoolean(VoiceDialogueService.SYSTEM_SPEECH_PREF,consent).apply();
+        SpeechRecognizer.systemAvailable=true;
+        SpeechRecognizer.deviceProbeFails=mode.endsWith("unknown");
+        SpeechRecognizer.available=mode.endsWith("local");
+        SpeechRecognizer.systemProbeFails=mode.endsWith("registry")||mode.endsWith("local");
+        if(SpeechRecognizer.available){
+            queuedQuestion();start();done();
+            require(SpeechRecognizer.starts==1,"Unknown system inventory blocked a local provider");
+            SpeechRecognizer.events.onError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE);Handler.flush();
+            require("failed".equals(service.report().getString("phase"))&&SpeechRecognizer.starts==1,
+                "Unverified fallback reopened recognition");
+        }else{
+            boolean rejected=false;
+            try{queuedQuestion();}
+            catch(IllegalStateException unavailable){
+                rejected=true;
+                require(unavailable.getMessage().contains("could not be verified")==consent,
+                    "Provider absence, denial, and inventory failure must remain distinct");
+            }
+            require(rejected&&TextToSpeech.queued==0&&SpeechRecognizer.starts==0,"Unknown inventory enabled fallback");
+        }
+        JSONObject status=service.report();
+        require(!status.getBoolean("bounded_cpu_wake_held")&&status.getBoolean("system_speech_explicitly_allowed")==consent,
+            "An inventory check rewrote consent or left resources held");
+    }
+    private static void preflightProbe(String mode)throws Exception{
+        boolean offline=mode.endsWith("device");
+        SpeechRecognizer.deviceProbeFails=offline;SpeechRecognizer.systemProbeFails=mode.endsWith("system");
+        if(mode.startsWith("probe_test_")){
+            send(new Intent("TEST"));Handler.flush();
+        }else{
+            try{queuedQuestion();}
+            catch(IllegalStateException rejected){
+                require(offline&&rejected.getMessage().contains("could not be verified")
+                    &&TextToSpeech.queued==0&&!service.report().getBoolean("bounded_cpu_wake_held"),
+                    "Admission exposed inventory details, discarded an offline provider or leaked work");
+                return;
+            }
+            require(!offline,"Unverified provider passed question admission");
+        }
+        require(TextToSpeech.queued==1,"Authorized speaker test or unrelated offline provider was blocked");
+        start();done();
+        JSONObject status=service.report();
+        require(!status.toString().contains("synthetic resource detail")&&!status.toString().contains("synthetic registry detail"),
+            "A provider failure exposed diagnostics");
+        if(offline){
+            JSONObject test=status.getJSONObject("local_test_receipt");
+            require("failed".equals(test.getString("phase"))&&test.getBoolean("speaker_finished")
+                &&test.getString("error").contains("could not be verified")&&SpeechRecognizer.starts==0
+                &&!status.getBoolean("bounded_cpu_wake_held"),"Unverified recognition lost the separate speaker result");
+        }else require(SpeechRecognizer.starts==1&&"on_device".equals(status.getString("recognizer_backend")),
+            "An unrelated probe blocked a verified offline recognizer");
+    }
+    private static void probeFailure(String mode)throws Exception{
+        boolean wake=mode.startsWith("ambient_"),offline=mode.endsWith("device"),system=mode.endsWith("system");
+        boolean terminal=mode.startsWith("probe_error_");
+        if(!wake){queuedQuestion();start();if(terminal)done();}
+        SpeechRecognizer.deviceProbeFails=offline;SpeechRecognizer.systemProbeFails=system;
+        if(wake)Handler.advance(500);
+        else if(terminal)SpeechRecognizer.events.onError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE);
+        else done();
+        JSONObject status=service.report();
+        require(!status.toString().contains("synthetic resource detail")&&!status.toString().contains("synthetic registry detail")
+            &&status.isNull("on_device_recognition")==offline&&status.isNull("android_system_recognition")==system,
+            "A query failure became a negative result or exposed provider details");
+        if(terminal){
+            require("failed".equals(status.getString("phase"))&&SpeechRecognizer.starts==1
+                &&!status.getBoolean("bounded_cpu_wake_held")&&!Handler.waiting(45000),
+                "A failed fallback lookup left the prior turn running");return;
+        }
+        if(offline){
+            require(status.getString("error").contains("could not be verified")&&SpeechRecognizer.starts==0
+                &&!status.getBoolean("microphone_active")&&!status.getBoolean("ambient_recognizer_active")
+                &&!Handler.waiting(20000)&&!Handler.waiting(45000)&&!status.getBoolean("bounded_cpu_wake_held"),
+                "Unknown inventory started a recognizer or left pending work");
+            if(wake){
+                require("ambient_retry".equals(status.getString("phase"))&&Handler.waiting(30000)&&status.getBoolean("wake_requested"),
+                    "Wake failed to preserve the saved choice and a bounded retry");
+                SpeechRecognizer.deviceProbeFails=false;Handler.advance(30000);
+            }else{
+                require("failed".equals(status.getString("phase"))&&status.getBoolean("speaker_finished"),
+                    "The speaker result disappeared after the recognizer inventory failed");
+                SpeechRecognizer.deviceProbeFails=false;
+                service.ask("retry","fr-FR","retry");Handler.flush();start();done();
+            }
+            status=service.report();
+        }
+        require(SpeechRecognizer.starts==1&&"on_device".equals(status.getString("recognizer_backend"))
+            &&"listening".equals(status.getString("phase"))&&!status.getBoolean("system_speech_explicitly_allowed"),
+            "A failed independent inventory blocked available offline speech or switched provider");
+    }
     private static void queuedQuestion()throws Exception{
         service.ask("fixture","fr-FR","host-request");Handler.flush();
     }
@@ -210,6 +305,9 @@ public final class VoiceDialogueLifecycleTest {
         try{
             if(args[0].startsWith("style_reject_")){rejectedStyle(args[0]);return;}
             if(args[0].startsWith("style_status_")){refusedStyle(args[0]);return;}
+            if(args[0].startsWith("probe_system_")){systemProbe(args[0]);return;}
+            if(args[0].startsWith("probe_before_")||args[0].startsWith("probe_test_")){preflightProbe(args[0]);return;}
+            if(args[0].startsWith("ambient_probe_")||args[0].startsWith("probe_")){probeFailure(args[0]);return;}
             switch(args[0]){
                 case "style_default":styleRoundTrip(0.96,1.0,false);break;
                 case "style_low":styleRoundTrip(0.85,0.90,true);break;
