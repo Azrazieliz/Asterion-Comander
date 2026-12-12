@@ -15,8 +15,18 @@ public final class VoicePauseStorageTest {
         TextToSpeech.events.onStart(TextToSpeech.token);Handler.flush();
         TextToSpeech.events.onDone(TextToSpeech.token);Handler.flush();
     }
+    private static JSONObject verifyWakeDisplay()throws Exception{
+        JSONObject r=service.report(),wake=service.wakeDisplay();
+        String[] keys={"enabled","wake_requested","wake_paused_by_owner","wake_pause_persistence_unconfirmed",
+            "wake_blocked_for_permission","microphone_permission","always_listening_enabled",
+            "ambient_recognizer_active","microphone_active"};
+        require(wake.length()==keys.length,"Settings projection included unrelated data");
+        for(String key:keys)require(wake.get(key) instanceof Boolean&&wake.get(key).equals(r.get(key)),
+            "Settings projection disagrees with live evidence: "+key);
+        return r;
+    }
     private static void paused(boolean unsaved)throws Exception{
-        JSONObject r=service.report();
+        JSONObject r=verifyWakeDisplay();
         require(r.getBoolean("enabled")&&r.getBoolean("wake_requested")&&r.getBoolean("wake_paused_by_owner")
             &&!r.getBoolean("always_listening_enabled")&&!r.getBoolean("ambient_recognizer_active")
             &&!r.getBoolean("background_cpu_wake_held")&&!Handler.waiting(20000)
@@ -73,6 +83,7 @@ public final class VoicePauseStorageTest {
                 &&SpeechRecognizer.destroys==1&&!Handler.waiting(20000)&&!Handler.waiting(90000),
                 "Wake remained active while waiting for the preference write");
             if(mode.equals("permission"))service.syntheticPermission=-1;
+            verifyWakeDisplay();
             if(mode.startsWith("resume_")){
                 service.setWakePausedFromOwner(true);paused(false);failure(false,mode);
             }else if(mode.equals("order")||mode.equals("normal")){

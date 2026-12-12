@@ -62,6 +62,7 @@ public final class ControlCognitionActivity extends Activity {
     private JSONArray memoryMatches;
     // Keep an explicit (even blank) lookup across coalesced observer refreshes.
     private boolean memorySearchPending;
+    private long memoryPageEpoch;
     private EditText memoryQuery;
     // Only Search submits editor text. Redraws, navigation and lifecycle save the draft separately.
     private volatile MemoryInput memoryInput=new MemoryInput("",null);
@@ -732,6 +733,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void renderMemoryRows(JSONObject previous,MemoryLinks.Position selected){
         if(memoryResults==null)return;
+        memoryPageEpoch++;
         memoryResults.setTag(null);
         memoryResults.removeAllViews();
         JSONArray snapshot=state.optJSONArray("memory"),observations=MemoryPage.observations(state);
@@ -767,8 +769,7 @@ public final class ControlCognitionActivity extends Activity {
         }
         if(selected!=null&&selected.matches(previous,state,positions,related.links))
             related.open(selected.row(),selected.offset(),selected.reveal());
-        if(page.total>memoryVisible)memoryResults.addView(button("Show more knowledge ("+(page.total-memoryVisible)+")",()->{memoryVisible=page.next();renderBody();}));
-        else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)memoryResults.addView(button("Retrieve more matches",()->{memoryLimit+=MemoryPage.BATCH;memoryVisible=page.rows.length()+MemoryPage.VISIBLE;searchMemory(false);}));
+        bindMemoryPager(page);
     }
     /** Project only current, displayed memory rows. Exact source membership is a
      * relationship, not agreement, provenance expansion, or retention authority. */
@@ -1014,7 +1015,28 @@ public final class ControlCognitionActivity extends Activity {
         int next(){return rows.length()+Math.min(VISIBLE,total-rows.length());}
     }
     private void resetMemoryPage(){
-        memoryVisible=MemoryPage.VISIBLE;memoryLimit=MemoryPage.BATCH;memoryMatches=null;
+        memoryPageEpoch++;memoryVisible=MemoryPage.VISIBLE;memoryLimit=MemoryPage.BATCH;memoryMatches=null;
+    }
+    private void bindMemoryPager(MemoryPage page){
+        // Keep only a ticket and sizes in the click listener, not old result rows.
+        long ticket=memoryPageEpoch;
+        if(page.total>memoryVisible){
+            int next=page.next();
+            memoryResults.addView(button("Show more knowledge ("+(page.total-memoryVisible)+")",()->advanceMemory(ticket,next,false)));
+        }else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit){
+            int next=page.rows.length()+MemoryPage.VISIBLE;
+            memoryResults.addView(button("Retrieve more matches",()->advanceMemory(ticket,next,true)));
+        }
+    }
+    private void advanceMemory(long ticket,int next,boolean retrieve){
+        if(ticket!=memoryPageEpoch||!alive||!started||!"Memory".equals(tab)||memoryResults==null
+                ||memoryUnavailable||memorySearchPending||runtime==null)return;
+        if(retrieve&&(memoryMatches==null||memoryMatches.length()!=memoryLimit))return;
+        // The current results stay on screen during retrieval. Consume this
+        // page exactly once, even if another tap was already queued.
+        memoryPageEpoch++;memoryVisible=next;
+        if(retrieve){memoryLimit+=MemoryPage.BATCH;searchMemory(false);}
+        else renderBody();
     }
     private void chooseMemoryProject(){
         ArrayList<String> choices=MemoryPage.projects(state);

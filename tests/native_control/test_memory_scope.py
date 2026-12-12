@@ -33,7 +33,12 @@ final class ScopeHost {
     JSONObject state;JSONArray memoryMatches;
     String memoryProject="*",tab="Memory",draft="new term";
     int memoryVisible=440,memoryLimit=1100,reads,redraws;
-    boolean alive=true,started=true,memorySearchPending;
+    boolean alive=true,started=true,memorySearchPending,memoryUnavailable;
+    long memoryPageEpoch;
+    ScopeHost memoryResults=this;
+    Runnable more;
+    Runnable button(String title,Runnable run){return run;}
+    void addView(Runnable run){more=run;}
     MemoryInput memoryInput=new MemoryInput("basalt",draft);
     ScopeHost memoryQuery=this,runtime=this;
     CharSequence getText(){return draft;}
@@ -135,6 +140,23 @@ final class ScopeHost {
             check(page.total==100&&page.rows.length()==limit&&page.next()==Math.min(limit+40,100),
                 "page retained off-screen rows or advanced past the batch");
         }
+        ScopeHost pager=new ScopeHost();pager.state=host.state;pager.resetMemoryPage();
+        pager.memoryMatches=repeated;pager.bindMemoryPager(pager.page());
+        Runnable first=pager.more;first.run();first.run();
+        check(pager.memoryVisible==80&&pager.redraws==1&&pager.reads==0,"old local page action repeated");
+        pager.bindMemoryPager(pager.page());pager.more.run();
+        check(pager.memoryVisible==100&&pager.reads==0,"skipped the partial page");
+        pager.bindMemoryPager(pager.page());
+        Runnable retrieve=pager.more;retrieve.run();retrieve.run();
+        check(pager.reads==1&&pager.memoryLimit==200&&pager.memoryVisible==140
+            &&pager.memorySearchPending,"second tap requested an extra batch");
+        pager.memorySearchPending=false;pager.resetMemoryPage();pager.memoryMatches=repeated;
+        pager.memoryProject="General";pager.memoryVisible=100;
+        retrieve.run();first.run();
+        check(pager.reads==1&&pager.redraws==2&&pager.memoryLimit==100&&pager.memoryVisible==100,
+            "detached click affected the project that replaced it");
+        pager.bindMemoryPager(pager.page());pager.started=false;pager.more.run();
+        check(pager.reads==1&&pager.memoryLimit==100,"stopped screen requested more matches");
         store.deleteSource("Observations");
         check(!MemoryPage.projects(snapshot(store)).contains("Observations"),"removed project still selectable");
     }

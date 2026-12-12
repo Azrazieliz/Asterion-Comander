@@ -1851,6 +1851,20 @@ public final class VoiceDialogueService extends Service {
     Boolean known=recognitionEngine(onDevice);
     return known==null?JSONObject.NULL:known;
   }
+  // Internal, read-only view for the open settings page. Never poll a transcript,
+  // retained request, dispatch receipt or installed recognition engine here.
+  synchronized JSONObject wakeDisplay()throws org.json.JSONException{
+    boolean granted=microphoneGranted(),blocked=ambientEnabled&&(wakePermissionBlocked||!granted);
+    return new JSONObject().put("enabled",active==this&&!ownerStopping)
+        .put("wake_requested",ambientEnabled)
+        .put("wake_paused_by_owner",audioPausedByOwner)
+        .put("wake_pause_persistence_unconfirmed",wakePauseSaveUnconfirmed)
+        .put("wake_blocked_for_permission",blocked)
+        .put("microphone_permission",granted)
+        .put("always_listening_enabled",ambientEnabled&&!audioPausedByOwner&&!blocked&&!ownerStopping)
+        .put("ambient_recognizer_active",ambientCapture)
+        .put("microphone_active",microphoneActive);
+  }
   synchronized JSONObject report()throws Exception {
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
     KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);

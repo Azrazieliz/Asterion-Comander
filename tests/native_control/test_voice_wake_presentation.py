@@ -31,6 +31,8 @@ def test_wake_status_and_owner_actions(tmp_path):
 import org.json.JSONObject;
 public class MainActivity {
     static boolean requested=true, paused, granted=true;
+    boolean remoteHostResumed=true,destroyed;
+    void toast(String message){}
     static String label, action;
     static Runnable retry, pause, savePause, resume;
     static JSONObject receipt;
@@ -41,12 +43,14 @@ public class MainActivity {
         static VoiceDialogueService active=new VoiceDialogueService();
         static boolean wakeRequested(MainActivity a){return requested;}
         static boolean wakePaused(MainActivity a){return paused;}
+        JSONObject wakeDisplay()throws Exception {return report();}
         JSONObject report()throws Exception {if(receipt==null)throw new Exception();return receipt;}
     }
     static class DesignSystem {static int TEXT;}
     static class OwnerWorkspace {
         Object body;OwnerWorkspace dialog=this;
         OwnerWorkspace(MainActivity a,String title){} void dismiss(){} void gap(int x){} void heading(String s){}
+        boolean isShowing(){return true;}
         String text(String s,int size,int style,boolean emphasis){return s;}
         void add(Object target,String s){label=s;}
         void row(String icon,String name,String hint,Runnable click){
