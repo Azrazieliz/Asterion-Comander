@@ -1,0 +1,72 @@
+name: Isolated Pro01 and Dot79 production Java compilation
+on:
+  push:
+    branches:
+      - integration/pro01-dot79-ci-20261212
+    paths:
+      - .github/workflows/control-pro01-dot79-java.yml
+permissions:
+  contents: read
+jobs:
+  java-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4bc8b1897d083db13902fe9e99870b0b0244e702
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Identify installed SDK without accepting licenses
+        run: |
+          set -eux
+          test "$(git rev-parse HEAD)" = "4bc8b1897d083db13902fe9e99870b0b0244e702"
+          git rev-parse HEAD HEAD^{tree}
+          for n in 36 37; do
+            p="$ANDROID_HOME/platforms/android-$n/android.jar"
+            if test -f "$p"; then echo "CONTROL_ANDROID_JAR=$p" >> "$GITHUB_ENV"; sha256sum "$p"; exit 0; fi
+          done
+          echo "No already-installed Android API 36 or 37 platform; no license acceptance attempted"
+          exit 1
+      - name: Resolve versioned compilation dependencies
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/control-java-deps"
+          cd "$RUNNER_TEMP/control-java-deps"
+          python - <<'PY'
+          import urllib.request, pathlib, xml.etree.ElementTree as ET, zipfile
+          central="https://repo.maven.apache.org/maven2"
+          google="https://dl.google.com/dl/android/maven2"
+          def get(repo,g,a,v,ext):
+              url=f"{repo}/{g.replace('.','/')}/{a}/{v}/{a}-{v}.{ext}"
+              path=pathlib.Path(f"{a}-{v}.{ext}")
+              urllib.request.urlretrieve(url,path)
+              return path
+          def aar(repo,g,a,v):
+              with zipfile.ZipFile(get(repo,g,a,v,"aar")) as z:
+                  pathlib.Path(a+".jar").write_bytes(z.read("classes.jar"))
+          aar(google,"androidx.webkit","webkit","1.13.0")
+          aar(central,"com.wireguard.android","tunnel","1.0.20260102")
+          aar(central,"info.guardianproject","tor-android","0.4.9.17")
+          pom=ET.parse(get(central,"info.guardianproject","tor-android","0.4.9.17","pom"))
+          ns={"m":"http://maven.apache.org/POM/4.0.0"}
+          found=False
+          for dep in pom.findall(".//m:dependency",ns):
+              g,a,v=[dep.find("m:"+k,ns).text for k in ("groupId","artifactId","version")]
+              if "jtorctl" in a:
+                  get(central,g,a,v,"jar")
+                  found=True
+          if not found: raise RuntimeError("Pinned Tor POM did not declare jtorctl")
+          get(google,"androidx.annotation","annotation-jvm","1.9.1","jar")
+          PY
+          sha256sum *.jar
+      - name: Compile exact production Java without packaging
+        run: |
+          set -eux
+          args=()
+          for f in "$RUNNER_TEMP"/control-java-deps/*.jar; do args+=(--dependency-jar "$f"); done
+          python scripts/check_control_java.py --javac "$(command -v javac)" --android-jar "$CONTROL_ANDROID_JAR" "${args[@]}" --report "$RUNNER_TEMP/control-production-java.json"
+          git diff --exit-code
