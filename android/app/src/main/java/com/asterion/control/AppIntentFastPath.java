@@ -34,9 +34,9 @@ final class AppIntentFastPath {
   private static final long PROBE_BUDGET_MS=5500;
 
   private static final class Choice {
-    final String pkg,action,module;
+    final String pkg,action,module,revision;
     final int version;
-    Choice(String p,String a,String m,int v){pkg=p;action=a;module=m;version=v;}
+    Choice(String p,String a,String m,int v,String r){pkg=p;action=a;module=m;version=v;revision=r;}
   }
 
   static JSONObject route(Context owner,JSONObject input)throws Exception {
@@ -108,7 +108,7 @@ final class AppIntentFastPath {
           String actualModule=operation.optString("module","");
           if(!module.isEmpty()&&!module.equals(actualModule))continue;
           matches.add(new Choice(pack.getString("package"),
-            operation.getString("name"),actualModule,pack.optInt("pack_version",0)));
+            operation.getString("name"),actualModule,pack.optInt("pack_version",0),pack.getString("authority_revision")));
         }
       }
     }finally{
@@ -143,11 +143,12 @@ final class AppIntentFastPath {
     Choice approved=matches.get(0);
     JSONObject invocation=new JSONObject().put("package",approved.pkg)
         .put("action",approved.action)
+        .put("expected_authority_revision",approved.revision)
         .put("payload",payload)
         .put("request_id",requestId);
     // Single, owner-approved typed action, already idempotent before Binder.
     JSONObject receipt=AppBridge.invoke(owner,invocation,intent,approved.module,approved.version);
-    boolean routed=!"not_dispatched".equals(receipt.optString("status"))&&
+    boolean routed=receipt.optBoolean("dispatch_attempted",true)&&!"not_dispatched".equals(receipt.optString("status"))&&
       !receipt.optBoolean("duplicate",false);
     return new JSONObject().put("routed",routed).put("intent",intent)
         .put("package",approved.pkg).put("action",approved.action)

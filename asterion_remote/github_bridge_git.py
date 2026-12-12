@@ -88,6 +88,7 @@ _RECONCILE_CURSOR = 0
 RECONCILE_PER_CYCLE = 3
 TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume","phone_transfer_batch_start",
                               "phone_export_receive","phone_export_resume"))
+RESUME_OPERATIONS=frozenset(("phone_transfer_resume","phone_export_resume"))
 PRECOMMITTED_TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_batch_start"))
 FOLDER_OPERATION="pc_folder_operation_start"
 PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION}
@@ -95,6 +96,17 @@ FOLDER_STATES=frozenset(("queued","packing","verifying","restoring","completed",
 REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
 TRANSFER_STATES=frozenset(("queued","hashing","starting","transferring","verifying","publishing","cancelling",
                            "completed","failed","cancelled","outcome_unknown"))
+
+def _native_id(value):
+    return isinstance(value,str) and re.fullmatch(r"[a-f0-9]{32}",value) is not None
+
+
+def _uncertain_resume(marker):
+    # The retained transfer predates this command. Its previous state alone
+    # cannot prove a new resume was acknowledged, so do not poll or replay it.
+    return dict(marker,ok=False,status="uncertain",
+                error="Resume acknowledgement unverified; inspect the original transfer, no replay")
+
 
 def reconcile_slice(pending):
     global _RECONCILE_CURSOR
@@ -142,7 +154,10 @@ def outstanding_jobs():
                     receipt=old[1]
                 else:
                     value=json.loads(path.read_text('utf8'))
-                    receipt=value if isinstance(value,dict) and value.get('status') in ('accepted','running') else None
+                    # A misfiled acknowledgement must still block replay, but
+                    # cannot authorize a probe or overwrite another command.
+                    receipt=(value if isinstance(value,dict) and value.get('id')==path.stem
+                             and value.get('status') in ('accepted','running') else None)
                 found[entry.name]=(fingerprint,receipt)
                 if receipt is not None:pending.append((path,receipt))
             except (ValueError,OSError):continue
@@ -268,6 +283,9 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                 error="" if verified else "Folder publication not verified; inspect original destination"))
             continue
         if receipt.get('status')=='running':
+            if receipt.get('operation') in RESUME_OPERATIONS:
+                record(identity,_uncertain_resume(receipt))
+                continue
             # Only precommitted transfer protocols have exact native IDs
             # before dispatch. Other interrupted operations are never replayed.
             operation=receipt.get('operation')
@@ -282,7 +300,9 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                 continue
         remote=receipt.get('result',{})
         ident=remote.get('id','') if isinstance(remote,dict) else ''
-        if not isinstance(ident,str) or len(ident)!=32:
+        # For an existing accepted single-file receipt use its actual native
+        # ID. Re-deriving it with a newer worker can lose a legacy delivery.
+        if not _native_id(ident):
             record(identity,dict(receipt,ok=False,status='uncertain',
                 error='Native job identifier unavailable'))
             continue
@@ -292,24 +312,37 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             type(remote.get("files_total")) is not int or not 1<=remote["files_total"]<=64):
             record(identity,dict(receipt,ok=False,status="uncertain",error="Original batch binding unavailable"))
             continue
+        transfer=receipt.get('operation') in TRANSFER_OPERATIONS
         try:
-            if receipt.get('operation') in TRANSFER_OPERATIONS:
+            if transfer:
                 job=run({'op':'phone_transfer_status','params':{'transfer_id':ident}},key)
             else:
                 job=run({'op':'pc_job_status','params':{'job_id':ident}},key)
         except Exception as exc:
-            if '404' in str(exc) or 'Unknown job' in str(exc):
+            # A native ID or timeout description can itself contain "404".
+            # Only a real HTTP 404 proves that a transfer lookup failed.
+            missing=(isinstance(exc,urllib.error.HTTPError) and exc.code==404
+                     if transfer else '404' in str(exc) or 'Unknown job' in str(exc))
+            if missing:
                 record(identity,dict(receipt,ok=False,status='uncertain',
                     error=('Original native transfer receipt unavailable; no new transfer dispatched'
-                           if receipt.get('operation') in TRANSFER_OPERATIONS else
+                           if transfer else
                            'Agent restarted and lost job state; inspect saved build artifacts')))
                 continue
             # A transient query failure for an old job must not starve fresh
             # commands. Keep its accepted receipt and revisit on rotation.
             print('Native job reconciliation deferred:',type(exc).__name__,flush=True)
             continue
-        if receipt.get('operation') in TRANSFER_OPERATIONS:
-            if not isinstance(job,dict) or job.get('id')!=ident:continue
+        if transfer:
+            if not isinstance(job,dict) or job.get("id")!=ident:
+                # A status for some other job is not progress. Preserve only
+                # a well-formed conflicting ID as evidence, never its body.
+                conflict=dict(receipt,ok=False,status="uncertain",
+                    error="Native transfer status identity mismatch; no replay")
+                if isinstance(job,dict) and _native_id(job.get("id")):
+                    conflict["unverified_status_id"]=job["id"]
+                record(identity,conflict)
+                continue
             state=job.get('state')
             if receipt.get("operation")=="phone_transfer_batch_start":
                 if job.get("worker_active") is not False or state not in ("completed","failed","cancelled","outcome_unknown"):continue
@@ -329,7 +362,8 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             result=job.get('result')
             common=(state=='completed' and isinstance(result,dict) and
                 result.get('verified') is True and type(result.get('size')) is int and
-                result['size']==job.get('size')==job.get('bytes_sent') and
+                type(job.get('size')) is int and type(job.get('bytes_sent')) is int and
+                0<=result['size']==job['size']==job['bytes_sent'] and
                 isinstance(result.get('sha256'),str) and
                 re.fullmatch('[a-f0-9]{64}',result['sha256']) is not None)
             reverse=receipt.get('operation') in REVERSE_OPERATIONS
@@ -340,7 +374,8 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                     isinstance(result.get('name'),str) and result['name']==job.get('pc_name') and
                     result['name'] not in ('','.','..') and not re.search(r'[/\\\\:\x00-\x1f]',result['name']))
             else:
-                verified=bool(common and job.get('direction')!='phone_to_pc' and
+                verified=bool(common and job.get('direction')=='pc_to_phone' and
+                    result.get('direction','pc_to_phone')=='pc_to_phone' and
                     result.get('sha256')==job.get('sha256') and
                     isinstance(result.get('name'),str) and result['name'] not in ('','.','..') and
                     not any(c in result['name'] for c in ('/','\\',':')) and
@@ -690,6 +725,11 @@ def cycle(key):
             if task['op']=='phone_transfer_start':
                 native_id=github_bridge.forward_transfer_request_id(task)
                 marker.update(operation='phone_transfer_start',result={'id':native_id})
+            elif task["op"] in RESUME_OPERATIONS:
+                params=task.get("params")
+                if not isinstance(params,dict) or not _native_id(params.get("transfer_id")):
+                    raise ValueError("Invalid retained transfer identity")
+                marker.update(operation=task["op"],result={"id":params["transfer_id"]})
             elif task['op']=="phone_transfer_batch_start":
                 body=github_bridge.batch_transfer_body(task)
                 marker.update(operation=task['op'],result={"id":body["request_id"],"kind":"batch",
@@ -712,13 +752,18 @@ def cycle(key):
             folder=task['op']==FOLDER_OPERATION
             asynchronous=task['op']=='pc_command' or transfer or folder
             expected=FOLDER_STATES if folder else TRANSFER_STATES if transfer else frozenset(("running",))
-            accepted=(asynchronous and isinstance(response,dict)
-                and response.get('state' if folder else 'status') in expected
-                and isinstance(response.get('id'),str)
-                and re.fullmatch(r"[a-f0-9]{32}",response['id']) is not None
+            observed=response.get("id") if isinstance(response,dict) else None
+            phase=response.get("state" if folder else "status") if isinstance(response,dict) else None
+            accepted=(asynchronous and isinstance(phase,str) and phase in expected and _native_id(observed)
                 and (task['op'] not in REVERSE_OPERATIONS or response.get('direction')=='phone_to_pc'))
-            if accepted and marker.get('operation') in PRECOMMITTED_OPERATIONS and response['id']!=marker['result']['id']:
+            if accepted and task["op"] in ("phone_transfer_start","phone_transfer_resume"):
+                accepted=response.get("direction","pc_to_phone")=="pc_to_phone"
+            if "result" in marker and _native_id(observed) and observed!=marker["result"]["id"]:
                 accepted=False
+                if transfer:
+                    # Do not silently discard a different native ID or trust
+                    # it as authority to inspect an unrelated transfer.
+                    marker["unverified_ack_id"]=observed
             if accepted and folder:
                 accepted=response.get("action")==marker["result"]["action"]
                 if accepted:response={**marker["result"],"state":response["state"]}
@@ -726,7 +771,9 @@ def cycle(key):
                 accepted=response.get("kind")=="batch" and response.get("direction")==marker["result"]["direction"]
                 if accepted:response={**response,**marker["result"]}
             if asynchronous and not accepted:
-                if marker.get('operation') in PRECOMMITTED_OPERATIONS:
+                if marker.get("operation") in RESUME_OPERATIONS:
+                    reply=_uncertain_resume(marker)
+                elif marker.get('operation') in PRECOMMITTED_OPERATIONS:
                     reply=dict(marker,error='Start acknowledgement unverified; reconcile original receipt only')
                 else:
                     reply={'id':identity,'ok':False,'status':'uncertain',
@@ -743,9 +790,12 @@ def cycle(key):
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':'Native Control HTTP '+str(exc.code),'http_status':exc.code}
-            if marker.get('operation') in PRECOMMITTED_OPERATIONS and (exc.code in (408,500,502,503,504)):
-                reply=dict(marker,error='Native start response uncertain; reconcile original receipt only',
-                           elapsed_ms=reply['elapsed_ms'])
+            if exc.code in (408,500,502,503,504):
+                if marker.get("operation") in RESUME_OPERATIONS:
+                    reply=dict(_uncertain_resume(marker),http_status=exc.code,elapsed_ms=reply["elapsed_ms"])
+                elif marker.get('operation') in PRECOMMITTED_OPERATIONS:
+                    reply=dict(marker,error='Native start response uncertain; reconcile original receipt only',
+                               elapsed_ms=reply['elapsed_ms'])
             if exc.code==429:
                 # The native capacity check happens before starting the job.
                 # Explicit rejection is not an ambiguous transfer or outage.
@@ -755,9 +805,12 @@ def cycle(key):
             reply={'id':identity,'ok':False,'status':'error',
                    'elapsed_ms':round((time.monotonic()-started)*1000),
                    'error':str(exc)[:500]}
-            if marker.get('operation') in PRECOMMITTED_OPERATIONS and not isinstance(exc,ValueError):
-                reply=dict(marker,error='Native start acknowledgement uncertain; reconcile original receipt only',
-                           elapsed_ms=reply['elapsed_ms'])
+            if not isinstance(exc,ValueError) or isinstance(exc,json.JSONDecodeError):
+                if marker.get("operation") in RESUME_OPERATIONS:
+                    reply=dict(_uncertain_resume(marker),elapsed_ms=reply["elapsed_ms"])
+                elif marker.get('operation') in PRECOMMITTED_OPERATIONS:
+                    reply=dict(marker,error='Native start acknowledgement uncertain; reconcile original receipt only',
+                               elapsed_ms=reply['elapsed_ms'])
         # A retained running marker is already durable. Promote it to an
         # accepted-for-observation record (not accepted execution) to allow
         # the same writer's no-overwrite-running contract.

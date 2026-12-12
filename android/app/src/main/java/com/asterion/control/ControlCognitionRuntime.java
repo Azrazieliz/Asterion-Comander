@@ -24,6 +24,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Shared phone-local cognition for conversation, durable workers, host operations and Elysium. */
 public final class ControlCognitionRuntime {
+    private static final String SCREEN_SAMPLE="perception.screen.sample";
     private static volatile ControlCognitionRuntime instance;
     private final Context app;
     private final ControlCognitiveStore cognition;
@@ -74,7 +75,10 @@ public final class ControlCognitionRuntime {
     }
     private JSONObject runTask(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{
         execution.checkCancelled();normalizeConversation(request);
-        String operation=operation(request),invocation="work:"+execution.taskId()+":"+execution.attempt();
+        String operation=operation(request);
+        // Pre-upgrade queued records must not open a capture or persist its response.
+        requireDurableOperation(operation);
+        String invocation="work:"+execution.taskId()+":"+execution.attempt();
         long began=android.os.SystemClock.elapsedRealtime();
         request.put("requestId",invocation);nativeCalls.put(execution.taskId(),invocation);currentExecution.set(execution);
         try{
@@ -152,7 +156,7 @@ public final class ControlCognitionRuntime {
         cognition.apply("source.put",new JSONObject().put("id",identity).put("kind","device").put("project","Control")
             .put("revision","0fdb60ae13975f1c1f4b2d9d5e711a82123082fe")
             .put("text","Control host code binds the exact embedded WP09 source; runtime loading and competence are measured separately."),"device:control");
-        JSONObject all=cognition.snapshot().getJSONObject("records");JSONArray supersedes=new JSONArray();boolean seen=false;
+        JSONObject all=cognition.metadataSnapshot().getJSONObject("records");JSONArray supersedes=new JSONArray();boolean seen=false;
         for(java.util.Iterator<String> it=all.keys();it.hasNext();){JSONObject row=all.getJSONObject(it.next());
             if(row.optString("subject").equals("Control")&&row.optString("predicate").equals("native_runtime_loaded")&&row.optBoolean("active",true)){
                 if(row.optBoolean("value")==NativeControlKernel.available())seen=true;else supersedes.put(row.getString("id"));}}
@@ -167,6 +171,9 @@ public final class ControlCognitionRuntime {
             if(request.has("conversation_id")&&!camel.equals(request.getString("conversation_id")))throw new IllegalArgumentException("conflicting_conversation_provenance");
             request.put("conversation_id",camel);}
     }
+    private static void requireDurableOperation(String operation){
+        if(SCREEN_SAMPLE.equals(operation))throw new SecurityException("screen_sample_requires_transient_owner_interaction");
+    }
     private static boolean pure(String operation){
         return operation.startsWith("reasoning.")||operation.equals("foundation.inspect")||operation.equals("foundation.program.execute")||operation.equals("foundation.evaluate")||
             operation.equals("memory.recall")||operation.equals("ecosystem.discover")||operation.equals("ecosystem.capabilities")||operation.equals("architecture.sources")||operation.equals("architecture.source")||
@@ -174,7 +181,7 @@ public final class ControlCognitionRuntime {
     }
     public String submit(JSONObject specification)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
-        String operation=operation(request);long reservation=resourceReservation(request);
+        String operation=operation(request);requireDurableOperation(operation);long reservation=resourceReservation(request);
         if(reservation>=0){spec.put("memoryBytes",reservation);request.put("memory_bytes",reservation);}else spec.remove("memoryBytes");
         spec.put("replaySafe",pure(operation));
         if(operation.startsWith("evolution.")||operation.equals("competence.construct")){
@@ -201,7 +208,7 @@ public final class ControlCognitionRuntime {
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
         if(operation.startsWith("memory.")||operation.startsWith("world.")||operation.startsWith("presence.")||operation.equals("preferences")||
            operation.equals("experience")||operation.startsWith("source.")||operation.startsWith("architecture.")||operation.startsWith("ecosystem.")||operation.equals("conversation.delete"))return Math.max(8L<<20,bytes*8L);
-        if(!(operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals("perception.screen.sample")))return -1;
+        if(!(operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
         long working=Math.max(32L<<20,Math.min(Long.MAX_VALUE/64,bytes)*64);JSONArray matrix=request.optJSONArray("matrix");
         if(matrix!=null){long rows=matrix.length(),columns=rows==0||matrix.optJSONArray(0)==null?0:matrix.optJSONArray(0).length();
             double projected=32d*(1L<<20)+(rows*rows+2d*rows*columns+rows*columns*columns)*4096d;
@@ -222,7 +229,7 @@ public final class ControlCognitionRuntime {
             case "source.delete":{JSONObject result=cognition.deleteSource(request.getString("id"));changed();return result;}
             case "memory.forget":{JSONObject result=cognition.forgetMemory(request.getString("id"));changed();return result;}
             case "source.acquire":return acquireSource(request);
-            case "perception.screen.sample":return observeScreen(request);
+            case SCREEN_SAMPLE:return observeScreen();
             case "presence.interaction":return observePresence(request);
             case "architecture.sources":return ControlSelfSource.list(app,request);
             case "architecture.source":return ControlSelfSource.source(app,request.getString("path"));
@@ -282,7 +289,7 @@ public final class ControlCognitionRuntime {
         String conversation=request.optString("conversation_id",request.optString("conversationId","workspace"));
         String id="acquired:"+sha256(canonical(new JSONArray().put(project).put(independent?"":conversation)
             .put(request.optString("uri","")).put(request.optString("revision",digest)).put(digest)));
-        if(cognition.snapshot().getJSONObject("tombstones").has("source:"+sha256(id)))id="acquired:"+UUID.randomUUID();
+        if(cognition.metadataSnapshot().getJSONObject("tombstones").has("source:"+sha256(id)))id="acquired:"+UUID.randomUUID();
         String scope=independent?"project:"+project:"conversation:"+conversation;
         JSONObject source=new JSONObject().put("id",id).put("kind",independent?"project":"conversation").put("project",project).put("conversation_id",independent?"":conversation)
             .put("text",content).put("sha256",digest).put("uri",request.optString("uri","")).put("revision",request.optString("revision",digest));
@@ -303,20 +310,20 @@ public final class ControlCognitionRuntime {
         }
         changed();return result;
     }
-    private JSONObject observeScreen(JSONObject request)throws Exception{
-        JSONObject observed=ControlScreenContext.observe();String conversation=request.optString("conversation_id","screen-context"),scope="conversation:"+conversation,id="screen:"+UUID.randomUUID();
-        cognition.apply("source.put",new JSONObject().put("id",id).put("kind","conversation").put("project","Control").put("conversation_id",conversation)
-            .put("expires_at_ms",System.currentTimeMillis()+60000).put("text",observed.toString()),scope);
-        cognition.apply("world.observe",new JSONObject().put("subject","current_screen").put("predicate","observed_context").put("value",observed).put("project","Control")
-            .put("epistemic","observation").put("expires_at_ms",System.currentTimeMillis()+60000).put("source_ids",new JSONArray().put(id)),scope);
-        changed();return observed;
+    private JSONObject observeScreen()throws Exception{
+        // A sample is returned only to this immediate interaction. Neither the
+        // hierarchy nor the pixels are durable Knowledge or a worker receipt.
+        JSONObject observed=ControlScreenContext.observe();
+        java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();
+        if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
+        return observed;
     }
     private JSONObject observePresence(JSONObject request)throws Exception{
         JSONObject value=new JSONObject();for(String field:new String[]{"gesture","horizontal","vertical","scale","quiet","visible"})if(request.has(field))value.put(field,request.get(field));
         String sourceId="control:local-presence-host";
         cognition.apply("source.put",new JSONObject().put("id",sourceId).put("kind","device").put("project","Control")
             .put("text","Local Control touch and visibility observations; no sensor or action authority is transferred."),"device:control");
-        JSONObject all=cognition.snapshot().getJSONObject("records");JSONArray supersedes=new JSONArray();
+        JSONObject all=cognition.metadataSnapshot().getJSONObject("records");JSONArray supersedes=new JSONArray();
         for(java.util.Iterator<String> it=all.keys();it.hasNext();){JSONObject row=all.getJSONObject(it.next());
             if(row.optString("subject").equals("Elysium")&&row.optString("predicate").equals("embodiment_state")&&row.optBoolean("active",true))supersedes.put(row.getString("id"));}
         JSONObject receipt=cognition.apply("world.observe",new JSONObject().put("subject","Elysium").put("predicate","embodiment_state").put("project","Control")
@@ -354,7 +361,7 @@ public final class ControlCognitionRuntime {
         JSONObject retained=new JSONObject().put("id",id+(conversation.isEmpty()?"":":"+conversation)).put("project",project).put("text",source)
             .put("kind",conversation.isEmpty()?"knowledge":"conversation").put("revision",synthesis.getString("package_revision"));
         if(conversation.isEmpty())retained.put("independently_retained",true).put("retention_authority","explicit-native-construction-task:"+execution.taskId());else retained.put("conversation_id",conversation);
-        JSONObject prior=cognition.snapshot().getJSONObject("sources").optJSONObject(retained.getString("id"));
+        JSONObject prior=cognition.sourceSnapshot(retained.getString("id"));
         if(prior!=null){
             if(!source.equals(prior.optString("text"))||!project.equals(prior.optString("project")))throw new SecurityException("constructed_source_identity_changed");
             retained=prior;
@@ -378,7 +385,7 @@ public final class ControlCognitionRuntime {
     private void recordExperience(String operation,JSONObject result,JSONObject request,long elapsed,boolean completed){
         try{String project=request.optString("project","General"),conversation=request.optString("conversation_id",request.optString("conversationId",""));
             String digest=sha256(result.toString()),id="task-result:"+sha256(project)+":"+operation+":"+digest+(conversation.isEmpty()?"":":"+conversation),event="experience:"+sha256(id);
-            if(cognition.snapshot().getJSONObject("records").has(event))return;
+            if(cognition.metadataSnapshot().getJSONObject("records").has(event))return;
             String scope=conversation.isEmpty()?"task:"+id:"conversation:"+conversation;
             JSONObject source=new JSONObject().put("id",id).put("kind",conversation.isEmpty()?"task":"conversation").put("project",project)
                 .put("text","Executed "+operation+"; output SHA-256 "+digest+"; returned successfully: "+completed);

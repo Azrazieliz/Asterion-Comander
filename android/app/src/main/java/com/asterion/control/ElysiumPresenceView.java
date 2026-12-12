@@ -10,15 +10,17 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.View;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Native procedural expression surface for the shared cognitive state. No dialogue or sensor inference lives here. */
 public final class ElysiumPresenceView extends View {
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path=new Path();
-    private float valence,arousal=.2f,curiosity=.4f,confidence=.5f,attention;
-    private float targetValence,targetArousal=.2f,targetCuriosity=.4f,targetConfidence=.5f,targetAttention;
-    private boolean quiet;
+    private ControlAffect.Presence target=ControlAffect.presence(null);
+    private float valence=target.valence(),arousal=target.arousal(),curiosity=target.curiosity();
+    private float confidence=target.confidence(),openness=target.openness(),attention=target.attention(),work;
+    private boolean bound,active,quiet;
     private long lastFrame,settleBy;
     private int frames;
     private long drawNanos;
@@ -28,17 +30,24 @@ public final class ElysiumPresenceView extends View {
         setContentDescription("Elysium, Control's native presence");
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);setFocusable(true);
     }
-    private static float field(JSONObject state,String key,float fallback,float low,float high) {
-        double n=state==null?fallback:state.optDouble(key,fallback);
-        return (float)ElysiumPlacement.finiteClamp(n,low,high,fallback);
+    /** Both the workspace and the overlay consume the same runtime snapshot. */
+    void bindSnapshot(JSONObject snapshot,boolean quiet) {
+        JSONArray tasks=snapshot==null?null:snapshot.optJSONArray("tasks");
+        boolean running=false;
+        if(tasks!=null)for(int i=0;i<tasks.length();i++) {
+            JSONObject task=tasks.optJSONObject(i);
+            if(task!=null&&"running".equals(task.optString("status"))){running=true;break;}
+        }
+        bind(snapshot==null?null:snapshot.optJSONObject("affect"),running,quiet);
     }
+
     public void bind(JSONObject affect,boolean active,boolean quiet) {
-        float nextValence=field(affect,"valence",0,-1,1),nextArousal=field(affect,"arousal",.2f,0,1);
-        float nextCuriosity=field(affect,"curiosity",.4f,0,1),nextConfidence=field(affect,"confidence",.5f,0,1);
-        if(targetValence==nextValence&&targetArousal==nextArousal&&targetCuriosity==nextCuriosity&&targetConfidence==nextConfidence&&targetAttention==(active?1:0)&&this.quiet==quiet)return;
-        targetValence=nextValence;targetArousal=nextArousal;targetCuriosity=nextCuriosity;targetConfidence=nextConfidence;
-        targetAttention=active?1:0;this.quiet=quiet;settleBy=SystemClock.uptimeMillis()+600;lastFrame=0;
-        setContentDescription("Elysium"+(quiet?", quiet":active?", attending to active work":", available")+". Tap to open Control.");invalidate();
+        ControlAffect.Presence next=ControlAffect.presence(affect);
+        if(bound&&target.equals(next)&&this.active==active&&this.quiet==quiet)return;
+        bound=true;target=next;this.active=active;this.quiet=quiet;
+        settleBy=SystemClock.uptimeMillis()+600;lastFrame=0;
+        setContentDescription("Elysium"+(quiet?", quiet":active?", attending to active work":", available")+". Tap to open Control.");
+        invalidate();
     }
     public JSONObject renderingMeasurements() {
         JSONObject result=new JSONObject();
@@ -50,9 +59,18 @@ public final class ElysiumPresenceView extends View {
     private void curve(Canvas c,float x1,float y1,float x2,float y2,float x3,float y3) {path.reset();path.moveTo(x1,y1);path.quadTo(x2,y2,x3,y3);c.drawPath(path,p);}
     @Override protected void onDraw(Canvas c) {
         long start=System.nanoTime();super.onDraw(c);long now=SystemClock.uptimeMillis();
-        float dt=lastFrame==0?.04f:Math.min(.1f,(now-lastFrame)/1000f);lastFrame=now;float blend=quiet?1f:Math.min(1,dt*11);
-        valence+=(targetValence-valence)*blend;arousal+=(targetArousal-arousal)*blend;curiosity+=(targetCuriosity-curiosity)*blend;
-        confidence+=(targetConfidence-confidence)*blend;attention+=(targetAttention-attention)*blend;
+        float dt=lastFrame==0?.04f:Math.min(.1f,(now-lastFrame)/1000f);lastFrame=now;
+        // A hidden or throttled view may miss every intermediate frame. The
+        // next draw after the deadline must still reach the exact target.
+        float blend=quiet||now>=settleBy?1f:Math.min(1,dt*11),remain=1-blend;
+        valence=remain*valence+blend*target.valence();
+        arousal=remain*arousal+blend*target.arousal();
+        curiosity=remain*curiosity+blend*target.curiosity();
+        confidence=remain*confidence+blend*target.confidence();
+        openness=remain*openness+blend*target.openness();
+        attention=remain*attention+blend*target.attention();
+        // A running task raises the hand; it does not overwrite cognitive attention.
+        work=remain*work+blend*(active?1:0);
         float s=Math.min(getWidth()/112f,getHeight()/160f);c.save();c.translate((getWidth()-112*s)/2f,(getHeight()-160*s)/2f);c.scale(s,s);
         fill(Color.WHITE);p.setShader(new RadialGradient(56,76,58,new int[]{0x276B8BFF,0x126F5DCF,0x006F5DCF},null,Shader.TileMode.CLAMP));
         c.drawOval(0,9,112,155,p);p.setShader(null);
@@ -65,14 +83,15 @@ public final class ElysiumPresenceView extends View {
         path.reset();path.moveTo(36,111);path.quadTo(54,118,76,111);path.cubicTo(78,123,78,138,88,144);path.quadTo(54,155,25,142);path.cubicTo(34,133,33,119,36,111);path.close();c.drawPath(path,p);p.setShader(null);
         stroke(0xFF8BF0F1,1.25f);curve(c,36,114,55,123,76,114);curve(c,29,141,55,151,84,143);
         fill(0xFFEEE9FF);c.drawRoundRect(42,145,49,156,3,3,p);c.drawRoundRect(64,146,71,157,3,3,p);
-        stroke(0xFFD8D0FA,7);curve(c,37,93,26,103,23,116);curve(c,74,93,83,100,89+attention*4,106-attention*6);
-        fill(0xFFF4E5F4);c.drawCircle(23,117,4,p);c.drawCircle(90+attention*4,106-attention*6,4,p);
+        stroke(0xFFD8D0FA,7);curve(c,37,93,26,103,23,116);curve(c,74,93,83,100,89+work*4,106-work*6);
+        fill(0xFFF4E5F4);c.drawCircle(23,117,4,p);c.drawCircle(90+work*4,106-work*6,4,p);
         fill(0xFF9B96DC);path.reset();path.moveTo(30,48);path.cubicTo(31,14,78,10,85,41);path.cubicTo(92,59,80,74,86,99);path.quadTo(68,95,71,67);path.lineTo(39,66);path.quadTo(40,90,27,98);path.cubicTo(32,81,22,65,30,48);c.drawPath(path,p);
         p.setShader(new LinearGradient(34,32,74,78,new int[]{0xFFFFF1F4,0xFFEBD8ED},null,Shader.TileMode.CLAMP));c.drawOval(34,30,78,80,p);p.setShader(null);
         fill(0xFFDBD7FF);path.reset();path.moveTo(29,48);path.cubicTo(27,18,73,9,82,39);path.lineTo(78,61);path.quadTo(69,51,65,33);path.quadTo(59,48,38,53);path.lineTo(36,64);path.close();c.drawPath(path,p);
         stroke(0xFFB2AAEF,1.1f);curve(c,42,26,55,20,70,30);curve(c,39,33,50,29,58,25);
         float eyeY=58-arousal*1.6f,gaze=attention*(.6f+.6f*confidence)+(curiosity-.5f)*(2-confidence);
-        fill(0xFF574C9F);c.drawOval(41+gaze,eyeY-3.1f,47+gaze,eyeY+3.4f,p);c.drawOval(62+gaze,eyeY-3.1f,68+gaze,eyeY+3.4f,p);
+        float lid=(openness-.5f)*1.2f;
+        fill(0xFF574C9F);c.drawOval(41+gaze,eyeY-3.1f-lid,47+gaze,eyeY+3.4f+lid,p);c.drawOval(62+gaze,eyeY-3.1f-lid,68+gaze,eyeY+3.4f+lid,p);
         fill(0xFFB7FFF2);c.drawCircle(44.2f+gaze,eyeY+1,.95f,p);c.drawCircle(65.2f+gaze,eyeY+1,.95f,p);
         fill(Color.WHITE);c.drawCircle(43.2f+gaze,eyeY-1.6f,.9f,p);c.drawCircle(64.2f+gaze,eyeY-1.6f,.9f,p);
         stroke(0xFF8477B5,1.2f);curve(c,40,eyeY-6-curiosity*2,44,eyeY-7-arousal*2,48,eyeY-6);curve(c,61,eyeY-6,65,eyeY-7-arousal*2,69,eyeY-6-curiosity*2);

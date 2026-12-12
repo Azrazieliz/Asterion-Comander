@@ -27,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -44,8 +45,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * fsync. A rejected or truncated snapshot fails closed and is never silently
  * replaced by an empty store. File and JVM locks prevent lost updates across
  * surface instances. Host supplies an AndroidKeyStore-backed key in production.
- * This first storage backend materializes the active working set; it does not
- * claim million-token lazy Library retrieval or semantic language competence.
+ * Large source text is separately authenticated and paged inside that file.
+ * Record metadata remains an in-memory working set, not a semantic index.
  */
 public final class ControlCognitiveStore {
     private static final byte[] MAGIC={'A','C','O','G','V','1',0,0};
@@ -56,9 +57,6 @@ public final class ControlCognitiveStore {
     private final Path directory,snapshotFile,lockFile;
     private final SecretKey key;
     private final Object processLock;
-    private JSONObject state;
-    private Map<String,Set<String>> postings=new HashMap<>();
-    private long indexRevision=-1;
 
     public ControlCognitiveStore(File directory,SecretKey key) throws Exception {
         if(directory==null||key==null||!"AES".equalsIgnoreCase(key.getAlgorithm()))
@@ -71,7 +69,7 @@ public final class ControlCognitiveStore {
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 FileLock ignored=channel.lock()) {
-                removeAbandonedStages();state=load();
+                removeAbandonedStages();load();
             }
         }
     }
@@ -85,15 +83,15 @@ public final class ControlCognitiveStore {
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 FileLock ignored=channel.lock()) {
-                JSONObject before=load(),next=copy(before);
+                Image image=load();JSONObject before=image.data,next=copy(before);
                 long now=System.currentTimeMillis();
                 assertLiveScope(next,scope);
                 JSONArray affected=new JSONArray();
                 switch(kind) {
                     case "source.put": affected.put(putSource(next,payload,scope,now));break;
-                    case "memory.put": affected.put(putRecord(next,payload,scope,now,"memory"));break;
-                    case "world.observe": affected.put(putRecord(next,payload,scope,now,"world"));break;
-                    case "experience": affected.put(putRecord(next,payload,scope,now,"experience"));break;
+                    case "memory.put": affected.put(putRecord(image,next,payload,scope,now,"memory"));break;
+                    case "world.observe": affected.put(putRecord(image,next,payload,scope,now,"world"));break;
+                    case "experience": affected.put(putRecord(image,next,payload,scope,now,"experience"));break;
                     case "preferences": {
                         JSONObject p=next.getJSONObject("preferences");
                         for(Iterator<String> it=payload.keys();it.hasNext();) {
@@ -110,63 +108,119 @@ public final class ControlCognitiveStore {
                 }
                 pruneUnsupported(next,now);
                 reconcile(next);
-                return commit(before,next,kind,scope,affected,now);
+                return commit(image,next,kind,scope,affected,now);
             }
         }
     }
 
-    /** Returns detached values. Callers cannot mutate persisted state by alias. */
-    public JSONObject snapshot() throws Exception {
+    /** A full owner snapshot explicitly requests all originals, unlike recall. */
+    public JSONObject snapshot() throws Exception {return snapshot(true);}
+
+    /** Same revision, retention, record ordering and raw sourceSpan references
+     * as a full snapshot, without decrypting paged source text or hydrating
+     * spans. For host checks, not a redacted export: records can contain text. */
+    public JSONObject metadataSnapshot() throws Exception {return snapshot(false);}
+
+    /** Read one immutable source for a host-side revision or equality check. */
+    JSONObject sourceSnapshot(String id)throws Exception{
+        if(id==null||id.isBlank())throw new IllegalArgumentException("source_id_required");
         synchronized(processLock){
-            state=load();expireDue();
-            JSONObject out=copy(state);
-            JSONObject affect=ControlAffect.derive(values(state.getJSONObject("records")),System.currentTimeMillis());
-            out.put("affect",affect).put("personality",affect.getJSONObject("personality"));
-            out.put("memory",filtered(state.getJSONObject("records"),"memory",false));
-            out.put("world",filtered(state.getJSONObject("records"),"world",false));
-            out.put("storage_backend","encrypted_atomic_working_set");
-            return out;
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()) {
+                Image image=liveImage();JSONObject source=image.data.getJSONObject("sources").optJSONObject(id);
+                if(source!=null)image.materialize(source);
+                return source;
+            }
         }
     }
 
-    /** Exact lexical retrieval with project scoping and evidence expansion.
-     * Query matching is a retrieval primitive, not claimed language intelligence.
-     * Full original text and provenance are returned, never summary substitutes. */
+    private JSONObject snapshot(boolean full) throws Exception {
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()) {
+                Image image=liveImage();JSONObject out=image.data;
+                JSONObject sources=out.getJSONObject("sources");
+                if(full){
+                    for(String id:image.pages.keySet())image.materialize(sources.getJSONObject(id));
+                }else{
+                    out.put("metadata_only",true);
+                    for(String id:keys(sources)){
+                        JSONObject source=sources.getJSONObject(id);
+                        if(source.has("text")||image.pages.containsKey(id)){
+                            source.put("text_length_utf16",image.length(source));source.remove("text");
+                        }
+                    }
+                }
+                JSONObject affect=ControlAffect.derive(values(out.getJSONObject("records")),System.currentTimeMillis());
+                out.put("affect",affect).put("personality",affect.getJSONObject("personality"));
+                out.put("memory",filtered(image,"memory",full));
+                out.put("world",filtered(image,"world",full));
+                out.put("storage_backend",image.pages.isEmpty()?"encrypted_atomic_working_set":"encrypted_atomic_source_pages");
+                return out;
+            }
+        }
+    }
+
+    /** Exact lexical retrieval. Restrict the scope before resolving any source
+     * passages, rank detached metadata, and expand provenance only for winners.
+     * No plaintext index is retained in another instance after deletion. */
     public JSONArray recall(String query,String project,int limit) throws Exception {
         if(query==null||project==null||limit<1)throw new IllegalArgumentException("invalid_recall_request");
         synchronized(processLock){
-            state=load();expireDue();rebuildIndex();
-            Set<String> terms=tokens(query),candidates=new HashSet<>();
-            if(terms.isEmpty())candidates.addAll(keys(state.getJSONObject("records")));
-            else for(String term:terms)candidates.addAll(postings.getOrDefault(term,Set.of()));
-            List<JSONObject> selected=new ArrayList<>();
-            JSONObject records=state.getJSONObject("records");long now=System.currentTimeMillis();
-            for(String id:candidates){
-                JSONObject row=records.getJSONObject(id);
-                if(!row.optBoolean("active",true)||"experience".equals(row.optString("category"))||expired(row,now))continue;
-                String p=row.optString("project","General");
-                // '*' is an explicit owner-selected search across projects.
-                // Named scopes retain the same project + General boundary.
-                if(!"*".equals(project)&&!p.equals(project)&&!p.equals("General"))continue;
-                Set<String> words=tokens(searchable(state,row));
-                int overlap=0;for(String t:terms)if(words.contains(t))overlap++;
-                if(!terms.isEmpty()&&overlap==0)continue;
-                double relevance=(terms.isEmpty()?0:(double)overlap/terms.size())+
-                    (p.equals(project)?0.2:0)+0.1*row.optDouble("importance",0.5);
-                selected.add(copy(row).put("relevance",relevance));
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()) {
+                Image image=liveImage();JSONObject records=image.data.getJSONObject("records");
+                Set<String> terms=tokens(query);
+                Comparator<JSONObject> order=Comparator.comparingDouble((JSONObject r)->r.optDouble("relevance")).reversed()
+                    .thenComparing(Comparator.comparingLong((JSONObject r)->r.optLong("created_ms")).reversed())
+                    .thenComparing(r->r.optString("id"));
+                PriorityQueue<JSONObject> best=new PriorityQueue<>(order.reversed());
+                for(String id:keys(records)){
+                    JSONObject row=records.getJSONObject(id);
+                    if(!row.optBoolean("active",true)||"experience".equals(row.optString("category")))continue;
+                    String p=row.optString("project","General");
+                    if(!"*".equals(project)&&!p.equals(project)&&!p.equals("General"))continue;
+                    int overlap=terms.isEmpty()?0:overlap(image,row,terms);
+                    if(!terms.isEmpty()&&overlap==0)continue;
+                    double relevance=(terms.isEmpty()?0:(double)overlap/terms.size())+
+                        (p.equals(project)?0.2:0)+0.1*row.optDouble("importance",0.5);
+                    best.add(new JSONObject().put("id",id).put("created_ms",row.optLong("created_ms")).put("relevance",relevance));
+                    if(best.size()>limit)best.remove();
+                }
+                List<JSONObject> selected=new ArrayList<>(best);selected.sort(order);
+                JSONArray result=new JSONArray();
+                for(JSONObject score:selected){
+                    JSONObject row=copy(records.getJSONObject(score.getString("id"))).put("relevance",score.getDouble("relevance"));
+                    JSONObject evidence=new JSONObject();
+                    expandEvidence(image,row,new HashSet<>(),evidence);
+                    row.put("evidence",evidence);result.put(hydrate(image,row));
+                }
+                return result;
             }
-            selected.sort(Comparator.comparingDouble((JSONObject r)->r.optDouble("relevance")).reversed()
-                .thenComparing(Comparator.comparingLong((JSONObject r)->r.optLong("created_ms")).reversed())
-                .thenComparing(r->r.optString("id")));
-            JSONArray result=new JSONArray();
-            for(JSONObject row:selected){
-                if(result.length()>=limit)break;
-                JSONObject evidence=new JSONObject();
-                expandEvidence(state,row,new HashSet<>(),evidence);
-                row.put("evidence",evidence);result.put(hydrate(state,row));
-            }
-            return result;
         }
+    }
+
+    private static int overlap(Image image,JSONObject row,Set<String> terms)throws Exception{
+        Set<String> missing=new HashSet<>(terms);
+        missing.removeAll(tokens(row.optString("text")+" "+row.optString("subject")+" "+row.optString("predicate")+
+            " "+row.optString("value")+" "+row.optString("project")));
+        JSONObject span=row.optJSONObject("sourceSpan");
+        if(span!=null&&!missing.isEmpty()){
+            JSONObject source=spanSource(image,span);
+            int end=span.getInt("end");StringBuilder carry=new StringBuilder();
+            // Split only at stable ASCII separators, never inside a Unicode
+            // token. Normalize complete runs just as for inline passages.
+            for(int start=span.getInt("start");start<end&&!missing.isEmpty();){
+                int stop=start+Math.min(PAGE_UNITS-start%PAGE_UNITS,end-start);
+                String block=image.text(source,start,stop);int split=block.length();
+                if(stop<end)while(split>0&&" \t\r\n,;:()[]{}".indexOf(block.charAt(split-1))<0)split--;
+                if(split>0){
+                    carry.append(block,0,split);missing.removeAll(tokens(carry.toString()));carry.setLength(0);
+                }
+                carry.append(block,split,block.length());start=stop;
+            }
+        }
+        return terms.size()-missing.size();
     }
 
     /** Removes content, dependent paths, retrieval, events and experiential state.
@@ -177,7 +231,7 @@ public final class ControlCognitiveStore {
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 FileLock ignored=channel.lock()) {
-                JSONObject before=load(),next=copy(before),sources=next.getJSONObject("sources");
+                Image image=load();JSONObject before=image.data,next=copy(before),sources=next.getJSONObject("sources");
                 String digest=sha256(conversationId);
                 next.getJSONObject("tombstones").put(digest,System.currentTimeMillis());
                 Set<String> removed=new HashSet<>();
@@ -208,7 +262,7 @@ public final class ControlCognitiveStore {
                 }
                 next.put("events",retainedEvents);
                 // Audit contains a one-way lifecycle token, never erased source text.
-                JSONObject receipt=commit(before,next,"conversation.delete","tombstone:"+digest,new JSONArray(),System.currentTimeMillis());
+                JSONObject receipt=commit(image,next,"conversation.delete","tombstone:"+digest,new JSONArray(),System.currentTimeMillis());
                 return receipt.put("removed_sources",before.getJSONObject("sources").length()-sources.length())
                     .put("removed_records",prior.size()).put("tombstone",digest)
                     .put("retained_independent_records",records.length());
@@ -229,7 +283,7 @@ public final class ControlCognitiveStore {
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 FileLock ignored=channel.lock()) {
-                JSONObject before=load(),next=copy(before),sources=next.getJSONObject("sources"),records=next.getJSONObject("records");
+                Image image=load();JSONObject before=image.data,next=copy(before),sources=next.getJSONObject("sources"),records=next.getJSONObject("records");
                 Set<String> previous=new HashSet<>(keys(records));boolean existed;
                 if(sourceId!=null)existed=sources.remove(sourceId)!=null;
                 else existed=records.remove(recordId)!=null;
@@ -245,7 +299,7 @@ public final class ControlCognitiveStore {
                     if(!discarded)retained.put(event);
                 }
                 next.put("events",retained);
-                return commit(before,next,sourceId==null?"memory.forget":"source.delete","tombstone:"+token,new JSONArray(),System.currentTimeMillis())
+                return commit(image,next,sourceId==null?"memory.forget":"source.delete","tombstone:"+token,new JSONArray(),System.currentTimeMillis())
                     .put("existed",existed).put("removed_records",previous.size()).put("removed_sources",sourceId!=null&&existed?1:0)
                     .put("original_sources_retained",sourceId==null).put("tombstone",token);
             }
@@ -263,6 +317,8 @@ public final class ControlCognitiveStore {
             source.put("conversation_id",scope.substring("conversation:".length()));
         }
         String conversation=source.optString("conversation_id","");
+        if(scope.startsWith("conversation:")&&(conversation.isBlank()||!scope.equals("conversation:"+conversation)))
+            throw new IllegalArgumentException("conversation_provenance_mismatch");
         if(!conversation.isEmpty()&&next.getJSONObject("tombstones").has(sha256(conversation)))
             throw new IllegalStateException("conversation_deleted");
         boolean independent=source.optBoolean("independently_retained",false);
@@ -289,15 +345,17 @@ public final class ControlCognitiveStore {
         sources.put(id,source);return id;
     }
 
-    private String putRecord(JSONObject next,JSONObject input,String scope,long now,String category) throws Exception {
+    private String putRecord(Image image,JSONObject next,JSONObject input,String scope,long now,String category) throws Exception {
         JSONObject row=copy(input);
         JSONObject span=row.optJSONObject("sourceSpan");
         if(span==null)span=row.optJSONObject("source_span");
         if(span!=null){
-            span=validatedSpan(next,span);row.put("sourceSpan",span);row.remove("source_span");
-            String passage=spanText(next,span);
-            if(passage.equals(row.optString("text")))row.remove("text");
-            if(row.opt("value") instanceof String&&passage.equals(row.getString("value")))row.remove("value");
+            span=validatedSpan(image,span);row.put("sourceSpan",span);row.remove("source_span");
+            if(row.has("text")||row.opt("value") instanceof String){
+                String passage=spanText(image,span);
+                if(passage.equals(row.optString("text")))row.remove("text");
+                if(row.opt("value") instanceof String&&passage.equals(row.getString("value")))row.remove("value");
+            }
         }
         String text=row.optString("text",row.opt("value")==null?"":canonical(row.opt("value")));
         String epistemic=row.optString("epistemic","world".equals(category)?"observation":"inference");
@@ -475,49 +533,199 @@ public final class ControlCognitiveStore {
         }
     }
 
-    private JSONObject commit(JSONObject before,JSONObject next,String kind,String scope,JSONArray affected,long now) throws Exception {
-        long revision=before.getLong("revision")+1;String eventId=UUID.randomUUID().toString();
+    private JSONObject commit(Image before,JSONObject next,String kind,String scope,JSONArray affected,long now) throws Exception {
+        long revision=before.data.getLong("revision")+1;String eventId=UUID.randomUUID().toString();
         JSONObject event=new JSONObject().put("id",eventId).put("revision",revision).put("kind",kind)
             .put("scope",scope).put("at_ms",now).put("affected",affected);
         next.getJSONArray("events").put(event);next.put("revision",revision).put("updated_ms",now);
-        persist(next);state=next;indexRevision=-1;
+        persist(before,next);
         return new JSONObject().put("ok",true).put("committed",true).put("revision",revision)
             .put("event_id",eventId).put("kind",kind).put("affected",new JSONArray(affected.toString()));
     }
 
-    private JSONObject load() throws Exception {
-        if(!Files.exists(snapshotFile))return initial();
-        byte[] sealed=Files.readAllBytes(snapshotFile);
-        if(sealed.length<36||!Arrays.equals(MAGIC,Arrays.copyOf(sealed,8)))throw new IOException("invalid_cognition_snapshot_header");
-        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,Arrays.copyOfRange(sealed,8,20)));cipher.updateAAD(AAD);
-        byte[] plain=cipher.doFinal(sealed,20,sealed.length-20);
+    // V2 keeps the original filename and atomic commit protocol. Layout:
+    // magic | authenticated source pages | encrypted manifest | manifest length.
+    // The manifest owns the exact ordered extents and their ciphertext hashes.
+    // No source IDs, offsets, plaintext index or additional retained corpus live
+    // outside that authenticated transaction. Small stores still use V1.
+    private static final byte[] PAGED={'A','C','O','G','V','2',0,0};
+    private static final byte[] DIRECTORY_AAD="Asterion.Control.Cognition.v2.directory".getBytes(StandardCharsets.UTF_8);
+    private static final int PAGE_UNITS=16*1024, SEAL_OVERHEAD=12+16;
+    private static final int PAGE_BYTES=2*PAGE_UNITS+SEAL_OVERHEAD;
+
+    private static final class Extent {
+        final long offset;
+        final int units;
+        final String digest;
+        Extent(long offset,int units,String digest){
+            this.offset=offset;this.units=units;this.digest=digest;
+        }
+        long bytes(){return 2L*units+SEAL_OVERHEAD*((units+PAGE_UNITS-1L)/PAGE_UNITS);}
+    }
+
+    /** Transaction-local, never retained in a store instance across deletion. */
+    private final class Image {
+        final JSONObject data;
+        final Map<String,Extent> pages=new HashMap<>();
+        Image(JSONObject data)throws Exception {
+            this.data=data;
+            if(data.getInt("schema")!=1||data.getLong("revision")<0)throw new IOException("unsupported_cognition_schema");
+            data.getJSONObject("sources");data.getJSONObject("records");data.getJSONArray("events");
+            data.getJSONObject("tombstones");data.getJSONObject("preferences");
+        }
+        int length(JSONObject source)throws Exception {
+            if(source.has("text"))return source.getString("text").length();
+            Extent extent=pages.get(source.getString("id"));
+            if(extent==null)throw new IllegalArgumentException("source_span_requires_exact_original");
+            return extent.units;
+        }
+        String text(JSONObject source,int start,int end)throws Exception {
+            if(start<0||start>end||end>length(source))throw new IllegalArgumentException("invalid_source_span");
+            if(source.has("text"))return source.getString("text").substring(start,end);
+            Extent extent=pages.get(source.getString("id"));
+            StringBuilder result=new StringBuilder(end-start);
+            try(FileChannel input=FileChannel.open(snapshotFile,StandardOpenOption.READ)){
+                for(int page=start/PAGE_UNITS;page<=(end-1)/PAGE_UNITS&&start<end;page++){
+                    int base=page*PAGE_UNITS,units=Math.min(PAGE_UNITS,extent.units-base);
+                    byte[] sealed=read(input,extent.offset+(long)page*PAGE_BYTES,2*units+SEAL_OVERHEAD);
+                    byte[] plain=unseal(sealed,pageAAD(source,extent.units,page));
+                    try{
+                        // Raw UTF-16 code units preserve pairs even across page boundaries.
+                        result.append(ByteBuffer.wrap(plain).asCharBuffer(),Math.max(start-base,0),Math.min(end-base,units));
+                    }finally{Arrays.fill(plain,(byte)0);}
+                }
+            }
+            return result.toString();
+        }
+        boolean splitsPair(JSONObject source,int at)throws Exception {
+            if(at<=0||at>=length(source))return false;
+            String pair=text(source,at-1,at+1);
+            return Character.isSurrogatePair(pair.charAt(0),pair.charAt(1));
+        }
+        void materialize(JSONObject source)throws Exception {
+            if(!source.has("text")&&pages.containsKey(source.getString("id")))
+                source.put("text",text(source,0,length(source)));
+        }
+    }
+
+    private static byte[] pageAAD(JSONObject source,int units,int page)throws Exception {
+        // content_identity binds id, project, revision, digest and retention scope.
+        return ("Asterion.Control.Cognition.v2.page:"+source.getString("content_identity")+":"+units+":"+page)
+            .getBytes(StandardCharsets.UTF_8);
+    }
+    private byte[] seal(byte[] plain,byte[] aad)throws Exception {
         try{
-            JSONObject decoded=new JSONObject(new String(plain,StandardCharsets.UTF_8));
-            if(decoded.getInt("schema")!=1||decoded.getLong("revision")<0)throw new IOException("unsupported_cognition_schema");
-            decoded.getJSONObject("sources");decoded.getJSONObject("records");decoded.getJSONArray("events");decoded.getJSONObject("tombstones");decoded.getJSONObject("preferences");
-            return decoded;
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key);cipher.updateAAD(aad);
+            byte[] nonce=cipher.getIV();if(nonce.length!=12)throw new IOException("unexpected_cognition_nonce");
+            byte[] body=cipher.doFinal(plain);
+            return ByteBuffer.allocate(12+body.length).put(nonce).put(body).array();
         }finally{Arrays.fill(plain,(byte)0);}
     }
-    private void persist(JSONObject next) throws Exception {
+    private byte[] unseal(byte[] sealed,byte[] aad)throws Exception {
+        if(sealed.length<SEAL_OVERHEAD)throw new IOException("short_cognition_envelope");
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,sealed,0,12));cipher.updateAAD(aad);
+        return cipher.doFinal(sealed,12,sealed.length-12);
+    }
+    private JSONObject decode(byte[] sealed,byte[] aad)throws Exception {
+        byte[] plain=unseal(sealed,aad);
+        try{return new JSONObject(new String(plain,StandardCharsets.UTF_8));}
+        finally{Arrays.fill(plain,(byte)0);}
+    }
+    private static byte[] read(FileChannel input,long offset,int count)throws IOException {
+        if(offset<0||count<0||count>input.size()-offset)throw new IOException("invalid_cognition_extent");
+        ByteBuffer buffer=ByteBuffer.allocate(count);
+        while(buffer.hasRemaining())if(input.read(buffer,offset+buffer.position())<0)throw new IOException("truncated_cognition_snapshot");
+        return buffer.array();
+    }
+    private static void write(FileChannel output,byte[] bytes)throws IOException {
+        ByteBuffer buffer=ByteBuffer.wrap(bytes);while(buffer.hasRemaining())output.write(buffer);
+    }
+    private Image load() throws Exception {
+        if(Files.notExists(snapshotFile))return new Image(initial());
+        try(FileChannel input=FileChannel.open(snapshotFile,StandardOpenOption.READ)){
+            long size=input.size();byte[] magic=read(input,0,8);
+            if(Arrays.equals(magic,MAGIC))return new Image(decode(read(input,8,Math.toIntExact(size-8)),AAD));
+            if(!Arrays.equals(magic,PAGED))throw new IOException("invalid_cognition_snapshot_header");
+            long count=ByteBuffer.wrap(read(input,size-8,8)).getLong();
+            if(count<SEAL_OVERHEAD||count>size-16||count>Integer.MAX_VALUE)throw new IOException("invalid_cognition_manifest_length");
+            long manifestStart=size-8-count;
+            JSONObject manifest=decode(read(input,manifestStart,(int)count),DIRECTORY_AAD);
+            Image image=new Image(manifest.getJSONObject("state"));JSONArray entries=manifest.getJSONArray("pages");
+            JSONObject sources=image.data.getJSONObject("sources");long offset=8;
+            for(int i=0;i<entries.length();i++){
+                JSONObject entry=entries.getJSONObject(i);String id=entry.getString("id");
+                JSONObject source=sources.getJSONObject(id);
+                Extent extent=new Extent(offset,entry.getInt("units"),entry.getString("sha256"));
+                if(extent.units<=PAGE_UNITS||source.has("text")||!id.equals(source.getString("id"))||
+                    !source.has("sha256")||!source.has("content_identity")||image.pages.put(id,extent)!=null||
+                    extent.bytes()>manifestStart-offset)throw new IOException("invalid_cognition_page_directory");
+                offset+=extent.bytes();
+            }
+            if(offset!=manifestStart)throw new IOException("unaccounted_cognition_extents");
+            return image;
+        }
+    }
+
+    private String writePages(FileChannel output,JSONObject source,Extent retained)throws Exception {
+        MessageDigest hash=MessageDigest.getInstance("SHA-256");
+        if(retained!=null){
+            // Preserve only still-authorized sources. Verify the encrypted copy
+            // against its authenticated manifest without materializing its text.
+            try(FileChannel input=FileChannel.open(snapshotFile,StandardOpenOption.READ)){
+                long length=retained.bytes();
+                for(long i=0;i<length;i+=PAGE_BYTES){
+                    byte[] sealed=read(input,retained.offset+i,(int)Math.min(PAGE_BYTES,length-i));
+                    hash.update(sealed);write(output,sealed);
+                }
+            }
+            if(!retained.digest.equals(hex(hash.digest())))throw new IOException("cognition_source_ciphertext_changed");
+            return retained.digest;
+        }
+        String text=source.getString("text");
+        for(int start=0;start<text.length();){
+            int units=Math.min(PAGE_UNITS,text.length()-start);
+            ByteBuffer plain=ByteBuffer.allocate(2*units);
+            plain.asCharBuffer().put(text,start,start+units);
+            byte[] sealed=seal(plain.array(),pageAAD(source,text.length(),start/PAGE_UNITS));
+            hash.update(sealed);write(output,sealed);start+=units;
+        }
+        return hex(hash.digest());
+    }
+
+    private void writeImage(FileChannel output,Image before,JSONObject next)throws Exception {
+        JSONObject sources=next.getJSONObject("sources");
+        JSONArray pages=new JSONArray();
+        for(String id:new TreeSet<>(keys(sources))){
+            JSONObject source=sources.getJSONObject(id);Extent old=before.pages.get(id);
+            if(old==null&&source.optString("text","").length()<=PAGE_UNITS)continue;
+            if(pages.length()==0)write(output,PAGED);
+            int units=old==null?source.getString("text").length():old.units;
+            String digest=writePages(output,source,old);
+            source.remove("text");
+            pages.put(new JSONObject().put("id",id).put("units",units).put("sha256",digest));
+        }
+        if(pages.length()==0){
+            write(output,MAGIC);write(output,seal(next.toString().getBytes(StandardCharsets.UTF_8),AAD));
+        }else{
+            JSONObject manifest=new JSONObject().put("state",next).put("pages",pages);
+            byte[] sealed=seal(manifest.toString().getBytes(StandardCharsets.UTF_8),DIRECTORY_AAD);
+            write(output,sealed);write(output,ByteBuffer.allocate(8).putLong(sealed.length).array());
+        }
+    }
+    private void persist(Image before,JSONObject next) throws Exception {
         removeAbandonedStages();
-        byte[] plain=next.toString().getBytes(StandardCharsets.UTF_8),sealed;
-        try{
-            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key);cipher.updateAAD(AAD);
-            byte[] nonce=cipher.getIV();if(nonce.length!=12)throw new IOException("unexpected_cognition_nonce");
-            byte[] body=cipher.doFinal(plain);sealed=ByteBuffer.allocate(20+body.length).put(MAGIC).put(nonce).put(body).array();
-        }finally{Arrays.fill(plain,(byte)0);}
         Path staged=Files.createTempFile(directory,"cognition-commit-",".stage");
         try{
             try(FileChannel output=FileChannel.open(staged,StandardOpenOption.WRITE,StandardOpenOption.TRUNCATE_EXISTING)){
-                ByteBuffer buffer=ByteBuffer.wrap(sealed);while(buffer.hasRemaining())output.write(buffer);output.force(true);
+                writeImage(output,before,next);output.force(true);
             }
             Files.move(staged,snapshotFile,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
             // Directory sync is available on Android/Linux. If a host rejects
             // directory channels, the atomic authenticated snapshot still holds.
             try(FileChannel dir=FileChannel.open(directory,StandardOpenOption.READ)){dir.force(true);}
             catch(IOException unsupportedDirectorySync){/* Native filesystem durability differs; no runtime qualification inferred. */}
-        }finally{Files.deleteIfExists(staged);Arrays.fill(sealed,(byte)0);}
+        }finally{Files.deleteIfExists(staged);}
     }
     private void removeAbandonedStages() throws IOException {
         try(java.nio.file.DirectoryStream<Path> files=Files.newDirectoryStream(directory,"cognition-commit-*.stage")){
@@ -529,26 +737,24 @@ public final class ControlCognitiveStore {
             .put("sources",new JSONObject()).put("records",new JSONObject()).put("events",new JSONArray())
             .put("tombstones",new JSONObject()).put("preferences",new JSONObject().put("quiet",false).put("visible",true));
     }
-    private void rebuildIndex() throws Exception {
-        if(indexRevision==state.getLong("revision"))return;
-        postings=new HashMap<>();JSONObject rows=state.getJSONObject("records");
-        for(String id:keys(rows)){
-            JSONObject row=rows.getJSONObject(id);if(!row.optBoolean("active",true))continue;
-            for(String term:tokens(searchable(state,row)))postings.computeIfAbsent(term,unused->new HashSet<>()).add(id);
-        }
-        indexRevision=state.getLong("revision");
-    }
-    private void expireDue() throws Exception {
-        long now=System.currentTimeMillis();
+    /** Called under both locks. Expiry is itself one durable transition before
+     * exposing even a single page; never reacquire the OS lock recursively. */
+    private Image liveImage()throws Exception{
+        Image image=load();long now=System.currentTimeMillis();
         for(String collection:new String[]{"sources","records"}){
-            JSONObject rows=state.getJSONObject(collection);
+            JSONObject rows=image.data.getJSONObject(collection);
             for(String id:keys(rows))if(expired(rows.getJSONObject(id),now)){
-                apply("time.advance",new JSONObject(),"clock");return;
+                JSONObject next=copy(image.data);
+                pruneUnsupported(next,now);reconcile(next);
+                commit(image,next,"time.advance","clock",new JSONArray(),now);
+                return load();
             }
         }
+        return image;
     }
-    private static void expandEvidence(JSONObject state,JSONObject row,Set<String> seen,JSONObject out) throws Exception {
+    private static void expandEvidence(Image image,JSONObject row,Set<String> seen,JSONObject out) throws Exception {
         if(!seen.add(row.getString("id")))return;
+        JSONObject state=image.data;
         JSONArray supports=row.getJSONArray("supports");
         for(int i=0;i<supports.length();i++){
             JSONObject path=supports.getJSONObject(i);JSONArray sources=path.getJSONArray("source_ids"),records=path.getJSONArray("record_ids");
@@ -557,9 +763,9 @@ public final class ControlCognitiveStore {
                 if(source!=null){
                     JSONObject evidence=copy(source),span=row.optJSONObject("sourceSpan");
                     if(span!=null&&id.equals(span.getString("source_id"))){
-                        String passage=spanText(state,span);
+                        String passage=spanText(image,span);
                         evidence.put("text",passage).put("text_is_passage",true).put("sourceSpan",copy(span))
-                            .put("original_length",source.optString("text").length());
+                            .put("original_length",image.length(source));
                         JSONObject previous=out.optJSONObject(id);
                         if(previous!=null&&previous.optBoolean("text_is_passage",false)){
                             JSONArray passages=previous.optJSONArray("passages");
@@ -570,13 +776,13 @@ public final class ControlCognitiveStore {
                             if(!duplicate)passages.put(new JSONObject().put("sourceSpan",copy(span)).put("text",passage));
                             evidence=previous;
                         }
-                    }
+                    }else if(!out.has(id))image.materialize(evidence);
                     if(!out.has(id)||evidence.optBoolean("text_is_passage",false))out.put(id,evidence);
                 }
             }
             for(int j=0;j<records.length();j++){
                 String id=records.getString(j);JSONObject record=state.getJSONObject("records").optJSONObject(id);
-                if(record!=null){out.put(id,copy(record));expandEvidence(state,record,seen,out);}
+                if(record!=null){out.put(id,copy(record));expandEvidence(image,record,seen,out);}
             }
         }
     }
@@ -586,53 +792,51 @@ public final class ControlCognitiveStore {
     }
     private static String slot(JSONObject row){return row.optString("project","General")+"\n"+row.optString("subject")+"\n"+row.optString("predicate");}
     private static boolean expired(JSONObject row,long now){long until=row.optLong("expires_at_ms",0);return until>0&&until<=now;}
-    private static String searchable(JSONObject state,JSONObject row) throws Exception {
-        JSONObject span=row.optJSONObject("sourceSpan");
-        return row.optString("text")+" "+row.optString("subject")+" "+row.optString("predicate")+" "+row.optString("value")+" "+row.optString("project")+
-            (span==null?"":" "+spanText(state,span));
-    }
     private static Set<String> tokens(String text){
         Set<String> terms=new LinkedHashSet<>();
         String normalized=Normalizer.normalize(text,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         for(String token:normalized.split("[^\\p{L}\\p{N}_.-]+"))if(!token.isBlank())terms.add(token);
         return terms;
     }
-    private JSONArray filtered(JSONObject records,String category,boolean includeHistory) throws Exception {
+    private static JSONArray filtered(Image image,String category,boolean full) throws Exception {
+        JSONObject records=image.data.getJSONObject("records");
         JSONArray out=new JSONArray();for(String id:new TreeSet<>(keys(records))){
             JSONObject row=records.getJSONObject(id);
-            if(category.equals(row.optString("category"))&&(includeHistory||row.optBoolean("active",true)))out.put(hydrate(state,copy(row)));
+            if(category.equals(row.optString("category"))&&row.optBoolean("active",true))out.put(full?hydrate(image,copy(row)):copy(row));
         }return out;
     }
-    private static JSONObject hydrate(JSONObject state,JSONObject row) throws Exception {
+    private static JSONObject hydrate(Image image,JSONObject row) throws Exception {
         JSONObject span=row.optJSONObject("sourceSpan");
-        if(span!=null){String passage=spanText(state,span);row.put("text",passage);if(canonical(row.opt("value")).equals(canonical(span)))row.put("value",passage);}
+        if(span!=null){String passage=spanText(image,span);row.put("text",passage);if(canonical(row.opt("value")).equals(canonical(span)))row.put("value",passage);}
         return row;
     }
-    private static JSONObject validatedSpan(JSONObject state,JSONObject requested) throws Exception {
-        String id=requested.getString("source_id");JSONObject source=state.getJSONObject("sources").optJSONObject(id);
-        if(source==null||!source.has("text"))throw new IllegalArgumentException("source_span_requires_exact_original");
-        String text=source.getString("text"),digest=source.optString("sha256",sha256(text));
+    private static JSONObject validatedSpan(Image image,JSONObject requested) throws Exception {
+        String id=requested.getString("source_id");JSONObject source=image.data.getJSONObject("sources").optJSONObject(id);
+        if(source==null)throw new IllegalArgumentException("source_span_requires_exact_original");
+        int length=image.length(source);String digest=source.getString("sha256");
         int start=requested.getInt("start"),end=requested.getInt("end");
         if(requested.getDouble("start")!=start||requested.getDouble("end")!=end)
             throw new IllegalArgumentException("source_span_requires_integer_offsets");
-        if(start<0||end<=start||end>text.length()||splitsSurrogate(text,start)||splitsSurrogate(text,end))
+        if(start<0||end<=start||end>length||image.splitsPair(source,start)||image.splitsPair(source,end))
             throw new IllegalArgumentException("invalid_source_span");
         String expected=requested.optString("source_sha256",requested.optString("sha256",digest));
         if(!digest.equals(expected))throw new IllegalArgumentException("source_span_revision_changed");
         return new JSONObject().put("source_id",id).put("start",start).put("end",end).put("source_sha256",digest).put("offset_unit","UTF-16");
     }
-    private static String spanText(JSONObject state,JSONObject span) throws Exception {
-        JSONObject source=state.getJSONObject("sources").getJSONObject(span.getString("source_id"));
-        String text=source.getString("text");
+    private static JSONObject spanSource(Image image,JSONObject span)throws Exception{
+        JSONObject source=image.data.getJSONObject("sources").getJSONObject(span.getString("source_id"));
         if(!source.getString("sha256").equals(span.getString("source_sha256")))throw new IllegalStateException("source_span_revision_changed");
-        return text.substring(span.getInt("start"),span.getInt("end"));
+        return source;
     }
-    private static boolean splitsSurrogate(String text,int at){return at>0&&at<text.length()&&Character.isHighSurrogate(text.charAt(at-1))&&Character.isLowSurrogate(text.charAt(at));}
+    private static String spanText(Image image,JSONObject span) throws Exception {
+        return image.text(spanSource(image,span),span.getInt("start"),span.getInt("end"));
+    }
     private static Set<String> keys(JSONObject object) {Set<String> out=new LinkedHashSet<>();for(Iterator<String> it=object.keys();it.hasNext();)out.add(it.next());return out;}
     private static JSONArray values(JSONObject object) throws Exception {JSONArray out=new JSONArray();for(String id:keys(object))out.put(object.getJSONObject(id));return out;}
     private static JSONObject copy(JSONObject object) throws Exception {return new JSONObject(object.toString());}
     private static String required(JSONObject object,String key) throws Exception {String value=object.getString(key);if(value.isBlank())throw new IllegalArgumentException("missing_"+key);return value;}
-    private static String sha256(String text) throws Exception {byte[] digest=MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte b:digest)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
+    private static String sha256(String text) throws Exception {return hex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));}
+    private static String hex(byte[] digest){StringBuilder out=new StringBuilder();for(byte b:digest)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
     private static String canonical(Object value) throws Exception {
         if(value==null||value==JSONObject.NULL)return "null";
         if(value instanceof JSONObject){JSONObject o=(JSONObject)value;StringBuilder b=new StringBuilder("{");boolean first=true;for(String k:new TreeSet<>(keys(o))){if(!first)b.append(',');first=false;b.append(JSONObject.quote(k)).append(':').append(canonical(o.get(k)));}return b.append('}').toString();}

@@ -67,19 +67,60 @@ public final class ControlAffect {
         for(Map.Entry<String,Double> entry:traits.entrySet())personality.put(entry.getKey(),entry.getValue());
         double total=topics.values().stream().mapToDouble(Double::doubleValue).sum();
         for(Map.Entry<String,Double> entry:topics.entrySet())interests.put(entry.getKey(),entry.getValue()/Math.max(1,total));
+        Expression projection=project(dimensions,personality);
         JSONObject expression=new JSONObject()
-            .put("valence",dimensions.optDouble("valence"))
-            .put("energy",clamp(0.35+0.45*dimensions.optDouble("activation"),0,1))
-            .put("openness",clamp(personality.optDouble("expressiveness")+0.2*dimensions.optDouble("curiosity"),0,1))
-            .put("attention",clamp(0.5+0.5*dimensions.optDouble("focus"),0,1));
+            .put("valence",projection.valence()).put("energy",projection.energy())
+            .put("openness",projection.openness()).put("attention",projection.attention());
         return new JSONObject().put("computed_at_ms",nowMs).put("evidence_count",experience.size())
             .put("dimensions",dimensions).put("personality",personality).put("interests",interests)
             .put("expression",expression).put("subjective_consciousness_claimed",false);
     }
 
+    // The encoder and partial-snapshot decoder must agree: activation is a raw
+    // dimension; energy is the already projected arousal of the expression.
+    private record Expression(double valence,double energy,double openness,double attention) {}
+
+    private static Expression project(JSONObject dimensions,JSONObject personality) {
+        double activation=read(dimensions,"activation",0,0,1);
+        double curiosity=read(dimensions,"curiosity",0,0,1);
+        double focus=read(dimensions,"focus",0,0,1);
+        double expressiveness=read(personality,"expressiveness",.5,0,1);
+        return new Expression(read(dimensions,"valence",0,-1,1),
+            .35+.45*activation,clamp(expressiveness+.2*curiosity,0,1),.5+.5*focus);
+    }
+
+    /** Immutable render input. Only valence is signed. No evidence or task data
+     * escapes into the view, and rendering cannot alter the originating state. */
+    record Presence(float valence,float arousal,float curiosity,float confidence,float openness,float attention) {}
+
+    static Presence presence(JSONObject affect) {
+        if(affect==null||!(affect.has("dimensions")||affect.has("expression")||affect.has("personality"))) {
+            // Previously supported flat view inputs use unsigned confidence.
+            // Never mix them into a canonical snapshot, even a partial one.
+            return new Presence((float)read(affect,"valence",0,-1,1),(float)read(affect,"arousal",.2,0,1),
+                (float)read(affect,"curiosity",.4,0,1),(float)read(affect,"confidence",.5,0,1),.5f,0f);
+        }
+        JSONObject dimensions=affect.optJSONObject("dimensions");
+        JSONObject expression=affect.optJSONObject("expression");
+        Expression fallback=project(dimensions,affect.optJSONObject("personality"));
+        // The signed confidence from tanh must retain differences below zero.
+        double signedConfidence=read(dimensions,"confidence",0,-1,1);
+        return new Presence(
+            (float)read(expression,"valence",fallback.valence(),-1,1),
+            (float)read(expression,"energy",fallback.energy(),0,1),
+            (float)read(dimensions,"curiosity",0,0,1),
+            (float)(.5+.5*signedConfidence),
+            (float)read(expression,"openness",fallback.openness(),0,1),
+            (float)read(expression,"attention",fallback.attention(),0,1));
+    }
+
+    private static double read(JSONObject object,String key,double fallback,double min,double max) {
+        double n=object==null?fallback:object.optDouble(key,fallback);
+        return Double.isFinite(n)?clamp(n,min,max):fallback;
+    }
+
     static double value(JSONObject object,String key,double min,double max) {
-        double v=object.optDouble(key,0);
-        return Double.isFinite(v)?clamp(v,min,max):0;
+        return read(object,key,0,min,max);
     }
     private static double clamp(double value,double min,double max){return Math.max(min,Math.min(max,value));}
     private static void accumulate(Map<String,Double> state,String key,double value){state.put(key,state.getOrDefault(key,0.0)+value);}

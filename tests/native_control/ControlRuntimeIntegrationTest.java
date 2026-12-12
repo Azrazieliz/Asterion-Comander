@@ -81,7 +81,24 @@ public final class ControlRuntimeIntegrationTest {
         runtime.execute(new JSONObject().put("operation","source.acquire").put("content","Private source facts beta204").put("conversationId","camel-conversation").put("analyze_source",false));
         check(runtime.snapshot().toString().contains("beta204"),"Source fixture not retained");runtime.forgetConversation("camel-conversation");check(!runtime.snapshot().toString().contains("beta204"),"Camel source private copy survived conversation deletion");
         boolean rejected=false;try{runtime.execute(new JSONObject().put("operation","source.acquire").put("content","Resurrect beta204").put("conversationId","camel-conversation").put("analyze_source",false));}catch(Exception expected){rejected=true;}check(rejected,"Runtime writer resurrected deleted conversation");
-        runtime.execute(new JSONObject().put("operation","perception.screen.sample").put("conversationId","screen-camel"));check(runtime.snapshot().toString().contains("screen-private-fixture-641"),"Screen observation fixture missing");runtime.forgetConversation("screen-camel");check(!runtime.snapshot().toString().contains("screen-private-fixture-641"),"Camel screen observation escaped source deletion");
+        JSONObject screen=runtime.execute(new JSONObject().put("operation","perception.screen.sample").put("conversationId","screen-camel"));
+        check(screen.getBoolean("ok")&&screen.getString("observed_text").equals("screen-private-fixture-641"),"Explicit immediate observation lost its transient result");
+        String afterScreen=runtime.snapshot().toString();
+        check(!afterScreen.contains("screen-private-fixture-641")&&!afterScreen.contains("observed_context"),"Screen sample wrote private pixels/text or context to durable cognition");
+        ControlScreenContext.available=false;
+        JSONObject unavailable=runtime.execute(new JSONObject().put("operation","perception.screen.sample"));
+        check(!unavailable.getBoolean("ok")&&unavailable.getString("error").equals("no_live_grant"),"Unavailable observation was promoted to evidence");
+        check(!runtime.snapshot().toString().contains("observed_context"),"Unavailable observation wrote durable cognition");
+        ControlScreenContext.available=true;
+        boolean durableBlocked=false;
+        try{runtime.submit(specification("private-screen-task","perception.screen.sample"));}catch(SecurityException expected){durableBlocked=true;}
+        check(durableBlocked&&task(runtime,"private-screen-task")==null,"Durable queue accepted a transient-only screen result");
+        java.lang.reflect.Field worker=ControlCognitionRuntime.class.getDeclaredField("tasks");worker.setAccessible(true);
+        ControlCognitiveTasks oldQueue=(ControlCognitiveTasks)worker.get(runtime);
+        int beforeRecovered=ControlScreenContext.calls.get();
+        oldQueue.submit(specification("historical-screen-task","perception.screen.sample"));
+        JSONObject legacy=awaitState(runtime,"historical-screen-task","blocked");
+        check(!legacy.toString().contains("screen-private-fixture-641")&&ControlScreenContext.calls.get()==beforeRecovered,"Existing durable screen request opened a capture or retained content");
         JSONObject intake=specification("source-task","source.acquire").put("replaySafe",true);intake.getJSONObject("request").put("conversationId","task-camel").put("content","source-task-private-997").put("analyze_source",false);
         runtime.submit(intake);JSONObject retained=awaitState(runtime,"source-task","completed");check(!retained.getBoolean("replaySafe"),"Client made persistent mutation replay-safe");runtime.forgetConversation("task-camel");check(task(runtime,"source-task")==null&&!runtime.snapshot().toString().contains("source-task-private-997"),"Task/cognition copies did not share deletion provenance");
         JSONArray capabilities=runtime.snapshot().getJSONArray("capabilities");boolean missingLanguage=false;for(int i=0;i<capabilities.length();i++)if(capabilities.getJSONObject(i).optString("id").equals("native.language.general"))missingLanguage=capabilities.getJSONObject(i).optString("status").equals("not_acquired");check(missingLanguage,"Runtime inferred general intelligence from successful host orchestration");

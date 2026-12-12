@@ -28,7 +28,6 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Toast;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -139,12 +138,18 @@ public final class ElysiumOverlayService extends Service {
     }
     private void setQuiet(boolean quiet){settings.edit().putBoolean("quiet",quiet).apply();reportInteraction("quiet");refresh();}
     private void hide(){settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
+    static String observationMessage(JSONObject receipt) {
+        JSONObject pixels=receipt==null?null:receipt.optJSONObject("pixels");
+        if(receipt!=null&&receipt.optBoolean("ok",false)&&pixels!=null&&pixels.optBoolean("available",false))
+            return "Screen sampled without saving its contents.";
+        return "Screen observation unavailable. Check screen sharing in Control.";
+    }
     private void observeScreen(){
         if(runtime==null||!alive)return;
         try{reads.execute(()->{
             String message;
-            try{JSONObject receipt=runtime.execute(new JSONObject().put("operation","perception.screen.sample"));message=receipt.has("ok")&&!receipt.optBoolean("ok")?receipt.optString("error","Screen observation unavailable"):"Current screen observation recorded in Control";}
-            catch(Exception unavailable){message="Screen observation unavailable. Review existing sharing and accessibility grants in Control.";}
+            try{message=observationMessage(runtime.execute(new JSONObject().put("operation","perception.screen.sample")));}
+            catch(Exception unavailable){message=observationMessage(null);}
             final String result=message;ui.post(()->{if(alive)Toast.makeText(this,result,Toast.LENGTH_LONG).show();});
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
@@ -189,9 +194,8 @@ public final class ElysiumOverlayService extends Service {
             JSONObject state;try{state=runtime.snapshot();}catch(RuntimeException unavailable){state=new JSONObject();}JSONObject captured=state;
             ui.post(()->{
                 pending.set(false);if(!alive||presence==null)return;if(!Settings.canDrawOverlays(this)){hide();return;}
-                JSONArray tasks=captured.optJSONArray("tasks");boolean active=false;
-                if(tasks!=null)for(int i=0;i<tasks.length();i++){JSONObject task=tasks.optJSONObject(i);if(task!=null&&"running".equals(task.optString("status"))){active=true;break;}}
-                presence.bind(captured.optJSONObject("affect"),active,settings.getBoolean("quiet",false));if(epoch!=refreshEpoch.get())refresh();
+                if(epoch!=refreshEpoch.get()){refresh();return;}
+                presence.bindSnapshot(captured,settings.getBoolean("quiet",false));
             });
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){pending.set(false);}
     }

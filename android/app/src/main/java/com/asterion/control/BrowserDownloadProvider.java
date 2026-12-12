@@ -37,12 +37,16 @@ public final class BrowserDownloadProvider extends ContentProvider {
                     String action=extras.getString("action","");
                     if(!BrowserDownloadContract.canDispatch(pkg,"download",url,id))
                         throw new IllegalArgumentException("Invalid download request");
-                    // Revalidate the actual signed capability immediately before submission.
-                    JSONObject pack=AppBridge.capabilities(c,pkg);
-                    if(!pack.optBoolean("ok")||!pack.optBoolean("owner_approved")||
-                        !advertised(pack,action))throw new SecurityException("Signed download capability unavailable");
+                    // The chooser only selects an offer. Recheck its exact revision, module,
+                    // intent and version in AppBridge's fresh pre-dispatch discovery.
+                    String revision=extras.getString("expected_authority_revision","");
+                    String module=extras.getString("module","");
+                    int version=extras.getInt("pack_version",0);
+                    if(!revision.matches("[a-f0-9]{64}")||version<1)
+                        throw new SecurityException("Missing signed transfer selection");
                     result=AppBridge.invoke(c,new JSONObject().put("package",pkg).put("action",action)
-                        .put("request_id",id).put("payload",new JSONObject().put("url",url)));
+                        .put("expected_authority_revision",revision).put("request_id",id)
+                        .put("payload",new JSONObject().put("url",url)),"download",module,version);
                 }else if("status".equals(method)||"cancel".equals(method)){
                     result=AppBridge.operation(c,pkg,id,"cancel".equals(method));
                 }else throw new IllegalArgumentException("Unknown internal method");
@@ -54,14 +58,6 @@ public final class BrowserDownloadProvider extends ContentProvider {
             catch(Exception ignored){}
             return reply(error);
         }
-    }
-    private static boolean advertised(JSONObject pack,String action){
-        JSONArray actions=pack.optJSONArray("actions");
-        if(actions!=null)for(int i=0;i<actions.length();i++){
-            JSONObject row=actions.optJSONObject(i);
-            if(row!=null&&"download".equals(row.optString("intent"))&&action.equals(row.optString("name")))return true;
-        }
-        return false;
     }
     private static JSONObject discover(Context c)throws Exception{
         JSONArray installed=AppBridge.list(c).getJSONArray("apps");
@@ -80,9 +76,12 @@ public final class BrowserDownloadProvider extends ContentProvider {
                 if(pack.optBoolean("ok")&&pack.optBoolean("owner_approved")&&actions!=null)
                     for(int j=0;j<actions.length();j++){
                         JSONObject row=actions.optJSONObject(j);
-                        if(row==null||!"download".equals(row.optString("intent")))continue;
+                        if(row==null||!"download".equals(row.optString("intent"))||
+                           !AppBridge.uniqueAction(actions,row.getString("name")))continue;
                         choices.put(new JSONObject().put("package",pkg).put("name",app.optString("name",pkg))
-                            .put("action",row.getString("name")));found=true;
+                            .put("action",row.getString("name")).put("module",row.optString("module",""))
+                            .put("pack_version",pack.getInt("pack_version"))
+                            .put("authority_revision",pack.getString("authority_revision")));found=true;
                     }
                 if(!found)unavailable.put(new JSONObject().put("package",pkg).put("reason","signed_download_not_advertised"));
             }catch(Exception e){unavailable.put(new JSONObject().put("package",pkg).put("reason","capability_unavailable"));}

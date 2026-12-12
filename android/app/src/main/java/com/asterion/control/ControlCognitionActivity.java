@@ -149,8 +149,8 @@ public final class ControlCognitionActivity extends Activity {
     private JSONArray tasks(){JSONArray list=state.optJSONArray("tasks");return list==null?new JSONArray():list;}
     private static boolean terminal(String status){return "completed".equals(status)||"succeeded".equals(status)||"failed".equals(status)||"cancelled".equals(status)||"canceled".equals(status);}
     private void bindPresence(){
-        if(presence==null)return;boolean active=false;JSONArray tasks=tasks();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item!=null&&"running".equals(item.optString("status"))){active=true;break;}}
-        presence.bind(state.optJSONObject("affect"),active,getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false));
+        if(presence!=null)presence.bindSnapshot(state,
+            getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false));
     }
     private void renderBody(){if(body==null)return;body.removeAllViews();memoryQuery=null;switch(tab){case "Memory":renderMemory();break;case "Presence":renderPresence();break;case "Capabilities":renderCapabilities();break;default:renderWork();}}
     private void renderWork(){
@@ -252,7 +252,9 @@ public final class ControlCognitionActivity extends Activity {
         gap(sensors,12);sensors.addView(button("Observe current screen",()->new AlertDialog.Builder(this).setTitle("Observe the current screen?").setMessage("This reads one sample from an already authorized sharing session and available accessibility controls. It does not start sharing or infer hidden text. For another app, use Observe in Elysium's visible notification while that app is open.")
             .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","perception.screen.sample")),result->{showResult("Current screen observation",result);refresh();})).show()));
         gap(sensors,12);sensors.addView(button("Review Android sensor permissions",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))));card(sensors);
-        JSONObject affect=state.optJSONObject("affect"),personality=state.optJSONObject("personality");LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
+        JSONObject affect=state.optJSONObject("affect");
+        JSONObject personality=affect==null?null:affect.optJSONObject("personality");
+        LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
     }
     private void showOverlay(){

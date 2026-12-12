@@ -103,6 +103,9 @@ final class BrowserDownloadPanel {
                     .put("status","submission_unknown");
                 if(!store(row))throw new IllegalStateException("Cannot save durable transfer receipt");
                 Bundle request=args(row);request.putString("url",url);request.putString("action",action);
+                request.putString("expected_authority_revision",engine.getString("authority_revision"));
+                request.putString("module",engine.getString("module"));
+                request.putInt("pack_version",engine.getInt("pack_version"));
                 JSONObject result=call("submit",request);
                 row.put("status",result.optString("status","outcome_unknown"));
                 store(row);

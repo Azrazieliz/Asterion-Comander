@@ -138,6 +138,18 @@ final class AppBridge {
       return reply;
     });
   }
+  // A v1 partner inventory is not a WP09 corpus lease, a same-APK
+  // Library context or an asset-action grant. This describes this channel
+  // only; do not query or guess the authority of Nexus's private provider.
+  private static JSONObject scopedDiscovery(String pkg,JSONObject observation)throws Exception{
+    if(BrowserDownloadContract.NEXUS.equals(pkg)){
+      observation.put("nexus_library_access",new JSONObject()
+          .put("contract","asterion.nexus-corpus/1")
+          .put("read_granted_by_bridge",false).put("write_granted_by_bridge",false)
+          .put("reason","separate_nexus_library_grant_required"));
+    }
+    return observation;
+  }
   static JSONObject list(Context ctx)throws Exception{
     JSONArray found=new JSONArray();
     boolean truncated=false;
@@ -149,13 +161,13 @@ final class AppBridge {
       try{fingerprint=signer(ctx,pkg);}catch(Exception e){continue;}
       boolean allowed=fingerprint.equals(prefs(ctx).getString("approved:"+pkg,""));
       if(found.length()>=100){truncated=true;break;}
-      found.put(new JSONObject().put("package",pkg).put("name",app.getValue())
+      found.put(scopedDiscovery(pkg,new JSONObject().put("package",pkg).put("name",app.getValue())
         .put("authority",authority(pkg)).put("protocol","asterion.v1")
-        .put("approved",allowed).put("requires_local_approval",!allowed));
+        .put("approved",allowed).put("requires_local_approval",!allowed)));
     }
     return new JSONObject().put("protocol","asterion.v1").put("apps",found).put("truncated",truncated)
       .put("approval","on_device_only")
-      .put("notes","An empty list means partner repositories have not yet installed the v1 bridge");
+      .put("notes","Only visible, exported v1 bridges are listed. Local approval is not proof of partner permissions.");
   }
   /** Signed specialist-defined capability pack, read-only and versioned.
    * Capabilities are declarative. Control NEVER reconstructs specialist engines
@@ -166,10 +178,10 @@ final class AppBridge {
     provider(ctx,pkg);
     String expected=prefs(ctx).getString("approved:"+pkg,"");
     if(expected.isEmpty()||!expected.equals(signer(ctx,pkg)))
-      return new JSONObject().put("ok",false).put("package",pkg).put("protocol","asterion.v1")
+      return scopedDiscovery(pkg,new JSONObject().put("ok",false).put("package",pkg).put("protocol","asterion.v1")
           .put("owner_approved",false).put("capabilities_available",false)
-          .put("requires_local_approval",true).put("reason","signed_partner_local_approval_required");
-    return capabilities(ctx,pkg,currentApproval(ctx,pkg));
+          .put("requires_local_approval",true).put("reason","signed_partner_local_approval_required"));
+    return scopedDiscovery(pkg,capabilities(ctx,pkg,currentApproval(ctx,pkg)));
   }
   private static JSONObject capabilities(Context ctx,String pkg,Approval expected)throws Exception{
     Bundle arg=new Bundle();
@@ -207,6 +219,16 @@ final class AppBridge {
       return new JSONObject().put("ok",false).put("package",pkg)
           .put("capabilities_available",false).put("reason","invalid_partner_capabilities");
     }
+    // Legacy v1 packs may omit these fields. A denial, coercible string
+    // or conflicting identity must never become a positive inventory just
+    // because a response also contains a cached list of actions.
+    if(!PartnerDispatchPolicy.matchingOptionalReceiptField(pkg,pack.has("package"),pack.opt("package"))||
+       (pack.has("ok")&&!Boolean.TRUE.equals(pack.opt("ok")))||
+       (pack.has("owner_approved")&&!Boolean.TRUE.equals(pack.opt("owner_approved")))||
+       (pack.has("capabilities_available")&&!Boolean.TRUE.equals(pack.opt("capabilities_available")))||
+       (pack.has("requires_local_approval")&&!Boolean.FALSE.equals(pack.opt("requires_local_approval"))))
+      return new JSONObject().put("ok",false).put("package",pkg)
+          .put("capabilities_available",false).put("reason","partner_capabilities_not_confirmed");
     Object rawVersion=pack.opt("pack_version");
     int version=pack.optInt("pack_version",0);
     JSONArray offered=pack.optJSONArray("actions");
@@ -290,6 +312,14 @@ final class AppBridge {
         .put("actions_count",vetted.length());
   }
 
+  // The v1 invoke call carries the name only. Never present an ambiguous
+  // name to an owner or bind it to a guessed module.
+  static boolean uniqueAction(JSONArray actions,String name)throws Exception{
+    int matches=0;
+    for(int i=0;i<actions.length();i++)
+      if(name.equals(actions.getJSONObject(i).opt("name"))&&++matches>1)return false;
+    return matches==1;
+  }
   static JSONObject approveLocally(Context ctx,String pkg,boolean approve)throws Exception{
     // This function is intentionally NOT accessible through network or MCP commands.
     if(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper()||

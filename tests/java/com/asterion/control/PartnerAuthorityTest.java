@@ -1,0 +1,186 @@
+package com.asterion.control;
+
+import android.content.Context;
+import android.os.Bundle;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Real discovery, proposal, routing, persistence and capture, with a scripted OS boundary. */
+public final class PartnerAuthorityTest {
+    private static final String PKG="com.asterion.nexus", ACTION="download.enqueue";
+    private static final String PIN="expected_authority_revision";
+    private static final String ROUTE="{\"name\":\"download.enqueue\",\"intent\":\"download\",\"module\":\"downloader\"}";
+    private static final String PACK="{\"pack_version\":1,\"actions\":["+ROUTE+"]}";
+    private static final String MOVED=PACK.replace("downloader","other");
+    private static final String AMBIGUOUS=PACK.replace("]}",","+ROUTE.replace("downloader","other")+"]}");
+    private static final String CHANGED=PACK.replace("]}",",{\"name\":\"status\",\"intent\":\"status\"}]}");
+    private static final List<String> failures=new ArrayList<>();
+    private static int assertions;
+    private static void check(boolean valid,String label){
+        assertions++;
+        if(!valid)failures.add(label);
+    }
+    private static final class Host extends Context {
+        int discoveries,invocations;
+        String pack=PACK,second;
+        Host() throws Exception {
+            resolver=(uri,method,arg,extras)->{
+                if(!("content://"+PKG+".asterion.bridge").equals(uri.value()))throw new AssertionError(uri);
+                Bundle response=new Bundle();
+                if(method.equals("asterion.v1.capabilities")){
+                    discoveries++;
+                    response.putString("result_json",discoveries==1||second==null?pack:second);
+                }else if(method.equals("asterion.v1.invoke")){
+                    invocations++;
+                    if(!ACTION.equals(extras.getString("action","")))throw new AssertionError("Unexpected action");
+                    response.putString("result_json","{\"ok\":true,\"status\":\"accepted\",\"request_id\":\""+
+                        extras.getString("request_id","")+"\"}");
+                }else throw new AssertionError(method);
+                return response;
+            };
+            getSharedPreferences("app_bridge_v1",0).edit().putString("approved:"+PKG,AppBridge.signer(this,PKG))
+                .putString("approval_epoch:"+PKG,"owner-approval-1").commit();
+        }
+    }
+    private static JSONObject request() throws Exception {
+        return new JSONObject().put("package",PKG).put("action",ACTION).put("payload",new JSONObject())
+            .put("request_id","assistant-"+UUID.randomUUID());
+    }
+    private static void discovery()throws Exception{
+        Host host=new Host();
+        JSONObject list=AppBridge.list(host).getJSONArray("apps").getJSONObject(0);
+        check(list.getBoolean("approved")&&host.discoveries==0,"listing requires no capability call");
+        JSONObject pack=AppBridge.capabilities(host,PKG);
+        check(pack.getBoolean("ok")&&pack.getInt("actions_count")==1,"legacy v1 pack still accepted");
+        for(JSONObject observed:new JSONObject[]{list,pack}){
+            JSONObject scope=observed.optJSONObject("nexus_library_access");
+            check(scope!=null&&"asterion.nexus-corpus/1".equals(scope.optString("contract"))&&
+                Boolean.FALSE.equals(scope.opt("read_granted_by_bridge"))&&
+                Boolean.FALSE.equals(scope.opt("write_granted_by_bridge")),"v1 discovery is not a Library grant");
+        }
+        check(!pack.toString().contains("owner-approval-1")&&!pack.toString().contains(AppBridge.signer(host,PKG)),
+              "no approval or signer leak");
+        host.pack=new JSONObject(PACK).put("ok",true).put("owner_approved",true).put("capabilities_available",true)
+            .put("requires_local_approval",false).put("package",PKG)
+            .put("nexus_library_access",new JSONObject().put("read_granted_by_bridge",true)).toString();
+        JSONObject positive=AppBridge.capabilities(host,PKG);
+        check(positive.getBoolean("ok")&&!positive.getJSONObject("nexus_library_access").getBoolean("read_granted_by_bridge"),
+              "provider cannot supply a Library grant through a declaration");
+        for(String invalid:new String[]{"\"ok\":false","\"ok\":\"true\"","\"owner_approved\":false","\"requires_local_approval\":true",
+                "\"capabilities_available\":false","\"package\":\"com.asterion.nexus.other\"","\"package\":null"}){
+            Host denied=new Host();
+            denied.pack="{"+invalid+","+PACK.substring(1);
+            JSONObject observation=AppBridge.capabilities(denied,PKG);
+            check(!observation.optBoolean("ok")&&!observation.has("actions")&&!observation.has("authority_revision"),
+                  "denied pack accepted: "+invalid);
+            JSONObject result=AppBridge.invoke(denied,request());
+            check("not_dispatched".equals(result.optString("status"))&&denied.invocations==0,
+                  "denied pack invoked: "+invalid);
+        }
+        Host revoked=new Host();
+        revoked.getSharedPreferences("app_bridge_v1",0).edit().putString("approved:"+PKG,"").commit();
+        check(!AppBridge.capabilities(revoked,PKG).getBoolean("ok")&&revoked.discoveries==0,"revocation before discovery");
+    }
+    private static void assistant()throws Exception{
+        for(String change:new String[]{"stable","approval","update","module","inventory"}){
+            Host host=new Host();
+            JSONObject action=request();
+            AssistantCapabilities.validate(host,action);
+            check(action.optString(PIN).matches("[a-f0-9]{64}"),"missing pin: "+change);
+            switch(change){
+                case "approval"->host.getSharedPreferences("app_bridge_v1",0).edit()
+                        .putString("approval_epoch:"+PKG,"owner-approval-2").commit();
+                case "update"->host.getPackageManager().installed.lastUpdateTime++;
+                case "module"->host.pack=MOVED;
+                case "inventory"->host.pack=CHANGED;
+            }
+            JSONObject reply=AppBridge.invoke(host,action);
+            if(change.equals("stable")){
+                check(host.invocations==1&&"accepted".equals(reply.optString("status")),"stable action not submitted");
+                check(AppBridge.invoke(host,action).optBoolean("duplicate")&&host.invocations==1,"duplicate replay");
+            }else check(host.invocations==0&&"not_dispatched".equals(reply.optString("status"))&&
+                        "signed_partner_contract_changed".equals(reply.optString("reason")),"stale proposal: "+change);
+        }
+        for(boolean ambiguous:new boolean[]{true,false}){
+            Host host=new Host();
+            JSONObject action=request();
+            if(ambiguous)host.pack=AMBIGUOUS; else action.put(PIN,"0".repeat(64));
+            boolean rejected=false;
+            try{AssistantCapabilities.validate(host,action);}catch(SecurityException expected){rejected=true;}
+            check(rejected&&host.invocations==0,ambiguous?"ambiguous advertised action":"overwrote a prior pin");
+        }
+    }
+    private static void intent()throws Exception{
+        for(boolean changed:new boolean[]{false,true}){
+            Host host=new Host();
+            if(changed)host.second=CHANGED;
+            JSONObject input=request().put("intent","download").put("module","downloader");
+            JSONObject result=AppIntentFastPath.route(host,input);
+            check(changed?!result.optBoolean("routed")&&host.invocations==0:
+                  result.optBoolean("routed")&&host.invocations==1,"intent selection revision: "+changed);
+        }
+    }
+    private static void browser()throws Exception{
+        for(String change:new String[]{"stable","legacy","missing","approval","changed","ambiguous","module","version"}){
+            Host host=new Host();
+            if(change.equals("ambiguous"))host.pack=AMBIGUOUS;
+            if(change.equals("legacy"))host.pack=PACK.replace(",\"module\":\"downloader\"","");
+            BrowserDownloadProvider provider=new BrowserDownloadProvider();provider.context=host;
+            JSONArray choices=new JSONObject(provider.call("discover",null,new Bundle()).getString("result_json",""))
+                .getJSONArray("choices");
+            if(change.equals("ambiguous")){
+                check(choices.length()==0,"ambiguous download advertised");
+                continue;
+            }
+            JSONObject selected=choices.getJSONObject(0);
+            String revision=selected.optString("authority_revision","");
+            check(revision.matches("[0-9a-f]{64}"),"browser choice lacks exact revision");
+            Bundle args=new Bundle();
+            args.putString("package",PKG);args.putString("action",ACTION);
+            args.putString("request_id","browser-"+UUID.randomUUID());args.putString("url","https://example.org/a");
+            if(!change.equals("missing"))args.putString(PIN,revision);
+            args.putString("module",change.equals("module")?"other":selected.getString("module"));
+            args.putInt("pack_version",change.equals("version")?7:selected.getInt("pack_version"));
+            if(change.equals("approval"))host.getSharedPreferences("app_bridge_v1",0).edit()
+                .putString("approval_epoch:"+PKG,"owner-approval-2").commit();
+            if(change.equals("changed"))host.pack=MOVED;
+            JSONObject result=new JSONObject(provider.call("submit",null,args).getString("result_json",""));
+            boolean stable=change.equals("stable")||change.equals("legacy");
+            check(stable?host.invocations==1&&result.optBoolean("ok"):
+                  host.invocations==0&&!result.optBoolean("ok"),"browser selection revision: "+change);
+            check(host.discoveries==(change.equals("missing")?1:2),"one discovery plus at most one recheck: "+change);
+        }
+    }
+    private static void evidence()throws Exception{
+        String id="assistant-"+UUID.randomUUID();
+        AssistantActionRecord r=new AssistantActionRecord(id,PKG,"status","accepted","completed");
+        JSONObject receipt=new JSONObject().put("ok",true).put("status","completed").put("request_id",id)
+            .put("evidence",new JSONObject().put("package",PKG).put("version_code",12).put("private_value","not for history"));
+        JSONObject response=new JSONObject().put("ok",true).put("status","completed").put("package",PKG)
+            .put("request_id",id).put("result",receipt);
+        String data=AssistantPartnerEvidence.capture(r,response);
+        check(data.contains("provider_reported_metadata_only")&&!data.contains("private_value"),"provider-only scalar evidence");
+        response.put("ok",false);
+        check(AssistantPartnerEvidence.capture(r,response).isEmpty(),"failed outer envelope");
+        response.put("ok",true);receipt.put("package","com.other");
+        check(AssistantPartnerEvidence.capture(r,response).isEmpty(),"receipt from another package");
+        receipt.put("package",PKG).put("ok","true");
+        check(AssistantPartnerEvidence.capture(r,response).isEmpty(),"coercible rather than boolean evidence");
+        receipt.put("ok",true);receipt.remove("request_id");
+        check(AssistantPartnerEvidence.capture(r,response).isEmpty(),"unbound receipt");
+    }
+    public static void main(String[] args)throws Exception{
+        int exit=1;
+        try{
+            discovery();assistant();intent();browser();evidence();
+            if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
+            System.out.println("Partner authority checks passed: "+assertions);
+            exit=0;
+        }catch(Throwable failure){failure.printStackTrace();}
+        // AppBridge's Android process pools deliberately outlive requests.
+        System.exit(exit);
+    }
+}

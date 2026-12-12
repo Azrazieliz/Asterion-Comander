@@ -1,0 +1,175 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+/** Real store, synthetic inputs only. The fixed test key lets independent JVMs
+ * reopen exactly the same encrypted fixture with a small heap on the reader. */
+public final class ControlCognitiveStorePagingTest {
+    private static final SecretKey KEY=new SecretKeySpec(new byte[16],"AES");
+    private static final int PAGE=16384;
+    private static final String PASSAGE="🙂 Durable preuve révision 49";
+    private static int assertions;
+
+    private interface Checked {void run() throws Exception;}
+    private static void check(boolean ok,String message){assertions++;if(!ok)throw new AssertionError(message);}
+    private static void rejects(Checked op,String message)throws Exception{
+        try{op.run();}catch(Exception expected){assertions++;return;}
+        throw new AssertionError(message);
+    }
+    private static ControlCognitiveStore open(Path dir)throws Exception{return new ControlCognitiveStore(dir.toFile(),KEY);}
+    private static Path file(Path dir){return dir.resolve("cognition.v1.sealed");}
+    private static JSONObject source(String id,String text)throws Exception{
+        return new JSONObject().put("id",id).put("kind","conversation").put("project","Control")
+            .put("conversation_id","review").put("text",text).put("revision","approved-r9");
+    }
+    private static JSONObject span(String id,String source,int start,int end)throws Exception{
+        return new JSONObject().put("id",id).put("subject","contract").put("project","Control")
+            .put("sourceSpan",new JSONObject().put("source_id",source).put("start",start).put("end",end));
+    }
+    private static void seed(Path dir)throws Exception{
+        ControlCognitiveStore store=open(dir);
+        String input="ctx ".repeat(1_048_576)+PASSAGE+" tail";
+        store.apply("source.put",source("big",input),"conversation:review");
+        store.apply("memory.put",span("proof","big",input.indexOf(PASSAGE),input.indexOf(PASSAGE)+PASSAGE.length()),"conversation:review");
+        store.apply("memory.put",new JSONObject().put("id","derived").put("text","Conclusion")
+            .put("project","Control").put("record_ids",new JSONArray().put("proof")),"project:Control");
+        store.apply("memory.put",span("document","big",0,input.length()).put("project","Archive"),"conversation:review");
+        System.out.println("Seeded 1048576 synthetic words plus an exact source span");
+    }
+    private static void smallHeap(Path dir)throws Exception{
+        ControlCognitiveStore store=open(dir);
+        JSONObject metadata=store.metadataSnapshot();
+        JSONObject meta=metadata.getJSONObject("sources").getJSONObject("big");
+        check(metadata.getBoolean("metadata_only")&&!meta.has("text")&&meta.getInt("text_length_utf16")==4*1_048_576+PASSAGE.length()+5,"bounded snapshot metadata");
+        check(metadata.getJSONArray("memory").getJSONObject(0).getString("id").equals("derived")&&
+            metadata.getJSONArray("memory").getJSONObject(1).getString("id").equals("document")&&
+            metadata.getJSONArray("memory").getJSONObject(2).getString("id").equals("proof"),"same stable memory ordering");
+        check(!metadata.toString().contains(PASSAGE)&&metadata.getJSONObject("records").getJSONObject("proof").has("sourceSpan"),"metadata never hydrates passages");
+        check(store.recall("absentword","Archive",1).length()==0,"bounded scan of a full-document span without full materialization");
+        JSONArray result=store.recall("preuve","Control",1);
+        check(result.length()==1&&PASSAGE.equals(result.getJSONObject(0).getString("text")),"selective exact UTF-16 materialization");
+        JSONObject citation=store.recall("Conclusion","Control",1).getJSONObject(0).getJSONObject("evidence").getJSONObject("big");
+        check(citation.getBoolean("text_is_passage")&&PASSAGE.equals(citation.getString("text")),"multi-hop passage materialization");
+        check(citation.getInt("original_length")==4*1_048_576+PASSAGE.length()+5,"full original length known");
+        check(!result.toString().contains("ctx "),"unrequested source text not returned");
+        check(store.recall("ctx","Control",5).length()==0,"no implicit indexing of unreferenced text");
+        check(store.apply("preferences",new JSONObject().put("quiet",true),"owner").getLong("revision")==5,"bounded update");
+        check(open(dir).recall("preuve","Control",1).length()==1,"committed pages reopened exactly");
+        check(open(dir).deleteConversation("review").getInt("removed_records")==3,"delete source and all exclusive hops");
+        check(Files.size(file(dir))<8192,"deletion physically removes all encrypted page extents");
+        check(store.recall("preuve","Control",1).length()==0,"other surface cannot see stale pages");
+        check(store.sourceSnapshot("big")==null&&!store.metadataSnapshot().toString().contains("review"),"no stale source, scope or metadata");
+        rejects(()->store.apply("source.put",source("big","resurrection"),"conversation:review"),"stale source resurrected");
+        try(var entries=Files.list(dir)){check(entries.count()==2,"no sidecar corpus, journal or staging file");}
+        System.out.println("Bounded restart, commit, recall and deletion passed: "+assertions);
+    }
+    private static void retention(Path dir)throws Exception{
+        ControlCognitiveStore store=open(dir);
+        rejects(()->store.apply("source.put",source("escape","private").put("kind","project").put("conversation_id",""),"conversation:review"),
+            "conversation-scoped source acquired independent retention without owner authority");
+        rejects(()->store.apply("source.put",source("cross","private").put("conversation_id","another"),"conversation:review"),
+            "mismatched conversation scope");
+        check(store.snapshot().getLong("revision")==0,"rejections leave the empty store unchanged");
+        System.out.println("Conversation retention checks passed: "+assertions);
+    }
+    private static void legacy(Path dir)throws Exception{
+        // A v1 encrypted fixture, not a call to the current writer.
+        Files.createDirectories(dir);
+        String text=" ".repeat(PAGE-1)+PASSAGE+"x".repeat(PAGE*2);
+        JSONObject oldSource=source("legacy",text);
+        String digest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.getBytes(StandardCharsets.UTF_8)));
+        oldSource.put("sha256",digest).put("content_identity","f".repeat(64)).put("created_ms",1);
+        JSONObject image=new JSONObject().put("schema",1).put("revision",77).put("identity","Elysium")
+            .put("sources",new JSONObject().put("legacy",oldSource)).put("records",new JSONObject())
+            .put("preferences",new JSONObject().put("quiet",true)).put("events",new JSONArray())
+            .put("tombstones",new JSONObject().put("retired-token",1L));
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,KEY);
+        cipher.updateAAD("Asterion.Control.Cognition.v1".getBytes(StandardCharsets.UTF_8));
+        byte[] body=cipher.doFinal(image.toString().getBytes(StandardCharsets.UTF_8));
+        byte[] original=ByteBuffer.allocate(20+body.length).put(new byte[]{'A','C','O','G','V','1',0,0}).put(cipher.getIV()).put(body).array();
+        Files.write(file(dir),original);
+        ControlCognitiveStore store=open(dir);
+        check(store.snapshot().getLong("revision")==77&&Arrays.equals(original,Files.readAllBytes(file(dir))),"v1 read does not rewrite user data");
+        check(store.apply("memory.put",span("ref","legacy",PAGE-1,PAGE-1+PASSAGE.length()),"conversation:review").getLong("revision")==78,"v1 next revision continued");
+        JSONObject restored=open(dir).snapshot();
+        check(restored.getJSONObject("preferences").getBoolean("quiet")&&restored.getJSONObject("tombstones").has("retired-token"),"migration preserves permissions and tombstones");
+        check(text.equals(restored.getJSONObject("sources").getJSONObject("legacy").getString("text")),"full privileged snapshot unchanged");
+        check(text.equals(store.sourceSnapshot("legacy").getString("text"))&&store.sourceSnapshot("missing")==null,"exact single-source read and missing identity");
+        JSONObject directory=store.metadataSnapshot();directory.getJSONObject("tombstones").remove("retired-token");
+        check(store.metadataSnapshot().getJSONObject("tombstones").has("retired-token"),"metadata is fully detached");
+        check(PASSAGE.equals(open(dir).recall("preuve","Control",1).getJSONObject(0).getString("text")),"exact span straddling a surrogate page boundary");
+        rejects(()->store.apply("memory.put",span("broken","legacy",PAGE,PAGE+1),"conversation:review"),"low surrogate admitted as start");
+        rejects(()->store.apply("memory.put",span("broken","legacy",PAGE-5,PAGE),"conversation:review"),"high surrogate admitted as end");
+        byte[] paged=Files.readAllBytes(file(dir));
+        check(paged[5]=='2',"legacy source was not converted to authenticated independent pages");
+        check(!new String(paged,StandardCharsets.ISO_8859_1).contains("Durable"),"no plaintext source");
+        int extent=2*PAGE+28;
+        byte[] swapped=paged.clone();
+        System.arraycopy(paged,8,swapped,8+extent,extent);System.arraycopy(paged,8+extent,swapped,8,extent);
+        Files.write(file(dir),swapped);
+        rejects(()->open(dir).recall("preuve","Control",1),"swapped authenticated pages");
+        rejects(()->open(dir).apply("preferences",new JSONObject().put("quiet",false),"owner"),"corrupt ciphertext copied to a successful revision");
+        check(Arrays.equals(swapped,Files.readAllBytes(file(dir))),"rejected commit cannot overwrite failed image");
+        byte[] damage=paged.clone();damage[8+2*extent+17]^=1;Files.write(file(dir),damage);
+        check(open(dir).recall("preuve","Control",1).length()==1,"scope-limited read need not materialize unrelated pages");
+        rejects(()->open(dir).snapshot(),"full snapshot must authenticate even unselected pages");
+        Files.write(file(dir),Arrays.copyOf(paged,paged.length-5));
+        rejects(()->open(dir),"truncated directory accepted");
+        byte[] directoryDamage=paged.clone();directoryDamage[paged.length-15]^=1;Files.write(file(dir),directoryDamage);
+        rejects(()->open(dir),"altered encrypted directory accepted");
+        Files.write(file(dir),paged);
+        check(open(dir).deleteSource("legacy").getInt("removed_records")==1,"paged dependency deleted");
+        check(open(dir).snapshot().getLong("revision")==79&&Files.size(file(dir))<8192,"no residual paged source");
+        System.out.println("Migration, authentication and recovery passed: "+assertions);
+    }
+    private static void compact(Path dir)throws Exception{
+        ControlCognitiveStore store=open(dir);
+        String alpha="A".repeat(PAGE*2)+PASSAGE;
+        String beta="B".repeat(PAGE*2)+" goldmarker";
+        store.apply("source.put",source("zulu",beta).put("conversation_id","other"),"conversation:other");
+        store.apply("memory.put",span("keep","zulu",PAGE*2,beta.length()),"conversation:other");
+        store.apply("source.put",source("alpha",alpha),"conversation:review");
+        store.apply("memory.put",span("discard","alpha",PAGE*2,alpha.length()),"conversation:review");
+        store.apply("source.put",source("tiny","approved").put("kind","knowledge")
+            .put("independently_retained",true).put("retention_authority","owner:explicit-test"),"conversation:review");
+        check(store.metadataSnapshot().getJSONObject("sources").getJSONObject("tiny").getInt("text_length_utf16")==8,"inline and paged metadata agree");
+        check(open(dir).sourceSnapshot("zulu").getString("text").equals(beta),"source extent relocated after sorted insertion");
+        check(open(dir).recall("goldmarker","Control",2).length()==1,"correct source after insertion");
+        check(open(dir).recall("preuve","Control",1).length()==1,"second scope readable");
+        byte[] intact=Files.readAllBytes(file(dir)),mutated=intact.clone();
+        int extent=2*PAGE+28;
+        int other=8+2*extent+28+2*PASSAGE.length();
+        System.arraycopy(intact,8,mutated,other,extent);
+        Files.write(file(dir),mutated);
+        rejects(()->store.sourceSnapshot("zulu"),"valid page from another source accepted");
+        check(store.sourceSnapshot("alpha").getString("text").equals(alpha),"unrelated source remains independently addressable");
+        Files.write(file(dir),intact);
+        check(open(dir).deleteConversation("review").getInt("removed_records")==1,"compaction deletes the first source only");
+        check(store.sourceSnapshot("alpha")==null&&store.sourceSnapshot("tiny").getString("text").equals("approved"),"only explicitly retained Knowledge survives");
+        check(store.sourceSnapshot("zulu").getString("text").equals(beta)&&store.recall("goldmarker","Control",1).length()==1,"remaining page offsets rebound after deletion");
+        check(store.recall("preuve","Control",1).length()==0&&Files.size(file(dir))<intact.length-2L*PAGE,"deleted pages physically absent");
+        check(open(dir).deleteSource("tiny").getInt("removed_sources")==1,"separate retained Knowledge can still be explicitly deleted");
+        System.out.println("Paged compaction and scope isolation passed: "+assertions);
+    }
+    public static void main(String[] args)throws Exception{
+        Path dir=Path.of(args[1]);
+        switch(args[0]){
+            case "seed":seed(dir);break;
+            case "bounded":smallHeap(dir);break;
+            case "legacy":legacy(dir);break;
+            case "retention":retention(dir);break;
+            case "compact":compact(dir);break;
+            default:throw new AssertionError("unknown fixture");
+        }
+    }
+}

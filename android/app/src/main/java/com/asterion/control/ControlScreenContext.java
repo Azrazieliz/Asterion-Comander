@@ -2,49 +2,261 @@ package com.asterion.control;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.os.SystemClock;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.security.MessageDigest;
+import java.util.Arrays;
 
-/** Measured pixels and accessible controls, with no fabricated visual semantics or OCR. */
+/** Local measurements only. No OCR, identification, translation or pixel uploads. */
 final class ControlScreenContext {
-    private static String lastDigest="";private static long lastGeneration=-1,lastCapture=-1;private static double[] lastLuminance;
+    static final long FRESH_MS=2500, NOTICE_LEASE_MS=1500;
+    private static final int GRID=8, TILES=GRID*GRID, TRACK_SIDE=64;
+    private static final double CHANGE=.08;
     private ControlScreenContext(){}
-    static synchronized JSONObject observe()throws Exception{
-        JSONObject result=new JSONObject().put("observed_at_ms",System.currentTimeMillis()).put("semantic_understanding",false)
-            .put("translation_available",false).put("recording",false).put("public_upload",false);
-        ControlAccessibilityService access=ControlAccessibilityService.active;
-        JSONObject hierarchy=access==null?new JSONObject().put("available",false):access.dump();
-        result.put("accessibility",hierarchy).put("accessible_text_is_pixel_ocr",false);
-        JSONArray text=new JSONArray();JSONObject root=hierarchy.optJSONObject("root");if(root!=null)collectText(root,text);result.put("text_regions",text);
-        CaptureService.Frame frame=CaptureService.currentFrame(2500L);
-        if(frame==null)return result.put("pixels",new JSONObject().put("available",false).put("reason","no_fresh_authorized_capture"));
-        StringBuilder hex=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(frame.jpeg))hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));String current=hex.toString();
-        if(frame.generation==lastGeneration&&frame.capturedElapsedMs==lastCapture)return result.put("pixels",new JSONObject().put("available",true)
-            .put("same_observation",true).put("sha256",current).put("captured_at_ms",frame.capturedAtMs));
-        BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);
-        if(options.outWidth<1||options.outHeight<1||(long)options.outWidth*options.outHeight>64000000L)throw new IllegalStateException("invalid_screen_extent");
+
+    /** One grant AND raster generation. Discarded by CaptureService on stop/resize.
+     * Access to previous is serialized by observe(); a tracker has a single capture
+     * thread writer and publishes immutable measurements to that reader. Neither
+     * retains a Frame, Bitmap, accessibility tree, text, or a chain of samples. */
+    static final class Session {
+        final long generation;
+        private Sample previous;
+        private volatile Tracker tracker;
+
+        Session(long generation){this.generation=generation;}
+        // The visibility heartbeat runs on the main thread. A stalled/lost
+        // callback cannot silently keep the capture worker observing forever.
+        private volatile long visibleUntil;
+        private Tracker authorized(){
+            return SystemClock.elapsedRealtime()<visibleUntil?tracker:null;
+        }
+        boolean tracking(){return authorized()!=null;}
+        void setTracking(boolean enable,long now){
+            if(!enable){visibleUntil=0;tracker=null;return;}
+            if(tracker==null||now>=visibleUntil)tracker=new Tracker(now);
+            visibleUntil=now+NOTICE_LEASE_MS;
+        }
+        void preview(Bitmap preview,CaptureService.Frame frame,int captureIntervalMs){
+            Tracker current=authorized();
+            if(current!=null&&frame.generation==generation&&frame.fresh(SystemClock.elapsedRealtime(),FRESH_MS))
+                current.offer(preview,frame,captureIntervalMs);
+        }
+    }
+
+    /** Mean channels plus signed half-tile luminance moments. A hue change
+     * needn't change brightness, and motion needn't change a tile's mean. */
+    private static final class Sample {
+        final long elapsed,wall;
+        final int nativeWidth,nativeHeight,width,height,columns,rows;
+        final String digest;
+        final double[] red=new double[TILES],green=new double[TILES],blue=new double[TILES];
+        final double[] horizontal=new double[TILES],vertical=new double[TILES];
+        final double meanR,meanG,meanB;
+        final boolean nearBlack;
+
+        Sample(Bitmap image,CaptureService.Frame frame,String digest,boolean sparse){
+            elapsed=frame.capturedElapsedMs;wall=frame.capturedAtMs;this.digest=digest;
+            nativeWidth=frame.nativeWidth;nativeHeight=frame.nativeHeight;
+            width=image.getWidth();height=image.getHeight();
+            columns=sparse?Math.min(TRACK_SIDE,width):width;
+            rows=sparse?Math.min(TRACK_SIDE,height):height;
+            int[] counts=new int[TILES],row=new int[width];
+            long rTotal=0,gTotal=0,bTotal=0;int peak=0;
+            try{
+                for(int iy=0;iy<rows;iy++){
+                    int y=sparse?(2*iy+1)*height/(2*rows):iy;
+                    image.getPixels(row,0,width,0,y,width,1);
+                    for(int ix=0;ix<columns;ix++){
+                        int x=sparse?(2*ix+1)*width/(2*columns):ix;
+                        int color=row[x],r=(color>>16)&255,g=(color>>8)&255,b=color&255;
+                        rTotal+=r;gTotal+=g;bTotal+=b;
+                        peak=Math.max(peak,Math.max(r,Math.max(g,b)));
+                        int halfX=x*GRID*2/width,halfY=y*GRID*2/height;
+                        int tile=(halfY/2)*GRID+halfX/2;
+                        counts[tile]++;red[tile]+=r;green[tile]+=g;blue[tile]+=b;
+                        double light=.2126*r+.7152*g+.0722*b;
+                        horizontal[tile]+=(halfX&1)==0?-light:light;
+                        vertical[tile]+=(halfY&1)==0?-light:light;
+                    }
+                }
+            }finally{Arrays.fill(row,0);}
+            for(int i=0;i<TILES;i++){
+                double scale=255.0*Math.max(counts[i],1);
+                red[i]/=scale;green[i]/=scale;blue[i]/=scale;
+                horizontal[i]/=scale;vertical[i]/=scale;
+            }
+            double n=(double)columns*rows;
+            meanR=rTotal/n;meanG=gTotal/n;meanB=bTotal/n;nearBlack=peak<=3;
+        }
+        boolean comparable(Sample prior){
+            return prior!=null&&elapsed>prior.elapsed&&nativeWidth==prior.nativeWidth&&nativeHeight==prior.nativeHeight
+                &&width==prior.width&&height==prior.height&&columns==prior.columns&&rows==prior.rows;
+        }
+        double colorDelta(Sample p,int i){
+            return Math.max(Math.abs(red[i]-p.red[i]),Math.max(Math.abs(green[i]-p.green[i]),Math.abs(blue[i]-p.blue[i])));
+        }
+        double motionDelta(Sample p,int i){
+            return Math.max(Math.abs(horizontal[i]-p.horizontal[i]),Math.abs(vertical[i]-p.vertical[i]));
+        }
+        long changes(Sample prior){
+            long mask=0;
+            if(comparable(prior))for(int i=0;i<TILES;i++)
+                if(Math.max(colorDelta(prior,i),motionDelta(prior,i))>CHANGE)mask|=1L<<i;
+            return mask;
+        }
+        JSONArray regions(long changes,Sample prior)throws Exception{
+            JSONArray out=new JSONArray();
+            for(int i=0;i<TILES;i++)if((changes&(1L<<i))!=0){
+                int x=i%GRID,y=i/GRID;
+                JSONObject tile=new JSONObject().put("column",x).put("row",y)
+                    .put("native_bounds",new JSONArray().put(edge(x,nativeWidth)).put(edge(y,nativeHeight))
+                        .put(edge(x+1,nativeWidth)).put(edge(y+1,nativeHeight)));
+                if(prior!=null)tile.put("max_channel_change",colorDelta(prior,i))
+                    .put("spatial_luminance_change",motionDelta(prior,i))
+                    .put("absolute_luminance_change",Math.abs(.2126*(red[i]-prior.red[i])
+                        +.7152*(green[i]-prior.green[i])+.0722*(blue[i]-prior.blue[i])));
+                out.put(tile);
+            }
+            return out;
+        }
+        private static int edge(int tile,int size){return (tile*size+GRID-1)/GRID;}
+    }
+
+    /** Bounded continuous channel. It observes only the preview borrowed by the
+     * existing capture callback, never accessibility, and never starts a capture. */
+    private static final class Tracker {
+        final long started;
+        private volatile Update latest;
+        Tracker(long now){started=now;}
+        void offer(Bitmap preview,CaptureService.Frame frame,int intervalMs){
+            if(frame.capturedElapsedMs<=started)return; // never process a pre-consent raster
+            Update old=latest;
+            long cadence=Math.max(2L*intervalMs,old!=null&&old.stable>=3?1000:250);
+            if(old!=null&&frame.capturedElapsedMs-old.sample.elapsed<cadence)return;
+            Sample sample=new Sample(preview,frame,"",true);
+            latest=new Update(sample,old);
+        }
+        JSONObject summary(long now)throws Exception{
+            Update u=latest;
+            JSONObject result=new JSONObject().put("enabled",true).put("source","sampled_preview_pixels")
+                .put("continuous_accessibility",false).put("persistent_recording",false);
+            if(u==null)return result.put("available",false).put("reason","awaiting_post_consent_frame");
+            Sample s=u.sample;long age=now-s.elapsed;
+            if(age<0||age>=FRESH_MS)return result.put("available",false).put("reason","no_recent_measurement");
+            result.put("available",true).put("measured_frames",u.count).put("changed_intervals",u.changes)
+                .put("captured_at_ms",s.wall).put("age_ms",age).put("sample_columns",s.columns).put("sample_rows",s.rows)
+                .put("temporal_comparison_available",u.count>1).put("latest_interval_ms",u.interval)
+                .put("near_black",s.nearBlack).put("latest_changed_tiles",Long.bitCount(u.mask));
+            if(u.lastMask!=0)result.put("last_change_at_ms",u.lastChange)
+                .put("last_changed_regions",s.regions(u.lastMask,null));
+            return result;
+        }
+    }
+
+    private static final class Update {
+        final Sample sample;
+        final long count,changes,mask,lastMask,lastChange,interval;
+        final int stable;
+        Update(Sample sample,Update old){
+            this.sample=sample;
+            if(old!=null&&!sample.comparable(old.sample))old=null;
+            mask=old==null?0:sample.changes(old.sample);
+            count=old==null?1:old.count+1;
+            changes=(old==null?0:old.changes)+(mask==0?0:1);
+            lastMask=mask!=0?mask:old==null?0:old.lastMask;
+            lastChange=mask!=0?sample.wall:old==null?0:old.lastChange;
+            interval=old==null?0:sample.elapsed-old.sample.elapsed;
+            stable=mask!=0||old==null?0:Math.min(3,old.stable+1);
+        }
+    }
+
+    private static Sample decode(CaptureService.Frame frame,String digest){
+        BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
+        BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);
+        if(options.outWidth<1||options.outHeight<1||options.outWidth!=frame.width||options.outHeight!=frame.height
+                ||(long)options.outWidth*options.outHeight>64000000L)throw new IllegalStateException("invalid_screen_extent");
         options.inJustDecodeBounds=false;
-        while((long)(options.outWidth/Math.max(1,options.inSampleSize))*(options.outHeight/Math.max(1,options.inSampleSize))>262144)options.inSampleSize=options.inSampleSize<1?2:options.inSampleSize*2;
-        Bitmap pixels=BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);if(pixels==null)throw new IllegalStateException("screen_decode_failed");
-        double[] luminance=new double[64];int[] counts=new int[64];long r=0,g=0,b=0;int width=pixels.getWidth(),height=pixels.getHeight();int[] row=new int[width];
-        try{for(int y=0;y<height;y++){pixels.getPixels(row,0,width,0,y,width,1);for(int x=0;x<width;x++){
-            int color=row[x],red=(color>>16)&255,green=(color>>8)&255,blue=color&255;r+=red;g+=green;b+=blue;
-            int cell=Math.min(7,y*8/height)*8+Math.min(7,x*8/width);luminance[cell]+=(.2126*red+.7152*green+.0722*blue)/255;counts[cell]++;}}
-        }finally{pixels.recycle();java.util.Arrays.fill(row,0);}
-        for(int i=0;i<64;i++)luminance[i]/=Math.max(1,counts[i]);boolean comparable=lastLuminance!=null&&lastGeneration==frame.generation;JSONArray changed=new JSONArray();
-        if(comparable)for(int i=0;i<64;i++){double change=Math.abs(luminance[i]-lastLuminance[i]);if(change>.08)changed.put(new JSONObject().put("column",i%8).put("row",i/8).put("absolute_luminance_change",change));}
-        if(!CaptureService.currentCaptureGeneration(frame))throw new SecurityException("screen_capture_revoked_during_observation");
-        JSONObject measured=new JSONObject().put("available",true).put("sha256",current).put("captured_at_ms",frame.capturedAtMs).put("generation",frame.generation)
-            .put("frame_width",frame.width).put("frame_height",frame.height).put("sample_width",width).put("sample_height",height)
-            .put("mean_rgb",new JSONArray().put((double)r/(width*height)).put((double)g/(width*height)).put((double)b/(width*height)))
-            .put("temporal_comparison_available",comparable).put("changed_regions",changed).put("identical_encoded_bytes",comparable&&current.equals(lastDigest));
-        lastGeneration=frame.generation;lastCapture=frame.capturedElapsedMs;lastDigest=current;lastLuminance=luminance;return result.put("pixels",measured);
+        options.inSampleSize=1;
+        while((long)((options.outWidth+options.inSampleSize-1)/options.inSampleSize)
+                *((options.outHeight+options.inSampleSize-1)/options.inSampleSize)>262144)options.inSampleSize*=2;
+        Bitmap pixels=BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);
+        if(pixels==null)throw new IllegalStateException("screen_decode_failed");
+        try{return new Sample(pixels,frame,digest,false);}
+        finally{pixels.recycle();}
+    }
+
+    private static JSONObject base()throws Exception{
+        return new JSONObject().put("observed_at_ms",System.currentTimeMillis()).put("semantic_understanding",false)
+            .put("translation_available",false).put("recording",false).put("public_upload",false)
+            .put("accessible_text_is_pixel_ocr",false).put("text_regions",new JSONArray())
+            .put("accessibility",new JSONObject().put("available",false));
+    }
+    private static JSONObject unavailable()throws Exception{
+        return base().put("ok",false).put("error","A fresh, authorized screen-sharing session is required.")
+            .put("pixels",new JSONObject().put("available",false).put("reason","no_fresh_authorized_capture"));
+    }
+
+    /** Explicit single sample. Never upgrade a one-shot request into tracking.
+     * Re-check both grants after the asynchronous Accessibility read, including
+     * duplicate frames, and never return the raw hierarchy, keyboard or identity. */
+    static synchronized JSONObject observe()throws Exception{
+        CaptureService.Frame frame=CaptureService.currentFrame(FRESH_MS);
+        if(frame==null)return unavailable();
+        Session session=CaptureService.observationSession(frame);
+        if(session==null)return unavailable();
+        StringBuilder hex=new StringBuilder();
+        for(byte b:MessageDigest.getInstance("SHA-256").digest(frame.jpeg))
+            hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        String digest=hex.toString();
+        Sample prior=session.previous;
+        boolean repeat=prior!=null&&frame.capturedElapsedMs==prior.elapsed&&digest.equals(prior.digest);
+        Sample sample=repeat?prior:decode(frame,digest);
+        if(CaptureService.observationSession(frame)!=session)return unavailable();
+
+        ControlAccessibilityService access=ControlAccessibilityService.active;
+        JSONObject hierarchy=access==null||sample.nearBlack?null:access.dump();
+        if(CaptureService.observationSession(frame)!=session)return unavailable();
+        JSONObject result=base();
+        String pkg=hierarchy==null?"":hierarchy.optString("foreground_package");
+        JSONObject root=hierarchy==null?null:hierarchy.optJSONObject("root");
+        if(root!=null&&hierarchy.optBoolean("available")&&!pkg.isEmpty()&&access==ControlAccessibilityService.active
+                &&pkg.equals(access.currentPackage())&&access==ControlAccessibilityService.active){
+            result.put("accessibility",new JSONObject().put("available",true).put("foreground_package",pkg)
+                .put("coordinate_space","accessibility_screen").put("pixel_alignment_verified",false));
+            collectText(root,result.getJSONArray("text_regions"));
+        }
+        boolean comparable=sample.comparable(prior);
+        JSONObject measured=new JSONObject().put("available",true).put("same_observation",repeat).put("sha256",digest)
+            .put("captured_at_ms",sample.wall).put("generation",frame.generation)
+            .put("frame_width",frame.width).put("frame_height",frame.height)
+            .put("native_width",sample.nativeWidth).put("native_height",sample.nativeHeight)
+            .put("sample_width",sample.width).put("sample_height",sample.height)
+            .put("native_bounds_are_tile_extents",true).put("near_black",sample.nearBlack)
+            .put("protected_content_status","unknown")
+            .put("mean_rgb",new JSONArray().put(sample.meanR).put(sample.meanG).put(sample.meanB))
+            .put("temporal_comparison_available",comparable)
+            .put("changed_regions",sample.regions(sample.changes(prior),prior))
+            .put("identical_encoded_bytes",prior!=null&&digest.equals(prior.digest));
+        if(comparable)measured.put("comparison_interval_ms",sample.elapsed-prior.elapsed);
+        result.put("ok",true).put("pixels",measured);
+        Tracker tracker=session.authorized();
+        JSONObject tracking=tracker==null?null:tracker.summary(SystemClock.elapsedRealtime());
+        if(CaptureService.observationSession(frame)!=session)return unavailable();
+        if(access!=ControlAccessibilityService.active)result.put("text_regions",new JSONArray())
+            .put("accessibility",new JSONObject().put("available",false));
+        session.previous=sample;
+        return result.put("change_tracking",tracker!=null&&tracker==session.authorized()?
+            tracking:new JSONObject().put("enabled",false));
     }
     private static void collectText(JSONObject node,JSONArray out)throws Exception{
-        if(!node.optBoolean("password",false)&&(!node.optString("text").isEmpty()||!node.optString("description").isEmpty()))out.put(new JSONObject()
+        if(node.optBoolean("password",false))return;
+        if(!node.optString("text").isEmpty()||!node.optString("description").isEmpty())out.put(new JSONObject()
             .put("text",node.optString("text")).put("description",node.optString("description")).put("bounds",node.optJSONArray("bounds"))
             .put("clickable",node.optBoolean("clickable")).put("id",node.optString("id")));
-        JSONArray children=node.optJSONArray("children");if(children!=null)for(int i=0;i<children.length();i++){JSONObject child=children.optJSONObject(i);if(child!=null)collectText(child,out);}
+        JSONArray children=node.optJSONArray("children");
+        if(children!=null)for(int i=0;i<children.length();i++){
+            JSONObject child=children.optJSONObject(i);if(child!=null)collectText(child,out);
+        }
     }
 }

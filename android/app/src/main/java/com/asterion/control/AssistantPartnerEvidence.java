@@ -34,13 +34,14 @@ final class AssistantPartnerEvidence {
         if(out.length()>0)to.put(key,out);
     }
     static String capture(AssistantActionRecord record,JSONObject envelope)throws Exception{
-        if(envelope==null||!record.requestId.equals(envelope.optString("request_id"))||
-            !record.appPackage.equals(envelope.optString("package"))||
-            !"completed".equals(envelope.optString("status")))return "";
+        if(envelope==null||!Boolean.TRUE.equals(envelope.opt("ok"))||
+            !record.requestId.equals(envelope.opt("request_id"))||!record.appPackage.equals(envelope.opt("package"))||
+            !"completed".equals(envelope.opt("status")))return "";
         JSONObject receipt=envelope.optJSONObject("result");
-        if(receipt==null||!receipt.optBoolean("ok",false)||!"completed".equals(receipt.optString("status")))return "";
-        if(receipt.has("request_id")&&!record.requestId.equals(receipt.optString("request_id")))return "";
-        if(receipt.has("action")&&!record.action.equals(receipt.optString("action")))return "";
+        if(receipt==null||!Boolean.TRUE.equals(receipt.opt("ok"))||!"completed".equals(receipt.opt("status"))||
+            !record.requestId.equals(receipt.opt("request_id"))||
+            (receipt.has("package")&&!record.appPackage.equals(receipt.opt("package")))||
+            (receipt.has("action")&&!record.action.equals(receipt.opt("action"))))return "";
         JSONObject result=new JSONObject();
         if("status".equals(record.action)||"diagnostics.summary".equals(record.action)||
            "models.status".equals(record.action)){

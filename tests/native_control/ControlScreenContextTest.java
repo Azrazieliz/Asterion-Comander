@@ -1,0 +1,178 @@
+package com.asterion.control;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.SystemClock;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import javax.imageio.ImageIO;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Host-only, production observation against deterministic Android boundaries. */
+public final class ControlScreenContextTest {
+    private static void require(boolean ok,String message){
+        if(!ok)throw new AssertionError(message);
+    }
+    private static BufferedImage pattern(int color,int x0,int y0,int w,int h,int fill){
+        BufferedImage image=new BufferedImage(128,128,BufferedImage.TYPE_INT_RGB);
+        for(int y=0;y<128;y++)for(int x=0;x<128;x++)
+            image.setRGB(x,y,x>=x0&&y>=y0&&x<x0+w&&y<y0+h?fill:color);
+        return image;
+    }
+    private static CaptureService.Frame publish(BufferedImage image,long elapsed,long epoch)throws Exception{
+        ByteArrayOutputStream encoded=new ByteArrayOutputStream();
+        require(ImageIO.write(image,"jpg",encoded),"Could not create fixture JPEG");
+        SystemClock.now=elapsed;
+        return CaptureService.posted=new CaptureService.Frame(encoded.toByteArray(),elapsed,epoch);
+    }
+    private static JSONObject visible()throws Exception{
+        JSONObject result=ControlScreenContext.observe();
+        require(result.getJSONObject("pixels").getBoolean("available"),"Authorized sample missing");
+        require(!result.getBoolean("semantic_understanding")&&!result.getBoolean("translation_available")
+            &&!result.getBoolean("accessible_text_is_pixel_ocr"),"Unqualified visual capability");
+        return result;
+    }
+    private static void denied()throws Exception{
+        JSONObject result=ControlScreenContext.observe();
+        require(!result.toString().contains("private-"),"Unpermitted accessibility text escaped");
+        require(!result.optBoolean("ok",true)&&!result.getJSONObject("pixels").getBoolean("available"),
+            "Unavailable capture claimed successful");
+    }
+    private static void preview(ControlScreenContext.Session session,BufferedImage image,long elapsed,int cadence)throws Exception{
+        CaptureService.Frame frame=publish(image,elapsed,session.generation);
+        Bitmap borrowed=new Bitmap(image);
+        try{session.preview(borrowed,frame,cadence);}
+        finally{borrowed.recycle();}
+    }
+    private static JSONObject tracking()throws Exception{
+        return visible().getJSONObject("change_tracking");
+    }
+    public static void main(String[] args)throws Exception{
+        ControlAccessibilityService access=ControlAccessibilityService.active=new ControlAccessibilityService();
+        JSONObject child=new JSONObject().put("text","private-descendant");
+        JSONObject secret=new JSONObject().put("password",true).put("text","private-password")
+            .put("children",new JSONArray().put(child));
+        JSONObject root=new JSONObject().put("text","private-label").put("clickable",true)
+            .put("children",new JSONArray().put(secret)).put("bounds",new JSONArray().put(1).put(2).put(3).put(4));
+        access.page=new JSONObject().put("available",true).put("foreground_package",access.pkg)
+            .put("keyboard","private-keyboard").put("root",root);
+        BufferedImage red=pattern(0xff0000,0,0,0,0,0);
+        publish(red,1000,7);
+        switch(args[0]){
+            case "no_grant":
+                CaptureService.posted=null;denied();require(access.dumps==0,"Hierarchy read without sharing");break;
+            case "expired":
+                SystemClock.now+=2500;denied();require(access.dumps==0,"Stale frame initiated a read");break;
+            case "revoke_during_read":
+                access.duringRead=()->CaptureService.posted=null;denied();break;
+            case "revoke_repeat":
+                visible();CaptureService.onRead=()->CaptureService.posted=null;denied();break;
+            case "stale_during_read":
+                access.duringRead=()->SystemClock.now+=2500;denied();break;
+            case "revoke_accessibility":
+                access.duringRead=()->ControlAccessibilityService.active=null;
+                require(!visible().toString().contains("private-"),"Revoked accessibility data escaped");break;
+            case "foreground_switch":
+                access.duringRead=()->access.pkg="fixture.other";
+                require(!visible().toString().contains("private-"),"Mixed two app contexts");break;
+            case "private_subtree":{
+                JSONObject sample=visible();
+                require(!sample.toString().contains("private-password")&&!sample.toString().contains("private-descendant")
+                    &&!sample.toString().contains("private-keyboard"),"Password subtree or keyboard state leaked");
+                JSONArray regions=sample.getJSONArray("text_regions");
+                require(regions.length()==1&&"private-label".equals(regions.getJSONObject(0).getString("text")),
+                    "Authorized accessible region not preserved");break;
+            }
+            case "equal_luminance":
+                visible();publish(pattern(0x004c00,0,0,0,0,0),1350,7);
+                require(visible().getJSONObject("pixels").getJSONArray("changed_regions").length()==64,
+                    "Red to near-isoluminant green change missed");break;
+            case "local_change":{
+                visible();publish(pattern(0xff0000,48,80,16,16,0),1300,7);
+                JSONArray changes=visible().getJSONObject("pixels").getJSONArray("changed_regions");
+                require(changes.length()==1,"Change must be local");
+                JSONObject region=changes.getJSONObject(0);
+                require(region.getInt("column")==3&&region.getInt("row")==5
+                    &&"[192,320,256,384]".equals(region.getJSONArray("native_bounds").toString()),"Native bounds");
+                break;
+            }
+            case "no_redecode":
+                visible();require(visible().getJSONObject("pixels").getBoolean("same_observation")
+                    &&BitmapFactory.decodes==1,"Unchanged publication decoded twice");break;
+            case "masked_frame":{
+                publish(pattern(0,0,0,0,0,0),1200,7);
+                JSONObject result=visible();
+                require(result.getJSONObject("pixels").getBoolean("near_black")&&access.dumps==0,
+                    "No text read through an ambiguous black frame");break;
+            }
+            case "motion":{
+                publish(pattern(0,16,16,8,16,0xffffff),1100,7);visible();
+                publish(pattern(0,24,16,8,16,0xffffff),1400,7);
+                JSONArray changes=visible().getJSONObject("pixels").getJSONArray("changed_regions");
+                require(changes.length()==1&&changes.getJSONObject(0).getDouble("absolute_luminance_change")<.01
+                    &&changes.getJSONObject(0).getDouble("spatial_luminance_change")>.9,
+                    "Intra-tile movement at fixed average brightness lost");break;
+            }
+            case "opt_in":{
+                require(!tracking().getBoolean("enabled"),"One-shot enabled tracking");
+                ControlScreenContext.Session s=CaptureService.session;
+                preview(s,red,1100,65);require(!tracking().getBoolean("enabled"),"Implicit tracking");
+                s.setTracking(true,1100);preview(s,red,1100,65);
+                require(!tracking().getBoolean("available"),"Pre-consent frame processed");
+                int before=access.dumps;
+                preview(s,red,1110,65);
+                preview(s,pattern(0x004c00,0,0,0,0,0),1400,65);
+                require(access.dumps==before,"Tracking touched accessibility");
+                JSONObject summary=tracking();
+                require(summary.getLong("measured_frames")==2&&summary.getLong("changed_intervals")==1
+                    &&summary.getLong("latest_changed_tiles")==64&&summary.getJSONArray("last_changed_regions").length()==64,
+                    "Initial, repeated or high-bit tile lost");
+                require(!summary.toString().contains("private-")&&!summary.has("sha256")&&!summary.has("mean_rgb")
+                    &&!summary.getBoolean("continuous_accessibility")&&!summary.getBoolean("persistent_recording"),
+                    "Tracking retained raw observations");
+                s.setTracking(false,1500);preview(s,red,1600,65);
+                JSONObject stopped=tracking();
+                require(!stopped.getBoolean("enabled")&&!stopped.has("last_changed_regions"),"Stop retained history");
+                s.setTracking(true,1700);preview(s,red,1750,65);
+                require(tracking().getLong("measured_frames")==1,"New grant inherited an old measurement");break;
+            }
+            case "cadence":{
+                visible();ControlScreenContext.Session s=CaptureService.session;s.setTracking(true,1000);
+                for(long now:new long[]{1010,1260,1510,1760,2010})preview(s,red,now,65);
+                require(tracking().getLong("measured_frames")==4,"Idle cadence did not slow");
+                s.setTracking(true,2010);
+                preview(s,pattern(0xff0000,48,80,16,16,0),2760,65);
+                JSONObject summary=tracking();
+                require(summary.getLong("measured_frames")==5&&summary.getInt("latest_changed_tiles")==1
+                    &&summary.getLong("latest_interval_ms")==1000,"Motion after static period lost");
+                preview(s,red,3010,65);require(tracking().getLong("measured_frames")==6,"Active cadence not restored");
+                s.setTracking(true,3010);preview(s,red,3600,950);
+                require(tracking().getLong("measured_frames")==6,"Governor interval ignored");break;
+            }
+            case "expired_notice":{
+                visible();ControlScreenContext.Session s=CaptureService.session;s.setTracking(true,1000);
+                preview(s,red,1020,65);require(tracking().getBoolean("available"),"Visible session missing");
+                preview(s,red,2500,65);require(!tracking().getBoolean("enabled"),"Lost notice did not stop observation");break;
+            }
+            case "new_grant":{
+                visible();ControlScreenContext.Session s=CaptureService.session;s.setTracking(true,1000);
+                preview(s,red,1020,65);
+                publish(pattern(0x004c00,0,0,0,0,0),1400,8);
+                JSONObject next=visible();
+                require(!next.getJSONObject("pixels").getBoolean("temporal_comparison_available")
+                    &&!next.getJSONObject("change_tracking").getBoolean("enabled"),"Grant/rotation inherited state");break;
+            }
+            case "replace_during_read":{
+                access.duringRead=()->CaptureService.posted=new CaptureService.Frame(new byte[]{1,2,3},1000,8);
+                denied();break;
+            }
+            case "concurrent_stop":{
+                visible();ControlScreenContext.Session s=CaptureService.session;s.setTracking(true,1000);
+                preview(s,red,1020,65);access.duringRead=()->s.setTracking(false,1030);
+                require(!tracking().getBoolean("enabled"),"Stop raced with observation receipt");break;
+            }
+            default:throw new AssertionError("Unrecognized fixture");
+        }
+    }
+}

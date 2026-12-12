@@ -49,11 +49,15 @@ final class AssistantCapabilities {
                 attempted++;
                 String pkg=app.getString("package");
                 JSONObject entry=new JSONObject().put("package",pkg).put("name",app.optString("name"));
+                if(app.has("nexus_library_access"))entry.put("nexus_library_access",app.getJSONObject("nexus_library_access"));
                 try{
                     JSONObject verified=AppBridge.capabilities(context,pkg);
                     if(verified.optBoolean("ok")&&verified.optBoolean("owner_approved")){
                         JSONArray offered=verified.getJSONArray("actions"),selected=new JSONArray();
-                        for(int i=0;i<offered.length()&&i<12;i++)selected.put(offered.getJSONObject(i));
+                        for(int i=0;i<offered.length()&&selected.length()<12;i++){
+                            JSONObject action=offered.getJSONObject(i);
+                            if(AppBridge.uniqueAction(offered,action.getString("name")))selected.put(action);
+                        }
                         entry.put("actions",selected).put("omitted_actions",offered.length()-selected.length())
                             .put("pack_version",verified.optInt("pack_version"))
                             .put("observed_at_ms",verified.optLong("observed_at_ms"));
@@ -111,11 +115,20 @@ final class AssistantCapabilities {
             !(object.opt("payload") instanceof JSONObject))return null;
         return object;
     }
+    /** Bind the internal proposal used by both assistant and cognitive dispatch.
+     * AppBridge rechecks this opaque authority against a fresh pack on invoke.
+     * Never refresh a stale caller pin or expose an approval epoch to the partner. */
     static void validate(Context context,JSONObject proposal)throws Exception{
+        if(!(proposal.opt("package") instanceof String)||!(proposal.opt("action") instanceof String))
+            throw new SecurityException("invalid_partner_identity");
         JSONObject pack=AppBridge.capabilities(context,proposal.getString("package"));
-        if(!pack.optBoolean("ok")||!pack.optBoolean("owner_approved"))throw new SecurityException("capability_not_verified");
-        JSONArray actions=pack.getJSONArray("actions");
-        for(int i=0;i<actions.length();i++)if(actions.getJSONObject(i).getString("name").equals(proposal.getString("action")))return;
-        throw new SecurityException("action_not_advertised");
+        if(!pack.optBoolean("ok")||!pack.optBoolean("owner_approved")||!pack.optBoolean("capabilities_available"))
+            throw new SecurityException("capability_not_verified");
+        if(!AppBridge.uniqueAction(pack.getJSONArray("actions"),proposal.getString("action")))
+            throw new SecurityException("action_not_uniquely_advertised");
+        String revision=pack.getString("authority_revision");
+        if(proposal.has("expected_authority_revision")&&!revision.equals(proposal.opt("expected_authority_revision")))
+            throw new SecurityException("signed_partner_contract_changed");
+        proposal.put("expected_authority_revision",revision);
     }
 }
