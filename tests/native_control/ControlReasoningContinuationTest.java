@@ -568,6 +568,72 @@ public final class ControlReasoningContinuationTest {
             check(row.getLong("attempts")==2&&calls.get()==1,"Recovery duplicated prior slice");
         }
     }
+    private static void discardOutage(File directory,String mode)throws Exception{
+        String id="erased-ack-"+mode,source="fixture-parent",conversation="fixture-ack";
+        boolean descendant=mode.equals("descendant")||mode.equals("independent");
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        AtomicInteger calls=new AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean fail=new java.util.concurrent.atomic.AtomicBoolean();
+        ControlCognitiveTasks.Codec original=codec();
+        ControlCognitiveTasks.Codec faulty=new ControlCognitiveTasks.Codec(){
+            public byte[] seal(byte[] bytes)throws Exception{
+                if(fail.get())throw new java.io.IOException("synthetic_ack_outage");
+                return original.seal(bytes);
+            }
+            public byte[] open(byte[] bytes)throws Exception{return original.open(bytes);}
+        };
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            if(e.taskId().equals(source))return fixture(1,true);
+            calls.incrementAndGet();entered.countDown();
+            if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Synthetic deletion wait timed out");
+            return fixture(1,true).put("late","erased-late-output");
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,faulty)){
+            JSONObject row=specification(id);
+            if(descendant){
+                tasks.submit(specification(source).put("conversationId",conversation));
+                row.put("dependencies",new JSONArray().put(source));
+            }else row.put("conversationId",conversation);
+            if(mode.equals("independent")){
+                row.put("retentionAuthority","fixture-independent");
+                tasks.setRetentionVerifier((candidate,c)->"fixture-independent".equals(candidate.opt("retentionAuthority")));
+            }
+            tasks.submit(row);start(tasks);check(entered.await(10,TimeUnit.SECONDS),"No pending holder");
+            check(!tasks.discardConversation(conversation).getBoolean("complete"),"Deletion acknowledged before actual stop");
+            fail.set(true);
+            if(mode.equals("still-active")){
+                boolean rejected=false;try{tasks.submit(specification("uncommitted"));}catch(java.io.IOException expected){rejected=true;}
+                fail.set(false);tasks.retryPersistence();
+                check(rejected&&tasks.task(id).getBoolean("workerActive")&&!tasks.discardConversation(conversation).getBoolean("complete"),
+                    "Retry purged a tombstone before the active holder stopped");
+            }
+            release.countDown();awaitNoWorkers(tasks);
+            if(!mode.equals("still-active")){
+                long revision=tasks.snapshot().getLong("revision");
+                check("durability_uncertain".equals(tasks.task(id).opt("reason")),"Failed acknowledgement was not visible");
+                if(mode.equals("rollback")){
+                    boolean rejected=false;try{tasks.retryPersistence();}catch(java.io.IOException expected){rejected=true;}
+                    check(rejected&&revision==tasks.snapshot().getLong("revision")
+                        &&"durability_uncertain".equals(tasks.task(id).opt("reason")),
+                        "Repeated outage published an uncommitted disposition");
+                }
+                fail.set(false);tasks.retryPersistence();
+            }
+            if(mode.equals("independent")){
+                check("dependency_input_deleted".equals(tasks.task(id).opt("reason"))&&!tasks.task(id).has("result"),
+                    "Retry discarded separate authority or published a late output");
+            }else check(tasks.snapshot().getJSONArray("tasks").length()==0,"Stopped tombstone survived a successful retry: "+mode);
+            String content=new String(original.open(Files.readAllBytes(new File(directory,"cognitive-tasks.sealed").toPath())),StandardCharsets.UTF_8);
+            check(!content.contains("erased-late-output")&&(mode.equals("independent")||!content.contains(id)),
+                "Recovered materialized store retained a removed worker or result");
+            check(tasks.discardConversation(conversation).getBoolean("complete"),"Deleted work never acknowledged on retry");
+        }finally{release.countDown();}
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,original)){
+            start(tasks);awaitNoWorkers(tasks);
+            check(calls.get()==1&&tasks.snapshot().getJSONArray("tasks").length()==(mode.equals("independent")?1:0),
+                "Restart changed a recovered deletion outcome");
+        }
+    }
     private static void failedCommit(File directory)throws Exception{
         AtomicInteger calls=new AtomicInteger();
         java.util.concurrent.atomic.AtomicBoolean fail=new java.util.concurrent.atomic.AtomicBoolean();
@@ -586,6 +652,9 @@ public final class ControlReasoningContinuationTest {
         },faulty)){
             start(tasks);tasks.submit(specification("outage"));JSONObject blocked=waitStopped(tasks,"outage");
             check("durability_uncertain".equals(blocked.optString("reason"))&&calls.get()==1&&!blocked.has("completedAt"),"Uncommitted handoff began a second invocation");
+            boolean rejected=false;try{tasks.retryPersistence();}catch(java.io.IOException expected){rejected=true;}
+            check(rejected&&"durability_uncertain".equals(tasks.task("outage").opt("reason"))&&calls.get()==1,
+                "A second failed seal exposed the uncommitted continuation as runnable");
             fail.set(false);tasks.retryPersistence();
             check(awaitState(tasks,"outage","completed").getLong("attempts")==2&&calls.get()==2,"Storage retry duplicated work");
         }
@@ -947,6 +1016,8 @@ public final class ControlReasoningContinuationTest {
         for(String mode:new String[]{"retention-scope","retention-replaced","retention-withdrawn","retention-changed","receipt-copy",
             "receipt-replaced","receipt-withdrawn","receipt-changed","receipt-typed","receipt-mixed","receipt-authorized",
             "receipt-unauthorized"})verifierLifetime(new File(base,mode),mode);
+        for(String mode:new String[]{"direct","descendant","rollback","still-active","independent"})
+            discardOutage(new File(base,"discard-outage-"+mode),mode);
         interruptedDeletion(new File(base,"lost-safe"),true);
         interruptedDeletion(new File(base,"lost-uncertain"),false);
         for(String mode:new String[]{"waiting","paused","resource","active","uncertain","legacy","approved"})

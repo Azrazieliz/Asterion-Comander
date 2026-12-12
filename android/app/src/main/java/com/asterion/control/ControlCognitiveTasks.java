@@ -369,8 +369,17 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public void retryPersistence()throws Exception{
         synchronized(this){
             if(closed)throw new IllegalStateException("task_scheduler_closed");
-            for(JSONObject task:tasks.values())if("running".equals(task.optString("status"))&&!active.containsKey(task.getString("id")))recoverInterrupted(task,"durability_interrupted");
-            persistLocked();persistenceProblem="";scheduleLocked();
+            // Recovery is itself a transaction. A second failed seal must
+            // expose neither an uncommitted outcome nor a runnable proof.
+            transactLocked(()->{
+                for(java.util.Iterator<JSONObject> it=tasks.values().iterator();it.hasNext();){
+                    JSONObject task=it.next();
+                    if(active.containsKey(task.getString("id")))continue;
+                    if(task.optBoolean("deletionPending",false))it.remove();
+                    else if("running".equals(task.opt("status")))recoverInterrupted(task,"durability_interrupted");
+                }
+            });
+            persistenceProblem="";scheduleLocked();
         }changed();
     }
     // The request sealed in the task store is the identity. Never hash the
@@ -838,7 +847,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         else task.put("status","blocked").put("reason","reconciliation_required");
     }
     private void mutateLocked(Change change)throws Exception{
-        if(!persistenceProblem.isEmpty())throw new IOException("task_store_unavailable");JSONObject before=state();long priorRevision=revision;
+        if(!persistenceProblem.isEmpty())throw new IOException("task_store_unavailable");
+        transactLocked(change);
+    }
+    private void transactLocked(Change change)throws Exception{
+        JSONObject before=state();long priorRevision=revision;
         try{change.apply();persistLocked();}catch(Exception failure){restoreState(before);revision=priorRevision;persistenceProblem="task_transition_not_durable";throw failure;}
     }
     private void persistLocked()throws Exception{

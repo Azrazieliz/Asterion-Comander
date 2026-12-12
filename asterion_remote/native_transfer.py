@@ -59,6 +59,16 @@ def _name(value: str) -> str:
         raise HTTPException(422,"Unsafe Android destination filename")
     return value
 
+def _require_android_name_extent(name: str) -> None:
+    # TransferStore.filename uses Java String.length(), not a code-point
+    # count. Apply its limit to new sends, not historical receipt readback.
+    try:
+        units=len(name.encode("utf-16-le"))//2
+    except UnicodeEncodeError as exc:
+        raise HTTPException(422,"Invalid character in Android destination filename") from exc
+    if units>180:
+        raise HTTPException(422,"Shorten the Android filename. Some characters count twice toward the 180-character limit.")
+
 def _pairing_key(paired:dict)->str:
     return hashlib.sha256(paired["token"].encode()).hexdigest()
 
@@ -755,6 +765,7 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
                 raise HTTPException(409,"Transfer request identity is bound to another source or pairing")
             # Same submission ID is a receipt lookup, never new work.
             return {"id":key,"status":prior["state"],"direction":"pc_to_phone"}
+        _require_android_name_extent(name)
         # Keep the active queue bounded; old results do not occupy worker slots.
         identity=(str(source.resolve()),name)
         for existing,active in _active_sources.items():

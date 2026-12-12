@@ -94,6 +94,7 @@ def _prepare(data,safe_path,pairing,max_upload):
             signature=transfer._admit_source(path)
             prepared=folder_operations.prepared_bundle_binding(path,raw,safe_path,signature)
             name=transfer._name(path.name)
+            transfer._require_android_name_extent(name)
             if name.casefold() in names:
                 raise HTTPException(409,"Duplicate destination filename in batch")
             names.add(name.casefold())

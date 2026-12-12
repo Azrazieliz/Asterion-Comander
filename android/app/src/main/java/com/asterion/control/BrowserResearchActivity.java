@@ -114,19 +114,33 @@ public final class BrowserResearchActivity extends Activity {
         if(rows.length()<2){status.setText("Pin at least two sources first.");return;}
         String[] names=new String[rows.length()];boolean[] checked=new boolean[rows.length()];
         for(int i=0;i<names.length;i++)names[i]="S"+(i+1)+" · "+rows.optJSONObject(i).optString("name");
-        new AlertDialog.Builder(this).setTitle("Select 2–4 sources").setMultiChoiceItems(names,checked,(d,i,on)->checked[i]=on)
-            .setPositiveButton("Continue",(d,w)->{
-                ArrayList<JSONObject> selected=new ArrayList<>();ArrayList<String> citations=new ArrayList<>();
-                for(int i=0;i<checked.length;i++)if(checked[i]){selected.add(rows.optJSONObject(i));citations.add("S"+(i+1));}
-                if(selected.size()<2||selected.size()>4){status.setText("Choose between two and four sources.");return;}
-                EditText term=new EditText(this);term.setHint("Literal comparison term");term.setSingleLine(true);term.setSaveEnabled(false);
-                new AlertDialog.Builder(this).setTitle("Compare captured evidence").setView(term)
-                    .setPositiveButton("Compare",(x,y)->compareSelected(selected,citations,term.getText().toString().strip()))
-                    .setNegativeButton("Cancel",null).show();
-            }).setNegativeButton("Cancel",null).show();
+        // Builder button callbacks dismiss even when validation returns early.
+        // Keep both corrections in their own dialog, before any source read.
+        AlertDialog picker=new AlertDialog.Builder(this).setTitle("Select 2–4 sources")
+            .setMultiChoiceItems(names,checked,(d,i,on)->checked[i]=on)
+            .setPositiveButton("Continue",null).setNegativeButton("Cancel",null).show();
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!alive||isFinishing()||!picker.isShowing())return;
+            ArrayList<JSONObject> selected=new ArrayList<>();ArrayList<String> citations=new ArrayList<>();
+            for(int i=0;i<checked.length;i++)if(checked[i]){selected.add(rows.optJSONObject(i));citations.add("S"+(i+1));}
+            if(selected.size()<2||selected.size()>4){
+                picker.setTitle("Choose 2–4 sources to continue");return;
+            }
+            picker.dismiss();
+            EditText term=new EditText(this);term.setHint("Literal comparison term");term.setSingleLine(true);term.setSaveEnabled(false);
+            AlertDialog editor=new AlertDialog.Builder(this).setTitle("Compare captured evidence").setView(term)
+                .setPositiveButton("Compare",null).setNegativeButton("Cancel",null).show();
+            editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+                if(!alive||isFinishing()||!editor.isShowing())return;
+                String value=term.getText().toString().strip();
+                if(value.isBlank()||value.length()>120||value.codePoints().anyMatch(Character::isISOControl)){
+                    term.setError("Enter 1–120 characters without control characters.");term.requestFocus();return;
+                }
+                editor.dismiss();compareSelected(selected,citations,value);
+            });
+        });
     }
     private void compareSelected(ArrayList<JSONObject> selected,ArrayList<String> citations,String term){
-        if(term.isBlank()||term.length()>120||term.codePoints().anyMatch(Character::isISOControl)){status.setText("Enter a valid comparison term.");return;}
         status.setText("Reading exact captured evidence…");
         io.execute(()->{
             try{

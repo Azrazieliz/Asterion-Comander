@@ -11,7 +11,7 @@ import subprocess
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient as ASGIClient
 
 from asterion_remote import native_routes, native_transfer, native_transfer_batch as batches
@@ -24,6 +24,59 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "android/app/src/main/java/com/asterion/control"
 HOST = ROOT / "tests/java/com/asterion/control"
 PHASE = "android_publication_phase"
+
+
+def test_batch_name_preflight_matches_the_actual_android_receiver(env, monkeypatch, tmp_path):
+    java = os.environ.get("JAVA") or shutil.which("java")
+    if not java:
+        pytest.skip("JDK 17+ required")
+    peer, safe, source, _, forward, _ = env
+    boundary, too_long = ("x" * n + "🎵.ogg" for n in (174, 175))
+    for name in (boundary, too_long):
+        (source / name).write_bytes(DATA["one.bin"])
+
+    # Run the real leaf check without constructing a service, storing a file
+    # on Android or opening a connection. Enforce it in the in-memory peer.
+    store = (SOURCE / "TransferStore.java").read_text(encoding="utf-8")
+    check = store[store.index("  private static String filename("):store.index("  synchronized JSONObject start(")]
+    probe = tmp_path / "WireNames.java"
+    probe.write_text("class WireNames {\n" + check + """
+        public static void main(String[] args) {
+            for(String name:args)try{filename(name);System.out.println("ok");}
+            catch(IllegalArgumentException rejected){System.out.println("refused");}
+        }
+    }
+    """, encoding="utf-8")
+    names = ("one.bin", boundary, too_long)
+    subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "17", "-target", "17",
+                    "-encoding", "UTF-8", "-proc:none", "-d", str(tmp_path), str(probe)],
+                   check=True, timeout=30)
+    verdict = subprocess.run([java, "-cp", str(tmp_path), "WireNames", *names], text=True,
+                             stdout=subprocess.PIPE, check=True, timeout=30).stdout.splitlines()
+    assert verdict == ["ok", "ok", "refused"]
+    accepted = {name for name, result in zip(names, verdict) if result == "ok"}
+    original = type(peer).__call__
+    starts = []
+
+    def receiver(self, request):
+        if request.url.path == "/transfer/start":
+            name = json.loads(request.content)["name"]
+            starts.append(name)
+            if name not in accepted:
+                return httpx.Response(400, json={"error": "Unsafe filename"})
+        return original(self, request)
+
+    monkeypatch.setattr(type(peer), "__call__", receiver)
+    refusal = None
+    try:
+        batches.start(forward("one.bin", too_long), safe)
+    except HTTPException as exc:
+        refusal = exc.status_code
+    assert refusal == 422 and not starts, (refusal, len(starts), len(peer.finished))
+    assert batches.status(BATCH) is None and not peer.finished
+    batches.start(forward(boundary), safe)
+    assert starts == [boundary] and batches.status(BATCH)["files_verified"] == 1
+    assert bytes(peer.received[peer.finished[0]]) == DATA["one.bin"]
 
 
 @pytest.fixture

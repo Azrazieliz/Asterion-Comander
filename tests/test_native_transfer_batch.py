@@ -324,6 +324,26 @@ def test_opposite_directions_keep_same_name_and_size_receipts_independent(env, m
     assert (source / name).read_bytes() == outgoing and (dest / name).read_bytes() == incoming
 
 
+def test_single_send_refuses_a_name_over_android_utf16_budget_before_queueing(env, monkeypatch):
+    peer, safe, source, _, _, _ = env
+    worker = Deferred()
+    monkeypatch.setattr(t, "_workers", worker)
+    ident = "7" * 32
+    # 180 code points but 181 Java String code units.
+    request = t.TransferRequest(request_id=ident, pc_path=str(source / "one.bin"), name="x" * 175 + "🎵.ogg")
+    with pytest.raises(HTTPException) as exc:
+        t.start_transfer(request, safe)
+    assert exc.value.status_code == 422
+    assert j.get_transfer_receipt(ident) is None and not worker.pending and not peer.started
+
+    # A previously admitted ID is still a receipt lookup, never new work.
+    j.save_transfer_receipt({"id": ident, "state": "outcome_unknown", "direction": "pc_to_phone",
+                             "source_key": t._source_key(source / "one.bin", request.name),
+                             "pairing_key": t._pairing_key(peer.pair), "android_name": request.name})
+    assert t.start_transfer(request, safe)["status"] == "outcome_unknown"
+    assert not worker.pending and not peer.started
+
+
 def test_batch_preflight_refuses_invalid_file_before_any_dispatch(env):
     peer,safe,source,_,forward,_=env
     with pytest.raises(HTTPException) as exc:b.start(forward("one.bin","missing.bin"),safe)
