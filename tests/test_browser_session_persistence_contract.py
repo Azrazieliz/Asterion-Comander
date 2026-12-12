@@ -612,6 +612,8 @@ class PartialSession {
 def test_completed_tab_keeps_its_history_and_restore_point_if_cookie_flush_fails(tmp_path):
     """Run the full finish callback, accepted history and checkpoint logic without loading a page."""
     source = SRC.read_text(encoding="utf-8")
+    visited = source[source.index("public void doUpdateVisitedHistory("):source.index("@Override public void onPageCommitVisible(")]
+    back_state = area(source, 'site.setContentDescription("Site information and protection");', '        if(url!=null) {')
     finish = source[source.index("public void onPageFinished("):source.index("        });\n        view.setWebChromeClient(")]
     tabs = source[source.index("private static final class BrowserTab {"):source.rindex("}")]
     visual = source[source.index("public void onPageCommitVisible("):source.index("@Override public void onReceivedError(")]
@@ -656,6 +658,12 @@ class PageFinish {
         WebView getSettings(){return this;}
         String getUserAgentString(){return "fixture";}
         String mode="normal",title="Chapter";
+        boolean earlier;
+        boolean canGoBack(){
+            if(mode.equals("backUnavailable"))throw new IllegalStateException("Back state unavailable");
+            return earlier;
+        }
+        void post(Runnable action){action.run();}
         int snapshots,urlReads;
         String getUrl(){
             urlReads++;
@@ -700,9 +708,40 @@ class PageFinish {
     int strip,toolbar,icons;
     void applyCosmetic(WebView web,String url){}
     void refreshTabs(){strip++;}
-    void refreshToolbar(){toolbar++;}
+    static class Back {
+        int draws;boolean enabled;float alpha;
+        void setEnabled(boolean value){enabled=value;draws++;}
+        void setAlpha(float value){alpha=value;}
+    }
+    final Back back=new Back();
+    void refreshToolbar(){toolbar++;BrowserTab tab=current();
+""" + back_state + """
+    }
     void rememberBookmarkIcon(BrowserTab ignored){icons++;}
-""" + tabs + commit + failure + session + history + flushing + visual + title + finish + """
+""" + tabs + commit + failure + session + history + flushing + visited + visual + title + finish + """
+    void checkSameAddressHistory(boolean earlier){
+        tab=current=new BrowserTab(new WebView(),null);tabs.add(tab);
+        tab.committedUrl=tab.pageUrl=tab.savedUrl=tab.completedRestoreUrl=PAGE;
+        tab.historyVisitKey="reviewed";tab.navigationEpoch=11;
+        tab.web.earlier=!earlier;refreshToolbar();
+        // Distinct entries can have the same location and no second page finish.
+        tab.web.earlier=earlier;doUpdateVisitedHistory(tab.web,PAGE,false);
+        if(back.enabled!=earlier||back.alpha!=(earlier?1f:0.4f))
+            throw new AssertionError("Back stayed "+(back.enabled?"enabled":"disabled")+" after same-address history change");
+        int draws=back.draws;tab.web.earlier=!earlier;
+        doUpdateVisitedHistory(tab.web,PAGE,true);
+        doUpdateVisitedHistory(new WebView(),PAGE,false);
+        tab.web.mode="mismatch";doUpdateVisitedHistory(tab.web,PAGE,false);
+        tab.web.mode="normal";current=new BrowserTab(new WebView(),null);tabs.add(current);
+        doUpdateVisitedHistory(tab.web,PAGE,false);
+        if(draws!=back.draws||back.enabled!=earlier)throw new AssertionError("Inactive callback changed Back");
+        current=tab;tab.web.mode="backUnavailable";doUpdateVisitedHistory(tab.web,PAGE,false);
+        if(back.enabled||back.alpha!=0.4f)throw new AssertionError("Unavailable history left Back enabled");
+        tab.web.mode="normal";tab.web.earlier=true;doUpdateVisitedHistory(tab.web,PAGE,false);
+        if(!back.enabled||back.alpha!=1f)throw new AssertionError("Fresh confirmed history did not restore Back");
+        if(tab.navigationEpoch!=11||!"reviewed".equals(tab.historyVisitKey)||!PAGE.equals(tab.completedRestoreUrl)
+            ||tab.visitPending||!prefs.isEmpty())throw new AssertionError("Same address created another visit or checkpoint");
+    }
     void checkLateTitle(String mode,String scenario)throws Exception{
         CookieManager.mode="normal";
         tab=current=new BrowserTab(new WebView(),null);tabs.add(tab);
@@ -808,6 +847,9 @@ class PageFinish {
     }
     public static void main(String[] args)throws Exception{
         List<String> failures=new ArrayList<>();
+        for(boolean earlier:List.of(true,false))
+            try{new PageFinish().checkSameAddressHistory(earlier);}
+            catch(AssertionError problem){failures.add(problem.getMessage());}
         for(String mode:List.of("liveUrl","liveTitle","recheck","mismatch"))
             for(String scenario:List.of("update","clear","erased","replaced"))
                 try{new PageFinish().checkLateTitle(mode,scenario);}

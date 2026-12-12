@@ -623,10 +623,23 @@ public final class BrowserActivity extends Activity {
         }catch(RuntimeException unavailable){return;}
         tab.title.observe(url,recorded,live);
     }
+    private void refreshBackAction(BrowserTab tab){
+        boolean enabled;
+        try{enabled=tab.web.canGoBack();}
+        catch(RuntimeException unavailable){enabled=false;}
+        if(current()!=tab)return;
+        back.setEnabled(enabled);
+        back.setAlpha(enabled?1f:0.4f);
+    }
     private boolean commitHistoryNavigation(BrowserTab tab,WebView web,String url){
         if(!tabs.contains(tab)||tab.committedUrl==null||!BrowserNavigationPolicy.confirmsHistoryNavigation(
             tab.committedUrl,url,web.getUrl(),currentHistoryUrl(web),tab.failedUrl(),false))return false;
-        if(url.equals(tab.committedUrl))return true;
+        if(url.equals(tab.committedUrl)){
+            // Same-address history entries can change the cursor without a
+            // page finish. Update Back only; this is not a new saved visit.
+            if(current()==tab&&web==tab.web)refreshBackAction(tab);
+            return true;
+        }
         tab.preview=null;tab.previewUrl=null;
         // A page can change its chapter or query before its first load
         // finishes. Update the address now, but keep the previous restore
@@ -1153,8 +1166,7 @@ public final class BrowserActivity extends Activity {
             ("https".equalsIgnoreCase(Uri.parse(url).getScheme())?
               (committed&&tab.web.getCertificate()!=null?"HTTPS":"Loading"):"HTTP")));
         site.setContentDescription("Site information and protection");
-        back.setEnabled(tab.web.canGoBack());
-        back.setAlpha(tab.web.canGoBack()?1f:0.4f);
+        refreshBackAction(tab);
         if(url!=null) {
             if(tab.privateProfile!=null){status.setText("Isolated private profile · "+tab.blocked.get()+" requests blocked");}
             else if(START.equals(url)){

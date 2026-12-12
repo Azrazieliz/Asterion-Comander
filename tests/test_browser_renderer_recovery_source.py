@@ -282,6 +282,7 @@ class RecoveryCheckpoint {
     void attachAddressToPage(){}
     void leaveAddressEdit(){}
     void refreshToolbar(){}
+    void refreshBackAction(BrowserTab tab){throw new AssertionError("A different route was treated as the same address");}
     void showTab(int i){}
     void persistTabs(){}
     void notice(String x){throw new AssertionError(x);}

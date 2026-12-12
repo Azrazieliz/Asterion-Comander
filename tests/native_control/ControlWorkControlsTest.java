@@ -20,6 +20,30 @@ public final class ControlWorkControlsTest {
         String actual=TaskControls.from(task).note(task);
         if(!actual.equals(expected))throw new AssertionError(task+" yielded "+actual);
     }
+    private static void dependencyLabels()throws Exception{
+        // A stopped dependent has no result; a parent needing review is
+        // neither completed nor a permanent failure of its dependents.
+        JSONObject stopped=row("blocked").put("operation","cognition.converse").put("objective","Count one.")
+            .put("attempts",0).put("workerActive",false).put("reason","dependency_unsatisfied")
+            .put("dependencies",new org.json.JSONArray().put("private-parent")).put("blockedBy","private-parent");
+        note(stopped,"A required task didn’t complete, so this task can’t proceed.");
+        expect(stopped,"","",true);
+        for(String[] pair:new String[][]{
+                {"dependency_unsatisfied","Required task incomplete"},
+                {"dependency_input_deleted","Required input deleted"},
+                {"reconciliation_required","Independent review needed"},
+                {"durability_uncertain","Save unconfirmed · Review needed"}}){
+            JSONObject item=pair[0].equals("dependency_unsatisfied")?stopped:row("blocked").put("objective","Count one.").put("reason",pair[0]);
+            String before=item.toString(),label=ControlCognitionActivity.linkedTaskLabel(item,0);
+            if(!label.equals("Blocked · "+pair[1]+" · Task 1 · Count one.")||!before.equals(item.toString())||item.has("result"))
+                throw new AssertionError("Wrong linked task state or invented result: "+label);
+        }
+        for(String status:new String[]{"queued","completed","cancelled"}){
+            JSONObject next=new JSONObject(stopped.toString()).put("status",status);
+            if(ControlCognitionActivity.linkedTaskLabel(next,0).contains("incomplete"))
+                throw new AssertionError("Old dependency reason overrode "+status);
+        }
+    }
     private static void receipts()throws Exception{
         for(String[] pair:new String[][]{{"pause","the pause request"},{"cancel","cancellation"},{"suspend","suspension"}}){
             String late="The calculation returned before "+pair[1]+" could take effect.";
@@ -145,6 +169,7 @@ public final class ControlWorkControlsTest {
     }
     public static void main(String[] args)throws Exception{
         pages();
+        dependencyLabels();
         receipts();
         nativeReceipts();
         savedProgress();

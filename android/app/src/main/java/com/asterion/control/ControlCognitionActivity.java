@@ -609,6 +609,8 @@ public final class ControlCognitionActivity extends Activity {
                 return "The outcome needs independent verification. Review the evidence before taking another action.";
             if("durability_uncertain".equals(reason))
                 return "The final state could not be saved. Review the evidence before taking another action.";
+            if("blocked".equals(status)&&"dependency_unsatisfied".equals(reason))
+                return "A required task didn’t complete, so this task can’t proceed.";
             if("blocked".equals(status)&&"dependency_input_deleted".equals(reason))
                 return "A required input was deleted. Start new work if you have a replacement you can use.";
             if("blocked".equals(status)&&"objective_completion_invalid".equals(reason))
@@ -704,9 +706,16 @@ public final class ControlCognitionActivity extends Activity {
     private DependencyPanel dependencyPanel;
     private void syncDependencies(){if(dependencyPanel!=null)dependencyPanel.bind(true);}
     private void closeDependencies(){if(dependencyPanel!=null)dependencyPanel.close();}
-    private static String linkedTaskLabel(JSONObject task,int row){
+    static String linkedTaskLabel(JSONObject task,int row){
         String status=switch(task.optString("status")){
-            case "queued","running","paused","blocked","completed","cancelled","failed","succeeded","canceled" -> human(task.optString("status"));
+            case "blocked" -> switch(task.optString("reason")){
+                case "dependency_unsatisfied" -> "Blocked · Required task incomplete";
+                case "dependency_input_deleted" -> "Blocked · Required input deleted";
+                case "reconciliation_required" -> "Blocked · Independent review needed";
+                case "durability_uncertain" -> "Blocked · Save unconfirmed · Review needed";
+                default -> "Blocked";
+            };
+            case "queued","running","paused","completed","cancelled","failed","succeeded","canceled" -> human(task.optString("status"));
             default -> "Status unknown";
         };
         String title=task.opt("objective") instanceof String s&&!s.isBlank()?s:"Objective unavailable";
