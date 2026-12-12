@@ -361,6 +361,7 @@ final class ControlAssistantMemory {
                 JSONObject entry=new JSONObject().put("id",m.id).put("role",m.role).put("text",m.text).put("state",m.state)
                     .put("omitted_context_messages",m.omittedContextMessages).put("omitted_reference_blocks",m.omittedReferenceBlocks)
                     .put("visual",m.visual).put("visual_evidence",m.visualEvidence)
+                    .put("native_task_id",m.nativeTaskId)
                     .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 AssistantActionRecord record=m.actionRecord;
@@ -436,6 +437,7 @@ final class ControlAssistantMemory {
                     loaded.sourceId=m.optString("source_id");loaded.sourceName=m.optString("source_name");loaded.sourceProject=m.optString("source_project");
                     loaded.visual=m.optBoolean("visual",false);
                     loaded.visualEvidence=m.optString("visual_evidence","");
+                    loaded.nativeTaskId=m.optString("native_task_id","");
                     if(loaded.visualEvidence.length()>2048)throw new IllegalStateException("invalid_visual_evidence");
                     JSONObject interfaceState=m.optJSONObject("interface_state");
                     if(interfaceState!=null)loaded.interfaceState=AssistantInterface.loadState(interfaceState);

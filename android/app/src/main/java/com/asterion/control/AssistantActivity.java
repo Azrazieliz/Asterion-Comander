@@ -123,6 +123,7 @@ public final class AssistantActivity extends Activity {
     private void showConversation(AssistantConversation target){
         cancelTextAttachment();
         session.conversation=target;session.status="";session.persistenceIssue="";
+        session.recoverNativeWork(this);
         rememberConversation(target);render();
     }
     private void syncComposer(AssistantConversation owner){

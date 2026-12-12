@@ -41,6 +41,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public interface MemoryEstimator{/** Upper reservation, or -1 when unknown. */long estimate(JSONObject request)throws Exception;}
     private interface Change{void apply()throws Exception;}
     private static final String SCHEMA="asterion.control.cognitive-tasks/1";
+    private static final String RESOURCE_RENEWAL_SCHEMA="asterion.control.resource-renewal/1";
+    private static final Set<String> RENEWABLE_GRANT_FIELDS=Set.of("work","steps","transitions","executionSteps","primitiveWork","memoryBytes","modelTurns");
     private final File directory,stateFile;
     private final Handler handler;
     private final Codec codec;
@@ -160,6 +162,71 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
     }
+    /** Renew only physical resources for a native computation which retained its
+     * exact cursor. A new grant cannot replace evidence, permissions or inputs,
+     * or convert a completed/failed/cancelled objective into new work. */
+    public JSONObject renewResourceGrant(String id,JSONObject renewal)throws Exception{
+        JSONObject result;synchronized(this){
+            ensureOpen();JSONObject task=requireTask(id);
+            if(renewal==null||!RESOURCE_RENEWAL_SCHEMA.equals(renewal.optString("schema")))
+                throw new IllegalArgumentException("unsupported_resource_renewal_schema");
+            for(java.util.Iterator<String> it=renewal.keys();it.hasNext();)
+                if(!Set.of("schema","grant","memoryBytes").contains(it.next()))throw new IllegalArgumentException("resource_renewal_cannot_change_computation");
+            JSONObject priorResult=task.optJSONObject("result"),checkpoint=task.getJSONObject("checkpoint");
+            if(active.containsKey(id)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl").isEmpty()||
+               !"blocked".equals(task.optString("status"))||!"resource-admission".equals(task.optString("blockKind"))||
+               !task.optBoolean("replaySafe",false)||!task.optString("operation").startsWith("cognition.")||
+               !Boolean.FALSE.equals(task.opt("objectiveComplete"))||priorResult==null||
+               !Boolean.FALSE.equals(priorResult.opt("objectiveComplete"))||!"suspended".equals(priorResult.optString("state"))||
+               !"resource-admission".equals(priorResult.optString("blockKind"))||
+               !priorResult.optBoolean("continuationInTaskCheckpoint",false)||checkpoint.length()==0)
+                throw new IllegalStateException("task_does_not_have_a_renewable_resource_continuation");
+            JSONObject request=copy(task.getJSONObject("request"));
+            JSONObject oldGrant=request.has("grant")?request.getJSONObject("grant"):new JSONObject(),grant=copy(oldGrant);
+            long priorMemory=task.optLong("memoryBytes",-1);
+            long memory=renewal.has("memoryBytes")?positiveResource(renewal.get("memoryBytes"),"memoryBytes"):priorMemory;
+            if(memory<=0)throw new IllegalArgumentException("positive_host_memory_reservation_required");
+            boolean changed=memory!=priorMemory;
+            if(renewal.has("grant")){
+                JSONObject additional=renewal.getJSONObject("grant");
+                for(java.util.Iterator<String> it=additional.keys();it.hasNext();){
+                    String field=it.next();if(!RENEWABLE_GRANT_FIELDS.contains(field))throw new IllegalArgumentException("unsupported_physical_grant_field:"+field);
+                    long value=positiveResource(additional.get(field),field);
+                    if(!sameResource(grant.opt(field),value))changed=true;
+                    grant.put(field,value);
+                }
+            }
+            if(!changed)throw new IllegalArgumentException("resource_grant_unchanged");
+            if(grant.has("memoryBytes")&&positiveResource(grant.get("memoryBytes"),"memoryBytes")>memory/4)
+                throw new IllegalArgumentException("native_memory_grant_requires_fourfold_host_reservation");
+            request.put("grant",grant).put("memory_bytes",memory);
+            long now=System.currentTimeMillis(),number=Math.addExact(task.optLong("resourceRenewals",0),1);
+            JSONObject receipt=new JSONObject().put("schema",RESOURCE_RENEWAL_SCHEMA).put("number",number)
+                .put("checkpointSha256",hex(MessageDigest.getInstance("SHA-256").digest(checkpoint.toString().getBytes(StandardCharsets.UTF_8))))
+                .put("previousMemoryBytes",priorMemory).put("memoryBytes",memory).put("previousGrant",copy(oldGrant)).put("grant",copy(grant))
+                .put("previousResult",copy(priorResult)).put("renewedAt",now).put("computationInputsUnchanged",true);
+            mutateLocked(()->{
+                task.put("request",request).put("memoryBytes",memory).put("memoryKnown",true)
+                    .put("resourceRenewals",number).put("resourceRenewal",receipt).put("status","queued")
+                    .put("reason","physical_grant_renewed").put("requestedControl","").put("updatedAt",now);
+                task.remove("result");task.remove("objectiveComplete");task.remove("blockKind");task.remove("blockedBy");task.remove("controlTooLate");
+            });
+            // This uses exactly the existing dependency, ownership and device
+            // admission path. A renewed reservation is not admission authority.
+            scheduleLocked();result=publicTask(tasks.get(id));
+        }changed();return result;
+    }
+    private static long positiveResource(Object value,String field){
+        if(!(value instanceof Number))throw new IllegalArgumentException("positive_integer_resource_required:"+field);
+        try{long exact=new java.math.BigDecimal(value.toString()).longValueExact();if(exact>0)return exact;}
+        catch(NumberFormatException|ArithmeticException invalid){}
+        throw new IllegalArgumentException("positive_integer_resource_required:"+field);
+    }
+    private static boolean sameResource(Object old,long value){
+        if(!(old instanceof Number))return false;
+        try{return new java.math.BigDecimal(old.toString()).compareTo(java.math.BigDecimal.valueOf(value))==0;}
+        catch(NumberFormatException invalid){return false;}
+    }
     /** A candidate's retention string alone cannot defeat conversation deletion.
      * The injected verifier must establish separate authority for every exception.
      * Active private data is scrubbed now; acknowledgement remains explicit. */
@@ -208,6 +275,40 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 .put("awaitingWorkers",awaiting).put("retained",exceptions).put("complete",awaiting.length()==0).put("tombstoneCommitted",true);
             scheduleLocked();
         }changed();return receipt;
+    }
+    /** Remove every retained computation depending on an explicitly revoked source. */
+    public JSONObject discardSource(String sourceId)throws Exception{
+        return discardSource(sourceId,sourceId);
+    }
+    JSONObject discardSource(String sourceId,String recoveryRoot)throws Exception{
+        if(sourceId==null||sourceId.isBlank())throw new IllegalArgumentException("source_id_required");
+        JSONObject receipt;synchronized(this){ensureOpen();Set<String> removed=new HashSet<>();
+            for(JSONObject task:tasks.values())if(evidenceReference(task,sourceId))removed.add(task.getString("id"));
+            boolean expanded;do{expanded=false;for(JSONObject task:tasks.values()){
+                String id=task.getString("id");if(removed.contains(id))continue;JSONArray deps=task.getJSONArray("dependencies");
+                for(int i=0;i<deps.length();i++)if(removed.contains(deps.getString(i))){removed.add(id);expanded=true;break;}
+            }}while(expanded);
+            JSONArray deleted=new JSONArray(),awaiting=new JSONArray();
+            mutateLocked(()->{for(String id:removed){JSONObject task=tasks.get(id);
+                if(active.containsKey(id)){task.put("deletionPending",true).put("requestedControl","cancel").put("reason","source_deletion_waiting_worker")
+                    .put("source_id",sourceId)
+                    .put("revokedEvidenceRoot",recoveryRoot)
+                    .put("objective","Deleted source task").put("request",new JSONObject()).put("checkpoint",new JSONObject())
+                    .put("operation","revoked").put("dependencies",new JSONArray());task.remove("result");task.remove("error");task.remove("retainedInputs");awaiting.put(id);}
+                else{tasks.remove(id);deleted.put(id);}
+            }});
+            receipt=new JSONObject().put("ok",true).put("sourceId",sourceId).put("deletedTasks",deleted).put("awaitingWorkers",awaiting).put("complete",awaiting.length()==0);
+            scheduleLocked();
+        }changed();return receipt;
+    }
+    private static boolean evidenceReference(Object value,String source)throws Exception{
+        if(value instanceof JSONObject){JSONObject object=(JSONObject)value;for(java.util.Iterator<String> it=object.keys();it.hasNext();){
+            String name=it.next();Object item=object.get(name);
+            if(java.util.Set.of("sourceId","source_id","source","sourceRoot","sources","source_ids","sourceRoots","sourceDependencies","sourceWork","sourceWorks","source_roots","source_works","evidence","utteranceSource","native_evidence_records","priorRecord","contextRecordId","predecessorContextRecord","record_ids","recordIds","revokedEvidenceRoot").contains(name)){
+                if(source.equals(item))return true;if(item instanceof JSONArray){JSONArray ids=(JSONArray)item;for(int i=0;i<ids.length();i++)if(source.equals(ids.opt(i)))return true;}}
+            if(evidenceReference(item,source))return true;
+        }}else if(value instanceof JSONArray){JSONArray array=(JSONArray)value;for(int i=0;i<array.length();i++)if(evidenceReference(array.get(i),source))return true;}
+        return false;
     }
     /** No uncertain external effect is replayed on an unsupported self-report. */
     public JSONObject reconcile(String id,JSONObject receipt,boolean rerunAuthorized)throws Exception{
@@ -277,6 +378,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             }changed();checkCancelled();
         }
         public boolean cancelled(){synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);return task==null||!task.optString("requestedControl","").isEmpty()||closed;}}
+        /** Save a completed pure native quantum before acknowledging suspension.
+         * This active execution owns the row; deletion cannot be undone. */
+        public void checkpointCompletedQuantum(JSONObject value)throws Exception{
+            synchronized(ControlCognitiveTasks.this){JSONObject task=requireTask(id);requireActive(task,this);
+                if(task.optBoolean("deletionPending",false))throw new Cancelled();
+                JSONObject detached=value==null?new JSONObject():copy(value);
+                mutateLocked(()->task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis()));
+            }changed();checkCancelled();
+        }
         public void checkCancelled()throws InterruptedException{
             synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);
                 if(task==null||task.optBoolean("deletionPending",false)||"cancel".equals(task.optString("requestedControl")))throw new Cancelled();

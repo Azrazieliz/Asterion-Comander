@@ -39,6 +39,7 @@ public class NativeControlKernel{
  public static CountDownLatch prepared=new CountDownLatch(0),releasePrepare=new CountDownLatch(0),blockingStarted=new CountDownLatch(1);public static boolean block;
  public static Set<String> cancelledIds=ConcurrentHashMap.newKeySet();public static AtomicInteger longExecutions=new AtomicInteger(),deletionProbeExecutions=new AtomicInteger(),cancellationProbeExecutions=new AtomicInteger();
  public static boolean available(){return true;}public static JSONObject availability(){return new JSONObject().put("available",true).put("fixture",true);}
+  static JSONObject callAuthenticatedContinuation(JSONObject request)throws Exception{return call(request);}
  public static void blockPrepare(){block=true;prepared=new CountDownLatch(1);releasePrepare=new CountDownLatch(1);}
  public static JSONObject call(JSONObject request)throws Exception{
  String op=request.optString("operation"),id=request.optString("requestId");
@@ -74,7 +75,7 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
         sources.append(str(target))
     base = ROOT / "android/app/src/main/java/com/asterion/control"
     sources += [str(base / (name + ".java")) for name in (
-        "ControlCognitionRuntime", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy"
+        "ControlCognitionRuntime", "ControlNativeCognition", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy"
     )]
     sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))
     classes = tmp_path / "classes"

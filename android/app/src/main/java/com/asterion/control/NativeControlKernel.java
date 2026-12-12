@@ -14,6 +14,7 @@ public final class NativeControlKernel {
     }
     private NativeControlKernel(){}
     private static native String invoke(String request);
+    private static native String invokeAuthenticatedContinuation(String request);
     public static boolean available(){return AVAILABLE;}
     public static JSONObject availability(){
         try{return new JSONObject().put("available",AVAILABLE).put("reason",AVAILABLE?"loaded":"native_runtime_not_packaged_or_linked:"+FAILURE)
@@ -22,7 +23,15 @@ public final class NativeControlKernel {
     }
     public static JSONObject call(JSONObject request)throws Exception{
         if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
-        JSONObject envelope=new JSONObject(invoke(request.toString()));
+        return result(invoke(request.toString()));
+    }
+    /** Only the trusted host adapter may resume state it authenticated or just produced. */
+    static JSONObject callAuthenticatedContinuation(JSONObject request)throws Exception{
+        if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
+        return result(invokeAuthenticatedContinuation(request.toString()));
+    }
+    private static JSONObject result(String encoded)throws Exception{
+        JSONObject envelope=new JSONObject(encoded);
         if(!envelope.optBoolean("ok",false))throw new IllegalStateException(envelope.optString("error","native_computation_failed"));
         Object value=envelope.opt("result");return value instanceof JSONObject?(JSONObject)value:new JSONObject().put("value",value);
     }

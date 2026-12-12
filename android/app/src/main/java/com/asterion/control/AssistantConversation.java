@@ -10,6 +10,7 @@ final class AssistantConversation {
         final String id,role;
         String text,state;
         String sourceId="",sourceName="",sourceProject="";
+        String nativeTaskId="";
         int omittedContextMessages=0,omittedReferenceBlocks=0;
         AssistantActionRecord actionRecord;
         AssistantInterfaceState interfaceState;

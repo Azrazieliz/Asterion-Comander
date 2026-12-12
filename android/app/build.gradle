@@ -123,6 +123,7 @@ def generateControlSelfSource = tasks.register('generateControlSelfSource', Exec
   def repo = rootProject.projectDir.parentFile
   inputs.files(fileTree(new File(repo, 'native/control-intelligence/src')) { include '**/*.rs' },
     fileTree(new File(repo, 'shared/asterion-files/native/src')) { include '**/*.rs' },
+    fileTree(new File(repo, 'shared/asterion-files/asterion')) { include '**/*.py' },
     fileTree(file('src/main/java')) { include '**/*.java' }, controlSelfSourceTool,
     new File(repo, 'docs/control-native-intelligence/OWNER_REQUIREMENTS.md'),
     new File(repo, 'docs/control-native-intelligence/REQUIREMENTS.json'),
