@@ -1,0 +1,65 @@
+name: Isolated Pro01 and Dot79 host verification
+on:
+  push:
+    branches:
+      - integration/pro01-dot79-ci-20261212
+    paths:
+      - .github/workflows/control-pro01-dot79-isolated.yml
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4bc8b1897d083db13902fe9e99870b0b0244e702
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Identify exact source
+        run: |
+          set -eux
+          test "$(git rev-parse HEAD)" = "4bc8b1897d083db13902fe9e99870b0b0244e702"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git rev-parse HEAD HEAD^{tree}
+          java -version
+          javac -version
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 --version
+          rustc +1.100.1 --version
+          echo "CONTROL_JSON_JAR=$RUNNER_TEMP/control-json.jar" >> "$GITHUB_ENV"
+          echo "ASTERION_JSON_JAR=$RUNNER_TEMP/control-json.jar" >> "$GITHUB_ENV"
+          curl --fail --location --silent --show-error https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar --output "$RUNNER_TEMP/control-json.jar"
+          sha256sum "$RUNNER_TEMP/control-json.jar"
+      - name: Combined native regression and shared library build
+        run: |
+          set -euxo pipefail
+          cargo +1.100.1 test --locked --manifest-path native/control-intelligence/Cargo.toml -j 2
+          cargo +1.100.1 build --locked --manifest-path native/control-intelligence/Cargo.toml --lib --bin control-kernel -j 2
+          lib="$PWD/native/control-intelligence/target/debug/libcontrol_intelligence.so"
+          sha256sum "$lib" "$PWD/native/control-intelligence/target/debug/control-kernel"
+          echo "CONTROL_NATIVE_LIBRARY=$lib" >> "$GITHUB_ENV"
+      - name: Actual JNI with one shared library
+        run: |
+          set -eux
+          mkdir -p "$RUNNER_TEMP/control-evidence"
+          for harness in ControlRuntimeNativeJniTest ControlCognitionContinuationJniTest ControlCognitiveResourceRenewalTest; do
+            python scripts/run_control_runtime_jni.py --library "$CONTROL_NATIVE_LIBRARY" --java "$(command -v java)" --javac "$(command -v javac)" --json-jar "$CONTROL_JSON_JAR" --harness "$harness" --report "$RUNNER_TEMP/control-evidence/$harness.json"
+          done
+          python tests/native_control/test_elysium_character.py "$CONTROL_NATIVE_LIBRARY"
+          sha256sum "$CONTROL_NATIVE_LIBRARY"
+      - name: Retained host regressions
+        run: |
+          set -eux
+          python -m pip install pytest
+          python -m pytest -ra tests/native_control/test_ControlRuntimeIntegration.py tests/native_control/test_cognitive_store.py tests/native_control/test_cognitive_store_paging.py tests/native_control/test_cognitive_tasks.py tests/native_control/test_cognitive_resource_renewal.py tests/native_control/test_elysium_character.py
+      - name: Exact source unchanged
+        if: always()
+        run: |
+          git rev-parse HEAD HEAD^{tree}
+          git status --porcelain --untracked-files=no
+          test -z "$(git status --porcelain --untracked-files=no)"
