@@ -194,12 +194,19 @@ public final class VoiceDialogueService extends Service {
   private volatile boolean pendingRestored=false;
   private final VoiceNativeAssistant nativeAssistant=new VoiceNativeAssistant();
   private volatile boolean nativeVoiceBusy=false;
+  private enum QuietSetting {
+    OFF,ON,UNVERIFIED;
+    String suppression(boolean began){
+      return (began?"interrupted_quiet":"suppressed_quiet")+(this==UNVERIFIED?"_unverified":"");
+    }
+  }
   private SharedPreferences presenceSettings;
-  private boolean quietForNativeReply,nativeResponseReviewRequired;
+  private boolean quietObserverReady,nativeResponseReviewRequired;
+  private QuietSetting quietForNativeReply=QuietSetting.OFF;
   private volatile String nativeResponseStatus="none";
   private String nativeReadbackId="",nativeReadbackStatus="none";
   private final SharedPreferences.OnSharedPreferenceChangeListener quietChange=(settings,key)->{
-    if((key==null||"quiet".equals(key))&&quietMode())suppressNativeReadback();
+    if(key==null||"quiet".equals(key))suppressNativeReadbackIfNeeded();
   };
   static boolean nativeOwnerRoute(Context c){
     return !"chatgpt".equals(c.getSharedPreferences("voice_style",MODE_PRIVATE)
@@ -562,8 +569,14 @@ public final class VoiceDialogueService extends Service {
     naturalRate=Math.max(0.85f,Math.min(1.15f,saved.getFloat("rate",0.96f)));
     naturalPitch=Math.max(0.90f,Math.min(1.10f,saved.getFloat("pitch",1.00f)));
     super.onCreate();
-    presenceSettings=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
-    presenceSettings.registerOnSharedPreferenceChangeListener(quietChange);
+    try{
+      presenceSettings=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
+      presenceSettings.registerOnSharedPreferenceChangeListener(quietChange);
+      quietObserverReady=true;
+    }catch(RuntimeException unavailable){
+      // A one-time read cannot protect a reply from later Quiet changes.
+      quietObserverReady=false;
+    }
     pendingOwnerSpeech=PendingVoiceStore.restore(this);
     pendingRestored=!pendingOwnerSpeech.isEmpty();
     if(pendingRestored){
@@ -983,7 +996,7 @@ public final class VoiceDialogueService extends Service {
   private boolean currentPlayback(String id,String token){
     if(!"speaking".equals(phase)||!playback.current(token)||!withinDeadline(id))return false;
     // The preference may have changed before its main-thread observer runs.
-    if(id.equals(nativeReadbackId)&&quietMode()){suppressNativeReadback();return false;}
+    if(id.equals(nativeReadbackId)&&suppressNativeReadbackIfNeeded())return false;
     return true;
   }
   private synchronized void speechStarted(String id,String token,long observedAt){
@@ -1513,9 +1526,10 @@ public final class VoiceDialogueService extends Service {
     }
     refreshVoiceNotification();
   }
-  private boolean quietMode(){
-    try{return presenceSettings==null||presenceSettings.getBoolean("quiet",false);}
-    catch(ClassCastException invalid){return true;}
+  private QuietSetting quietSetting(){
+    if(!quietObserverReady||presenceSettings==null)return QuietSetting.UNVERIFIED;
+    try{return presenceSettings.getBoolean("quiet",false)?QuietSetting.ON:QuietSetting.OFF;}
+    catch(RuntimeException unavailable){return QuietSetting.UNVERIFIED;}
   }
   private void finishNativeReadback(String status){
     if(nativeReadbackId.isEmpty())return;
@@ -1523,25 +1537,29 @@ public final class VoiceDialogueService extends Service {
   }
   /** Quiet applies only to automatic readback, not an explicit Talk, TEST,
    * standalone speaker request or the owner's separate wake preference. */
-  private synchronized void suppressNativeReadback(){
-    if(active!=this||ownerStopping)return;
-    if(nativeVoiceBusy)quietForNativeReply=true; // Never replay on leaving quiet.
-    if(nativeReadbackId.isEmpty()||!nativeReadbackId.equals(questionId)||!speakOnly)return;
+  private synchronized boolean suppressNativeReadbackIfNeeded(){
+    if(active!=this||ownerStopping)return true;
+    QuietSetting quiet=quietSetting();
+    if(quiet==QuietSetting.OFF)return false;
+    // Keep the first blocker for this response. Recovery must not replay it.
+    if(nativeVoiceBusy&&quietForNativeReply==QuietSetting.OFF)quietForNativeReply=quiet;
+    if(nativeReadbackId.isEmpty()||!nativeReadbackId.equals(questionId)||!speakOnly)return true;
     // Retire local callbacks immediately, but do not claim that Android
     // stopped an already submitted utterance if the engine refused the stop.
     clearDeadline();
-    boolean stopped=stopPlayback(speakerPlaybackStarted?"interrupted_quiet":"suppressed_quiet");
+    boolean stopped=stopPlayback(quiet.suppression(speakerPlaybackStarted));
     speakOnly=false;
     state("ready",stopped?"":STOP_UNCONFIRMED);
     refreshVoiceNotification();
+    return true;
   }
   private synchronized void presentNativeReply(String text,boolean review,String responseLocale){
     lastVoiceDispatch="native_response_completed";
     if(ownerStopping||active!=this){nativeReadbackStatus="interrupted";return;}
-    boolean quiet=quietForNativeReply||quietMode();
+    QuietSetting quiet=quietForNativeReply==QuietSetting.OFF?quietSetting():quietForNativeReply;
     if(!"native_generating".equals(phase)){
       // An explicit foreground turn took the speaker while text was prepared.
-      nativeReadbackStatus=quiet?"suppressed_quiet":"suppressed_foreground";
+      nativeReadbackStatus=quiet==QuietSetting.OFF?"suppressed_foreground":quiet.suppression(false);
       // If the speaker settled first, the outstanding native claim blocked
       // its normal wake retry. Only the last owner to finish may schedule it.
       // startAmbient rechecks both the current turn and permission at delivery.
@@ -1552,14 +1570,14 @@ public final class VoiceDialogueService extends Service {
       return;
     }
     state("ready","");
-    if(quiet){nativeReadbackStatus="suppressed_quiet";return;}
+    if(quiet!=QuietSetting.OFF){nativeReadbackStatus=quiet.suppression(false);return;}
     String spoken=VoiceReplyPolicy.speech(text,review,responseLocale);
     try{
       if(spoken.isBlank())throw new IllegalStateException("No localized spoken preview");
       JSONObject queued=sayOnly(spoken,responseLocale);
       nativeReadbackId=queued.getString("speech_id");
       nativeReadbackStatus="queued";
-      if(quietMode())suppressNativeReadback();
+      suppressNativeReadbackIfNeeded();
     }catch(Exception failure){
       nativeReadbackStatus="failed";
       state("failed","Native response saved in assistant; speech playback unavailable");
@@ -1618,7 +1636,7 @@ public final class VoiceDialogueService extends Service {
       }
       final String dispatchClaim=claim;
       nativeVoiceBusy=true;
-      quietForNativeReply=quietMode();nativeResponseReviewRequired=false;
+      quietForNativeReply=quietSetting();nativeResponseReviewRequired=false;
       nativeResponseStatus="none";nativeReadbackStatus="none";
       pendingVoiceState("native_generating","Native assistant is preparing a response");
       boolean submitted=nativeAssistant.submit(this,spoken,responseLocale,new VoiceNativeAssistant.Listener(){
@@ -1875,7 +1893,9 @@ public final class VoiceDialogueService extends Service {
   }
   @Override public void onDestroy(){
     requestAudioStop();
-    if(presenceSettings!=null)presenceSettings.unregisterOnSharedPreferenceChangeListener(quietChange);
+    quietObserverReady=false;
+    if(presenceSettings!=null)try{presenceSettings.unregisterOnSharedPreferenceChangeListener(quietChange);}
+    catch(RuntimeException unavailable){/* Remaining voice teardown must still run. */}
     if(active==this)active=null;
     nativeAssistant.interrupt();nativeVoiceBusy=false;
     if(unlockedReceiver!=null){

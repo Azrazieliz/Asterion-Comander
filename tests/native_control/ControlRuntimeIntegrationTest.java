@@ -49,8 +49,8 @@ public final class ControlRuntimeIntegrationTest {
         protected void engineInit(AlgorithmParameterSpec parameters,SecureRandom random){alias=((android.security.keystore.KeyGenParameterSpec)parameters).alias;}
         protected SecretKey engineGenerateKey(){byte[] bytes=new byte[32];random.nextBytes(bytes);SecretKey key=new SecretKeySpec(bytes,"AES");KEYS.put(alias,key);return key;}
     }
-    private static JSONObject specification(String id,String operation)throws Exception{return new JSONObject().put("id",id).put("objective","Orchestrate "+id).put("request",new JSONObject().put("operation",operation));}
-    private static JSONObject task(ControlCognitionRuntime runtime,String id)throws Exception{
+    static JSONObject specification(String id,String operation)throws Exception{return new JSONObject().put("id",id).put("objective","Orchestrate "+id).put("request",new JSONObject().put("operation",operation));}
+    static JSONObject task(ControlCognitionRuntime runtime,String id)throws Exception{
         JSONArray tasks=runtime.snapshot().getJSONArray("tasks");for(int i=0;i<tasks.length();i++)if(tasks.getJSONObject(i).getString("id").equals(id))return tasks.getJSONObject(i);return null;
     }
     private static JSONObject awaitState(ControlCognitionRuntime runtime,String id,String target)throws Exception{
@@ -63,7 +63,7 @@ public final class ControlRuntimeIntegrationTest {
     private static JSONObject atom(String name)throws Exception{
         return new JSONObject().put("predicate",name).put("args",new JSONArray()).put("negative",false);
     }
-    private static JSONObject reasoning(String id)throws Exception{
+    static JSONObject reasoning(String id)throws Exception{
         JSONObject spec=specification(id,id.equals("counter")?"reasoning.counterfactual":"reasoning.deduce");
         JSONObject fact=new JSONObject().put("id","f").put("atom",atom("start"))
             .put("source",new JSONObject().put("kind","observation").put("id","fixture"));
@@ -75,7 +75,7 @@ public final class ControlRuntimeIntegrationTest {
             .put("rules",rules).put("queries",new JSONArray().put(atom("done")));
         return spec;
     }
-    private static final class Slices implements NativeControlKernel.ReasoningFixture{
+    static final class Slices implements NativeControlKernel.ReasoningFixture{
         final java.util.List<JSONObject> calls=new java.util.concurrent.CopyOnWriteArrayList<>();
         final java.util.concurrent.CountDownLatch entering=new java.util.concurrent.CountDownLatch(1),release=new java.util.concurrent.CountDownLatch(1);
         public JSONObject slice(JSONObject request)throws Exception{
@@ -121,7 +121,7 @@ public final class ControlRuntimeIntegrationTest {
             return report;
         }
     }
-    private static int successCount(ControlCognitionRuntime runtime,String project)throws Exception{
+    static int successCount(ControlCognitionRuntime runtime,String project)throws Exception{
         JSONObject records=runtime.snapshot().getJSONObject("records");int successes=0;
         for(java.util.Iterator<String> it=records.keys();it.hasNext();){
             JSONObject row=records.getJSONObject(it.next());

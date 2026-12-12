@@ -650,7 +650,7 @@ public final class AssistantActivity extends Activity {
             OwnerWorkspace options=new OwnerWorkspace(this,"Conversation settings");
             options.row("edit","Rename",session.conversation.title,()->{options.dialog.dismiss();if(managementCurrent(review))rename();});
             options.row("storage","Project",session.conversation.project,()->{options.dialog.dismiss();if(managementCurrent(review))changeProject();});
-            options.row("settings","Delete conversation","Remove only this conversation",()->{options.dialog.dismiss();if(managementCurrent(review))deleteConversation();});options.show();
+            options.row("settings","Delete conversation","Remove this chat and dependent work",()->{options.dialog.dismiss();if(managementCurrent(review))deleteConversation();});options.show();
         }));
         drawer.setContentView(shell);shell.setFocusableInTouchMode(true);shell.requestFocus();drawer.show();
         if(drawer.getWindow()!=null){android.view.Window window=drawer.getWindow();window.setGravity(Gravity.START|Gravity.TOP);
@@ -702,7 +702,7 @@ public final class AssistantActivity extends Activity {
         if(!idle())return;
         AssistantConversation.Review review=session.conversation.review();
         new AlertDialog.Builder(this).setTitle("Delete this conversation?")
-            .setMessage("This conversation and its unsent draft will be removed. Saved memories and imported project files are kept.")
+            .setMessage("This removes the chat, its unsent draft and tasks that rely on it. Memories supported only by this chat are removed too. Separately saved memories and imported project files stay.")
             .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
                 if(!managementCurrent(review))return;
                 if(session.deleteReviewedConversation(this,review)){

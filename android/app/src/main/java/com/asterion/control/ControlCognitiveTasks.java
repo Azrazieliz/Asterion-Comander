@@ -60,6 +60,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private long revision,dispatchTurn;
     private boolean closed,leaseReleased,executionAvailable;
     private String persistenceProblem="";
+    private boolean retryableWrite;
+    private Runnable storageWake;
+    private byte[] lastSealDigest;
     private volatile Runnable observer;
     private volatile ReceiptVerifier receiptVerifier;
     private volatile RetentionVerifier retentionVerifier;
@@ -99,6 +102,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         // Opening private state is not authority to start recovered work.
     }
     public void setObserver(Runnable observer){this.observer=observer;}
+    synchronized void setStorageWake(Runnable wake){storageWake=wake;}
+    synchronized boolean storageBlocked(){return !persistenceProblem.isEmpty();}
+    synchronized boolean transientWritePending(){return !closed&&retryableWrite&&storageBlocked()&&active.isEmpty();}
     public synchronized void setReceiptVerifier(ReceiptVerifier verifier){receiptVerifier=verifier;}
     public synchronized void setRetentionVerifier(RetentionVerifier verifier){retentionVerifier=verifier;}
     public void setMemoryEstimator(MemoryEstimator estimator){memoryEstimator=estimator;}
@@ -152,21 +158,36 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public JSONObject pause(String id)throws Exception{return requestControl(id,"pause");}
     public JSONObject cancel(String id)throws Exception{return requestControl(id,"cancel");}
     private JSONObject requestControl(String id,String control)throws Exception{
-        JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
-            // Pausing an objective that already stopped for missing evidence
-            // must not turn a later resume into a retry of the same evidence.
-            boolean evidenceBlocked="blocked".equals(task.optString("status"))&&!runnableContinuation(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
-            // A normal pause/cancel acknowledgement cannot settle an unknown
-            // outcome. Preserve the checkpoint for independently verified reconciliation.
-            boolean reconciliationBlocked="blocked".equals(task.optString("status"))&&"reconciliation_required".equals(task.optString("reason"));
-            if(!terminal(task)&&!reconciliationBlocked&&!(evidenceBlocked&&"pause".equals(control)))mutateLocked(()->{
-                task.remove("readySinceTurn");
-                if(active.containsKey(id)){
-                    if(!"cancel".equals(task.optString("requestedControl")))task.put("requestedControl",control).put("reason",control+"_requested");
-                }else task.put("status","pause".equals(control)?"paused":"cancelled").put("reason","owner_"+control).put("requestedControl","");
-                task.put("updatedAt",System.currentTimeMillis());
-            });scheduleLocked();result=publicTask(tasks.get(id));
+        JSONObject result;
+        synchronized(this){
+            try{requestControlLocked(id,control);}
+            catch(Exception failure){
+                // An owner stop that did not seal cannot be acknowledged. Do not
+                // automatically replay its prior proof during this outage.
+                JSONObject target=tasks.get(id);
+                if(retryableWrite&&target!=null&&!terminal(target)&&!target.optBoolean("deletionPending",false)){
+                    retryableWrite=false;persistenceProblem="task_stop_not_durable";
+                }
+                throw failure;
+            }
+            scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
+    }
+    private void requestControlLocked(String id,String control)throws Exception{
+        ensureOpen();JSONObject task=requireTask(id);
+        // Pausing an objective that already stopped for missing evidence
+        // must not turn a later resume into a retry of the same evidence.
+        boolean evidenceBlocked="blocked".equals(task.optString("status"))&&!runnableContinuation(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+        // A normal pause/cancel acknowledgement cannot settle an unknown
+        // outcome. Preserve the checkpoint for independently verified reconciliation.
+        boolean reconciliationBlocked="blocked".equals(task.optString("status"))&&"reconciliation_required".equals(task.optString("reason"));
+        if(!terminal(task)&&!reconciliationBlocked&&!(evidenceBlocked&&"pause".equals(control)))mutateLocked(()->{
+            task.remove("readySinceTurn");
+            if(active.containsKey(id)){
+                if(!"cancel".equals(task.optString("requestedControl")))task.put("requestedControl",control).put("reason",control+"_requested");
+            }else task.put("status","pause".equals(control)?"paused":"cancelled").put("reason","owner_"+control).put("requestedControl","");
+            task.put("updatedAt",System.currentTimeMillis());
+        });
     }
     public JSONObject resume(String id)throws Exception{
         JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
@@ -486,24 +507,49 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
         return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("tasks",rows).put("running",active.size())
             .put("queued",queued).put("blocked",blocked).put("completed",completed).put("workerLimit",workerLimit)
-            .put("closed",closed).put("executionAvailable",executionAvailable).put("health",copy(health)).put("persistenceProblem",persistenceProblem);
+            .put("closed",closed).put("executionAvailable",executionAvailable).put("health",copy(health))
+            .put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
     }
     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
     public void retryPersistence()throws Exception{
         synchronized(this){
             if(closed)throw new IllegalStateException("task_scheduler_closed");
-            // Recovery is itself a transaction. A second failed seal must
-            // expose neither an uncommitted outcome nor a runnable proof.
-            transactLocked(()->{
-                for(java.util.Iterator<JSONObject> it=tasks.values().iterator();it.hasNext();){
-                    JSONObject task=it.next();
-                    if(active.containsKey(task.getString("id")))continue;
-                    if(task.optBoolean("deletionPending",false))it.remove();
-                    else if("running".equals(task.opt("status")))recoverInterrupted(task,"durability_interrupted");
-                }
-            });
-            persistenceProblem="";scheduleLocked();
+            recoverStoreLocked();scheduleLocked();
         }changed();
+    }
+    // A maintenance recovery never opens admission. The host must first
+    // reconcile any pending deletions and recheck actual availability.
+    synchronized boolean recoverTransientWrite()throws Exception{
+        if(!transientWritePending())return false;
+        recoverStoreLocked();executionAvailable=false;return true;
+    }
+    private void recoverStoreLocked()throws Exception{
+        boolean unchanged;
+        try{unchanged=sealUnchanged();}
+        catch(Exception unreadable){persistenceProblem="task_seal_unreadable";retryableWrite=false;throw unreadable;}
+        if(!unchanged){persistenceProblem="task_seal_changed";retryableWrite=false;throw new IOException(persistenceProblem);}
+        // Recovery is itself a transaction. A second failed seal must
+        // expose neither an uncommitted outcome nor a runnable proof.
+        transactLocked(()->{
+            for(java.util.Iterator<JSONObject> it=tasks.values().iterator();it.hasNext();){
+                JSONObject task=it.next();
+                if(active.containsKey(task.getString("id")))continue;
+                if(task.optBoolean("deletionPending",false))it.remove();
+                else if("running".equals(task.opt("status")))recoverInterrupted(task,"durability_interrupted");
+            }
+        });
+        persistenceProblem="";retryableWrite=false;
+    }
+    private boolean sealUnchanged()throws Exception{
+        java.nio.file.Path path=stateFile.toPath();
+        if(lastSealDigest==null)return Files.notExists(path,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        if(!Files.isRegularFile(path,java.nio.file.LinkOption.NOFOLLOW_LINKS))return false;
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");
+        try(java.io.InputStream stream=Files.newInputStream(path)){
+            byte[] buffer=new byte[8192];int count;
+            while((count=stream.read(buffer))!=-1)digest.update(buffer,0,count);
+        }
+        return MessageDigest.isEqual(lastSealDigest,digest.digest());
     }
     // The request sealed in the task store is the identity. Never hash the
     // worker's detached copy after it receives requestId or resume metadata.
@@ -959,8 +1005,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 }else if(execution.invoked&&!task.optBoolean("replaySafe",false))task.put("status","blocked").put("reason","reconciliation_required").put("error",error.getClass().getSimpleName());
                 else{task.put("status","failed").put("reason","computation_failed").put("error",error.getClass().getSimpleName());if(error instanceof ComputationFailed)task.put("result",((ComputationFailed)error).result);}
                 task.put("requestedControl","").put("updatedAt",now);
-            });}catch(Exception durableFailure){persistenceProblem="task_transition_not_durable";}finally{execution.deletions.clear();active.remove(execution.id);}
-            try{scheduleLocked();}catch(Exception durableFailure){persistenceProblem="task_transition_not_durable";}if(closed&&active.isEmpty())releaseLease();
+            });}catch(Exception durableFailure){if(persistenceProblem.isEmpty())persistenceProblem="task_transition_not_durable";}finally{execution.deletions.clear();active.remove(execution.id);}
+            try{scheduleLocked();}catch(Exception durableFailure){if(persistenceProblem.isEmpty())persistenceProblem="task_transition_not_durable";}if(closed&&active.isEmpty())releaseLease();
         }changed();
     }
     private boolean conflicts(JSONObject candidate)throws Exception{
@@ -1028,19 +1074,34 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(!persistenceProblem.isEmpty())throw new IOException("task_store_unavailable");
         transactLocked(change);
     }
+    private static boolean temporaryWrite(Exception failure){
+        if(failure instanceof java.io.SyncFailedException||failure instanceof java.io.InterruptedIOException)return true;
+        // Never retry generic, access, integrity, key or input failures.
+        if(failure.getClass()!=java.nio.file.FileSystemException.class)return false;
+        String reason=((java.nio.file.FileSystemException)failure).getReason();
+        return "Resource temporarily unavailable".equals(reason)||"Device or resource busy".equals(reason)
+            ||"No space left on device".equals(reason)||"Too many open files".equals(reason);
+    }
     private void transactLocked(Change change)throws Exception{
-        JSONObject before=state();long priorRevision=revision;
-        try{change.apply();persistLocked();}catch(Exception failure){restoreState(before);revision=priorRevision;persistenceProblem="task_transition_not_durable";throw failure;}
+        JSONObject before=state();long priorRevision=revision;boolean writing=false;
+        try{change.apply();writing=true;persistLocked();}
+        catch(Exception failure){
+            restoreState(before);revision=priorRevision;persistenceProblem="task_transition_not_durable";
+            retryableWrite=writing&&temporaryWrite(failure);
+            if(retryableWrite&&storageWake!=null)try{storageWake.run();}catch(RuntimeException ignored){}
+            throw failure;
+        }
     }
     private void persistLocked()throws Exception{
         long next=revision+1;JSONObject content=state();content.put("revision",next);byte[] plain=content.toString().getBytes(StandardCharsets.UTF_8);
         JSONObject envelope=new JSONObject().put("sha256",hex(MessageDigest.getInstance("SHA-256").digest(plain))).put("content",new String(plain,StandardCharsets.UTF_8));
         byte[] sealed=codec.seal(envelope.toString().getBytes(StandardCharsets.UTF_8));if(sealed==null||sealed.length==0)throw new IOException("empty_encrypted_task_transaction");
+        byte[] pin=MessageDigest.getInstance("SHA-256").digest(sealed);
         File pending=new File(directory,"cognitive-tasks.pending");try(FileOutputStream output=new FileOutputStream(pending)){output.write(sealed);output.getFD().sync();}
         try{Files.move(pending.toPath(),stateFile.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
         catch(AtomicMoveNotSupportedException unavailable){if(!pending.renameTo(stateFile))throw new IOException("atomic_task_installation_unavailable",unavailable);}
         try(FileChannel parent=FileChannel.open(directory.toPath(),StandardOpenOption.READ)){parent.force(true);}catch(IOException unsupportedDirectorySync){}
-        revision=next;
+        lastSealDigest=pin;revision=next;
     }
     private JSONObject state()throws Exception{
         JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(copy(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("dispatchTurn",dispatchTurn)
@@ -1051,6 +1112,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject envelope=new JSONObject(new String(plain,StandardCharsets.UTF_8));String encoded=envelope.getString("content");
         String digest=hex(MessageDigest.getInstance("SHA-256").digest(encoded.getBytes(StandardCharsets.UTF_8)));
         if(!digest.equals(envelope.getString("sha256")))throw new IOException("task_integrity_check_failed");restoreState(new JSONObject(encoded));
+        lastSealDigest=MessageDigest.getInstance("SHA-256").digest(ciphertext);
     }
     private void restoreState(JSONObject content)throws Exception{
         if(!SCHEMA.equals(content.optString("schema")))throw new IOException("unsupported_task_schema");

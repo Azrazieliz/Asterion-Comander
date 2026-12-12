@@ -50,13 +50,80 @@ public final class VoiceQuietModeTest {
             "Quiet suppression was counted as failure, completion or hidden playback");
         saved();
     }
+    private static void unknownQuiet(String mode)throws Exception{
+        boolean started=mode.endsWith("_active")||mode.endsWith("_stop_refused")||mode.endsWith("_done");
+        boolean accepted=started||mode.endsWith("_started_callback");
+        if(mode.endsWith("_explicit")){
+            service.sayOnly("manual","en-US");Handler.flush();start();
+            service.presence.unreadable="quiet";quiet(true);respond();Handler.flush();
+            require(TextToSpeech.queued==1&&TextToSpeech.stops==0&&service.report().getBoolean("speaker_active"),
+                "Unverified quiet stopped explicit playback or replaced it");
+            done();saved();
+            require("suppressed_quiet_unverified".equals(service.report().getString("native_readback_status"))
+                &&"completed".equals(service.report().getJSONObject("playback_receipt").getString("phase"))
+                &&SpeechRecognizer.starts==0,"Unknown quiet crossed the explicit speaker boundary");
+            return;
+        }
+        switch(mode){
+            case "quiet_unknown_open":case "quiet_unknown_registration":respond();break;
+            case "quiet_unknown_admission":
+                service.presence.unreadable="";respond();break;
+            case "quiet_unknown_generation":
+                service.presence.unreadable="quiet";quiet(true);
+                service.presence.unreadable="";quiet(false);respond();break;
+            case "quiet_unknown_malformed":
+                service.presence.edit().putString("quiet","unreadable").apply();respond();break;
+            case "quiet_unknown_reply":service.presence.unreadable="quiet";respond();break;
+            case "quiet_unknown_queue":respond();service.presence.unreadable="quiet";break;
+            case "quiet_unknown_setup":TextToSpeech.onInstall=()->service.presence.unreadable="quiet";respond();break;
+            case "quiet_unknown_started_callback":
+                respond();Handler.flush();service.presence.unreadable="quiet";start();break;
+            case "quiet_unknown_done":
+                respond();Handler.flush();start();service.presence.unreadable="quiet";done();break;
+            case "quiet_unknown_active":case "quiet_unknown_stop_refused":
+                respond();Handler.flush();start();
+                if(mode.endsWith("_stop_refused"))TextToSpeech.stopStatus=TextToSpeech.ERROR;
+                service.presence.unreadable="quiet";
+                try{quiet(true);}
+                catch(RuntimeException unavailable){
+                    throw new AssertionError("Owner Quiet escaped before retirement; stops="+TextToSpeech.stops);
+                }
+                break;
+            default:throw new AssertionError("Unexpected quiet fixture");
+        }
+        Handler.flush();
+        if(accepted){
+            require(TextToSpeech.stops==1,"Unverified quiet did not request one speaker stop");
+            done(); // The obsolete completion must not erase the stop result.
+        }
+        service.presence.unreadable="";quiet(false);Handler.flush();
+        JSONObject r=service.report();
+        require(TextToSpeech.queued==(accepted?1:0)&&SpeechRecognizer.starts==0
+            &&!r.getBoolean("speaker_active")&&!r.getBoolean("speaker_finished")
+            &&r.getBoolean("speaker_started")==started&&!r.getBoolean("bounded_cpu_wake_held")
+            &&!Handler.waiting(90000)&&"ready".equals(r.getString("phase")),
+            "Unverified quiet allowed replay, claimed completion or left automatic work live");
+        boolean refused=mode.endsWith("_stop_refused");
+        String expected=refused?"stop_unconfirmed":started?"interrupted_quiet_unverified":"suppressed_quiet_unverified";
+        require(expected.equals(r.getString("native_readback_status"))
+            &&r.getString("error").contains("not confirmed")==refused&&!r.toString().contains("private preference"),
+            "Missing or misleading quiet evidence: "+r.getString("native_readback_status"));
+        saved();
+    }
     public static void main(String[] args)throws Exception{
         String mode=args[0];
         if(mode.equals("quiet_preserves_wake"))
             service.prefs.edit().putBoolean(VoiceDialogueService.ALWAYS_ON_PREF,true).apply();
-        create(!mode.startsWith("explicit_"),mode.equals("quiet_at_admission")||mode.startsWith("explicit_"));
+        if(mode.equals("quiet_unknown_open"))service.presenceUnavailable=true;
+        if(mode.equals("quiet_unknown_registration"))service.presence.rejectRegistration=true;
+        if(mode.equals("quiet_unknown_admission"))service.presence.unreadable="quiet";
         try{
+            create(!mode.startsWith("explicit_"),mode.equals("quiet_at_admission")||mode.startsWith("explicit_"));
+            if(mode.startsWith("quiet_unknown_")){unknownQuiet(mode);return;}
             switch(mode){
+                case "quiet_removal_error":
+                    respond();Handler.flush();start();saved();
+                    service.presence.rejectRemoval=true;break;
                 case "quiet_at_admission":
                     respond();Handler.flush();silenced(0,false);break;
                 case "quiet_during_generation":
@@ -219,7 +286,14 @@ public final class VoiceQuietModeTest {
             }
         }finally{
             service.onDestroy();Handler.flush();
-            require(service.presence.listeners()==0,"Quiet observer leaked after service shutdown");
+            if(service.presence.rejectRemoval){
+                quiet(true);done(); // A stale observer and TTS callback must now be inert.
+                require(service.presence.listeners()==1&&VoiceDialogueService.active==null
+                    &&TextToSpeech.shutdowns==1&&TextToSpeech.stops==1&&TextToSpeech.queued==1
+                    &&SpeechRecognizer.starts==0&&!Handler.waiting(90000)
+                    &&"interrupted".equals(service.report().getString("native_readback_status")),
+                    "Unconfirmed listener removal disrupted shutdown or revived audio");
+            }else require(service.presence.listeners()==0,"Quiet observer leaked after service shutdown");
         }
     }
 }

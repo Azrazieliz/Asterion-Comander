@@ -384,6 +384,41 @@ def test_batch_reverse_refuses_existing_destination_before_any_read(env):
     assert not (dest/"one.bin").exists() and peer.reads==[]
 
 
+@pytest.mark.parametrize("joined_length", [2048, 2049], ids=["exact-limit", "over-limit"])
+def test_reverse_batch_preflights_every_joined_child_request_before_dispatch(env, joined_length):
+    peer, safe, _, folder, _, _ = env
+    # Valid nested folders, each component under 160 characters. The parent
+    # selector fits in both cases; only its second joined filename may not.
+    folder = folder.resolve()
+    while 1980 - len(str(folder)) > 160:
+        folder /= "d" * 99
+    folder /= "d" * (1980 - len(str(folder)) - 1)
+    folder.mkdir(parents=True)
+    name = "b" * (joined_length - len(str(folder)) - 5) + ".bin"
+    assert len(str(folder / name)) == joined_length
+    first, second = "1" * 32, "4" * 32
+    peer.offer(second, name, DATA["two.bin"])
+    request = b.BatchRequest(request_id=BATCH, direction="phone_to_pc", export_ids=[first, second],
+                             destination_folder=str(folder))
+    if joined_length > 2048:
+        with pytest.raises(HTTPException) as exc:
+            b.start(request, safe)
+        assert exc.value.status_code == 422 and str(folder) not in exc.value.detail
+        assert peer.list_calls == 1 and j.read_transfer_batch(BATCH) is None
+        assert not peer.reads and not list(folder.iterdir()), (peer.reads, [f.name for f in folder.iterdir()])
+        for ident, leaf in [(first, "one.bin"), (second, name)]:
+            assert j.get_transfer_receipt(t.export_receive_id(ident, folder / leaf)) is None
+        # A refused preflight must not consume the request ID.
+        folder = folder.parent
+        request = b.BatchRequest(request_id=BATCH, direction="phone_to_pc", export_ids=[first, second],
+                                 destination_folder=str(folder))
+    b.start(request, safe)
+    assert b.status(BATCH)["files_verified"] == 2
+    assert (folder / "one.bin").read_bytes() == DATA["one.bin"]
+    assert (folder / name).read_bytes() == DATA["two.bin"]
+    assert str(folder) not in json.dumps(j.read_transfer_batch(BATCH)[1])
+
+
 def test_cancel_before_dispatch_leaves_all_children_not_submitted(env,monkeypatch):
     peer,safe,_,_,forward,_=env
     queued=Deferred();monkeypatch.setattr(b,"_worker",queued)

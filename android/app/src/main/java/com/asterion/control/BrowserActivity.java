@@ -1946,12 +1946,12 @@ public final class BrowserActivity extends Activity {
                     String safe=BrowserNavigationPolicy.sessionUrl(expected);
                     if(BrowserNavigationPolicy.HOME.equals(safe))throw new IllegalArgumentException("Invalid capture URL");
                     String title=record.optString("title","Page").replaceAll("[\\p{Cntrl}]"," ").strip();
+                    title=BrowserResearchText.completePrefix(title,120);
                     if(title.isEmpty())title="Page";
-                    title=title.substring(0,Math.min(title.length(),120));
                     String capture=BrowserResearchText.capture(safe,title,text,System.currentTimeMillis());
                     final String label=title;
                     new AlertDialog.Builder(this).setTitle("Pin page to research board")
-                        .setMessage("Recorded URL: "+BrowserResearchText.recordedUrl(safe)+"\n\n"+text.substring(0,Math.min(500,text.length()))+
+                        .setMessage("Recorded URL: "+BrowserResearchText.recordedUrl(safe)+"\n\n"+BrowserResearchText.completePrefix(text,500)+
                             "\n\nAn encrypted local copy will be retained. Website text may contain private information. Query and fragment are excluded from the recorded URL.")
                         .setPositiveButton("Pin source",(d,w)->{
                             if(!isFinishing()&&!isDestroyed()&&current()==tab&&tab.navigationEpoch==captureEpoch&&

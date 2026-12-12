@@ -40,10 +40,14 @@ public final class ControlCognitionRuntime {
     private final java.util.concurrent.ConcurrentHashMap<String,String> nativeCalls=new java.util.concurrent.ConcurrentHashMap<>();
     private final ThreadLocal<ControlCognitiveTasks.Execution> currentExecution=new ThreadLocal<>();
     private final ThreadLocal<java.util.function.BooleanSupplier> conversationalCancellation=new ThreadLocal<>();
-    private final java.util.concurrent.ExecutorService maintenance=java.util.concurrent.Executors.newSingleThreadExecutor(work->{
+    private final java.util.concurrent.ScheduledExecutorService maintenance=java.util.concurrent.Executors.newSingleThreadScheduledExecutor(work->{
         Thread thread=new Thread(work,"control-cognition-recovery");thread.setDaemon(true);return thread;
     });
     private final java.util.concurrent.atomic.AtomicBoolean recoveringDeletions=new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean recoveryScheduled=new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean hostActive=new java.util.concurrent.atomic.AtomicBoolean();
+    private static final int WRITE_RETRY_LIMIT=2;
+    private final AtomicInteger writeAttempts=new AtomicInteger();
     private volatile boolean serviceAvailable;
     private volatile String persistenceIssue="";
     private volatile long lastHealthSample;
@@ -73,7 +77,11 @@ public final class ControlCognitionRuntime {
             public byte[] open(byte[] bytes)throws Exception{return decrypt(taskKey,bytes);}
         });
         nativeState=NativeControlKernel.availability();
-        try{tasks.setObserver(()->{changed();scheduleDeletionRecovery();});tasks.setMemoryEstimator(this::resourceReservation);tasks.start();}
+        try{
+            tasks.setObserver(()->{changed();scheduleDeletionRecovery();});
+            tasks.setStorageWake(this::scheduleStorageRecovery);
+            tasks.setMemoryEstimator(this::resourceReservation);tasks.start();
+        }
         catch(Exception failure){tasks.close();throw failure;}
         try{observeImplementation();}catch(Exception unavailable){persistenceIssue="Implementation observation could not be retained";}
         updateDeviceHealth();
@@ -134,12 +142,16 @@ public final class ControlCognitionRuntime {
         if(current!=null)synchronized(current){current.serviceAvailable=available;current.availabilityChanged();}
     }
     private void availabilityChanged(){
+        boolean available=serviceAvailable||visibleOwners.get()>0;
+        // A second view, observer wake or successful intermediate seal is
+        // not a new session and cannot replenish a failing write loop.
+        if(!hostActive.getAndSet(available)&&available)writeAttempts.set(0);
         try{recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);signalSuspendedWork();updateDeviceHealth();}
         catch(Exception failure){
             try{tasks.setExecutionAvailable(false);signalSuspendedWork();}catch(Exception unavailable){}
             persistenceIssue="Work is waiting for private state and deletion recovery";
         }
-        changed();
+        scheduleStorageRecovery();changed();
     }
     public void updateDeviceHealth(){
         long now=android.os.SystemClock.elapsedRealtime();if(now-lastHealthSample<3000)return;lastHealthSample=now;
@@ -731,19 +743,44 @@ public final class ControlCognitionRuntime {
             if(name.startsWith("delete-source:"))forgetSource(name.substring(14));}
         for(String name:journal.getAll().keySet())if(name.startsWith("delete-memory:"))forgetMemory(name.substring(14));
     }
+    private synchronized void recoverWorkAdmission()throws Exception{
+        // Recovery and foreground admission share the same monitor.
+        if(instance!=this)return;
+        recoverPendingDeletions();
+        tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);
+        if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";
+    }
+    private void scheduleStorageRecovery(){
+        if(instance!=this||!hostActive.get()||writeAttempts.get()>=WRITE_RETRY_LIMIT||!tasks.transientWritePending()
+            ||!recoveryScheduled.compareAndSet(false,true))return;
+        try{
+            maintenance.schedule(this::recoverStorage,writeAttempts.get()==0?100:500,java.util.concurrent.TimeUnit.MILLISECONDS);
+        }catch(java.util.concurrent.RejectedExecutionException closed){recoveryScheduled.set(false);}
+    }
+    private void recoverStorage(){
+        try{
+            if(instance!=this||!hostActive.get()||writeAttempts.get()>=WRITE_RETRY_LIMIT||!tasks.transientWritePending())return;
+            writeAttempts.incrementAndGet();
+            // The queue verifies its prior seal, drains holders and leaves
+            // dispatch closed until the deletion journal is reconciled.
+            if(tasks.recoverTransientWrite())recoverWorkAdmission();
+        }catch(Exception unavailable){persistenceIssue="Work is waiting for private state and deletion recovery";}
+        finally{
+            recoveryScheduled.set(false);
+            if(instance==this){scheduleStorageRecovery();changed();}
+        }
+    }
     private void scheduleDeletionRecovery(){
-        if(instance!=this||!recoveringDeletions.compareAndSet(false,true))return;
-        maintenance.execute(()->{try{synchronized(ControlCognitionRuntime.this){
-                // Availability publication and recovery admission share one
-                // monitor: an older recovery cannot observe a future attach
-                // before that attach has reconciled its committed intents.
-                recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);
-                if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";}}
+        if(instance!=this)return;
+        if(tasks.storageBlocked()){scheduleStorageRecovery();return;}
+        if(!recoveringDeletions.compareAndSet(false,true))return;
+        maintenance.execute(()->{try{recoverWorkAdmission();}
             catch(Exception pending){persistenceIssue="Deletion is checkpointed and waiting for active work or storage recovery";}
             finally{recoveringDeletions.set(false);}});
     }
     public JSONObject snapshot(){
         try{JSONObject state=cognition.snapshot(),work=tasks.snapshot();JSONArray world=state.optJSONArray("world");if(world==null)world=new JSONArray();
+            work.put("persistenceRetryCount",writeAttempts.get()).put("persistenceRetryLimit",WRITE_RETRY_LIMIT);
             return state.put("world",new JSONObject().put("records",world)).put("tasks",work.optJSONArray("tasks")).put("work",work).put("health",health)
                 .put("native",nativeState).put("capabilities",capabilities(state,work)).put("evolution",evolutionResults(work)).put("persistence_issue",persistenceIssue).put("observed_at_ms",System.currentTimeMillis());
         }catch(Exception failure){try{return new JSONObject().put("error","Cognitive state unavailable").put("tasks",new JSONArray()).put("memory",new JSONArray()).put("capabilities",new JSONArray()).put("native",nativeState);}

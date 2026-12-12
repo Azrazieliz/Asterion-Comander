@@ -428,8 +428,7 @@ public final class ControlCognitiveStore {
         }
         // Supersession is an independently evidenced decision, not a side
         // effect that may hitchhike on a corroborating fact during deduplication.
-        String fingerprint=sha256(category+"\n"+slot(row)+"\n"+canonical(row.get("value"))+"\n"+epistemic+"\n"+text+"\n"+canonical(supersedes)+"\n"+(span==null?"":canonical(span))+
-            ("experience".equals(category)?"\n"+canonical(row.getJSONObject("appraisal"))+"\n"+row.optString("id",UUID.randomUUID().toString()):""));
+        String fingerprint=fingerprint(row);
         // All supports on a record share its deadline. Matching content alone
         // must not extend a temporary observation or shorten independent memory.
         // Compare separately so existing content fingerprints stay compatible.
@@ -454,6 +453,13 @@ public final class ControlCognitiveStore {
         row.put("id",id).put("fingerprint",fingerprint).put("created_ms",now).put("updated_ms",now)
             .put("active",true).put("scope",scope);
         records.put(id,row);return id;
+    }
+
+    private static String fingerprint(JSONObject row)throws Exception{
+        JSONObject span=row.optJSONObject("sourceSpan");String category=row.getString("category");
+        return sha256(category+"\n"+slot(row)+"\n"+canonical(row.get("value"))+"\n"+row.getString("epistemic")+"\n"+
+            row.getString("text")+"\n"+canonical(row.getJSONArray("supersedes"))+"\n"+(span==null?"":canonical(span))+
+            ("experience".equals(category)?"\n"+canonical(row.getJSONObject("appraisal"))+"\n"+row.optString("id",UUID.randomUUID().toString()):""));
     }
 
     private static void validateSupports(JSONObject state,JSONArray supports) throws Exception {
@@ -520,10 +526,24 @@ public final class ControlCognitiveStore {
         }
     }
 
+    // Supersession is authority over a specific historical decision, not a
+    // support dependency. Keep the independent correction but discard its
+    // links to erased records before those identities can be reused.
+    private static boolean pruneSupersessions(JSONObject records,JSONObject row)throws Exception{
+        JSONArray links=row.getJSONArray("supersedes");int before=links.length();
+        for(int i=before-1;i>=0;i--){
+            JSONObject prior=records.optJSONObject(links.getString(i));
+            if(prior==null||!slot(row).equals(slot(prior)))links.remove(i);
+        }
+        if(links.length()==before)return false;
+        row.put("fingerprint",fingerprint(row));return true;
+    }
+
     private static void reconcile(JSONObject next) throws Exception {
         JSONObject records=next.getJSONObject("records");
         for(String id:keys(records)){
-            JSONObject row=records.getJSONObject(id);row.put("active",true);row.remove("superseded_by");row.remove("inactive_reason");
+            JSONObject row=records.getJSONObject(id);pruneSupersessions(records,row);
+            row.put("active",true);row.remove("superseded_by");row.remove("inactive_reason");
         }
         for(String id:keys(records)){
             JSONArray supersedes=records.getJSONObject(id).getJSONArray("supersedes");
@@ -613,8 +633,14 @@ public final class ControlCognitiveStore {
         Image(JSONObject data)throws Exception {
             this.data=data;
             if(data.getInt("schema")!=1||data.getLong("revision")<0)throw new IOException("unsupported_cognition_schema");
-            data.getJSONObject("sources");data.getJSONObject("records");data.getJSONArray("events");
+            data.getJSONObject("sources");data.getJSONArray("events");
             data.getJSONObject("tombstones");data.getJSONObject("preferences");
+            // Older snapshots can contain orphaned links. Repair the detached
+            // view before recall or deduplication; persist only on a real write.
+            JSONObject records=data.getJSONObject("records");
+            for(Iterator<String> it=records.keys();it.hasNext();){
+                if(pruneSupersessions(records,records.getJSONObject(it.next()))){reconcile(data);break;}
+            }
         }
         int length(JSONObject source)throws Exception {
             if(source.has("text"))return source.getString("text").length();

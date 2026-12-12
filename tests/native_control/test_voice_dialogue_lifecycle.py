@@ -66,7 +66,12 @@ public class Context{
     public static final String POWER_SERVICE="power",KEYGUARD_SERVICE="lock";
     public final SharedPreferences prefs=new SharedPreferences(),presence=new SharedPreferences();
     public int syntheticPermission;public int checkSelfPermission(String permission){return syntheticPermission;}
-    public SharedPreferences getSharedPreferences(String name,int mode){return "control_native_presence".equals(name)?presence:prefs;}
+    public boolean presenceUnavailable;
+    public SharedPreferences getSharedPreferences(String name,int mode){
+        if(!"control_native_presence".equals(name))return prefs;
+        if(presenceUnavailable)throw new IllegalStateException("private preference open diagnostic");
+        return presence;
+    }
     public void startForegroundService(Intent i){throw new AssertionError("Unexpected service launch");}
     public int stopRequests;public boolean stopService(Intent i){stopRequests++;return true;}
     public void registerReceiver(BroadcastReceiver r,IntentFilter f,int... flags){}
@@ -81,8 +86,15 @@ public class SharedPreferences{
     final java.util.Map<String,Object> entries=new java.util.HashMap<>();
     public interface OnSharedPreferenceChangeListener{void onSharedPreferenceChanged(SharedPreferences p,String key);}
     final java.util.Set<OnSharedPreferenceChangeListener> observers=new java.util.HashSet<>();
-    public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener o){observers.add(o);}
-    public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener o){observers.remove(o);}
+    public boolean rejectRegistration,rejectRemoval;
+    public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener o){
+        if(rejectRegistration)throw new IllegalStateException("private preference registration diagnostic");
+        observers.add(o);
+    }
+    public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener o){
+        if(rejectRemoval)throw new IllegalStateException("private preference removal diagnostic");
+        observers.remove(o);
+    }
     public int listeners(){return observers.size();}
     public void quietBeforeNotification(boolean value){entries.put("quiet",value);}
     private String changed;
@@ -203,7 +215,8 @@ public class TextToSpeech{
     public static boolean throwOnStop;
     public static int stopStatus=SUCCESS;
     public int stop(){stops++;if(throwOnStop)throw new IllegalStateException("synthetic backend detail");return stopStatus;}
-    public void shutdown(){}public void setAudioAttributes(android.media.AudioAttributes a){}
+    public static int shutdowns;
+    public void shutdown(){shutdowns++;}public void setAudioAttributes(android.media.AudioAttributes a){}
     public int setLanguage(Locale locale){voice=new Voice(locale);return languageStatus;}
     public Set<Voice> getVoices(){return Set.of(voice);}
     public Voice getVoice(){return voice;}public int setVoice(Voice v){voice=v;return SUCCESS;}
@@ -448,6 +461,10 @@ def test_voice_lifecycle(dialogue_runner, case):
 
 @pytest.mark.parametrize("case", [
     "quiet_at_admission", "quiet_during_generation", "quiet_before_completion",
+    "quiet_unknown_registration", "quiet_unknown_admission", "quiet_unknown_generation",
+    "quiet_unknown_reply", "quiet_unknown_queue", "quiet_unknown_setup", "quiet_unknown_active",
+    "quiet_unknown_started_callback", "quiet_unknown_stop_refused", "quiet_unknown_malformed",
+    "quiet_unknown_explicit", "quiet_unknown_open", "quiet_unknown_done", "quiet_removal_error",
     "quiet_while_queued", "quiet_during_provider_setup", "quiet_after_queue",
     "quiet_while_active", "quiet_then_explicit", "quiet_overlap",
     "quiet_stop_unsent", "quiet_stop_queued", "quiet_stop_active",

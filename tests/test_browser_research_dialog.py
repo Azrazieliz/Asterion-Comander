@@ -267,7 +267,7 @@ class ReviewPin {
     BrowserTab tab=new BrowserTab();
     BrowserTab current(){return tab;}
     java.util.function.Consumer<String> ready;
-    String captured;
+    String captured,generatedTitle="Example",generatedBody=BODY;
     void evaluateJavascript(String ignored,java.util.function.Consumer<String> result){
         captured=tab.committedUrl;ready=result;
     }
@@ -275,7 +275,7 @@ class ReviewPin {
     class JSONObject {
         JSONObject(String ignored){}
         String optString(String key){return captured;}
-        String optString(String key,String fallback){return key.equals("title")?"Example":BODY;}
+        String optString(String key,String fallback){return key.equals("title")?generatedTitle:generatedBody;}
     }
     boolean isFinishing(){return false;}
     boolean isDestroyed(){return false;}
@@ -313,7 +313,29 @@ class ReviewPin {
         if(!review.contains(BASE+"\n\n"+BODY)||!capture.contains(recorded)||
             !BrowserResearchText.capture(full,"Example",BODY,1).contains(recorded))failed.add(suffix);
     }
+    void checkUnicode(int limit,boolean fits)throws Exception{
+        tab.committedUrl=BASE;
+        String before="a".repeat(limit-(fits?2:1));
+        String sample=before+"🌟.";
+        String retained=before+(fits?"🌟":"");
+        String title=limit==120?retained:"Example";
+        String body=limit==32000?retained:limit==500?sample:BODY;
+        String preview=limit==500?retained:limit==32000?"a".repeat(500):BODY;
+        if(limit==120)generatedTitle=sample;
+        if(limit==500)generatedBody=sample;
+        // Match the existing DOM slice in UTF-16 units. No extra text is requested.
+        if(limit==32000)generatedBody=sample.substring(0,32000);
+        captureVisiblePage(true);ready.accept("generated");accept.run(null,0);
+        String report=sent.get("capture");
+        ProjectSourceText saved=new ProjectSourceText(sent.get("source_name"),
+            report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if(!saved.text.equals(report)||!saved.name.equals(title)||!saved.text.contains("\nTitle: "+title+"\n")||
+           !saved.text.endsWith("\n\n"+body)||!saved.text.contains("Visible text SHA-256: "+BrowserResearchText.sha(body))||
+           !review.contains(BASE+"\n\n"+preview+"\n\n"))failed.add("UTF-16 "+limit+" fits="+fits);
+    }
     public static void main(String[] args)throws Exception{
+        for(int limit:new int[]{120,500,32000})for(boolean fits:new boolean[]{false,true})
+            new ReviewPin().checkUnicode(limit,fits);
         for(String suffix:List.of("","?page=2","#notes","?page=2#notes"))
             for(String mode:List.of("same","other page","reloaded before review","reloaded during review"))
                 new ReviewPin().check(suffix,mode);
@@ -324,6 +346,6 @@ class ReviewPin {
     fixture = tmp_path / "ReviewPin.java"
     fixture.write_text(program, encoding="utf-8")
     subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, fixture,
-                    java / "BrowserResearchText.java", java / "BrowserNavigationPolicy.java",
+                    java / "BrowserResearchText.java", java / "BrowserNavigationPolicy.java", java / "ProjectSourceText.java",
                     java / "TorAddressPolicy.java", java / "TorRoutePolicy.java"], check=True, timeout=30)
     subprocess.run([runtime, "-cp", tmp_path, "com.asterion.control.ReviewPin"], check=True, timeout=15)

@@ -1,0 +1,80 @@
+{
+  "schema": "asterion.control.dot-pro01-independent-host/1",
+  "date": "2026-12-12",
+  "verification": "Fresh isolated Linux host; device and release not qualified.",
+  "source": {
+    "reviewedParent": "074041ed67a37b863f933ee4f23de3627674423e",
+    "merge": "7152b30a909819d717460e669a35297e46bfc853",
+    "dotParent": "93ba4b3f7d68c64cea1019770283c7e644752e0b",
+    "proParent": "ae002b20c8f695bf26f4b24371c0217c8e0ecd61",
+    "commonAncestor": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+    "nativeBuildSource": "7a7881a54a3b347270831d86057504ff320842d3",
+    "nativeBuildTree": "831f77c5c138aef6a28cf1249addff999cda609c",
+    "applicationSource": "9c1fd00d8011bd9c7fbf06fbe0790ac5c64c887c",
+    "applicationSourceTree": "2d1f05104bb3dfeab71fdf97770b9c4978b978a7",
+    "nativeWp09AndCharacterAdapterMatchAcrossSourcePins": true
+  },
+  "native": {
+    "commands": [
+      "cargo build --locked --offline --lib --bin control-kernel",
+      "cargo test --locked --offline --lib",
+      "cargo test --locked --offline --lib jni_projects -- --ignored --test-threads=1"
+    ],
+    "sourceDirtyAtBuild": false,
+    "librarySha256": "dad461bb87aa28e947665c5be07d0e451cfa26ba27d2acb1150286823fabf4b3",
+    "kernelCliSha256": "e5bcfea177383863e5de12fdd400cef45b557178ebf102a6ebc8100d68266166",
+    "rustUnitPassed": 76,
+    "extraNativeIntegrationPassed": 21,
+    "signedCharacterJniPassed": 3,
+    "signedCharacterR8": true,
+    "freshFullCargoMatrix": false,
+    "matrixNote": "Stopped the fresh all-target link before workspace exhaustion; ran library and four scoped integration suites. Prior 290-test combined CI result is a separate retained run."
+  },
+  "wp09": {
+    "revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "files": 1666,
+    "corrections": 8,
+    "resolverSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2"
+  },
+  "host": {
+    "productionJava": 164,
+    "ecjClasses": 471,
+    "targetedAppFollowupTestsPassed": 94,
+    "androidDeviceExecuted": false,
+    "runtimeJniVerified": [
+      {
+        "suite": "grounded reasoning and retained runtime including process recovery",
+        "checks": 93
+      },
+      {
+        "suite": "actual native cognition continuation and evidence deletion",
+        "checks": 73
+      },
+      {
+        "suite": "explicit resource renewal, exact continuation and provenance",
+        "checks": 27
+      }
+    ],
+    "notes": "Host platform and KeyStore are explicit doubles. The last suite ran directly at nativeBuildSource and as a pytest case at applicationSource. Earlier and repeated checks are not added as new capability evidence."
+  },
+  "changes": [
+    "Restore complete Unicode prefixes in Research pins.",
+    "Keep scalar observations tied to subject and property.",
+    "Suppress only automatic readback when Quiet state cannot be verified; do not strand the reply.",
+    "Validate every joined receive destination before admitting a batch.",
+    "Remove revoked predecessor links without erasing independently supported corrections.",
+    "Retry ordinary transient sealed-storage failures without replaying unsealed owner stops; preserve combined evidence recovery."
+  ],
+  "open": [
+    "Automatic adaptive cognitive resource renewal is still in development.",
+    "Original independent Pro 01 held-out language result remains 0/12.",
+    "The recorded 104-grant overhead is not resolved by these changes.",
+    "Continuous authorized Character playback, Nexus Library, target device and release qualification are not established."
+  ],
+  "delivery": {
+    "apkBuilt": false,
+    "signed": false,
+    "installed": false,
+    "productAccepted": false
+  }
+}

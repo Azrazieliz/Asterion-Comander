@@ -16,7 +16,7 @@ from pathlib import PureWindowsPath
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from . import folder_operations, native_transfer as transfer, session_journal as journal
 
@@ -116,14 +116,20 @@ def _prepare(data,safe_path,pairing,max_upload):
                 raise HTTPException(409,transfer._missing_export_detail(inventory))
             name=_windows_filename(meta["name"])
             path=folder/name
-            if _path(safe_path,str(path))!=path or path.exists() or path.is_symlink():
+            # A valid folder and filename may exceed the single-file contract
+            # when joined. Validate every child before reserving the batch or
+            # letting a shorter sibling publish. Keep paths out of receipts.
+            try:receive=transfer.ExportReceiveRequest(pc_path=str(path),export_id=export_id)
+            except ValidationError:
+                raise HTTPException(422,"Choose a shorter batch destination folder") from None
+            if _path(safe_path,receive.pc_path)!=path or path.exists() or path.is_symlink():
                 raise HTTPException(409,"Batch destination exists or is not authorized")
             if name.casefold() in names:
                 raise HTTPException(409,"Duplicate Windows destination filename in batch")
             if max_upload and meta["size"]>max_upload:
                 raise HTTPException(422,"A selected export exceeds the Windows upload limit")
             names.add(name.casefold())
-            plans.append({"raw":str(path),"path":path,"export_id":export_id,
+            plans.append({"raw":receive.pc_path,"path":path,"export_id":export_id,"receive":receive,
                 "export":(meta["name"],meta["size"],meta["sha256"]),
                 "expected_sha256":meta["sha256"],
                 "destination_parent_key":parent_key,
@@ -398,8 +404,7 @@ def _run(record,revision,plans,safe_path,max_upload,stop):
                         expected_source_key=plan["source_key"],expected_bundle_sha256=plan["expected_sha256"],
                         require_new=True,worker_stop=worker_stop)
                 else:
-                    ack=transfer.start_export_receive(transfer.ExportReceiveRequest(
-                        pc_path=str(plan["path"]),export_id=plan["export_id"]),safe_path,max_upload,
+                    ack=transfer.start_export_receive(plan["receive"],safe_path,max_upload,
                         expected_pairing_key=pairing,expected_export=plan["export"],
                         expected_destination_key=plan["destination_key"],
                         expected_destination_parent_key=plan["destination_parent_key"],

@@ -81,6 +81,7 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
         "ControlCognitionRuntime", "ControlNativeCognition", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy"
     )]
     sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))
+    sources.append(str(Path(__file__).with_name("ControlRuntimePersistenceTest.java")))
     classes = tmp_path / "classes"
     compile_result = subprocess.run([javac, "-cp", jar, "-d", str(classes), *sources], text=True, capture_output=True, timeout=60)
     assert compile_result.returncode == 0, compile_result.stdout + compile_result.stderr
@@ -88,3 +89,10 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
                             text=True, capture_output=True, timeout=45)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "runtime integration assertions passed" in result.stdout
+    print(result.stdout.strip())
+    recovery = subprocess.run([java, "-Djava.io.tmpdir=" + str(tmp_path), "-cp", str(classes) + os.pathsep + jar,
+                               "com.asterion.control.ControlRuntimePersistenceTest"],
+                              text=True, capture_output=True, timeout=90)
+    assert recovery.returncode == 0, recovery.stdout + recovery.stderr
+    assert "CONTROL_PERSISTENCE_ALL_PASS children=13 real_device=false" in recovery.stdout
+    print(recovery.stdout.strip())

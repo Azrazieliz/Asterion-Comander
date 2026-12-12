@@ -23,7 +23,17 @@ final class BrowserResearchText {
         if(address.isBlank())throw new IllegalArgumentException("Invalid browser capture");
         return address;
     }
+    // UTF-16 limits can fall between the two units of a supplementary
+    // character. Never encode a split suffix as a literal replacement byte.
+    static String completePrefix(String value,int limit){
+        int end=Math.min(value.length(),limit);
+        if(end>0&&Character.isHighSurrogate(value.charAt(end-1)))end--;
+        return value.substring(0,end);
+    }
     static String capture(String safeUrl,String title,String text,long time)throws Exception{
+        // DOM extraction already sliced the body. Trim only at that boundary;
+        // oversized input must still fail rather than be silently admitted.
+        if(text!=null&&text.length()==LIMIT)text=completePrefix(text,LIMIT);
         if(safeUrl==null||safeUrl.length()>1200||safeUrl.isBlank()||title==null||
             title.length()>160||text==null||text.isBlank()||text.length()>LIMIT||time<=0)
             throw new IllegalArgumentException("Invalid browser capture");

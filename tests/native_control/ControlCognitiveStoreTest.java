@@ -30,6 +30,29 @@ public final class ControlCognitiveStoreTest {
             .put("predicate",predicate).put("value",value).put("epistemic","observation")
             .put("source_ids",new JSONArray().put(source));
     }
+    private static void scalarRecall(SecretKey key)throws Exception{
+        ControlCognitiveStore store=new ControlCognitiveStore(Files.createTempDirectory("control-scalar-").toFile(),key);
+        String scope="project:Engineering";
+        store.apply("source.put",source("schedule","Synthetic workshop state and durations"),scope);
+        store.apply("world.observe",row("booked","Workshop","booking_confirmed",true,"schedule"),scope);
+        store.apply("world.observe",row("due","Workshop","payment_due",false,"schedule"),scope);
+        store.apply("world.observe",row("early","Morning","duration",20,"schedule"),scope);
+        store.apply("world.observe",row("late","Evening","duration",45,"schedule"),scope);
+        JSONObject unnamed=row("anonymous","placeholder","pinned",true,"schedule");unnamed.remove("subject");
+        store.apply("world.observe",unnamed,scope);
+        store.apply("world.observe",row("prose","Workshop","notes",true,"schedule").put("text","Bring a notebook."),scope);
+        store.apply("world.observe",row("seats","Hall · A","capacity: seats",15,"schedule"),scope);
+        JSONObject receipt=new JSONObject().put("records",store.recall("","Engineering",7));
+        String original=receipt.toString(),shown=ControlCognitiveResult.render("memory.recall",receipt);
+        check(shown.contains("Workshop · booking_confirmed: true\n")&&shown.contains("Workshop · payment_due: false\n"),
+            "boolean values lost their properties");
+        check(shown.contains("Morning · duration: 20\n")&&shown.contains("Evening · duration: 45\n"),
+            "numeric values lost their subjects");
+        check(shown.contains("\"Hall · A\" · \"capacity: seats\": 15\n"),"label punctuation blurred field boundaries");
+        check(shown.contains("Bring a notebook.\nobservation · Engineering")&&!shown.contains("Workshop · notes")
+            &&!shown.contains("note:")&&!shown.contains("schedule")&&original.equals(receipt.toString()),
+            "scalar labels changed explicit prose, revealed internal labels or mutated the receipt");
+    }
     private static void evidenceLifetimes(SecretKey key)throws Exception{
         File dir=Files.createTempDirectory("control-cognition-lifetime-").toFile();
         ControlCognitiveStore store=new ControlCognitiveStore(dir,key);
@@ -76,9 +99,67 @@ public final class ControlCognitiveStoreTest {
             &&!found.getJSONObject(0).has("expires_at_ms")&&!found.toString().contains("Preview"),
             "removing temporary evidence changed independent lifetime or attribution");
     }
+    private static void removeSupersededEvidence(SecretKey key)throws Exception{
+        for(String removal:new String[]{"conversation","source","memory"}){
+            File dir=Files.createTempDirectory("control-cognition-supersession-").toFile();
+            ControlCognitiveStore store=new ControlCognitiveStore(dir,key);
+            String independent="project:Engineering",chat="conversation:revisions",erased="reviewed-old-"+removal;
+            store.apply("source.put",source("project","Project specification"),independent);
+            store.apply("source.put",source("chat","Draft opinion").put("kind","conversation")
+                .put("conversation_id","revisions"),chat);
+            store.apply("world.observe",row(erased,"export","format","draft","chat"),chat);
+            store.apply("world.observe",row("earlier","export","format","first","project"),independent);
+            store.apply("world.observe",row("current","export","format","final","project")
+                .put("supersedes",new JSONArray().put(erased).put("earlier")),independent);
+            JSONObject before=store.metadataSnapshot().getJSONObject("records").getJSONObject("current");
+            check(before.getJSONArray("supersedes").length()==2,"live historical decisions lost");
+            java.util.concurrent.atomic.AtomicInteger notifications=new java.util.concurrent.atomic.AtomicInteger();
+            ControlCognitiveStore.EvidenceRemoval rejected=(sources,records)->{
+                notifications.incrementAndGet();
+                throw new java.io.IOException("synthetic host acknowledgement failure");
+            };
+            rejects(()->removeReviewed(store,removal,erased,rejected),"failed host acknowledgement committed a deletion");
+            JSONObject retry=new ControlCognitiveStore(dir,key).metadataSnapshot().getJSONObject("records");
+            check(retry.has(erased)&&before.getString("fingerprint").equals(retry.getJSONObject("current").getString("fingerprint")),
+                "failed deletion leaked a partial supersession change");
+            ControlCognitiveStore.EvidenceRemoval observer=(sources,records)->{
+                notifications.incrementAndGet();
+                check(records.length()==1&&erased.equals(records.getString(0)),removal+" discarded an independent correction");
+                check("memory".equals(removal)?sources.length()==0:sources.length()==1&&"chat".equals(sources.getString(0)),
+                    removal+" reported the wrong source closure");
+            };
+            removeReviewed(store,removal,erased,observer);
+            check(notifications.get()==2,removal+" did not report both the aborted and retried evidence closure");
+            ControlCognitiveStore reopened=new ControlCognitiveStore(dir,key);
+            JSONObject state=reopened.metadataSnapshot(),records=state.getJSONObject("records"),current=records.getJSONObject("current");
+            check(!state.toString().contains(erased)&&!reopened.recall("final","Engineering",5).toString().contains(erased),
+                removal+" left a deleted predecessor identity in the surviving correction");
+            JSONArray retained=current.getJSONArray("supersedes");
+            check(retained.length()==1&&"earlier".equals(retained.getString(0))&&current.getBoolean("active")
+                &&!records.getJSONObject("earlier").getBoolean("active"),removal+" changed an independent supersession");
+            check(!current.getString("fingerprint").equals(before.getString("fingerprint")),
+                removal+" kept a fingerprint for revoked authority");
+            JSONObject duplicate=reopened.apply("world.observe",row("repeated","export","format","final","project")
+                .put("supersedes",new JSONArray().put("earlier")),independent);
+            check("current".equals(duplicate.getJSONArray("affected").getString(0)),
+                removal+" broke deduplication against the surviving decision");
+            reopened.forgetMemory("earlier");
+            JSONObject single=reopened.metadataSnapshot().getJSONObject("records").getJSONObject("current");
+            check(single.getJSONArray("supersedes").length()==0&&single.getBoolean("active"),
+                removal+" removed the surviving correction or kept the final revoked link");
+        }
+    }
+    private static void removeReviewed(ControlCognitiveStore store,String removal,String id,
+                                       ControlCognitiveStore.EvidenceRemoval observer)throws Exception{
+        if("conversation".equals(removal))store.deleteConversation("revisions",observer);
+        else if("source".equals(removal))store.deleteSource("chat",observer);
+        else store.forgetMemory(id,observer);
+    }
     public static void main(String[] args) throws Exception {
         KeyGenerator generator=KeyGenerator.getInstance("AES");generator.init(256);SecretKey key=generator.generateKey();
+        scalarRecall(key);
         evidenceLifetimes(key);
+        removeSupersededEvidence(key);
         Path directory=Files.createTempDirectory("control-cognition-test-");
         ControlCognitiveStore store=new ControlCognitiveStore(directory.toFile(),key);
         check(store.snapshot().getLong("revision")==0,"empty revision");

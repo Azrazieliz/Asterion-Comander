@@ -1137,5 +1137,12 @@
     "retainedNativeHostRegressionsPassed": 6,
     "renewableDependencyHostRegressionPassed": true,
     "verificationRun": 49009882184
+  },
+  "dotPro01IndependentHost": {
+    "status": "scoped-verified-combined-host-followup",
+    "evidence": "reports/control-native-intelligence/dot-pro01-independent-host.json",
+    "requirementsNewlyCompleted": 0,
+    "deviceExecuted": false,
+    "priorVerificationPreserved": true
   }
 }
