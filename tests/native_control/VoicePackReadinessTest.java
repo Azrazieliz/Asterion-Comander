@@ -6,7 +6,10 @@ import android.os.Handler;
 import android.speech.RecognitionSupport;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.widget.TextView;
+import java.util.Locale;
+import java.util.Set;
 
 /** Real dialog control flow; callbacks and displayed text only, no speech engine. */
 public final class VoicePackReadinessTest {
@@ -18,6 +21,35 @@ public final class VoicePackReadinessTest {
     }
     public static void main(String[] args){
         String mode=args[0];
+        if(mode.equals("active_session")){
+            VoiceDialogueService.active=new Object();
+            VoicePackReadiness.show(new Activity());
+            require(Handler.queued==null&&Handler.timer==null&&SpeechRecognizer.callback==null,
+                "Inventory started while a voice session was already active");
+            return;
+        }
+        String playback="1 installed exact-locale offline voices; 0 network voices; 0 not installed.";
+        if(mode.startsWith("voices_")){
+            var remote=new Voice(Locale.US,true,false);
+            var missing=new Voice(Locale.US,true,true);
+            var otherAccent=new Voice(Locale.UK,false,false);
+            switch(mode){
+                case "voices_mixed":
+                    TextToSpeech.inventory=Set.of(new Voice(Locale.US,false,false),remote,missing,otherAccent);
+                    playback="1 installed exact-locale offline voices; 1 network voices; 1 not installed.";break;
+                case "voices_remote":
+                    TextToSpeech.inventory=Set.of(remote,otherAccent);
+                    playback="0 installed exact-locale offline voices; 1 network voices; 0 not installed.";break;
+                case "voices_empty":
+                    TextToSpeech.inventory=Set.of();
+                    playback="0 installed exact-locale offline voices; 0 network voices; 0 not installed.";break;
+                case "voices_unknown":
+                    TextToSpeech.inventory=null;
+                    playback="Engine did not report a voice inventory; readiness unknown.";break;
+                default:throw new AssertionError("Unexpected inventory fixture");
+            }
+            mode="installed"; // Hold recognition constant across independent playback inventories.
+        }
         SpeechRecognizer.reject=mode.equals("rejected");
         SpeechRecognizer.reenter=mode.equals("reentrant");
         VoicePackReadiness.show(new Activity());
@@ -54,8 +86,9 @@ public final class VoicePackReadinessTest {
         if(!mode.equals("timeout"))Handler.timer.run();
         if(ttsTimeout)tts.run();
         verify(expected);
-        require(TextView.report.contains(ttsTimeout?"Voice inventory query timed out":"1 installed exact-locale offline voices"),
-            "One query changed the other's evidence");
+        require(TextView.report.contains(ttsTimeout?"Voice inventory query timed out":playback)
+            &&TextView.report.contains("not proof of correct transcription or audible output"),
+            "Incorrect playback readiness or misplaced evidence: "+TextView.report);
         String before=TextView.report;
         int reads=RecognitionSupport.reads;
         if(mode.equals("installed")){

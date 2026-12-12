@@ -22,6 +22,26 @@ public final class ElysiumGestureTest {
         check(end.placement()==ORIGIN&&end.change()==null,"rollback to the exact original anchor, no receipt");
     }
 
+    private static void accessibility(){
+        int action=0x01000001;
+        for(Gesture.Nudge direction:Gesture.Nudge.values()){
+            check(direction.action==action++&&Math.abs(direction.dx)+Math.abs(direction.dy)==1,
+                "accessibility direction and action identity");
+        }
+        check(Gesture.Nudge.LEFT.dx==-1&&Gesture.Nudge.RIGHT.dx==1
+            &&Gesture.Nudge.UP.dy==-1&&Gesture.Nudge.DOWN.dy==1,"positive screen axes");
+        for(int step:new int[]{36,48,72,96,126,144,168,192}){
+            ElysiumPlacement placement=ORIGIN;
+            for(Gesture.Nudge direction:Gesture.Nudge.values()){
+                int x=placement.x(1000,100)+step*direction.dx;
+                int y=placement.y(1000,100)+step*direction.dy;
+                placement=placement.move(x,y,1000,1000,100,100);
+            }
+            check(placement.x(1000,100)==450&&placement.y(1000,100)==450&&placement.scale==1,
+                "opposite nudges at pixel step "+step);
+        }
+    }
+
     private static void savedAxes(){
         Map<String,Float> values=new HashMap<>();
         values.put("scale",1.4175f);
@@ -72,7 +92,7 @@ public final class ElysiumGestureTest {
     }
 
     public static void main(String[] args) {
-        savedAxes();checkpoints();
+        savedAxes();checkpoints();accessibility();
         Gesture tap=begin();
         check(!tap.capture(ACTION_DOWN,1,false,125,120),"native press");
         check(!tap.capture(ACTION_MOVE,1,false,129,122),"touch slop");

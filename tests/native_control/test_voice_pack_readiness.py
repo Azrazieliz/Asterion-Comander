@@ -88,14 +88,15 @@ public class TextToSpeech{
     public static final int SUCCESS=0;
     public static class Engine{public static final String KEY_FEATURE_NOT_INSTALLED="missing";}
     public TextToSpeech(Object c,java.util.function.IntConsumer listener){listener.accept(SUCCESS);}
-    public java.util.Set<Voice> getVoices(){return java.util.Set.of(new Voice());}
+    public static java.util.Set<Voice> inventory=java.util.Set.of(new Voice(java.util.Locale.US,false,false));
+    public java.util.Set<Voice> getVoices(){return inventory;}
     public void shutdown(){shutdowns++;}
 }""",
     "android.speech.tts.Voice": """
-public class Voice{
-    public java.util.Locale getLocale(){return java.util.Locale.US;}
-    public java.util.Set<String> getFeatures(){return java.util.Set.of();}
-    public boolean isNetworkConnectionRequired(){return false;}
+public record Voice(java.util.Locale locale,boolean network,boolean pending){
+    public java.util.Locale getLocale(){return locale;}
+    public java.util.Set<String> getFeatures(){return pending?java.util.Set.of("missing"):java.util.Set.of();}
+    public boolean isNetworkConnectionRequired(){return network;}
 }""",
     "com.asterion.control.InertInventory": """
 class VoiceLanguageSettings{static String locale(Object o){return "en-US";}static String display(String s){return s;}}
@@ -130,6 +131,7 @@ def pack_runner(tmp_path_factory):
 @pytest.mark.parametrize("case", [
     "timeout", "error", "rejected", "reentrant", "null", "throws", "dismissed",
     "installed", "pending", "supported", "other_locale", "tts_timeout",
+    "active_session", "voices_mixed", "voices_remote", "voices_empty", "voices_unknown",
 ])
 def test_pack_terminal_evidence(pack_runner, case):
     result = subprocess.run([*pack_runner, case], text=True, capture_output=True, timeout=10)

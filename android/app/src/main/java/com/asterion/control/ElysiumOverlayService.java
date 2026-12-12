@@ -89,22 +89,22 @@ public final class ElysiumOverlayService extends Service {
             @Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){
                 super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName("android.widget.Button");info.setClickable(true);
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_DISMISS,"Dismiss Elysium"));
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000001,"Move Elysium left"));
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000002,"Move Elysium right"));
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000003,"Move Elysium up"));
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000004,"Move Elysium down"));
+                for(Gesture.Nudge direction:Gesture.Nudge.values())
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(direction.action,direction.label));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000005,"Toggle Elysium quiet mode"));
             }
             @Override public boolean performAccessibilityAction(View host,int action,android.os.Bundle args){
                 if(action==AccessibilityNodeInfo.ACTION_DISMISS){hide();return true;}
                 if(action==0x01000005){setQuiet(!settings.getBoolean("quiet",false));return true;}
-                if(action>=0x01000001&&action<=0x01000004){
+                for(Gesture.Nudge direction:Gesture.Nudge.values())if(action==direction.action){
                     cancelGesture(true);
-                    int dx=action==0x01000001?-48:action==0x01000002?48:0,dy=action==0x01000003?-48:action==0x01000004?48:0;
-                    if(moveTo(layout.x+DesignSystem.dp(ElysiumOverlayService.this,dx),layout.y+DesignSystem.dp(ElysiumOverlayService.this,dy)))
-                        remember("drag");
-                    return true;
-                }return super.performAccessibilityAction(host,action,args);
+                    // Round the positive distance once. Rounding signed dp values
+                    // independently made every opposite pair drift by one pixel.
+                    int step=DesignSystem.dp(ElysiumOverlayService.this,48);
+                    if(!moveTo(layout.x+step*direction.dx,layout.y+step*direction.dy))return false;
+                    remember("drag");return true;
+                }
+                return super.performAccessibilityAction(host,action,args);
             }
         });
         scale=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
@@ -139,6 +139,13 @@ public final class ElysiumOverlayService extends Service {
     /** One stream owns a single placement transaction. In particular, once a
      * second finger enters, pointer zero must never become a different drag. */
     static final class Gesture {
+        enum Nudge {
+            LEFT(0x01000001,"Move Elysium left",-1,0),RIGHT(0x01000002,"Move Elysium right",1,0),
+            UP(0x01000003,"Move Elysium up",0,-1),DOWN(0x01000004,"Move Elysium down",0,1);
+            final int action,dx,dy;
+            final String label;
+            Nudge(int action,String label,int dx,int dy){this.action=action;this.label=label;this.dx=dx;this.dy=dy;}
+        }
         final ElysiumPlacement original;
         final int startX,startY,slop;
         final float downX,downY;
