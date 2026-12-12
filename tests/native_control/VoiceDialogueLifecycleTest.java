@@ -143,6 +143,47 @@ public final class VoiceDialogueLifecycleTest {
             }
         }finally{service.onDestroy();Handler.flush();}
     }
+    private static void styleWrite(String mode)throws Exception{
+        service.configureVoiceSettings(new JSONObject().put("rate",0.93).put("pitch",1.07));
+        service.sayOnly("before","en-US");Handler.flush();start();done();
+        String previous=service.report().getJSONObject("playback_receipt").toString();
+        int changes=TextToSpeech.styleChanges;
+        String fault=mode.substring("style_write_".length());
+        boolean normal="normal".equals(fault);
+        service.prefs.throwEdit="edit".equals(fault);service.prefs.rejectStyleWrite=fault;
+        if("receipt".equals(fault))service.prefs.unreadable=VoiceDialogueService.SYSTEM_SPEECH_PREF;
+        JSONObject candidate=new JSONObject().put("rate",1.12).put("pitch",0.97);
+        JSONObject reply=null;String failure=null;
+        try{reply=service.configureVoiceSettings(candidate);}
+        catch(IllegalStateException unavailable){failure=unavailable.getMessage();}
+        finally{service.prefs.throwEdit=false;service.prefs.rejectStyleWrite="";service.prefs.unreadable="";}
+        JSONObject status=service.report(),settings=service.voiceSettings();
+        require(TextToSpeech.styleChanges==changes&&TextToSpeech.queued==1
+            &&previous.equals(status.getJSONObject("playback_receipt").toString()),
+            "Settings touched the speaker or replaced the last playback receipt");
+        double rate=normal?1.12:0.93,pitch=normal?0.97:1.07;
+        service.sayOnly("after","en-US");Handler.flush();
+        require(TextToSpeech.queued==2&&TextToSpeech.queuedRate==(float)rate&&TextToSpeech.queuedPitch==(float)pitch,
+            "The next utterance used an unaccepted pair: "+TextToSpeech.queuedRate+", "+TextToSpeech.queuedPitch);
+        start();done();
+        require(settings.getDouble("rate")==rate&&settings.getDouble("pitch")==pitch
+            &&status.getDouble("speech_rate")==rate&&status.getDouble("speech_pitch")==pitch
+            &&service.prefs.getFloat("rate",0)==(float)rate&&service.prefs.getFloat("pitch",0)==(float)pitch,
+            "Runtime settings, report and preference view diverged");
+        if(normal)require(reply!=null&&reply.getBoolean("ok")&&reply.getDouble("rate")==rate
+            &&reply.getDouble("pitch")==pitch,"Receipt did not confirm the requested pair");
+        else{
+            require(reply==null&&failure!=null&&failure.contains("Voice settings")&&!failure.contains("private"),
+                "Failed settings edit reported success or exposed a storage diagnostic");
+            JSONObject retry=service.configureVoiceSettings(candidate);
+            require(retry.getDouble("rate")==1.12&&retry.getDouble("pitch")==0.97,"Retry did not save both fields");
+            service.sayOnly("retry","en-US");Handler.flush();
+            require(TextToSpeech.queued==3&&TextToSpeech.queuedRate==1.12f&&TextToSpeech.queuedPitch==0.97f,
+                "A successful retry did not reach subsequent playback");
+            start();done();
+        }
+        require(SpeechRecognizer.starts==0,"Speaker settings started recognition");
+    }
     private static void refusedStyle(String mode)throws Exception{
         service.sayOnly("before","en-US");Handler.flush();start();done();
         String previous=service.report().getJSONObject("playback_receipt").toString();
@@ -349,6 +390,7 @@ public final class VoiceDialogueLifecycleTest {
         create(args[0].startsWith("ambient_")||args[0].equals("speaker_then_ambient")||args[0].equals("blank_ambient")||args[0].equals("wake_release_race"));
         try{
             if(args[0].startsWith("style_reject_")){rejectedStyle(args[0]);return;}
+            if(args[0].startsWith("style_write_")){styleWrite(args[0]);return;}
             if(args[0].startsWith("style_status_")){refusedStyle(args[0]);return;}
             if(args[0].startsWith("ambient_owner_stop_")){stopStorage(args[0]);return;}
             if(args[0].startsWith("probe_system_")){systemProbe(args[0]);return;}

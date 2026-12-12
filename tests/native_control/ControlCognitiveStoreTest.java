@@ -170,9 +170,20 @@ public final class ControlCognitiveStoreTest {
         check(store.snapshot().getJSONObject("records").getJSONObject("dedup-a").getJSONArray("supports").length()==2,"independent supports merged");
         store.apply("world.observe",row("new-cpu","phone","cpu","different processor","spec-r2"),"project:Engineering");
         check(store.snapshot().getJSONObject("records").getJSONObject("cpu").getJSONArray("conflicts").length()==1,"contradiction explicit");
+        JSONObject disputed=new JSONObject().put("records",store.recall("ARM64","Engineering",1));
+        JSONObject only=disputed.getJSONArray("records").getJSONObject(0);
+        String beforeDisplay=disputed.toString(),shown=ControlCognitiveResult.render("memory.recall",disputed);
+        check(only.getJSONArray("conflicts").length()==1&&shown.startsWith("Conflicting evidence: ")
+            &&shown.endsWith(only.getString("text")+"\nobservation · Engineering\n\n"),"limited recall hid the disagreement");
+        check(!shown.contains("new-cpu")&&!shown.contains("different processor")&&beforeDisplay.equals(disputed.toString()),
+            "conflict display exposed the unselected record or changed the receipt");
         store.apply("world.observe",row("correct-cpu","phone","cpu","corrected ARM64","spec-r2").put("supersedes",new JSONArray().put("cpu").put("new-cpu")),"project:Engineering");
         check(!store.snapshot().getJSONObject("records").getJSONObject("cpu").getBoolean("active"),"explicit supersession");
         check(store.recall("corrected ARM64","Engineering",30).getJSONObject(0).getString("id").equals("correct-cpu"),"active correction retrieved");
+        JSONObject corrected=new JSONObject().put("records",store.recall("ARM64","Engineering",1));
+        check(ControlCognitiveResult.render("memory.recall",corrected).equals(
+            corrected.getJSONArray("records").getJSONObject(0).getString("text")+"\nobservation · Engineering\n\n"),
+            "resolved disagreement left a stale warning");
 
         store.apply("world.observe",row("decision-old","runtime","strategy","exact first","spec-r1"),"project:Engineering");
         store.apply("memory.put",obj("{\"id\":\"decision-derived\",\"project\":\"Engineering\",\"text\":\"old strategy derived implementation\",\"record_ids\":[\"decision-old\"]}"),"project:Engineering");

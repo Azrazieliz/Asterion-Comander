@@ -1925,6 +1925,9 @@ public final class BrowserActivity extends Activity {
         String expected=tab.committedUrl;
         if(!BrowserNavigationPolicy.sameDocument(expected,tab.web.getUrl())){notice("Wait for a committed website page.");return;}
         if(pin&&tab.privateProfile!=null){notice("Private browsing pages cannot be pinned persistently.");return;}
+        // A reload can replace the reviewed document without changing its
+        // URL. A pin must still belong to this navigation at both callbacks.
+        long captureEpoch=tab.navigationEpoch;
         String js="(function(){return JSON.stringify({url:location.href,title:document.title,"+
             "text:document.body?document.body.innerText.slice(0,32000):''," +
             "captured_utc:new Date().toISOString(),method:'visible_dom_text'});})()";
@@ -1932,7 +1935,11 @@ public final class BrowserActivity extends Activity {
             try {
                 String json=new JSONArray("["+encoded+"]").getString(0);
                 JSONObject record=new JSONObject(json);
-                if(isFinishing()||isDestroyed()||current()!=tab||!BrowserNavigationPolicy.sameDocument(expected,tab.committedUrl)||!expected.equals(tab.web.getUrl())||!expected.equals(record.optString("url"))){notice("Page changed during capture; retry.");return;}
+                if(isFinishing()||isDestroyed()||current()!=tab||(pin&&tab.navigationEpoch!=captureEpoch)||
+                    !BrowserNavigationPolicy.sameDocument(expected,tab.committedUrl)||
+                    !expected.equals(tab.web.getUrl())||!expected.equals(record.optString("url"))){
+                    notice("Page changed during capture; retry.");return;
+                }
                 String text=record.optString("text","");
                 if(text.isBlank()){notice("This page has no extractable visible text");return;}
                 if(pin){
@@ -1947,7 +1954,8 @@ public final class BrowserActivity extends Activity {
                         .setMessage("Recorded URL: "+BrowserResearchText.recordedUrl(safe)+"\n\n"+text.substring(0,Math.min(500,text.length()))+
                             "\n\nAn encrypted local copy will be retained. Website text may contain private information. Query and fragment are excluded from the recorded URL.")
                         .setPositiveButton("Pin source",(d,w)->{
-                            if(!isFinishing()&&!isDestroyed()&&current()==tab&&expected.equals(tab.committedUrl)&&expected.equals(tab.web.getUrl()))
+                            if(!isFinishing()&&!isDestroyed()&&current()==tab&&tab.navigationEpoch==captureEpoch&&
+                                expected.equals(tab.committedUrl)&&expected.equals(tab.web.getUrl()))
                                 startActivity(new Intent(this,BrowserResearchActivity.class).putExtra("capture",capture).putExtra("source_name",label));
                             else notice("Page changed; capture not pinned.");
                         }).setNegativeButton("Cancel",null).show();

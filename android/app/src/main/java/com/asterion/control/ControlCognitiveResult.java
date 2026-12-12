@@ -12,6 +12,9 @@ public final class ControlCognitiveResult {
         if(operation.equals("memory.recall")){
             JSONArray rows=result.optJSONArray("records");StringBuilder out=new StringBuilder();
             if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;
+                // Query terms or the result limit can leave the other entry outside this receipt.
+                JSONArray conflicts=row.optJSONArray("conflicts");
+                if(conflicts!=null&&conflicts.length()>0)out.append("Conflicting evidence: another retained entry has a different value.\n");
                 out.append(row.optString("text",row.optString("subject","Memory"))).append('\n').append(row.optString("epistemic","unknown"))
                     .append(" · ").append(row.optString("project","General")).append("\n\n");}
             return out.length()==0?"No retained evidence matches this request.":out.toString();

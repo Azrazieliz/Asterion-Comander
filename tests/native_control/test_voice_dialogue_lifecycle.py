@@ -94,19 +94,29 @@ public class SharedPreferences{
     public float getFloat(String k,float v){return (float)entries.getOrDefault(k,v);}
     public String getString(String k,String v){return (String)entries.getOrDefault(k,v);}
     public boolean throwEdit;public Runnable onCommit=()->{};
+    // The pair is staged until apply, not visible when putFloat returns.
+    private final java.util.Map<String,Float> stagedStyle=new java.util.HashMap<>();
+    public String rejectStyleWrite="";
     public SharedPreferences edit(){
         if(throwEdit)throw new IllegalStateException("private edit diagnostic");
-        return this;
+        stagedStyle.clear();return this;
     }
     public SharedPreferences putBoolean(String k,boolean v){entries.put(k,v);changed=k;return this;}
     public SharedPreferences putString(String k,String v){entries.put(k,v);changed=k;return this;}
-    public SharedPreferences putFloat(String k,float v){entries.put(k,v);return this;}
+    public SharedPreferences putFloat(String k,float v){
+        if(k.equals(rejectStyleWrite))throw new IllegalStateException("private staging diagnostic");
+        stagedStyle.put(k,v);return this;
+    }
     public SharedPreferences remove(String k){entries.remove(k);return this;}
     public boolean commit(){
         commitAttempts++;onCommit.run();if(throwCommit)throw new IllegalStateException("private commit diagnostic");
         apply();return !refuseCommit;
     }
     public void apply(){
+        if(!stagedStyle.isEmpty()){
+            if("apply".equals(rejectStyleWrite))throw new IllegalStateException("private apply diagnostic");
+            entries.putAll(stagedStyle);stagedStyle.clear();
+        }
         String key=changed;changed=null;
         if(key!=null)for(var o:java.util.Set.copyOf(observers))o.onSharedPreferenceChanged(this,key);
     }
@@ -385,6 +395,8 @@ def dialogue_runner(tmp_path_factory):
     "style_gate_destroyed", "style_gate_speaking", "style_gate_listening", "style_gate_processing",
     "style_save_idle", "style_save_initializing", "style_save_after_playback",
     "style_save_retry", "style_save_stop", "style_save_normal",
+    "style_write_edit", "style_write_rate", "style_write_pitch", "style_write_apply",
+    "style_write_receipt", "style_write_normal",
     "style_status_say_rate", "style_status_say_pitch", "style_status_ask_rate", "style_status_ask_pitch",
     "style_status_talk_rate", "style_status_talk_pitch", "style_status_test_rate", "style_status_test_pitch",
     "speaker_then_ambient", "test_missing_locale", "stop_before_playback", "stop_before_done",

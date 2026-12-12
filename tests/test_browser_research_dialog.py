@@ -232,8 +232,12 @@ def test_recorded_pin_address_omits_page_and_anchor_but_still_checks_exact_page(
         pytest.skip("JDK required")
     java = Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/asterion/control"
     source = (java / "BrowserActivity.java").read_text(encoding="utf-8")
-    start = source.index("if(pin){", source.index("private void captureVisiblePage("))
+    start = source.index("private void captureVisiblePage(")
+    # The unpinned copy actions are intentionally outside this fixture.
     pin = source[start:source.index("byte[] digest=MessageDigest", start)]
+    pin += source[source.index("}catch(Exception err){", start):source.index("/** Persist tab paths", start)]
+    reload = source[source.index("private void reloadCurrentPage("):source.index("private void refreshReloadAction(")]
+    assert reload.index("tab.navigationEpoch++") < reload.index("tab.web.reload()")
     program = r"""
 package com.asterion.control;
 import java.util.*;
@@ -255,9 +259,24 @@ class ReviewPin {
         Builder setNegativeButton(String label,Click fn){return this;}
         void show(){}
     }}
-    ReviewPin web=this,tab=this,record=this;
-    ReviewPin current(){return this;}
-    String optString(String key,String fallback){return "Example";}
+    class BrowserTab {
+        ReviewPin web=ReviewPin.this;
+        String committedUrl,privateProfile;
+        long navigationEpoch;
+    }
+    BrowserTab tab=new BrowserTab();
+    BrowserTab current(){return tab;}
+    java.util.function.Consumer<String> ready;
+    String captured;
+    void evaluateJavascript(String ignored,java.util.function.Consumer<String> result){
+        captured=tab.committedUrl;ready=result;
+    }
+    record JSONArray(String value){String getString(int index){return value;}}
+    class JSONObject {
+        JSONObject(String ignored){}
+        String optString(String key){return captured;}
+        String optString(String key,String fallback){return key.equals("title")?"Example":BODY;}
+    }
     boolean isFinishing(){return false;}
     boolean isDestroyed(){return false;}
     void notice(String message){notices++;}
@@ -265,20 +284,26 @@ class ReviewPin {
     Click accept;
     Intent sent;
     void startActivity(Intent intent){sent=intent;}
-    String committedUrl,review;
-    String getUrl(){return committedUrl;}
-    void offer(String expected,boolean pin,String text)throws Exception{
+    String review;
+    String getUrl(){return tab.committedUrl;}
 """ + pin + r"""
-    }
-    void check(String suffix,boolean moved)throws Exception{
-        String full=committedUrl=BASE+suffix;
+    void check(String suffix,String mode)throws Exception{
+        String full=tab.committedUrl=BASE+suffix;
         if(!BrowserNavigationPolicy.sessionUrl(full).equals(full))throw new AssertionError("Session changed");
-        offer(full,true,BODY);
+        captureVisiblePage(true);
+        if(mode.equals("reloaded before review"))tab.navigationEpoch++;
+        ready.accept("generated");
+        if(mode.equals("reloaded before review")){
+            if(accept!=null||sent!=null||notices!=1){failed.add(mode+suffix);return;}
+            // A new explicit review of the latest document is still allowed.
+            captureVisiblePage(true);ready.accept("generated");
+        }
         if(accept==null||sent!=null)throw new AssertionError("Missing confirmation");
-        if(moved)committedUrl=BASE+"?page=8";
+        if(mode.equals("other page"))tab.committedUrl=BASE+"?page=8";
+        if(mode.equals("reloaded during review"))tab.navigationEpoch++;
         accept.run(null,0);
-        if(moved){
-            if(sent!=null||notices!=1)throw new AssertionError("Another page matched the recorded address");
+        if(mode.equals("other page")||mode.equals("reloaded during review")){
+            if(sent!=null||notices!=1)failed.add(mode+suffix);
             return;
         }
         String capture=sent.get("capture");
@@ -290,8 +315,9 @@ class ReviewPin {
     }
     public static void main(String[] args)throws Exception{
         for(String suffix:List.of("","?page=2","#notes","?page=2#notes"))
-            for(boolean moved:new boolean[]{false,true})new ReviewPin().check(suffix,moved);
-        if(!failed.isEmpty())throw new AssertionError("Review or pin kept page or section: "+failed);
+            for(String mode:List.of("same","other page","reloaded before review","reloaded during review"))
+                new ReviewPin().check(suffix,mode);
+        if(!failed.isEmpty())throw new AssertionError("Pin review no longer matches the document: "+failed);
     }
 }
 """

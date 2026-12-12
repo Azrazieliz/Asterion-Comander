@@ -904,8 +904,11 @@ public final class VoiceDialogueService extends Service {
     return Double.parseDouble(Float.toString(value));
   }
   synchronized JSONObject voiceSettings()throws Exception{
-    return new JSONObject().put("ok",true).put("rate",reportedStyle(naturalRate))
-      .put("pitch",reportedStyle(naturalPitch)).put("voice",chosenVoice)
+    return voiceSettingsSnapshot(naturalRate,naturalPitch);
+  }
+  private JSONObject voiceSettingsSnapshot(float rate,float pitch)throws Exception{
+    return new JSONObject().put("ok",true).put("rate",reportedStyle(rate))
+      .put("pitch",reportedStyle(pitch)).put("voice",chosenVoice)
       .put("voice_quality",chosenVoiceQuality)
       .put("locale",listeningLocale)
       .put("owner_locale",VoiceLanguageSettings.locale(this))
@@ -927,12 +930,21 @@ public final class VoiceDialogueService extends Service {
     if(active!=this||ownerStopping)throw new IllegalStateException("Enable voice session first");
     if(startup.pending()!=null||"speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase))
       throw new IllegalStateException("Finish current spoken exchange before changing voice");
-    naturalRate=(float)r;naturalPitch=(float)p;
-    getSharedPreferences(VOICE_PREFS,MODE_PRIVATE).edit()
-      .putFloat("rate",naturalRate).putFloat("pitch",naturalPitch).apply();
-    // applyNaturalVoice sets both values after choosing the voice for every
-    // admitted playback. An idle or initializing engine cannot attest a save.
-    return voiceSettings();
+    float nextRate=(float)r,nextPitch=(float)p;
+    JSONObject reply;
+    try{
+      // Finish fallible receipt reads before editing. A rejected request must
+      // not quietly restyle the next utterance or expose storage diagnostics.
+      reply=voiceSettingsSnapshot(nextRate,nextPitch);
+      getSharedPreferences(VOICE_PREFS,MODE_PRIVATE).edit()
+        .putFloat("rate",nextRate).putFloat("pitch",nextPitch).apply();
+    }catch(RuntimeException unavailable){
+      throw new IllegalStateException("Voice settings update could not be confirmed");
+    }
+    // Publish only after in-memory acceptance. apply() is not disk proof;
+    // applyNaturalVoice still configures the engine only at playback.
+    naturalRate=nextRate;naturalPitch=nextPitch;
+    return reply;
   }
   /** New exchange only; preserve its own playback proof while listening or
    * falling back. A prior locale or engine must not qualify this exchange. */
