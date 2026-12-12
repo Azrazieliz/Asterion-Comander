@@ -39,10 +39,16 @@ def test_manual_talk_and_wake_pause_are_separate_owner_intents():
     # Explicit removal of a reviewed voice record is a separate owner action.
     wake_pause = VOICE.split("JSONObject setWakePausedFromOwner(", 1)[1].split("\n  }", 1)[0]
     assert "!paused&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED" in wake_pause
-    assert wake_pause.index(".putBoolean(OWNER_WAKE_PAUSED_PREF,paused).commit()") < wake_pause.index("audioPausedByOwner=paused;")
-    pause, resume = wake_pause.split("if(paused){", 1)[1].split("}else{", 1)
-    assert "cancelAmbient();stopAmbientWake();" in pause
-    assert "if(wakeMayStart())scheduleAmbient(" in resume
+    # Pause must take effect even if disk writes fail. Only Resume waits
+    # for persistence. The host fixture exercises both directions and retry.
+    before, after = wake_pause.split(".putBoolean(OWNER_WAKE_PAUSED_PREF,paused).commit()", 1)
+    assert before.index("if(paused){") < before.index("audioPausedByOwner=true;") < before.index("cancelAmbient();stopAmbientWake();")
+    assert "wakePauseSaveUnconfirmed=!saved&&audioPausedByOwner;" in after
+    blocked, resume = after.split("if(!paused){", 1)
+    assert blocked.index("if(!saved){") < blocked.index("throw new IllegalStateException")
+    for action in ("audioPausedByOwner=false;", "updateAmbientWake(", "scheduleAmbient("):
+        assert action not in before + blocked
+    assert resume.index("audioPausedByOwner=false;") < resume.index("if(wakeMayStart())scheduleAmbient(")
     for forbidden in ("closeRecognizer", "pendingOwnerSpeech=", "removeReviewedRecord", "stopPlayback",
                       "requestAudioStop", "retireAudio", "interruptAudioFromOwner"):
         assert forbidden not in wake_pause

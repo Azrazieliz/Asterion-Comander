@@ -93,13 +93,17 @@ public class SharedPreferences{
     }
     public float getFloat(String k,float v){return (float)entries.getOrDefault(k,v);}
     public String getString(String k,String v){return (String)entries.getOrDefault(k,v);}
-    public SharedPreferences edit(){return this;}
+    public boolean throwEdit;public Runnable onCommit=()->{};
+    public SharedPreferences edit(){
+        if(throwEdit)throw new IllegalStateException("private edit diagnostic");
+        return this;
+    }
     public SharedPreferences putBoolean(String k,boolean v){entries.put(k,v);changed=k;return this;}
     public SharedPreferences putString(String k,String v){entries.put(k,v);changed=k;return this;}
     public SharedPreferences putFloat(String k,float v){entries.put(k,v);return this;}
     public SharedPreferences remove(String k){entries.remove(k);return this;}
     public boolean commit(){
-        commitAttempts++;if(throwCommit)throw new IllegalStateException("private commit diagnostic");
+        commitAttempts++;onCommit.run();if(throwCommit)throw new IllegalStateException("private commit diagnostic");
         apply();return !refuseCommit;
     }
     public void apply(){
@@ -366,7 +370,7 @@ def dialogue_runner(tmp_path_factory):
                     "VoiceNativeTerminalTest.java", "VoiceCallbackTimingTest.java",
                     "VoiceTerminalTimingTest.java", "VoiceRecognizerProgressTest.java",
                     "VoiceWakeFollowupTest.java", "VoiceTalkDispatchTest.java",
-                    "VoicePendingOwnershipTest.java"))
+                    "VoicePendingOwnershipTest.java", "VoicePauseStorageTest.java"))
     cp = os.pathsep.join([json, android]) if android else json
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -597,5 +601,16 @@ def test_talk_dispatch(dialogue_runner, case):
 ])
 def test_pending_talk_ownership(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoicePendingOwnershipTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "normal", "order", "pending", "retry", "followup", "active_refuse", "active_throw", "active_edit",
+    "resume_refuse", "resume_throw", "permission", "talk_edit", "test_edit",
+    "foreground_speaker_throw", "foreground_question_edit", "foreground_answer_refuse",
+])
+def test_wake_pause_storage(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoicePauseStorageTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

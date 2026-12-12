@@ -4145,7 +4145,21 @@ public final class MainActivity extends Activity {
   private String observedAudioTime(JSONObject timing,String field){
     return timing!=null&&timing.has(field)&&!timing.isNull(field)?timing.optLong(field)+" ms":"Not observed";
   }
+  private static boolean sessionOnlyWakePause(JSONObject live){
+    return live!=null&&live.optBoolean("enabled")&&live.optBoolean("wake_requested")
+        &&live.optBoolean("wake_paused_by_owner")&&live.optBoolean("wake_pause_persistence_unconfirmed");
+  }
+  private JSONObject currentWakeEvidence(VoiceDialogueService session){
+    if(session==null||VoiceDialogueService.active!=session)return null;
+    try{
+      if(!VoiceDialogueService.wakeRequested(this))return null;
+      JSONObject current=session.report();
+      return current.optBoolean("enabled")&&current.optBoolean("wake_requested")?current:null;
+    }catch(Exception unavailable){return null;}
+  }
   private static String wakeStatus(boolean requested,boolean paused,boolean granted,boolean running,JSONObject live){
+    if(requested&&running&&sessionOnlyWakePause(live))
+      return "Saved wake setting: Unconfirmed\nWake listening: Paused for this session only";
     String saved=!requested?"Off":paused?"Paused":"On";
     String now;
     if(!requested||paused)now="Off";
@@ -4170,16 +4184,25 @@ public final class MainActivity extends Activity {
     String wake=wakeStatus(requested,paused,granted,running,live);
     page.add(page.body,page.text(wake,15,DesignSystem.TEXT,true));
     page.gap(9);
-    page.row("mic",requested&&!paused?"Pause wake listening":paused?"Resume wake listening":"Enable wake listening",
+    boolean sessionOnly=requested&&sessionOnlyWakePause(live);
+    if(sessionOnly){
+      page.row("mic","Retry saving pause","Keep wake listening paused after this session",()->{
+        page.dialog.dismiss();if(sessionOnlyWakePause(currentWakeEvidence(session)))setWakeListeningFromOwner(true);
+      });
+      if(granted)page.row("mic","Resume wake listening","Listen for Asterion when no voice turn is active",()->{
+        page.dialog.dismiss();if(sessionOnlyWakePause(currentWakeEvidence(session)))setWakeListeningFromOwner(false);
+      });
+    }else page.row("mic",requested&&!paused?"Pause wake listening":paused?"Resume wake listening":"Enable wake listening",
       !granted?"Microphone permission is required for voice input":
       requested&&!paused?"Manual Talk remains available":"Listen for Asterion when no voice turn is active",()->{
         page.dialog.dismiss();setWakeListeningFromOwner(requested&&!paused);
       });
-    if(requested&&!paused&&granted&&live!=null&&live.optBoolean("enabled")&&live.optBoolean("wake_blocked_for_permission"))
+    if(!sessionOnly&&requested&&!paused&&granted&&live!=null&&live.optBoolean("enabled")&&live.optBoolean("wake_blocked_for_permission"))
       page.row("mic","Retry wake listening","Try again when audio is idle",()->{
         page.dialog.dismiss();
-        if(VoiceDialogueService.active==session&&VoiceDialogueService.wakeRequested(this)&&!VoiceDialogueService.wakePaused(this))
-          setWakeListeningFromOwner(false);
+        JSONObject current=currentWakeEvidence(session);
+        if(current!=null&&current.optBoolean("wake_blocked_for_permission")&&!current.optBoolean("wake_paused_by_owner")
+            &&!VoiceDialogueService.wakePaused(this))setWakeListeningFromOwner(false);
       });
     if(running)page.row("activity","Live voice session","Current microphone and speech state",()->{
       page.dialog.dismiss();showVoiceAnswerStatus();

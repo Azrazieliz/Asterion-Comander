@@ -27,7 +27,7 @@ import org.json.JSONObject;
 public class MainActivity {
     static boolean requested=true, paused, granted=true;
     static String label, action;
-    static Runnable retry, pause;
+    static Runnable retry, pause, savePause, resume;
     static JSONObject receipt;
     static class Manifest { static class permission {static String RECORD_AUDIO="fixture";} }
     static class PackageManager {static int PERMISSION_GRANTED=0;}
@@ -47,6 +47,8 @@ public class MainActivity {
         void row(String icon,String name,String hint,Runnable click){
             if(name.equals("Retry wake listening"))retry=click;
             if(name.equals("Pause wake listening"))pause=click;
+            if(name.equals("Retry saving pause"))savePause=click;
+            if(name.equals("Resume wake listening"))resume=click;
         }
     }
     void setWakeListeningFromOwner(boolean value){action=value?"pause":"resume";}
@@ -54,7 +56,7 @@ public class MainActivity {
     }
     String live(JSONObject r){return (""+ "Microphone permission: ''' + audio + r''';}
     void check(String saved,String status){
-        label=action="";retry=pause=null;
+        label=action="";retry=pause=savePause=resume=null;
         settings();
         String expected="Saved wake setting: "+saved+"\nWake listening: "+status;
         if(!label.equals(expected)||!action.isEmpty())throw new AssertionError("Settings: "+label);
@@ -85,6 +87,30 @@ public class MainActivity {
         receipt.put("ambient_recognizer_active",false);a.check("On","Not currently listening");
         if(!a.live(receipt).contains("Listening: Active"))throw new AssertionError("Hidden foreground mic");
         receipt.put("always_listening_enabled",false);a.check("On","Not active");
+        receipt.put("wake_blocked_for_permission",true);a.check("On","Blocked: check microphone access");
+        Runnable olderRetry=retry;
+        receipt.put("wake_paused_by_owner",true).put("wake_pause_persistence_unconfirmed",true);
+        olderRetry.run();
+        if(!action.isEmpty())throw new AssertionError("A prior permission retry overrode the session-only pause");
+        for(boolean memoryOnly:new boolean[]{false,true}){
+            paused=memoryOnly;a.check("Unconfirmed","Paused for this session only");
+            if(savePause==null||resume==null||pause!=null||retry!=null)
+                throw new AssertionError("Session pause must offer persistence retry and explicit resume only");
+            VoiceDialogueService.active=new VoiceDialogueService();savePause.run();resume.run();VoiceDialogueService.active=first;
+            receipt.put("wake_pause_persistence_unconfirmed",false);savePause.run();resume.run();
+            if(!action.isEmpty())throw new AssertionError("Stale pause actions changed a later session or decision");
+            receipt.put("wake_pause_persistence_unconfirmed",true);
+            savePause.run();if(!action.equals("pause"))throw new AssertionError("Save retry rearmed listening");
+            resume.run();if(!action.equals("resume"))throw new AssertionError("Resume did not request explicit consent");
+        }
+        granted=false;receipt.put("microphone_permission",false);
+        a.check("Unconfirmed","Paused for this session only");
+        if(resume!=null||retry!=null||savePause==null)throw new AssertionError("Missing permission must still allow saving pause");
+        savePause.run();if(!action.equals("pause"))throw new AssertionError("Missing permission rearmed wake");
+        granted=true;receipt.put("microphone_permission",true);
+        receipt.put("wake_pause_persistence_unconfirmed",false).put("wake_blocked_for_permission",false);
+        a.check("Paused","Off");if(savePause!=null)throw new AssertionError("Saved pause still presented as transient");
+        paused=false;receipt.put("wake_paused_by_owner",false);
         receipt.put("enabled",false);a.check("On","Session ending");
         receipt=null;a.check("On","Status unavailable");
         VoiceDialogueService.active=null;a.check("On","Service not running");

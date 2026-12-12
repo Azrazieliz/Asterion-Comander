@@ -57,6 +57,9 @@ public final class VoiceDialogueService extends Service {
   private volatile String questionId="";
   private volatile boolean speakerReady=false,speakerInitializationFinished=false;
   private volatile boolean audioPausedByOwner=false;
+  // A failed commit can still change Android's in-memory preference view.
+  // Keep the session veto independent until a later explicit write succeeds.
+  private volatile boolean wakePauseSaveUnconfirmed;
   private volatile String listeningLocale="en-US";
   private final VoiceSessionTrace audioTrace=new VoiceSessionTrace();
   private volatile boolean appliedVoiceNeedsNetwork=false;
@@ -640,7 +643,8 @@ public final class VoiceDialogueService extends Service {
       .setSmallIcon(android.R.drawable.ic_btn_speak_now)
       .setContentTitle("Asterion voice control")
       .setContentText(pendingOwnerSpeech.isEmpty()
-        ?(wakePaused(this)?"Wake listening paused; use Talk for one request":"Ready for voice questions while other apps are open")
+        ?(wakePauseSaveUnconfirmed?"Wake paused for this session; change not saved":
+          wakePaused(this)?"Wake listening paused; use Talk for one request":"Ready for voice questions while other apps are open")
         :(nativeOwnerRoute(this)?"Voice command waiting for native assistant":"Voice command recognized. Open ChatGPT after unlocking to send."))
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .addAction(android.R.drawable.ic_btn_speak_now,"Talk to Asterion",talkAction)
@@ -671,7 +675,7 @@ public final class VoiceDialogueService extends Service {
     active=this;
     if(pendingRestored)ui.postDelayed(this::onChatWindowVisible,600L);
     ambientEnabled=wakeRequested(this);
-    audioPausedByOwner=wakePaused(this);
+    audioPausedByOwner=wakePauseSaveUnconfirmed||wakePaused(this);
     if(ambientEnabled&&!audioPausedByOwner){
       if(ambientWakeRefresh==null)updateAmbientWake();
       // Wake recognition needs the microphone, NOT a working TTS engine.
@@ -736,6 +740,7 @@ public final class VoiceDialogueService extends Service {
   private synchronized void enableAmbientFromOwner(){
     if(active!=this||ownerStopping)return;
     wakePermissionBlocked=false;
+    wakePauseSaveUnconfirmed=false; // enableFromOwnerApi already committed the explicit enable
     ambientEnabled=wakeRequested(this);
     audioPausedByOwner=wakePaused(this);
     if(ambientWakeRefresh==null)updateAmbientWake();
@@ -1664,19 +1669,28 @@ public final class VoiceDialogueService extends Service {
         return "Android speech recognition error "+code;
     }
   }
-  /** Pausing wake affects only ambient recording and survives service loss. */
+  /** Pause takes effect before storage. Resume requires a successful save. */
   synchronized JSONObject setWakePausedFromOwner(boolean paused)throws Exception{
-    if(Looper.myLooper()!=Looper.getMainLooper()||active!=this||!ambientEnabled)
+    if(Looper.myLooper()!=Looper.getMainLooper()||active!=this||ownerStopping||!ambientEnabled)
       throw new IllegalStateException("Enable wake monitoring before changing its pause setting");
     if(!paused&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
       throw new IllegalStateException("Allow microphone access before resuming wake listening");
-    if(!getSharedPreferences("voice_style",MODE_PRIVATE).edit().putBoolean(OWNER_WAKE_PAUSED_PREF,paused).commit())
-      throw new IllegalStateException("Wake pause preference could not be saved");
-    audioPausedByOwner=paused;
     if(paused){
-      ambientAwaitingCommand=false;
+      audioPausedByOwner=true;wakePauseSaveUnconfirmed=true;
       cancelAmbient();stopAmbientWake();
-    }else{
+    }
+    boolean saved;
+    try{saved=getSharedPreferences("voice_style",MODE_PRIVATE).edit().putBoolean(OWNER_WAKE_PAUSED_PREF,paused).commit();}
+    catch(RuntimeException unavailable){saved=false;}
+    wakePauseSaveUnconfirmed=!saved&&audioPausedByOwner;
+    if(!saved){
+      refreshVoiceNotification();
+      throw new IllegalStateException(wakePauseSaveUnconfirmed
+          ?"Wake is paused for this session. The change could not be saved."
+          :"Wake pause preference could not be saved");
+    }
+    if(!paused){
+      audioPausedByOwner=false;
       wakePermissionBlocked=false;
       if(ambientWakeRefresh==null)updateAmbientWake();
       if(wakeMayStart())scheduleAmbient(250L);
@@ -1807,6 +1821,7 @@ public final class VoiceDialogueService extends Service {
       .put("wake_blocked_for_permission",permissionBlocked)
       .put("wake_requested",ambientEnabled)
       .put("wake_paused_by_owner",audioPausedByOwner)
+      .put("wake_pause_persistence_unconfirmed",wakePauseSaveUnconfirmed)
       .put("audio_interruptible",canInterruptCurrentAudio())
       .put("foreground_audio_waiting_for_speaker",startup.pending()!=null)
       .put("speaker_initialization_finished",speakerInitializationFinished)
