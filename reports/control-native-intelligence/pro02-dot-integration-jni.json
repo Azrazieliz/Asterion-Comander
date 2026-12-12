@@ -1,0 +1,84 @@
+{
+  "schema": "asterion.control.pro02-dot-integration-jni/1",
+  "runs": [
+    {
+      "harness": "ControlCognitiveResourceRenewalTest",
+      "exitCode": 0,
+      "command": [
+        "python3",
+        "scripts/run_control_runtime_jni.py",
+        "--library",
+        "/workspace/scratch/9402a733cc24/qualification/corrective/libcontrol_intelligence.so",
+        "--javac",
+        "/workspace/scratch/3e5ce9a24001/toolchain/jdk-25.0.2/bin/javac",
+        "--java",
+        "/workspace/scratch/3e5ce9a24001/toolchain/jdk-25.0.2/bin/java",
+        "--json-jar",
+        "/workspace/scratch/3e5ce9a24001/toolchain/json.jar",
+        "--harness",
+        "ControlCognitiveResourceRenewalTest",
+        "--report",
+        "/workspace/scratch/9402a733cc24/control/reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveResourceRenewalTest.json"
+      ],
+      "report": "reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveResourceRenewalTest.json",
+      "log": "reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveResourceRenewalTest.log",
+      "logSha256": "0edda3d13aca1b49b0e66da220d385d4c1352930aedef085b610a0208e9b8448",
+      "reportSha256": "b5571f75b44b63bf1eb2fea6f0f3855eec83e68a06dea3193a9668cb7c668503"
+    },
+    {
+      "harness": "ControlCognitiveAdaptiveResourcesTest",
+      "exitCode": 0,
+      "command": [
+        "python3",
+        "scripts/run_control_runtime_jni.py",
+        "--library",
+        "/workspace/scratch/9402a733cc24/qualification/corrective/libcontrol_intelligence.so",
+        "--javac",
+        "/workspace/scratch/3e5ce9a24001/toolchain/jdk-25.0.2/bin/javac",
+        "--java",
+        "/workspace/scratch/3e5ce9a24001/toolchain/jdk-25.0.2/bin/java",
+        "--json-jar",
+        "/workspace/scratch/3e5ce9a24001/toolchain/json.jar",
+        "--harness",
+        "ControlCognitiveAdaptiveResourcesTest",
+        "--report",
+        "/workspace/scratch/9402a733cc24/control/reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveAdaptiveResourcesTest.json"
+      ],
+      "report": "reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveAdaptiveResourcesTest.json",
+      "log": "reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveAdaptiveResourcesTest.log",
+      "logSha256": "89e0389b12f3d2ca5fd2f06bf63d35ec25504883ef5dae88963c11e9c21fdcf4",
+      "reportSha256": "20986df4ffb0f7d7ad629db4426ce8807c25738a3afadf73bafb198af2d4cc4f"
+    },
+    {
+      "harness": "ControlIntellectualAcquisitionJniTest",
+      "exitCode": 0,
+      "command": [
+        "python3",
+        "scripts/run_control_runtime_jni.py",
+        "--library",
+        "/workspace/scratch/9402a733cc24/qualification/corrective/libcontrol_intelligence.so",
+        "--javac",
+        "/workspace/scratch/3e5ce9a24001/toolchain/jdk-25.0.2/bin/javac",
+        "--java",
+        "/workspace/scratch/3e5ce9a24001/toolchain/jdk-25.0.2/bin/java",
+        "--json-jar",
+        "/workspace/scratch/3e5ce9a24001/toolchain/json.jar",
+        "--harness",
+        "ControlIntellectualAcquisitionJniTest",
+        "--report",
+        "/workspace/scratch/9402a733cc24/control/reports/control-native-intelligence/pro02-dot-integration-ControlIntellectualAcquisitionJniTest.json"
+      ],
+      "report": "reports/control-native-intelligence/pro02-dot-integration-ControlIntellectualAcquisitionJniTest.json",
+      "log": "reports/control-native-intelligence/pro02-dot-integration-ControlIntellectualAcquisitionJniTest.log",
+      "logSha256": "8e8b045631cba34c4fe16eb4b4e10e51e370e24540027c5e40167958d2bb9295",
+      "reportSha256": "118f19707269965b97d0438869cad52a32ffe02ab3f4bf0dcd9fb19abc8b0c2a"
+    }
+  ],
+  "allPassed": true,
+  "elapsedSeconds": 14.526666511999792,
+  "nativeLibrarySha256": "7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd",
+  "nativeLibrarySourceCommit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+  "nativeLibraryRebuiltForMergedTree": false,
+  "androidDeviceExecuted": false,
+  "scope": "Isolated resolved Java host sources with existing frozen Pro native library. Compatibility exercise only; no execution or build of merged Dot native source."
+}

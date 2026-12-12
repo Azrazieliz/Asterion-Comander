@@ -1,0 +1,635 @@
+{
+  "schema": "asterion.control.linguistic-corpus-qualification/1",
+  "kernelSha256": "1f265ab031d2d5c4f22df9b45590d68f3a43eb4c988d594b4103b69100230709",
+  "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+  "sourceDocuments": [
+    {
+      "acceptedSentences": 40,
+      "id": "en-dev.conllu",
+      "partition": "fit",
+      "rejectedSentences": 0,
+      "sourceSha256": "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+    },
+    {
+      "acceptedSentences": 8,
+      "id": "en-test.conllu",
+      "partition": "selection",
+      "rejectedSentences": 0,
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu"
+    },
+    {
+      "acceptedSentences": 24,
+      "id": "fr-dev.conllu",
+      "partition": "fit",
+      "rejectedSentences": 16,
+      "sourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+    },
+    {
+      "acceptedSentences": 4,
+      "id": "fr-test.conllu",
+      "partition": "selection",
+      "rejectedSentences": 4,
+      "sourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu"
+    }
+  ],
+  "unresolvedSourceAlignments": [
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "757256044a76beb60c2bbae87bdbd6d60e6945d46936c2fb1b77da3d9553534f",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 5
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "ba95c987d00241d31043db68a70ea17b7874d897874a1225b50abd5501700ab3",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 6
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "0726241d8a2f9d905afba427a315fc52ac4974dd3a9fbbbd2d45102397e5a1eb",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 9
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "5c3337cc0996b651c71cfa8c4ffa3a4e243557a2b58eaca27cab25493805a445",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 12
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "03f7ec9c739a5414bd5282f707e30d900a8366f35c2b2c3b2c4d790e1d9f46e1",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 13
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "36f2733f69fd2d60074b7a2dec120e3c30aa74ad04fcf02459ede9b2bafa755c",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 14
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "9c31d3526c7a52e6ec254b3b53d6798d3561de03cd1285061e70afb69726ed34",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 15
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "5edbc674cea45c061af6fe7f942e1d05817a04937c29d68315efbdbe1c2e09da",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 18
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "e22bcc3ceca0fe6eeb8750c2073fa902d90879de86f220e0e429c21ea55d378b",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 24
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "498725284435b36d210d53cf3c0a0e6d60d648d82612553ab6ab8df0e253ee26",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 25
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "1d30047181ec3067238c3f81ab891b45c461b839540be63f1911a5ce4d4a6550",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 27
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "af71c7eff66afb33513e5b5e0a22563b9416ad9d54eafea34c83a5b0317c1738",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 29
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "bf8f2b6d86adb7d7b2da234ac82823be571450f330d4f9b4346035e49f405acb",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 30
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "e0e1306b45d331431baa0c3e3468c17c615f0ff7e50483d419c38a111d538f36",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 35
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "c4bd00e375cfdae4d4348d161c541171e9cabff1561f63fedd40e957cfca851d",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 37
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "2755ede6b7deb3ea0e73bc9211ade1a62538162a7e898bef0754868368c43a13",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sentenceOrdinal": 38
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "0854eb9f47f342141e481784778d6e49a32203e32a29cbc54ef342b4d06b75e1",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "sentenceOrdinal": 1
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "b275d579f14e0d6e75b38d4a32e6be1f73a5f6f61b065575b2da8730c1376a0f",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "sentenceOrdinal": 2
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "ef62c814b8d59b9ebabcf030133a8d63b3eb0cfa23764a008312dfa92e9f9174",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "sentenceOrdinal": 3
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "8e8c2ca3d13dec9c97ae00783cdc9929b05feba55b0ff1ac56a48789bfe7cba9",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "sentenceOrdinal": 5
+    }
+  ],
+  "acquisitionState": "unresolved",
+  "rules": 459,
+  "lexemes": 690,
+  "surfaceSelection": [
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_zentelligence_20040423000200_ENG_20040423_000200-0001",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_zentelligence_20040423000200_ENG_20040423_000200-0002",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_zentelligence_20040423000200_ENG_20040423_000200-0003",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0001",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "no-acquired-grammar-derivation",
+      "diagnostic": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0002",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0003",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0004",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0005",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00001",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: value outside owned grammatical feature domain"
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00005",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00007",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: value outside owned grammatical feature domain"
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00008",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: value outside owned grammatical feature domain"
+    }
+  ],
+  "unfamiliarInterpretations": [
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_zentelligence_20040423000200_ENG_20040423_000200-0001",
+      "language": "en",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1378,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 4947236,
+        "totalWork": 1378,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_zentelligence_20040423000200_ENG_20040423_000200-0002",
+      "language": "en",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1378,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 4947508,
+        "totalWork": 1378,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_zentelligence_20040423000200_ENG_20040423_000200-0003",
+      "language": "en",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1378,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 4947252,
+        "totalWork": 1378,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0001",
+      "language": "en",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 2,
+        "grantWork": 4215,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 5524044,
+        "totalWork": 4215,
+        "verificationCursor": 2
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0002",
+      "language": "en",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 1,
+        "grantWork": 3469,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 5496204,
+        "totalWork": 3469,
+        "verificationCursor": 1
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0003",
+      "language": "en",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 4,
+        "grantWork": 14235,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 7273928,
+        "totalWork": 14235,
+        "verificationCursor": 4
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0004",
+      "language": "en",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1378,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 4947240,
+        "totalWork": 1378,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0005",
+      "language": "en",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 3,
+        "grantWork": 7483,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 6085472,
+        "totalWork": 7483,
+        "verificationCursor": 3
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00001",
+      "language": "fr",
+      "sourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1378,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 4936880,
+        "totalWork": 1378,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00005",
+      "language": "fr",
+      "sourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1378,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 4937076,
+        "totalWork": 1378,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00007",
+      "language": "fr",
+      "sourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 2,
+        "grantWork": 2285,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 4966912,
+        "totalWork": 2285,
+        "verificationCursor": 2
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00008",
+      "language": "fr",
+      "sourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 4,
+        "grantWork": 8338,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 6825752,
+        "totalWork": 14681,
+        "verificationCursor": 4
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    }
+  ],
+  "outcomes": {
+    "unresolved": 12
+  },
+  "exactUnfamiliarInterpretations": 0,
+  "elapsedSeconds": 40.69769969399999,
+  "sourceAnnotationsAuthoredBy": "Universal Dependencies source contributors",
+  "nativeAuthored": [
+    "synchronous grammar induction",
+    "lexical/form inventory construction",
+    "compositional dependency meanings",
+    "inverse parsing attempts"
+  ],
+  "externalDevelopmentAuthored": [
+    "importer",
+    "learning/parser algorithms",
+    "evaluation harness"
+  ],
+  "worldUnderstandingQualified": false,
+  "generalLanguageQualified": false,
+  "selectionUsedToFit": false,
+  "acquisitionMode": "native renewable sources, node/rule fitting, semantic induction and independent selection",
+  "acquisitionGrants": [
+    {
+      "phase": "selection",
+      "state": "suspended",
+      "suspension": "work",
+      "progress": {
+        "committedInductionSteps": 2030,
+        "grammarPhase": null,
+        "grantWork": 50000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 6879248,
+        "selectionCursor": 11,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 50000
+      }
+    },
+    {
+      "phase": "done",
+      "state": "unresolved",
+      "suspension": null,
+      "progress": {
+        "committedInductionSteps": 2030,
+        "grammarPhase": null,
+        "grantWork": 8338,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 5882496,
+        "selectionCursor": 12,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 58338
+      }
+    }
+  ],
+  "inductionBoundary": {
+    "atomic": false,
+    "committedInductionSteps": 2030,
+    "internalInductionCheckpoint": true,
+    "minimumCommitUnit": "one aligned node, rule, or independent surface comparison",
+    "nativeAdmission": {
+      "memoryBytes": 531799044,
+      "observedWork": 105956,
+      "peakWorkspaceBytes": 143164169,
+      "retainedEstimateBytes": 5071868,
+      "source": "renewable native fitting grant",
+      "totalObservedWork": 105956,
+      "work": 50000000
+    },
+    "nativeWork": 105956,
+    "resourceFailureRetainsPriorSourceWork": true,
+    "semanticInductionCheckpoint": true,
+    "workAccounting": "source, grammar-node, semantic-node and selection transitions; native primitive work separately accounted"
+  },
+  "nativeProcessStarts": 2,
+  "evaluationPolicy": {
+    "maximumObservations": 256,
+    "minimumFitWorks": 2,
+    "minimumSelectionWorks": 1,
+    "maximumRules": 8192,
+    "maximumLexemes": 8192,
+    "costScale": 1000,
+    "minimumSelectionExactFraction": 1.0,
+    "grammarLimits": {
+      "maximumNodes": 1024,
+      "maximumStatesPerNode": 4096,
+      "maximumCombinations": 1000000,
+      "maximumSegments": 32,
+      "maximumTextBytes": 65536
+    }
+  },
+  "physicalParseGrant": {
+    "work": 50000,
+    "acquisitionMemoryBytes": 536870912,
+    "childMemoryAdmission": "remaining after retained source/model/selection state"
+  },
+  "continuationAuthority": "controlled native host; --host-continuation",
+  "suspensionsAreFailures": false,
+  "constructionProfile": "source-tree-v1",
+  "executionStage": "diagnostic-first-build-before-immutable-checkpoint-replay",
+  "nativeBuild": {
+    "controlSourceRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    },
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "sourceDirtyAtBuild": "true"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema": "asterion.control.same-library-character-host/1",
+  "baseCommit": "d7d19f0654a3c9bd030f00d7c37368d62486bf36",
+  "sourceRevisionBoundary": "compiled working source is pinned by the full native suite snapshot; baseCommit is ancestry, not a fully committed tested revision",
+  "nativeSourceSnapshot": "dee403b3b1ba60d584a66bc96040c072966034d9a2eb3237e003d14d356d6fac",
+  "nativeLibrarySha256": "30569d216f6cfa3d35e9e341402ca2111080ac6b17905fc6fd17e6e4083347e9",
+  "nativeLibraryBytes": 250105608,
+  "javaRuntime": "OpenJDK21.0.2; javac --release17",
+  "passed": 3,
+  "failed": 0,
+  "ignored": 0,
+  "actualNativeLibrary": true,
+  "actualSignedCharacterData": true,
+  "androidExecuted": false,
+  "logSha256": "a91513fe60876e7ac68caa07083c35b45669165ca3d1b7da05d50fea9e13b59c",
+  "command": "CONTROL_CHARACTER_TEST_LIBRARY=<same libcontrol_intelligence.so> cargo test --locked --manifest-path native/control-intelligence/Cargo.toml --lib character::tests:: -- --ignored --test-threads=1",
+  "output": "running 3 tests\ntest character::tests::jni_projects_authored_glb_rotation_and_scale ... K01 actual JNI: signed glTF FLOAT rotation/scale from 4 to 6 s, changed 5 s pose, nonwrapped endpoint PASS\nK01 picker doubles + actual JNI: imported 5 s pose, drawing, exact foreground pose resume PASS\nok\ntest character::tests::jni_projects_bound_binary_resources_from_one_descriptor ... K01 actual JNI: signed multi-chunk GLB, owner turn, all original PNG color cells and alpha PASS\nK01 picker doubles + actual JNI: GLB and PNG byte-backed view switching PASS\nok\ntest character::tests::jni_projects_the_selected_document_without_a_source_path_in_java ... K01 JNI model, selected rational 3/2 s key, owner turn, canonical plate, pinned identity and exact ARGB PASS\nK01 selection, lifecycle, stale pin and explicit-mode checks PASS\nK01 Android boundary doubles + actual JNI: grants, selected pixels, exact key controls, turn recovery, angle jump, explicit pose resume, stale callbacks, release, private errors PASS\nok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 76 filtered out; finished in 9.49s",
+  "testedSourceCommit": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+  "testedSourceTree": "2427d6d9f21d651713948b84ef6662d2237faf1d",
+  "testedSourceMapping": "The verified working-source snapshot was subsequently published at this commit. Native build revision/dirty metadata remains as captured at compilation."
+}

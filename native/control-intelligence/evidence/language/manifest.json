@@ -1,0 +1,273 @@
+{
+  "schema": "asterion.control.retained-language-models/1",
+  "retention": "exact serialized acquired models with deterministic gzip metadata; decompress the artifact and supply the resulting JSON as the native language model",
+  "models": [
+    {
+      "name": "original-source-tree",
+      "file": "original-source-tree.json.gz",
+      "compression": "gzip; mtime=0; filename empty",
+      "compressedSha256": "bd25ba07ed9d03e8114f05bdbe201924ae3a69698b0077322d4482956a53d1e5",
+      "serializedJsonSha256": "c120caa67c4e2cf2d5e68ad3847a0ab0e14b62c8bef558be47aa9851e21edd64",
+      "serializedBytes": 1141163,
+      "compressedBytes": 113987,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "grammarRevision": "1d621332841d668c709542b8bb2e74a79324b702095fe7bff7d560fb8ece79aa",
+      "rules": 459,
+      "lexemes": 690,
+      "constructionProfile": "source-tree-v1",
+      "producingOrReplayingKernelSha256": "1f265ab031d2d5c4f22df9b45590d68f3a43eb4c988d594b4103b69100230709",
+      "predecessorModelRevision": null,
+      "sourceManifest": "native/control-intelligence/examples/language-corpus/manifest.json",
+      "sourceManifestSha256": "3ebe13c4a0fe2e0a941a59ccdf9e1c664227cc05119147496b4f573492fde955",
+      "sourceAttribution": "Universal Dependencies English EWT and French GSD contributors, original source identities and licenses retained in source manifest and corpus directory",
+      "sourceLicense": "CC-BY-SA-4.0",
+      "selectionParametersUpdated": false,
+      "qualificationReports": [
+        "reports/control-native-intelligence/pro02-language-original-renewable-host.json",
+        "reports/control-native-intelligence/pro02-language-original-subtrees-host.json",
+        "reports/control-native-intelligence/pro02-language-original-profile-current-subtrees-host.json"
+      ],
+      "generalLanguageQualified": false,
+      "worldFactsAsserted": false
+    },
+    {
+      "name": "original-relational",
+      "file": "original-relational.json.gz",
+      "compression": "gzip; mtime=0; filename empty",
+      "compressedSha256": "ad4874d50f757eb463fa3fcab89ba4fb70f39be82421e59fa79c784cd849a5b0",
+      "serializedJsonSha256": "db59f1b9dea00d937dfd49028abe0530811a9d208260ba352ad4620224c39081",
+      "serializedBytes": 1789039,
+      "compressedBytes": 140549,
+      "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+      "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+      "rules": 668,
+      "lexemes": 690,
+      "constructionProfile": "relational-attachments-v1",
+      "producingOrReplayingKernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2",
+      "predecessorModelRevision": null,
+      "sourceManifest": "native/control-intelligence/examples/language-corpus/manifest.json",
+      "sourceManifestSha256": "3ebe13c4a0fe2e0a941a59ccdf9e1c664227cc05119147496b4f573492fde955",
+      "sourceAttribution": "Universal Dependencies English EWT and French GSD contributors, original source identities and licenses retained in source manifest and corpus directory",
+      "sourceLicense": "CC-BY-SA-4.0",
+      "selectionParametersUpdated": false,
+      "qualificationReports": [
+        "reports/control-native-intelligence/pro02-language-factorized-fitting-prefix.json",
+        "reports/control-native-intelligence/pro02-language-factored-resumed-host.json",
+        "reports/control-native-intelligence/pro02-language-factored-original12-host.json",
+        "reports/control-native-intelligence/pro02-language-factored-subtrees-host.json",
+        "reports/control-native-intelligence/pro02-language-form-replay-original12-host.json",
+        "reports/control-native-intelligence/pro02-language-form-replay-subtrees-host.json",
+        "reports/control-native-intelligence/pro02-language-proof-view-comparison-host.json"
+      ],
+      "generalLanguageQualified": false,
+      "worldFactsAsserted": false
+    },
+    {
+      "name": "original-relational-abstracted",
+      "file": "original-relational-abstracted.json.gz",
+      "compression": "gzip; mtime=0; filename empty",
+      "compressedSha256": "933ac9d511f00587bedeedf4a9cc89fea94d5b1506abec89216f7b425aae868b",
+      "serializedJsonSha256": "96f3085970821b811be827517ac98f0c17b3cad46e615a5a741a1ceac872dd92",
+      "serializedBytes": 1913667,
+      "compressedBytes": 143157,
+      "modelRevision": "897525362077a4f01fa51da9233be2560753ff9b3ada7bd94431cadf38d385e6",
+      "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+      "rules": 668,
+      "lexemes": 690,
+      "constructionProfile": "relational-attachments-v1 plus fit-only semantic abstraction",
+      "producingOrReplayingKernelSha256": "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28",
+      "predecessorModelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+      "sourceManifest": "native/control-intelligence/examples/language-corpus/manifest.json",
+      "sourceManifestSha256": "3ebe13c4a0fe2e0a941a59ccdf9e1c664227cc05119147496b4f573492fde955",
+      "sourceAttribution": "Universal Dependencies English EWT and French GSD contributors, original source identities and licenses retained in source manifest and corpus directory",
+      "sourceLicense": "CC-BY-SA-4.0",
+      "selectionParametersUpdated": false,
+      "qualificationReports": [
+        "reports/control-native-intelligence/pro02-language-generalization-current-host.json",
+        "reports/control-native-intelligence/pro02-language-generalized-subtrees-host.json",
+        "reports/control-native-intelligence/pro02-language-generalized-current-subtrees-host.json"
+      ],
+      "generalLanguageQualified": false,
+      "worldFactsAsserted": false
+    },
+    {
+      "name": "expanded-relational",
+      "file": "expanded-relational.json.gz",
+      "compression": "gzip; mtime=0; filename empty",
+      "compressedSha256": "cfaf7a8ddd2f1d2e53f2e77fc64c7a0d7f66b2eee6d861a921e79cd220c6912a",
+      "serializedJsonSha256": "d9576c0a368785b127c865a0c746f81f2239f63e87d2d3915b19fb63815fdc02",
+      "serializedBytes": 3803002,
+      "compressedBytes": 290210,
+      "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+      "grammarRevision": "9c89f262ba7397211ed0af5781a3cf9beeaff1677412831f8363d8175fdd2df5",
+      "rules": 1308,
+      "lexemes": 1511,
+      "constructionProfile": "relational-attachments-v1",
+      "producingKernelSha256s": [
+        "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2",
+        "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28"
+      ],
+      "sourceManifest": "native/control-intelligence/examples/language-corpus/pro02-expanded/manifest.json",
+      "sourceManifestSha256": "e5db8ee3d0defe333d134d5dff755435469fb25fd1c94253bdcb8b2468691997",
+      "sourceAttribution": "Universal Dependencies English EWT and French GSD contributors, original source identities and licenses retained in source manifest and corpus directory",
+      "sourceLicense": "CC-BY-SA-4.0",
+      "selectionParametersUpdated": false,
+      "qualificationReports": [
+        "reports/control-native-intelligence/pro02-language-expanded-fitting-prefix.json",
+        "reports/control-native-intelligence/pro02-language-expanded-renewable-host.json",
+        "reports/control-native-intelligence/pro02-language-expanded-current-utterances-host.json",
+        "reports/control-native-intelligence/pro02-language-expanded-current-subtrees-host.json"
+      ],
+      "generalLanguageQualified": false,
+      "worldFactsAsserted": false
+    },
+    {
+      "name": "operational-context-grounded",
+      "file": "operational-context-grounded.json.gz",
+      "compression": "gzip; mtime=0; filename empty",
+      "compressedSha256": "497bb7cba902a3927b9ea529f0100bdc27d1354feffa38da27c38252de991011",
+      "serializedJsonSha256": "dfeac7f25f441a2d293fc328a1099cefe3eaf961651d07d12c2fb1320572e5e8",
+      "serializedBytes": 71381,
+      "compressedBytes": 7477,
+      "modelRevision": "3244e55c421903bdf5900f9f733a2895b3804318e5195556f8a8d19d85b71d81",
+      "grammarRevision": "be2951966eff8409e6e9d2a27791b3efab1a1c416bc04a0bf5ea7a3e27749adf",
+      "rules": 10,
+      "lexemes": 29,
+      "producingKernelSha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93",
+      "sourceAttribution": {
+        "externalDevelopment": [
+          "bootstrap annotations",
+          "raw regression context",
+          "numeric observation fixtures",
+          "source induction grammar seeds",
+          "algorithms and harness"
+        ],
+        "nativeAcquired": [
+          "structural lexical hypotheses from raw context",
+          "new composed executable program selected by observed behavior",
+          "independently evaluated lexical-program meaning",
+          "meaning transfer to unfamiliar clause",
+          "execution on unfamiliar input"
+        ]
+      },
+      "evidenceScope": "developer bootstrap annotations, original arithmetic seed programs, raw regression context and independently partitioned numeric fixtures; target composed program not supplied",
+      "fitObservations": [
+        {
+          "input": {
+            "x": 2,
+            "y": 3
+          },
+          "output": 7,
+          "partition": "fit",
+          "id": "fit0",
+          "sourceRoot": "83b5a9916544d011895c4411d174b4b816db0e08b2f068edeab4d442111f9846"
+        },
+        {
+          "input": {
+            "x": 3,
+            "y": 1
+          },
+          "output": 10,
+          "partition": "fit",
+          "id": "fit1",
+          "sourceRoot": "a69ae87bc7ff73fc419ab56918c83591c06cebbfc216430914854cb62a4414d6"
+        },
+        {
+          "input": {
+            "x": 4,
+            "y": 2
+          },
+          "output": 18,
+          "partition": "fit",
+          "id": "fit2",
+          "sourceRoot": "5139852a677da7b867f2db3ab2a4b091d9048e49d8501baf5b2e27ac5a3de032"
+        }
+      ],
+      "protectedEvaluation": [
+        {
+          "input": {
+            "x": -3,
+            "y": 4
+          },
+          "output": 13,
+          "partition": "evaluation",
+          "id": "evaluation0",
+          "sourceRoot": "e0c5fec392b09652b4c646352b1deeccfb682651561808ad307a9e5fac9d4190"
+        },
+        {
+          "input": {
+            "x": 0,
+            "y": 7
+          },
+          "output": 7,
+          "partition": "evaluation",
+          "id": "evaluation1",
+          "sourceRoot": "946ca2746228913a5d9e652a81433567155d67d57fb5df37239a327447ba3af7"
+        },
+        {
+          "input": {
+            "x": 7,
+            "y": -4
+          },
+          "output": 45,
+          "partition": "evaluation",
+          "id": "evaluation2",
+          "sourceRoot": "8427a53300401a3561c500f2fd2ecddc7554b46dba588bfcb8d753349f99f3fe"
+        },
+        {
+          "input": {
+            "x": 11,
+            "y": 19
+          },
+          "output": 140,
+          "partition": "evaluation",
+          "id": "evaluation3",
+          "sourceRoot": "41ba8d6219c76eaa6c3ca7747177b06700a52e3ff0005d957d3084835b47681d"
+        }
+      ],
+      "targetProgramSupplied": false,
+      "nativeProgramDigest": "680b50503e709194df78a1131296ef499f5d884ebfa57f6d0ebce0058adbf1c0",
+      "qualificationReports": [
+        "reports/control-native-intelligence/pro02-language-grounded-context-current-host.json"
+      ],
+      "generalLanguageQualified": false,
+      "worldFactsAsserted": false
+    },
+    {
+      "name": "original-get-constructor-grounded",
+      "file": "original-get-constructor-grounded.json.gz",
+      "compression": "gzip; mtime=0; filename empty",
+      "compressedSha256": "af424c53c23c9a23d067f5573395958d58667c9b257a2085b42c824484392b2b",
+      "serializedJsonSha256": "0289b0f1ba16556236e99c0a614bc07c6d8c9834d2f1949bb0d5dd533c8faa4b",
+      "serializedBytes": 79064,
+      "compressedBytes": 8654,
+      "modelRevision": "ac6905446193102f18dcdb27b810a71524736e6de7f86a55037d63689bcdc977",
+      "grammarRevision": "14d74c2b87fc29e71312e12b2480f77d1faa3a513e89a5ff7cfa57fe0f077e24",
+      "rules": 10,
+      "lexemes": 28,
+      "producingKernelSha256": "222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc",
+      "originalSource": {
+        "revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+        "path": "asterion/owned/resolver_native.py",
+        "sha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+        "entry": "get"
+      },
+      "sourceAttribution": "WP09 original function authors; developer bootstrap/context/input fixtures; native source semantic lowering, lexical investigation, behavioral testing and operational retention",
+      "nativeProgramDigest": "e07aaf0b7f911403bf02e946c5f5a9b4c50bdd5b3e4e165a27e6f9a0567323a9",
+      "qualificationReports": [
+        "reports/control-native-intelligence/pro02-language-original-function-grounding-host.json"
+      ],
+      "qualificationScope": "fresh-input and independent-runtime conformance to the declared original constructor function",
+      "sharedOriginalSourceForCandidateAndOracle": true,
+      "independentAlgorithmDiscovery": false,
+      "generalLanguageQualified": false,
+      "worldFactsAsserted": false,
+      "publishedNativeSource": {
+        "commit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+        "tree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+        "nativeSourceSnapshotSha256": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+        "relationship": "published native source matches the frozen-source gate; embedded build ancestry remains separately recorded and unchanged"
+      }
+    }
+  ]
+}

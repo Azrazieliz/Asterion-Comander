@@ -1,0 +1,43 @@
+{
+  "schema": "asterion.control.same-library-character-host/1",
+  "baseCommit": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+  "sourceRevisionBoundary": "The base commit is ancestry; source snapshots identify the actual compiled working-tree bytes without relabeling embedded build metadata.",
+  "nativeSourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+  "nativeSourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+  "nativeLibrarySha256": "3ac39c6481db518b4a50c749e8e023c239bc4c56df9d4e380fd18fbdae36ef3a",
+  "nativeLibrarySha256After": "3ac39c6481db518b4a50c749e8e023c239bc4c56df9d4e380fd18fbdae36ef3a",
+  "nativeLibraryBytes": 250247328,
+  "javaRuntime": "openjdk version \"21.0.2\" 2024-01-16\nOpenJDK Runtime Environment (build 21.0.2+13-58)\nOpenJDK 64-Bit Server VM (build 21.0.2+13-58, mixed mode, sharing)",
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "--manifest-path",
+    "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+    "--lib",
+    "character::tests::",
+    "--",
+    "--ignored",
+    "--test-threads=1"
+  ],
+  "exitCode": 0,
+  "elapsedSeconds": 28.757307958000638,
+  "summaries": [
+    {
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filteredOut": 76
+    }
+  ],
+  "actualNativeLibrary": true,
+  "actualSignedCharacterData": true,
+  "androidExecuted": false,
+  "logSha256": "6ef690bbf680b4a0b3ec17f49a05ec95f47b3c11d8f37cea61dbe667be1c4a80",
+  "output": "running 3 tests\ntest character::tests::jni_projects_authored_glb_rotation_and_scale ... K01 actual JNI: signed glTF FLOAT rotation/scale from 4 to 6 s, changed 5 s pose, nonwrapped endpoint PASS\nK01 picker doubles + actual JNI: imported 5 s pose, drawing, exact foreground pose resume PASS\nok\ntest character::tests::jni_projects_bound_binary_resources_from_one_descriptor ... K01 actual JNI: signed multi-chunk GLB, owner turn, all original PNG color cells and alpha PASS\nK01 picker doubles + actual JNI: GLB and PNG byte-backed view switching PASS\nok\ntest character::tests::jni_projects_the_selected_document_without_a_source_path_in_java ... K01 JNI model, selected rational 3/2 s key, owner turn, canonical plate, pinned identity and exact ARGB PASS\nK01 selection, lifecycle, stale pin and explicit-mode checks PASS\nK01 Android boundary doubles + actual JNI: grants, selected pixels, exact key controls, turn recovery, angle jump, explicit pose resume, stale callbacks, release, private errors PASS\nok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 76 filtered out; finished in 9.12s\n\n",
+  "sourceStableThroughout": true,
+  "libraryStableThroughout": true,
+  "allPassed": true
+}

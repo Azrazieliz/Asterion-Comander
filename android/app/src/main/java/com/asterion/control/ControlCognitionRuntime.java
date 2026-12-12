@@ -80,7 +80,9 @@ public final class ControlCognitionRuntime {
         try{
             tasks.setObserver(()->{changed();scheduleDeletionRecovery();});
             tasks.setStorageWake(this::scheduleStorageRecovery);
-            tasks.setMemoryEstimator(this::resourceReservation);tasks.start();
+            tasks.setMemoryEstimator(this::resourceReservation);
+            tasks.setAutomaticResourceRenewal(true);
+            tasks.start();
         }
         catch(Exception failure){tasks.close();throw failure;}
         try{observeImplementation();}catch(Exception unavailable){persistenceIssue="Implementation observation could not be retained";}
@@ -318,6 +320,9 @@ public final class ControlCognitionRuntime {
         switch(operation){
             case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30)));
             case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
+            case "work.acquire.advance":{
+                JSONObject evidence=request.getJSONObject("advance");
+                return tasks.advanceAcquisition(request.getString("id"),evidence,ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),evidence));}
             case "conversation.delete":return deleteConversation(app,request.getString("conversation_id"));
             case "source.delete":return forgetSource(request.getString("id"));
             case "memory.forget":return forgetMemory(request.getString("id"));
@@ -812,6 +817,8 @@ public final class ControlCognitionRuntime {
         JSONArray out=new JSONArray();for(String[] row:new String[][]{{"reasoning.solve_linear","Exact linear constraints"},{"reasoning.deduce","Evidence and proof checking"},
             {"cognition.interact","Acquired language and semantic interaction"},{"cognition.program.run","Resumable native programs"},
             {"cognition.language.learn","Language acquisition from original evidence"},{"cognition.language.translate","Translation within acquired knowledge"},
+            {"cognition.language.investigate","Investigate missing lexical meaning"},{"cognition.language.ground","Ground lexical meaning in executed behavior"},
+            {"cognition.induction.start","Construct behavior from original source productions"},{"cognition.acquire.start","Acquire and independently assess operational knowledge"},
             {"cognition.plan.search","Planning with acquired transitions"},{"cognition.engineering.construct","Source-guided program construction"},
             {"cognition.plan.regress","Prerequisites for unresolved goals"},
             {"cognition.science.start","Hypotheses and experimental discrimination"},

@@ -1,0 +1,1420 @@
+{
+  "schema": "asterion.control.incomplete-yield-regression/1",
+  "kernelSha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93",
+  "observations": [
+    {
+      "id": "a",
+      "sourceWork": "developer-yield-work:a",
+      "sourceRoots": [
+        "developer-yield-original:a"
+      ],
+      "partition": "fit",
+      "language": "en",
+      "text": "Control picked Knowledge up.",
+      "events": [],
+      "tree": {
+        "root": "root",
+        "nodes": [
+          {
+            "id": "subject",
+            "category": "entity",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:entity:Control",
+            "lemma": "Control",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              0,
+              7
+            ],
+            "spans": [
+              [
+                0,
+                7
+              ]
+            ],
+            "meaning": "control",
+            "lexicalMeaning": "control"
+          },
+          {
+            "id": "verb",
+            "category": "predicate",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:predicate:picked",
+            "lemma": "picked",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              8,
+              14
+            ],
+            "spans": [
+              [
+                8,
+                14
+              ],
+              [
+                25,
+                27
+              ]
+            ],
+            "meaning": "pick-up",
+            "lexicalMeaning": "pick-up"
+          },
+          {
+            "id": "object",
+            "category": "entity",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:entity:Knowledge",
+            "lemma": "Knowledge",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              15,
+              24
+            ],
+            "spans": [
+              [
+                15,
+                24
+              ]
+            ],
+            "meaning": "knowledge",
+            "lexicalMeaning": "knowledge"
+          },
+          {
+            "id": "root",
+            "category": "demonstration",
+            "features": {
+              "language": "en"
+            },
+            "children": [
+              {
+                "role": "subject",
+                "id": "subject"
+              },
+              {
+                "role": "predicate",
+                "id": "verb"
+              },
+              {
+                "role": "object",
+                "id": "object"
+              }
+            ],
+            "lexeme": null,
+            "spans": [
+              [
+                0,
+                28
+              ]
+            ],
+            "meaning": {
+              "predicate": "pick-up",
+              "arguments": [
+                "control",
+                "knowledge"
+              ],
+              "negative": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "b",
+      "sourceWork": "developer-yield-work:b",
+      "sourceRoots": [
+        "developer-yield-original:b"
+      ],
+      "partition": "fit",
+      "language": "en",
+      "text": "Nexus lifted memory up.",
+      "events": [],
+      "tree": {
+        "root": "root",
+        "nodes": [
+          {
+            "id": "subject",
+            "category": "entity",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:entity:Nexus",
+            "lemma": "Nexus",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              0,
+              5
+            ],
+            "spans": [
+              [
+                0,
+                5
+              ]
+            ],
+            "meaning": "nexus",
+            "lexicalMeaning": "nexus"
+          },
+          {
+            "id": "verb",
+            "category": "predicate",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:predicate:lifted",
+            "lemma": "lifted",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              6,
+              12
+            ],
+            "spans": [
+              [
+                6,
+                12
+              ],
+              [
+                20,
+                22
+              ]
+            ],
+            "meaning": "lift-up",
+            "lexicalMeaning": "lift-up"
+          },
+          {
+            "id": "object",
+            "category": "entity",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:entity:memory",
+            "lemma": "memory",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              13,
+              19
+            ],
+            "spans": [
+              [
+                13,
+                19
+              ]
+            ],
+            "meaning": "memory",
+            "lexicalMeaning": "memory"
+          },
+          {
+            "id": "root",
+            "category": "demonstration",
+            "features": {
+              "language": "en"
+            },
+            "children": [
+              {
+                "role": "subject",
+                "id": "subject"
+              },
+              {
+                "role": "predicate",
+                "id": "verb"
+              },
+              {
+                "role": "object",
+                "id": "object"
+              }
+            ],
+            "lexeme": null,
+            "spans": [
+              [
+                0,
+                23
+              ]
+            ],
+            "meaning": {
+              "predicate": "lift-up",
+              "arguments": [
+                "nexus",
+                "memory"
+              ],
+              "negative": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "c",
+      "sourceWork": "developer-yield-work:c",
+      "sourceRoots": [
+        "developer-yield-original:c"
+      ],
+      "partition": "fit",
+      "language": "en",
+      "text": "Control picked up Knowledge.",
+      "events": [],
+      "tree": {
+        "root": "root",
+        "nodes": [
+          {
+            "id": "subject",
+            "category": "entity",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:entity:Control",
+            "lemma": "Control",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              0,
+              7
+            ],
+            "spans": [
+              [
+                0,
+                7
+              ]
+            ],
+            "meaning": "control",
+            "lexicalMeaning": "control"
+          },
+          {
+            "id": "verb",
+            "category": "predicate",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:predicate:picked",
+            "lemma": "picked",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              8,
+              14
+            ],
+            "spans": [
+              [
+                8,
+                17
+              ]
+            ],
+            "meaning": "pick-up",
+            "lexicalMeaning": "pick-up"
+          },
+          {
+            "id": "object",
+            "category": "entity",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:entity:Knowledge",
+            "lemma": "Knowledge",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              18,
+              27
+            ],
+            "spans": [
+              [
+                18,
+                27
+              ]
+            ],
+            "meaning": "knowledge",
+            "lexicalMeaning": "knowledge"
+          },
+          {
+            "id": "root",
+            "category": "utterance",
+            "features": {
+              "language": "en"
+            },
+            "children": [
+              {
+                "role": "subject",
+                "id": "subject"
+              },
+              {
+                "role": "predicate",
+                "id": "verb"
+              },
+              {
+                "role": "object",
+                "id": "object"
+              }
+            ],
+            "lexeme": null,
+            "spans": [
+              [
+                0,
+                28
+              ]
+            ],
+            "meaning": {
+              "predicate": "pick-up",
+              "arguments": [
+                "control",
+                "knowledge"
+              ],
+              "negative": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "selection",
+      "sourceWork": "developer-yield-work:selection",
+      "sourceRoots": [
+        "developer-yield-original:selection"
+      ],
+      "partition": "selection",
+      "language": "en",
+      "text": "Nexus picked up memory.",
+      "events": [],
+      "tree": {
+        "root": "root",
+        "nodes": [
+          {
+            "id": "subject",
+            "category": "entity",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:entity:Nexus",
+            "lemma": "Nexus",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              0,
+              5
+            ],
+            "spans": [
+              [
+                0,
+                5
+              ]
+            ],
+            "meaning": "nexus",
+            "lexicalMeaning": "nexus"
+          },
+          {
+            "id": "verb",
+            "category": "predicate",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:predicate:picked",
+            "lemma": "picked",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              6,
+              12
+            ],
+            "spans": [
+              [
+                6,
+                15
+              ]
+            ],
+            "meaning": "pick-up",
+            "lexicalMeaning": "pick-up"
+          },
+          {
+            "id": "object",
+            "category": "entity",
+            "features": {
+              "language": "en"
+            },
+            "children": [],
+            "lexeme": "en:entity:memory",
+            "lemma": "memory",
+            "language": "en",
+            "lexicalFeatures": {
+              "language": "en"
+            },
+            "lexicalSpan": [
+              16,
+              22
+            ],
+            "spans": [
+              [
+                16,
+                22
+              ]
+            ],
+            "meaning": "memory",
+            "lexicalMeaning": "memory"
+          },
+          {
+            "id": "root",
+            "category": "utterance",
+            "features": {
+              "language": "en"
+            },
+            "children": [
+              {
+                "role": "subject",
+                "id": "subject"
+              },
+              {
+                "role": "predicate",
+                "id": "verb"
+              },
+              {
+                "role": "object",
+                "id": "object"
+              }
+            ],
+            "lexeme": null,
+            "spans": [
+              [
+                0,
+                23
+              ]
+            ],
+            "meaning": {
+              "predicate": "pick-up",
+              "arguments": [
+                "nexus",
+                "memory"
+              ],
+              "negative": false
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "policy": {
+    "maximumObservations": 24,
+    "minimumFitWorks": 2,
+    "minimumSelectionWorks": 1,
+    "maximumRules": 200,
+    "maximumLexemes": 200,
+    "costScale": 1000,
+    "minimumSelectionExactFraction": 1.0,
+    "grammarLimits": {
+      "maximumNodes": 512,
+      "maximumStatesPerNode": 1000,
+      "maximumCombinations": 1000000,
+      "maximumSegments": 8,
+      "maximumTextBytes": 65536
+    }
+  },
+  "acquisition": {
+    "ok": true,
+    "result": {
+      "annotationAuthority": "supplied-grounded-evidence-not-world-truth",
+      "canonicalWrite": false,
+      "generalLanguageQualified": false,
+      "model": {
+        "evidence": [
+          "developer-yield-original:a",
+          "developer-yield-original:b",
+          "developer-yield-original:c",
+          "developer-yield-original:selection",
+          "developer-yield-work:a",
+          "developer-yield-work:b",
+          "developer-yield-work:c"
+        ],
+        "grammar": {
+          "categories": [
+            "demonstration",
+            "entity",
+            "predicate",
+            "utterance"
+          ],
+          "evidence": [
+            "developer-yield-original:a",
+            "developer-yield-original:b",
+            "developer-yield-original:c",
+            "developer-yield-original:selection"
+          ],
+          "featureDomains": {
+            "language": [
+              "en"
+            ]
+          },
+          "independentlyAccepted": false,
+          "lexemes": [
+            {
+              "category": "entity",
+              "forms": [
+                {
+                  "cost": 0,
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+                  "text": "Control"
+                }
+              ],
+              "id": "en:entity:Control",
+              "language": "en",
+              "lemma": "Control"
+            },
+            {
+              "category": "entity",
+              "forms": [
+                {
+                  "cost": 0,
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "7858577548122ea09a9edd8cb2d1ea2023fff5ef107026c718f219607c87fe3e",
+                  "text": "Knowledge"
+                }
+              ],
+              "id": "en:entity:Knowledge",
+              "language": "en",
+              "lemma": "Knowledge"
+            },
+            {
+              "category": "entity",
+              "forms": [
+                {
+                  "cost": 0,
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                  "text": "Nexus"
+                }
+              ],
+              "id": "en:entity:Nexus",
+              "language": "en",
+              "lemma": "Nexus"
+            },
+            {
+              "category": "entity",
+              "forms": [
+                {
+                  "cost": 0,
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "bb4cccae7897273eb58f5f8473c8bf9b8e4816e781cba2ff35ca54e4babecf8f",
+                  "text": "memory"
+                }
+              ],
+              "id": "en:entity:memory",
+              "language": "en",
+              "lemma": "memory"
+            },
+            {
+              "category": "predicate",
+              "forms": [
+                {
+                  "cost": 0,
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "96081be7fd0f83abf6ef234481e0b5dcca5b5abef9607ee05b11d02b5bb89481",
+                  "text": "lifted"
+                }
+              ],
+              "id": "en:predicate:lifted",
+              "language": "en",
+              "lemma": "lifted"
+            },
+            {
+              "category": "predicate",
+              "forms": [
+                {
+                  "cost": 0,
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "debf40d14b1857740d954e5e830f4c9d133d766b695ddb7f70c4a3a5ed5e986f",
+                  "text": "picked"
+                }
+              ],
+              "id": "en:predicate:picked",
+              "language": "en",
+              "lemma": "picked"
+            }
+          ],
+          "limits": {
+            "maximumCombinations": 1000000,
+            "maximumNodes": 512,
+            "maximumSegments": 8,
+            "maximumStatesPerNode": 1000,
+            "maximumTextBytes": 65536
+          },
+          "revision": "2ddc5fd6870512864c9150c5252872ba4b714f108083aa8dbfdd764f5f9b08cd",
+          "rules": [
+            {
+              "category": "utterance",
+              "children": [
+                {
+                  "category": "entity",
+                  "features": {
+                    "language": "$f0"
+                  },
+                  "role": "subject"
+                },
+                {
+                  "category": "predicate",
+                  "features": {
+                    "language": "$f0"
+                  },
+                  "role": "predicate"
+                },
+                {
+                  "category": "entity",
+                  "features": {
+                    "language": "$f0"
+                  },
+                  "role": "object"
+                }
+              ],
+              "cost": 0,
+              "exports": {
+                "language": "$f0"
+              },
+              "id": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+              "lexicalFeatures": {},
+              "requires": {
+                "language": "$f0"
+              },
+              "segments": [
+                [
+                  {
+                    "child": "subject",
+                    "segment": 0
+                  },
+                  {
+                    "text": " "
+                  },
+                  {
+                    "child": "predicate",
+                    "segment": 0
+                  },
+                  {
+                    "text": " "
+                  },
+                  {
+                    "child": "object",
+                    "segment": 0
+                  },
+                  {
+                    "text": "."
+                  }
+                ]
+              ],
+              "sourceCount": 1,
+              "sourceWorks": [
+                "developer-yield-work:c"
+              ]
+            },
+            {
+              "category": "demonstration",
+              "children": [
+                {
+                  "category": "entity",
+                  "features": {
+                    "language": "$f0"
+                  },
+                  "role": "subject"
+                },
+                {
+                  "category": "predicate",
+                  "features": {
+                    "language": "$f0"
+                  },
+                  "role": "predicate"
+                },
+                {
+                  "category": "entity",
+                  "features": {
+                    "language": "$f0"
+                  },
+                  "role": "object"
+                }
+              ],
+              "cost": 0,
+              "exports": {
+                "language": "$f0"
+              },
+              "id": "62c1fbbac32af2648ae3a5430058a5dd9e6b1779623bdadd0c87e87984ab0fb7",
+              "lexicalFeatures": {},
+              "requires": {
+                "language": "$f0"
+              },
+              "segments": [
+                [
+                  {
+                    "child": "subject",
+                    "segment": 0
+                  },
+                  {
+                    "text": " "
+                  },
+                  {
+                    "child": "predicate",
+                    "segment": 0
+                  },
+                  {
+                    "text": " "
+                  },
+                  {
+                    "child": "object",
+                    "segment": 0
+                  },
+                  {
+                    "text": " "
+                  },
+                  {
+                    "child": "predicate",
+                    "segment": 1
+                  },
+                  {
+                    "text": "."
+                  }
+                ]
+              ],
+              "sourceCount": 2,
+              "sourceWorks": [
+                "developer-yield-work:a",
+                "developer-yield-work:b"
+              ]
+            },
+            {
+              "category": "entity",
+              "children": [],
+              "cost": 0,
+              "exports": {
+                "language": "$f0"
+              },
+              "id": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+              "lexicalFeatures": {
+                "language": "$f0"
+              },
+              "requires": {
+                "language": "$f0"
+              },
+              "segments": [
+                [
+                  {
+                    "lexical": true
+                  }
+                ]
+              ],
+              "sourceCount": 3,
+              "sourceWorks": [
+                "developer-yield-work:a",
+                "developer-yield-work:b",
+                "developer-yield-work:c"
+              ]
+            },
+            {
+              "category": "predicate",
+              "children": [],
+              "cost": 405,
+              "exports": {
+                "language": "$f0"
+              },
+              "id": "9970d1f975f4d47f7fbe120372c42a1d9c07798ec90c6c44c861d58854541252",
+              "lexicalFeatures": {
+                "language": "$f0"
+              },
+              "requires": {
+                "language": "$f0"
+              },
+              "segments": [
+                [
+                  {
+                    "lexical": true
+                  }
+                ],
+                [
+                  {
+                    "text": "up"
+                  }
+                ]
+              ],
+              "sourceCount": 2,
+              "sourceWorks": [
+                "developer-yield-work:a",
+                "developer-yield-work:b"
+              ]
+            },
+            {
+              "category": "predicate",
+              "children": [],
+              "cost": 1099,
+              "exports": {
+                "language": "$f0"
+              },
+              "id": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+              "lexicalFeatures": {
+                "language": "$f0"
+              },
+              "requires": {
+                "language": "$f0"
+              },
+              "segments": [
+                [
+                  {
+                    "lexical": true
+                  },
+                  {
+                    "text": " up"
+                  }
+                ]
+              ],
+              "sourceCount": 1,
+              "sourceWorks": [
+                "developer-yield-work:c"
+              ]
+            }
+          ],
+          "schema": "asterion.synchronous-grammar/1",
+          "source": "native-aligned-tree-induction"
+        },
+        "lexicalMeanings": {
+          "en:entity:Control": [
+            {
+              "features": {},
+              "sources": [
+                "developer-yield-original:a",
+                "developer-yield-original:c",
+                "developer-yield-work:a",
+                "developer-yield-work:c"
+              ],
+              "value": "control"
+            }
+          ],
+          "en:entity:Knowledge": [
+            {
+              "features": {},
+              "sources": [
+                "developer-yield-original:a",
+                "developer-yield-original:c",
+                "developer-yield-work:a",
+                "developer-yield-work:c"
+              ],
+              "value": "knowledge"
+            }
+          ],
+          "en:entity:Nexus": [
+            {
+              "features": {},
+              "sources": [
+                "developer-yield-original:b",
+                "developer-yield-work:b"
+              ],
+              "value": "nexus"
+            }
+          ],
+          "en:entity:memory": [
+            {
+              "features": {},
+              "sources": [
+                "developer-yield-original:b",
+                "developer-yield-work:b"
+              ],
+              "value": "memory"
+            }
+          ],
+          "en:predicate:lifted": [
+            {
+              "features": {},
+              "sources": [
+                "developer-yield-original:b",
+                "developer-yield-work:b"
+              ],
+              "value": "lift-up"
+            }
+          ],
+          "en:predicate:picked": [
+            {
+              "features": {},
+              "sources": [
+                "developer-yield-original:a",
+                "developer-yield-original:c",
+                "developer-yield-work:a",
+                "developer-yield-work:c"
+              ],
+              "value": "pick-up"
+            }
+          ]
+        },
+        "revision": "87a46835901f0a664f7b541b3fdab0a1c68ff69e7cbc2ad3ba59329cc219d73a",
+        "rootCategories": [
+          "demonstration",
+          "utterance"
+        ],
+        "ruleMeanings": {
+          "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214": [
+            {
+              "features": {
+                "language": "en"
+              },
+              "sources": [
+                "developer-yield-original:c",
+                "developer-yield-work:c"
+              ],
+              "value": {
+                "arguments": [
+                  {
+                    "$child": "subject"
+                  },
+                  {
+                    "$child": "object"
+                  }
+                ],
+                "negative": false,
+                "predicate": {
+                  "$child": "predicate"
+                }
+              }
+            }
+          ],
+          "62c1fbbac32af2648ae3a5430058a5dd9e6b1779623bdadd0c87e87984ab0fb7": [
+            {
+              "features": {
+                "language": "en"
+              },
+              "sources": [
+                "developer-yield-original:a",
+                "developer-yield-original:b",
+                "developer-yield-work:a",
+                "developer-yield-work:b"
+              ],
+              "value": {
+                "arguments": [
+                  {
+                    "$child": "subject"
+                  },
+                  {
+                    "$child": "object"
+                  }
+                ],
+                "negative": false,
+                "predicate": {
+                  "$child": "predicate"
+                }
+              }
+            }
+          ],
+          "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212": [
+            {
+              "features": {
+                "language": "en"
+              },
+              "sources": [
+                "developer-yield-original:a",
+                "developer-yield-original:b",
+                "developer-yield-original:c",
+                "developer-yield-work:a",
+                "developer-yield-work:b",
+                "developer-yield-work:c"
+              ],
+              "value": {
+                "$lexical": true
+              }
+            }
+          ],
+          "9970d1f975f4d47f7fbe120372c42a1d9c07798ec90c6c44c861d58854541252": [
+            {
+              "features": {
+                "language": "en"
+              },
+              "sources": [
+                "developer-yield-original:a",
+                "developer-yield-original:b",
+                "developer-yield-work:a",
+                "developer-yield-work:b"
+              ],
+              "value": {
+                "$lexical": true
+              }
+            }
+          ],
+          "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd": [
+            {
+              "features": {
+                "language": "en"
+              },
+              "sources": [
+                "developer-yield-original:c",
+                "developer-yield-work:c"
+              ],
+              "value": {
+                "$lexical": true
+              }
+            }
+          ]
+        },
+        "schema": "asterion.control.language/1",
+        "sourceWorks": [
+          "developer-yield-work:a",
+          "developer-yield-work:b",
+          "developer-yield-work:c",
+          "developer-yield-work:selection"
+        ]
+      },
+      "nativeAdmission": {
+        "memoryBytes": 268435456,
+        "observedWork": 24912,
+        "outputBytes": 16777216,
+        "readBytes": 67108864,
+        "retainedEstimateBytes": 0,
+        "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+        "work": 1000000
+      },
+      "selectionParametersUpdated": false,
+      "semanticSelection": [
+        {
+          "exact": true,
+          "observation": "selection",
+          "result": {
+            "checkpoint": null,
+            "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+            "completeSearch": true,
+            "generalLanguageQualified": false,
+            "inputDigest": "1a155ee6e4acee7e75a31899a07ca4e535401fff949d61f5791860d4ac858dc9",
+            "interpretations": [
+              {
+                "cost": 1099,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "developer-yield-original:a",
+                  "developer-yield-original:b",
+                  "developer-yield-original:c",
+                  "developer-yield-work:a",
+                  "developer-yield-work:b",
+                  "developer-yield-work:c"
+                ],
+                "grammarRevision": "2ddc5fd6870512864c9150c5252872ba4b714f108083aa8dbfdd764f5f9b08cd",
+                "lexicalFormReplay": [
+                  {
+                    "form": "bb4cccae7897273eb58f5f8473c8bf9b8e4816e781cba2ff35ca54e4babecf8f",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:entity:memory",
+                    "surface": "memory"
+                  },
+                  {
+                    "form": "debf40d14b1857740d954e5e830f4c9d133d766b695ddb7f70c4a3a5ed5e986f",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:predicate:picked",
+                    "surface": "picked"
+                  },
+                  {
+                    "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                    "nativeMorphology": null,
+                    "node": "node-2",
+                    "sourceLexeme": "en:entity:Nexus",
+                    "surface": "Nexus"
+                  }
+                ],
+                "meaning": {
+                  "arguments": [
+                    "nexus",
+                    "memory"
+                  ],
+                  "negative": false,
+                  "predicate": "pick-up"
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 66967460,
+                  "observedWork": 9238,
+                  "outputBytes": 66967460,
+                  "readBytes": 66967460,
+                  "retainedEstimateBytes": 141404,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 1000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 6,
+                  "acquiredRules": 5,
+                  "retainedLexemes": 3,
+                  "retainedRules": 3,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "entity",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "bb4cccae7897273eb58f5f8473c8bf9b8e4816e781cba2ff35ca54e4babecf8f",
+                        "text": "memory"
+                      },
+                      "controlLexicalMeaning": "memory",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:entity:memory"
+                    },
+                    {
+                      "category": "predicate",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "debf40d14b1857740d954e5e830f4c9d133d766b695ddb7f70c4a3a5ed5e986f",
+                        "text": "picked"
+                      },
+                      "controlLexicalMeaning": "pick-up",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:predicate:picked"
+                    },
+                    {
+                      "category": "entity",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                        "text": "Nexus"
+                      },
+                      "controlLexicalMeaning": "nexus",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": "en:entity:Nexus"
+                    },
+                    {
+                      "category": "utterance",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "object"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "predicate"
+                        },
+                        {
+                          "id": "node-2",
+                          "role": "subject"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-3"
+                }
+              }
+            ],
+            "inverseProfile": "ordered-linear-multisegment; discontinuous child identity retained",
+            "modelRevision": "87a46835901f0a664f7b541b3fdab0a1c68ff69e7cbc2ad3ba59329cc219d73a",
+            "policyBoundary": null,
+            "progress": {
+              "chartEntries": 5,
+              "grantWork": 141,
+              "pendingTransitions": 0,
+              "residentEstimateBytes": 153716,
+              "totalWork": 141,
+              "verificationCursor": 5
+            },
+            "scanStrategy": "exact-category-and-surface-index",
+            "state": "understood",
+            "suspension": null,
+            "unsupportedDiscontinuousRules": [],
+            "verificationDiagnostic": null,
+            "worldFactsAsserted": false
+          },
+          "sourceWork": "developer-yield-work:selection"
+        }
+      ],
+      "semanticSelectionExact": true,
+      "semanticSelectionExecuted": true,
+      "state": "fitted",
+      "surfaceSelection": [
+        {
+          "exactSurface": true,
+          "observation": "selection",
+          "result": {
+            "canonicalWrite": false,
+            "chartStates": 5,
+            "completeFiniteChart": true,
+            "cost": 1099,
+            "derivation": [
+              {
+                "cost": 1099,
+                "features": {
+                  "language": "en"
+                },
+                "form": null,
+                "node": "root",
+                "rule": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+                "segments": [
+                  23
+                ]
+              },
+              {
+                "cost": 0,
+                "features": {
+                  "language": "en"
+                },
+                "form": "bb4cccae7897273eb58f5f8473c8bf9b8e4816e781cba2ff35ca54e4babecf8f",
+                "node": "object",
+                "rule": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "segments": [
+                  6
+                ]
+              },
+              {
+                "cost": 1099,
+                "features": {
+                  "language": "en"
+                },
+                "form": "debf40d14b1857740d954e5e830f4c9d133d766b695ddb7f70c4a3a5ed5e986f",
+                "node": "verb",
+                "rule": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+                "segments": [
+                  9
+                ]
+              },
+              {
+                "cost": 0,
+                "features": {
+                  "language": "en"
+                },
+                "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                "node": "subject",
+                "rule": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "segments": [
+                  5
+                ]
+              }
+            ],
+            "epistemic": "native-grammar-surface-candidate",
+            "examinedCombinations": 12,
+            "grammarRevision": "2ddc5fd6870512864c9150c5252872ba4b714f108083aa8dbfdd764f5f9b08cd",
+            "semanticAnchorCount": 0,
+            "state": "realized",
+            "text": "Nexus picked up memory."
+          },
+          "sourceWork": "developer-yield-work:selection"
+        }
+      ],
+      "surfaceSelectionState": "fitted",
+      "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+    }
+  },
+  "meaning": {
+    "predicate": "pick-up",
+    "arguments": [
+      "nexus",
+      "knowledge"
+    ],
+    "negative": false
+  },
+  "expectedText": "Nexus picked up Knowledge.",
+  "generation": {
+    "ok": true,
+    "result": {
+      "alternatives": [],
+      "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+      "derivationSelection": "cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+      "generalLanguageQualified": false,
+      "generationCheckpoint": null,
+      "meaning": {
+        "arguments": [
+          "nexus",
+          "knowledge"
+        ],
+        "negative": false,
+        "predicate": "pick-up"
+      },
+      "modelRevision": "87a46835901f0a664f7b541b3fdab0a1c68ff69e7cbc2ad3ba59329cc219d73a",
+      "policyBoundary": null,
+      "progress": {
+        "candidatePlans": 5,
+        "grantWork": 80,
+        "pendingTransitions": 0,
+        "realizationCursor": 1,
+        "semanticGoals": 4,
+        "totalWork": 80
+      },
+      "selected": null,
+      "state": "unresolved",
+      "suspension": null,
+      "text": null,
+      "verificationDiagnostic": null,
+      "worldFactsAsserted": false
+    }
+  },
+  "scope": "independent developer-authored mechanism regression with mixed child arities; no original heldout answers used in acquisition"
+}

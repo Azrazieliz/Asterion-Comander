@@ -1,0 +1,269 @@
+{
+  "schema": "asterion.control.native-embedded-inputs/1",
+  "sourceSnapshot": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+  "sourceManifest": "reports/control-native-intelligence/pro02-corrective-source-manifest.json",
+  "recordedBuildBaseCommit": "345e4719c269c56445b2f0f00473d7a265fd62c8",
+  "publishedSourceCommit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+  "scope": "Additive read-only post-gate inventory of literal include_str!/include_bytes! inputs outside the758-input native fingerprint. It does not replace the original gate snapshot or report a new execution.",
+  "discovery": "Scan every Rust file named by the source manifest for literal include_str!/include_bytes! macros, resolve paths relative to their source file, and retain inputs absent from the source manifest. All occurrences parsed as literal paths; no include! macros were found in the reviewed source roots.",
+  "additionalInputs": 14,
+  "unparsedMacroFiles": [],
+  "entries": [
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantSchedulePlan.java",
+      "bytes": 3156,
+      "sha256": "d3c98ad70c95c05c63953262395e94a60fc885590836e894eb9a588d27f69aae",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/tests/java_comparison.rs",
+          "line": 312
+        },
+        {
+          "source": "native/control-intelligence/tests/java_lowering.rs",
+          "line": 6
+        }
+      ],
+      "scope": "test fixture"
+    },
+    {
+      "path": "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md",
+      "bytes": 39468,
+      "sha256": "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/src/cognition/language/bootstrap.rs",
+          "line": 6
+        }
+      ],
+      "scope": "production source literal"
+    },
+    {
+      "path": "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
+      "bytes": 51179,
+      "sha256": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/src/cognition/language/bootstrap.rs",
+          "line": 5
+        }
+      ],
+      "scope": "production source literal"
+    },
+    {
+      "path": "native/control-intelligence/examples/language-corpus/en-dev.conllu",
+      "bytes": 66324,
+      "sha256": "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/tests/language_acquisition.rs",
+          "line": 437
+        },
+        {
+          "source": "native/control-intelligence/tests/language_corpus.rs",
+          "line": 9
+        }
+      ],
+      "scope": "test fixture"
+    },
+    {
+      "path": "native/control-intelligence/examples/language-corpus/en-test.conllu",
+      "bytes": 8807,
+      "sha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/tests/language_corpus.rs",
+          "line": 10
+        }
+      ],
+      "scope": "test fixture"
+    },
+    {
+      "path": "native/control-intelligence/examples/language-corpus/fr-dev.conllu",
+      "bytes": 70176,
+      "sha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/tests/language_corpus.rs",
+          "line": 11
+        }
+      ],
+      "scope": "test fixture"
+    },
+    {
+      "path": "native/control-intelligence/examples/language-corpus/fr-test.conllu",
+      "bytes": 20094,
+      "sha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/tests/language_corpus.rs",
+          "line": 12
+        }
+      ],
+      "scope": "test fixture"
+    },
+    {
+      "path": "native/control-intelligence/examples/language-corpus/manifest.json",
+      "bytes": 4104,
+      "sha256": "3ebe13c4a0fe2e0a941a59ccdf9e1c664227cc05119147496b4f573492fde955",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/tests/language_acquisition.rs",
+          "line": 434
+        },
+        {
+          "source": "native/control-intelligence/tests/language_corpus.rs",
+          "line": 6
+        }
+      ],
+      "scope": "test fixture"
+    },
+    {
+      "path": "native/control-intelligence/wp09-integration.json",
+      "bytes": 14882,
+      "sha256": "bf86d4e06037c66864143251d739a23d8cb10e06a86cf2f9b00b5c9ec756786b",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "native/control-intelligence/src/foundation.rs",
+          "line": 54
+        }
+      ],
+      "scope": "production source literal"
+    },
+    {
+      "path": "shared/asterion-files/native/Cargo.lock",
+      "bytes": 59773,
+      "sha256": "280b0bb21feed6441b97d1e7eccf16bc96c9e47ca6127313ec7539fa78ac73b7",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "shared/asterion-files/native/src/native_projection_cache.rs",
+          "line": 13
+        },
+        {
+          "source": "shared/asterion-files/native/src/native_task_cache.rs",
+          "line": 19
+        }
+      ],
+      "scope": "production source literal"
+    },
+    {
+      "path": "shared/asterion-files/native/assets/Editorial.ttf",
+      "bytes": 171900,
+      "sha256": "05a95421961341c5b2556285e8415df9db27dab4f4abe22b446b3c6a8b916c5d",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "shared/asterion-files/native/src/typography.rs",
+          "line": 4
+        }
+      ],
+      "scope": "production source literal"
+    },
+    {
+      "path": "shared/asterion-files/native/assets/EditorialItalic.ttf",
+      "bytes": 167456,
+      "sha256": "223959683dc73ec4437bd61fabaa4b3f22209e22855ffd3aee36ba61a5116e97",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "shared/asterion-files/native/src/typography.rs",
+          "line": 5
+        }
+      ],
+      "scope": "production source literal"
+    },
+    {
+      "path": "shared/asterion-files/native/assets/Interface.ttf",
+      "bytes": 68872,
+      "sha256": "02b8875c444d64456f893dbd87e919085cac7091ab73be57b807c12975fce27d",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "shared/asterion-files/native/src/scene.rs",
+          "line": 16
+        }
+      ],
+      "scope": "production source literal"
+    },
+    {
+      "path": "shared/asterion-files/native/src/fusion_original_layout_v1.json",
+      "bytes": 5774,
+      "sha256": "c1da79387707400aae8d6c462ce286c40493f0f4bc6c287d08888255be891f7a",
+      "matchesRecordedBuildBase": true,
+      "matchesPublishedSource": true,
+      "uses": [
+        {
+          "source": "shared/asterion-files/native/src/canonical_legacy_evidence.rs",
+          "line": 90
+        }
+      ],
+      "scope": "production source literal"
+    }
+  ],
+  "binaries": [
+    {
+      "path": "native/control-intelligence/target/debug/control-kernel",
+      "sha256": "222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc",
+      "containsCompleteLiteralBytes": {
+        "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md": true,
+        "docs/control-native-intelligence/OWNER_REQUIREMENTS.md": true,
+        "native/control-intelligence/wp09-integration.json": true,
+        "shared/asterion-files/native/Cargo.lock": true,
+        "shared/asterion-files/native/assets/Editorial.ttf": true,
+        "shared/asterion-files/native/assets/EditorialItalic.ttf": true,
+        "shared/asterion-files/native/assets/Interface.ttf": true,
+        "shared/asterion-files/native/src/fusion_original_layout_v1.json": true
+      }
+    },
+    {
+      "path": "native/control-intelligence/target/debug/libcontrol_intelligence.so",
+      "sha256": "7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd",
+      "containsCompleteLiteralBytes": {
+        "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md": true,
+        "docs/control-native-intelligence/OWNER_REQUIREMENTS.md": true,
+        "native/control-intelligence/wp09-integration.json": true,
+        "shared/asterion-files/native/Cargo.lock": true,
+        "shared/asterion-files/native/assets/Editorial.ttf": true,
+        "shared/asterion-files/native/assets/EditorialItalic.ttf": true,
+        "shared/asterion-files/native/assets/Interface.ttf": true,
+        "shared/asterion-files/native/src/fusion_original_layout_v1.json": true
+      }
+    }
+  ],
+  "buildScriptReview": {
+    "file": "native/control-intelligence/build.rs",
+    "alreadyInNativeFingerprint": true,
+    "generatedDataFiles": false,
+    "metadata": "Git HEAD and tracked dirty state are embedded as build metadata; report ancestry is not relabeled by publication.",
+    "androidOnlyExternalLink": "ASTERION_CONTROL_ACCEL_LIB_DIR is required only for Android; this qualification built Linux host artifacts.",
+    "sharedBuildScriptPresent": false
+  },
+  "limits": [
+    "The inventory supplements the original758-file scope; these14 data files were compared after the gate to the recorded build base and final published source.",
+    "Cargo dependency identities are pinned by the recorded lockfiles; this is not a byte inventory of the compiler, system libraries, external dependency source directories or all runtime experiment inputs.",
+    "Complete-literal byte presence in the recorded binaries corroborates production data identity; it is not an execution or reachability claim."
+  ],
+  "allComparedInputsUnchanged": true
+}

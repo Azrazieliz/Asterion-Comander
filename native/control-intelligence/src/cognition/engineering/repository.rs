@@ -1,0 +1,626 @@
+//! Executable cross-file semantics over an exact authorized repository snapshot.
+//! Parser syntax is not a semantic oracle. Native linkage resolves lexical
+//! bindings, relative imports, original constants and the reached call closure.
+use super::{analysis, digest, nonempty, python_source, required};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+#[derive(Clone)]
+struct Unit {
+    path: String,
+    source: String,
+    sha256: String,
+    functions: BTreeMap<String, Value>,
+    constants: BTreeMap<String, Value>,
+    symbols: BTreeMap<String, (String, String)>,
+    modules: BTreeMap<String, String>,
+}
+fn identifier(v: &Value) -> Result<String, String> {
+    python_source::name(v)
+}
+fn kind(v: &Value) -> &str {
+    python_source::kind(v)
+}
+fn path_ok(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && path
+            .split('/')
+            .all(|p| !p.is_empty() && p != "." && p != "..")
+}
+fn literal(node: &Value) -> bool {
+    match kind(node) {
+        "Constant" => !node["value"].is_object() && !node["value"].is_array(),
+        "List" | "Tuple" => node["elts"]
+            .as_array()
+            .is_some_and(|v| v.iter().all(literal)),
+        "Dict" => {
+            node["keys"]
+                .as_array()
+                .is_some_and(|v| v.iter().all(|v| !v.is_null() && literal(v)))
+                && node["values"]
+                    .as_array()
+                    .is_some_and(|v| v.iter().all(literal))
+        }
+        _ => false,
+    }
+}
+fn module_name(value: &str) -> bool {
+    !value.is_empty() && value.split('.').all(|v| identifier(&json!(v)).is_ok())
+}
+fn resolve_module(current: &str, path: &str, module: &str, level: u64) -> Result<String, String> {
+    if level == 0 {
+        return Ok(module.into());
+    }
+    let mut package = current.split('.').collect::<Vec<_>>();
+    if !path.ends_with("/__init__.py") && path != "__init__.py" {
+        package.pop();
+    }
+    for _ in 1..level {
+        if package.pop().is_none() {
+            return Err("E_DEPENDENCY: relative import escapes supplied repository package".into());
+        }
+    }
+    if package.is_empty() {
+        return Err("E_DEPENDENCY: unresolved relative package root".into());
+    }
+    let mut result = package.join(".");
+    if !module.is_empty() {
+        result.push('.');
+        result.push_str(module);
+    }
+    Ok(result)
+}
+fn module_bindings(node: &Value, names: &mut Vec<String>) {
+    match kind(node) {
+        "FunctionDef" | "AsyncFunctionDef" | "ClassDef" => {
+            if let Some(name) = node["name"].as_str() {
+                names.push(name.into());
+            }
+            return;
+        }
+        "Import" | "ImportFrom" => {
+            if let Some(aliases) = node["names"].as_array() {
+                for alias in aliases {
+                    if let Some(name) = alias["asname"].as_str().or_else(|| alias["name"].as_str())
+                    {
+                        names.push(name.split('.').next().unwrap_or(name).into());
+                    }
+                }
+            }
+            return;
+        }
+        "Assign" => {
+            if let Some(targets) = node["targets"].as_array() {
+                for target in targets {
+                    let mut found = BTreeSet::new();
+                    add_target(target, &mut found);
+                    names.extend(found);
+                }
+            }
+        }
+        "AugAssign" | "AnnAssign" | "For" | "AsyncFor" => {
+            let mut found = BTreeSet::new();
+            add_target(&node["target"], &mut found);
+            names.extend(found);
+        }
+        "Delete" => {
+            if let Some(targets) = node["targets"].as_array() {
+                for target in targets {
+                    let mut found = BTreeSet::new();
+                    add_target(target, &mut found);
+                    names.extend(found);
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(fields) = node.as_object() {
+        for value in fields.values() {
+            if let Some(nodes) = value.as_array() {
+                for child in nodes {
+                    module_bindings(child, names);
+                }
+            }
+        }
+    }
+}
+fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
+    let path = nonempty(row, "path")?;
+    if !path_ok(&path) {
+        return Err("E_SCOPE: repository source path must be relative and canonical".into());
+    }
+    let module = nonempty(row, "module")?;
+    if !module_name(&module) {
+        return Err("E_TYPE: explicit Python module identity".into());
+    }
+    let source = required(row, "source")?
+        .as_str()
+        .ok_or("E_TYPE: exact repository source bytes")?
+        .to_owned();
+    let sha256 = python_source::raw_digest(&source);
+    if row.get("sha256").is_some_and(|v| v != &json!(sha256)) {
+        return Err("E_REVISION: repository source digest mismatch".into());
+    }
+    let syntax = required(row, "syntax")?;
+    if kind(syntax) != "Module" {
+        return Err("E_TYPE: original CPython module syntax required".into());
+    }
+    let mut unit = Unit {
+        path,
+        source,
+        sha256,
+        functions: BTreeMap::new(),
+        constants: BTreeMap::new(),
+        symbols: BTreeMap::new(),
+        modules: BTreeMap::new(),
+    };
+    let mut declared = BTreeSet::new();
+    for statement in syntax["body"].as_array().ok_or("E_SYNTAX: module body")? {
+        let mut names = Vec::new();
+        module_bindings(statement, &mut names);
+        for name in names {
+            if !declared.insert(name) {
+                return Err("E_UNSUPPORTED: repeated or shadowed module binding requires temporal initialization semantics".into());
+            }
+        }
+        match kind(statement) {
+            "FunctionDef" => {
+                let name = identifier(&statement["name"])?;
+                if unit.functions.insert(name, statement.clone()).is_some() {
+                    return Err("E_UNSUPPORTED: repeated top-level definitions require temporal module execution".into());
+                }
+            }
+            "Assign" => {
+                let targets = statement["targets"]
+                    .as_array()
+                    .ok_or("E_SYNTAX: global assignment targets")?;
+                if targets.len() == 1 && kind(&targets[0]) == "Name" && literal(&statement["value"])
+                {
+                    let name = identifier(&targets[0]["id"])?;
+                    if unit
+                        .constants
+                        .insert(name, statement["value"].clone())
+                        .is_some()
+                    {
+                        return Err("E_UNSUPPORTED: reassigned original global requires module initialization semantics".into());
+                    }
+                }
+            }
+            "ImportFrom" => {
+                let requested = statement["module"].as_str().unwrap_or("");
+                let level = statement["level"]
+                    .as_u64()
+                    .ok_or("E_SYNTAX: relative import level")?;
+                if level == 0 && requested == "__future__" {
+                    continue;
+                }
+                let target = resolve_module(&module, &unit.path, requested, level)?;
+                for alias in statement["names"]
+                    .as_array()
+                    .ok_or("E_SYNTAX: imported names")?
+                {
+                    let original = identifier(&alias["name"])?;
+                    let local = if alias["asname"].is_null() {
+                        original.clone()
+                    } else {
+                        identifier(&alias["asname"])?
+                    };
+                    if unit
+                        .symbols
+                        .insert(local, (target.clone(), original))
+                        .is_some()
+                    {
+                        return Err("E_UNSUPPORTED: rebound import alias".into());
+                    }
+                }
+            }
+            "Import" => {
+                for alias in statement["names"]
+                    .as_array()
+                    .ok_or("E_SYNTAX: imported modules")?
+                {
+                    let target = alias["name"]
+                        .as_str()
+                        .filter(|v| module_name(v))
+                        .ok_or("E_SYNTAX: imported module name")?;
+                    if alias["asname"].is_null() && target.contains('.') {
+                        continue;
+                    }
+                    let local = if alias["asname"].is_null() {
+                        target.to_owned()
+                    } else {
+                        identifier(&alias["asname"])?
+                    };
+                    if unit.modules.insert(local, target.into()).is_some() {
+                        return Err("E_UNSUPPORTED: rebound module import".into());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if unit
+        .functions
+        .keys()
+        .chain(unit.constants.keys())
+        .any(|n| unit.symbols.contains_key(n) || unit.modules.contains_key(n))
+    {
+        return Err("E_UNSUPPORTED: source declaration shadows an import; module execution ordering required".into());
+    }
+    Ok((module, unit))
+}
+fn resolve_symbol(
+    units: &BTreeMap<String, Unit>,
+    module: &str,
+    symbol: &str,
+) -> Result<(String, String, bool), String> {
+    let mut module = module.to_owned();
+    let mut symbol = symbol.to_owned();
+    let mut visited = BTreeSet::new();
+    loop {
+        if !visited.insert((module.clone(), symbol.clone())) {
+            return Err("E_DEPENDENCY: cyclic unresolved import alias".into());
+        }
+        let unit = units.get(&module).ok_or_else(|| {
+            format!("E_DEPENDENCY: source module {module} is absent from the authorized snapshot")
+        })?;
+        if unit.functions.contains_key(&symbol) {
+            return Ok((module, symbol, false));
+        }
+        if unit.constants.contains_key(&symbol) {
+            return Ok((module, symbol, true));
+        }
+        if let Some((m, s)) = unit.symbols.get(&symbol) {
+            module = m.clone();
+            symbol = s.clone();
+            continue;
+        }
+        return Err(format!("E_DEPENDENCY: original symbol {module}.{symbol} is not an admitted function or constant"));
+    }
+}
+fn qualified(module: &str, symbol: &str) -> String {
+    format!(
+        "_asterion_link_{}_{}",
+        &python_source::raw_digest(module)[..20],
+        symbol
+    )
+}
+fn add_target(node: &Value, names: &mut BTreeSet<String>) {
+    match kind(node) {
+        "Name" => {
+            if let Some(n) = node["id"].as_str() {
+                names.insert(n.into());
+            }
+        }
+        "List" | "Tuple" => {
+            if let Some(a) = node["elts"].as_array() {
+                for n in a {
+                    add_target(n, names);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+fn collect_locals(node: &Value, names: &mut BTreeSet<String>, root: bool) {
+    if !root
+        && matches!(
+            kind(node),
+            "FunctionDef" | "Lambda" | "ListComp" | "DictComp" | "GeneratorExp"
+        )
+    {
+        if kind(node) == "FunctionDef" {
+            if let Some(name) = node["name"].as_str() {
+                names.insert(name.into());
+            }
+        }
+        return;
+    }
+    if root {
+        let args = &node["args"];
+        for key in ["args", "posonlyargs", "kwonlyargs"] {
+            if let Some(values) = args[key].as_array() {
+                for value in values {
+                    if let Some(n) = value["arg"].as_str() {
+                        names.insert(n.into());
+                    }
+                }
+            }
+        }
+        for key in ["vararg", "kwarg"] {
+            if let Some(n) = args[key]["arg"].as_str() {
+                names.insert(n.into());
+            }
+        }
+    }
+    match kind(node) {
+        "Assign" => {
+            if let Some(values) = node["targets"].as_array() {
+                for n in values {
+                    add_target(n, names);
+                }
+            }
+        }
+        "For" | "AugAssign" => add_target(&node["target"], names),
+        _ => {}
+    }
+    match node {
+        Value::Object(o) => {
+            for n in o.values() {
+                collect_locals(n, names, false);
+            }
+        }
+        Value::Array(a) => {
+            for n in a {
+                collect_locals(n, names, false);
+            }
+        }
+        _ => {}
+    }
+}
+struct Linker<'a> {
+    units: &'a BTreeMap<String, Unit>,
+    pending: VecDeque<(String, String)>,
+    dependencies: BTreeSet<(String, String)>,
+    used_modules: BTreeSet<String>,
+}
+impl<'a> Linker<'a> {
+    fn reference(&mut self, module: &str, symbol: &str) -> Result<(String, String, bool), String> {
+        let resolved = resolve_symbol(self.units, module, symbol)?;
+        self.used_modules.insert(resolved.0.clone());
+        if !resolved.2 {
+            self.pending
+                .push_back((resolved.0.clone(), resolved.1.clone()));
+        }
+        self.dependencies
+            .insert((resolved.0.clone(), resolved.1.clone()));
+        Ok(resolved)
+    }
+    fn rewrite(
+        &mut self,
+        node: &mut Value,
+        module: &str,
+        locals: &BTreeSet<String>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth > 256 {
+            return Err("E_RESOURCE: repository lexical linkage nesting".into());
+        }
+        if kind(node) == "Constant" {
+            return Ok(());
+        }
+        if kind(node) == "Lambda" || kind(node) == "FunctionDef" {
+            for key in ["defaults", "kw_defaults"] {
+                self.rewrite(&mut node["args"][key], module, locals, depth + 1)?;
+            }
+            let mut nested = locals.clone();
+            collect_locals(node, &mut nested, true);
+            return self.rewrite(&mut node["body"], module, &nested, depth + 1);
+        }
+        if matches!(kind(node), "ListComp" | "DictComp" | "GeneratorExp") {
+            let mut nested = locals.clone();
+            for generator in node["generators"]
+                .as_array_mut()
+                .ok_or("E_SYNTAX: repository comprehension")?
+            {
+                self.rewrite(&mut generator["iter"], module, &nested, depth + 1)?;
+                add_target(&generator["target"], &mut nested);
+                self.rewrite(&mut generator["ifs"], module, &nested, depth + 1)?;
+            }
+            for key in ["elt", "key", "value"] {
+                if let Some(v) = node.get_mut(key) {
+                    self.rewrite(v, module, &nested, depth + 1)?;
+                }
+            }
+            return Ok(());
+        }
+        if kind(node) == "Call" {
+            let unit = &self.units[module];
+            let target = if kind(&node["func"]) == "Name" {
+                let id = node["func"]["id"]
+                    .as_str()
+                    .ok_or("E_SYNTAX: direct repository call")?;
+                if locals.contains(id) {
+                    None
+                } else if unit.functions.contains_key(id) || unit.symbols.contains_key(id) {
+                    Some((module.to_owned(), id.to_owned()))
+                } else {
+                    None
+                }
+            } else if kind(&node["func"]) == "Attribute" && kind(&node["func"]["value"]) == "Name" {
+                let root = node["func"]["value"]["id"]
+                    .as_str()
+                    .ok_or("E_SYNTAX: module call root")?;
+                if locals.contains(root) {
+                    None
+                } else {
+                    unit.modules.get(root).map(|m| {
+                        (
+                            m.clone(),
+                            node["func"]["attr"].as_str().unwrap_or("").to_owned(),
+                        )
+                    })
+                }
+            } else {
+                None
+            };
+            if let Some((m, s)) = target {
+                let (m, s, is_constant) = self.reference(&m, &s)?;
+                if is_constant {
+                    return Err("E_TYPE: original repository constant is not callable".into());
+                }
+                node["func"] = json!({"_type":"Name","id":qualified(&m,&s),"ctx":{"_type":"Load"}});
+            }
+            for key in ["args", "keywords"] {
+                self.rewrite(&mut node[key], module, locals, depth + 1)?;
+            }
+            return Ok(());
+        }
+        if kind(node) == "Name" && node["ctx"]["_type"] == "Load" {
+            let id = node["id"]
+                .as_str()
+                .ok_or("E_SYNTAX: repository source name")?
+                .to_owned();
+            if !locals.contains(&id) {
+                let unit = &self.units[module];
+                if unit.constants.contains_key(&id) || unit.symbols.contains_key(&id) {
+                    let (m, s, constant) = self.reference(module, &id)?;
+                    if constant {
+                        *node = self.units[&m].constants[&s].clone();
+                    } else {
+                        return Err("E_UNSUPPORTED: first-class repository function values require a qualified closure representation".into());
+                    }
+                }
+            }
+            return Ok(());
+        }
+        match node {
+            Value::Object(o) => {
+                for n in o.values_mut() {
+                    self.rewrite(n, module, locals, depth + 1)?;
+                }
+            }
+            Value::Array(a) => {
+                for n in a {
+                    self.rewrite(n, module, locals, depth + 1)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+fn shift_lines(node: &mut Value, lines: u64) {
+    match node {
+        Value::Object(o) => {
+            for key in ["lineno", "end_lineno"] {
+                if let Some(v) = o.get_mut(key) {
+                    if let Some(n) = v.as_u64() {
+                        *v = json!(n + lines);
+                    }
+                }
+            }
+            for v in o.values_mut() {
+                shift_lines(v, lines);
+            }
+        }
+        Value::Array(a) => {
+            for v in a {
+                shift_lines(v, lines)
+            }
+        }
+        _ => {}
+    }
+}
+pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    let snapshot = required(request, "snapshot")?;
+    let repository = nonempty(snapshot, "repositoryId")?;
+    let revision = nonempty(snapshot, "revision")?;
+    let files = snapshot["files"]
+        .as_array()
+        .filter(|v| !v.is_empty())
+        .ok_or("E_SOURCE: actual repository source units required")?;
+    let memory = request["grant"]["memoryBytes"]
+        .as_u64()
+        .unwrap_or(256 << 20);
+    if super::resident_bytes(snapshot)?.saturating_mul(8) > memory {
+        return Err("E_RESOURCE: source snapshot linkage memory admission".into());
+    }
+    let mut units = BTreeMap::new();
+    let mut paths = BTreeSet::new();
+    for row in files {
+        if cancel.load(Ordering::Acquire) {
+            return Err("E_CANCELLED: repository source admission".into());
+        }
+        let (module, unit) = parse_unit(row)?;
+        if !paths.insert(unit.path.clone()) || units.insert(module, unit).is_some() {
+            return Err("E_SOURCE: duplicate original repository unit identity".into());
+        }
+    }
+    let entry = required(request, "entry")?;
+    let original_module = nonempty(entry, "module")?;
+    let original_symbol = nonempty(entry, "symbol")?;
+    let (entry_module, entry_symbol, is_constant) =
+        resolve_symbol(&units, &original_module, &original_symbol)?;
+    if is_constant {
+        return Err("E_TYPE: executable repository entry must be an owned function".into());
+    }
+    let mut linker = Linker {
+        units: &units,
+        pending: VecDeque::from([(entry_module.clone(), entry_symbol.clone())]),
+        dependencies: BTreeSet::new(),
+        used_modules: BTreeSet::from([entry_module.clone()]),
+    };
+    let mut reached: BTreeMap<String, (String, Value)> = BTreeMap::new();
+    let mut source_symbols = Vec::new();
+    while let Some((module, symbol)) = linker.pending.pop_front() {
+        if cancel.load(Ordering::Acquire) {
+            return Err(
+                "E_CANCELLED: repository semantic linkage; no source or state was published".into(),
+            );
+        }
+        let id = qualified(&module, &symbol);
+        if let Some((prior, _)) = reached.get(&id) {
+            if prior != &module {
+                return Err(
+                    "E_INVARIANT: distinct source modules collided in native symbol identity"
+                        .into(),
+                );
+            }
+            continue;
+        }
+        let mut function = units[&module]
+            .functions
+            .get(&symbol)
+            .ok_or("E_DEPENDENCY: reached source function absent")?
+            .clone();
+        let mut locals = BTreeSet::new();
+        collect_locals(&function, &mut locals, true);
+        linker.rewrite(&mut function["body"], &module, &locals, 0)?;
+        function["name"] = json!(id);
+        reached.insert(id.clone(), (module.clone(), function));
+        linker.used_modules.insert(module.clone());
+        source_symbols.push(json!({"module":module,"symbol":symbol,"qualifiedSymbol":id,"path":units[&module].path,"sourceSha256":units[&module].sha256}));
+    }
+    let mut joined = String::new();
+    let mut line_offsets = BTreeMap::new();
+    let mut closure = Vec::new();
+    let mut lines = 0u64;
+    for module in &linker.used_modules {
+        let unit = &units[module];
+        line_offsets.insert(module.clone(), lines);
+        joined.push_str(&unit.source);
+        if !unit.source.ends_with('\n') {
+            joined.push('\n');
+        }
+        lines = joined.bytes().filter(|b| *b == b'\n').count() as u64;
+        closure.push(json!({"module":module,"path":unit.path,"sourceSha256":unit.sha256}));
+    }
+    let mut definitions = BTreeMap::new();
+    for (id, (module, mut function)) in reached {
+        shift_lines(&mut function, line_offsets[&module]);
+        definitions.insert(id, function);
+    }
+    let linked = python_source::import(
+        &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"entry":qualified(&entry_module,&entry_symbol)}),
+    )?;
+    let semantics = analysis::analyze_program(&linked["program"], request.get("inputTypes"))?;
+    let supplied = units
+        .iter()
+        .map(|(module, unit)| json!({"module":module,"path":unit.path,"sourceSha256":unit.sha256}))
+        .collect::<Vec<_>>();
+    let identity =
+        json!({"repositoryId":repository,"revision":revision,"sourceUnits":supplied,"entry":entry});
+    let closure_identity = json!({"repositoryId":repository,"revision":revision,"sourceClosure":closure,"entry":entry});
+    Ok(
+        json!({"state":"linked","schema":"asterion.control.repository-semantics/1","repositoryId":repository,"revision":revision,
+        "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"binding":linked["binding"],
+        "providedSourceUnits":files.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
+        "parserAuthority":"host compiler syntax only; relative import resolution, lexical linkage and semantic lowering are native",
+        "repositoryIdentityAuthenticatedByThisOperation":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,
+        "qualificationScope":"executable semantics of the admitted pure function closure across exact source units",
+        "limitations":["module initialization and external effects are not executed","unavailable or unsupported dependencies remain explicit errors","only reached function bodies and literal original globals receive semantic lowering","snapshot discovery and authorization remain host responsibilities"]}),
+    )
+}

@@ -1,0 +1,192 @@
+{
+  "schema": "asterion.control.linguistic-experiment-failure/1",
+  "state": "observed-failure-corrected-under-unchanged-native-mechanism-regression",
+  "test": "learned_relational_attachments_compose_an_unseen_dependency_structure_bidirectionally",
+  "evidenceLogSha256": "c40fcf0ce5234c55c7cd5dab2951d20486527f7e163fa8a6079498f99c80935d",
+  "sourceAttribution": "external developer-authored regression evidence; candidate meanings and productions induced by native acquisition",
+  "observed": {
+    "acquisitionState": "unresolved",
+    "surfaceSelection": [
+      {
+        "exactSurface": false,
+        "observation": "construction-regression-2:held",
+        "result": {
+          "canonicalWrite": false,
+          "chartStates": 10,
+          "completeFiniteChart": true,
+          "cost": 7623,
+          "derivation": [
+            {
+              "cost": 7623,
+              "features": {
+                "language": "en"
+              },
+              "form": null,
+              "node": "utterance",
+              "rule": "830d4a4d70af132083c36fd7687d68f4543b1c2e3e2d143d3f8efa0f123728ab",
+              "segments": [
+                28
+              ]
+            },
+            {
+              "cost": 7623,
+              "features": {
+                "language": "en"
+              },
+              "form": null,
+              "node": "token-2",
+              "rule": "5cb4eed5fb174afd4d6ea3d93def43cf5c7fba037f8c5a58882c5af2e1cd82f3",
+              "segments": [
+                28
+              ]
+            },
+            {
+              "cost": 6237,
+              "features": {
+                "language": "en"
+              },
+              "form": null,
+              "node": "token-2:attach-2",
+              "rule": "23dcf434734da965bb6d814db694fd73803a6622faef843374b2e2d618bb1179",
+              "segments": [
+                27
+              ]
+            },
+            {
+              "cost": 4158,
+              "features": {
+                "language": "en"
+              },
+              "form": null,
+              "node": "token-2:attach-1",
+              "rule": "4873d347d27459c15c7ba16a745d474c79e6c32f88292c788a1d4a8096b693d4",
+              "segments": [
+                19
+              ]
+            },
+            {
+              "cost": 2772,
+              "features": {
+                "language": "en"
+              },
+              "form": null,
+              "node": "token-2:attach-0",
+              "rule": "4873d347d27459c15c7ba16a745d474c79e6c32f88292c788a1d4a8096b693d4",
+              "segments": [
+                13
+              ]
+            },
+            {
+              "cost": 1386,
+              "features": {
+                "language": "en"
+              },
+              "form": "5d34d74fd9f2a03b03c0d733bf2b1f5e320ec55a7d06aba859bf185cc2b26056",
+              "node": "token-2:lexical",
+              "rule": "a8c82f1e7e3cb591aab5de7c42c0855bf1375faa8e54009d15be18be2afb3779",
+              "segments": [
+                5
+              ]
+            },
+            {
+              "cost": 0,
+              "features": {
+                "language": "en"
+              },
+              "form": "ae99bb8a1770b7e9e4fd6e863a9fa5c0414470dd20447415431d94a2dbe1bab2",
+              "node": "token-1",
+              "rule": "4f1bc25e0df4513c36766acd16d8e895906bc1c5da6f4aeeb4dcdf837124003f",
+              "segments": [
+                7
+              ]
+            },
+            {
+              "cost": 0,
+              "features": {
+                "language": "en"
+              },
+              "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+              "node": "token-3",
+              "rule": "4f1bc25e0df4513c36766acd16d8e895906bc1c5da6f4aeeb4dcdf837124003f",
+              "segments": [
+                5
+              ]
+            },
+            {
+              "cost": 0,
+              "features": {
+                "language": "en"
+              },
+              "form": "1ff4e9c8e1e8e1549b61f952f8ba8ac875b6d6463c3e177d28066ff7f48d4f1a",
+              "node": "token-4",
+              "rule": "2e9b38d636e7519e16f56b6c799465b472270b39375f541250d36ff4ee23f863",
+              "segments": [
+                7
+              ]
+            },
+            {
+              "cost": 0,
+              "features": {
+                "language": "en"
+              },
+              "form": "cedfff390e0062e2efc7aaa94bf401178cc9975e11fa2462fd45f39444c2f558",
+              "node": "token-5",
+              "rule": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+              "segments": [
+                1
+              ]
+            }
+          ],
+          "epistemic": "native-grammar-surface-candidate",
+          "examinedCombinations": 42,
+          "grammarRevision": "3d81a225453e0af3926c2781d595e9fc42a42c643eaf2499d4ccca900496e1b9",
+          "semanticAnchorCount": 0,
+          "state": "realized",
+          "text": "Nexus Artoria reads quickly."
+        },
+        "sourceWork": "development-authored-2"
+      }
+    ],
+    "semanticSelectionExact": true,
+    "interpretedMeaning": {
+      "content": {
+        "head": "read",
+        "relations": {
+          "advmod#0": {
+            "head": "quickly",
+            "relations": {}
+          },
+          "nsubj#0": {
+            "head": "Artoria",
+            "relations": {}
+          },
+          "obj#0": {
+            "head": "Nexus",
+            "relations": {}
+          },
+          "punct#0": {
+            "head": ".",
+            "relations": {}
+          }
+        }
+      },
+      "kind": "linguistic-dependency-interpretation",
+      "language": "en"
+    }
+  },
+  "cause": "Generic dependent role erased subject/object role identity from the plain native surface realization tree. Semantic inverse composition remained exact; surface realization selected a cheaper incorrect ordering.",
+  "correction": "Preserve each attributed source dependency role in factored child edges; keep generic reversible relational extension and the unchanged exact-fitted regression criterion.",
+  "interruptedBroaderExperiment": {
+    "profile": "relational-attachments-v1",
+    "kernelSha256": "1f265ab031d2d5c4f22df9b45590d68f3a43eb4c988d594b4103b69100230709",
+    "state": "interrupted-before-first-acquisition-grant-return",
+    "reason": "Known representation defect from independent gate; corrected source replaces this invalid experiment. No completed corpus score claimed."
+  },
+  "correctionGate": {
+    "languageTestsPassed": 25,
+    "languageTestsFailed": 0,
+    "originalCorpusTestPassed": true,
+    "evidenceLogSha256": "d5d5960600b9217cf86dc14dcdfb24a49559f33200558c7ccfa23a5ba1c80ef6",
+    "orderedKernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2"
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "schema": "asterion.control.original-generation-diagnostic/1",
+  "kernelSha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93",
+  "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+  "scope": "diagnostic generation with supplied source meaning, not fitting or comprehension qualification",
+  "cases": [
+    {
+      "originalText": "by the way,",
+      "suppliedMeaning": {
+        "head": "way",
+        "relations": {
+          "case#0": {
+            "head": "by",
+            "relations": {}
+          },
+          "det#0": {
+            "head": "the",
+            "relations": {}
+          },
+          "punct#0": {
+            "head": ",",
+            "relations": {}
+          }
+        }
+      },
+      "native": {
+        "ok": true,
+        "result": {
+          "alternatives": [],
+          "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+          "derivationSelection": "cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+          "generalLanguageQualified": false,
+          "generationCheckpoint": null,
+          "meaning": {
+            "head": "way",
+            "relations": {
+              "case#0": {
+                "head": "by",
+                "relations": {}
+              },
+              "det#0": {
+                "head": "the",
+                "relations": {}
+              },
+              "punct#0": {
+                "head": ",",
+                "relations": {}
+              }
+            }
+          },
+          "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+          "policyBoundary": null,
+          "progress": {
+            "candidatePlans": 660,
+            "grantWork": 303,
+            "pendingTransitions": 0,
+            "realizationCursor": 6,
+            "semanticGoals": 13,
+            "totalWork": 100303
+          },
+          "selected": null,
+          "state": "unresolved",
+          "suspension": null,
+          "text": null,
+          "verificationDiagnostic": null,
+          "worldFactsAsserted": false
+        }
+      }
+    },
+    {
+      "originalText": "de la vie",
+      "suppliedMeaning": {
+        "head": "vie",
+        "relations": {
+          "case#0": {
+            "head": "de",
+            "relations": {}
+          },
+          "det#0": {
+            "head": "le",
+            "relations": {}
+          }
+        }
+      },
+      "native": {
+        "ok": true,
+        "result": {
+          "alternatives": [],
+          "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+          "derivationSelection": "cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+          "generalLanguageQualified": false,
+          "generationCheckpoint": null,
+          "meaning": {
+            "head": "vie",
+            "relations": {
+              "case#0": {
+                "head": "de",
+                "relations": {}
+              },
+              "det#0": {
+                "head": "le",
+                "relations": {}
+              }
+            }
+          },
+          "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+          "policyBoundary": null,
+          "progress": {
+            "candidatePlans": 791,
+            "grantWork": 57886,
+            "pendingTransitions": 0,
+            "realizationCursor": 3,
+            "semanticGoals": 8,
+            "totalWork": 57886
+          },
+          "selected": null,
+          "state": "unresolved",
+          "suspension": null,
+          "text": null,
+          "verificationDiagnostic": null,
+          "worldFactsAsserted": false
+        }
+      }
+    }
+  ]
+}

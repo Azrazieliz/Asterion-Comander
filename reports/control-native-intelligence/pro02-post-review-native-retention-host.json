@@ -1,0 +1,737 @@
+{
+  "schema": "asterion.control.native-suite-host/1",
+  "baseCommit": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+  "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+  "sourceRevisionBoundary": "The base commit is ancestry; the source snapshots identify the actual working-tree bytes compiled and tested. A later exact-source commit mapping may be attached without relabeling the binary build revision.",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "java": "openjdk version \"21.0.2\" 2024-01-16\nOpenJDK Runtime Environment (build 21.0.2+13-58)\nOpenJDK 64-Bit Server VM (build 21.0.2+13-58, mixed mode, sharing)",
+  "scope": "Selected ordinary Control targets: active_refinement, blind_challenge, checkpoint_authority, cognitive_workspace, continuation_fidelity, evolution_source, foundation_cancellation, goal_regression, grounded_proof, guarded_competence, integrated_competence, java_acquisition, java_comparison, java_guards, java_lowering, reasoning_integration, retention_requalification, semantic_alpha_freshness, shared_iterative_runtime, wp09_regression. Source snapshots record the actual stable-source boundary; this selected gate does not replace the retained full-suite evidence.",
+  "sourceImplementationExternal": true,
+  "androidExecuted": false,
+  "completed": true,
+  "targets": [
+    {
+      "target": "active_refinement",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "active_refinement"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 4.671084012999927,
+      "logSha256": "d25e618eda44a454e2bf92536e067b57519aec45e301c1618d71fa13dbd3aaab",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "active_refinement-d8f62f8bc1784d78",
+          "sha256": "8cb0d8dac22c003f23d329437c69d84d05ee391743be2eca2253167a72cc3738",
+          "bytes": 248519904
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "blind_challenge",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "blind_challenge"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 1.774374192000323,
+      "logSha256": "1f471d26a6ed252657f34cc77302f71d1bf70322808626e40a5117c31e896828",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "blind_challenge-555edb7a0c2d8abd",
+          "sha256": "f09ea57f158693c8266aac0ea82ae154239055c57f652147d294b00d25e23034",
+          "bytes": 248549624
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "checkpoint_authority",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "checkpoint_authority"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 1.5565368950001357,
+      "logSha256": "d61eae4106ea2d940b1b4204550b21f558a7b90e6e99e1cd8da8e900893929e9",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "checkpoint_authority-633945cba3d9df03",
+          "sha256": "951c35629188d10bd3e9eb6b48dac68a6985e5c2a57aeebaac7ae7cc930ac6a8",
+          "bytes": 248449552
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "cognitive_workspace",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "cognitive_workspace"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.1458363000001555,
+      "logSha256": "0fab1f1a8a903bcc00f72d270f1de9105ac15932dcc544b48ae77131c8e1177c",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 14,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "cognitive_workspace-882ec4859b0eb501",
+          "sha256": "ecafd6000d22f98ade1a63094bfd3c54e02431a1e5003f7712d5ab2078e392ec",
+          "bytes": 248606696
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "continuation_fidelity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "continuation_fidelity"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.8894304530003865,
+      "logSha256": "d7959b6529abc1ee615c0e0344691ad5159d7a6b44a018fdbdf1748a9ff0e7ea",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 11,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "continuation_fidelity-721dc64f5d8fb98e",
+          "sha256": "02446c783e80b3331bd69563ff7f7ce3ed04476aad8b856cb3d97ab649a68df0",
+          "bytes": 120499152
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "evolution_source",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "evolution_source"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.1443968359999417,
+      "logSha256": "530e5f15b86702477cb1c022f27f216700500c23f18a3d737705c04b6e9d4c6b",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 10,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "evolution_source-cc83c1a96cd5d94f",
+          "sha256": "82fe79cebd742a33135a9afff2016db71a4b0b3eee040c93b55232684743aa9e",
+          "bytes": 248596112
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "foundation_cancellation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "foundation_cancellation"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 1.3268562499997643,
+      "logSha256": "2696161dc6e2c644277a55ffe9f4c36dc5dd2135bab77c0bf5f57cc6c4fe0445",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "foundation_cancellation-dba5b9d463dc9b83",
+          "sha256": "059b6247e13d1af08c783396ed6482c9354a6c37d08a0bebd933f88b7cbedeec",
+          "bytes": 228541008
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "goal_regression",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "goal_regression"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 1.5711590870005239,
+      "logSha256": "9779426788320679233820287bf8fa901a33c3c237790b27bf475f539e84ff54",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "goal_regression-560febaac18df419",
+          "sha256": "248b91392625e7b0983de6cf78cc20a2f4286414bc9ca8bab239e31087d2b38f",
+          "bytes": 248484416
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "grounded_proof",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "grounded_proof"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 1.5893410790004054,
+      "logSha256": "8a91bb4c2241eccc82ae567d97b6eb1dd85cc416ae9c8447c1f8663cbb7c38d9",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 9,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "grounded_proof-85f62a068c29ffba",
+          "sha256": "f3d9df5529c44acfef97d8296779023b3b341ca27e44d21d6ceaec94435dbe86",
+          "bytes": 248495848
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "guarded_competence",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "guarded_competence"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.535869561999789,
+      "logSha256": "0cf3123883a28745ed41609d1b51c56b4d988e41ea5e28f45cff62e70920612b",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 8,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "guarded_competence-f83a6de2b32f12cb",
+          "sha256": "4a7a413d959e11b0ea0043b50d2f6e4b42767aa3e934e2e52834ceb0c63f03fd",
+          "bytes": 248573920
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "integrated_competence",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "integrated_competence"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.4138571210005466,
+      "logSha256": "dcb7fc3979af4e065f0c8360aa93a7f855b97355edb0fdc271b88af373ba7e3d",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "integrated_competence-b60bd518ed87e023",
+          "sha256": "401b9b10546f44fc38963ba93ac05f7d1505d7e58b28918885112c5b109e4bae",
+          "bytes": 248462256
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "java_acquisition",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "java_acquisition"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.052842468999188,
+      "logSha256": "c9ba9cc45e66427767836f7533e0c39a2ed73bb88e87c4b4a596da5f39b94e5d",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 12,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "java_acquisition-c2ab7267218b7228",
+          "sha256": "69e633c18e90f5015e0786a45cd25f6a25af8892562775a087b2750c153c47b4",
+          "bytes": 248558904
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "java_comparison",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "java_comparison"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.7513248180002847,
+      "logSha256": "9a41bf2daa10115d36c349e1d4c8dec2192a38ffe9dd24da8adc303430d9396a",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 19,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "java_comparison-4a298d6edb65ef9b",
+          "sha256": "b2cbd29dddbd17087971f76d1736d24a76f60f30a0b2bd23975befd14b9f8828",
+          "bytes": 248541464
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "java_guards",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "java_guards"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 3.918706540999665,
+      "logSha256": "7ab716e41efc26431acbcc01824875f9d7fa5d7988178dc2493fa046c67ec6d2",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 16,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "java_guards-79a7b9b5a6bf6d47",
+          "sha256": "2b6d218a28c17985f1e3a964858fcdf73bca77f819593d2deee00fbf9dd392b0",
+          "bytes": 248769544
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "java_lowering",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "java_lowering"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 3.287584059999972,
+      "logSha256": "70be6efc848c32b36702c52f9aea0d98b79ddc3e77c5dcc05acbca05b6f8fb3f",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 27,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "java_lowering-714d0e6843b9f367",
+          "sha256": "fedef73aa08e3f2a2027d023672edc5973a8f69c2204c1232f0f76e0ac805fb9",
+          "bytes": 248738736
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "reasoning_integration",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "reasoning_integration"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.8076869160004208,
+      "logSha256": "5fe4f809ec90f8ff291cbf65769fded70f0822402e7b61fd745ff6ad93202f11",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 9,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "reasoning_integration-da3286f9ebb32788",
+          "sha256": "40c910cfb8c48db7cb77e2d9a77addbc44f981fbadbc6bcb04ee36f3fa53e789",
+          "bytes": 248798256
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "retention_requalification",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "retention_requalification"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 2.2047341210000013,
+      "logSha256": "42c5029055fa3d9a93e58b45c92ef02d4bf0bb26454a517acc9e4f346aa87be9",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "retention_requalification-5b065a279e2973e7",
+          "sha256": "6136784a6d70dde3c75a3284d69b33889042cb25e9ed863d76a2f849aa693087",
+          "bytes": 248453536
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "semantic_alpha_freshness",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "semantic_alpha_freshness"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 1.4890232289999403,
+      "logSha256": "b4026cb89576a7516a46e228f8f0123fcb1305351822054053a35d5fb192de29",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "semantic_alpha_freshness-ff30b5ef606af111",
+          "sha256": "79f0350416f357b6ab171e93899a4cfd45fb4c9db8d75a6d4f85eb5c25ca6143",
+          "bytes": 248452560
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "shared_iterative_runtime",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "shared_iterative_runtime"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 1.8719410499998048,
+      "logSha256": "80dc30301b6caf42e04683481734b138849cac61eacb84907ec80d9dde18cfe1",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 9,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "shared_iterative_runtime-075c36a7ea656acb",
+          "sha256": "d6252a843c847bfdf6e0827ee6a25ed20d5f04ecb2e2c397d4533b50e94a64d3",
+          "bytes": 248519024
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    },
+    {
+      "target": "wp09_regression",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/workspace/scratch/9402a733cc24/control/native/control-intelligence/Cargo.toml",
+        "--test",
+        "wp09_regression"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 6.716337112000474,
+      "logSha256": "7aa631c649d6222f02d4d7cf814ba73e4fb2a5bbe4555b237e934ba669d2fc77",
+      "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 27,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStableDuringTarget": true,
+      "executedTestBinaries": [
+        {
+          "name": "wp09_regression-819938a2669eeb63",
+          "sha256": "4c3a03f52c1320a08c623517e0642b271ba55588164b979e97ce4385eaedfb36",
+          "bytes": 230112808
+        }
+      ],
+      "generatedTestBinariesRemovedAfterExecution": true
+    }
+  ],
+  "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+  "sourceStableThroughout": true,
+  "allPassed": true
+}

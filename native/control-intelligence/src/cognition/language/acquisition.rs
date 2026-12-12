@@ -20,6 +20,19 @@ fn add_conditioned(map: &mut BTreeMap<String,Vec<Correspondence>>, key: &str, va
     } else { entries.push(Correspondence { value, sources:sources.to_vec(), features }); }
 }
 
+/// Identify one relational insertion while preserving every existing value.
+/// The result is a reversible structural operation, independent of domain keys.
+fn extension<'a>(parent:&'a Value,base:&Value,path:&str)->Option<(String,String,&'a Value)>{
+    let p=parent.as_object()?;let b=base.as_object()?;
+    if p.len()==b.len()+1&&b.iter().all(|(k,v)|p.get(k)==Some(v)){
+        let(k,v)=p.iter().find(|(k,_)|!b.contains_key(*k))?;return Some((path.into(),k.clone(),v));
+    }
+    if p.len()!=b.len()||!b.keys().all(|k|p.contains_key(k)){return None;}
+    let changed=b.iter().filter(|(k,v)|p.get(*k)!=Some(*v)).collect::<Vec<_>>();
+    if changed.len()!=1{return None;}let(k,v)=changed[0];
+    extension(&p[k],v,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")))
+}
+
 fn recipe(value: &Value, slots: &[(String,Value)], lexical: Option<&Value>, alignment: &Value, path: &str) -> Result<Value,String> {
     if let Some(role) = alignment.get(path) {
         let role = role.as_str().ok_or("E_LANGUAGE_ALIGNMENT: semantic pointer role")?;
@@ -38,9 +51,18 @@ fn recipe(value: &Value, slots: &[(String,Value)], lexical: Option<&Value>, alig
     }
     if let Some((role,_)) = matches.first() { return Ok(json!({"$child":role})); }
     if lexical == Some(value) { return Ok(json!({"$lexical":true})); }
+    let mut extensions=Vec::new();
+    for(base_role,base)in slots.iter().filter(|_|lexical.is_none()){
+        if let Some((at,key,inserted))=extension(value,base,""){
+            let values=slots.iter().filter(|(role,meaning)|role!=base_role&&meaning==inserted).collect::<Vec<_>>();
+            if values.len()==1{extensions.push(json!({"$extend":{"base":base_role,"path":at,"key":key,"value":{"$child":values[0].0}}}));}
+        }
+    }
+    if extensions.len()==1{return Ok(extensions.remove(0));}
+    if extensions.len()>1{return Err("E_LANGUAGE_ALIGNMENT: ambiguous relational extension requires further evidence".into());}
     match value {
         Value::Object(object) => {
-            if object.len()==1 && (object.contains_key("$child") || object.contains_key("$lexical") || object.contains_key("$literal")) {
+            if object.len()==1 && (object.contains_key("$child") || object.contains_key("$lexical") || object.contains_key("$literal") || object.contains_key("$extend")) {
                 return Ok(json!({"$literal":value}));
             }
             object.iter().map(|(key,value)| {
@@ -63,7 +85,7 @@ fn spans(node: &Value, chars: &[char]) -> Result<Vec<String>,String> {
     }).collect()
 }
 
-fn matches_rule(rule: &Value, node: &Value, nodes: &[Value], chars: &[char]) -> Result<bool,String> {
+pub(super) fn matches_rule(rule: &Value, node: &Value, nodes: &[Value], chars: &[char]) -> Result<bool,String> {
     if rule["category"] != node["category"] { return Ok(false); }
     let mut bindings=Features::new();
     if !unify_features(&rule["requires"],&feature_values(&node["features"])?,&mut bindings)? { return Ok(false); }
@@ -108,42 +130,14 @@ pub(super) fn acquire_reserved(request:&Value,cancel:&AtomicBool,retained:u64,me
     // WP09 owns induction, exact original spans, source partition exclusion,
     // feature domains, cost estimation and held-out surface verification.
     let acquired=native_reserved("text.acquire-grammar",json!({"observations":rows,"policy":policy}),request,cancel,retained,memory)?;
-    let grammar=acquired["grammar"].clone();
-    if grammar["schema"]!="asterion.synchronous-grammar/1" { return Err("E_LANGUAGE_ACQUISITION: no native grammar returned".into()); }
-    let mut lexical_meanings=BTreeMap::new();let mut rule_meanings=BTreeMap::new();
-    let mut roots=BTreeSet::new();let mut evidence=BTreeSet::new();let mut works=BTreeSet::new();
-    for row in rows.iter().filter(|r|r["partition"]=="fit") {
-        cancelled(cancel)?;
-        let sources=source_ids(row)?;evidence.extend(sources.iter().cloned());works.insert(text(row,"sourceWork")?.to_owned());
-        let nodes=array(&row["tree"],"nodes")?;
-        let chars=text(row,"text")?.chars().collect::<Vec<_>>();
-        for node in nodes {
-            let meaning=node.get("meaning").ok_or("E_LANGUAGE_ALIGNMENT: every fit node needs grounded semantic annotation")?;
-            let lexical=if node["lexeme"].is_null(){None}else{
-                let value=node.get("lexicalMeaning").ok_or("E_LANGUAGE_ALIGNMENT: lexical meaning evidence")?;
-                add(&mut lexical_meanings,text(node,"lexeme")?,value.clone(),&sources);Some(value)
-            };
-            let slots=array(node,"children")?.iter().map(|edge|{
-                let child=nodes.iter().find(|n|n["id"]==edge["id"]).ok_or("E_LANGUAGE_ALIGNMENT: child meaning")?;
-                Ok((text(edge,"role")?.to_owned(),child.get("meaning").cloned().ok_or("E_LANGUAGE_ALIGNMENT: child meaning")?))
-            }).collect::<Result<Vec<_>,String>>()?;
-            let recipe=recipe(meaning,&slots,lexical,&node["semanticAlignment"],"")?;
-            let mut matched=false;
-            for rule in array(&grammar,"rules")? {
-                if matches_rule(rule,node,nodes,&chars)? {
-                    add_conditioned(&mut rule_meanings,text(rule,"id")?,recipe.clone(),&sources,feature_values(&node["features"])?);matched=true;
-                }
-            }
-            if !matched { return Err("E_LANGUAGE_ALIGNMENT: annotation has no acquired syntactic correspondence".into()); }
-            if node["id"]==row["tree"]["root"] { roots.insert(text(node,"category")?.into()); }
-        }
-    }
-    // Evaluation provenance also depends on its original source. Retention and
-    // deletion must cover it, although only fit rows supplied learned values.
-    for source in array(&grammar,"evidence")? { evidence.insert(source.as_str().ok_or("E_LANGUAGE_EVIDENCE: grammar source identity")?.into()); }
-    for row in rows { works.insert(text(row,"sourceWork")?.into()); }
-    let model=seal_model(LanguageModel{schema:"asterion.control.language/1".into(),revision:String::new(),grammar,
-        lexical_meanings,rule_meanings,root_categories:roots.into_iter().collect(),evidence:evidence.into_iter().collect(),source_works:works.into_iter().collect()})?;
+    let mut meanings=MeaningFit::default();
+    while meanings.row_cursor<rows.len(){meanings.step(rows,&acquired["grammar"],cancel)?;}
+    let model=meanings.finish(rows,acquired["grammar"].clone())?;
+    complete_acquisition(request,&acquired,model,cancel)
+}
+
+pub(super) fn complete_acquisition(request:&Value,acquired:&Value,model:LanguageModel,cancel:&AtomicBool)->Result<Value,String>{
+    let rows=array(request,"observations")?;
     let mut semantic_selection=Vec::new();
     for row in rows.iter().filter(|r|r["partition"]=="selection" && request["evaluateSemanticSelection"]!=false) {
         cancelled(cancel)?;
@@ -164,6 +158,58 @@ pub(super) fn acquire_reserved(request:&Value,cancel:&AtomicBool,retained:u64,me
         "semanticSelectionExecuted":semantic_executed,"semanticSelectionExact":semantic_exact,
         "selectionParametersUpdated":false,"annotationAuthority":"supplied-grounded-evidence-not-world-truth",
         "generalLanguageQualified":false,"canonicalWrite":false,"wp09Revision":crate::foundation::WP09_REVISION}))
+}
+
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub(super) struct MeaningFit {
+    pub row_cursor:usize,pub node_cursor:usize,
+    lexical_meanings:BTreeMap<String,Vec<Correspondence>>,
+    rule_meanings:BTreeMap<String,Vec<Correspondence>>,
+    roots:BTreeSet<String>,evidence:BTreeSet<String>,works:BTreeSet<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    attachment_order:Vec<AttachmentOrder>,
+}
+impl MeaningFit {
+    pub fn step(&mut self,rows:&[Value],grammar:&Value,cancel:&AtomicBool)->Result<(),String>{
+        cancelled(cancel)?;
+        let Some(row)=rows.get(self.row_cursor)else{return Ok(());};
+        if row["partition"]!="fit"{self.row_cursor+=1;self.node_cursor=0;return Ok(());}
+        let nodes=array(&row["tree"],"nodes")?;
+        let Some(node)=nodes.get(self.node_cursor)else{self.row_cursor+=1;self.node_cursor=0;return Ok(());};
+        let sources=source_ids(row)?;let chars=text(row,"text")?.chars().collect::<Vec<_>>();
+        let meaning=node.get("meaning").ok_or("E_LANGUAGE_ALIGNMENT: every fit node needs grounded semantic annotation")?;
+        let lexical=if node["lexeme"].is_null(){None}else{Some(node.get("lexicalMeaning").ok_or("E_LANGUAGE_ALIGNMENT: lexical meaning evidence")?)};
+        let slots=array(node,"children")?.iter().map(|edge|{
+            let child=nodes.iter().find(|n|n["id"]==edge["id"]).ok_or("E_LANGUAGE_ALIGNMENT: child meaning")?;
+            Ok((text(edge,"role")?.to_owned(),child.get("meaning").cloned().ok_or("E_LANGUAGE_ALIGNMENT: child meaning")?))
+        }).collect::<Result<Vec<_>,String>>()?;
+        let recipe=recipe(meaning,&slots,lexical,&node["semanticAlignment"],"")?;
+        let mut matched=Vec::new();
+        for rule in array(grammar,"rules")?.iter().filter(|rule|rule["category"]==node["category"]){
+            if matches_rule(rule,node,nodes,&chars)?{matched.push(text(rule,"id")?.to_owned());}
+        }
+        if matched.is_empty(){return Err("E_LANGUAGE_ALIGNMENT: annotation has no acquired syntactic correspondence".into());}
+        let features=feature_values(&node["features"])?;
+        let lexeme=if lexical.is_some(){Some(text(node,"lexeme")?.to_owned())}else{None};
+        let order=if row["constructionProfile"]=="relational-attachments-v1"{
+            ordering::observe(text(node,"category")?,&features,&recipe,&slots,&sources)
+        }else{Vec::new()};
+        // Every fallible validation precedes the retained semantic delta.
+        for rule in matched{add_conditioned(&mut self.rule_meanings,&rule,recipe.clone(),&sources,features.clone());}
+        if let Some(lexeme)=lexeme{add(&mut self.lexical_meanings,&lexeme,lexical.unwrap().clone(),&sources);}
+        ordering::retain(&mut self.attachment_order,order);
+        if node["id"]==row["tree"]["root"]{self.roots.insert(text(node,"category")?.into());}
+        self.evidence.extend(sources);self.works.insert(text(row,"sourceWork")?.into());self.node_cursor+=1;Ok(())
+    }
+    pub fn finish(mut self,rows:&[Value],grammar:Value)->Result<LanguageModel,String>{
+        if self.row_cursor<rows.len(){return Err("E_LANGUAGE_ACQUISITION: semantic induction unfinished".into());}
+        for source in array(&grammar,"evidence")?{self.evidence.insert(source.as_str().ok_or("E_LANGUAGE_EVIDENCE: grammar source identity")?.into());}
+        for row in rows{self.works.insert(text(row,"sourceWork")?.into());}
+        seal_model(LanguageModel{schema:"asterion.control.language/1".into(),revision:String::new(),grammar,
+            lexical_meanings:self.lexical_meanings,rule_meanings:self.rule_meanings,root_categories:self.roots.into_iter().collect(),
+            evidence:self.evidence.into_iter().collect(),source_works:self.works.into_iter().collect(),attachment_order:self.attachment_order})
+    }
 }
 
 pub(super) fn extend_lexicon(request: &Value,cancel:&AtomicBool)->Result<Value,String>{

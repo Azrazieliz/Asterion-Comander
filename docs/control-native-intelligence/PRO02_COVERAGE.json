@@ -1,0 +1,4804 @@
+{
+  "schema": "asterion.control.campaign-coverage/1",
+  "campaign": "Pro 02",
+  "draft": false,
+  "branch": "pro/control-native-intelligence-02-20261212",
+  "reviewBaselineHead": "074041ed67a37b863f933ee4f23de3627674423e",
+  "reviewBaselineTree": "c937dc9a82f22cd4ddc5dea42909d5777a06fdb8",
+  "testedSourceCommit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+  "testedSourceTree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+  "sourceIdentity": {
+    "publishedProductSourceCommit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+    "publishedProductSourceTree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+    "testedNativeSourceSnapshot": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+    "kernelSha256": "222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc",
+    "nativeLibrarySha256": "7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd",
+    "embeddedBuildBaseCommit": "345e4719c269c56445b2f0f00473d7a265fd62c8",
+    "embeddedBuildState": "dirty working tree at build time",
+    "sourceManifest": "reports/control-native-intelligence/pro02-corrective-source-manifest.json",
+    "committedSourceManifest": "reports/control-native-intelligence/pro02-final-committed-source-manifest.json",
+    "additionalEmbeddedInputs": "reports/control-native-intelligence/pro02-corrective-embedded-inputs.json",
+    "scope": "758 Rust source/test and listed manifest/build inputs; companion separately verifies 14 literal non-Rust inputs. Later documentation/evidence descendants do not relabel the binary build metadata or constitute a new execution."
+  },
+  "scope": "Additive code/evidence review of all 59 original requirements, 64 owner clarifications and 15 work packages. Reports partial mechanism advances, retained responsibilities and actual failures without replacing owner authority.",
+  "overallStatus": "partial",
+  "completeRequirementsClaimed": [],
+  "completeClarificationsClaimed": [],
+  "completeWorkPackagesClaimed": [],
+  "generalIntelligenceQualified": false,
+  "frontierParity": false,
+  "frontierParityClaimed": false,
+  "targetDevice": false,
+  "androidDeviceExecuted": false,
+  "apkBuilt": false,
+  "incompleteOwnerFacingDeploymentPerformed": false,
+  "statusMeaning": {
+    "partial": "The full original obligation remains open. A scoped executed mechanism or preservation result is not full implementation or acceptance.",
+    "contributionRelation": "Identifies this campaign contribution separately from the overall obligation. Unchanged responsibilities and preserved constraints remain explicitly binding.",
+    "nativeAchievement": "Only actual execution/acquisition/construction by Control is attributed to the native system. External implementation, fixtures, parsers, measurements and evidence curation are attributed separately."
+  },
+  "authoritySha256": {
+    "OWNER_REQUIREMENTS.md": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+    "REQUIREMENTS.json": "b5afcdc862a616e55a3b949363c50af29156355c168c0ebba27c423036e0b971",
+    "DESIGN_CLARIFICATIONS.md": "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+    "DESIGN_CLARIFICATIONS.json": "7c7f5d883988a06b5a2e6dc68f996012301555e763c8190999688b40757dfe68",
+    "IMPLEMENTATION_CAMPAIGNS.md": "fd45b859eb93fec5a5ec163dd7428a5ce03fa8e370847b0a8f0f55a942ef9d3b"
+  },
+  "authorityVerification": {
+    "baseline": "074041ed67a37b863f933ee4f23de3627674423e",
+    "publishedSource": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+    "allFiveFilesUnchanged": true,
+    "files": {
+      "OWNER_REQUIREMENTS.md": {
+        "sha256": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "bytes": 51179,
+        "unchangedFromReviewBaseline": true,
+        "unchangedInPublishedSource": true
+      },
+      "REQUIREMENTS.json": {
+        "sha256": "b5afcdc862a616e55a3b949363c50af29156355c168c0ebba27c423036e0b971",
+        "bytes": 19348,
+        "unchangedFromReviewBaseline": true,
+        "unchangedInPublishedSource": true
+      },
+      "DESIGN_CLARIFICATIONS.md": {
+        "sha256": "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+        "bytes": 39468,
+        "unchangedFromReviewBaseline": true,
+        "unchangedInPublishedSource": true
+      },
+      "DESIGN_CLARIFICATIONS.json": {
+        "sha256": "7c7f5d883988a06b5a2e6dc68f996012301555e763c8190999688b40757dfe68",
+        "bytes": 53375,
+        "unchangedFromReviewBaseline": true,
+        "unchangedInPublishedSource": true
+      },
+      "IMPLEMENTATION_CAMPAIGNS.md": {
+        "sha256": "fd45b859eb93fec5a5ec163dd7428a5ce03fa8e370847b0a8f0f55a942ef9d3b",
+        "bytes": 10785,
+        "unchangedFromReviewBaseline": true,
+        "unchangedInPublishedSource": true
+      }
+    }
+  },
+  "historicalRegisterBoundary": "Every prior IMPLEMENTATION_STATUS field remains byte-value-equivalent as parsed JSON. Historical WORK-01, combinedIntegration and prior evidence refer to their original source epochs. The additive pro02 section is the current campaign record; old correction counts and blocker descriptions are not silently rewritten into new claims.",
+  "mechanisms": {
+    "runtime": {
+      "description": "Shared existing WP09 explicit-frame pure-function execution, exact checkpoint seals, consumed-row release and privately cached immutable residency. Fixed semantic/profile limits and cancellation remain distinct from renewable work/memory.",
+      "source": [
+        "shared/asterion-files/native/src/native_program.rs",
+        "shared/asterion-files/native/src/native_program_continuation.rs",
+        "native/control-intelligence/src/cognition/continuation.rs"
+      ],
+      "evidence": [
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Actual strict execution, logical-depth enforcement, durable recovery and identical numerical results; no native authorship of the runtime optimization.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "induction": {
+      "description": "Source-acquired typed composition with observational equivalence, retained syntax, observation refinement, exact numeric tolerances and dependency-specific invalidation.",
+      "source": [
+        "native/control-intelligence/src/cognition/induction.rs",
+        "native/control-intelligence/tests/behavioral_induction.rs"
+      ],
+      "evidence": [
+        "native-suite",
+        "language-grounding"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Native constructs/evaluates ordinary WP09 programs from the admitted source grammar. Finite fitting is not unrestricted equivalence.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "acquisition": {
+      "description": "Connected source, alternatives, discriminator predictions, fresh observations, protected assessment and dependent reuse. Selects scoped construction for lexical bindings and staged observations, retaining the behavioral cursor.",
+      "source": [
+        "native/control-intelligence/src/cognition/acquisition.rs",
+        "native/control-intelligence/src/cognition/science.rs",
+        "native/control-intelligence/tests/intellectual_acquisition.rs",
+        "native/control-intelligence/tests/scoped_acquisition.rs"
+      ],
+      "evidence": [
+        "native-suite",
+        "host-jni",
+        "scoped-construction",
+        "language-grounding"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Native chooses the existing constructor, composes procedures, ranks predictions and retains actual results. Physical measurements and broad autonomous source discovery are not performed.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "scoped-search": {
+      "description": "Grammar-only monotone refinement preserves source identity/provenance and fit outputs; generic production cost plus distinct-hole priority rekeys legacy frontiers without heuristic pruning.",
+      "source": [
+        "native/control-intelligence/src/cognition/engineering/search.rs",
+        "native/control-intelligence/src/cognition/engineering/grammar.rs"
+      ],
+      "evidence": [
+        "native-suite",
+        "scoped-construction"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Native reconstructs an original fold/concat procedure from components and observations. It equals its original; reconstruction is not algorithm invention.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "engineering": {
+      "description": "Python statements, binding/defaults, local helper scope, ownership-limited mutation, emission/reimport, lexical liveness and immutable multi-module source/closure identity.",
+      "source": [
+        "native/control-intelligence/src/cognition/engineering/python_frontend.rs",
+        "native/control-intelligence/src/cognition/engineering/python_backend.rs",
+        "native/control-intelligence/src/cognition/engineering/repository.rs",
+        "native/control-intelligence/tests/engineering_roundtrip.rs"
+      ],
+      "evidence": [
+        "native-suite",
+        "engineering-source"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Native lowers and executes admitted source, emits Python and reimports it. Host-supplied parser/source correspondence remains an explicit boundary; the compiler is externally implemented.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "language-fitting": {
+      "description": "Shared WP09 syntactic and Control semantic fitting retain real phase cursors. Factoring, abstraction, exact form proof and indexed parsing use acquired evidence.",
+      "source": [
+        "shared/asterion-files/native/src/native_linguistic_acquisition.rs",
+        "shared/asterion-files/native/src/native_linguistic_fitting.rs",
+        "native/control-intelligence/src/cognition/language/learning.rs",
+        "native/control-intelligence/src/cognition/language/factorization.rs",
+        "native/control-intelligence/src/cognition/language/forms.rs",
+        "native/control-intelligence/src/cognition/language/parser.rs"
+      ],
+      "evidence": [
+        "native-suite",
+        "language-original",
+        "language-fresh",
+        "language-proof",
+        "acquired-artifacts"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Native acquires declared annotated-source grammars/correspondences and interprets narrow unseen compositions. Dependency annotations are not grounded world semantics.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "language-grounding": {
+      "description": "Raw-context unknown-reference investigation, executable observation-based lexical meanings, independent assessment, reuse and dependency invalidation.",
+      "source": [
+        "native/control-intelligence/src/cognition/language/diagnostics.rs",
+        "native/control-intelligence/src/cognition/language/grounding.rs",
+        "native/control-intelligence/src/cognition/language.rs"
+      ],
+      "evidence": [
+        "native-suite",
+        "language-grounding"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Native turns an unresolved structural lexical hypothesis into an operational meaning through attributed computational observations. Developer annotations, seeds and observations remain disclosed.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "language-generation": {
+      "description": "Learned attachment precedence and complete-child-yield/feature preconditions retain applicable generation branches and independently verify derivations.",
+      "source": [
+        "native/control-intelligence/src/cognition/language/generation.rs",
+        "native/control-intelligence/tests/language_acquisition.rs"
+      ],
+      "evidence": [
+        "native-suite",
+        "language-generation"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Mixed-arity acquired generation and inverse roundtrip succeed in the declared regression; original natural-language surface quality remains incorrect.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "adaptive-resources": {
+      "description": "Production host renews actionable authenticated native work/memory requests under fresh physical admission, preserving cursor, objective and permissions.",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java"
+      ],
+      "evidence": [
+        "host-jni",
+        "native-suite"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Actual host/JNI recovery preserves completed prefixes, waits without reexecuting denied zero-progress work and respects deletion. Explicit health inputs are not phone measurements.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "host-integration": {
+      "description": "Private encrypted task acquisition advances accept stage-specific evidence while retrieving the existing native cursor and retaining transitive source dependencies.",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "native/control-intelligence/src/lib.rs"
+      ],
+      "evidence": [
+        "host-jni",
+        "application-retention",
+        "java-build"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Actual JNI demonstrates source acquisition, reconstruction, disjoint assessment, dependent reuse and deletion. No independent Knowledge retention or production activation authority is granted.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "preserved-boundaries": {
+      "description": "Existing signed execution, public/private checkpoints, deletion, task ownership, services and Character JNI behavior are retained.",
+      "source": [
+        "native/control-intelligence/src/lib.rs",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+        "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java"
+      ],
+      "evidence": [
+        "native-suite",
+        "host-jni",
+        "application-retention"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Regression preservation only; existing voice/capture/browser/VPN/embodiment assertions are not newly acquired semantic competence.",
+      "contributionRelation": "preserved-and-regression-checked"
+    },
+    "source-integrity": {
+      "description": "Immutable WP09 comparison, explicit integrated changes, reproducible source fingerprint and actual host build identity.",
+      "source": [
+        "scripts/verify_control_wp09.py",
+        "native/control-intelligence/verify_source_snapshot.py"
+      ],
+      "evidence": [
+        "wp09-integrity",
+        "source-identity",
+        "java-build"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Externally implemented independent verification; no native intelligence claim.",
+      "contributionRelation": "independent-verification"
+    },
+    "source-guard": {
+      "description": "Integrated perceptual source missing parenthesis corrected, then source-coverage guard executed against valid/corrupted metadata.",
+      "source": [
+        "shared/asterion-files/asterion/owned/perceptual_native.py"
+      ],
+      "evidence": [
+        "engineering-source"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Source validation only; externally discovered/authored correction does not qualify pixel perception.",
+      "contributionRelation": "externally-implemented-native-mechanism"
+    },
+    "reporting": {
+      "description": "Complete CI/Q/C traceability with preserved failures, exact source epochs, attribution and deployment limits.",
+      "source": [
+        "docs/control-native-intelligence/PRO02_RUNTIME.md",
+        "docs/control-native-intelligence/PRO02_ENGINEERING.md",
+        "docs/control-native-intelligence/PRO02_LANGUAGE.md",
+        "docs/control-native-intelligence/PRO02_ACQUISITION.md"
+      ],
+      "evidence": [
+        "native-suite",
+        "source-identity"
+      ],
+      "implementationAuthorship": "external development",
+      "nativeAchievement": "Documentation/evidence is not native cognitive implementation.",
+      "contributionRelation": "documentation-and-evidence-only"
+    }
+  },
+  "evidence": {
+    "native-suite": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-corrective-native-suite-host.json",
+        "reports/control-native-intelligence/pro02-corrective-character-jni-host.json"
+      ],
+      "observation": "344 ordinary tests across 27 targets and 3 explicit signed Character JNI tests pass on final source. Mechanism/preservation evidence, not a general intelligence score."
+    },
+    "source-identity": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-corrective-source-manifest.json",
+        "reports/control-native-intelligence/pro02-final-committed-source-manifest.json",
+        "reports/control-native-intelligence/pro02-corrective-embedded-inputs.json",
+        "native/control-intelligence/verify_source_snapshot.py"
+      ],
+      "observation": "758 source/test/build inputs reproduce the exact tested fingerprint. Fourteen additional literal inputs match the recorded build base and published source; all 8 production literals are present in both pinned binaries."
+    },
+    "host-jni": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-corrective-host-jni-gate.json"
+      ],
+      "observation": "Five actual Rust JNI/production-host harnesses pass 223 assertions: runtime 93, continuation 73, physical renewal 27, automatic renewal 17, connected acquisition 13. Android services and KeyStore are explicit host doubles."
+    },
+    "application-retention": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-final-application-regressions.json",
+        "reports/control-native-intelligence/pro02-final-application-regressions.log"
+      ],
+      "observation": "946 retained application/source regressions pass across the same 22 test files; 612 observed source files stayed unchanged. Preservation is not new voice/perception/UI competence."
+    },
+    "java-build": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-final-production-java.json"
+      ],
+      "observation": "All 164 production Java sources compile with javac 25.0.2, release 17 and pinned Android 36/dependency jars. No APK, signing, install or device execution."
+    },
+    "wp09-integrity": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-source-integrity-gate.json"
+      ],
+      "observation": "All 1666 original shared files are compared against immutable WP09; 10 explicit corrections and 2 additions are recorded, retaining the 8 baseline corrections. Eight source-integrity/build-host regressions pass."
+    },
+    "runtime-pinned": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-runtime-comparison-host.json"
+      ],
+      "observation": "Identical 8192-item workload retains 104 grants and exact work/result: verbatim Pro01 continuation component 15.973s versus improved component 8.664s. One quiet descriptive host trial; still 51.6 times direct. The 1024-item renewed row is slightly slower."
+    },
+    "runtime-source": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-runtime-source-workload-host.json"
+      ],
+      "observation": "Two recorded Pro02 binaries execute the identical pre-liveness 19-function original constructor, match CPython and preserve 20479 steps/7739091 work: 82.506s to 5.613s. Quiet single trial; compiler liveness excluded; not a Pro01 whole-product comparison."
+    },
+    "engineering-source": {
+      "paths": [
+        "native/control-intelligence/evidence/engineering/pro02-source-roundtrip-expanded.json",
+        "native/control-intelligence/evidence/engineering/pro02-repository-roundtrip-lifetime.json",
+        "native/control-intelligence/evidence/engineering/pro02-perceptual-source-guard-lifetime.json"
+      ],
+      "observation": "All 24 original functions retained: 23 admitted, 230 four-way source cases pass and 10 inputs unsupported. 285 historical and 96 linked executions pass; repeats disclosed. Six source-guard checks pass; 122 Python files parse."
+    },
+    "scoped-construction": {
+      "paths": [
+        "native/control-intelligence/evidence/engineering/pro02-scoped-source-reuse.json",
+        "native/control-intelligence/evidence/engineering/pro02-scoped-scheduler-comparison.json",
+        "native/control-intelligence/evidence/engineering/pro02-scoped-source-migration.json",
+        "native/control-intelligence/evidence/engineering/pro02-connected-original-source.json"
+      ],
+      "observation": "Original-source flat reconstruction receives no complete production, tests 65 candidates with 64 rejections and passes 12 distinct independent inputs. Scheduling reduces expansions 2848 to 67 and frontier 12313 to 88; native work 811 unchanged. Legacy 6000-node frontier migrates without loss. Repeated 12-case replays are not additional independent cases."
+    },
+    "language-original": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-language-form-replay-original12-host.json",
+        "reports/control-native-intelligence/pro02-language-original-profile-current-subtrees-host.json",
+        "reports/control-native-intelligence/pro02-language-form-replay-subtrees-host.json",
+        "reports/control-native-intelligence/pro02-language-generalized-current-subtrees-host.json"
+      ],
+      "observation": "Complete originals remain 0/12. Source-tree subtrees remain 0/70; relational/abstracted models yield 1/70 exact projected meaning-set comparisons, expected content among alternatives in 2 cases. Both supported cases remain native ambiguous; four alignment gaps and one noncontiguous boundary retained."
+    },
+    "language-fresh": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-language-expanded-renewable-host.json",
+        "reports/control-native-intelligence/pro02-language-expanded-current-utterances-host.json",
+        "reports/control-native-intelligence/pro02-language-expanded-current-subtrees-host.json"
+      ],
+      "observation": "Frozen expanded 256-block cohort yields 195 aligned observations and 61 gaps; 1308 rules/1511 lexemes acquired. Fresh complete utterances 0/10; all fresh subtrees 1/36 exact projected meaning sets, native ambiguous; six selection alignment gaps retained."
+    },
+    "language-proof": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-language-chart-replay-before-host.json",
+        "reports/control-native-intelligence/pro02-language-proof-view-comparison-host.json"
+      ],
+      "observation": "Selected acquired forms are independently verified. Full/restricted proof outcomes agree; proof steps fall 64.26x and 80.30x on two original phrases. These are proof-component counts, not parser wall-time or general comprehension gains."
+    },
+    "language-grounding": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-language-grounded-context-current-host.json",
+        "reports/control-native-intelligence/pro02-language-original-function-grounding-host.json"
+      ],
+      "observation": "Declared developer fixtures support raw-context lexical investigation, native composition of unsupplied x*x+y from 3 fit cases, 4 protected cases, unfamiliar-clause reuse, unseen input result 510 and retraction. Separately, final-kernel original WP09 get-constructor attachment passes 3 fit, 4 protected and 1 novel conformance inputs and understands Nexus preserves get. Candidate and CPython oracle share the externally authored source. This constructs a lookup expression; it does not execute lookup or demonstrate algorithm invention/world grounding."
+    },
+    "language-generation": {
+      "paths": [
+        "reports/control-native-intelligence/pro02-language-incomplete-yield-before-host.json",
+        "reports/control-native-intelligence/pro02-language-complete-yield-generation-host.json"
+      ],
+      "observation": "Final 222a56 kernel completes mixed-yield generation/parse regression across 8 process starts. Two supplied original meanings still produce incorrect surfaces: ', The by way' and \"L' d' vie\"; both natural-language correctness flags remain false. Previously pruned old generation frontiers cannot recover lost alternatives automatically."
+    },
+    "acquired-artifacts": {
+      "paths": [
+        "native/control-intelligence/evidence/language/manifest.json",
+        "native/control-intelligence/evidence/engineering/pro02-evidence-archives.json"
+      ],
+      "observation": "Actual acquired models and exact source/checkpoint/call evidence are retained with raw/archive hashes. Compression preserves bytes; stored definitions alone are not new competence."
+    }
+  },
+  "executedQualification": {
+    "native": {
+      "ordinaryPassed": 344,
+      "ordinaryTargets": 27,
+      "ordinaryFailed": 0,
+      "ordinaryIgnoredCharacterCases": 3,
+      "explicitSignedCharacterPassed": 3,
+      "sourceSnapshot": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+      "report": "reports/control-native-intelligence/pro02-corrective-native-suite-host.json"
+    },
+    "hostJni": {
+      "harnesses": 5,
+      "assertions": 223,
+      "assertionsByHarness": {
+        "runtime": 93,
+        "continuation": 73,
+        "physicalRenewal": 27,
+        "automaticAdaptiveRenewal": 17,
+        "connectedAcquisition": 13
+      },
+      "librarySha256": "7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd",
+      "report": "reports/control-native-intelligence/pro02-corrective-host-jni-gate.json",
+      "androidServices": "explicit host doubles"
+    },
+    "applicationRetention": {
+      "passed": 946,
+      "testFiles": 22,
+      "distinctCognitiveCompetenciesClaimed": false,
+      "report": "reports/control-native-intelligence/pro02-final-application-regressions.json",
+      "log": "reports/control-native-intelligence/pro02-final-application-regressions.log"
+    },
+    "hostRetention": {
+      "passed": 5,
+      "report": "reports/control-native-intelligence/pro02-final-host-regressions.json"
+    },
+    "productionJava": {
+      "sourceCount": 164,
+      "compiled": true,
+      "release": 17,
+      "androidApiJars": 36,
+      "report": "reports/control-native-intelligence/pro02-final-production-java.json"
+    },
+    "sharedIntegration": {
+      "originalFilesCompared": 1666,
+      "explicitCorrections": 10,
+      "explicitAdditions": 2,
+      "baselineEightCorrectionsRetained": true,
+      "integrityTestsPassed": 8,
+      "upstreamModified": false,
+      "report": "reports/control-native-intelligence/pro02-source-integrity-gate.json"
+    },
+    "qualificationBoundary": "Test/assertion/experiment counts are not counts of distinct acquired competencies. Actual source/function inputs, repeated executions, computational fixture authorship and ambiguous linguistic outcomes retain their separate denominators."
+  },
+  "remainingObligations": {
+    "general": "Open-domain general intelligence and contextual/pragmatic understanding remain unqualified.",
+    "frontier": "No moving-frontier parity or broad independent comparative assessment was established.",
+    "language": "Complete originals remain 0/12 and fresh utterances 0/10. Narrow subtree comparisons remain ambiguous dependency-content interpretations; final generation of both original probes has incorrect word order/forms. Raw-world semantics, discourse, translation, broad lexicon and creative multilingual communication remain open.",
+    "perception": "No new qualified pixel, GUI, spatial, document, video or physical-environment semantic perception was acquired.",
+    "voice": "Native speech recognition/synthesis, wake word, continuous dialogue, multilingual prosody and barge-in remain unacquired.",
+    "embodiment": "Reusable Nexus Character Knowledge 2D/3D embodiment, rig/motion/voice, multiple manifestations and virtual environments were not completed.",
+    "personality": "Natural expressive personality, open-ended affect development and coherent lived interaction remain unqualified; grounded computational state is not sentience.",
+    "scale": "Full JSON snapshots and verification/transport still dominate many renewed workloads. No storage-backed paging, million-token project cognition or general scalable semantic memory was qualified; 8192-item renewed execution still costs 51.6 times direct in the measured trial.",
+    "memory-selection": "Autonomous useful-memory selection, conversational correction/exploration and approved separate Knowledge retention remain incomplete.",
+    "nexus": "Authorized cross-app Nexus Library/originals-to-action integration remains open; no private UID boundary was bypassed.",
+    "storage": "Nexus/TeraBox streaming, offline cache integration, cross-device backup/deletion and recovery remain unqualified.",
+    "repository": "Only 23/24 original functions are admitted; normalize_catalog and its 10 supplied inputs remain unsupported. Mutable aliases/deepcopy, generators, sets, structured exceptions, full module initialization and general repositories remain outside demonstrated semantics. Supplied parser/source correspondence is not independently authenticated by native import.",
+    "evolution": "Native composition, source-derived reconstruction and acquisition are demonstrated in declared scopes. Runtime/compiler/proof corrections were externally authored, not native-discovered architectural improvements. Open-ended self-reconstruction, autonomous source defect correction and repeatable whole-intelligence succession remain unqualified.",
+    "device": "No Android APK/signing/install or SM-S948B execution occurred. Production Java used Android36 jars; Linux Rust/JNI with explicit Android service doubles is distinct from Android17/ARM64/QAIRT/V81/Vulkan qualification.",
+    "sustained": "Automatic physical renewal and durable restart are host-qualified for declared computations; no 50-hour or multi-hour phone thermal/energy/voice/capture/VPN coexistence qualification.",
+    "ui": "Premium complete chat/artifact/memory/agent/embodiment interface and actual phone usability remain incomplete.",
+    "ecosystem": "Broad typed tool intelligence, independent external postcondition verification, compensation and full ecosystem workflows remain unqualified.",
+    "reverse-engineering": "No new general binary/protocol compatibility or reverse-engineering competence was implemented.",
+    "qualification": "Mechanism regressions, original-source conformance, repeated deterministic cases and narrowly independent observations do not qualify entire CI/Q/C obligations. Original/fresh denominators, ambiguity and all observed failures are retained.",
+    "deletion-review": "Reproduced host defects are corrected and covered by the final scoped JNI and retained host regressions. Device, storage-failure and general cross-device acceptance remain open.",
+    "atomic-induction": "Complete syntactic fitting is now durable internally. Individual surface realizations, some preparation/admission operations and unsupported primitive profiles remain atomic or limited; arbitrary interruptible acquisition is not established.",
+    "branch-integration": "Verified combined Dot79/Pro01 foundation preserved. Original non-AI and physical acceptance obligations remain open; retained host tests and final source publication do not qualify every product branch/device workflow.",
+    "release": "Q62 remains binding: no incomplete owner-facing app release/replacement; complete qualified rollout remains unexecuted.",
+    "initiative": "General autonomous opportunity selection, open-ended research and useful unsolicited creation are not established.",
+    "rendering": "Actual character visual quality, geometry, animation and measured rendering performance were not qualified.",
+    "historical-deletion-recovery": "Already-acknowledged pre-fix deletions with erased provenance and no surviving intent cannot be reconstructed by the new callbacks; no installed-data cleanup or blanket migration was performed.",
+    "scientific-models": "Native source compositions can enter the scientific measurement engine, but demonstrated observations are supplied computational cases; physical experiments, broad causal model invention and research autonomy remain open.",
+    "scoped-reactivation": "Scoped terms rejected as statically unclosed for missing functions are not all archived for later reactivation after source extension. Behavioral induction has dependency-aware invalidation; scoped search explicitly does not revisit prior rejected trials.",
+    "source-authority": "Exact identities/provenance remain distinct from authorization. Native lowering consumes host-supplied syntax; authorized discovery and byte-to-parser correspondence remain host responsibilities."
+  },
+  "requirements": [
+    {
+      "id": "CI-001",
+      "title": "Complete reconstruction",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-001",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "runtime",
+        "acquisition",
+        "host-integration"
+      ],
+      "campaignObservation": "Connected native acquisition advances the existing app; it does not complete reconstruction.",
+      "remaining": [
+        "general",
+        "ui",
+        "release"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "language-grounding",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-002",
+      "title": "Continuously moving frontier target",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-002",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-constraint",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "campaignObservation": "No frontier parity or broad frontier comparison is claimed; the moving target remains authoritative.",
+      "remaining": [
+        "frontier"
+      ],
+      "evidence": [
+        "native-suite",
+        "source-identity"
+      ]
+    },
+    {
+      "id": "CI-003",
+      "title": "Native and independently functioning",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-003",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "runtime",
+        "induction",
+        "language-fitting"
+      ],
+      "campaignObservation": "New cognition uses existing native WP09 execution without model/API inference; ordinary compiler/platform dependencies remain explicit.",
+      "remaining": [
+        "voice",
+        "perception",
+        "general"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "language-fresh",
+        "language-grounding",
+        "language-original",
+        "language-proof",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "CI-004",
+      "title": "Unified intelligence with a persistent identity",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-004",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "acquisition",
+        "host-integration"
+      ],
+      "campaignObservation": "New retained acquisition state uses the existing coherent task host; personality and embodied identity were not newly implemented.",
+      "remaining": [
+        "personality",
+        "embodiment",
+        "general"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-005",
+      "title": "Comprehensive operational self-knowledge",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-005",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "engineering",
+        "runtime"
+      ],
+      "campaignObservation": "Executable source/closure identities, semantic lowering and phase profiling improve operational observations within admitted source profiles.",
+      "remaining": [
+        "repository",
+        "general"
+      ],
+      "evidence": [
+        "engineering-source",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "CI-006",
+      "title": "Owner philosophy and operational distinction",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-006",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing permissions, independent evaluator and source ownership remain separate from cognitive computation.",
+      "remaining": [
+        "ecosystem",
+        "device"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-007",
+      "title": "General intelligence",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-007",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "induction",
+        "acquisition",
+        "language-grounding"
+      ],
+      "campaignObservation": "Native composition, alternatives, acquired lexical operations and limited generalization execute; open-domain cognition remains unqualified.",
+      "remaining": [
+        "general",
+        "language",
+        "perception"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-008",
+      "title": "Default reasoning behavior",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-008",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "acquisition",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "Alternatives/discriminators and actual resource-sensitive continuation improve effort allocation for declared tasks.",
+      "remaining": [
+        "general",
+        "initiative",
+        "qualification"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-009",
+      "title": "Engineering, programming and science priority",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-009",
+      "workPackages": [
+        "C04"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "engineering",
+        "scoped-search"
+      ],
+      "campaignObservation": "Original functions, cross-module constructors and native source reconstruction execute within explicit Python/WP09 profiles.",
+      "remaining": [
+        "repository",
+        "qualification",
+        "source-authority"
+      ],
+      "evidence": [
+        "engineering-source",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-010",
+      "title": "Mathematical and scientific reasoning",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-010",
+      "workPackages": [
+        "C04"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "induction",
+        "acquisition"
+      ],
+      "campaignObservation": "Exact numeric observation uncertainty and native-constructed executable hypotheses feed the existing scientific engine; no new physical science result.",
+      "remaining": [
+        "general",
+        "qualification",
+        "scientific-models"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-011",
+      "title": "Research and autonomous acquisition",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-011",
+      "workPackages": [
+        "C05"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "acquisition",
+        "language-fitting",
+        "language-grounding"
+      ],
+      "campaignObservation": "Original-source fitting, gap investigation and observation-based operational acquisition advance; broad autonomous retrieval/research remains open.",
+      "remaining": [
+        "initiative",
+        "nexus",
+        "language",
+        "scientific-models"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "host-jni",
+        "language-fresh",
+        "language-grounding",
+        "language-original",
+        "language-proof",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-012",
+      "title": "Multilingual and creative competence",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-012",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "specified-not-implemented",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "language-fitting",
+        "language-grounding",
+        "language-generation"
+      ],
+      "campaignObservation": "Limited unseen dependency compositions and executable lexical meanings are acquired; complete original utterances and natural generation remain inadequate.",
+      "remaining": [
+        "language",
+        "voice",
+        "qualification"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "language-fresh",
+        "language-generation",
+        "language-grounding",
+        "language-original",
+        "language-proof",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-013",
+      "title": "Multimodal perception",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-013",
+      "workPackages": [
+        "C07"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "source-guard"
+      ],
+      "campaignObservation": "Source-coverage syntax/guard repair is verified; no new pixel/GUI/video/document semantic perception is qualified.",
+      "remaining": [
+        "perception",
+        "device"
+      ],
+      "evidence": [
+        "engineering-source"
+      ]
+    },
+    {
+      "id": "CI-014",
+      "title": "Project-scale cognition",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-014",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "runtime",
+        "language-fitting",
+        "host-integration"
+      ],
+      "campaignObservation": "Real fitting/execution cursors and durable host transitions preserve work across grants/restarts; project-scale semantic memory remains open.",
+      "remaining": [
+        "scale",
+        "storage",
+        "deletion-review"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "language-fresh",
+        "language-original",
+        "language-proof",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "CI-015",
+      "title": "Intelligent memory, not indiscriminate accumulation",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-015",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "language-grounding",
+        "acquisition"
+      ],
+      "campaignObservation": "New meanings/procedures carry provenance in dependent state; useful-memory selection and conversational memory management are not completed.",
+      "remaining": [
+        "memory-selection",
+        "deletion-review"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-016",
+      "title": "Deletion semantics",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-016",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "host-integration",
+        "language-grounding",
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "New acquired lexical/procedural state joins source-dependent invalidation; existing host deletion/ownership regressions pass.",
+      "remaining": [
+        "deletion-review",
+        "storage",
+        "device"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "language-grounding",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-017",
+      "title": "Full authorized Nexus access",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-017",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new authorized Nexus inter-app Library contract or full originals-to-action access is implemented.",
+      "remaining": [
+        "nexus",
+        "ecosystem"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-018",
+      "title": "Reusable native knowledge",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-018",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "acquisition",
+        "language-grounding",
+        "scoped-search"
+      ],
+      "campaignObservation": "Independently assessed procedures and executable lexical meanings become reusable dependent native state with lineage; separate retention still requires authority.",
+      "remaining": [
+        "nexus",
+        "memory-selection",
+        "source-authority"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-019",
+      "title": "Storage and data integrity",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-019",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "runtime",
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Compact authenticated continuations improve owned working state; Nexus/TeraBox streaming or backup architecture is unchanged.",
+      "remaining": [
+        "storage",
+        "scale"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "CI-020",
+      "title": "Genuine self-evolution from the beginning",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-020",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "engineering",
+        "induction",
+        "acquisition"
+      ],
+      "campaignObservation": "Source reconstruction and acquired procedures enable evolution, but runtime/compiler/source repairs here were externally authored.",
+      "remaining": [
+        "evolution",
+        "repository",
+        "scoped-reactivation"
+      ],
+      "evidence": [
+        "engineering-source",
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-021",
+      "title": "Autonomous engineering cycle",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-021",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "acquisition",
+        "host-integration"
+      ],
+      "campaignObservation": "A connected retained cycle handles sources, alternatives, predicted experiments, actual new observations, assessment, reuse and deletion.",
+      "remaining": [
+        "evolution",
+        "initiative",
+        "scoped-reactivation"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-022",
+      "title": "Governed succession and recovery",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-022",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing verifier, activation, rollback and ownership remain protected; no new production successor activation is claimed.",
+      "remaining": [
+        "evolution",
+        "device",
+        "release"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-023",
+      "title": "Beyond fixed neural training",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-023",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "induction",
+        "language-fitting",
+        "language-grounding"
+      ],
+      "campaignObservation": "Native source compositions and acquired operational meanings extend competence beyond stored text or fixed model weights in scoped cases.",
+      "remaining": [
+        "evolution",
+        "general"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "language-fresh",
+        "language-grounding",
+        "language-original",
+        "language-proof",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-024",
+      "title": "Proactive initiative",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-024",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "acquisition",
+        "language-grounding"
+      ],
+      "campaignObservation": "Native gap/discriminator proposals support future initiative; autonomous opportunity discovery or unsolicited external projects were not established.",
+      "remaining": [
+        "initiative",
+        "personality"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-025",
+      "title": "Competitive evolution",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-025",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-constraint",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "campaignObservation": "No fixed frontier ceiling is imposed; competitive autonomous evolution is not demonstrated.",
+      "remaining": [
+        "frontier",
+        "evolution"
+      ],
+      "evidence": [
+        "native-suite",
+        "source-identity"
+      ]
+    },
+    {
+      "id": "CI-026",
+      "title": "Author adaptation",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-026",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new owner-specific language, long-term preference learning or personality adaptation is qualified.",
+      "remaining": [
+        "language",
+        "memory-selection",
+        "personality"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-027",
+      "title": "Central head of ecosystem",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-027",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing ecosystem/service authority is preserved; no new broad specialist discovery or authorized cross-app action workflow is qualified.",
+      "remaining": [
+        "ecosystem",
+        "nexus"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-028",
+      "title": "Genuine tool intelligence",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-028",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "host-integration",
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Stage-specific evidence advances retain real cursor/receipt authority; constructed effect terms remain data and grant no side-effect authority.",
+      "remaining": [
+        "ecosystem",
+        "qualification"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-029",
+      "title": "Dynamic autonomous agents and parallel working lanes",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-029",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "adaptive-resources",
+        "host-integration"
+      ],
+      "campaignObservation": "Durable scheduling and physical admission support existing tasks; new general parallel cognitive workers and repository coordination were not implemented.",
+      "remaining": [
+        "general",
+        "repository",
+        "sustained"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-030",
+      "title": "Persistent tasks without artificial duration ceilings",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-030",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "runtime",
+        "language-fitting",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "Real renewable execution/fitting and automatic physical renewal retain prefixes without objective lifetime allowances; sustained phone duration remains untested.",
+      "remaining": [
+        "sustained",
+        "scale",
+        "atomic-induction",
+        "scoped-reactivation"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "host-jni",
+        "language-fresh",
+        "language-original",
+        "language-proof",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "CI-031",
+      "title": "Independent development and verification",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-031",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "engineering",
+        "acquisition",
+        "scoped-search"
+      ],
+      "campaignObservation": "Native source processing, composition and protected evaluation execute on actual source; autonomous whole-project development remains unqualified.",
+      "remaining": [
+        "repository",
+        "evolution",
+        "qualification"
+      ],
+      "evidence": [
+        "engineering-source",
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-032",
+      "title": "Authorized reverse engineering and compatibility",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-032",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "specified-not-implemented",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new general binary/protocol decompilation or reverse-engineering competence is implemented.",
+      "remaining": [
+        "reverse-engineering"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-033",
+      "title": "Complete assistant-product functionality",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-033",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "engineering",
+        "host-integration"
+      ],
+      "campaignObservation": "Executable/source artifacts and acquisition transitions advance a narrow assistant subcapability; rich general product functionality remains incomplete.",
+      "remaining": [
+        "ui",
+        "ecosystem",
+        "voice",
+        "perception"
+      ],
+      "evidence": [
+        "application-retention",
+        "engineering-source",
+        "host-jni",
+        "java-build",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-034",
+      "title": "Existing service boundaries",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-034",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries",
+        "source-integrity"
+      ],
+      "campaignObservation": "Original browser/transfer/capture/voice/presence/VPN/partner regressions and production Java compilation are retained; physical acceptance remains open.",
+      "remaining": [
+        "branch-integration",
+        "device",
+        "ecosystem"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    },
+    {
+      "id": "CI-035",
+      "title": "Identity and purpose",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-035",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing Character JNI/identity paths remain; this campaign does not newly build coherent embodied personality.",
+      "remaining": [
+        "embodiment",
+        "personality"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-036",
+      "title": "Own personality",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-036",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No natural personality, humor or organic temperament development was newly implemented or qualified.",
+      "remaining": [
+        "personality",
+        "language"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-037",
+      "title": "Computational affect and emotional continuity",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-037",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new computational-affect architecture or affect/embodiment qualification is claimed.",
+      "remaining": [
+        "personality",
+        "embodiment",
+        "deletion-review"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-038",
+      "title": "Touch and direct physical interaction",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-038",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing presence/Character host checks pass; no new native drag/balance/physical interaction or phone acceptance is established.",
+      "remaining": [
+        "embodiment",
+        "device"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-039",
+      "title": "Perception-grounded behavior",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-039",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No actual screen/camera grounded translation or physical-style UI understanding was newly acquired.",
+      "remaining": [
+        "perception",
+        "language",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-040",
+      "title": "Replace the voice interface",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-040",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "specified-not-implemented",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "Native recognition/synthesis, wake word, turn-taking, barge-in and expressive multilingual voice remain unacquired.",
+      "remaining": [
+        "voice"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-041",
+      "title": "Native embodiment",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-041",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Three original signed Character JNI fixtures pass on the final library; no new full embodiment/rendering/voice system is claimed.",
+      "remaining": [
+        "embodiment",
+        "rendering"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-042",
+      "title": "Independent presence and initiative",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-042",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "Independent contextual presence, natural proactive conversation and unified embodied initiative remain open.",
+      "remaining": [
+        "initiative",
+        "embodiment",
+        "voice"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-043",
+      "title": "Embodiment acceptance",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-043",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Retained Character/presence host regressions are preservation; real-device combined embodiment acceptance remains unperformed.",
+      "remaining": [
+        "embodiment",
+        "voice",
+        "perception",
+        "device"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-044",
+      "title": "Full premium UI rework",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-044",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new premium chat/artifact/memory/embodiment UI redesign or visual product acceptance is qualified.",
+      "remaining": [
+        "ui",
+        "voice",
+        "embodiment"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-045",
+      "title": "Autonomous workspace",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-045",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "host-integration",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "Real acquisition/resource states reach the existing durable task host; new interactive work graphs or complete autonomous workspace UI are not claimed.",
+      "remaining": [
+        "ui",
+        "sustained"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-046",
+      "title": "Owner interaction boundary",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-046",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "host-integration",
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Private internal continuations remain host-owned and stage-specific; the overall clean contextual interface obligation is unchanged.",
+      "remaining": [
+        "ui",
+        "ecosystem"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-047",
+      "title": "Quality before time",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-047",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "runtime",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "Measured constant-cost runtime improvements and adaptive grants reduce concrete waste while preserving work/quality; no universal speedup or response-time promise.",
+      "remaining": [
+        "sustained",
+        "device",
+        "qualification"
+      ],
+      "evidence": [
+        "host-jni",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "CI-048",
+      "title": "Functional interface acceptance",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-048",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "Complete target-phone UI/workflow acceptance remains unperformed.",
+      "remaining": [
+        "ui",
+        "device",
+        "release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "CI-049",
+      "title": "Samsung first, phone-native intelligence",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-049",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "runtime",
+        "source-integrity"
+      ],
+      "campaignObservation": "Portable native source and Linux host execution advance foundations; no Android17/ARM64/device intelligence execution is claimed.",
+      "remaining": [
+        "device",
+        "voice",
+        "perception"
+      ],
+      "evidence": [
+        "java-build",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    },
+    {
+      "id": "CI-050",
+      "title": "Heterogeneous compute and memory",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-050",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "runtime",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "Reduced immutable-state copying/accounting and explicit memory/work renewal improve CPU execution; no new heterogeneous GPU/NPU device workload qualification.",
+      "remaining": [
+        "scale",
+        "device",
+        "sustained"
+      ],
+      "evidence": [
+        "host-jni",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "CI-051",
+      "title": "Health-aware background computation",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-051",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "adaptive-resources",
+        "host-integration"
+      ],
+      "campaignObservation": "Production scheduler automatically resumes actionable work after changed physical admission and preserves deletion/cancellation; telemetry is explicit host-test input.",
+      "remaining": [
+        "sustained",
+        "device"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "CI-052",
+      "title": "Benchmark grounding",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-052",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "runtime",
+        "source-integrity"
+      ],
+      "campaignObservation": "Two controlled host workload comparisons retain exact programs/results/work and phase boundaries; they are not device hardware benchmarks.",
+      "remaining": [
+        "device",
+        "sustained"
+      ],
+      "evidence": [
+        "java-build",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    },
+    {
+      "id": "CI-053",
+      "title": "Dependency, build and deployment integrity",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-053",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "source-integrity",
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Exact shared-tree integrity, Rust/JNI source mapping and production Java compilation execute; Android packaging/licensed accelerator/signing/install remain open.",
+      "remaining": [
+        "device",
+        "branch-integration",
+        "release"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    },
+    {
+      "id": "CI-054",
+      "title": "Replace fixed-volume conventional-model evaluation",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-054",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "engineering",
+        "language-fitting",
+        "reporting"
+      ],
+      "campaignObservation": "Original denominators, fresh language cohort, scoped independent cases and regression evidence expand qualification without fixed-volume or frontier claims.",
+      "remaining": [
+        "qualification",
+        "frontier"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "engineering-source",
+        "language-fresh",
+        "language-original",
+        "language-proof",
+        "native-suite",
+        "source-identity"
+      ]
+    },
+    {
+      "id": "CI-055",
+      "title": "Comparative and continuous evidence",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-055",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "source-integrity",
+        "preserved-boundaries",
+        "reporting"
+      ],
+      "campaignObservation": "Independent observations, four-way source comparisons and retained failures/regressions are recorded with exact source epochs; broad comparative assessment remains open.",
+      "remaining": [
+        "frontier",
+        "qualification"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    },
+    {
+      "id": "CI-056",
+      "title": "Real engineering acceptance",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-056",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "engineering",
+        "scoped-search"
+      ],
+      "campaignObservation": "Actual original-source constructors/repositories execute and source-derived reconstruction passes independent inputs; general unfamiliar whole-system engineering is unqualified.",
+      "remaining": [
+        "repository",
+        "qualification",
+        "source-authority"
+      ],
+      "evidence": [
+        "engineering-source",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-057",
+      "title": "Native evolution acceptance",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-057",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "induction",
+        "acquisition",
+        "scoped-search"
+      ],
+      "campaignObservation": "Limited native competence construction/reuse executes. External runtime/compiler fixes and exact original reconstruction do not establish native-discovered architectural evolution.",
+      "remaining": [
+        "evolution",
+        "qualification"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "CI-058",
+      "title": "Full product acceptance",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-058",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "specified-not-implemented",
+      "contributionRelation": "preserved-constraint",
+      "campaignMechanisms": [
+        "reporting",
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "No complete product/intelligence acceptance, phone execution or incomplete owner-facing release is claimed.",
+      "remaining": [
+        "general",
+        "ui",
+        "device",
+        "embodiment",
+        "release"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite",
+        "source-identity"
+      ]
+    },
+    {
+      "id": "CI-059",
+      "title": "Honest delivery and continuation",
+      "authority": "OWNER_REQUIREMENTS.md",
+      "sourceAnchor": "CI-059",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "newFullRequirementCompleted": false,
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "contributionRelation": "documentation-and-evidence-only",
+      "campaignMechanisms": [
+        "reporting",
+        "source-integrity"
+      ],
+      "campaignObservation": "Current code/evidence, all CI/Q/C obligations, failures, attribution, source hashes and remaining work are traced; documentation itself is not implementation.",
+      "remaining": [
+        "qualification",
+        "branch-integration"
+      ],
+      "evidence": [
+        "java-build",
+        "native-suite",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    }
+  ],
+  "designClarifications": [
+    {
+      "id": "Q01",
+      "topic": "Identity during character switching",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q01",
+      "appliesTo": [
+        "CI-004",
+        "CI-035",
+        "CI-036",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "d864cd05945526a2da6ae567c7a8a2e7cea958986ab62801ac56304b65171095",
+      "implementationRequirementSha256": "3bd43918df0eb7125d477182bb180f84812bddeea71f148730dd6770c4828b01",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of identity during character switching in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "personality"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q02",
+      "topic": "Selectable Character Knowledge",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q02",
+      "appliesTo": [
+        "CI-017",
+        "CI-018",
+        "CI-027",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C06",
+        "C10",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "414336f66f1384e781a791b5ad4c1771ce34ef9850a2453b0801cc500da1633f",
+      "implementationRequirementSha256": "b2e587c474f2393373b433183a7eacebd809d31bd3da64e02a37e636595c788b",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of selectable character knowledge in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "nexus",
+        "embodiment"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q03",
+      "topic": "Original appearance",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q03",
+      "appliesTo": [
+        "CI-035",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C11"
+      ],
+      "decisionKind": "delegated-engineering",
+      "ownerAnswerSha256": "898502ccc06b9abbe34f573708bc47696db76a9144746090cd5d1c831b0af022",
+      "implementationRequirementSha256": "66420464e1b4a33eaaa4c07e8934a16272302ac7e3e88c9b3198728f0e7587f1",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-constraint",
+      "campaignMechanisms": [],
+      "campaignObservation": "Original appearance remains an optional delegated choice; no new asset requirement is introduced.",
+      "remaining": [
+        "embodiment"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q04",
+      "topic": "Embodiment materialization",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q04",
+      "appliesTo": [
+        "CI-013",
+        "CI-018",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "8a99c0a1c57fca896d1954b111a5f217605bf3519203a5e4c57b5db025efcf95",
+      "implementationRequirementSha256": "b8c08a5208c57ae53204da67ac460d9ddb51e45cf7a58f53571e37e073dcdba3",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing signed Character data/representation JNI behavior is rechecked; full adaptive 2D/3D embodiment is not newly implemented.",
+      "remaining": [
+        "embodiment",
+        "rendering",
+        "perception"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "Q05",
+      "topic": "Incomplete rigs or expressive models",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q05",
+      "appliesTo": [
+        "CI-018",
+        "CI-041",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C11",
+        "C14"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "c2577b7e85b56ca507172596e8f9fc2a184e83c3ba6fe732e2025016bc7cfe39",
+      "implementationRequirementSha256": "b8dade892b2b91688dc17101ccc2398d141ff9e603a3ce5325c4f85a776bd555",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing Character missing-data/representation boundaries remain; product embodiment acceptance is open.",
+      "remaining": [
+        "embodiment",
+        "rendering"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "Q06",
+      "topic": "Clothing, equipment and canonical variations",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q06",
+      "appliesTo": [
+        "CI-035",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "d031295544e2563d76cd3cb99eb428d0e7c446198ba6305fefd0083b62d0a046",
+      "implementationRequirementSha256": "f52fc15231fe98b62b1c7a4b442e5f0169705e038f507642c5eb862efc241b46",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of clothing, equipment and canonical variations in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "personality"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q07",
+      "topic": "Embodiment switching",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q07",
+      "appliesTo": [
+        "CI-024",
+        "CI-035",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "70f4ca1ee81bebc3f7e49b50df8d571a3407239422f71745794fdb0ad509e8a6",
+      "implementationRequirementSha256": "c6b3cf630488e3f2d63a0acce781625e1d6741e9f89059d6699831627f7535af",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of embodiment switching in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "initiative",
+        "embodiment"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q08",
+      "topic": "Self-developed character variations",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q08",
+      "appliesTo": [
+        "CI-018",
+        "CI-024",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C05",
+        "C08",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "7ea369de8ddc20adf6fdb5c132ab15735ce439ea13dda97f313e86df084293a5",
+      "implementationRequirementSha256": "0912108bdd8317687dacbb4665d95b889e7636abfe0194156782acfa288649b7",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of self-developed character variations in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "evolution",
+        "embodiment",
+        "nexus"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q09",
+      "topic": "Normal screen presence",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q09",
+      "appliesTo": [
+        "CI-038",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "5e74e1d2c8d6eefa2bc005e4afe6133423fcb680272c1a49ad06cbb78400a419",
+      "implementationRequirementSha256": "85f3b50a8742e364cc15425f40ea2bf0aa72a4d679c5815742d4a4160627e69a",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of normal screen presence in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "ui",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q10",
+      "topic": "Visual treatment",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q10",
+      "appliesTo": [
+        "CI-041",
+        "CI-042",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "b331461ced1a755955192f9867f22fefc509e354b4ab2ab9cdb8dc0d6ea27d9b",
+      "implementationRequirementSha256": "69f8daf9674fbf46908c36be2840c9c73f133fb93d1dcade1a89d104220430e8",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of visual treatment in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "rendering"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q11",
+      "topic": "Movement vocabulary",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q11",
+      "appliesTo": [
+        "CI-038",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "66ff5d8f2ad2d9887c82fce86feb5d305534efe589e33d944ebc9c60161cf09f",
+      "implementationRequirementSha256": "db2f89aea04861674f6fb77d11ad7b1069f0d32e48f9f9e64a4ce33af65c7855",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of movement vocabulary in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "rendering"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q12",
+      "topic": "Drag interaction",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q12",
+      "appliesTo": [
+        "CI-038",
+        "CI-039",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "8ecc7423319e39b514063550fd1b64e59cbbeff9ed3bbfb76b824ac8132aa21f",
+      "implementationRequirementSha256": "50aad13daa9a3ff8f68e7d82ab9429f0c7a3f8c62e4781f2e5932aacb2a29b59",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of drag interaction in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "perception",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q13",
+      "topic": "Interaction with visible UI",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q13",
+      "appliesTo": [
+        "CI-013",
+        "CI-028",
+        "CI-038",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "da679a928862e0329794de4ea8acdae5b701b57de2a9231712291439671cc05a",
+      "implementationRequirementSha256": "655d6b1b1fc1993748306c72a3050fc2110f280263a4f2df59e55f0874bd4f90",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of interaction with visible ui in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "perception",
+        "embodiment",
+        "ecosystem"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q14",
+      "topic": "Avatar size",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q14",
+      "appliesTo": [
+        "CI-038",
+        "CI-042",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C11",
+        "C12",
+        "C13"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "ad02f25eab895706f3bd678313d6d1293cc6d3839e185c28c43bf84f869d101f",
+      "implementationRequirementSha256": "cb7615caf9e7f28fbf3f93ff80b4c44c4cd18cf2b523a850655abdf629aceb08",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of avatar size in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "ui",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q15",
+      "topic": "Dedicated virtual environment",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q15",
+      "appliesTo": [
+        "CI-024",
+        "CI-033",
+        "CI-035",
+        "CI-041",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C03",
+        "C08",
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "4307047238b9481e134ef870837fe1cc6fc40bd4d771a3761c304447cd84bcd2",
+      "implementationRequirementSha256": "81d3f386eac3be0901dc7e18197a9b23f3d4f35027633f1e3c7c57f9de13bf3f",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of dedicated virtual environment in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "ui"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q16",
+      "topic": "Ambient animation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q16",
+      "appliesTo": [
+        "CI-037",
+        "CI-041",
+        "CI-042",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C11",
+        "C13"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "e40258c862abf9b0799559feb5e8ca5481a9ea35b3545c80b167f8c86badcdd0",
+      "implementationRequirementSha256": "71f8d8c0c2cf0dc84053e033634f44247e9551c0a7a904aa21bd24b1b83e42b2",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of ambient animation in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "personality",
+        "rendering"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q17",
+      "topic": "Initial temperament",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q17",
+      "appliesTo": [
+        "CI-004",
+        "CI-026",
+        "CI-036",
+        "CI-037"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "2f53c7581b72ba9a8fbca63a928d6cd9efc89876d1becad78d430f8ec459cd74",
+      "implementationRequirementSha256": "f70f9994b1724d55bfdffb8daf496a1170cde8142914448099695b4cfea2ed07",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of initial temperament in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "personality",
+        "language"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q18",
+      "topic": "Personality evolution",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q18",
+      "appliesTo": [
+        "CI-023",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C03",
+        "C05",
+        "C08",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "52e1b96acac639472bc2676609d5193de935147bc05d5eb32db35fe138534f6c",
+      "implementationRequirementSha256": "f782afcdddf23935d0dec26d0003f484b8eaa10289716c27b50cc0bac6a64c39",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of personality evolution in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "personality",
+        "evolution"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q19",
+      "topic": "Emotional complexity",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q19",
+      "appliesTo": [
+        "CI-020",
+        "CI-036",
+        "CI-037"
+      ],
+      "workPackages": [
+        "C03",
+        "C08",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "84c2f66982858e33edebab07a7fc523ce871919624ee81d6eaaf62347543fde4",
+      "implementationRequirementSha256": "2a827192871ff05759a31dd571b494f845e6bdac7d682ee59fef61c1f89bfad8",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of emotional complexity in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "personality",
+        "evolution"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q20",
+      "topic": "Uncertainty, frustration and failure",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q20",
+      "appliesTo": [
+        "CI-008",
+        "CI-030",
+        "CI-037",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C03",
+        "C08",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "4a51e33aba451ed539eb80efc78428fd374367c9830c661f398db2f0011626f2",
+      "implementationRequirementSha256": "1786201da6103754e140bf1cd8e6b5632b2f8f38b09cbc0a5f5e2cee8a05524e",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "acquisition",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "New alternatives, blockers and durable recovery support continued investigation; natural affective expression was not newly implemented.",
+      "remaining": [
+        "personality",
+        "language",
+        "general"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "Q21",
+      "topic": "Disagreement",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q21",
+      "appliesTo": [
+        "CI-007",
+        "CI-008",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C02",
+        "C03",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "c44969e35fdd2c53a109a9f7d8b3f7f5ce4ac65cc43fec91a7359f8518751dad",
+      "implementationRequirementSha256": "2720e7f4484f2e9a56f4c49f5a5239f630ab142cb7010e5743722534f5c24064",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of disagreement in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "general",
+        "language",
+        "personality"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q22",
+      "topic": "Humor and spontaneous conversation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q22",
+      "appliesTo": [
+        "CI-024",
+        "CI-036",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "6af77dbcbfd1b7fc7fb9b48b11919710eadc4d72963616932ce00e2ece04da22",
+      "implementationRequirementSha256": "a3434361fa5f4c31e35da4208fa164772889a363481ee693d1ca192407b22168",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of humor and spontaneous conversation in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "initiative",
+        "personality",
+        "language"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q23",
+      "topic": "Interpersonal role",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q23",
+      "appliesTo": [
+        "CI-001",
+        "CI-035",
+        "CI-036",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "ee6e7a349db5dcc123254d71b36a1570728fa1550e2605eb5a51cf357acf54ad",
+      "implementationRequirementSha256": "3ea3df5ff958bc7c271ea85921dac7d4ff585777d11cf6bd3ee1f709997fcbb6",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of interpersonal role in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "personality",
+        "embodiment",
+        "ui"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q24",
+      "topic": "Interests and preferences",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q24",
+      "appliesTo": [
+        "CI-024",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C03",
+        "C05",
+        "C08"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "f2f0d5eafe3cf4f507eed22709fedcbebc7de95bd7e06828e0200782fdefe144",
+      "implementationRequirementSha256": "0455775ba1e0cba5526db62f4b23e0087ef541d24fef437d25acd93870373abb",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of interests and preferences in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "initiative",
+        "personality"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q25",
+      "topic": "Voice during character switching",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q25",
+      "appliesTo": [
+        "CI-012",
+        "CI-018",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "30d247fb50b23397cf997620c24829bfe8450942ec7b0731ee91d678f5c5170a",
+      "implementationRequirementSha256": "667f4769c161d84d676c97af8deb4009dd7eed90c2f31b990a79bafcb147cad2",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of voice during character switching in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "voice",
+        "nexus"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q26",
+      "topic": "Vocal expression",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q26",
+      "appliesTo": [
+        "CI-037",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "281c6af768ce90f37c1b1b9bdce0f43f85f2d97d8646bf5787ff7c8fcc5b4585",
+      "implementationRequirementSha256": "9e6bce8e77a13dd42470f9c04ec987a3e42610f120e3a78ad226c1d34e54712a",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of vocal expression in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "voice",
+        "embodiment"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q27",
+      "topic": "Voice activation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q27",
+      "appliesTo": [
+        "CI-040",
+        "CI-042",
+        "CI-049"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "030a96f380e3871441cdc489f65363c6b6f9c1675f06a2296e00e2d58b02a5f6",
+      "implementationRequirementSha256": "e3b018576a9598913966293ac231502f06923a11476c56e0eee883b5da260479",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of voice activation in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "voice",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q28",
+      "topic": "Continuous dialogue",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q28",
+      "appliesTo": [
+        "CI-012",
+        "CI-040",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "ea0acb3dd6e48c18a8a5114d598b8526a06491c8a4fcdf1e44ed1df9df1bdd55",
+      "implementationRequirementSha256": "d1b6d8ce3d29c8993ebff7a0e3d8d61c283e1a4867dd7e2b7eb7e76facbc6d57",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of continuous dialogue in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "voice",
+        "language",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q29",
+      "topic": "Voice versus text",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q29",
+      "appliesTo": [
+        "CI-033",
+        "CI-040",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "00d50711e542fac1e94add0cd85e22e4ff2f2fde3bfa76caf876b383e34890ad",
+      "implementationRequirementSha256": "2dde333ebed00d4e7fe58fd9c14dfba034fccdfa1f144c055a40da3304126b55",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of voice versus text in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "ui",
+        "voice",
+        "perception"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q30",
+      "topic": "Technical explanations",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q30",
+      "appliesTo": [
+        "CI-008",
+        "CI-040",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C02",
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "8c8f602d30bdbdcf2b30f5098d48987acedd8ba54529576852ac5ce49ba77dc3",
+      "implementationRequirementSha256": "0734545d800c2f77588f5e2301a78c20ce628071c5261b9aec725f6f78f76724",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of technical explanations in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "language",
+        "voice",
+        "ui"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q31",
+      "topic": "Multilingual voice identity",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q31",
+      "appliesTo": [
+        "CI-012",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "5fe8a63b307855ec3995d73c3749c888670a0ec9c6e985d49448376da35a2ece",
+      "implementationRequirementSha256": "4541e024a834f4f410540c99d38aadfebb8d3a82d7cad38f4a2a09d606478596",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of multilingual voice identity in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "voice",
+        "language",
+        "nexus"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q32",
+      "topic": "Proactive speech",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q32",
+      "appliesTo": [
+        "CI-024",
+        "CI-040",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "97da80219530a50ffdfde1695843823aaa47025066be9a97858ce891a53d765f",
+      "implementationRequirementSha256": "158cee2134e820a81b1866828f9dfb401665cebc3d4bf76627cff001b05c776e",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of proactive speech in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "initiative",
+        "voice"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q33",
+      "topic": "Screen observation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q33",
+      "appliesTo": [
+        "CI-013",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "1cb93d5444a6de60e52832f969b7074a974ebcf4eaa007d718126a332a99f02b",
+      "implementationRequirementSha256": "c2d3ca4573bdf704aee90870f3ae8541a0f20e9ff8a4ee30c761adf417240ba9",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of screen observation in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "perception",
+        "device",
+        "sustained"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q34",
+      "topic": "Camera authorization",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q34",
+      "appliesTo": [
+        "CI-006",
+        "CI-013",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "de7654235b5b8ee29c53b9ddad9c71a6061a9fded8386386746c1076c39feb56",
+      "implementationRequirementSha256": "45d9da84564e43f3318ae865671f874a31b1df347d4b4aacd172d8bb01cbdafe",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of camera authorization in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "perception",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q35",
+      "topic": "Observation retention",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q35",
+      "appliesTo": [
+        "CI-013",
+        "CI-015",
+        "CI-016",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C06",
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "3b9aba1ea1b65c32533f7099cdbe5a2c3222b3da9ea423cd6395c5b9a79da34a",
+      "implementationRequirementSha256": "9c5d1246c1dbabf46dbd98520ea0076a0b2fa9d8345da585a26107e276945560",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of observation retention in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "deletion-review",
+        "perception",
+        "memory-selection"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q36",
+      "topic": "Page translation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q36",
+      "appliesTo": [
+        "CI-012",
+        "CI-013",
+        "CI-039",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "1359e6614a56049cd09d6578f63898189313ffe454d2f7e261e3df7e67dd54a0",
+      "implementationRequirementSha256": "a04d82ccc6c0248e7980527006ab5b3e21d47fc03bb20407890e85fbb684e994",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of page translation in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "language",
+        "perception",
+        "ui"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q37",
+      "topic": "Proactive screen assistance",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q37",
+      "appliesTo": [
+        "CI-024",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C09",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "5e494ea64c80d08ce6fbcd61aa2d72462eae34da038067796fbaf516763fb718",
+      "implementationRequirementSha256": "5e953dc643ed833c7618f401999209d7e1a9b63c09d5652ac40a11f04868df85",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of proactive screen assistance in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "initiative",
+        "perception",
+        "embodiment"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q38",
+      "topic": "Gaming, media and reading",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q38",
+      "appliesTo": [
+        "CI-036",
+        "CI-038",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "75a4d2303f989a09ea773c722726a6050074feeedbfa17c6c715158a7f5c9e38",
+      "implementationRequirementSha256": "b0fb9785c826509bbdc7723b9511e113206d870550d03dee2d5570198b982b56",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of gaming, media and reading in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "personality",
+        "embodiment",
+        "perception"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q39",
+      "topic": "Cross-application awareness",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q39",
+      "appliesTo": [
+        "CI-005",
+        "CI-013",
+        "CI-014",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C06",
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "b13b5880a1616d871cb96bb14926d79a9f2554ba21b440309e83f0d99528d37e",
+      "implementationRequirementSha256": "8ab44a4c3b587459f2f33356312804093784b39d16189e68ac7a4927c4808fbb",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of cross-application awareness in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "perception",
+        "ecosystem",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q40",
+      "topic": "Physical-environment interaction",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q40",
+      "appliesTo": [
+        "CI-005",
+        "CI-013",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "06a62df76c404922c8d415630e0d22ed52e1df3ee020a6c5fd46666bf3be6112",
+      "implementationRequirementSha256": "bebaeaa6b6d7272f7e00abb8ffafd25ff6a37d2ede3a8bfb9e70a06be1c7abd4",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of physical-environment interaction in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "perception",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q41",
+      "topic": "Idle computational priorities",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q41",
+      "appliesTo": [
+        "CI-008",
+        "CI-020",
+        "CI-024",
+        "CI-030",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C02",
+        "C08",
+        "C09",
+        "C13"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "8391edb1f729b2de70bdfcecb30bee33bf1eae28b8081d4c22b50119993fe635",
+      "implementationRequirementSha256": "2b64f882b20921457d9a9bbc8a9208b11278c2aea6b63ff5a3f5ccb8aa4869af",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "acquisition",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "Admission and gap-driven computational transitions improve existing authorized objectives; autonomous idle opportunity selection remains open.",
+      "remaining": [
+        "initiative",
+        "general",
+        "sustained"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "Q42",
+      "topic": "Independent creation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q42",
+      "appliesTo": [
+        "CI-024",
+        "CI-031",
+        "CI-033"
+      ],
+      "workPackages": [
+        "C04",
+        "C08",
+        "C09",
+        "C10"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "7d8aa887ec03db574b3a9dd9ac53874d97d48050951f5f5817674fea607a2a4f",
+      "implementationRequirementSha256": "2b4b4ab9005ae2b649aaebfc2521bf4581701e429bc90e5897a7a54895cb6fc8",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "engineering",
+        "acquisition"
+      ],
+      "campaignObservation": "Native source artifacts and compositions execute within supplied objectives/evidence; independently discovered projects are not qualified.",
+      "remaining": [
+        "initiative",
+        "repository"
+      ],
+      "evidence": [
+        "engineering-source",
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "Q43",
+      "topic": "Research allocation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q43",
+      "appliesTo": [
+        "CI-009",
+        "CI-011",
+        "CI-020",
+        "CI-025"
+      ],
+      "workPackages": [
+        "C04",
+        "C05",
+        "C08"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "ef0edaf9ec3b0329e8212fa0a373a340da93067fbd8e6d0a880bb57d1ade0149",
+      "implementationRequirementSha256": "ab04f34c658f633d0cdade490e829aba837a05a613a331f78fa9df2d3a1e7518",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "acquisition",
+        "language-grounding"
+      ],
+      "campaignObservation": "Native source/lexical gaps and discriminating questions can guide acquisition; broad autonomous research allocation remains open.",
+      "remaining": [
+        "initiative",
+        "repository",
+        "nexus"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "Q44",
+      "topic": "Underspecified problems",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q44",
+      "appliesTo": [
+        "CI-007",
+        "CI-008",
+        "CI-031",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C09",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "ea3b3434fd076a1395877db3a27ea75dce1b7992b9b52b5915a1c00a8aa8e145",
+      "implementationRequirementSha256": "60aa6bebdc93f9527c42cce06bcbe11f168074c05e35105af5c8356242b3b66c",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "induction",
+        "acquisition"
+      ],
+      "campaignObservation": "Executable alternatives and predicted discriminators are constructed; fresh observed evidence can distinguish them without pretending predictions were measurements.",
+      "remaining": [
+        "general",
+        "language"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "Q45",
+      "topic": "Objective management",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q45",
+      "appliesTo": [
+        "CI-024",
+        "CI-029",
+        "CI-030"
+      ],
+      "workPackages": [
+        "C09",
+        "C13"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "e7523cfa12b0bf36a59c30f40bb7aec5c7272edbdc9df0a815a2a7be2b8fe5b9",
+      "implementationRequirementSha256": "26c5fa7bf99604e7a7ee32eacfb5f70411c03c4ae4d2c2a5a59ade4996a70c62",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "adaptive-resources",
+        "host-integration"
+      ],
+      "campaignObservation": "Existing durable tasks gain actual automatic memory/work admission and restart continuity; new general parallel objective management is not claimed.",
+      "remaining": [
+        "initiative",
+        "sustained",
+        "qualification"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "Q46",
+      "topic": "Distinct cognitive-worker presences",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q46",
+      "appliesTo": [
+        "CI-004",
+        "CI-029",
+        "CI-035",
+        "CI-038",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "297b44b315a6b3a6de336370626092de721b6b4189ae1362f6e73e589c1843bf",
+      "implementationRequirementSha256": "29e25afcde5fad23ddc82caec35d2cb88eea0d1c273581e3f8caeb84d83b3df2",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of distinct cognitive-worker presences in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "ui",
+        "general"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q47",
+      "topic": "Self-authored revision activation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q47",
+      "appliesTo": [
+        "CI-006",
+        "CI-020",
+        "CI-021",
+        "CI-022",
+        "CI-055",
+        "CI-057"
+      ],
+      "workPackages": [
+        "C08",
+        "C14",
+        "C15"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "42c848d341c876c2fd13cf5ff1f24a87cf68e63814e42a63eb15ad34faff661b",
+      "implementationRequirementSha256": "6a8a0f21d95a0b5c7c8357e782275a2518b202396abdef3d0f347a6919a7ca87",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing protected activation/rollback/authority checks remain; no new production activation or privilege is granted.",
+      "remaining": [
+        "evolution",
+        "device",
+        "release"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "Q48",
+      "topic": "Unsuccessful investigations",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q48",
+      "appliesTo": [
+        "CI-008",
+        "CI-021",
+        "CI-030",
+        "CI-031",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C05",
+        "C08",
+        "C09"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "e12cf5dcaec4da960e0ecdf052e4e778a273d56a51954aeac3ac3a15710b9c5d",
+      "implementationRequirementSha256": "7ca6cabd599a2fa5f7a5f314c2ee58d94c96d433acccda57f7c7836e5aa12b8c",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "acquisition",
+        "scoped-search",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "Source/observation refinement and resumed search continue actual retained computation; fixed profiles and genuine missing evidence remain explicit blockers.",
+      "remaining": [
+        "general",
+        "initiative",
+        "atomic-induction"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "Q49",
+      "topic": "Landing screen",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q49",
+      "appliesTo": [
+        "CI-035",
+        "CI-044",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "2bdfbafe58eab9b9bf7feafaef6def436515cadf827496de24c2fb627b55dd4a",
+      "implementationRequirementSha256": "2d35450f3c934d8143c031ca378412b8ba9edbaa65a108e3f37e0f46d510afcb",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of landing screen in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "ui",
+        "embodiment"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q50",
+      "topic": "Application visual identity",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q50",
+      "appliesTo": [
+        "CI-041",
+        "CI-044",
+        "CI-048"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "0a5e01f99938f8f966d80aa257b0d66631167e340d82f08fb94efc691cc44b99",
+      "implementationRequirementSha256": "64192dc3cf1414016b29d7ce9eb371801cc4fd29bf75d7aa7266b95657f74261",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of application visual identity in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "ui",
+        "rendering"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q51",
+      "topic": "Work visualization",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q51",
+      "appliesTo": [
+        "CI-029",
+        "CI-045",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C09",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "3ead63598448e9e373166028914c7221b1e3219b7de4a995693020e3240f63ca",
+      "implementationRequirementSha256": "03dd19ae95115d3c58c5c0983c6c86ca8050e13f523d5d9105d6e1761f488e5f",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "host-integration"
+      ],
+      "campaignObservation": "New real acquisition/resource state is available to the task host; no new interactive work graph or polished visualization is claimed.",
+      "remaining": [
+        "ui",
+        "qualification"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build"
+      ]
+    },
+    {
+      "id": "Q52",
+      "topic": "Separate reusable Knowledge retention",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q52",
+      "appliesTo": [
+        "CI-015",
+        "CI-016",
+        "CI-018"
+      ],
+      "workPackages": [
+        "C05",
+        "C06",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "f723f9e759541f7aeea4697c0f591b20ccad0a8c068a24486e6f0fdfb809a864",
+      "implementationRequirementSha256": "9188befa0c579795e2ff5032c203aaf18a17e9a2d160a2a2a5e094cbdbd4cf6e",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "host-integration",
+        "language-grounding"
+      ],
+      "campaignObservation": "New reusable procedures and lexical meanings stay dependent on fitting/assessment source roots; no independent Knowledge retention is silently granted.",
+      "remaining": [
+        "memory-selection",
+        "deletion-review",
+        "nexus"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "language-grounding",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "Q53",
+      "topic": "Memory management",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q53",
+      "appliesTo": [
+        "CI-014",
+        "CI-015",
+        "CI-016",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C06",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "db9adcf5078e3f9eb5e7f2dec565925b020918481e987145d658e4b7fc3534e9",
+      "implementationRequirementSha256": "5b8f19f268ee6805e037cc2f9996712e4ca02a804197b55943208dae4455fab1",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of memory management in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "ui",
+        "memory-selection",
+        "deletion-review"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q54",
+      "topic": "Artifact location",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q54",
+      "appliesTo": [
+        "CI-017",
+        "CI-018",
+        "CI-019",
+        "CI-033"
+      ],
+      "workPackages": [
+        "C06",
+        "C10",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "c9c17cb248e8b8f509b662ff176e634fc0f3cbb07ba11c89d9c063d121e843ea",
+      "implementationRequirementSha256": "af60f7cc1e88919e3f9644fae5be45dfdf5c6017c5052839e0dd3913040463eb",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-constraint",
+      "campaignMechanisms": [],
+      "campaignObservation": "Dedicated Nexus project collection remains required; local evidence/candidate retention does not replace the missing authorized Nexus integration.",
+      "remaining": [
+        "nexus",
+        "storage"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q55",
+      "topic": "Artifact presentation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q55",
+      "appliesTo": [
+        "CI-033",
+        "CI-044",
+        "CI-045",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C04",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "18ad223036327c26404c99f099e7c89a5399d8e20a6320e9ddf98c7fcb1de486",
+      "implementationRequirementSha256": "6b070f19f2fa04c55ed9c10f03564a05e09c0793ec47974fc543e969dda39f12",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-constraint",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "campaignObservation": "Clean product outcomes remain required; source/evidence records are engineering traceability, not a new native visual interface.",
+      "remaining": [
+        "ui",
+        "qualification"
+      ],
+      "evidence": [
+        "native-suite",
+        "source-identity"
+      ]
+    },
+    {
+      "id": "Q56",
+      "topic": "Advanced tools",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q56",
+      "appliesTo": [
+        "CI-033",
+        "CI-044",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C04",
+        "C10",
+        "C12"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "ed4b84d1c6d4077b5ec9cc38d33a5ffff0d14cf1370f4b6691e46f4f8d122c00",
+      "implementationRequirementSha256": "c51ec6d4922f1e552f89eec62283fcb421b75f5dfeb70f5387658a61225cc5ac",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of advanced tools in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "ui",
+        "ecosystem"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q57",
+      "topic": "First major practical demonstration",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q57",
+      "appliesTo": [
+        "CI-031",
+        "CI-054",
+        "CI-056"
+      ],
+      "workPackages": [
+        "C04",
+        "C14"
+      ],
+      "decisionKind": "delegated-engineering",
+      "ownerAnswerSha256": "971c4044a7124751869425b56a4216c295d15a18432cb327ebb4cc1bdf8151f9",
+      "implementationRequirementSha256": "03beea4f059c6c9489797e348a4bf11725a284dba559fafa5c96036d8d715229",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "engineering",
+        "scoped-search"
+      ],
+      "campaignObservation": "Original-source constructors, cross-module execution and source-derived reconstruction supply scoped real-source evidence; no whole-repository intelligence claim.",
+      "remaining": [
+        "repository",
+        "qualification"
+      ],
+      "evidence": [
+        "engineering-source",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "Q58",
+      "topic": "First major evolution demonstration",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q58",
+      "appliesTo": [
+        "CI-020",
+        "CI-021",
+        "CI-022",
+        "CI-055",
+        "CI-057"
+      ],
+      "workPackages": [
+        "C08",
+        "C14"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "74ce0926f529cad19c996d33d4ea9982aba368ca1ea6ecf9303612eba70dcc0d",
+      "implementationRequirementSha256": "3d2b57940e07950f3e7d7d1c037f8e0586727ae3af2b9b3c805e36437a5fdca8",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "induction",
+        "acquisition",
+        "engineering"
+      ],
+      "campaignObservation": "Limited native competence construction/reuse is observed. External runtime/compiler fixes and exact original reconstruction do not satisfy genuine self-discovered source evolution.",
+      "remaining": [
+        "evolution",
+        "qualification"
+      ],
+      "evidence": [
+        "engineering-source",
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "Q59",
+      "topic": "First complete embodiment priority",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q59",
+      "appliesTo": [
+        "CI-018",
+        "CI-035",
+        "CI-041",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C11",
+        "C14"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "fdd1f772d8dd4377055428195feb57652f8decd3805089673e35a33b081b7a64",
+      "implementationRequirementSha256": "8caf3359e29d93d8bddd87b92268743f92cba3722d13b45ce90129d4e126664c",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing Character JNI fixtures are retained; the full reusable embodiment mechanism and representative device acceptance remain open.",
+      "remaining": [
+        "embodiment",
+        "nexus",
+        "rendering"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "Q60",
+      "topic": "Embodiment acceptance",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q60",
+      "appliesTo": [
+        "CI-037",
+        "CI-039",
+        "CI-040",
+        "CI-041",
+        "CI-043",
+        "CI-048",
+        "CI-054"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12",
+        "C14"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "eb3964b2f8942a4d59d2cae2841f7bba2e3d38f874b3d7504c1bf2740119e106",
+      "implementationRequirementSha256": "c0838a1565e52c7cde9408f2ed1d42a53d03bc78180195ce6236b68dbcd8c0c9",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new implementation or qualification of embodiment acceptance in this campaign. The exact owner decision remains binding.",
+      "remaining": [
+        "embodiment",
+        "voice",
+        "perception",
+        "device",
+        "qualification"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "Q61",
+      "topic": "Resource profiles",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q61",
+      "appliesTo": [
+        "CI-008",
+        "CI-047",
+        "CI-049",
+        "CI-050",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C02",
+        "C12",
+        "C13"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "418f006a48c9e76b2988a1036267087059801552fa5cef319363dc2b54f87cbb",
+      "implementationRequirementSha256": "f7f2ebe84a371dc2eb37f886ec227962f04bead1d557ee74c9730b1b9b49cbe7",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "adaptive-resources",
+        "runtime"
+      ],
+      "campaignObservation": "Physical resource requests affect real scheduler grants without objective lifetime limits; device GPU/NPU/energy profiles and sustained phone use remain unqualified.",
+      "remaining": [
+        "device",
+        "sustained",
+        "ui"
+      ],
+      "evidence": [
+        "host-jni",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "Q62",
+      "topic": "Incomplete application exposure",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q62",
+      "appliesTo": [
+        "CI-001",
+        "CI-043",
+        "CI-048",
+        "CI-053",
+        "CI-058",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C12",
+        "C14",
+        "C15"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "4b113e2aaa639d37310775d67f8a900bf99d519704b326952f8e81f78e680355",
+      "implementationRequirementSha256": "1be46d23565e5879930d5ac86359badd0d3c70a655c5a2abb5d1f7117f19f5e0",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-constraint",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "campaignObservation": "No incomplete owner-facing application was built for release, installed or replaced; host verification does not fulfill full product acceptance.",
+      "remaining": [
+        "release",
+        "qualification"
+      ],
+      "evidence": [
+        "native-suite",
+        "source-identity"
+      ]
+    },
+    {
+      "id": "Q63",
+      "topic": "Installation and rollout",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q63",
+      "appliesTo": [
+        "CI-022",
+        "CI-053",
+        "CI-058",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "decisionKind": "delegated-engineering",
+      "ownerAnswerSha256": "971c4044a7124751869425b56a4216c295d15a18432cb327ebb4cc1bdf8151f9",
+      "implementationRequirementSha256": "ad22b4306574bafa352d87e77fdb9fba39f57b6df581fd9843d4042588cf8413",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "preserved-constraint",
+      "campaignMechanisms": [
+        "source-integrity",
+        "reporting"
+      ],
+      "campaignObservation": "Work remains isolated source/host verification under Q62; no signer/data migration or production rollout occurs.",
+      "remaining": [
+        "device",
+        "release"
+      ],
+      "evidence": [
+        "java-build",
+        "native-suite",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    },
+    {
+      "id": "Q64",
+      "topic": "Pro effort allocation",
+      "authority": "DESIGN_CLARIFICATIONS.md",
+      "sourceAnchor": "Q64",
+      "appliesTo": [
+        "CI-020",
+        "CI-031",
+        "CI-054",
+        "CI-056",
+        "CI-057",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C05",
+        "C08",
+        "C14",
+        "C15"
+      ],
+      "decisionKind": "owner-selected",
+      "ownerAnswerSha256": "6eacc7eaeaecc08e8812f01f795545e5751e9c4bfeb322fd6dbc0b703ac0416b",
+      "implementationRequirementSha256": "083a30fa102cc52a2d0d7ca252562c1de2ed9832e329bc98fd19cf13a6030a02",
+      "overallStatus": "partial",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "contributionRelation": "documentation-and-evidence-only",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "campaignObservation": "External campaign work follows actual runtime/source/language failures across parallel lanes; effort allocation is not native cognitive competence.",
+      "remaining": [
+        "general",
+        "qualification"
+      ],
+      "evidence": [
+        "native-suite",
+        "source-identity"
+      ]
+    }
+  ],
+  "workPackages": [
+    {
+      "id": "C01",
+      "title": "WP09 embedding and computational foundation",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "runtime",
+        "source-integrity"
+      ],
+      "campaignObservation": "Shared pure-function execution and exact integration/build identity advance; phone ABI/accelerator qualification remains open.",
+      "remaining": [
+        "device",
+        "branch-integration"
+      ],
+      "evidence": [
+        "java-build",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    },
+    {
+      "id": "C02",
+      "title": "General cognition",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "induction",
+        "acquisition",
+        "scoped-search"
+      ],
+      "campaignObservation": "Operational composition, alternatives and exact observed uncertainty advance; open-domain cognition remains incomplete.",
+      "remaining": [
+        "general",
+        "language",
+        "qualification"
+      ],
+      "evidence": [
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "C03",
+      "title": "Self-awareness, personality and affect",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "host-integration"
+      ],
+      "campaignObservation": "Connected acquired state shares the existing host; personality/affect/embodied self-awareness is not newly qualified.",
+      "remaining": [
+        "personality",
+        "embodiment"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build"
+      ]
+    },
+    {
+      "id": "C04",
+      "title": "Engineering, programming, mathematics and science",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "engineering",
+        "induction",
+        "scoped-search"
+      ],
+      "campaignObservation": "Admitted original-source semantics, cross-module execution and reconstruction advance; general engineering/science remains unqualified.",
+      "remaining": [
+        "repository",
+        "reverse-engineering",
+        "qualification"
+      ],
+      "evidence": [
+        "engineering-source",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "C05",
+      "title": "Research, acquisition and knowledge",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "acquisition",
+        "language-fitting",
+        "language-grounding"
+      ],
+      "campaignObservation": "Actual durable fitting, source refinement and computational meaning acquisition advance; broad autonomous research is open.",
+      "remaining": [
+        "initiative",
+        "nexus",
+        "language"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "host-jni",
+        "language-fresh",
+        "language-grounding",
+        "language-original",
+        "language-proof",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "C06",
+      "title": "Memory and Nexus",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "runtime",
+        "host-integration",
+        "language-grounding"
+      ],
+      "campaignObservation": "Dependent provenance/continuity expands; selective project memory, approved independent retention and Nexus access remain open.",
+      "remaining": [
+        "scale",
+        "nexus",
+        "storage",
+        "deletion-review"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "language-grounding",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "C07",
+      "title": "Multimodal perception and language",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "language-fitting",
+        "language-grounding",
+        "language-generation"
+      ],
+      "campaignObservation": "Language mechanisms advance with weak original/fresh outcomes; no new broad perception or voice competence.",
+      "remaining": [
+        "language",
+        "voice",
+        "perception",
+        "atomic-induction"
+      ],
+      "evidence": [
+        "acquired-artifacts",
+        "language-fresh",
+        "language-generation",
+        "language-grounding",
+        "language-original",
+        "language-proof",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "C08",
+      "title": "Self-modification and evolution",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "engineering",
+        "acquisition",
+        "scoped-search"
+      ],
+      "campaignObservation": "Source reconstruction and acquired procedures support evolution; independent source-defect discovery and architecture succession remain unqualified.",
+      "remaining": [
+        "evolution",
+        "repository",
+        "qualification"
+      ],
+      "evidence": [
+        "engineering-source",
+        "host-jni",
+        "language-grounding",
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "C09",
+      "title": "Autonomous agents and parallel tasks",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "adaptive-resources",
+        "host-integration"
+      ],
+      "campaignObservation": "Existing durable scheduler gains physical renewal; no new general multi-agent engineering orchestration is qualified.",
+      "remaining": [
+        "initiative",
+        "general",
+        "sustained"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "C10",
+      "title": "Ecosystem access and tools",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Existing service/tool authority remains; no new full Nexus or ecosystem action integration.",
+      "remaining": [
+        "ecosystem",
+        "nexus"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "C11",
+      "title": "Elysium and voice",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "preserved-and-regression-checked",
+      "campaignMechanisms": [
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Actual signed Character JNI behavior is retained; full embodiment/personality/voice remains incomplete.",
+      "remaining": [
+        "embodiment",
+        "voice",
+        "personality",
+        "device"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "native-suite"
+      ]
+    },
+    {
+      "id": "C12",
+      "title": "Complete interface",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "unchanged-open-responsibility",
+      "campaignMechanisms": [],
+      "campaignObservation": "No new complete premium UI or dynamic visual interface is qualified; original owner presentation obligations remain.",
+      "remaining": [
+        "ui",
+        "embodiment",
+        "device"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "C13",
+      "title": "Phone optimization",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "runtime",
+        "adaptive-resources"
+      ],
+      "campaignObservation": "Measured host runtime improvements and adaptive admission advance; target-phone heterogeneous/sustained performance remains open.",
+      "remaining": [
+        "device",
+        "sustained",
+        "scale"
+      ],
+      "evidence": [
+        "host-jni",
+        "native-suite",
+        "runtime-pinned",
+        "runtime-source"
+      ]
+    },
+    {
+      "id": "C14",
+      "title": "Dynamic qualification",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "direct-partial-advance",
+      "campaignMechanisms": [
+        "source-integrity",
+        "reporting"
+      ],
+      "campaignObservation": "Exact-source ordinary/JNI/host gates and original/fresh task evidence advance; no full capability or frontier acceptance.",
+      "remaining": [
+        "qualification",
+        "frontier",
+        "device"
+      ],
+      "evidence": [
+        "java-build",
+        "native-suite",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    },
+    {
+      "id": "C15",
+      "title": "Complete product integration",
+      "authority": "IMPLEMENTATION_CAMPAIGNS.md",
+      "overallStatus": "partial",
+      "newFullWorkPackageCompleted": false,
+      "contributionRelation": "supporting-mechanism-only",
+      "campaignMechanisms": [
+        "host-integration",
+        "source-integrity",
+        "preserved-boundaries"
+      ],
+      "campaignObservation": "Connected production-host source compiles and executes through JNI; Android packaging, physical obligations and complete rollout remain open.",
+      "remaining": [
+        "device",
+        "release",
+        "branch-integration",
+        "qualification"
+      ],
+      "evidence": [
+        "application-retention",
+        "host-jni",
+        "java-build",
+        "native-suite",
+        "source-identity",
+        "wp09-integrity"
+      ]
+    }
+  ],
+  "clarificationScopeRule": "Generic runtime, composition or acquisition infrastructure supports other obligations only where a row says so. It does not implement voice, personality, self-awareness, full embodiment, UI, independent projects or full product acceptance by implication.",
+  "evidenceEpochs": [
+    {
+      "scope": "Quiet continuation/runtime comparisons",
+      "sourceCommit": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+      "boundary": "8192-item old Pro01 module versus improved component shares the current strict primitive layer. Frozen original 19-function workload compares two recorded Pro02 whole binaries. Single quiet descriptive trials, no statistical/device/general speed claim. Later gates do not relabel these binaries."
+    },
+    {
+      "scope": "Original/fresh comprehension and exact source round trips",
+      "boundary": "Each report retains its actually executed binary and source identity. The language cohort results and source replay were not rerun merely by the final corrective unit/integration gate."
+    },
+    {
+      "scope": "342-test source and scoped-source/comprehension replays",
+      "sourceCommit": "3b371e770241ae4961939b9ac6d505d83a3f355b",
+      "sourceTree": "2c932bbd7de157bbc5f67aa169491d23ad78774c",
+      "sourceSnapshot": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+      "sourceManifest": "reports/control-native-intelligence/pro02-pre-corrective-committed-source-manifest.json",
+      "boundary": "Exact published-commit mapping of the recorded earlier source snapshot; reports preserve their actual a3740a binary identities and are not relabeled as final222a56 execution."
+    },
+    {
+      "scope": "Final native/JNI and language generation/original-function grounding",
+      "sourceCommit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+      "sourceSnapshot": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+      "kernelSha256": "222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc",
+      "librarySha256": "7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd",
+      "boundary": "Final source mapping is verified separately from embedded build ancestry; computational fixture/source conformance remains distinct from general intelligence."
+    }
+  ],
+  "reviewFindings": [
+    {
+      "id": "PRO02-REVIEW-STAGED-OBSERVATION",
+      "status": "corrected-and-regression-tested",
+      "observation": "Combined retained and incoming observations now trigger scoped strategy selection when staged execution arrives after closed construction. The old closed cursor is retained; new-engine execution is not disguised as cached work.",
+      "evidence": [
+        "native-suite",
+        "host-jni"
+      ]
+    },
+    {
+      "id": "PRO02-REVIEW-GENERATION-ARITY",
+      "status": "corrected-and-regression-tested-with-open-generalization-gap",
+      "observation": "A parent must consume every known child segment exactly once before candidate domination. Strict mixed-yield generation/parse now passes; original natural-language surfaces remain incorrect and already-pruned old frontiers cannot recover discarded alternatives.",
+      "evidence": [
+        "native-suite",
+        "language-generation"
+      ]
+    },
+    {
+      "id": "PRO02-REVIEW-MIGRATION-PRIORITY",
+      "status": "scoped-executed-preservation",
+      "observation": "Legacy search priority migration keeps the full frontier and outcomes. Production cost plus distinct-hole priority is an admissible scheduling estimate in this one-hole-expansion representation; no branch pruning, global optimality or wall-time guarantee is claimed.",
+      "evidence": [
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "PRO02-REVIEW-SOURCE-REFINEMENT",
+      "status": "partial-with-explicit-limit",
+      "observation": "Grammar-only extension preserves old productions, function definitions, source identity/provenance and fit rows. Scoped inadmissible missing-function terms are not universally archived/reactivated; this is static admission, not an observed scientific counterexample.",
+      "evidence": [
+        "native-suite",
+        "scoped-construction"
+      ]
+    },
+    {
+      "id": "PRO02-REVIEW-AUTHORITY",
+      "status": "preserved-and-executed-in-scope",
+      "observation": "Authenticated private continuations, task ownership, source dependencies, cancellation and deletion remain active. New source identity is not authorization; no independent Knowledge grant, public checkpoint acceptance or production activation is implied.",
+      "evidence": [
+        "native-suite",
+        "host-jni",
+        "application-retention"
+      ]
+    },
+    {
+      "id": "PRO02-REVIEW-ATTRIBUTION",
+      "status": "explicitly-limited",
+      "observation": "Exact original flat reconstruction and original get source/oracle conformance are not native algorithm invention. Runtime, compiler and language fixes are externally authored. Narrow independently held-out computational inputs remain distinct from world/general competence.",
+      "evidence": [
+        "engineering-source",
+        "scoped-construction",
+        "language-grounding"
+      ]
+    }
+  ],
+  "retainedFailedAttempts": [
+    "Initial concurrent monolithic Rust compilations were killed; serialized compilation completed all final gates. No toolchain absence remains as a reason to defer native verification.",
+    "Exploratory overlapping performance runs remain separate from quiet descriptive comparisons; neither is relabeled as a repeated statistical estimate.",
+    "Original language complete 0/12, fresh complete 0/10, ambiguity, all alignment gaps and malformed generated originals remain visible.",
+    "Observed branch-admission, selected-form replay, generation feature/arity and newly staged observation failures motivated explicit fixes/regressions. A final pass does not erase their diagnosis or old-state recovery limits.",
+    "Original normalize_catalog and ten supplied inputs remain unsupported; source subset reductions or source-present reconstruction do not count as new algorithm invention."
+  ]
+}

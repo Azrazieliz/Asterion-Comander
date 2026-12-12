@@ -1,0 +1,34 @@
+{
+  "schema": "asterion.control.linguistic-experiment-failure/1",
+  "state": "observed-failure-corrected-under-unchanged-native-mechanism-regression",
+  "test": "learned_relational_attachments_compose_an_unseen_dependency_structure_bidirectionally",
+  "kernelSha256": "b0534810859b094bbf346dc679cebc599c9b83bb9666ff5aeba2883096ac6f25",
+  "evidenceLogSha256": "5f7aa151f5abec1db9bd0cccdcb5fc0a691bc643a4f421d957404bf5053e88f2",
+  "observed": {
+    "languageTestsPassed": 24,
+    "languageTestsFailed": 1,
+    "acquisitionFitted": true,
+    "exactUnseenInterpretationPassed": true,
+    "semanticGenerationText": "Artoria reads. quickly Nexus",
+    "expectedGeneratedText": "Artoria reads Nexus quickly."
+  },
+  "diagnosis": [
+    "independent object extensions commute semantically but syntax must retain observed attachment precedence",
+    "generation frontier discarded equal-cost/equal-node alternatives according to agenda order before final surface comparison"
+  ],
+  "correction": [
+    "fit-only partial precedence evidence with observed reversals retained",
+    "same constraint checked during parsing, generation and proof replay",
+    "exact learned yield and segment arity participate in the generation frontier"
+  ],
+  "heldoutEvidenceAddedToFit": false,
+  "testExpectedOutputChanged": false,
+  "sourceAttribution": "developer-authored mechanism regression; not original-corpus qualification",
+  "correctionGate": {
+    "languageTestsPassed": 25,
+    "languageTestsFailed": 0,
+    "originalCorpusTestPassed": true,
+    "evidenceLogSha256": "d5d5960600b9217cf86dc14dcdfb24a49559f33200558c7ccfa23a5ba1c80ef6",
+    "orderedKernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2"
+  }
+}

@@ -1,0 +1,2942 @@
+{
+  "schema": "asterion.control.language-proof-view-comparison/1",
+  "kernelSha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93",
+  "nativeBuild": {
+    "controlSourceRevision": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+    "sourceDirtyAtBuild": "true",
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    }
+  },
+  "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+  "caseReportSha256": "400c9a867956884a68b6bf27a7a5c3a4d75a32db3e5e054acbb684459097a292",
+  "selectionRule": "all known-lexicon cases from the retained original all-subtree assessment; no selection by corrected outcome",
+  "scope": "native deterministic proof work and semantic/form equivalence; not an isolated wall-time benchmark or language qualification",
+  "expectedAnswersProvidedToParser": false,
+  "comparisons": [
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0001:token-6",
+      "text": "by the way,",
+      "runs": [
+        {
+          "view": "full-reference",
+          "result": {
+            "checkpoint": null,
+            "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+            "completeSearch": true,
+            "generalLanguageQualified": false,
+            "inputDigest": "109dcb7f330b8e5c1cce459c53c0aa546dc107155c91acef3bed595de25c9cdd",
+            "interpretations": [
+              {
+                "cost": 24263,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:NOUN:way",
+                    "surface": "way"
+                  },
+                  {
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:ADP:by",
+                    "surface": "by"
+                  },
+                  {
+                    "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "en:DET:the",
+                    "surface": "the"
+                  },
+                  {
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "nativeMorphology": null,
+                    "node": "node-5",
+                    "sourceLexeme": "en:PUNCT:,",
+                    "surface": ","
+                  }
+                ],
+                "meaning": {
+                  "head": "way",
+                  "relations": {
+                    "case#0": {
+                      "head": "by",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    },
+                    "punct#0": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 512861976,
+                  "observedWork": 1127902,
+                  "outputBytes": 512861976,
+                  "readBytes": 512861976,
+                  "retainedEstimateBytes": 24008936,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 694,
+                  "retainedRules": 668,
+                  "scope": "full-acquired-grammar-reference"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Number": "Sing",
+                          "language": "en"
+                        },
+                        "id": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                        "text": "way"
+                      },
+                      "controlLexicalMeaning": "way",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:NOUN:way"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                        "text": "by"
+                      },
+                      "controlLexicalMeaning": "by",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:ADP:by"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "22766aa9ca005d673af8694af26096866bb928308ad58d93f3400cc3a1eec72a",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "PronType": "Art",
+                          "language": "en"
+                        },
+                        "id": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                        "text": "the"
+                      },
+                      "controlLexicalMeaning": "the",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": "en:DET:the"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                        "language": "en"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "PUNCT",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                        "text": ","
+                      },
+                      "controlLexicalMeaning": ",",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                        "language": "en"
+                      },
+                      "id": "node-5",
+                      "lexeme": "en:PUNCT:,"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-5",
+                          "role": "punct#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "8ee43e3c8d8ffccd255555d8041f21b8508d8db849befe9144538a17441adbdd",
+                        "language": "en"
+                      },
+                      "id": "node-6",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-6"
+                }
+              },
+              {
+                "cost": 27036,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:NOUN:way",
+                    "surface": "way"
+                  },
+                  {
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:ADP:by",
+                    "surface": "by"
+                  },
+                  {
+                    "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "en:DET:the",
+                    "surface": "the"
+                  },
+                  {
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "nativeMorphology": null,
+                    "node": "node-5",
+                    "sourceLexeme": "en:PUNCT:,",
+                    "surface": ","
+                  }
+                ],
+                "meaning": {
+                  "content": {
+                    "head": "way",
+                    "relations": {
+                      "case#0": {
+                        "head": "by",
+                        "relations": {}
+                      },
+                      "det#0": {
+                        "head": "the",
+                        "relations": {}
+                      },
+                      "punct#0": {
+                        "head": ",",
+                        "relations": {}
+                      }
+                    }
+                  },
+                  "kind": "linguistic-dependency-interpretation",
+                  "language": "en"
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 512844148,
+                  "observedWork": 1128823,
+                  "outputBytes": 512844148,
+                  "readBytes": 512844148,
+                  "retainedEstimateBytes": 24026764,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 694,
+                  "retainedRules": 668,
+                  "scope": "full-acquired-grammar-reference"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Number": "Sing",
+                          "language": "en"
+                        },
+                        "id": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                        "text": "way"
+                      },
+                      "controlLexicalMeaning": "way",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:NOUN:way"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                        "text": "by"
+                      },
+                      "controlLexicalMeaning": "by",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:ADP:by"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "22766aa9ca005d673af8694af26096866bb928308ad58d93f3400cc3a1eec72a",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "PronType": "Art",
+                          "language": "en"
+                        },
+                        "id": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                        "text": "the"
+                      },
+                      "controlLexicalMeaning": "the",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": "en:DET:the"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                        "language": "en"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "PUNCT",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                        "text": ","
+                      },
+                      "controlLexicalMeaning": ",",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                        "language": "en"
+                      },
+                      "id": "node-5",
+                      "lexeme": "en:PUNCT:,"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-5",
+                          "role": "punct#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "8ee43e3c8d8ffccd255555d8041f21b8508d8db849befe9144538a17441adbdd",
+                        "language": "en"
+                      },
+                      "id": "node-6",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "utterance",
+                      "children": [
+                        {
+                          "id": "node-6",
+                          "role": "content"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "ae8e482cfe9e38e7c5fc592c4cad862c83cb1a3a0987ede0b44ab64ae6fd7b60",
+                        "language": "en"
+                      },
+                      "id": "node-7",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-7"
+                }
+              },
+              {
+                "cost": 27036,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:NOUN:way",
+                    "surface": "way"
+                  },
+                  {
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:ADP:by",
+                    "surface": "by"
+                  },
+                  {
+                    "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "en:DET:the",
+                    "surface": "the"
+                  },
+                  {
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "nativeMorphology": null,
+                    "node": "node-5",
+                    "sourceLexeme": "en:PUNCT:,",
+                    "surface": ","
+                  }
+                ],
+                "meaning": {
+                  "content": {
+                    "head": "way",
+                    "relations": {
+                      "case#0": {
+                        "head": "by",
+                        "relations": {}
+                      },
+                      "det#0": {
+                        "head": "the",
+                        "relations": {}
+                      },
+                      "punct#1": {
+                        "head": ",",
+                        "relations": {}
+                      }
+                    }
+                  },
+                  "kind": "linguistic-dependency-interpretation",
+                  "language": "en"
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 512881352,
+                  "observedWork": 1128823,
+                  "outputBytes": 512881352,
+                  "readBytes": 512881352,
+                  "retainedEstimateBytes": 23989560,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 694,
+                  "retainedRules": 668,
+                  "scope": "full-acquired-grammar-reference"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Number": "Sing",
+                          "language": "en"
+                        },
+                        "id": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                        "text": "way"
+                      },
+                      "controlLexicalMeaning": "way",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:NOUN:way"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                        "text": "by"
+                      },
+                      "controlLexicalMeaning": "by",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:ADP:by"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "22766aa9ca005d673af8694af26096866bb928308ad58d93f3400cc3a1eec72a",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "PronType": "Art",
+                          "language": "en"
+                        },
+                        "id": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                        "text": "the"
+                      },
+                      "controlLexicalMeaning": "the",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": "en:DET:the"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                        "language": "en"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "PUNCT",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                        "text": ","
+                      },
+                      "controlLexicalMeaning": ",",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                        "language": "en"
+                      },
+                      "id": "node-5",
+                      "lexeme": "en:PUNCT:,"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-5",
+                          "role": "punct#1"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "5a35e40a54af93624a93faeb40b438f383fc0b07d14813aac787906b75150f6c",
+                        "language": "en"
+                      },
+                      "id": "node-6",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "utterance",
+                      "children": [
+                        {
+                          "id": "node-6",
+                          "role": "content"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "ae8e482cfe9e38e7c5fc592c4cad862c83cb1a3a0987ede0b44ab64ae6fd7b60",
+                        "language": "en"
+                      },
+                      "id": "node-7",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-7"
+                }
+              },
+              {
+                "cost": 24263,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:NOUN:way",
+                    "surface": "way"
+                  },
+                  {
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:ADP:by",
+                    "surface": "by"
+                  },
+                  {
+                    "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "en:DET:the",
+                    "surface": "the"
+                  },
+                  {
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "nativeMorphology": null,
+                    "node": "node-5",
+                    "sourceLexeme": "en:PUNCT:,",
+                    "surface": ","
+                  }
+                ],
+                "meaning": {
+                  "head": "way",
+                  "relations": {
+                    "case#0": {
+                      "head": "by",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    },
+                    "punct#1": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 512899180,
+                  "observedWork": 1127902,
+                  "outputBytes": 512899180,
+                  "readBytes": 512899180,
+                  "retainedEstimateBytes": 23971732,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 694,
+                  "retainedRules": 668,
+                  "scope": "full-acquired-grammar-reference"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Number": "Sing",
+                          "language": "en"
+                        },
+                        "id": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                        "text": "way"
+                      },
+                      "controlLexicalMeaning": "way",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:NOUN:way"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                        "text": "by"
+                      },
+                      "controlLexicalMeaning": "by",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:ADP:by"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "22766aa9ca005d673af8694af26096866bb928308ad58d93f3400cc3a1eec72a",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "PronType": "Art",
+                          "language": "en"
+                        },
+                        "id": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                        "text": "the"
+                      },
+                      "controlLexicalMeaning": "the",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": "en:DET:the"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                        "language": "en"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "PUNCT",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                        "text": ","
+                      },
+                      "controlLexicalMeaning": ",",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                        "language": "en"
+                      },
+                      "id": "node-5",
+                      "lexeme": "en:PUNCT:,"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-5",
+                          "role": "punct#1"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "5a35e40a54af93624a93faeb40b438f383fc0b07d14813aac787906b75150f6c",
+                        "language": "en"
+                      },
+                      "id": "node-6",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-6"
+                }
+              }
+            ],
+            "inverseProfile": "ordered-linear-multisegment; discontinuous child identity retained",
+            "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+            "policyBoundary": null,
+            "progress": {
+              "chartEntries": 32,
+              "grantWork": 319345,
+              "pendingTransitions": 0,
+              "residentEstimateBytes": 24046140,
+              "totalWork": 319345,
+              "verificationCursor": 32
+            },
+            "scanStrategy": "exact-category-and-surface-index",
+            "state": "ambiguous",
+            "suspension": null,
+            "unsupportedDiscontinuousRules": [],
+            "verificationDiagnostic": null,
+            "worldFactsAsserted": false
+          },
+          "retainedInterpretationProofWork": 4513450,
+          "diagnosticElapsedSeconds": 7.396549461000177
+        },
+        {
+          "view": "exact-tree-dependencies",
+          "result": {
+            "checkpoint": null,
+            "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+            "completeSearch": true,
+            "generalLanguageQualified": false,
+            "inputDigest": "109dcb7f330b8e5c1cce459c53c0aa546dc107155c91acef3bed595de25c9cdd",
+            "interpretations": [
+              {
+                "cost": 24263,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:NOUN:way",
+                    "surface": "way"
+                  },
+                  {
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:ADP:by",
+                    "surface": "by"
+                  },
+                  {
+                    "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "en:DET:the",
+                    "surface": "the"
+                  },
+                  {
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "nativeMorphology": null,
+                    "node": "node-5",
+                    "sourceLexeme": "en:PUNCT:,",
+                    "surface": ","
+                  }
+                ],
+                "meaning": {
+                  "head": "way",
+                  "relations": {
+                    "case#0": {
+                      "head": "by",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    },
+                    "punct#0": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 512862016,
+                  "observedWork": 16733,
+                  "outputBytes": 512862016,
+                  "readBytes": 512862016,
+                  "retainedEstimateBytes": 24008896,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 4,
+                  "retainedRules": 7,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Number": "Sing",
+                          "language": "en"
+                        },
+                        "id": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                        "text": "way"
+                      },
+                      "controlLexicalMeaning": "way",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:NOUN:way"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                        "text": "by"
+                      },
+                      "controlLexicalMeaning": "by",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:ADP:by"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "22766aa9ca005d673af8694af26096866bb928308ad58d93f3400cc3a1eec72a",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "PronType": "Art",
+                          "language": "en"
+                        },
+                        "id": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                        "text": "the"
+                      },
+                      "controlLexicalMeaning": "the",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": "en:DET:the"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                        "language": "en"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "PUNCT",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                        "text": ","
+                      },
+                      "controlLexicalMeaning": ",",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                        "language": "en"
+                      },
+                      "id": "node-5",
+                      "lexeme": "en:PUNCT:,"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-5",
+                          "role": "punct#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "8ee43e3c8d8ffccd255555d8041f21b8508d8db849befe9144538a17441adbdd",
+                        "language": "en"
+                      },
+                      "id": "node-6",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-6"
+                }
+              },
+              {
+                "cost": 27036,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:NOUN:way",
+                    "surface": "way"
+                  },
+                  {
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:ADP:by",
+                    "surface": "by"
+                  },
+                  {
+                    "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "en:DET:the",
+                    "surface": "the"
+                  },
+                  {
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "nativeMorphology": null,
+                    "node": "node-5",
+                    "sourceLexeme": "en:PUNCT:,",
+                    "surface": ","
+                  }
+                ],
+                "meaning": {
+                  "content": {
+                    "head": "way",
+                    "relations": {
+                      "case#0": {
+                        "head": "by",
+                        "relations": {}
+                      },
+                      "det#0": {
+                        "head": "the",
+                        "relations": {}
+                      },
+                      "punct#0": {
+                        "head": ",",
+                        "relations": {}
+                      }
+                    }
+                  },
+                  "kind": "linguistic-dependency-interpretation",
+                  "language": "en"
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 512844208,
+                  "observedWork": 18388,
+                  "outputBytes": 512844208,
+                  "readBytes": 512844208,
+                  "retainedEstimateBytes": 24026704,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 4,
+                  "retainedRules": 8,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Number": "Sing",
+                          "language": "en"
+                        },
+                        "id": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                        "text": "way"
+                      },
+                      "controlLexicalMeaning": "way",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:NOUN:way"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                        "text": "by"
+                      },
+                      "controlLexicalMeaning": "by",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:ADP:by"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "22766aa9ca005d673af8694af26096866bb928308ad58d93f3400cc3a1eec72a",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "PronType": "Art",
+                          "language": "en"
+                        },
+                        "id": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                        "text": "the"
+                      },
+                      "controlLexicalMeaning": "the",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": "en:DET:the"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                        "language": "en"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "PUNCT",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                        "text": ","
+                      },
+                      "controlLexicalMeaning": ",",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                        "language": "en"
+                      },
+                      "id": "node-5",
+                      "lexeme": "en:PUNCT:,"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-5",
+                          "role": "punct#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "8ee43e3c8d8ffccd255555d8041f21b8508d8db849befe9144538a17441adbdd",
+                        "language": "en"
+                      },
+                      "id": "node-6",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "utterance",
+                      "children": [
+                        {
+                          "id": "node-6",
+                          "role": "content"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "ae8e482cfe9e38e7c5fc592c4cad862c83cb1a3a0987ede0b44ab64ae6fd7b60",
+                        "language": "en"
+                      },
+                      "id": "node-7",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-7"
+                }
+              },
+              {
+                "cost": 27036,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:NOUN:way",
+                    "surface": "way"
+                  },
+                  {
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:ADP:by",
+                    "surface": "by"
+                  },
+                  {
+                    "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "en:DET:the",
+                    "surface": "the"
+                  },
+                  {
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "nativeMorphology": null,
+                    "node": "node-5",
+                    "sourceLexeme": "en:PUNCT:,",
+                    "surface": ","
+                  }
+                ],
+                "meaning": {
+                  "content": {
+                    "head": "way",
+                    "relations": {
+                      "case#0": {
+                        "head": "by",
+                        "relations": {}
+                      },
+                      "det#0": {
+                        "head": "the",
+                        "relations": {}
+                      },
+                      "punct#1": {
+                        "head": ",",
+                        "relations": {}
+                      }
+                    }
+                  },
+                  "kind": "linguistic-dependency-interpretation",
+                  "language": "en"
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 512881372,
+                  "observedWork": 18388,
+                  "outputBytes": 512881372,
+                  "readBytes": 512881372,
+                  "retainedEstimateBytes": 23989540,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 4,
+                  "retainedRules": 8,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Number": "Sing",
+                          "language": "en"
+                        },
+                        "id": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                        "text": "way"
+                      },
+                      "controlLexicalMeaning": "way",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:NOUN:way"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                        "text": "by"
+                      },
+                      "controlLexicalMeaning": "by",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:ADP:by"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "22766aa9ca005d673af8694af26096866bb928308ad58d93f3400cc3a1eec72a",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "PronType": "Art",
+                          "language": "en"
+                        },
+                        "id": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                        "text": "the"
+                      },
+                      "controlLexicalMeaning": "the",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": "en:DET:the"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                        "language": "en"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "PUNCT",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                        "text": ","
+                      },
+                      "controlLexicalMeaning": ",",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                        "language": "en"
+                      },
+                      "id": "node-5",
+                      "lexeme": "en:PUNCT:,"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-5",
+                          "role": "punct#1"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "5a35e40a54af93624a93faeb40b438f383fc0b07d14813aac787906b75150f6c",
+                        "language": "en"
+                      },
+                      "id": "node-6",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "utterance",
+                      "children": [
+                        {
+                          "id": "node-6",
+                          "role": "content"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "ae8e482cfe9e38e7c5fc592c4cad862c83cb1a3a0987ede0b44ab64ae6fd7b60",
+                        "language": "en"
+                      },
+                      "id": "node-7",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-7"
+                }
+              },
+              {
+                "cost": 24263,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "en:NOUN:way",
+                    "surface": "way"
+                  },
+                  {
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "en:ADP:by",
+                    "surface": "by"
+                  },
+                  {
+                    "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "en:DET:the",
+                    "surface": "the"
+                  },
+                  {
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "nativeMorphology": null,
+                    "node": "node-5",
+                    "sourceLexeme": "en:PUNCT:,",
+                    "surface": ","
+                  }
+                ],
+                "meaning": {
+                  "head": "way",
+                  "relations": {
+                    "case#0": {
+                      "head": "by",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    },
+                    "punct#1": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 512899180,
+                  "observedWork": 16733,
+                  "outputBytes": 512899180,
+                  "readBytes": 512899180,
+                  "retainedEstimateBytes": 23971732,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 4,
+                  "retainedRules": 7,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Number": "Sing",
+                          "language": "en"
+                        },
+                        "id": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                        "text": "way"
+                      },
+                      "controlLexicalMeaning": "way",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                        "language": "en"
+                      },
+                      "id": "node-0",
+                      "lexeme": "en:NOUN:way"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                        "text": "by"
+                      },
+                      "controlLexicalMeaning": "by",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "en"
+                      },
+                      "id": "node-1",
+                      "lexeme": "en:ADP:by"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "22766aa9ca005d673af8694af26096866bb928308ad58d93f3400cc3a1eec72a",
+                        "language": "en"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "PronType": "Art",
+                          "language": "en"
+                        },
+                        "id": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+                        "text": "the"
+                      },
+                      "controlLexicalMeaning": "the",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                        "language": "en"
+                      },
+                      "id": "node-3",
+                      "lexeme": "en:DET:the"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                        "language": "en"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "PUNCT",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "en"
+                        },
+                        "id": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                        "text": ","
+                      },
+                      "controlLexicalMeaning": ",",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                        "language": "en"
+                      },
+                      "id": "node-5",
+                      "lexeme": "en:PUNCT:,"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-5",
+                          "role": "punct#1"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "5a35e40a54af93624a93faeb40b438f383fc0b07d14813aac787906b75150f6c",
+                        "language": "en"
+                      },
+                      "id": "node-6",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-6"
+                }
+              }
+            ],
+            "inverseProfile": "ordered-linear-multisegment; discontinuous child identity retained",
+            "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+            "policyBoundary": null,
+            "progress": {
+              "chartEntries": 32,
+              "grantWork": 319345,
+              "pendingTransitions": 0,
+              "residentEstimateBytes": 24046060,
+              "totalWork": 319345,
+              "verificationCursor": 32
+            },
+            "scanStrategy": "exact-category-and-surface-index",
+            "state": "ambiguous",
+            "suspension": null,
+            "unsupportedDiscontinuousRules": [],
+            "verificationDiagnostic": null,
+            "worldFactsAsserted": false
+          },
+          "retainedInterpretationProofWork": 70242,
+          "diagnosticElapsedSeconds": 6.0204160040002535
+        }
+      ],
+      "equivalent": true
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00008:token-14",
+      "text": "de la vie",
+      "runs": [
+        {
+          "view": "full-reference",
+          "result": {
+            "checkpoint": null,
+            "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+            "completeSearch": true,
+            "generalLanguageQualified": false,
+            "inputDigest": "893f0e52e707efb27eb170085e15a548e83a476c061b73760b4c2233f25de29c",
+            "interpretations": [
+              {
+                "cost": 18970,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "fr:NOUN:vie",
+                    "surface": "vie"
+                  },
+                  {
+                    "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "fr:ADP:de",
+                    "surface": "de"
+                  },
+                  {
+                    "form": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "fr:DET:le",
+                    "surface": "la"
+                  }
+                ],
+                "meaning": {
+                  "head": "vie",
+                  "relations": {
+                    "case#0": {
+                      "head": "de",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "le",
+                      "relations": {}
+                    }
+                  }
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 519485320,
+                  "observedWork": 1125597,
+                  "outputBytes": 519485320,
+                  "readBytes": 519485320,
+                  "retainedEstimateBytes": 17385592,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 693,
+                  "retainedRules": 668,
+                  "scope": "full-acquired-grammar-reference"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Gender": "Fem",
+                          "Number": "Sing",
+                          "language": "fr"
+                        },
+                        "id": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                        "text": "vie"
+                      },
+                      "controlLexicalMeaning": "vie",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                        "language": "fr"
+                      },
+                      "id": "node-0",
+                      "lexeme": "fr:NOUN:vie"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "fr"
+                        },
+                        "id": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+                        "text": "de"
+                      },
+                      "controlLexicalMeaning": "de",
+                      "controlRecipe": 2,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "fr"
+                      },
+                      "id": "node-1",
+                      "lexeme": "fr:ADP:de"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "817b8c0b7b5dd6d77c035cc2153a43407855d255bdf2b0dd75dd8b7530ee5498",
+                        "language": "fr"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "Gender": "Fem",
+                          "Number": "Sing",
+                          "PronType": "Art",
+                          "language": "fr"
+                        },
+                        "id": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+                        "text": "la"
+                      },
+                      "controlLexicalMeaning": "le",
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "39abba67fe7f1f0e30f7443b7c54c9201fc647c65627cfa2433acbdb30de43c0",
+                        "language": "fr"
+                      },
+                      "id": "node-3",
+                      "lexeme": "fr:DET:le"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "c938cf2e2d3e700fff304a275fb387a646df6073fa630229a3494edb6d4dc637",
+                        "language": "fr"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-4"
+                }
+              },
+              {
+                "cost": 21743,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "fr:NOUN:vie",
+                    "surface": "vie"
+                  },
+                  {
+                    "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "fr:ADP:de",
+                    "surface": "de"
+                  },
+                  {
+                    "form": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "fr:DET:le",
+                    "surface": "la"
+                  }
+                ],
+                "meaning": {
+                  "content": {
+                    "head": "vie",
+                    "relations": {
+                      "case#0": {
+                        "head": "de",
+                        "relations": {}
+                      },
+                      "det#0": {
+                        "head": "le",
+                        "relations": {}
+                      }
+                    }
+                  },
+                  "kind": "linguistic-dependency-interpretation",
+                  "language": "fr"
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 519470804,
+                  "observedWork": 1126517,
+                  "outputBytes": 519470804,
+                  "readBytes": 519470804,
+                  "retainedEstimateBytes": 17400108,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 693,
+                  "retainedRules": 668,
+                  "scope": "full-acquired-grammar-reference"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Gender": "Fem",
+                          "Number": "Sing",
+                          "language": "fr"
+                        },
+                        "id": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                        "text": "vie"
+                      },
+                      "controlLexicalMeaning": "vie",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                        "language": "fr"
+                      },
+                      "id": "node-0",
+                      "lexeme": "fr:NOUN:vie"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "fr"
+                        },
+                        "id": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+                        "text": "de"
+                      },
+                      "controlLexicalMeaning": "de",
+                      "controlRecipe": 2,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "fr"
+                      },
+                      "id": "node-1",
+                      "lexeme": "fr:ADP:de"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "817b8c0b7b5dd6d77c035cc2153a43407855d255bdf2b0dd75dd8b7530ee5498",
+                        "language": "fr"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "Gender": "Fem",
+                          "Number": "Sing",
+                          "PronType": "Art",
+                          "language": "fr"
+                        },
+                        "id": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+                        "text": "la"
+                      },
+                      "controlLexicalMeaning": "le",
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "39abba67fe7f1f0e30f7443b7c54c9201fc647c65627cfa2433acbdb30de43c0",
+                        "language": "fr"
+                      },
+                      "id": "node-3",
+                      "lexeme": "fr:DET:le"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "c938cf2e2d3e700fff304a275fb387a646df6073fa630229a3494edb6d4dc637",
+                        "language": "fr"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "utterance",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "content"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "a7ccc358318875c5d1b1069f29b14ea7f7d673aaed0dc416bf795cfb3f6be50c",
+                        "language": "fr"
+                      },
+                      "id": "node-5",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-5"
+                }
+              }
+            ],
+            "inverseProfile": "ordered-linear-multisegment; discontinuous child identity retained",
+            "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+            "policyBoundary": null,
+            "progress": {
+              "chartEntries": 21,
+              "grantWork": 152075,
+              "pendingTransitions": 0,
+              "residentEstimateBytes": 17416172,
+              "totalWork": 152075,
+              "verificationCursor": 21
+            },
+            "scanStrategy": "exact-category-and-surface-index",
+            "state": "ambiguous",
+            "suspension": null,
+            "unsupportedDiscontinuousRules": [],
+            "verificationDiagnostic": null,
+            "worldFactsAsserted": false
+          },
+          "retainedInterpretationProofWork": 2252114,
+          "diagnosticElapsedSeconds": 4.053962648999914
+        },
+        {
+          "view": "exact-tree-dependencies",
+          "result": {
+            "checkpoint": null,
+            "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+            "completeSearch": true,
+            "generalLanguageQualified": false,
+            "inputDigest": "893f0e52e707efb27eb170085e15a548e83a476c061b73760b4c2233f25de29c",
+            "interpretations": [
+              {
+                "cost": 18970,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "fr:NOUN:vie",
+                    "surface": "vie"
+                  },
+                  {
+                    "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "fr:ADP:de",
+                    "surface": "de"
+                  },
+                  {
+                    "form": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "fr:DET:le",
+                    "surface": "la"
+                  }
+                ],
+                "meaning": {
+                  "head": "vie",
+                  "relations": {
+                    "case#0": {
+                      "head": "de",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "le",
+                      "relations": {}
+                    }
+                  }
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 519485320,
+                  "observedWork": 13188,
+                  "outputBytes": 519485320,
+                  "readBytes": 519485320,
+                  "retainedEstimateBytes": 17385592,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 3,
+                  "retainedRules": 5,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Gender": "Fem",
+                          "Number": "Sing",
+                          "language": "fr"
+                        },
+                        "id": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                        "text": "vie"
+                      },
+                      "controlLexicalMeaning": "vie",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                        "language": "fr"
+                      },
+                      "id": "node-0",
+                      "lexeme": "fr:NOUN:vie"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "fr"
+                        },
+                        "id": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+                        "text": "de"
+                      },
+                      "controlLexicalMeaning": "de",
+                      "controlRecipe": 2,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "fr"
+                      },
+                      "id": "node-1",
+                      "lexeme": "fr:ADP:de"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "817b8c0b7b5dd6d77c035cc2153a43407855d255bdf2b0dd75dd8b7530ee5498",
+                        "language": "fr"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "Gender": "Fem",
+                          "Number": "Sing",
+                          "PronType": "Art",
+                          "language": "fr"
+                        },
+                        "id": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+                        "text": "la"
+                      },
+                      "controlLexicalMeaning": "le",
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "39abba67fe7f1f0e30f7443b7c54c9201fc647c65627cfa2433acbdb30de43c0",
+                        "language": "fr"
+                      },
+                      "id": "node-3",
+                      "lexeme": "fr:DET:le"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "c938cf2e2d3e700fff304a275fb387a646df6073fa630229a3494edb6d4dc637",
+                        "language": "fr"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-4"
+                }
+              },
+              {
+                "cost": 21743,
+                "epistemic": "interpreted-source-assertion-not-world-fact",
+                "evidence": [
+                  "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+                  "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+                ],
+                "grammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "lexicalFormReplay": [
+                  {
+                    "form": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                    "nativeMorphology": null,
+                    "node": "node-0",
+                    "sourceLexeme": "fr:NOUN:vie",
+                    "surface": "vie"
+                  },
+                  {
+                    "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+                    "nativeMorphology": null,
+                    "node": "node-1",
+                    "sourceLexeme": "fr:ADP:de",
+                    "surface": "de"
+                  },
+                  {
+                    "form": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+                    "nativeMorphology": null,
+                    "node": "node-3",
+                    "sourceLexeme": "fr:DET:le",
+                    "surface": "la"
+                  }
+                ],
+                "meaning": {
+                  "content": {
+                    "head": "vie",
+                    "relations": {
+                      "case#0": {
+                        "head": "de",
+                        "relations": {}
+                      },
+                      "det#0": {
+                        "head": "le",
+                        "relations": {}
+                      }
+                    }
+                  },
+                  "kind": "linguistic-dependency-interpretation",
+                  "language": "fr"
+                },
+                "nativeAdmission": {
+                  "memoryBytes": 519470824,
+                  "observedWork": 14858,
+                  "outputBytes": 519470824,
+                  "readBytes": 519470824,
+                  "retainedEstimateBytes": 17400088,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 3,
+                  "retainedRules": 6,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "surfaceReplayed": true,
+                "tree": {
+                  "nodes": [
+                    {
+                      "category": "NOUN",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Gender": "Fem",
+                          "Number": "Sing",
+                          "language": "fr"
+                        },
+                        "id": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                        "text": "vie"
+                      },
+                      "controlLexicalMeaning": "vie",
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                        "language": "fr"
+                      },
+                      "id": "node-0",
+                      "lexeme": "fr:NOUN:vie"
+                    },
+                    {
+                      "category": "ADP",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "language": "fr"
+                        },
+                        "id": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+                        "text": "de"
+                      },
+                      "controlLexicalMeaning": "de",
+                      "controlRecipe": 2,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                        "language": "fr"
+                      },
+                      "id": "node-1",
+                      "lexeme": "fr:ADP:de"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-0",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-1",
+                          "role": "case#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "817b8c0b7b5dd6d77c035cc2153a43407855d255bdf2b0dd75dd8b7530ee5498",
+                        "language": "fr"
+                      },
+                      "id": "node-2",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "DET",
+                      "children": [],
+                      "controlLexicalForm": {
+                        "features": {
+                          "Definite": "Def",
+                          "Gender": "Fem",
+                          "Number": "Sing",
+                          "PronType": "Art",
+                          "language": "fr"
+                        },
+                        "id": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+                        "text": "la"
+                      },
+                      "controlLexicalMeaning": "le",
+                      "controlRecipe": 1,
+                      "event": null,
+                      "features": {
+                        "Definite": "Def",
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "PronType": "Art",
+                        "controlSemanticCorrespondence": "39abba67fe7f1f0e30f7443b7c54c9201fc647c65627cfa2433acbdb30de43c0",
+                        "language": "fr"
+                      },
+                      "id": "node-3",
+                      "lexeme": "fr:DET:le"
+                    },
+                    {
+                      "category": "NOUN",
+                      "children": [
+                        {
+                          "id": "node-2",
+                          "role": "base"
+                        },
+                        {
+                          "id": "node-3",
+                          "role": "det#0"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "Gender": "Fem",
+                        "Number": "Sing",
+                        "controlSemanticCorrespondence": "c938cf2e2d3e700fff304a275fb387a646df6073fa630229a3494edb6d4dc637",
+                        "language": "fr"
+                      },
+                      "id": "node-4",
+                      "lexeme": null
+                    },
+                    {
+                      "category": "utterance",
+                      "children": [
+                        {
+                          "id": "node-4",
+                          "role": "content"
+                        }
+                      ],
+                      "controlLexicalForm": null,
+                      "controlLexicalMeaning": null,
+                      "controlRecipe": 0,
+                      "event": null,
+                      "features": {
+                        "controlSemanticCorrespondence": "a7ccc358318875c5d1b1069f29b14ea7f7d673aaed0dc416bf795cfb3f6be50c",
+                        "language": "fr"
+                      },
+                      "id": "node-5",
+                      "lexeme": null
+                    }
+                  ],
+                  "root": "node-5"
+                }
+              }
+            ],
+            "inverseProfile": "ordered-linear-multisegment; discontinuous child identity retained",
+            "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+            "policyBoundary": null,
+            "progress": {
+              "chartEntries": 21,
+              "grantWork": 152075,
+              "pendingTransitions": 0,
+              "residentEstimateBytes": 17416132,
+              "totalWork": 152075,
+              "verificationCursor": 21
+            },
+            "scanStrategy": "exact-category-and-surface-index",
+            "state": "ambiguous",
+            "suspension": null,
+            "unsupportedDiscontinuousRules": [],
+            "verificationDiagnostic": null,
+            "worldFactsAsserted": false
+          },
+          "retainedInterpretationProofWork": 28046,
+          "diagnosticElapsedSeconds": 3.5980005159999564
+        }
+      ],
+      "equivalent": true
+    }
+  ],
+  "allEquivalent": true,
+  "allCasesHaveVerifiedInterpretations": true
+}

@@ -1,0 +1,47 @@
+{
+  "schema": "asterion.control.pro02-source-scaling-attempt/1",
+  "kernelSha256": "b0534810859b094bbf346dc679cebc599c9b83bb9666ff5aeba2883096ac6f25",
+  "sourceRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+  "sourcePath": "asterion/owned/resolver_native.py",
+  "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+  "sourceFunctionsProvided": 24,
+  "inputCasesProvided": 240,
+  "inputsForAdmissibleFunctionsPlanned": 230,
+  "unresolvedFunctionInputsPlanned": 10,
+  "fullDifferentialRunCompleted": false,
+  "fullDifferentialPassTotalClaimed": false,
+  "termination": "External tool interruption during sustained full-run execution; the initial qualifier had no incremental report, so its unrecorded completed work is not counted.",
+  "scalingProbe": {
+    "entry": "request_program",
+    "input": {
+      "namespace": "probe:namespace",
+      "catalog_id": "probe:catalog",
+      "decoder_id": "probe:decoder"
+    },
+    "originalProgramBytes": 84193,
+    "reimportedProgramBytes": 177473,
+    "expectedSha256": "eeadb7f6af08346f4aa9a77b70e0a7b7ad1c539714e1908fbd4080d3debc86ca",
+    "originalNativeMatchedIndependentPython": true,
+    "originalNativeSteps": 20479,
+    "originalNativeWork": 7739091,
+    "originalNativeElapsedSeconds": 65.4407773769999,
+    "originalNativeRawOutputRetained": false,
+    "importSeconds": 0.27423191700017924,
+    "emitSeconds": 0.4087064499999542,
+    "reimportSeconds": 0.43905461399981505,
+    "reimportedExecutionCompleted": false
+  },
+  "timingQualification": "Exploratory; native processes overlapped. Not a fair throughput benchmark.",
+  "retainedCheckpoint": {
+    "path": "pro02-request-program-initial-checkpoint.json.gz",
+    "completedSteps": 5060,
+    "blocker": "10,000-work primitive grant exhausted; requested20,000; no continuation correctness defect inferred",
+    "encoding": "gzip",
+    "sha256": "fb5fbc38b1e699f63e6a5070a783020a1eef524794a98a7a4a8de7cd114c72fa",
+    "uncompressedSha256": "e2a09487956cbef720d29a6ace1a09e340d7c5ef05198a0af150dc6a7eb4579d",
+    "uncompressedBytes": 116040,
+    "archiveBytes": 7438
+  },
+  "externalHarnessCorrectionNeeded": "Persist operation/case outcomes and exact native checkpoints between physical grants before replay.",
+  "cleanSourceCheckpointClaimed": false
+}

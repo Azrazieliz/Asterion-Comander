@@ -1,0 +1,19 @@
+{
+  "schema": "asterion.control.pro02-dot-integration-host/1",
+  "command": [
+    "python3",
+    "-m",
+    "pytest",
+    "-q",
+    "-s",
+    "tests/native_control/test_cognitive_tasks.py",
+    "tests/native_control/test_ControlRuntimeIntegration.py"
+  ],
+  "exitCode": 0,
+  "elapsedSeconds": 21.633112609999444,
+  "log": "reports/control-native-intelligence/pro02-dot-integration-host.log",
+  "logSha256": "79b8bea6dbb558788bdf7d417928233e3a01e004fb2d47d2557542114b3e950a",
+  "androidDeviceExecuted": false,
+  "nativeLibraryExecuted": false,
+  "scope": "Merged Java scheduler/runtime source against Dot host fault, retirement, terminal-state, fairness and continuation fixtures; Android services and native responses are explicit host doubles."
+}

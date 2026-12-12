@@ -5,9 +5,11 @@ use super::*;
 use std::collections::{BTreeSet, VecDeque};
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Choice{lexeme:String,features:Features,meaning:Value,evidence:Vec<String>,cost:u64}
+struct Choice{lexeme:String,features:Features,meaning:Value,evidence:Vec<String>,cost:u64,
+    #[serde(default,skip_serializing_if="Option::is_none")] surface:Option<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Derivation{tree:Value,features:Features,evidence:Vec<String>,cost:u64,nodes:usize}
+struct Derivation{tree:Value,features:Features,evidence:Vec<String>,cost:u64,nodes:usize,
+    #[serde(default,skip_serializing_if="Option::is_none")] segments:Option<Vec<String>>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Goal{category:String,meaning:Value,best:BTreeMap<String,usize>,derivations:Vec<Derivation>,dependents:Vec<usize>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -35,6 +37,14 @@ fn match_recipe(recipe:&Value,meaning:&Value,children:&mut BTreeMap<String,Value
             }
             if object.get("$lexical")==Some(&Value::Bool(true)){
                 if let Some(previous)=lexical{return Ok(previous==meaning);}*lexical=Some(meaning.clone());return Ok(true);
+            }
+            if let Some(extension)=object.get("$extend"){
+                let mut base=meaning.clone();let path=extension["path"].as_str().ok_or("E_SEMANTIC_RECIPE: extension path")?;
+                let key=text(extension,"key")?;
+                let Some(target)=base.pointer_mut(path).and_then(Value::as_object_mut)else{return Ok(false);};
+                let Some(value)=target.remove(key)else{return Ok(false);};
+                if !match_recipe(&extension["value"],&value,children,lexical)?{return Ok(false);}
+                return match_recipe(&json!({"$child":text(extension,"base")?}),&base,children,lexical);
             }
             if let Some(value)=object.get("$literal"){return Ok(value==meaning);}
         }
@@ -65,11 +75,11 @@ fn choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Result<Vec<C
                 if !used.insert(key)||forms.iter().any(|f|f["features"]==rule["features"]){continue;}
                 let applied=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
                     "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":rule["features"]}}),request,cancel)?;
-                if applied["state"]=="realized"{forms.push(json!({"features":rule["features"],"cost":0}));}
+                if applied["state"]=="realized"{forms.push(json!({"features":rule["features"],"text":applied["text"],"cost":0}));}
             }
         }
         for form in forms{for meaning in meanings{
-            out.push(Choice{lexeme:id.into(),features:feature_values(&form["features"])?,meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost:form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?});
+            out.push(Choice{lexeme:id.into(),features:feature_values(&form["features"])?,meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost:form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?,surface:form["text"].as_str().map(str::to_owned)});
         }}
     }
     Ok(out)
@@ -126,7 +136,55 @@ fn assemble(state:&State,plan:&Plan,selection:&[usize],features:Features,rule:&V
     nodes.push(json!({"id":root,"category":rule["category"],"features":pinned_features,"children":children,"lexeme":plan.lexical.as_ref().map(|l|&l.lexeme),"event":null,
         "controlRecipe":plan.recipe,"controlLexicalMeaning":plan.lexical.as_ref().map(|l|&l.meaning)}));
     evidence.sort();evidence.dedup();let count=nodes.len();
-    Ok(Derivation{tree:json!({"root":root,"nodes":nodes}),features,evidence,cost,nodes:count})
+    let segments=preview_segments(state,plan,selection,rule)?;
+    Ok(Derivation{tree:json!({"root":root,"nodes":nodes}),features,evidence,cost,nodes:count,segments})
+}
+
+/// A lexical/synchronous yield is available before final WP09 verification.
+/// Keep its arity in the frontier and use the exact learned yield to break an
+/// equal-cost/equal-node tie, rather than whichever agenda branch ran first.
+/// Old checkpoints without previews remain admissible and receive ordinary
+/// independent WP09 verification; no invented surface is substituted for them.
+fn preview_segments(state:&State,plan:&Plan,selection:&[usize],rule:&Value)->Result<Option<Vec<String>>,String>{
+    let mut children=BTreeMap::<String,&Vec<String>>::new();
+    for((role,goal),index)in plan.children.iter().zip(selection){
+        let Some(segments)=state.goals[*goal].derivations[*index].segments.as_ref()else{return Ok(None);};
+        children.insert(role.clone(),segments);
+    }
+    let mut result=Vec::new();
+    for segment in array(rule,"segments")?{
+        let mut output=String::new();
+        for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: generation yield")?{
+            if let Some(literal)=atom["text"].as_str(){output.push_str(literal);}
+            else if let Some(role)=atom["child"].as_str(){
+                let index=atom["segment"].as_u64().ok_or("E_LANGUAGE_MODEL: generation child segment")? as usize;
+                let Some(value)=children.get(role).and_then(|parts|parts.get(index))else{return Ok(None);};output.push_str(value);
+            }else if atom["lexical"]==true{
+                let Some(surface)=plan.lexical.as_ref().and_then(|choice|choice.surface.as_deref())else{return Ok(None);};output.push_str(surface);
+            }else{return Err("E_LANGUAGE_MODEL: generation yield atom".into());}
+        }
+        result.push(output);
+    }
+    Ok(Some(result))
+}
+
+/// A candidate with an omitted child segment is not a competing surface. It
+/// cannot be allowed to displace a complete derivation before WP09 rejects it.
+/// Old checkpoints without yield previews still receive independent replay.
+fn complete_child_yields(state:&State,plan:&Plan,selection:&[usize],rule:&Value)->Result<bool,String>{
+    for((role,goal),index)in plan.children.iter().zip(selection){
+        let Some(parts)=state.goals[*goal].derivations[*index].segments.as_ref()else{continue;};
+        let mut used=BTreeSet::new();
+        for segment in array(rule,"segments")?{
+            for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: generation yield")?{
+                if atom["child"]!=*role{continue;}
+                let index=atom["segment"].as_u64().ok_or("E_LANGUAGE_MODEL: generation child segment")? as usize;
+                if index>=parts.len()||!used.insert(index){return Ok(false);}
+            }
+        }
+        if used.len()!=parts.len(){return Ok(false);}
+    }
+    Ok(true)
 }
 
 fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],requested:&Features)->Result<(),String>{
@@ -193,11 +251,18 @@ fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],reques
             let features=resolve_features(&rule["exports"],&bindings)?.ok_or("E_LANGUAGE_MODEL: unbound generation features")?;
             if requested.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(());}
             let correspondence=&model.rule_meanings[text(rule,"id")?][construction.recipe];
+            // A broad syntactic rule may match a fit node with additional
+            // semantic feature conditions. Reject an unlicensed branch here,
+            // before it can replace a valid derivation or abort final replay.
+            if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Ok(());}
+            let meanings=construction.children.iter().map(|(role,goal)|(role.clone(),state.goals[*goal].meaning.clone())).collect::<BTreeMap<_,_>>();
+            if !ordering::allows(model,text(rule,"category")?,&features,&correspondence.value,&meanings){return Ok(());}
+            if !complete_child_yields(state,construction,&choices,rule)?{return Ok(());}
             let derivation=assemble(state,construction,&choices,features.clone(),rule,correspondence)?;
-            let key=digest("control-language-generation-features",&json!(features))?;let goal=construction.goal;
+            let key=digest("control-language-generation-features",&json!({"features":features,"yieldArity":derivation.segments.as_ref().map(Vec::len)}))?;let goal=construction.goal;
             if let Some(previous)=state.goals[goal].best.get(&key){
                 let previous=&state.goals[goal].derivations[*previous];
-                if (previous.cost,previous.nodes)<= (derivation.cost,derivation.nodes){return Ok(());}
+                if (previous.cost,previous.nodes,&previous.segments)<= (derivation.cost,derivation.nodes,&derivation.segments){return Ok(());}
             }
             let index=state.goals[goal].derivations.len();state.goals[goal].derivations.push(derivation);state.goals[goal].best.insert(key,index);
             state.agenda.push_back(Task::Changed{goal,derivation:index,cursor:0,extent:state.goals[goal].dependents.len()});
@@ -333,5 +398,6 @@ pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "selected":selected,"alternatives":candidates,"generationCheckpoint":checkpoint,"suspension":suspended,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),
         "progress":{"grantWork":consumed,"totalWork":state.total_work,"semanticGoals":state.goals.len(),"candidatePlans":state.plans.len(),"pendingTransitions":state.agenda.len(),"realizationCursor":state.realization_cursor},
         "modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
+        "derivationSelection":"cost, finite tree node count, exact acquired yield; segment arities remain distinct",
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
 }

@@ -1,9 +1,9 @@
 //! Python lowering of admitted ordinary WP09 functions and control flow.
 //! Generic compiler support, not a target-specific corrected source template.
-use super::{analysis,nonempty,required,python_source::literal};
-use serde_json::{json,Value};
-use std::collections::BTreeMap;
-const RUNTIME:&str=r#"def @P@fold(values, initial, step):
+use super::{analysis, nonempty, python_source::literal, required};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+pub(super) const RUNTIME: &str = r#"def @P@fold(values, initial, step):
     if type(values) is not list:
         raise TypeError("native collection")
     for ordinal, element in enumerate(values):
@@ -71,47 +71,494 @@ def @P@add(left, right):
         raise ValueError("native exact integer extent")
     return result
 
+def @P@object(entries):
+    if type(entries) is not list:
+        raise TypeError("native object entries")
+    result = {}
+    for entry in entries:
+        if type(entry) is not list or len(entry) != 2 or type(entry[0]) is not str:
+            raise TypeError("native object entry")
+        if entry[0] in result:
+            raise ValueError("native duplicate computed key")
+        result[entry[0]] = entry[1]
+    return result
+
+def @P@require(condition, value, code):
+    if type(condition) is not bool:
+        raise TypeError("native condition")
+    if not condition:
+        raise ValueError(code)
+    return value()
+
+def @P@integer(left, right, operator):
+    if type(left) is not int or type(right) is not int:
+        raise TypeError("native exact integer")
+    if operator == "add":
+        result = left + right
+    elif operator == "sub":
+        result = left - right
+    elif operator == "mul":
+        result = left * right
+    elif operator == "div":
+        result = abs(left) // abs(right)
+        if (left < 0) != (right < 0):
+            result = -result
+    elif operator == "rem":
+        result = left % abs(right)
+    elif operator == "and":
+        result = left & right
+    elif operator == "or":
+        result = left | right
+    elif operator == "xor":
+        result = left ^ right
+    elif operator in ("shl", "shr"):
+        if not 0 <= right < 64:
+            raise ValueError("native shift extent")
+        result = left << right if operator == "shl" else left >> right
+    else:
+        raise ValueError("native integer operation")
+    if result < -(2 ** 63) or result > 2 ** 64 - 1:
+        raise ValueError("native exact integer extent")
+    return result
+
 "#;
-struct Backend{prefix:String,next:u64,functions:BTreeMap<String,String>,inputs:BTreeMap<String,String>}
-fn identifier(node:&Value,key:&str)->Result<String,String>{required(node,key)?.as_str().map(str::to_owned).ok_or_else(||format!("E_TYPE: native {key} identifier"))}
-impl Backend{
-    fn fresh(&mut self)->String{let name=format!("{}v{}",self.prefix,self.next);self.next+=1;name}
-    fn expr(&mut self,node:&Value,scope:&BTreeMap<String,String>,depth:usize)->Result<String,String>{
-        if depth>256{return Err("E_RESOURCE: Python backend source stack admission".into());}
-        let op=nonempty(node,"op")?;
-        Ok(match op.as_str(){
-            "const"=>literal(&node["value"])?,
-            "input"=>{let path=node["path"].as_str().unwrap_or("");let key=path.strip_prefix('/').filter(|v|!v.contains('/')).ok_or("E_SCOPE: constructor input parameter")?.replace("~1","/").replace("~0","~");self.inputs.get(&key).cloned().ok_or("E_SCOPE: original constructor signature does not provide an input")?},
-            "var"=>scope.get(&identifier(node,"name")?).cloned().ok_or("E_SCOPE: Python backend lexical binding")?,
-            "array"=>format!("[{}]",node["items"].as_array().ok_or("E_TYPE: native array")?.iter().map(|n|self.expr(n,scope,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", ")),
-            "record"=>format!("{{{}}}",node["fields"].as_object().ok_or("E_TYPE: native record")?.iter().map(|(k,n)|Ok(format!("{}: {}",literal(&json!(k))?,self.expr(n,scope,depth+1)?))).collect::<Result<Vec<_>,String>>()?.join(", ")),
-            "merge"=>{if node["replace"]!=true{return Err("E_UNSUPPORTED: Python backend admits explicit replacement merge".into());}format!("{{{}}}",node["args"].as_array().ok_or("E_TYPE: native merge")?.iter().map(|n|Ok(format!("**({})",self.expr(n,scope,depth+1)?))).collect::<Result<Vec<_>,String>>()?.join(", "))},
-            "if"=>format!("({} if {} else {})",self.expr(&node["then"],scope,depth+1)?,self.expr(&node["condition"],scope,depth+1)?,self.expr(&node["else"],scope,depth+1)?),
-            "let"=>{let mut local=scope.clone();let mut bindings=Vec::new();for binding in node["bindings"].as_array().ok_or("E_TYPE: native let")?{let value=self.expr(&binding["value"],&local,depth+1)?;let alias=self.fresh();local.insert(identifier(binding,"name")?,alias.clone());bindings.push((alias,value));}let mut body=self.expr(&node["body"],&local,depth+1)?;for(alias,value)in bindings.into_iter().rev(){body=format!("(lambda {alias}: {body})({value})");}body},
-            "call"=>{let target=self.functions.get(&identifier(node,"name")?).cloned().ok_or("E_DEPENDENCY: emitted owned function")?;let args=node["args"].as_array().ok_or("E_TYPE: native call")?.iter().map(|v|self.expr(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;format!("{target}({})",args.join(", "))},
-            "fold"=>{let value=self.expr(&node["value"],scope,depth+1)?;let initial=self.expr(&node["initial"],scope,depth+1)?;let item=self.fresh();let index=self.fresh();let acc=self.fresh();let mut local=scope.clone();local.insert(node["itemName"].as_str().unwrap_or("item").into(),item.clone());local.insert(node["indexName"].as_str().unwrap_or("index").into(),index.clone());local.insert(node["accumulatorName"].as_str().unwrap_or("acc").into(),acc.clone());let body=self.expr(&node["body"],&local,depth+1)?;format!("{}fold({value}, {initial}, lambda {item}, {index}, {acc}: {body})",self.prefix)},
-            "get"=>{let value=self.expr(&node["value"],scope,depth+1)?;let path=if node["path"].is_string(){literal(&node["path"])?}else{self.expr(&node["path"],scope,depth+1)?};let fallback=match node.get("default"){None=>"None".into(),Some(v)=>format!("lambda: {}",self.expr(v,scope,depth+1)?)};format!("{}get({value}, {path}, {fallback})",self.prefix)},
-            "at"=>{let a=self.expr(&node["value"],scope,depth+1)?;let b=self.expr(&node["key"],scope,depth+1)?;format!("{}at({a}, {b})",self.prefix)},
-            "length"=>format!("len({})",self.expr(&node["value"],scope,depth+1)?),
-            "keys"=>{let value=self.expr(&node["value"],scope,depth+1)?;format!("{}keys({value})",self.prefix)},
-            "concat"=>{let args=node["args"].as_array().ok_or("E_TYPE: native concatenation")?.iter().map(|v|self.expr(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", ");format!("{}concat([{args}])",self.prefix)},
-            "range"=>{let a=self.expr(&node["start"],scope,depth+1)?;let b=self.expr(&node["end"],scope,depth+1)?;format!("{}range({a}, {b})",self.prefix)},
-            "integer" if node["operator"]=="add"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: integer addition")?;let a=self.expr(&args[0],scope,depth+1)?;let b=self.expr(&args[1],scope,depth+1)?;format!("{}add({a}, {b})",self.prefix)},
-            "match"=>{let p=node["pattern"].as_object().filter(|v|v.len()==2&&v.contains_key("$var")&&v.contains_key("$type")).ok_or("E_UNSUPPORTED: Python backend admits typed binding patterns")?;let value=self.expr(&node["value"],scope,depth+1)?;format!("{}match({value}, {}, {})",self.prefix,literal(&p["$var"])?,literal(&p["$type"])?)},
-            "compare"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: comparison operands")?;let op=match node["operator"].as_str().unwrap_or(""){"eq"=>"==","ne"=>"!=","lt"=>"<","le"=>"<=","gt"=>">","ge"=>">=","in"=>"in",_=>return Err("E_UNSUPPORTED: Python backend comparator".into())};format!("({} {op} {})",self.expr(&args[0],scope,depth+1)?,self.expr(&args[1],scope,depth+1)?)},
-            "and"|"or"=>{let args=node["items"].as_array().ok_or("E_TYPE: boolean terms")?.iter().map(|v|self.expr(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;if args.is_empty(){if op=="and"{"True".into()}else{"False".into()}}else{format!("({})",args.join(&format!(" {op} ")))}},
-            "not"=>format!("(not {})",self.expr(&node["value"],scope,depth+1)?),
-            _=>return Err(format!("E_UNSUPPORTED: Python control-flow backend has no qualified lowering for {op}")),
+struct Backend {
+    prefix: String,
+    next: u64,
+    functions: BTreeMap<String, String>,
+    inputs: BTreeMap<String, String>,
+    function_inputs: BTreeMap<String, BTreeSet<String>>,
+}
+fn input_key(path: &str) -> Result<String, String> {
+    Ok(path
+        .strip_prefix('/')
+        .filter(|v| !v.contains('/'))
+        .ok_or("E_SCOPE: constructor input parameter")?
+        .replace("~1", "/")
+        .replace("~0", "~"))
+}
+fn identifier(node: &Value, key: &str) -> Result<String, String> {
+    required(node, key)?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| format!("E_TYPE: native {key} identifier"))
+}
+impl Backend {
+    fn fresh(&mut self) -> String {
+        let name = format!("{}v{}", self.prefix, self.next);
+        self.next += 1;
+        name
+    }
+    fn expr(
+        &mut self,
+        node: &Value,
+        scope: &BTreeMap<String, String>,
+        depth: usize,
+    ) -> Result<String, String> {
+        if depth > 256 {
+            return Err("E_RESOURCE: Python backend source stack admission".into());
+        }
+        let op = nonempty(node, "op")?;
+        Ok(match op.as_str() {
+            "const" => literal(&node["value"])?,
+            "input" => {
+                let key = input_key(node["path"].as_str().unwrap_or(""))?;
+                self.inputs
+                    .get(&key)
+                    .cloned()
+                    .ok_or("E_SCOPE: original constructor signature does not provide an input")?
+            }
+            "var" => scope
+                .get(&identifier(node, "name")?)
+                .cloned()
+                .ok_or("E_SCOPE: Python backend lexical binding")?,
+            "array" => format!(
+                "[{}]",
+                node["items"]
+                    .as_array()
+                    .ok_or("E_TYPE: native array")?
+                    .iter()
+                    .map(|n| self.expr(n, scope, depth + 1))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .join(", ")
+            ),
+            "record" => format!(
+                "{{{}}}",
+                node["fields"]
+                    .as_object()
+                    .ok_or("E_TYPE: native record")?
+                    .iter()
+                    .map(|(k, n)| Ok(format!(
+                        "{}: {}",
+                        literal(&json!(k))?,
+                        self.expr(n, scope, depth + 1)?
+                    )))
+                    .collect::<Result<Vec<_>, String>>()?
+                    .join(", ")
+            ),
+            "merge" => {
+                if node["replace"] != true {
+                    return Err(
+                        "E_UNSUPPORTED: Python backend admits explicit replacement merge".into(),
+                    );
+                }
+                format!(
+                    "{{{}}}",
+                    node["args"]
+                        .as_array()
+                        .ok_or("E_TYPE: native merge")?
+                        .iter()
+                        .map(|n| Ok(format!("**({})", self.expr(n, scope, depth + 1)?)))
+                        .collect::<Result<Vec<_>, String>>()?
+                        .join(", ")
+                )
+            }
+            "if" => format!(
+                "({} if {} else {})",
+                self.expr(&node["then"], scope, depth + 1)?,
+                self.expr(&node["condition"], scope, depth + 1)?,
+                self.expr(&node["else"], scope, depth + 1)?
+            ),
+            "let" => {
+                let mut local = scope.clone();
+                let mut bindings = Vec::new();
+                for binding in node["bindings"].as_array().ok_or("E_TYPE: native let")? {
+                    let value = self.expr(&binding["value"], &local, depth + 1)?;
+                    let alias = self.fresh();
+                    local.insert(identifier(binding, "name")?, alias.clone());
+                    bindings.push((alias, value));
+                }
+                let mut body = self.expr(&node["body"], &local, depth + 1)?;
+                for (alias, value) in bindings.into_iter().rev() {
+                    body = format!("(lambda {alias}: {body})({value})");
+                }
+                body
+            }
+            "call" => {
+                let name = identifier(node, "name")?;
+                let target = self
+                    .functions
+                    .get(&name)
+                    .cloned()
+                    .ok_or("E_DEPENDENCY: emitted owned function")?;
+                let mut args = node["args"]
+                    .as_array()
+                    .ok_or("E_TYPE: native call")?
+                    .iter()
+                    .map(|v| self.expr(v, scope, depth + 1))
+                    .collect::<Result<Vec<_>, _>>()?;
+                for key in self
+                    .function_inputs
+                    .get(&name)
+                    .ok_or("E_DEPENDENCY: emitted function input closure")?
+                {
+                    args.push(
+                        self.inputs
+                            .get(key)
+                            .cloned()
+                            .ok_or("E_SCOPE: transitive original input closure")?,
+                    );
+                }
+                format!("{target}({})", args.join(", "))
+            }
+            "fold" => {
+                let value = self.expr(&node["value"], scope, depth + 1)?;
+                let initial = self.expr(&node["initial"], scope, depth + 1)?;
+                let item = self.fresh();
+                let index = self.fresh();
+                let acc = self.fresh();
+                let mut local = scope.clone();
+                local.insert(
+                    node["itemName"].as_str().unwrap_or("item").into(),
+                    item.clone(),
+                );
+                local.insert(
+                    node["indexName"].as_str().unwrap_or("index").into(),
+                    index.clone(),
+                );
+                local.insert(
+                    node["accumulatorName"].as_str().unwrap_or("acc").into(),
+                    acc.clone(),
+                );
+                let body = self.expr(&node["body"], &local, depth + 1)?;
+                format!(
+                    "{}fold({value}, {initial}, lambda {item}, {index}, {acc}: {body})",
+                    self.prefix
+                )
+            }
+            "get" => {
+                let value = self.expr(&node["value"], scope, depth + 1)?;
+                let path = if node["path"].is_string() {
+                    literal(&node["path"])?
+                } else {
+                    self.expr(&node["path"], scope, depth + 1)?
+                };
+                let fallback = match node.get("default") {
+                    None => "None".into(),
+                    Some(v) => format!("lambda: {}", self.expr(v, scope, depth + 1)?),
+                };
+                format!("{}get({value}, {path}, {fallback})", self.prefix)
+            }
+            "at" => {
+                let a = self.expr(&node["value"], scope, depth + 1)?;
+                let b = self.expr(&node["key"], scope, depth + 1)?;
+                format!("{}at({a}, {b})", self.prefix)
+            }
+            "length" => format!("len({})", self.expr(&node["value"], scope, depth + 1)?),
+            "keys" => {
+                let value = self.expr(&node["value"], scope, depth + 1)?;
+                format!("{}keys({value})", self.prefix)
+            }
+            "concat" => {
+                let args = node["args"]
+                    .as_array()
+                    .ok_or("E_TYPE: native concatenation")?
+                    .iter()
+                    .map(|v| self.expr(v, scope, depth + 1))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .join(", ");
+                format!("{}concat([{args}])", self.prefix)
+            }
+            "range" => {
+                let a = self.expr(&node["start"], scope, depth + 1)?;
+                let b = self.expr(&node["end"], scope, depth + 1)?;
+                format!("{}range({a}, {b})", self.prefix)
+            }
+            "integer" => {
+                let args = node["args"]
+                    .as_array()
+                    .filter(|v| v.len() == 2)
+                    .ok_or("E_TYPE: integer arithmetic")?;
+                let a = self.expr(&args[0], scope, depth + 1)?;
+                let b = self.expr(&args[1], scope, depth + 1)?;
+                let operator = node["operator"]
+                    .as_str()
+                    .ok_or("E_TYPE: integer operator")?;
+                if operator == "add" {
+                    format!("{}add({a}, {b})", self.prefix)
+                } else if ["sub", "mul", "div", "rem", "and", "or", "xor", "shl", "shr"]
+                    .contains(&operator)
+                {
+                    format!(
+                        "{}integer({a}, {b}, {})",
+                        self.prefix,
+                        literal(&json!(operator))?
+                    )
+                } else {
+                    return Err("E_UNSUPPORTED: exact integer source operation".into());
+                }
+            }
+            "object" => {
+                let entries = self.expr(&node["entries"], scope, depth + 1)?;
+                format!("{}object({entries})", self.prefix)
+            }
+            "assert" => {
+                let condition = self.expr(&node["condition"], scope, depth + 1)?;
+                let value = self.expr(&node["value"], scope, depth + 1)?;
+                format!(
+                    "{}require({condition}, lambda: {value}, {})",
+                    self.prefix,
+                    literal(&node["code"])?
+                )
+            }
+            "text.chars" => format!("list({})", self.expr(&node["value"], scope, depth + 1)?),
+            "match" => {
+                let p = node["pattern"]
+                    .as_object()
+                    .filter(|v| v.len() == 2 && v.contains_key("$var") && v.contains_key("$type"))
+                    .ok_or("E_UNSUPPORTED: Python backend admits typed binding patterns")?;
+                let value = self.expr(&node["value"], scope, depth + 1)?;
+                format!(
+                    "{}match({value}, {}, {})",
+                    self.prefix,
+                    literal(&p["$var"])?,
+                    literal(&p["$type"])?
+                )
+            }
+            "compare" => {
+                let args = node["args"]
+                    .as_array()
+                    .filter(|v| v.len() == 2)
+                    .ok_or("E_TYPE: comparison operands")?;
+                let op = match node["operator"].as_str().unwrap_or("") {
+                    "eq" => "==",
+                    "ne" => "!=",
+                    "lt" => "<",
+                    "le" => "<=",
+                    "gt" => ">",
+                    "ge" => ">=",
+                    "in" => "in",
+                    _ => return Err("E_UNSUPPORTED: Python backend comparator".into()),
+                };
+                format!(
+                    "({} {op} {})",
+                    self.expr(&args[0], scope, depth + 1)?,
+                    self.expr(&args[1], scope, depth + 1)?
+                )
+            }
+            "and" | "or" => {
+                let args = node["items"]
+                    .as_array()
+                    .ok_or("E_TYPE: boolean terms")?
+                    .iter()
+                    .map(|v| self.expr(v, scope, depth + 1))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if args.is_empty() {
+                    if op == "and" {
+                        "True".into()
+                    } else {
+                        "False".into()
+                    }
+                } else {
+                    format!("({})", args.join(&format!(" {op} ")))
+                }
+            }
+            "not" => format!("(not {})", self.expr(&node["value"], scope, depth + 1)?),
+            _ => {
+                return Err(format!(
+                    "E_UNSUPPORTED: Python control-flow backend has no qualified lowering for {op}"
+                ))
+            }
         })
     }
 }
-pub(crate) fn compile(source:&str,binding:&Value,program:&Value)->Result<(String,String),String>{
-    analysis::pure_closed(program)?;let mut counter=0u64;let prefix=loop{let text=format!("_asterion_native_{counter}_");if !source.contains(&text){break text;}counter=counter.checked_add(1).ok_or("E_RESOURCE: source helper namespace")?;};
-    let parameters=binding["parameters"].as_array().ok_or("E_TYPE: original Python signature")?;let functions=program["functions"].as_object().ok_or("E_TYPE: native owned functions")?;
-    let names=functions.keys().enumerate().map(|(i,name)|(name.clone(),format!("{prefix}f{i}"))).collect::<BTreeMap<_,_>>();
-    let mut backend=Backend{prefix:prefix.clone(),next:0,functions:names.clone(),inputs:BTreeMap::new()};let mut prelude=RUNTIME.replace("@P@",&prefix);
-    for(name,function)in functions{let mut scope=BTreeMap::new();let mut args=Vec::new();for param in function["parameters"].as_array().ok_or("E_TYPE: owned function signature")?{let alias=backend.fresh();scope.insert(param.as_str().ok_or("E_TYPE: owned function parameter")?.into(),alias.clone());args.push(alias);}let body=backend.expr(&function["body"],&scope,0)?;prelude.push_str(&format!("def {}({}):\n    return {body}\n\n",names[name],args.join(", ")));}
-    let mut aliases=Vec::new();let mut actual=Vec::new();for p in parameters{let name=p.as_str().ok_or("E_TYPE: original source parameter")?;let alias=backend.fresh();backend.inputs.insert(name.into(),alias.clone());aliases.push(alias);actual.push(name.to_owned());}
-    let body=backend.expr(&program["body"],&BTreeMap::new(),0)?;prelude.push_str(&format!("def {prefix}entry({}):\n    return {body}\n\n",aliases.join(", ")));
-    Ok((format!("{prefix}entry({})",actual.join(", ")),prelude))
+pub(crate) fn compile(
+    source: &str,
+    binding: &Value,
+    program: &Value,
+) -> Result<(String, String), String> {
+    analysis::pure_closed(program)?;
+    let mut counter = 0u64;
+    let prefix = loop {
+        let text = format!("_asterion_native_{counter}_");
+        if !source.contains(&text) {
+            break text;
+        }
+        counter = counter
+            .checked_add(1)
+            .ok_or("E_RESOURCE: source helper namespace")?;
+    };
+    let parameters = binding["parameters"]
+        .as_array()
+        .ok_or("E_TYPE: original Python signature")?;
+    let functions = program["functions"]
+        .as_object()
+        .ok_or("E_TYPE: native owned functions")?;
+    let names = functions
+        .keys()
+        .enumerate()
+        .map(|(i, name)| (name.clone(), format!("{prefix}f{i}")))
+        .collect::<BTreeMap<_, _>>();
+    // Native function inputs are global to a program. Python helper functions
+    // receive exactly their transitive input closure as additional parameters;
+    // neither ambient Python globals nor undeclared original inputs are used.
+    let mut function_inputs = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut calls = BTreeMap::<String, Vec<String>>::new();
+    for (name, function) in functions {
+        let inspected = analysis::analyze_program(
+            &json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":function["body"]}),
+            None,
+        )?;
+        let mut inputs = BTreeSet::new();
+        for path in inspected["inputPaths"]
+            .as_array()
+            .ok_or("E_INVARIANT: inspected function inputs")?
+        {
+            let key = input_key(path.as_str().ok_or("E_TYPE: original input path")?)?;
+            if !parameters.iter().any(|p| p == &key) {
+                return Err(
+                    "E_SCOPE: original constructor signature does not provide an input".into(),
+                );
+            }
+            inputs.insert(key);
+        }
+        function_inputs.insert(name.clone(), inputs);
+        calls.insert(
+            name.clone(),
+            serde_json::from_value(inspected["calls"].clone())
+                .map_err(|_| "E_INVARIANT: inspected function calls")?,
+        );
+    }
+    loop {
+        let prior = function_inputs.clone();
+        for (name, targets) in &calls {
+            for target in targets {
+                function_inputs.get_mut(name).unwrap().extend(
+                    prior
+                        .get(target)
+                        .ok_or("E_DEPENDENCY: emitted input closure target")?
+                        .iter()
+                        .cloned(),
+                );
+            }
+        }
+        if function_inputs == prior {
+            break;
+        }
+    }
+    let mut backend = Backend {
+        prefix: prefix.clone(),
+        next: 0,
+        functions: names.clone(),
+        inputs: BTreeMap::new(),
+        function_inputs,
+    };
+    let mut prelude = RUNTIME.replace("@P@", &prefix);
+    for (name, function) in functions {
+        let mut scope = BTreeMap::new();
+        let mut args = Vec::new();
+        for param in function["parameters"]
+            .as_array()
+            .ok_or("E_TYPE: owned function signature")?
+        {
+            let alias = backend.fresh();
+            scope.insert(
+                param
+                    .as_str()
+                    .ok_or("E_TYPE: owned function parameter")?
+                    .into(),
+                alias.clone(),
+            );
+            args.push(alias);
+        }
+        backend.inputs.clear();
+        for key in backend.function_inputs[name].clone() {
+            let alias = backend.fresh();
+            backend.inputs.insert(key, alias.clone());
+            args.push(alias);
+        }
+        let body = backend.expr(&function["body"], &scope, 0)?;
+        prelude.push_str(&format!(
+            "def {}({}):\n    return {body}\n\n",
+            names[name],
+            args.join(", ")
+        ));
+    }
+    backend.inputs.clear();
+    let mut aliases = Vec::new();
+    let mut actual = Vec::new();
+    for p in parameters {
+        let name = p.as_str().ok_or("E_TYPE: original source parameter")?;
+        let alias = backend.fresh();
+        backend.inputs.insert(name.into(), alias.clone());
+        aliases.push(alias);
+        actual.push(
+            if binding["signature"]["ellipsisParameters"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|p| p == name))
+            {
+                format!("[{name} is not ..., None if {name} is ... else {name}]")
+            } else if binding["signature"]["vararg"] == name {
+                format!("list({name})")
+            } else {
+                name.to_owned()
+            },
+        );
+    }
+    let body = backend.expr(&program["body"], &BTreeMap::new(), 0)?;
+    prelude.push_str(&format!(
+        "def {prefix}entry({}):\n    return {body}\n\n",
+        aliases.join(", ")
+    ));
+    Ok((format!("{prefix}entry({})", actual.join(", ")), prelude))
 }

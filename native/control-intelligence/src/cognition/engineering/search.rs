@@ -47,6 +47,8 @@ struct Search {
     invalid: u64,
     native_steps: u64,
     revisions: u64,
+    #[serde(default)] absolute_tolerances: BTreeMap<String,f64>,
+    #[serde(default)] priority_profile:u8,
 }
 
 fn seal(state: &Search) -> Result<Value, String> {
@@ -57,14 +59,30 @@ fn open(value: &Value) -> Result<Search, String> {
     if value["digest"] != digest("control.engineering.search-checkpoint", &value["state"])? {
         return Err("E_INTEGRITY: engineering continuation digest".into());
     }
-    let state: Search = serde_json::from_value(value["state"].clone()).map_err(|e| format!("E_CHECKPOINT: engineering search: {e}"))?;
+    let mut state: Search = serde_json::from_value(value["state"].clone()).map_err(|e| format!("E_CHECKPOINT: engineering search: {e}"))?;
     if state.schema != SCHEMA { return Err("E_SCHEMA: engineering search version".into()); }
     state.grammar.validate()?;
     if state.expanding.as_ref().is_some_and(|e|e.next_production > state.grammar.productions.len()) ||
         state.trial.as_ref().is_some_and(|t|t.next_case > state.observations.len() || t.outputs.len() != t.next_case) {
         return Err("E_CHECKPOINT: engineering search cursor".into());
     }
+    if state.priority_profile>1{return Err("E_REVISION: unsupported engineering frontier priority profile".into());}
+    if state.priority_profile==0{
+        // Legacy cursors retain every candidate, trial, observation and seen
+        // term. Only scheduling changes; no previous execution is replayed.
+        for (_,mut nodes) in std::mem::take(&mut state.frontier){
+            while let Some(node)=nodes.pop_front(){state.frontier.entry(completion_priority(&node)?).or_default().push_back(node);}
+        }
+        state.priority_profile=1;
+    }
     Ok(state)
+}
+fn completion_priority(node:&SearchNode)->Result<u64,String>{
+    let mut holes=BTreeMap::new();grammar::holes(&node.body,&mut holes)?;
+    // One production is required for every distinct unresolved hole. Shared
+    // holes are counted once. This lower bound never discards a term and uses
+    // neither fitting outputs nor a desired complete source program.
+    node.cost.checked_add(holes.len() as u64).ok_or_else(||"E_RESOURCE: engineering completion priority".into())
 }
 fn first_hole(value: &Value) -> Result<Option<(String, String, BTreeMap<String, String>)>, String> {
     if let Some((id, kind)) = grammar::hole(value) {
@@ -123,7 +141,7 @@ fn insert(state:&mut Search,mut node:SearchNode)->Result<bool,String>{
     normalize_holes(&mut node.body,&mut BTreeMap::new());
     let identity=digest("control.engineering.partial-program",&node.body)?;
     if !state.seen.insert(identity){return Ok(false);}
-    state.frontier.entry(node.cost).or_default().push_back(node);Ok(true)
+    state.frontier.entry(completion_priority(&node)?).or_default().push_back(node);Ok(true)
 }
 fn take_frontier(state:&mut Search)->Option<SearchNode>{
     let key=*state.frontier.first_key_value()?.0;
@@ -211,9 +229,10 @@ fn rename_inputs(node:&mut Value,correspondences:&BTreeMap<String,String>){
 pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
     let grammar=Grammar::read(required(request,"grammar")?)?;
     let observations=observations(required(request,"observations")?,true)?;
+    let absolute_tolerances=crate::cognition::induction::tolerances(request,&observations)?;
     let mut state=Search{schema:SCHEMA.into(),grammar,observations,source:None,baseline:None,frontier:BTreeMap::new(),expanding:None,
         expanded_nodes:vec![],reconsider:VecDeque::new(),trial:None,retest:VecDeque::new(),
-        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0};
+        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0,absolute_tolerances,priority_profile:1};
     if repair {
         let source=required(request,"program")?.clone();
         analysis::pure_closed(&source)?;
@@ -273,7 +292,10 @@ fn candidate(state:&Search,trial:&Trial)->Result<Value,String>{
         "productionDerivation":trial.node.derivation,"trainingRoots":training_roots,
         "trainingRootScope":"conservative complete acquired-grammar dependency closure and fit observations",
         "fit":{"observations":state.observations.iter().map(|o|o.id.clone()).collect::<Vec<_>>(),"outputs":trial.outputs,
-            "allObservedCasesMatched":true},"acquisitionScope":"observational fit within acquired source grammar",
+            "allObservedCasesMatched":true,"absoluteTolerances":state.absolute_tolerances,
+            "criterion":"exact values unless explicit original measurement tolerances supplied"},"acquisitionScope":"observational fit within acquired source grammar",
+        "attribution":{"external":"generic algorithms, supplied originals/measurements and independent evaluation",
+            "native":"typed scoped composition and observed execution","programNoveltyQualified":false,"noveltyRequiresOriginalArtifactComparison":true},
         "independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false});
     if let Some(source)=&state.source{
         let path=trial.node.repair_path.as_deref().ok_or("E_INVARIANT: source candidate repair point")?;
@@ -309,15 +331,21 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
         used+=1;
         if let Some(mut trial)=state.trial.take(){
             if trial.next_case==state.observations.len(){
-                state.executed=state.executed.checked_add(1).ok_or("E_RESOURCE: engineering execution counter")?;
                 if trial.baseline{
+                    state.executed=state.executed.checked_add(1).ok_or("E_RESOURCE: engineering execution counter")?;
                     let passed=trial.outputs.iter().all(|v|v["matched"]==true);
                     state.baseline=Some(json!({"outputs":trial.outputs,"allObservedCasesMatched":passed,
                         "sourceDigest":digest("control.engineering.source",state.source.as_ref().ok_or("E_INVARIANT: original source")?)?}));
                     if passed{status="already-satisfies-evidence";reason=Value::Null;break;}
                     continue;
                 }
-                let produced=candidate(&state,&trial)?;state.candidates.push(produced.clone());found=Some(produced);
+                let produced=candidate(&state,&trial)?;
+                let needed=resident_bytes(&encode(&state)?)?.saturating_mul(2)
+                    .saturating_add(resident_bytes(&encode(&trial)?)?.saturating_mul(2))
+                    .saturating_add(resident_bytes(&produced)?.saturating_mul(2));
+                if needed>memory{state.trial=Some(trial);reason=json!({"kind":"memory","minimumMemoryBytes":needed});break;}
+                state.executed=state.executed.checked_add(1).ok_or("E_RESOURCE: engineering execution counter")?;
+                state.candidates.push(produced.clone());found=Some(produced);
                 status="candidate";reason=Value::Null;break;
             }
             let observation=&state.observations[trial.next_case];
@@ -330,12 +358,23 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
                 let input=if trial.generated.is_some(){observation.execution_input.as_ref().ok_or("E_CHECKPOINT: constructed program context")?}else{&observation.input};
                 trial.vm=Some(continuation::start(&source,input)?);
             }
+            // Trial outputs, generated programs and deferred/candidate records
+            // can grow independently of frontier insertions. Account for the
+            // actual retained trial before granting its next native execution.
+            resident=resident_bytes(&encode(&state)?)?.saturating_mul(2)
+                .saturating_add(resident_bytes(&encode(&trial)?)?.saturating_mul(2))
+                .saturating_add(resident_bytes(&source)?);
+            if resident>memory{state.trial=Some(trial);reason=json!({"kind":"memory","minimumMemoryBytes":resident});break;}
             let vm_grant=json!({"steps":vm_steps,"memoryBytes":memory.saturating_sub(resident/2).max(memory/4),"primitiveWork":primitive_work});
             let result=continuation::resume(trial.vm.as_ref().unwrap(),&vm_grant,cancel)?;
             state.native_steps=state.native_steps.checked_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0)).ok_or("E_RESOURCE: engineering execution steps")?;
             trial.vm=Some(result["checkpoint"].clone());
             match result["state"].as_str().unwrap_or(""){
-                "suspended"=>{reason=json!({"kind":"execution-grant","program":digest("control.engineering.source",&source)?,"case":observation.id,"detail":result["blocker"]});state.trial=Some(trial);break;},
+                "suspended"=>{
+                    let mut detail=result["blocker"].clone();
+                    for field in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=detail[field].as_u64(){detail[field]=json!(n.saturating_add(resident/2));}}
+                    reason=json!({"kind":"execution-grant","program":digest("control.engineering.source",&source)?,"case":observation.id,"detail":detail});state.trial=Some(trial);break;
+                },
                 "blocked"=>{
                     let detail=result["blocker"]["detail"].as_str().unwrap_or("");
                     if detail.starts_with("E_UNSUPPORTED"){
@@ -363,7 +402,7 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
                             }
                         }
                     }
-                    let matched=result["result"]==observation.output;
+                    let matched=crate::cognition::induction::observed_matches(&result["result"],&observation.output,state.absolute_tolerances.get(&observation.id).copied());
                     trial.outputs.push(json!({"observation":observation.id,"actual":result["result"],"matched":matched,
                         "executionReceipt":result["receipt"],"constructionReceipt":trial.construction_receipt,
                         "constructedProgramSemantics":trial.generated_semantics}));
@@ -416,6 +455,7 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
             "nativeStepsThisGrant":state.native_steps-before_native,"nativeStepsTotal":state.native_steps,"frontierSize":count,
             "deferred":state.deferred.len(),"revision":state.revisions,"lifetimeAllowance":Value::Null},
         "objectiveComplete":false,"independentQualification":false,"canonicalWrite":false});
+    result["searchOrdering"]=json!({"profile":"production-cost-plus-unfilled-holes/1","admissibleCompletionLowerBound":true,"frontierPrunedByHeuristic":false});
     if let Some(candidate)=found{result["candidate"]=candidate;}
     Ok(result)
 }
@@ -425,17 +465,25 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
 /// cases. Existing search and interpreter cursors are not reset.
 pub(crate) fn refine(request:&Value)->Result<Value,String>{
     let mut state=open(required(request,"checkpoint")?)?;
-    let added=observations(required(request,"observations")?,true)?;
+    let added=match request.get("observations"){
+        None=>vec![],Some(Value::Array(rows)) if rows.is_empty()=>vec![],Some(rows)=>observations(rows,true)?
+    };
     let mut ids:BTreeSet<_>=state.observations.iter().map(|v|v.id.clone()).collect();
     let old_len=state.observations.len();
     for row in &added{if !ids.insert(row.id.clone()){return Err("E_EVIDENCE: refinement must add distinct actual observations".into());}}
+    state.absolute_tolerances.extend(crate::cognition::induction::tolerances(request,&added)?);
     state.observations.extend(added);
+    let evidence_added=state.observations.len()>old_len;
+    let mut source_extended=false;
     if let Some(grammar)=request.get("grammar"){
         let next=Grammar::read(grammar)?;
         if next.start!=state.grammar.start||state.grammar.functions.iter().any(|(name,body)|next.functions.get(name)!=Some(body))||next.productions.len()<state.grammar.productions.len()||
-            state.grammar.productions.iter().zip(&next.productions).any(|(p,n)|n.id!=p.id||n.template!=p.template||n.result_type!=p.result_type||n.requires!=p.requires){
+            state.grammar.source_digests.iter().any(|(id,pin)|next.source_digests.get(id)!=Some(pin))||
+            state.grammar.productions.iter().zip(&next.productions).any(|(p,n)|n.id!=p.id||n.template!=p.template||n.result_type!=p.result_type||n.requires!=p.requires||p.source_roots.iter().any(|root|!n.source_roots.contains(root))){
             return Err("E_REVISION: refinement can append productions; source semantics cannot change under a saved search".into());
         }
+        source_extended=next.productions.len()>state.grammar.productions.len()||next.functions.len()>state.grammar.functions.len()||
+            next.source_digests.len()>state.grammar.source_digests.len()||state.grammar.productions.iter().zip(&next.productions).any(|(p,n)|n.source_roots.iter().any(|root|!p.source_roots.contains(root)));
         // Previously exhausted partial terms try only appended productions;
         // their old branches and completed trials are never replayed.
         let old_productions=state.grammar.productions.len();
@@ -457,7 +505,13 @@ pub(crate) fn refine(request:&Value)->Result<Value,String>{
             }
         }
     }
-    for candidate in state.candidates.drain(..){
+    if !source_extended&&!evidence_added{return Err("E_EVIDENCE: refinement requires actual source extension or new observations".into());}
+    let previous_fits=state.candidates.len();
+    // Grammar growth does not require executing any unchanged fitting row.
+    // Existing frozen candidates keep their original program and provenance;
+    // new candidates use the extended dependency closure.
+    let retest=if evidence_added{std::mem::take(&mut state.candidates)}else{vec![]};
+    for candidate in retest{
         let body=candidate["program"]["body"].clone();
         let derivation=serde_json::from_value(candidate["productionDerivation"].clone()).map_err(|e|e.to_string())?;
         let node=SearchNode{body,derivation,cost:0,repair_path:candidate["sourceProposal"]["patch"]["path"].as_str().map(str::to_owned),
@@ -468,9 +522,11 @@ pub(crate) fn refine(request:&Value)->Result<Value,String>{
     if request["retryBlocked"]==true{
         for deferred in state.deferred.drain(..){
             let trial:Trial=serde_json::from_value(deferred["trial"].clone()).map_err(|e|e.to_string())?;
-            if state.trial.is_none(){state.trial=Some(trial);}else{state.frontier.entry(trial.node.cost).or_default().push_back(trial.node);}
+            if state.trial.is_none(){state.trial=Some(trial);}else{state.frontier.entry(completion_priority(&trial.node)?).or_default().push_back(trial.node);}
         }
     }
     Ok(json!({"state":"suspended","checkpoint":seal(&state)?,"oldObservations":old_len,"observations":state.observations.len(),
-        "previousFitsRequireNewEvidence":true,"independentQualification":false}))
+        "previousFitsRequireNewEvidence":evidence_added,"previousFitsRetainedWithoutExecution":if evidence_added{0}else{previous_fits},
+        "previousFitObservationsReplayed":0,"sourceExtended":source_extended,
+        "previousRejectedTrialsRevisited":false,"independentQualification":false}))
 }

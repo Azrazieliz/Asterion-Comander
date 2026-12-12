@@ -1,0 +1,437 @@
+{
+  "schema": "asterion.control.complete-native-suite-host/1",
+  "baseCommit": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+  "sourceRevisionBoundary": "The ancestry commit is not the final tested revision. The source snapshot identifies the actual stable working-tree source. Later commit mapping must preserve this boundary and embedded binary metadata.",
+  "sourceSnapshotBefore": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+  "sourceSnapshotAfter": "95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec",
+  "sourceStableThroughout": true,
+  "qualificationMethod": "Two consecutive disjoint serial target sets cover every ordinary Control unit/integration target, followed by explicit same-library Character JNI tests. No source edits occurred across the three gates.",
+  "ordinaryTargets": 27,
+  "ordinaryPassed": 342,
+  "ordinaryFailed": 0,
+  "ordinaryIgnored": 3,
+  "explicitCharacterPassed": 3,
+  "explicitCharacterFailed": 0,
+  "gateReports": [
+    {
+      "path": "reports/control-native-intelligence/pro02-post-review-native-gate-host.json",
+      "sha256": "b58b46a637b02234100b5ffc021ec47dc96f2cfd13e2227068d2eb46702afa1e"
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-post-review-native-retention-host.json",
+      "sha256": "cccd7d50a0cc8d7c8b05b460fbe17fba6da24bbf9188adc891b6f19451bb3f78"
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-post-review-character-jni-host.json",
+      "sha256": "0f8ed7a8719d3a28f9b481fa49ff2e3d4e9d540e5e83d0d85cffe69516ad4c7a"
+    }
+  ],
+  "targetSummaries": [
+    {
+      "target": "unit",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 76,
+          "failed": 0,
+          "ignored": 3,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "behavioral_induction",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "engineering_roundtrip",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 18,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "intellectual_acquisition",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "language_acquisition",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 28,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "language_corpus",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "scoped_acquisition",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "active_refinement",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "blind_challenge",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "checkpoint_authority",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "cognitive_workspace",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 14,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "continuation_fidelity",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 11,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "evolution_source",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 10,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "foundation_cancellation",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "goal_regression",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "grounded_proof",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 9,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "guarded_competence",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 8,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "integrated_competence",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "java_acquisition",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 12,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "java_comparison",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 19,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "java_guards",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 16,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "java_lowering",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 27,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "reasoning_integration",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 9,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "retention_requalification",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "semantic_alpha_freshness",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "shared_iterative_runtime",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 9,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    },
+    {
+      "target": "wp09_regression",
+      "summaries": [
+        {
+          "status": "ok",
+          "passed": 27,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filteredOut": 0
+        }
+      ],
+      "sourceStable": true
+    }
+  ],
+  "binaries": [
+    {
+      "path": "native/control-intelligence/target/debug/control-kernel",
+      "bytes": 247880608,
+      "sha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93"
+    },
+    {
+      "path": "native/control-intelligence/target/debug/libcontrol_intelligence.so",
+      "bytes": 250247328,
+      "sha256": "3ac39c6481db518b4a50c749e8e023c239bc4c56df9d4e380fd18fbdae36ef3a"
+    }
+  ],
+  "buildCommand": [
+    "cargo",
+    "build",
+    "--locked",
+    "--manifest-path",
+    "native/control-intelligence/Cargo.toml",
+    "--bin",
+    "control-kernel",
+    "--lib"
+  ],
+  "buildExitCode": 0,
+  "sourceImplementationExternal": true,
+  "actualSignedCharacterData": true,
+  "actualJniLibrary": true,
+  "androidExecuted": false,
+  "allPassed": true
+}

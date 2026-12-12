@@ -17,7 +17,7 @@ fn node(index:usize,tokens:&[Token],children:&[Vec<usize>],language:&str,nodes:&
     nodes.push(json!({"id":id,"category":token.category,"features":token.features,"children":edges,"lexeme":format!("{language}:{}:{}",token.category,token.lemma),"lemma":token.lemma,"language":language,"lexicalFeatures":token.features,"lexicalSpan":[token.start,token.end],"spans":spans,"meaning":meaning,"lexicalMeaning":token.lemma,"semanticAlignment":alignment}));
     visiting.remove(&index);Ok((id,meaning,covered))
 }
-pub(super) fn sentence(block:&str,document:&Value,ordinal:usize)->Result<Value,String>{
+fn sentence_original(block:&str,document:&Value,ordinal:usize)->Result<Value,String>{
     let language=text(document,"language")?;let mut original=None;let mut identifier=None;let mut rows=Vec::new();
     for line in block.lines(){if let Some(value)=line.strip_prefix("# text = "){original=Some(value);}else if let Some(value)=line.strip_prefix("# sent_id = "){identifier=Some(value);}else if !line.starts_with('#')&&!line.trim().is_empty(){rows.push(line.split('\t').collect::<Vec<_>>());}}
     let original=original.ok_or("missing-exact-original-sentence-text")?;let identifier=identifier.map(str::to_owned).unwrap_or_else(||format!("sentence-{ordinal}"));let mut tokens=Vec::new();let mut byte_cursor=0usize;
@@ -49,6 +49,14 @@ pub(super) fn sentence(block:&str,document:&Value,ordinal:usize)->Result<Value,S
     let total=original.chars().count();if nodes.last().is_none_or(|n|n["spans"]!=json!([[0,total]])){return Err("source-root-yield-does-not-cover-exact-sentence".into());}
     let interpretation=json!({"kind":"linguistic-dependency-interpretation","language":language,"content":meaning});nodes.push(json!({"id":"utterance","category":"utterance","features":{"language":language},"children":[{"role":"content","id":root}],"lexeme":null,"spans":[[0,total]],"meaning":interpretation}));
     Ok(json!({"id":format!("{}:{identifier}",text(document,"id")?),"sourceWork":text(document,"sourceWork")?,"sourceRoots":document["sourceRoots"],"partition":document["partition"],"language":language,"text":original,"events":[],"tree":{"root":"utterance","nodes":nodes},"sourceDocumentSha256":document["sourceSha256"],"originalSentenceId":identifier,"literalMultiwordTokenGroups":literal_multiword_groups,"annotationAuthority":"external-source-dependency-annotations; world semantics unqualified"}))
+}
+pub(super) fn sentence(block:&str,document:&Value,ordinal:usize)->Result<Value,String>{
+    let row=sentence_original(block,document,ordinal)?;
+    match document["constructionProfile"].as_str(){
+        None|Some("source-tree-v1")=>Ok(row),
+        Some("relational-attachments-v1")=>factorization::factor(&row),
+        _=>Err("E_LANGUAGE_INPUT: unsupported corpus construction profile".into()),
+    }
 }
 pub(super) fn import(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut observations=Vec::new();let mut rejected=Vec::new();let mut documents=Vec::new();

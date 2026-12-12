@@ -10,6 +10,13 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 
 #[path="language/acquisition.rs"] mod acquisition;
+#[path="language/diagnostics.rs"] mod diagnostics;
+#[path="language/abstraction.rs"] mod abstraction;
+#[path="language/grounding.rs"] mod grounding;
+#[path="language/factorization.rs"] mod factorization;
+#[path="language/forms.rs"] mod forms;
+#[path="language/ordering.rs"] mod ordering;
+#[path="language/investigation.rs"] mod investigation;
 #[path="language/bootstrap.rs"] mod bootstrap;
 #[path="language/corpus.rs"] mod corpus;
 #[path="language/generation.rs"] mod generation;
@@ -29,6 +36,12 @@ pub struct Correspondence {
     pub features: Features,
 }
 
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct AttachmentOrder {
+    category:String,language:Option<String>,path:String,before:String,after:String,sources:Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LanguageModel {
@@ -40,6 +53,8 @@ pub struct LanguageModel {
     pub root_categories: Vec<String>,
     pub evidence: Vec<String>,
     pub source_works: Vec<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub attachment_order:Vec<AttachmentOrder>,
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -62,6 +77,11 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
     cancelled(cancel)?;
     match text(request, "operation")? {
         "cognition.language.acquire" => acquire(request, cancel),
+        "cognition.language.diagnose" => diagnostics::diagnose(request,cancel),
+        "cognition.language.generalize" => abstraction::generalize(request,cancel),
+        "cognition.language.ground" => grounding::ground(request,cancel),
+        "cognition.language.investigate" => investigation::investigate(request,cancel),
+        "cognition.language.apply_grounded" => grounding::apply(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),
@@ -88,7 +108,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             "pretrainedModel":false,"generalLanguageQualified":false,"worldFactsAsserted":false,
             "externalEffectsAuthorized":false,"continuationSchema":"asterion.control.language.parse/2","acceptedPredecessorContinuationSchema":"asterion.control.language.parse/1",
             "translationContinuationSchema":"asterion.control.language.translate/1","acquisitionContinuationSchema":"asterion.control.language.learn/1",
-            "inductionBoundary":"atomic WP09 fitting; source ingestion and independent semantic selection retain renewable cursors"
+            "inductionBoundary":"renewable source, aligned-node grammar induction, semantic correspondence and independent selection cursors"
         })),
         _ => Err("E_OPERATION: unknown native language operation".into()),
     }
@@ -206,7 +226,7 @@ const SEMANTIC_CORRESPONDENCE: &str = "controlSemanticCorrespondence";
 /// Pin the acquired semantic correspondence with WP09's feature mechanism.
 /// Different meanings can share one category; an otherwise cheaper surface
 /// must not substitute a different polarity or speech act after composition.
-fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &AtomicBool,retained:u64,memory:u64) -> Result<Value, String> {
+fn native_realize(model: &LanguageModel, mut tree: Value, request: &Value, cancel: &AtomicBool,retained:u64,memory:u64) -> Result<Value, String> {
     let meaning=verify_tree(model,&tree)?;
     let mut grammar = model.grammar.clone();
     if request["text"].as_str().is_some_and(|text|grammar["limits"]["maximumTextBytes"].as_u64().is_some_and(|limit|text.len()as u64>limit)){
@@ -215,6 +235,16 @@ fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &
     if grammar["featureDomains"].get(SEMANTIC_CORRESPONDENCE).is_some() {
         return Err("E_LANGUAGE_MODEL: reserved Control semantic-correspondence feature".into());
     }
+    let full_view=request["referenceFullProofGrammar"]==true;
+    let source_rules=array(&grammar,"rules")?.len();let source_lexemes=array(&grammar,"lexemes")?.len();
+    if !full_view{
+        // Every node already names an independently verified correspondence.
+        // Other rules cannot satisfy that exact feature, and every lexical
+        // node names one acquired paradigm. Their omission changes no proof.
+        let used=array(&tree,"nodes")?.iter().map(|node|text(&node["features"],SEMANTIC_CORRESPONDENCE).map(str::to_owned))
+            .collect::<Result<std::collections::BTreeSet<_>,_>>()?;
+        grammar["rules"].as_array_mut().ok_or("E_LANGUAGE_MODEL: rules")?.retain(|rule|used.contains(rule["id"].as_str().unwrap_or("")));
+    }
     let ids = array(&grammar,"rules")?.iter().map(|r| r["id"].clone()).collect::<Vec<_>>();
     grammar["featureDomains"][SEMANTIC_CORRESPONDENCE] = json!(ids);
     for rule in grammar["rules"].as_array_mut().ok_or("E_LANGUAGE_MODEL: rules")? {
@@ -222,10 +252,19 @@ fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &
         rule["requires"][SEMANTIC_CORRESPONDENCE] = id.clone();
         rule["exports"][SEMANTIC_CORRESPONDENCE] = id;
     }
+    let lexical_forms=forms::anchor(&mut grammar,&mut tree,model,request,cancel,retained,memory)?;
+    if !full_view{
+        let used=array(&tree,"nodes")?.iter().filter_map(|node|node["lexeme"].as_str()).collect::<std::collections::BTreeSet<_>>();
+        grammar["lexemes"].as_array_mut().ok_or("E_LANGUAGE_MODEL: lexemes")?.retain(|lexeme|used.contains(lexeme["id"].as_str().unwrap_or("")));
+    }
+    let proof_view=json!({"scope":if full_view{"full-acquired-grammar-reference"}else{"exact-verified-tree-dependencies"},
+        "acquiredRules":source_rules,"acquiredLexemes":source_lexemes,"retainedRules":array(&grammar,"rules")?.len(),"retainedLexemes":array(&grammar,"lexemes")?.len()});
     grammar["revision"]=json!(digest("control-semantic-realization-view",&grammar)?);
     let mut result=native_reserved("text.realize-grammar",json!({"grammar":grammar,"tree":tree,"events":[]}),request,cancel,retained,Some(memory))?;
     result["acquiredGrammarRevision"]=model.grammar["revision"].clone();
     result["semanticCorrespondencesPinned"]=json!(true);
+    result["lexicalFormReplay"]=json!(lexical_forms);
+    result["proofGrammarView"]=proof_view;
     result["meaning"]=meaning;
     result["acquiredGrammarProfile"]=model.grammar["limits"].clone();
     Ok(result)
@@ -253,6 +292,9 @@ fn verify_tree(model:&LanguageModel,tree:&Value)->Result<Value,String>{
             }
         }
         if children.len()!=array(rule,"children")?.len(){return Err("E_LANGUAGE_PROOF: semantic premise omitted".into());}
+        if !ordering::allows(model,text(rule,"category")?,&features,&correspondence.value,&children){
+            return Err("E_LANGUAGE_PROOF: derivation contradicts fit-observed attachment precedence".into());
+        }
         let lexical=if node["lexeme"].is_null(){None}else{
             let lexeme=text(node,"lexeme")?;let meaning=node.get("controlLexicalMeaning").ok_or("E_LANGUAGE_PROOF: grounded lexical meaning")?;
             if !model.lexical_meanings.get(lexeme).is_some_and(|rows|rows.iter().any(|r|&r.value==meaning)){return Err("E_LANGUAGE_PROOF: lexical meaning has no acquisition evidence".into());}
@@ -302,6 +344,15 @@ fn instantiate(recipe: &Value, children: &BTreeMap<String, Value>, lexical: Opti
         Value::Object(object) if object.len() == 1 && object.get("$lexical") == Some(&Value::Bool(true)) => {
             lexical.cloned().ok_or("E_SEMANTIC_RECIPE: absent lexical meaning".into())
         }
+        Value::Object(object) if object.len() == 1 && object.contains_key("$extend") => {
+            let extension=&object["$extend"];let role=text(extension,"base")?;
+            let mut base=children.get(role).cloned().ok_or("E_SEMANTIC_RECIPE: missing extension base")?;
+            let path=extension["path"].as_str().ok_or("E_SEMANTIC_RECIPE: extension path")?;
+            let key=text(extension,"key")?;let value=instantiate(&extension["value"],children,lexical)?;
+            let target=base.pointer_mut(path).and_then(Value::as_object_mut).ok_or("E_SEMANTIC_RECIPE: extension requires observed object structure")?;
+            if target.contains_key(key){return Err("E_SEMANTIC_RECIPE: relational extension cannot overwrite prior meaning".into());}
+            target.insert(key.into(),value);Ok(base)
+        },
         Value::Object(object) if object.len() == 1 && object.contains_key("$literal") => Ok(object["$literal"].clone()),
         Value::Object(object) => object.iter().map(|(k,v)| Ok((k.clone(), instantiate(v,children,lexical)?)))
             .collect::<Result<serde_json::Map<_,_>,String>>().map(Value::Object),

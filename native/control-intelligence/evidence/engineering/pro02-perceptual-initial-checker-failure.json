@@ -1,0 +1,193 @@
+{
+  "schema": "asterion.control.pro02-perceptual-source-correction/1",
+  "path": "shared/asterion-files/asterion/owned/perceptual_native.py",
+  "beforeSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4",
+  "afterSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+  "baselineSyntaxError": {
+    "line": 229,
+    "message": "closing parenthesis '}' does not match opening parenthesis '(' on line 223"
+  },
+  "nativeSourceFilesParsed": 122,
+  "guardConjuncts": 5,
+  "cases": [
+    {
+      "case": "valid-synthetic-observations",
+      "expectedAcceptance": true,
+      "observed": {
+        "state": "completed",
+        "result": [
+          {
+            "region": 0
+          },
+          {
+            "region": 1
+          }
+        ],
+        "blocker": null,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "c102f3423acffa7cb1e87387f522eda650f6530537c8f62da3876efcccb2ac2e",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 3354,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "afbe8c38058d5f4d860da3f8d31f27eadc5e4a84bda7f96553fcfc7d5e49bfd0",
+          "stepsThisGrant": 126,
+          "totalNativeWork": 3354,
+          "totalSteps": 126,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "passed": true
+    },
+    {
+      "case": "reject-sourceSha256",
+      "expectedAcceptance": false,
+      "observed": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: authenticated-complete-original-region-coverage",
+          "kind": "program"
+        },
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "c102f3423acffa7cb1e87387f522eda650f6530537c8f62da3876efcccb2ac2e",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 217,
+          "remainingFrames": 1,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "97cc3575460bc7bfb6fda7472d2c53f8809982a177541cbcbde05957c8988831",
+          "stepsThisGrant": 21,
+          "totalNativeWork": 217,
+          "totalSteps": 21,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "passed": false
+    },
+    {
+      "case": "reject-sourceExtent",
+      "expectedAcceptance": false,
+      "observed": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: authenticated-complete-original-region-coverage",
+          "kind": "program"
+        },
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "c102f3423acffa7cb1e87387f522eda650f6530537c8f62da3876efcccb2ac2e",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 536,
+          "remainingFrames": 1,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "aee3853b7f498ba80ae976ee1e2c0dc58cb5069ec5f6b01e696c4af547d9321f",
+          "stepsThisGrant": 41,
+          "totalNativeWork": 536,
+          "totalSteps": 41,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "passed": false
+    },
+    {
+      "case": "reject-completeOriginalCoverage",
+      "expectedAcceptance": false,
+      "observed": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: authenticated-complete-original-region-coverage",
+          "kind": "program"
+        },
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "c102f3423acffa7cb1e87387f522eda650f6530537c8f62da3876efcccb2ac2e",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 690,
+          "remainingFrames": 1,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "243ba24cd5c155314ed5bf4df57b83212b63f70d35c914bac070eff2a3bfcba0",
+          "stepsThisGrant": 49,
+          "totalNativeWork": 690,
+          "totalSteps": 49,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "passed": false
+    },
+    {
+      "case": "reject-regions",
+      "expectedAcceptance": false,
+      "observed": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: authenticated-complete-original-region-coverage",
+          "kind": "program"
+        },
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "c102f3423acffa7cb1e87387f522eda650f6530537c8f62da3876efcccb2ac2e",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 1087,
+          "remainingFrames": 1,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "dfdd90c2e59e3681a7f68563e176cd54aa950b8fc2c4cd64b8e30268ee984231",
+          "stepsThisGrant": 61,
+          "totalNativeWork": 1087,
+          "totalSteps": 61,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "passed": false
+    },
+    {
+      "case": "reject-regions",
+      "expectedAcceptance": false,
+      "observed": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: authenticated-complete-original-region-coverage",
+          "kind": "program"
+        },
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "c102f3423acffa7cb1e87387f522eda650f6530537c8f62da3876efcccb2ac2e",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 2982,
+          "remainingFrames": 1,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "8d702f1c9b0286874c57141f3f8f3b599d6daba25d00791b98d0249104d58a75",
+          "stepsThisGrant": 122,
+          "totalNativeWork": 2982,
+          "totalSteps": 122,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "passed": false
+    }
+  ],
+  "passed": false,
+  "kernelSha256": "1f265ab031d2d5c4f22df9b45590d68f3a43eb4c988d594b4103b69100230709",
+  "attribution": "External Pro02 inspection and one-parenthesis source correction; actual source-derived assertion executed by native Control",
+  "observations": "synthetic guard inputs; no original image measurements or sensor execution claimed",
+  "wholeModuleImportQualified": false,
+  "wholeModuleImportBlocker": "optional torch dependency is absent; the exact pure constructor closure is tested independently",
+  "evaluatorDefect": "Initial checker misclassified the correct native blocked/program predicate rejection. Later checker checks this exact rejection state/code; neither native outcomes nor criteria changed."
+}

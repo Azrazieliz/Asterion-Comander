@@ -1,7 +1,6 @@
 //! Renewable original-source ingestion and independent semantic selection.
-//! WP09 grammar/semantic fitting remains one checked atomic stage. A resource
-//! failure preserves all earlier source work, but does not claim that the
-//! internal induction frontier was retained.
+//! Grammar and semantic induction retain node/rule cursors and exact learned
+//! structures. A primitive failure retries only the uncommitted transition.
 use super::*;
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -12,6 +11,12 @@ struct State {
     observations:Vec<Value>,source_documents:Vec<Value>,unresolved_alignments:Vec<Value>,
     acquisition:Option<Value>,selection_cursor:usize,selection_checkpoint:Option<Value>,selection:Vec<Value>,
     source_observations:usize,induction_attempts:u64,total_work:u64,state_digest:String,
+    #[serde(default)] grammar_fit:Option<asterion_store::native_program::linguistic_acquisition::GrammarFit>,
+    #[serde(default)] meaning_fit:Option<acquisition::MeaningFit>,
+    #[serde(default)] native_fit:Option<Value>,
+    #[serde(default)] native_work:u64,
+    #[serde(default)] committed_induction_steps:u64,
+    #[serde(default)] native_admission:Value,
 }
 fn bytes<T:Serialize>(value:&T)->Result<u64,String>{Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(256))}
 fn seal(state:&mut State)->Result<(),String>{state.state_digest.clear();state.state_digest=digest("control-language-learning-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())}
@@ -22,7 +27,7 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let documents=request.get("documents");let observations=request.get("observations");
     if documents.is_some()==observations.is_some(){return Err("E_LANGUAGE_INPUT: exactly one original documents or aligned observations sequence".into());}
     let sources=documents.or(observations).and_then(Value::as_array).ok_or("E_LANGUAGE_INPUT: source sequence")?;
-    // Admission maxima may be enlarged while an atomic fit is pending. Source
+    // Trusted admission maxima may be enlarged while a fit is pending. Source
     // identities, partition requirements, fit choices and acceptance criteria
     // remain pinned; physical maxima are not a lifetime capability ceiling.
     let mut criteria=request["policy"].clone();let fields=criteria.as_object_mut().ok_or("E_LANGUAGE_INPUT: acquisition policy")?;
@@ -34,7 +39,7 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let expected=state.state_digest.clone();seal(&mut state)?;if expected!=state.state_digest{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: corrupted serialized computation".into());}state
     }else{State{schema:"asterion.control.language.learn/1".into(),input_digest:identity,phase:"sources".into(),source_cursor:0,byte_offset:0,sentence_ordinal:0,document_open:false,
         observations:Vec::new(),source_documents:Vec::new(),unresolved_alignments:Vec::new(),acquisition:None,selection_cursor:0,selection_checkpoint:None,selection:Vec::new(),
-        source_observations:0,induction_attempts:0,total_work:0,state_digest:String::new()}};
+        source_observations:0,induction_attempts:0,total_work:0,state_digest:String::new(),grammar_fit:None,meaning_fit:None,native_fit:None,native_work:0,committed_induction_steps:0,native_admission:Value::Null}};
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut resident=bytes(&state)?.saturating_add(bytes(sources)?).saturating_add(65536);let mut consumed=0u64;let mut suspension=None;let mut diagnostic=None;
     if resident>memory{suspension=Some("memory");}
@@ -73,13 +78,51 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 state.byte_offset=next;state.sentence_ordinal+=1;resident+=extra;charge(&mut state,&mut consumed,1)?;
             },
             "induction"=>{
+                let limits=request.get("limits").map(|v|serde_json::from_value::<Limits>(v.clone())).transpose().map_err(|e|e.to_string())?.unwrap_or_default();
+                let primitive=request["grant"]["primitiveWork"].as_u64().unwrap_or(limits.work);
+                let available=memory.saturating_sub(resident);
+                let mut numerical=asterion_store::owned_inference::Budget::new(available,primitive);
+                let rows=json!(state.observations);
+                if state.grammar_fit.is_none(){
+                    state.induction_attempts=state.induction_attempts.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: induction attempt receipt")?;
+                    match asterion_store::native_program::linguistic_acquisition::GrammarFit::start(&rows,&request["policy"],&mut numerical,cancel){
+                        Ok(fit)=>state.grammar_fit=Some(fit),
+                        Err(error)=>{let error=error.to_string();if physical(&error){state.native_work=state.native_work.saturating_add(numerical.work);diagnostic=Some(error);suspension=Some("induction-resource");break;}return Err(error);}
+                    }
+                }
+                let fit=state.grammar_fit.as_mut().unwrap();let before=fit.total_steps;
+                let advanced=fit.advance(&rows,&request["policy"],work-consumed,&mut numerical,cancel);
+                let used=fit.total_steps-before;
+                state.committed_induction_steps=state.committed_induction_steps.checked_add(used).ok_or("E_LANGUAGE_RESOURCE: induction progress overflow")?;
+                state.native_work=state.native_work.checked_add(numerical.work).ok_or("E_LANGUAGE_RESOURCE: native work count")?;
+                state.native_admission=json!({"work":primitive,"memoryBytes":available,"observedWork":numerical.work,"totalObservedWork":state.native_work,
+                    "peakWorkspaceBytes":numerical.peak_bytes,"retainedEstimateBytes":resident,"source":"renewable native fitting grant"});
+                charge(&mut state,&mut consumed,used)?;
+                resident=bytes(&state)?.saturating_add(bytes(sources)?).saturating_add(65536);
+                if let Err(error)=advanced{let error=error.to_string();if physical(&error){diagnostic=Some(error);suspension=Some("induction-resource");break;}return Err(error);}
+                if state.grammar_fit.as_ref().unwrap().phase=="done"{
+                    state.native_fit=Some(state.grammar_fit.as_ref().unwrap().result(&request["policy"]).map_err(|e|e.to_string())?);
+                    state.grammar_fit=None;state.meaning_fit=Some(acquisition::MeaningFit::default());state.phase="semantics".into();
+                    resident=bytes(&state)?.saturating_add(bytes(sources)?).saturating_add(65536);
+                }
+            },
+            "semantics"=>{
+                let meaning=state.meaning_fit.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: semantic fit state")?;
+                let fitted=state.native_fit.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: native grammar")?;
+                if meaning.row_cursor<state.observations.len(){
+                    let mut next=meaning.clone();next.step(&state.observations,&fitted["grammar"],cancel)?;
+                    let required=resident.saturating_sub(bytes(meaning)?).saturating_add(bytes(&next)?);
+                    if required>memory{suspension=Some("memory");break;}
+                    state.meaning_fit=Some(next);resident=required;charge(&mut state,&mut consumed,1)?;continue;
+                }
+                let model=meaning.clone().finish(&state.observations,fitted["grammar"].clone())?;
                 let mut fit=request.clone();fit.as_object_mut().unwrap().remove("checkpoint");fit["observations"]=json!(state.observations);fit["evaluateSemanticSelection"]=json!(false);
-                state.induction_attempts=state.induction_attempts.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: induction attempt receipt")?;charge(&mut state,&mut consumed,1)?;
-                let acquired=match acquisition::acquire_reserved(&fit,cancel,resident,Some(memory)){Ok(result)=>result,Err(error)if physical(&error)=>{diagnostic=Some(error);suspension=Some("atomic-induction-resource");break;},Err(error)=>return Err(error)};
+                let mut acquired=acquisition::complete_acquisition(&fit,fitted,model,cancel)?;acquired["nativeAdmission"]=state.native_admission.clone();
                 let selection=state.observations.iter().filter(|row|row["partition"]=="selection").cloned().collect::<Vec<_>>();
-                let next=resident.saturating_sub(bytes(&state.observations)?).saturating_add(bytes(&selection)?).saturating_add(bytes(&acquired)?);
-                if next>memory{suspension=Some("atomic-induction-result-admission");break;}
-                state.observations=selection;state.acquisition=Some(acquired);state.phase="selection".into();resident=next;
+                let next=resident.saturating_sub(bytes(&state.observations)?).saturating_sub(bytes(meaning)?).saturating_sub(bytes(fitted)?).saturating_add(bytes(&selection)?).saturating_add(bytes(&acquired)?);
+                if next>memory{suspension=Some("memory");break;}
+                state.observations=selection;state.acquisition=Some(acquired);state.meaning_fit=None;state.native_fit=None;state.phase="selection".into();resident=next;
+                charge(&mut state,&mut consumed,1)?;
             },
             "selection"=>{
                 if state.selection_cursor>=state.observations.len(){state.phase="done".into();continue;}
@@ -107,16 +150,16 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let semantic_exact=complete&&!state.selection.is_empty()&&state.selection.iter().all(|row|row["exact"]==true);
     let status=if !complete{"suspended"}else if surface_state=="fitted"&&semantic_exact{"fitted"}else{"unresolved"};
     let progress=json!({"grantWork":consumed,"totalWork":state.total_work,"sourceCursor":state.source_cursor,"sourceByteOffset":state.byte_offset,
-        "importedObservations":state.source_observations,"selectionCursor":state.selection_cursor,"inductionAttempts":state.induction_attempts,"residentEstimateBytes":resident});
+        "importedObservations":state.source_observations,"selectionCursor":state.selection_cursor,"inductionAttempts":state.induction_attempts,"committedInductionSteps":state.committed_induction_steps,"grammarPhase":state.grammar_fit.as_ref().map(|fit|fit.phase.clone()),"residentEstimateBytes":resident});
     let model=if complete{acquired.map(|v|v["model"].clone()).unwrap_or(Value::Null)}else{Value::Null};
     let surface=if complete{acquired.map(|v|v["surfaceSelection"].clone()).unwrap_or(Value::Null)}else{Value::Null};
     let checkpoint=if complete{Value::Null}else{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?};
-    let admission_reason=match suspension{Some("atomic-induction-resource"|"selection-resource")=>Some("primitive-grant"),Some("atomic-induction-result-admission")=>Some("memory"),_=>suspension};
+    let admission_reason=match suspension{Some("induction-resource"|"selection-resource")=>Some(if diagnostic.as_deref().is_some_and(|error|error.contains("memory")){"memory"}else if diagnostic.as_deref().is_some_and(|error|error.starts_with("E_CANCELLED")){"cancelled"}else{"primitive-grant"}),_=>suspension};
     Ok(json!({"state":status,"phase":state.phase,"model":model,"checkpoint":checkpoint,"progress":progress,"suspension":suspension,"reason":admission_reason,"diagnostic":diagnostic,"policyBoundary":policy_boundary(diagnostic.as_deref()),
         "surfaceSelectionState":surface_state,"surfaceSelection":surface,"semanticSelection":state.selection,"semanticSelectionExact":semantic_exact,
         "sourceDocuments":state.source_documents,"unresolvedAlignments":state.unresolved_alignments,
         "selectionParametersUpdated":false,"generalLanguageQualified":false,"worldFactsAsserted":false,"rawTextUnderstood":false,
-        "inductionBoundary":{"atomic":true,"internalInductionCheckpoint":false,"resourceFailureRetainsPriorSourceWork":true,"nativeAdmission":state.acquisition.as_ref().map(|value|value["nativeAdmission"].clone()),
-            "workAccounting":"source and selection transitions; induction is one indivisible stage separately admitted by native limits"},
+        "inductionBoundary":{"atomic":false,"internalInductionCheckpoint":true,"semanticInductionCheckpoint":true,"minimumCommitUnit":"one aligned node, rule, or independent surface comparison","resourceFailureRetainsPriorSourceWork":true,"nativeAdmission":state.native_admission,
+            "committedInductionSteps":state.committed_induction_steps,"nativeWork":state.native_work,"workAccounting":"source, grammar-node, semantic-node and selection transitions; native primitive work separately accounted"},
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
 }

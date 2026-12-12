@@ -1,0 +1,110 @@
+{
+  "schema": "asterion.control.pro02-source-scheduler-comparison/1",
+  "claim": "generic completion-lower-bound ordering preserves candidate behavior and reduces unnecessary partial expansion",
+  "externalCandidateSelection": false,
+  "externallyPrunedFrontier": false,
+  "timingComparisonClaimed": false,
+  "candidateProgramDigest": "fedea3984c5dc998a6039302ecb976277cda7804645fac24fb8828fb4f62a543",
+  "sourceGrammarIdentical": true,
+  "fitObservationsIdentical": true,
+  "candidateProgramIdentical": true,
+  "independentCasesIdentical": true,
+  "legacy": {
+    "kernelSha256": "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28",
+    "expanded": 2848,
+    "executed": 65,
+    "rejected": 64,
+    "frontierAtCandidate": 12313,
+    "nativeSteps": 811,
+    "initialMemoryGrantBytes": 536870912,
+    "initialMemoryBoundaryObserved": true,
+    "successfulRenewedMemoryGrantBytes": 2147483648
+  },
+  "freshPriority": {
+    "kernelSha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93",
+    "expanded": 67,
+    "executed": 65,
+    "rejected": 64,
+    "frontierAtCandidate": 88,
+    "nativeSteps": 811,
+    "successfulMemoryGrantBytes": 536870912,
+    "ordering": {
+      "admissibleCompletionLowerBound": true,
+      "frontierPrunedByHeuristic": false,
+      "profile": "production-cost-plus-unfilled-holes/1"
+    }
+  },
+  "actualLegacyBoundaryMigration": {
+    "verification": {
+      "allPriorFrontierNodesRetained": true,
+      "allPriorSeenTermsRetained": true,
+      "observationsUnchanged": true,
+      "priorExecutionsUnchanged": true,
+      "priorRejectionsUnchanged": true,
+      "priorNativeStepsUnchanged": true,
+      "priorFrontierNodes": 6000,
+      "priorityProfile": 1,
+      "receipt": {
+        "deferred": 0,
+        "executedThisGrant": 0,
+        "executedTotal": 18,
+        "expandedThisGrant": 0,
+        "expandedTotal": 1364,
+        "frontierSize": 6001,
+        "invalid": 0,
+        "lifetimeAllowance": null,
+        "nativeStepsThisGrant": 0,
+        "nativeStepsTotal": 146,
+        "rejected": 18,
+        "revision": 44,
+        "schedulingStepsThisGrant": 1
+      },
+      "searchOrdering": {
+        "admissibleCompletionLowerBound": true,
+        "frontierPrunedByHeuristic": false,
+        "profile": "production-cost-plus-unfilled-holes/1"
+      }
+    },
+    "totalExpanded": 1365,
+    "additionalExpandedAfterRetainedBoundary": 1,
+    "independentPassed": 12
+  },
+  "connectedOriginalSource": {
+    "fitCases": 3,
+    "independentCases": 12,
+    "independentPassed": 12,
+    "sourceGapObserved": true,
+    "processRestarts": 1,
+    "priorBehavioralCursorExactlyRetained": true,
+    "scopeSelectedFromSource": true,
+    "wholeProcedureRetainedDuringConstruction": false,
+    "reuseContainsAssessedProcedure": true,
+    "leakedSourceRejected": true,
+    "dependentCompetenceInvalidated": true
+  },
+  "assessmentAccounting": {
+    "distinctAssessmentInputs": 12,
+    "replayedAcrossPaths": true,
+    "independentLabelsSuppliedToSearch": false,
+    "notANewGeneralizationEstimate": true
+  },
+  "scope": "one actual original-source procedure; not general engineering, algorithmic novelty, unrestricted Python or frontier qualification",
+  "artifacts": [
+    {
+      "path": "pro02-scoped-source-reuse.json",
+      "sha256": "eaaa420564b801ffd5d52fc4c2fde90e5584b791fab0a683b3690ca1b741dcc8"
+    },
+    {
+      "path": "pro02-scoped-source-reuse-priority.json",
+      "sha256": "a3535154087b9b976c4464ad2c262820ed2eac20d5689f6ea14af76ea130dbe8"
+    },
+    {
+      "path": "pro02-scoped-source-migration.json",
+      "sha256": "871d3cb6b03707c4bf932ac1cbe5c127647cebb1dd736eb25b7658caffa83c81"
+    },
+    {
+      "path": "pro02-connected-original-source.json",
+      "sha256": "8c2c73c712ecdd82d59d03c7d648b4033aec3ddbff3babcbdcff5666c77e418d"
+    }
+  ]
+}

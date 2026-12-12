@@ -89,6 +89,9 @@ struct Chart<'a> {
     roots: Vec<String>,
     lexicon: Vec<LexicalChoice>,
     unsupported: Vec<String>,
+    rule_index:BTreeMap<String,Vec<usize>>,
+    lexical_index:BTreeMap<(String,u8),Vec<usize>>,
+    indexed_scans:bool,
 }
 
 #[derive(Default)]
@@ -271,9 +274,12 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             }
         },
         Task::Seed{category,position,cursor}=>{
-            if *cursor>=chart.rules.len(){return Ok(out);}
-            out.tasks.push(Task::Seed{category:category.clone(),position:*position,cursor:cursor+1});
-            seed_rule(chart,state,&mut out,category,*position,*cursor)?;
+            let selected=if chart.indexed_scans{
+                chart.rule_index.get(category).and_then(|indices|indices.get(indices.partition_point(|index|index<cursor))).copied()
+            }else{(*cursor<chart.rules.len()).then_some(*cursor)};
+            let Some(selected)=selected else{return Ok(out);};
+            out.tasks.push(Task::Seed{category:category.clone(),position:*position,cursor:selected+1});
+            seed_rule(chart,state,&mut out,category,*position,selected)?;
         },
         Task::SeedSpecific{category,position,rule}=>seed_rule(chart,state,&mut out,category,*position,*rule)?,
         Task::Item(item)=>{
@@ -316,9 +322,14 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             next.position=*cursor;next.segment_origin=Some(*cursor);next.dot=0;enqueue(&mut out,state,next)?;
         },
         Task::Lexical{item,cursor}=>{
-            let Some(choice)=chart.lexicon.get(*cursor)else{return Ok(out);};
-            out.tasks.push(Task::Lexical{item:item.clone(),cursor:cursor+1});
             let rule=&chart.rules[item.rule];
+            let selected=if chart.indexed_scans{
+                chart.input.as_bytes().get(item.position).and_then(|first|chart.lexical_index.get(&(rule["category"].as_str().unwrap_or("").to_owned(),*first)))
+                    .and_then(|indices|indices.iter().skip(indices.partition_point(|index|index<cursor)).find(|&&index|chart.input.get(item.position..).is_some_and(|tail|tail.starts_with(&chart.lexicon[index].text)))).copied()
+            }else{(*cursor<chart.lexicon.len()).then_some(*cursor)};
+            let Some(selected)=selected else{return Ok(out);};
+            let choice=&chart.lexicon[selected];
+            out.tasks.push(Task::Lexical{item:item.clone(),cursor:selected+1});
             if rule["category"]!=choice.category || chart.language.is_some_and(|l|l!=choice.language)||
                 !chart.input.get(item.position..).is_some_and(|s|s.starts_with(&choice.text)){return Ok(out);}
             let mut next=item.clone();
@@ -366,6 +377,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let child_meanings=item.children.iter().map(|(role,index)|{
                 Ok((role.clone(),state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: meaning dependency")?.meaning.clone()))
             }).collect::<Result<BTreeMap<_,_>,String>>()?;
+            if !ordering::allows(chart.model,text(rule,"category")?,&features,&correspondence.value,&child_meanings){return Ok(out);}
             let meaning=instantiate(&correspondence.value,&child_meanings,item.lexical_meaning.as_ref())?;
             let mut segments=item.segments.clone();if !segments.is_empty(){segments.push((item.segment_origin.unwrap_or(item.origin),item.position));}
             let mut identity=json!({"category":rule["category"],"start":item.origin,"end":item.position,"features":features,"meaning":meaning});
@@ -383,6 +395,33 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
 
 fn bytes<T:Serialize>(value:&T)->Result<u64,String>{
     Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len() as u64).saturating_mul(4).saturating_add(256))
+}
+
+/// A successful derivation can contain only acquired lexical forms and rule
+/// literals. A byte absent from every such terminal proves impossibility before
+/// exploring a large ambiguous prefix. Overlapping matches are essential: a
+/// later occurrence can be the one selected by a valid composition.
+fn terminal_gaps(chart:&Chart,cancel:&AtomicBool)->Result<Vec<(usize,usize)>,String>{
+    let mut covered=vec![false;chart.input.len()];
+    let mut mark=|surface:&str|{
+        if surface.is_empty(){return;}
+        let mut origin=0;
+        while origin<chart.input.len(){
+            let Some(relative)=chart.input[origin..].find(surface)else{break;};let start=origin+relative;
+            covered[start..start+surface.len()].fill(true);
+            origin=start+chart.input[start..].chars().next().unwrap().len_utf8();
+        }
+    };
+    for choice in &chart.lexicon{cancelled(cancel)?;if !chart.language.is_some_and(|language|choice.language!=language){mark(&choice.text);}}
+    for rule in chart.rules{cancelled(cancel)?;for segment in array(rule,"segments")?{for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: terminal yield")?{
+        if let Some(literal)=atom["text"].as_str(){mark(literal);}
+    }}}
+    let mut gaps=Vec::new();let mut start=None;
+    for(index,character)in chart.input.char_indices(){
+        if !covered[index]&&!character.is_whitespace(){if start.is_none(){start=Some(index);}}
+        else if let Some(first)=start.take(){gaps.push((first,index));}
+    }
+    if let Some(first)=start{gaps.push((first,chart.input.len()));}Ok(gaps)
 }
 
 fn seal(state:&mut Checkpoint)->Result<(),String>{
@@ -414,7 +453,7 @@ fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[Stri
         verification_cursor:0,verified:BTreeMap::new(),state_digest:String::new()})
 }
 
-fn reconstruct(model:&LanguageModel,nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
+fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
     if !visiting.insert(index){return Err("E_LANGUAGE_CHECKPOINT: cyclic parse derivation".into());}
     let node=nodes.get(index).ok_or("E_LANGUAGE_CHECKPOINT: parse identity")?;
     let rule=array(&model.grammar,"rules")?.get(node.rule).ok_or("E_LANGUAGE_CHECKPOINT: parse rule")?;
@@ -422,19 +461,28 @@ fn reconstruct(model:&LanguageModel,nodes:&[Node],index:usize,out:&mut Vec<Value
     let mut edges=Vec::new();let mut meanings=BTreeMap::new();
     for(role,child)in &node.children{
         if *child>=index{return Err("E_LANGUAGE_CHECKPOINT: parse dependency must precede its parent".into());}
-        let(id,meaning)=reconstruct(model,nodes,*child,out,visiting)?;edges.push(json!({"role":role,"id":id}));meanings.insert(role.clone(),meaning);
+        let(id,meaning)=reconstruct(model,lexicon,nodes,*child,out,visiting)?;edges.push(json!({"role":role,"id":id}));meanings.insert(role.clone(),meaning);
     }
     if let Some(lexeme)=&node.lexeme{
         if !model.lexical_meanings.get(lexeme).is_some_and(|rows|rows.iter().any(|r|Some(&r.value)==node.lexical_meaning.as_ref())){
             return Err("E_LANGUAGE_CHECKPOINT: invented lexical meaning".into());
         }
     }
+    let selected_form=match(&node.lexeme,&node.form){
+        (Some(lexeme),Some(form))=>{
+            let choice=lexicon.iter().find(|choice|choice.lexeme==*lexeme&&choice.form==*form&&Some(&choice.meaning)==node.lexical_meaning.as_ref())
+                .ok_or("E_LANGUAGE_CHECKPOINT: selected lexical form has no acquired evidence")?;
+            json!({"id":choice.form,"features":choice.features,"text":choice.text})
+        },
+        (None,None)=>Value::Null,
+        _=>return Err("E_LANGUAGE_CHECKPOINT: lexical identity and selected form must agree".into()),
+    };
     let meaning=instantiate(&correspondence.value,&meanings,node.lexical_meaning.as_ref())?;
     if meaning!=node.meaning{return Err("E_LANGUAGE_CHECKPOINT: semantic replay mismatch".into());}
     let id=format!("node-{}",out.len());
     let mut features=node.features.clone();features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
     out.push(json!({"id":id,"category":node.category,"features":features,"children":edges,"lexeme":node.lexeme,"event":null,
-        "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning}));
+        "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning,"controlLexicalForm":selected_form}));
     visiting.remove(&index);Ok((id,meaning))
 }
 
@@ -452,13 +500,36 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let input_digest=digest("control-language-input",&json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features}))?;
     let unsupported=validate_inverse(rules)?;
-    let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon:lexical_choices(&model,request,cancel)?,unsupported};
+    let lexicon=lexical_choices(&model,request,cancel)?;
+    let mut rule_index=BTreeMap::<String,Vec<usize>>::new();let mut lexical_index=BTreeMap::<(String,u8),Vec<usize>>::new();
+    for(index,rule)in rules.iter().enumerate(){rule_index.entry(text(rule,"category")?.into()).or_default().push(index);}
+    for(index,choice)in lexicon.iter().enumerate(){if !language.is_some_and(|lang|lang!=choice.language){
+        if let Some(first)=choice.text.as_bytes().first(){lexical_index.entry((choice.category.clone(),*first)).or_default().push(index);}
+    }}
+    let index_bytes=rule_index.values().map(|v|v.capacity()as u64*8+128).sum::<u64>()+lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
+    let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
+        indexed_scans:request["referenceLinearScans"]!=true};
     let mut state=checkpoint(request,&input_digest,&model,&chart.roots)?;
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
+    let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
     let mut consumed=0u64;let mut suspension=None;
     if resident>memory{suspension=Some("memory");}
+    if suspension.is_none()&&work>0&&resident.saturating_add(input.len()as u64)<=memory{
+        let gaps=terminal_gaps(&chart,cancel)?;
+        if !gaps.is_empty(){
+            if !state.verified.is_empty(){return Err("E_LANGUAGE_INVARIANT: verified surface contains no acquired terminal cover".into());}
+            return Ok(json!({"state":if chart.unsupported.is_empty(){"unresolved"}else{"incomplete-profile"},"interpretations":[],"checkpoint":null,"suspension":null,
+                "verificationDiagnostic":null,"policyBoundary":null,"completeSearch":chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
+                "completionProof":{"kind":"uncovered-acquired-terminal-bytes","byteSpans":gaps,"expectedMeaningAccessed":false,
+                    "reason":"every possible acquired derivation is a composition of these same literal and lexical terminal yields"},
+                "progress":{"grantWork":1,"totalWork":state.total_work.saturating_add(1),"chartEntries":state.nodes.len(),"pendingTransitions":0,
+                    "verificationCursor":state.verification_cursor,"residentEstimateBytes":resident.saturating_add(input.len()as u64)},
+                "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
+                "scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
+                "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}));
+        }
+    }
     while suspension.is_none()&&!state.agenda.is_empty(){
         if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
         if consumed>=work{suspension=Some("work");break;}
@@ -485,7 +556,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if node.start!=0||node.end!=input.len()||!node.segments.is_empty()||!chart.roots.contains(&node.category){
                 state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
             }
-            let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
+            let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&chart.lexicon,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
             let tree=json!({"root":root,"nodes":tree_nodes});
             let replay=match native_realize(&model,tree.clone(),request,cancel,resident,memory){
                 Ok(replay)=>replay,
@@ -498,7 +569,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
             let key=digest("control-language-meaning",&meaning)?;
             let result=json!({"meaning":meaning,"tree":tree,"evidence":node.evidence,"cost":node.cost,
-                "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
+                "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"lexicalFormReplay":replay["lexicalFormReplay"],"proofGrammarView":replay["proofGrammarView"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
             if state.verified.get(&key).is_none_or(|old|old["cost"].as_u64().unwrap_or(u64::MAX)>node.cost){
                 let replacement=bytes(&result)?;let previous=state.verified.get(&key).map(bytes).transpose()?.unwrap_or(0);
                 if resident.saturating_sub(previous).saturating_add(replacement)>memory{suspension=Some("memory");break;}
@@ -513,7 +584,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let checkpoint_value=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
     Ok(json!({"state":status,"interpretations":state.verified.values().collect::<Vec<_>>(),"checkpoint":checkpoint_value,
         "suspension":suspension,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),"completeSearch":complete&&chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
-        "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained",
+        "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained","scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
         "progress":{"grantWork":consumed,"totalWork":state.total_work,"chartEntries":state.nodes.len(),"pendingTransitions":state.agenda.len(),"verificationCursor":state.verification_cursor,"residentEstimateBytes":resident},
         "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))

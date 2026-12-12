@@ -29,6 +29,12 @@ fn seal<T:Serialize>(state:&T,domain:&str)->Result<Value,String>{
 fn verify(value:&Value,domain:&str)->Result<(),String>{
     if value["digest"]!=digest(domain,&value["state"])?{return Err("E_INTEGRITY: independent experiment checkpoint".into());}Ok(())
 }
+fn reserve_blocker(mut blocker:Value,reserved:u64)->Value{
+    for field in ["minimumMemoryBytes","requestedMemoryBytes"]{
+        if let Some(bytes)=blocker[field].as_u64(){blocker[field]=json!(bytes.saturating_add(reserved));}
+    }
+    blocker
+}
 
 pub fn start_evaluation(request:&Value)->Result<Value,String>{
     let source=if let Some(candidate)=request.get("candidate"){required(candidate,"program")?}else{required(request,"program")?};
@@ -74,10 +80,10 @@ pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Res
         state.total_steps=state.total_steps.checked_add(actual["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0)).ok_or("E_RESOURCE: evaluator work counter")?;
         state.vm=Some(actual["checkpoint"].clone());used+=1;
         match actual["state"].as_str().unwrap_or(""){
-            "suspended"=>{blocker=actual["blocker"].clone();break;},
+            "suspended"=>{blocker=reserve_blocker(actual["blocker"].clone(),resident/2);break;},
             "blocked"=>{
                 if actual["blocker"]["detail"].as_str().is_some_and(|s|s.starts_with("E_UNSUPPORTED")){
-                    blocker=actual["blocker"].clone();break;
+                    blocker=reserve_blocker(actual["blocker"].clone(),resident/2);break;
                 }
                 state.results.push(json!({"observation":row.id,"sourceRoot":row.source_root,"partition":row.partition,
                     "passed":false,"error":actual["blocker"],"receipt":actual["receipt"]}));
@@ -148,7 +154,7 @@ pub(crate) fn discriminate(request:&Value,cancel:&AtomicBool)->Result<Value,Stri
         let actual=continuation::resume(state.vm.as_ref().unwrap(),&json!({"steps":grant["executionSteps"].as_u64().unwrap_or(512),
             "memoryBytes":memory.saturating_sub(resident/2).max(memory/4),"primitiveWork":grant["primitiveWork"].as_u64().unwrap_or(1_000_000)}),cancel)?;
         state.total_steps+=actual["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0);state.vm=Some(actual["checkpoint"].clone());used+=1;
-        if actual["state"]=="suspended"{blocker=actual["blocker"].clone();break;}
+        if actual["state"]=="suspended"{blocker=reserve_blocker(actual["blocker"].clone(),resident/2);break;}
         if actual["state"]=="completed"{state.current.push(json!({"result":actual["result"]}));}
         else{state.current.push(json!({"error":actual["blocker"]}));}
         state.candidate+=1;state.vm=None;

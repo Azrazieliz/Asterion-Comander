@@ -1,0 +1,236 @@
+{
+  "schema": "asterion.control.engineering-evidence-archives/1",
+  "encoding": "gzip",
+  "gzipMtime": 0,
+  "gzipFilename": "",
+  "compressionLevel": 9,
+  "originalBytesRecoverable": true,
+  "artifacts": [
+    {
+      "sourcePath": "pro02-connected-original-source-restarted.checkpoint.json",
+      "archivePath": "pro02-connected-original-source-restarted.checkpoint.json.gz",
+      "sourceSha256": "c75badfa2947b07c713d6771fc19a7f41e0c143114464403d77bd08f61280109",
+      "archiveSha256": "e6d3c9f6e5bfe046946c6337c44e63fbfe7aab04430f15662a32f535406facf2",
+      "sourceBytes": 382812,
+      "archiveBytes": 23365
+    },
+    {
+      "sourcePath": "pro02-connected-original-source-restarted.events.jsonl",
+      "archivePath": "pro02-connected-original-source-restarted.events.jsonl.gz",
+      "sourceSha256": "512b16be95b1d45011c9e8e7eee5c6b194a3610065d24d9b0f3780eaf673fdab",
+      "archiveSha256": "17325c972f61fdbda699c177673455c44e06d3c48d15555df04d4ed1777fa675",
+      "sourceBytes": 3155,
+      "archiveBytes": 627
+    },
+    {
+      "sourcePath": "pro02-connected-original-source.assessed-cycle.checkpoint.json",
+      "archivePath": "pro02-connected-original-source.assessed-cycle.checkpoint.json.gz",
+      "sourceSha256": "2b09f8cd27c945c047bbfb77b737e07e24b3b5fa3f74be186c2a0d38b27c0d76",
+      "archiveSha256": "0f08fe231f3b3addbeda612efb2f3f7365cca8bb70285d493be858677b9c4aaa",
+      "sourceBytes": 429332,
+      "archiveBytes": 25971
+    },
+    {
+      "sourcePath": "pro02-connected-original-source.candidate-cycle.checkpoint.json",
+      "archivePath": "pro02-connected-original-source.candidate-cycle.checkpoint.json.gz",
+      "sourceSha256": "56854d7012e05c2115e4c380eca12fee170c2756628550b4f11aafa94c0bc1b6",
+      "archiveSha256": "0653f46317890e4a3d7b161872dad02e7ce736c3a68f31e51deb8c05c6cabc3f",
+      "sourceBytes": 290565,
+      "archiveBytes": 17463
+    },
+    {
+      "sourcePath": "pro02-connected-original-source.checkpoint.json",
+      "archivePath": "pro02-connected-original-source.checkpoint.json.gz",
+      "sourceSha256": "872bce1c2c04b2bdfa9d02a7d93e116cdff2e0d6b5524d7f591de7a799e2122b",
+      "archiveSha256": "98c5cb0c550ca89f9329f481ce9706ab74f452996d6e9ac2e772f9cc6b05ac17",
+      "sourceBytes": 8441,
+      "archiveBytes": 1669
+    },
+    {
+      "sourcePath": "pro02-connected-original-source.events.jsonl",
+      "archivePath": "pro02-connected-original-source.events.jsonl.gz",
+      "sourceSha256": "b83572aa8d4efc893679b61ee31a4fe09bb2fdf2470beb22959e8ce98e9a2a98",
+      "archiveSha256": "66a81bf7c34f1f4a0c81c681c2ccd38cc9e03c8c0212a2e3a7eb8294eb377aad",
+      "sourceBytes": 2537,
+      "archiveBytes": 862
+    },
+    {
+      "sourcePath": "pro02-connected-original-source.initial-cycle.checkpoint.json",
+      "archivePath": "pro02-connected-original-source.initial-cycle.checkpoint.json.gz",
+      "sourceSha256": "9fa89023024f17644c5622bb0abb6e68a39bd855f40874434f49c010681e07b5",
+      "archiveSha256": "69402216657c66a6cbaf77b98912ec9facf15c04ffc53248ffe0b301a7abcfc6",
+      "sourceBytes": 9665,
+      "archiveBytes": 1970
+    },
+    {
+      "sourcePath": "pro02-request-program-initial-call.json",
+      "archivePath": "pro02-request-program-initial-call.json.gz",
+      "sourceSha256": "275fd438784b803fdade66dd2ed82652a88934b7d70e530cb1422515da27c431",
+      "archiveSha256": "3897b3c1f939b54682b57847d51a0fc043dff60b1b7cb22fe7b348131fc5071a",
+      "sourceBytes": 667113,
+      "archiveBytes": 21093
+    },
+    {
+      "sourcePath": "pro02-request-program-initial-checkpoint.json",
+      "archivePath": "pro02-request-program-initial-checkpoint.json.gz",
+      "sourceSha256": "e2a09487956cbef720d29a6ace1a09e340d7c5ef05198a0af150dc6a7eb4579d",
+      "archiveSha256": "fb5fbc38b1e699f63e6a5070a783020a1eef524794a98a7a4a8de7cd114c72fa",
+      "sourceBytes": 116040,
+      "archiveBytes": 7438
+    },
+    {
+      "sourcePath": "pro02-request-program-initial-probe.jsonl",
+      "archivePath": "pro02-request-program-initial-probe.jsonl.gz",
+      "sourceSha256": "e70259ffa8de0e03723b133a84031edab2507be245cce772421c5d526890edeb",
+      "archiveSha256": "f249b91171e78306dc66708a0cbd2e932521a021cb634873f4188d4b0f23b113",
+      "sourceBytes": 1510,
+      "archiveBytes": 656
+    },
+    {
+      "sourcePath": "pro02-request-program-initial-reimport-call.json",
+      "archivePath": "pro02-request-program-initial-reimport-call.json.gz",
+      "sourceSha256": "6fe5fb000f10208072ca83689be5ca19e245acbb4074b1a4d330f3154864a693",
+      "archiveSha256": "84c79fa49e20def6bcd35ecf4e60091e9680d0c41765ad80e52acafeae93bca2",
+      "sourceBytes": 1161823,
+      "archiveBytes": 35146
+    },
+    {
+      "sourcePath": "pro02-request-program-initial-step-probe.jsonl",
+      "archivePath": "pro02-request-program-initial-step-probe.jsonl.gz",
+      "sourceSha256": "7c495ed387ed2c9b28669f1159d34724c1e802650066e9b062083eec8a5e8c71",
+      "archiveSha256": "b71dab0c8da96c4872e72a377b5d79c6bd6bc656a47cfbb407ac24cf087d9b95",
+      "sourceBytes": 23049,
+      "archiveBytes": 1643
+    },
+    {
+      "sourcePath": "pro02-scoped-reuse-memory-boundary.checkpoint.json",
+      "archivePath": "pro02-scoped-reuse-memory-boundary.checkpoint.json.gz",
+      "sourceSha256": "40a1039b3153c3852fe0e8261a32653f73e7d324caa1781fcd88e10cf5cf7680",
+      "archiveSha256": "7c49dd51171c4e6422f9e749fc9cbb9f537690f0de92589fce0de7e7d87db1fd",
+      "sourceBytes": 19484380,
+      "archiveBytes": 538357
+    },
+    {
+      "sourcePath": "pro02-scoped-reuse-memory-boundary.events.jsonl",
+      "archivePath": "pro02-scoped-reuse-memory-boundary.events.jsonl.gz",
+      "sourceSha256": "314d1f0259d81e45c7e8670b528a23ddd19266b1d4f1a8874d6a409aeb21e4ba",
+      "archiveSha256": "b186dec2739e4cd5ed8b9c5fc04deefaddfb2712e10f01a5167a99ec64666d4f",
+      "sourceBytes": 33345,
+      "archiveBytes": 3128
+    },
+    {
+      "sourcePath": "pro02-scoped-source-migration.checkpoint.json",
+      "archivePath": "pro02-scoped-source-migration.checkpoint.json.gz",
+      "sourceSha256": "97fb9a65e4c728e89903cf81832f722e30c996b198ed4d10dcd4641eed8fdf43",
+      "archiveSha256": "fbb642276908c12b05f8601cb0f2292d8e4caeb19e58a85d7f77434aa58bd1b2",
+      "sourceBytes": 64117,
+      "archiveBytes": 4645
+    },
+    {
+      "sourcePath": "pro02-scoped-source-migration.events.jsonl",
+      "archivePath": "pro02-scoped-source-migration.events.jsonl.gz",
+      "sourceSha256": "c03120b13c7e5e32b6fedf54aea36bbddb5aad69a832bf80ea43f0c023f4aff4",
+      "archiveSha256": "b6b13dea150bdbff69f2aa376f86f6a2ee562e8fdd5383aee25e94520aa3f4f2",
+      "sourceBytes": 2870,
+      "archiveBytes": 695
+    },
+    {
+      "sourcePath": "pro02-scoped-source-migration.migration.checkpoint.json",
+      "archivePath": "pro02-scoped-source-migration.migration.checkpoint.json.gz",
+      "sourceSha256": "8dccb506a364a18b56bb7aba949f2e780ced78b42fc8990de7a634b2a9c57ba8",
+      "archiveSha256": "894c32a7021777edda4c0b22d24f0a09c63f45e005113f55d79e1a56e34ad1dc",
+      "sourceBytes": 18360873,
+      "archiveBytes": 485885
+    },
+    {
+      "sourcePath": "pro02-scoped-source-migration.search-checkpoint.json",
+      "archivePath": "pro02-scoped-source-migration.search-checkpoint.json.gz",
+      "sourceSha256": "9631bb97d69d73307abdd50da07c3b38a655790f49ab117d0ed962ac7e99d3e6",
+      "archiveSha256": "01574d657ebf76c9c33c4ad3d9630617176a9a99601914f454e33493b1d831c4",
+      "sourceBytes": 18309893,
+      "archiveBytes": 487536
+    },
+    {
+      "sourcePath": "pro02-scoped-source-reuse-priority.checkpoint.json",
+      "archivePath": "pro02-scoped-source-reuse-priority.checkpoint.json.gz",
+      "sourceSha256": "97fb9a65e4c728e89903cf81832f722e30c996b198ed4d10dcd4641eed8fdf43",
+      "archiveSha256": "fbb642276908c12b05f8601cb0f2292d8e4caeb19e58a85d7f77434aa58bd1b2",
+      "sourceBytes": 64117,
+      "archiveBytes": 4645
+    },
+    {
+      "sourcePath": "pro02-scoped-source-reuse-priority.events.jsonl",
+      "archivePath": "pro02-scoped-source-reuse-priority.events.jsonl.gz",
+      "sourceSha256": "5f046db9d10f007b6dde14c739e3ae53d37fa3373a2c768a941161264027ee0f",
+      "archiveSha256": "2209f933078bdd7673c55dddad5816057ff8636b8fff8ebca93dceabf6b29db0",
+      "sourceBytes": 5283,
+      "archiveBytes": 1257
+    },
+    {
+      "sourcePath": "pro02-scoped-source-reuse-priority.search-checkpoint.json",
+      "archivePath": "pro02-scoped-source-reuse-priority.search-checkpoint.json.gz",
+      "sourceSha256": "d139364a25552332ecd6ff60578a4755f48b65127498747d4a5c951c19981a04",
+      "archiveSha256": "908b113ef21ccd9623e0bb0211d6240e854c328c92a436b6440cfbb9f285032e",
+      "sourceBytes": 238765,
+      "archiveBytes": 14959
+    },
+    {
+      "sourcePath": "pro02-scoped-source-reuse.checkpoint.json",
+      "archivePath": "pro02-scoped-source-reuse.checkpoint.json.gz",
+      "sourceSha256": "97fb9a65e4c728e89903cf81832f722e30c996b198ed4d10dcd4641eed8fdf43",
+      "archiveSha256": "fbb642276908c12b05f8601cb0f2292d8e4caeb19e58a85d7f77434aa58bd1b2",
+      "sourceBytes": 64117,
+      "archiveBytes": 4645
+    },
+    {
+      "sourcePath": "pro02-scoped-source-reuse.events.jsonl",
+      "archivePath": "pro02-scoped-source-reuse.events.jsonl.gz",
+      "sourceSha256": "bd31c4b6895862c612a0d7c3dd72fc0af20d594abe666b116f6e48f8e7d37727",
+      "archiveSha256": "8490612d4c5263e91d7e60c0beea22e50f4404147baa113df049da57208bc355",
+      "sourceBytes": 3573,
+      "archiveBytes": 764
+    },
+    {
+      "sourcePath": "pro02-scoped-source-reuse.search-checkpoint.json",
+      "archivePath": "pro02-scoped-source-reuse.search-checkpoint.json.gz",
+      "sourceSha256": "e875351842d42c1d8d33b0b5473ce4408af27edf43febebcc610121f159f85d3",
+      "archiveSha256": "80eef48a4f2765183dfee402b9e59c4c7f4c99e7accb0b995eb22c057b427eff",
+      "sourceBytes": 38239145,
+      "archiveBytes": 1082333
+    },
+    {
+      "sourcePath": "pro02-source-roundtrip-expanded.calls.json",
+      "archivePath": "pro02-source-roundtrip-expanded.calls.json.gz",
+      "sourceSha256": "c225da61e54c5042ce8f593ca5522cab05ce7894f9cd68c18fcfc54720367bf4",
+      "archiveSha256": "6aeb80fae54f4aedfb5aae4c5af9d8a84baf5681429c80f7d4caa462fdd9bd1b",
+      "sourceBytes": 2394515,
+      "archiveBytes": 82106
+    },
+    {
+      "sourcePath": "pro02-source-roundtrip-expanded.checkpoint.json",
+      "archivePath": "pro02-source-roundtrip-expanded.checkpoint.json.gz",
+      "sourceSha256": "4ea31ef951bb45d84fe90d49f894d9d72346e0289e3a86b4cc057a22eba1214b",
+      "archiveSha256": "c32e1de3aeda522098d66224a652bbc41fb4bf5df809c6e72ad18fec7b28f085",
+      "sourceBytes": 271201,
+      "archiveBytes": 11663
+    },
+    {
+      "sourcePath": "pro02-source-roundtrip-expanded.events.jsonl",
+      "archivePath": "pro02-source-roundtrip-expanded.events.jsonl.gz",
+      "sourceSha256": "d76d278ebc9a3d5ba9ffe41cdbc53c880d84ae8ea56db1f77ebca0fba32188d6",
+      "archiveSha256": "6d3dbc2fa44cfa85da807a2f2a7034e9f63bd22d58ae22594628be92f731c143",
+      "sourceBytes": 2073147,
+      "archiveBytes": 113929
+    },
+    {
+      "sourcePath": "pro02-source-roundtrip-expanded.full.json",
+      "archivePath": "pro02-source-roundtrip-expanded.full.json.gz",
+      "sourceSha256": "232c6afbb204fa2650d4d9e74ee05fea1843f738bd1d946b8ea8c2a82fee07a6",
+      "archiveSha256": "00c46fe0c422a71f24732a9979a017c9ff3ce17d9742e5981f7cf4a0d868f4a4",
+      "sourceBytes": 6914564,
+      "archiveBytes": 314880,
+      "originalReportPathBeforeIndexing": "pro02-source-roundtrip-expanded.json",
+      "sourceRepresentation": "exact original complete report bytes before summary indexing"
+    }
+  ]
+}

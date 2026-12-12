@@ -1,0 +1,1121 @@
+{
+  "admitted": [
+    {
+      "binding": {
+        "definitionStartByte": 748,
+        "entry": "array",
+        "expressionEndByte": 815,
+        "expressionStartByte": 778,
+        "originalExpression": "{\"op\": \"array\", \"items\": list(items)}",
+        "parameters": [
+          "items"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "79a31c3fe2c7f24fd23d07a44d275074d41f43d7458bbf1e9b557f85932d3ed7",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [],
+          "positionalOnly": 0,
+          "vararg": "items"
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "array",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": "array",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 1000,
+        "entry": "at",
+        "expressionEndByte": 1071,
+        "expressionStartByte": 1031,
+        "originalExpression": "{\"op\": \"at\", \"value\": value, \"key\": key}",
+        "parameters": [
+          "value",
+          "key"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "ca5d8ee7e4295a5e0120c52f1237a8d6bdf78394f19422ac3205568e6aaa55df",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "value",
+            "key"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "at",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "key": "/key",
+          "value": "/value"
+        },
+        "generatedOperation": "at",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 1074,
+        "entry": "bind",
+        "expressionEndByte": 1198,
+        "expressionStartByte": 1111,
+        "originalExpression": "{\"op\": \"let\", \"bindings\": [{\"name\": k, \"value\": v} for k, v in bindings], \"body\": body}",
+        "parameters": [
+          "bindings",
+          "body"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "0425a98d91c4721282fe51ef2f70ef919f96dcecac4965ef9c22efee35dd04a4",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "bindings",
+            "body"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "bind",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "body": "/body"
+        },
+        "generatedOperation": "let",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 1654,
+        "entry": "branch",
+        "expressionEndByte": 1758,
+        "expressionStartByte": 1697,
+        "originalExpression": "{\"op\": \"if\", \"condition\": condition, \"then\": yes, \"else\": no}",
+        "parameters": [
+          "condition",
+          "yes",
+          "no"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "acb905fdb344566aa3cac773b4927d45fc022ece2966f6d2a1b343f4f4258976",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "condition",
+            "yes",
+            "no"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "branch",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "condition": "/condition",
+          "else": "/no",
+          "then": "/yes"
+        },
+        "generatedOperation": "if",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 1201,
+        "entry": "call",
+        "expressionEndByte": 1283,
+        "expressionStartByte": 1235,
+        "originalExpression": "{\"op\": \"call\", \"name\": name, \"args\": list(args)}",
+        "parameters": [
+          "name",
+          "args"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "27025275373097cecd26a67c199ccd71ee61b6f4a7a059fb024afea935ff7f3b",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "name"
+          ],
+          "positionalOnly": 0,
+          "vararg": "args"
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "call",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "name": "/name"
+        },
+        "generatedOperation": "call",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 1286,
+        "entry": "compare",
+        "expressionEndByte": 1651,
+        "expressionStartByte": 1326,
+        "originalExpression": "result={\"op\": \"compare\", \"operator\": operator, \"args\": [left, right]}\n    if operator in (\"lt\",\"le\",\"gt\",\"ge\"):\n        # Exact ordering uses the actual IEEE significand/exponent and integer\n        # numerator/denominator; it does not round wide integers into floats.\n        result[\"numeric\"]=\"exact-real\"\n    return result",
+        "parameters": [
+          "operator",
+          "left",
+          "right"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "cfc99baf1b15e9179cc5cc1255ec35943d5d6b728883dc2485e3b4d78b4cc7ca",
+        "replacementKind": "function-statements",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "operator",
+            "left",
+            "right"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "compare",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": null,
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": true
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 2184,
+        "entry": "concat",
+        "expressionEndByte": 2250,
+        "expressionStartByte": 2214,
+        "originalExpression": "{\"op\": \"concat\", \"args\": list(args)}",
+        "parameters": [
+          "args"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "04539934bc3faf3892e7411b0e3994e4c79162772b7bfa027c09ce5116af339e",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [],
+          "positionalOnly": 0,
+          "vararg": "args"
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "concat",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": "concat",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 559,
+        "entry": "const",
+        "expressionEndByte": 619,
+        "expressionStartByte": 588,
+        "originalExpression": "{\"op\": \"const\", \"value\": value}",
+        "parameters": [
+          "value"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "c43992f9fcd6625104604c47f61dbd06b954a4cd715245350c67c1120e099b64",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "value"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "const",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "value": "/value"
+        },
+        "generatedOperation": "const",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 1865,
+        "entry": "filter_",
+        "expressionEndByte": 1982,
+        "expressionStartByte": 1913,
+        "originalExpression": "{\"op\": \"filter\", \"value\": value, \"itemName\": name, \"body\": predicate}",
+        "parameters": [
+          "value",
+          "name",
+          "predicate"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "f2ee444e198fdeabf16f087cd743d32e11665c484587ebad9bc69bf18a9950ae",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "value",
+            "name",
+            "predicate"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "filter_",
+      "summary": {
+        "bindingHazards": [
+          {
+            "behavioralEvidenceRequired": true,
+            "condition": {
+              "args": [
+                {
+                  "op": "input",
+                  "path": "/name"
+                },
+                {
+                  "op": "const",
+                  "value": "index"
+                }
+              ],
+              "op": "compare",
+              "operator": "eq"
+            },
+            "consequence": "later role shadows an earlier generated program binding",
+            "kind": "potential-generated-binding-collision",
+            "roles": [
+              "collection-element",
+              "enumeration-ordinal"
+            ],
+            "status": "inferred-unexecuted",
+            "triggerInputConstraints": [
+              {
+                "equals": "index",
+                "inputPath": "/name",
+                "valueType": "string"
+              }
+            ]
+          }
+        ],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "body": "/predicate",
+          "itemName": "/name",
+          "value": "/value"
+        },
+        "generatedOperation": "filter",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 2523,
+        "entry": "function",
+        "expressionEndByte": 2606,
+        "expressionStartByte": 2566,
+        "originalExpression": "{\"parameters\": parameters, \"body\": body}",
+        "parameters": [
+          "parameters",
+          "body"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "213e86861d2b795ec9ec141ceeb6aab0c0cca171277a9d1aa79c1903f3d8cf05",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "parameters",
+            "body"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "function",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "body": "/body",
+          "parameters": "/parameters"
+        },
+        "generatedOperation": null,
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 818,
+        "entry": "get",
+        "expressionEndByte": 997,
+        "expressionStartByte": 857,
+        "originalExpression": "result = {\"op\": \"get\", \"value\": value, \"path\": path}\n    if default is not ...:\n        result[\"default\"] = const(default)\n    return result",
+        "parameters": [
+          "value",
+          "path",
+          "default"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "ae1e993527ccaf34bcc70ce02808a35f1e5303a17c44f97d47e602b463db7a8b",
+        "replacementKind": "function-statements",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {
+            "default": {
+              "kind": "ellipsis"
+            }
+          },
+          "ellipsisParameters": [
+            "default"
+          ],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "value",
+            "path",
+            "default"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "get",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": null,
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": true
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 1985,
+        "entry": "get_or",
+        "expressionEndByte": 2181,
+        "expressionStartByte": 2117,
+        "originalExpression": "{\"op\": \"get\", \"value\": value, \"path\": path, \"default\": fallback}",
+        "parameters": [
+          "value",
+          "path",
+          "fallback"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "ea45605612f05f4f9eae56db44ed87b07b6d8b1da687b10db2f0ce69a1f1b9b2",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "value",
+            "path",
+            "fallback"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "get_or",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "default": "/fallback",
+          "path": "/path",
+          "value": "/value"
+        },
+        "generatedOperation": "get",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 1761,
+        "entry": "map_",
+        "expressionEndByte": 1862,
+        "expressionStartByte": 1801,
+        "originalExpression": "{\"op\": \"map\", \"value\": value, \"itemName\": name, \"body\": body}",
+        "parameters": [
+          "value",
+          "name",
+          "body"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "5e9d36f5da2f45bd06a00d41acc1ca03dbffe5574127c84898ce7094c287a754",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "value",
+            "name",
+            "body"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "map_",
+      "summary": {
+        "bindingHazards": [
+          {
+            "behavioralEvidenceRequired": true,
+            "condition": {
+              "args": [
+                {
+                  "op": "input",
+                  "path": "/name"
+                },
+                {
+                  "op": "const",
+                  "value": "index"
+                }
+              ],
+              "op": "compare",
+              "operator": "eq"
+            },
+            "consequence": "later role shadows an earlier generated program binding",
+            "kind": "potential-generated-binding-collision",
+            "roles": [
+              "collection-element",
+              "enumeration-ordinal"
+            ],
+            "status": "inferred-unexecuted",
+            "triggerInputConstraints": [
+              {
+                "equals": "index",
+                "inputPath": "/name",
+                "valueType": "string"
+              }
+            ]
+          }
+        ],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "body": "/body",
+          "itemName": "/name",
+          "value": "/value"
+        },
+        "generatedOperation": "map",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 2253,
+        "entry": "merge",
+        "expressionEndByte": 2334,
+        "expressionStartByte": 2282,
+        "originalExpression": "{\"op\": \"merge\", \"replace\": True, \"args\": list(args)}",
+        "parameters": [
+          "args"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "aa6f98032c9b234d3fcabdc41964a427566698718ac862f2295df79c0b6b1a54",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [],
+          "positionalOnly": 0,
+          "vararg": "args"
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "merge",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": "merge",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 2910,
+        "entry": "native_role",
+        "expressionEndByte": 3196,
+        "expressionStartByte": 2964,
+        "originalExpression": "{\"semantic_id\": semantic_id, \"native_type\": native_type, \"schema_revision\": \"1\",\n            \"shape\": [], \"unit\": None, \"frame\": None, \"orientation\": None,\n            \"range\": {\"lower\": None, \"upper\": None}, \"statuses\": [\"actual\"]}",
+        "parameters": [
+          "semantic_id",
+          "native_type"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "3f00268d24673556757b55bd0181cebe537bacd832e77936e39a2b66afcdeb98",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "semantic_id",
+            "native_type"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "native_role",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "native_type": "/native_type",
+          "semantic_id": "/semantic_id"
+        },
+        "generatedOperation": null,
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 678,
+        "entry": "record",
+        "expressionEndByte": 745,
+        "expressionStartByte": 711,
+        "originalExpression": "{\"op\": \"record\", \"fields\": fields}",
+        "parameters": [
+          "fields"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "1bae78d54981d5a4fda0064936380704951ac48bfffb2ca90e0a676d323a9602",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": "fields",
+          "positional": [],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "record",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "fields": "/fields"
+        },
+        "generatedOperation": "record",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 7387,
+        "entry": "request_program",
+        "expressionEndByte": 22070,
+        "expressionStartByte": 7529,
+        "originalExpression": "functions = {}\n    ns = const(namespace)\n    ctx, cat, proposal = var(\"context\"), var(\"catalog\"), var(\"proposal\")\n    revision = at(get(ctx, \"/revisions\"), ns)\n\n    def native_get(kind, identity, pointer, context):\n        return {\"op\": \"native.query\", \"request\": record(namespace=ns,\n            revision=at(get(context, \"/revisions\"), ns), operation=const(\"get\"), kind=kind,\n            id=identity, pointer=pointer, limit=const(1))}\n\n    functions[\"read_field\"] = function([\"entry\", \"context\"], bind([\n        (\"field\", at(var(\"entry\"), const(1))),\n        (\"query\", native_get(get(var(\"field\"), \"/kind\"), get(var(\"field\"), \"/id\"), get(var(\"field\"), \"/pointer\"), ctx)),\n        (\"selected\", at(get(var(\"query\"), \"/records\"), const(0))),\n        (\"current\", branch(compare(\"eq\", get(var(\"field\"), \"/pointer\"), const(\"\")), var(\"selected\"),\n            require(compare(\"eq\", get(var(\"selected\"), \"/present\"), const(True)), get(var(\"selected\"), \"/value\"), \"native-field-missing\"))),\n    ], array(at(var(\"entry\"), const(0)), merge(var(\"field\"), record(current=var(\"current\"))))))\n\n    # Read selected native content again under the resolver's existing query\n    # capability. A field pointer (score event, rule, observation or literal\n    # document range) carries its actual value into the language mechanism.\n    # This adds read alternatives, never canonical editing authority.\n    functions[\"selected_native_catalog\"] = function([\"context\", \"catalog\"], branch(\n        compare(\"eq\", get(ctx, \"/selection\", None), const(None)), cat, bind([\n            (\"handle\", get(ctx, \"/selection\")),\n            (\"selected\", require({\"op\":\"and\",\"items\":[compare(\"eq\",get(var(\"handle\"),\"/namespace\"),ns),\n                compare(\"eq\",get(var(\"handle\"),\"/revision\"),revision)]},\n                native_get(const(\"objects\"), get(var(\"handle\"), \"/object\"), const(\"\"), ctx), \"selected-native-owner-scope\")),\n            (\"actual\", at(require(compare(\"eq\", {\"op\":\"length\",\"value\":get(var(\"selected\"),\"/records\")},const(1)),\n                get(var(\"selected\"),\"/records\"),\"one-actual-selected-native-object\"),const(0))),\n            (\"path\", get(var(\"handle\"), \"/selector\")),\n            (\"native\", get(var(\"actual\"), var(\"path\"))),\n            (\"links\", get(ctx, \"/text_selection/links\", [])),\n            (\"records\", get(cat, \"/records\")),\n            (\"objects\", get(var(\"records\"), \"/objects\")),\n            (\"already\", {\"op\": \"filter\", \"value\": var(\"objects\"), \"itemName\": \"record\", \"body\": compare(\"eq\", get(var(\"record\"), \"/id\"), get(var(\"handle\"), \"/object\"))}),\n            (\"selected_objects\",branch(compare(\"gt\",{\"op\":\"length\",\"value\":var(\"already\")},const(0)),var(\"objects\"),\n                concat(var(\"objects\"),array(record(id=get(var(\"handle\"),\"/object\"),queryable=const(True),type=get(var(\"actual\"),\"/type\")))))),\n            (\"selected_record\",record(object=get(var(\"handle\"),\"/object\"),type=get(var(\"actual\"),\"/type\"),path=var(\"path\"),\n                value=branch(compare(\"eq\",get(ctx,\"/text_selection\",None),const(None)),var(\"native\"),get(ctx,\"/text_selection\")))),\n        ], require(compare(\"eq\",get(var(\"actual\"),\"/id\"),get(var(\"handle\"),\"/object\")),\n            merge(cat,record(records=merge(var(\"records\"),record(objects=var(\"selected_objects\"))),\n                query_pointers=unique(concat(get(cat,\"/query_pointers\"),array(var(\"path\")),map_(var(\"links\"),\"link\",get(var(\"link\"),\"/path\")))),\n                selected_native=var(\"selected_record\"))),\"selected-native-object\"))))\n\n    functions[\"load_catalog\"] = function([\"context\"], bind([\n        (\"query\", native_get(const(\"objects\"), const(catalog_id), const(\"/payload\"), ctx)),\n        (\"stored\", get(at(get(var(\"query\"), \"/records\"), const(0)), \"/value\")),\n        (\"fields\", {\"op\": \"object\", \"entries\": map_({\"op\": \"entries\", \"value\": get(var(\"stored\"), \"/editable_fields\")},\n                                                      \"field\", call(\"read_field\", var(\"field\"), ctx))}),\n        (\"canonical\", branch(get(var(\"stored\"), \"/canonical_maintenance\", False),\n            {\"op\": \"native.query\", \"request\": record(namespace=ns, revision=revision,\n                operation=const(\"canonicalCatalog\"), mode=const(\"conversationSchema\"))},\n            const({\"schemas\": [], \"namespaces\": []}))),\n    ], require(compare(\"eq\", get(var(\"stored\"), \"/namespace\"), ns),\n        call(\"selected_native_catalog\",ctx,merge(var(\"stored\"), record(revision=revision, editable_fields=var(\"fields\"), canonical=var(\"canonical\")))), \"catalog-owner-mismatch\")))\n\n    functions[\"query_schemas\"] = function([\"catalog\"], {\"op\": \"fold\", \"value\": const([\"objects\", \"assertions\", \"relations\", \"mechanisms\"]),\n        \"itemName\": \"kind\", \"accumulatorName\": \"result\", \"initial\": const([]), \"body\": bind([\n            (\"records\", {\"op\": \"filter\", \"value\": at(get(cat, \"/records\"), var(\"kind\")), \"itemName\": \"entry\",\n                         \"body\": get(var(\"entry\"), \"/queryable\", True)}),\n            (\"ids\", map_(var(\"records\"), \"entry\", get(var(\"entry\"), \"/id\"))),\n        ], branch(compare(\"gt\", {\"op\": \"length\", \"value\": var(\"ids\")}, const(0)),\n            concat(var(\"result\"), array(schema_object({\"kind\": schema_const(const(\"query\")), \"query\": schema_object({\n                \"operation\": schema_const(const(\"get\")), \"kind\": schema_const(var(\"kind\")),\n                \"id\": record(enum=var(\"ids\")), \"pointer\": record(enum=get(cat, \"/query_pointers\"))})}))), var(\"result\")))})\n\n    functions[\"make_schema\"] = function([\"context\", \"catalog\"], bind([\n        (\"queries\", call(\"query_schemas\", cat)),\n        (\"ids\", unique({\"op\": \"fold\", \"value\": {\"op\": \"entries\", \"value\": get(cat, \"/records\")}, \"itemName\": \"table\",\n            \"initial\": const([]), \"body\": concat(var(\"acc\"), map_(at(var(\"table\"), const(1)), \"entry\", get(var(\"entry\"), \"/id\")))})),\n        (\"traversals\", branch({\"op\": \"and\", \"items\": [compare(\"gt\", {\"op\": \"length\", \"value\": get(cat, \"/traversal_roles\")}, const(0)),\n            compare(\"gt\", {\"op\": \"length\", \"value\": var(\"ids\")}, const(0))]}, array(schema_object({\n                \"kind\": schema_const(const(\"query\")), \"query\": schema_object({\"operation\": schema_const(const(\"traverse\")),\n                    \"kind\": schema_const(const(\"relations\")), \"id\": record(enum=var(\"ids\")),\n                    \"role\": record(enum=get(cat, \"/traversal_roles\")), \"depth\": record(type=const(\"integer\"), minimum=const(1),\n                        maximum=get(cat, \"/max_query_depth\"), maxDigits=const(4))})})), const([]))),\n        (\"changes\", map_({\"op\": \"entries\", \"value\": get(cat, \"/editable_fields\")}, \"entry\", schema_object({\n            \"field\": schema_const(at(var(\"entry\"), const(0))), \"replacement\": get(at(var(\"entry\"), const(1)), \"/schema\")}))),\n        (\"edits\", branch(compare(\"gt\", {\"op\": \"length\", \"value\": var(\"changes\")}, const(0)), array(schema_object({\n            \"kind\": schema_const(const(\"edit\")), \"changes\": record(type=const(\"array\"), items=record(oneOf=var(\"changes\")),\n                minItems=const(1), maxItems=get(cat, \"/max_patch_changes\"))})), const([]))),\n        (\"creatives\", branch(compare(\"ne\", get(ctx, \"/creative_authorization\", None), const(None)),\n            map_({\"op\": \"entries\", \"value\": get(cat, \"/creative_operations\")}, \"entry\", schema_object({\n                \"kind\": schema_const(const(\"creative\")), \"operation\": schema_const(at(var(\"entry\"), const(0))),\n                \"inputs\": get(at(var(\"entry\"), const(1)), \"/input_schema\")})), const([]))),\n        (\"constructions\", map_({\"op\":\"entries\", \"value\":get(ctx,\"/construction_actions\",{})},\"entry\",schema_object({\n            \"kind\":schema_const(const(\"construction\")),\"action\":schema_const(at(var(\"entry\"),const(0))),\n            \"parameters\":get(at(var(\"entry\"),const(1)),\"/input_schema\")}))),\n        (\"alternatives\", concat(var(\"queries\"), var(\"traversals\"), var(\"edits\"), var(\"creatives\"), var(\"constructions\"), get(cat, \"/canonical/schemas\", []))),\n    ], require(compare(\"gt\", {\"op\": \"length\", \"value\": var(\"alternatives\")}, const(0)),\n               record(oneOf=var(\"alternatives\")), \"no-native-scope\")))\n\n    functions[\"compile_query\"] = function([\"proposal\", \"context\", \"catalog\"], bind([\n        (\"query\", merge(get(proposal, \"/query\"), record(revision=revision, limit=get(cat, \"/query_limit\")))),\n    ], record(kind=const(\"query\"), namespace=ns, query=var(\"query\"), referents=array(get(var(\"query\"), \"/id\")))))\n\n    functions[\"compile_creative\"] = function([\"proposal\", \"context\", \"catalog\"], require(\n        compare(\"ne\", get(ctx, \"/creative_authorization\", None), const(None)), bind([\n            (\"descriptor\", at(get(cat, \"/creative_operations\"), get(proposal, \"/operation\"))),\n        ], record(kind=const(\"creative\"), namespace=ns, operation=get(proposal, \"/operation\"),\n                  inputs=get(proposal, \"/inputs\"), referents=unique(get(var(\"descriptor\"), \"/referents\", [])))), \"creative-not-authorized\"))\n\n    functions[\"compile_change\"] = function([\"change\", \"catalog\"], bind([\n        (\"field\", at(get(cat, \"/editable_fields\"), get(var(\"change\"), \"/field\"))),\n        (\"replacement\", get(var(\"change\"), \"/replacement\")),\n        (\"units\", get(var(\"field\"), \"/unit_conversion\", None)),\n        (\"converted\", branch(compare(\"eq\", var(\"units\"), const(None)), var(\"replacement\"), bind([\n            (\"conversion\", at(var(\"units\"), get(var(\"replacement\"), \"/unit\"))),\n        ], branch(get(var(\"field\"), \"/floating\", False),\n            {\"op\": \"rational\", \"value\": get(var(\"replacement\"), \"/value\"), \"scale\": var(\"conversion\"), \"float\": True},\n            {\"op\": \"rational\", \"value\": get(var(\"replacement\"), \"/value\"), \"scale\": var(\"conversion\")})))),\n    ], record(kind=get(var(\"field\"), \"/kind\"), id=get(var(\"field\"), \"/id\"), pointer=get(var(\"field\"), \"/pointer\"),\n              expected=get(var(\"field\"), \"/current\"), replacement=var(\"converted\"), authority=get(var(\"field\"), \"/authority\"),\n              evidence=unique(get(var(\"field\"), \"/evidence\")))))\n\n    functions[\"field_union\"] = function([\"changes\", \"catalog\", \"key\"], unique({\"op\": \"fold\", \"value\": var(\"changes\"),\n        \"itemName\": \"change\", \"initial\": const([]), \"body\": concat(var(\"acc\"),\n            at(at(get(cat, \"/editable_fields\"), get(var(\"change\"), \"/field\")), var(\"key\")))}))\n    functions[\"compile_edit\"] = function([\"proposal\", \"context\", \"catalog\"], bind([\n        (\"changes\", get(proposal, \"/changes\")),\n        (\"names\", map_(var(\"changes\"), \"change\", get(var(\"change\"), \"/field\"))),\n        (\"targets\", map_(var(\"changes\"), \"change\", call(\"compile_change\", var(\"change\"), cat))),\n        (\"effects\", call(\"field_union\", var(\"changes\"), cat, const(\"effects\"))),\n        (\"allowed\", {\"op\": \"fold\", \"value\": var(\"effects\"), \"itemName\": \"effect\", \"initial\": const(True),\n                     \"body\": {\"op\": \"and\", \"items\": [var(\"acc\"), compare(\"in\", var(\"effect\"), get(cat, \"/permitted_effects\"))]}}),\n    ], require({\"op\": \"and\", \"items\": [var(\"allowed\"), compare(\"eq\", {\"op\": \"length\", \"value\": var(\"names\")},\n        {\"op\": \"length\", \"value\": unique(var(\"names\"))})]}, record(kind=const(\"edit\"), patch=record(namespace=ns, expected_revision=revision,\n            targets={\"op\": \"sort\", \"value\": var(\"targets\"), \"key\": array(get(var(\"item\"), \"/kind\"), get(var(\"item\"), \"/id\"), get(var(\"item\"), \"/pointer\"))},\n            preconditions=call(\"field_union\", var(\"changes\"), cat, const(\"preconditions\")), protected=get(cat, \"/protected\"),\n            reconciliation=call(\"field_union\", var(\"changes\"), cat, const(\"reconciliation\")), effects=var(\"effects\"),\n            retention=get(cat, \"/retention\"), interpreted_intent=get(ctx, \"/utterance\"))), \"invalid-or-conflicting-edit\")))\n\n    functions[\"compile_canonical\"] = function([\"proposal\", \"context\", \"catalog\"], bind([\n        (\"resolved\", {\"op\": \"native.query\", \"request\": record(namespace=ns, revision=revision,\n            operation=const(\"canonicalCatalog\"), mode=const(\"prepare\"), action=get(proposal, \"/action\"), context=ctx)}),\n    ], require(compare(\"eq\", get(var(\"resolved\"), \"/complete\"), const(True)),\n        get(var(\"resolved\"), \"/interpretations\"), \"canonical-resolution-incomplete\")))\n\n    functions[\"compile_construction\"] = function([\"proposal\", \"context\", \"catalog\"], bind([\n        (\"descriptor\",at(get(ctx,\"/construction_actions\"),get(proposal,\"/action\"))),\n    ],require(compare(\"eq\",get(proposal,\"/parameters/instruction\"),get(ctx,\"/utterance\")),\n        record(kind=const(\"construction\"),namespace=ns,action=get(proposal,\"/action\"),parameters=get(proposal,\"/parameters\"),\n            referents=unique(get(var(\"descriptor\"),\"/referents\"))),\"exact-captured-native-construction-intent\")))\n\n    functions[\"compile\"] = function([\"proposal\", \"context\", \"catalog\"], branch(compare(\"eq\", get(proposal, \"/kind\"), const(\"canonical\")),\n        call(\"compile_canonical\", proposal, ctx, cat), array(branch(compare(\"eq\", get(proposal, \"/kind\"), const(\"query\")),\n        call(\"compile_query\", proposal, ctx, cat), branch(compare(\"eq\", get(proposal, \"/kind\"), const(\"edit\")),\n        call(\"compile_edit\", proposal, ctx, cat), branch(compare(\"eq\",get(proposal,\"/kind\"),const(\"construction\")),\n        call(\"compile_construction\",proposal,ctx,cat),call(\"compile_creative\", proposal, ctx, cat)))))))\n\n    body = bind([\n        (\"context\", {\"op\": \"input\", \"path\": \"/context\"}),\n        (\"catalog\", call(\"load_catalog\", ctx)),\n        (\"schema\", call(\"make_schema\", ctx, cat)),\n        (\"decoded\", {\"op\": \"native.invoke\", \"request\": record(namespace=ns, revision=revision, operation=const(decoder_id),\n            inputs=record(captured_context=record(context=ctx, native_catalog=cat), value_schema=var(\"schema\")))}),\n        (\"result\", get(var(\"decoded\"), \"/result\")),\n        (\"interpretations\", unique({\"op\": \"fold\", \"value\": get(var(\"result\"), \"/values\"), \"itemName\": \"candidate\",\n            \"initial\": const([]), \"body\": concat(var(\"acc\"), call(\"compile\", get(var(\"candidate\"), \"/value\"), ctx, cat))})),\n    ], require(compare(\"eq\", get(ctx, \"/numeric_policy\"), const(\"strict-reference-v1\")),\n        record(complete=get(var(\"result\"), \"/complete\"), interpretations=var(\"interpretations\"),\n               context_hash={\"op\": \"digest\", \"domain\": \"resolved-context\", \"value\": ctx},\n               catalog_hash={\"op\": \"digest\", \"domain\": \"owned-request-catalog\", \"value\": cat},\n               resolver=get(ctx, \"/resolver_revision\"), decode=get(var(\"result\"), \"/bounded_search\")), \"numeric-policy-mismatch\"))\n    return {\"schema\": \"asterion.program/1\", \"numericPolicy\": \"strict-reference-v1\", \"functions\": functions, \"body\": body}",
+        "parameters": [
+          "namespace",
+          "catalog_id",
+          "decoder_id"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "3dbf5f7f85b4d326e63eecfad14bb85aa260405c18b88914c2ad72aa95e37f1b",
+        "replacementKind": "function-statements",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "namespace",
+            "catalog_id",
+            "decoder_id"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "request_program",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": null,
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": true
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 2402,
+        "entry": "require",
+        "expressionEndByte": 2520,
+        "expressionStartByte": 2450,
+        "originalExpression": "{\"op\": \"assert\", \"condition\": condition, \"value\": value, \"code\": code}",
+        "parameters": [
+          "condition",
+          "value",
+          "code"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "f652ac0f5c8337875820abcb400043263312b4f92d236cbd265b574ad7dbf1db",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "condition",
+            "value",
+            "code"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "require",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "code": "/code",
+          "condition": "/condition",
+          "value": "/value"
+        },
+        "generatedOperation": "assert",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 3199,
+        "entry": "resolver_contract",
+        "expressionEndByte": 3972,
+        "expressionStartByte": 3244,
+        "originalExpression": "identity = \"asterion.request.decode/1\" if decoder else \"asterion.request.resolve/1\"\n    return {\"id\": identity, \"version\": 1, \"owner_revision\": \"self\",\n            \"inputs\": {\"context\": native_role(\"asterion:captured-context\", \"native:record\")},\n            \"outputs\": {\"interpretations\": native_role(\"asterion:guarded-interpretations\", \"native:record\")},\n            \"effects\": [], \"preconditions\": [], \"postconditions\": [],\n            \"numeric_policy\": \"strict-reference-v1\", \"fidelity\": {},\n            \"reference_checks\": [\"captured-context\", \"native-grounding\", \"unchanged-parameters\", \"bounded-alternatives\"],\n            \"applicability\": \"owned-native-request-decoding\" if decoder else \"owned-native-request-resolution\"}",
+        "parameters": [
+          "decoder"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "29c839a3eb46059d5ccf2bbd10a4ea8cf642b201de0173bd604ccd977b277405",
+        "replacementKind": "function-statements",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {
+            "decoder": {
+              "kind": "json",
+              "value": false
+            }
+          },
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [
+            "decoder"
+          ],
+          "kwarg": null,
+          "positional": [],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "resolver_contract",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": null,
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": true
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 2852,
+        "entry": "schema_const",
+        "expressionEndByte": 2907,
+        "expressionStartByte": 2888,
+        "originalExpression": "record(const=value)",
+        "parameters": [
+          "value"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "8de8d83e8e080edb0e6f6228455e7a318e32da7f5eb8a2689010b418e6798c8d",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "value"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "schema_const",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": "record",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 2609,
+        "entry": "schema_object",
+        "expressionEndByte": 2849,
+        "expressionStartByte": 2640,
+        "originalExpression": "properties = {\"op\": \"record\", \"fields\": fields}\n    return record(type=const(\"object\"), properties=properties,\n                  required={\"op\": \"keys\", \"value\": properties}, additionalProperties=const(False))",
+        "parameters": [
+          "fields"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "a789345c74f2bf4b229da57b8ee395fd29bd2fac3dd3433627067465e8116e30",
+        "replacementKind": "function-statements",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "fields"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "schema_object",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {},
+        "generatedOperation": null,
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": true
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 2337,
+        "entry": "unique",
+        "expressionEndByte": 2399,
+        "expressionStartByte": 2367,
+        "originalExpression": "{\"op\": \"unique\", \"value\": value}",
+        "parameters": [
+          "value"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "a5c3f4f48d705e19a18f67bd0892db1929ac59ef7c57ba702cfbd03bd920f5af",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "value"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "unique",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "value": "/value"
+        },
+        "generatedOperation": "unique",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    },
+    {
+      "binding": {
+        "definitionStartByte": 622,
+        "entry": "var",
+        "expressionEndByte": 675,
+        "expressionStartByte": 648,
+        "originalExpression": "{\"op\": \"var\", \"name\": name}",
+        "parameters": [
+          "name"
+        ],
+        "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+        "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "programDigest": "79124b1315a75c2c5ab5e3191f24ed717e157f8c2c441d315200fc5dad1fe344",
+        "replacementKind": "return-expression",
+        "schema": "asterion.control.python-source-binding/1",
+        "signature": {
+          "defaults": {},
+          "ellipsisParameters": [],
+          "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+          "keywordOnly": [],
+          "kwarg": null,
+          "positional": [
+            "name"
+          ],
+          "positionalOnly": 0,
+          "vararg": null
+        },
+        "sourceAstAuthenticatedByThisOperation": false,
+        "sourcePath": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      },
+      "entry": "var",
+      "summary": {
+        "bindingHazards": [],
+        "conditionalFields": [],
+        "directParameterRoles": {
+          "name": "/name"
+        },
+        "generatedOperation": "var",
+        "hazardDiscoveryComplete": false,
+        "unresolvedObjectShape": false
+      }
+    }
+  ],
+  "blocker": null,
+  "complete": true,
+  "discoveryStatus": "native source-derived conditional hypotheses; independent behavioral confirmation required",
+  "generalRepositoryComprehension": false,
+  "publicationAuthorized": false,
+  "receipt": {
+    "functionsInspected": 24,
+    "functionsProvided": 24,
+    "functionsThisGrant": 4,
+    "resumabilityScope": "exact completed function boundaries; semantic lowering of one function is an indivisible admitted operation"
+  },
+  "sourceSelectionAuthority": "caller supplied original source and generic parser AST; no function entry supplied to scan",
+  "state": "scanned",
+  "unresolved": [
+    {
+      "detail": "E_DEPENDENCY: no admitted semantics for Python callable deepcopy",
+      "entry": "normalize_catalog",
+      "status": "outside-admitted-source-profile"
+    }
+  ],
+  "sourceRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+  "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+  "kernelSha256": "b0534810859b094bbf346dc679cebc599c9b83bb9666ff5aeba2883096ac6f25",
+  "scope": "Development native source-admission scan; admission is not execution or roundtrip qualification",
+  "elapsedSeconds": 2.9987918419997186
+}

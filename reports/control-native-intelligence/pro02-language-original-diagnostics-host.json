@@ -1,0 +1,7221 @@
+{
+  "constructionProfile": "source-tree-v1",
+  "kernelSha256": "1f265ab031d2d5c4f22df9b45590d68f3a43eb4c988d594b4103b69100230709",
+  "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+  "selectionUsedToFit": false,
+  "diagnoses": [
+    {
+      "causeCounts": {
+        "unacquired-lexical-form": 1,
+        "unacquired-lexical-identity": 4,
+        "unsupported-compositional-shape": 3
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "971a5b9d0cab4b61c10076428fb19b3a50ad539034f7f698fbcdf89c054d67ec",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            0,
+            4
+          ],
+          "surface": "What"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            15,
+            22
+          ],
+          "surface": "Morphed"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            23,
+            27
+          ],
+          "surface": "Into"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            28,
+            37
+          ],
+          "surface": "GoogleOS?"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "SCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-2"
+        },
+        {
+          "category": "PROPN",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-3"
+        },
+        {
+          "category": "ADP",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-5"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-6"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-7"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-4"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-1"
+        },
+        {
+          "category": "utterance",
+          "causes": [
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            8,
+            14
+          ],
+          "category": "PROPN",
+          "form": "192d07892ba641fbcf929feee2319cbaa0279807da8d17cbc68b0941921b088f",
+          "lexeme": "en:PROPN:Google"
+        },
+        {
+          "byteSpan": [
+            5,
+            7
+          ],
+          "category": "SCONJ",
+          "form": "42c8d21429f0493433e0b0ecef6a4dbeba4e4d621eba9bbf5b3e1a2e6479e829",
+          "lexeme": "en:SCONJ:if"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            0,
+            4
+          ],
+          "kind": "unacquired-surface",
+          "text": "What"
+        },
+        {
+          "byteSpan": [
+            15,
+            22
+          ],
+          "kind": "unacquired-surface",
+          "text": "Morphed"
+        },
+        {
+          "byteSpan": [
+            23,
+            27
+          ],
+          "kind": "unacquired-surface",
+          "text": "Into"
+        },
+        {
+          "byteSpan": [
+            28,
+            37
+          ],
+          "kind": "unacquired-surface",
+          "text": "GoogleOS?"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "unacquired-lexical-identity": 12,
+        "unsupported-compositional-shape": 8
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "00e2b24d58f444f4a69c276f8d651f9648c591b5e2799376ccb0eca6645afd85",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            0,
+            4
+          ],
+          "surface": "What"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            15,
+            23
+          ],
+          "surface": "expanded"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            31,
+            37
+          ],
+          "surface": "search"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            38,
+            44
+          ],
+          "surface": "engine"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            50,
+            53
+          ],
+          "surface": "now"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            54,
+            55
+          ],
+          "surface": "e"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            56,
+            60
+          ],
+          "surface": "mail"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            62,
+            67
+          ],
+          "surface": "wares"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            75,
+            79
+          ],
+          "surface": "full"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            80,
+            87
+          ],
+          "surface": "fledged"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            88,
+            97
+          ],
+          "surface": "operating"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            98,
+            105
+          ],
+          "surface": "system?"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "SCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-2"
+        },
+        {
+          "category": "PROPN",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-3"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-5"
+        },
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 9,
+          "matchingSemanticConditions": 9,
+          "matchingShapes": 14,
+          "node": "token-6"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-8"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-7"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-10"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-11"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 4,
+          "node": "token-12"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-14"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-13"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-9"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-15"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-16"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 8,
+          "node": "token-17"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-19"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-18"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-20"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-21"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-22"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-23"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-4"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-1"
+        },
+        {
+          "category": "utterance",
+          "causes": [
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            68,
+            72
+          ],
+          "category": "ADP",
+          "form": "950ba07cda3ff085834c4d4f4f003bd7037a7c47638ff28f5d5ee4e7571c9095",
+          "lexeme": "en:ADP:into"
+        },
+        {
+          "byteSpan": [
+            24,
+            26
+          ],
+          "category": "ADP",
+          "form": "95db0e1f0e460c11424d7a3cf9077681dc6efbcebf69a7cb45929c96f1a6f73a",
+          "lexeme": "en:ADP:on"
+        },
+        {
+          "byteSpan": [
+            46,
+            49
+          ],
+          "category": "CCONJ",
+          "form": "9c95ea32b691d57caa02a1b87f5f063fbd15d20e449f95491b7b5b4a36e9e9ea",
+          "lexeme": "en:CCONJ:and"
+        },
+        {
+          "byteSpan": [
+            73,
+            74
+          ],
+          "category": "DET",
+          "form": "40a050a16f07d687e6a5b266ba1e0369f249e8a51c443a2fa0d73ce97decb748",
+          "lexeme": "en:DET:a"
+        },
+        {
+          "byteSpan": [
+            27,
+            30
+          ],
+          "category": "PRON",
+          "form": "49ff8bed7a6ec000648d2cce5681369fe8a9a11b607e768e8311a7deaf6c7406",
+          "lexeme": "en:PRON:its"
+        },
+        {
+          "byteSpan": [
+            8,
+            14
+          ],
+          "category": "PROPN",
+          "form": "192d07892ba641fbcf929feee2319cbaa0279807da8d17cbc68b0941921b088f",
+          "lexeme": "en:PROPN:Google"
+        },
+        {
+          "byteSpan": [
+            45,
+            46
+          ],
+          "category": "PUNCT",
+          "form": "8235becc528007b743fdee2cdad703365f75c53a780c9a59213df125e407f427",
+          "lexeme": "en:PUNCT:("
+        },
+        {
+          "byteSpan": [
+            60,
+            61
+          ],
+          "category": "PUNCT",
+          "form": "db39964ca18cfd2d56cf34f9119e871b3875b33c12e0ade5481c9bc6e7249e31",
+          "lexeme": "en:PUNCT:)"
+        },
+        {
+          "byteSpan": [
+            37,
+            38
+          ],
+          "category": "PUNCT",
+          "form": "11b0f8937ed9cb971ce19a23c38d0dcde03cebc3f8d543f34f10e3e43ee70a01",
+          "lexeme": "en:PUNCT:-"
+        },
+        {
+          "byteSpan": [
+            55,
+            56
+          ],
+          "category": "PUNCT",
+          "form": "11b0f8937ed9cb971ce19a23c38d0dcde03cebc3f8d543f34f10e3e43ee70a01",
+          "lexeme": "en:PUNCT:-"
+        },
+        {
+          "byteSpan": [
+            79,
+            80
+          ],
+          "category": "PUNCT",
+          "form": "11b0f8937ed9cb971ce19a23c38d0dcde03cebc3f8d543f34f10e3e43ee70a01",
+          "lexeme": "en:PUNCT:-"
+        },
+        {
+          "byteSpan": [
+            5,
+            7
+          ],
+          "category": "SCONJ",
+          "form": "42c8d21429f0493433e0b0ecef6a4dbeba4e4d621eba9bbf5b3e1a2e6479e829",
+          "lexeme": "en:SCONJ:if"
+        },
+        {
+          "byteSpan": [
+            73,
+            74
+          ],
+          "category": "X",
+          "form": "e6541f37f29fc2cbef155044a26b5d6f230e23ea4f4e159f4cdd0045d6298a50",
+          "lexeme": "en:X:a"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            0,
+            4
+          ],
+          "kind": "unacquired-surface",
+          "text": "What"
+        },
+        {
+          "byteSpan": [
+            15,
+            23
+          ],
+          "kind": "unacquired-surface",
+          "text": "expanded"
+        },
+        {
+          "byteSpan": [
+            31,
+            37
+          ],
+          "kind": "unacquired-surface",
+          "text": "search"
+        },
+        {
+          "byteSpan": [
+            38,
+            44
+          ],
+          "kind": "unacquired-surface",
+          "text": "engine"
+        },
+        {
+          "byteSpan": [
+            50,
+            53
+          ],
+          "kind": "unacquired-surface",
+          "text": "now"
+        },
+        {
+          "byteSpan": [
+            54,
+            55
+          ],
+          "kind": "unacquired-surface",
+          "text": "e"
+        },
+        {
+          "byteSpan": [
+            56,
+            60
+          ],
+          "kind": "unacquired-surface",
+          "text": "mail"
+        },
+        {
+          "byteSpan": [
+            62,
+            67
+          ],
+          "kind": "unacquired-surface",
+          "text": "wares"
+        },
+        {
+          "byteSpan": [
+            75,
+            79
+          ],
+          "kind": "unacquired-surface",
+          "text": "full"
+        },
+        {
+          "byteSpan": [
+            80,
+            87
+          ],
+          "kind": "unacquired-surface",
+          "text": "fledged"
+        },
+        {
+          "byteSpan": [
+            88,
+            97
+          ],
+          "kind": "unacquired-surface",
+          "text": "operating"
+        },
+        {
+          "byteSpan": [
+            98,
+            105
+          ],
+          "kind": "unacquired-surface",
+          "text": "system?"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "overspecific-semantic-condition": 1,
+        "unacquired-lexical-identity": 8,
+        "unsupported-compositional-shape": 2
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "500f32841b1106599bf9c397caaf11392c96b31f8c30d8500c4d9f8745d096db",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            0,
+            4
+          ],
+          "surface": "[via"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            5,
+            14
+          ],
+          "surface": "Microsoft"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            15,
+            20
+          ],
+          "surface": "Watch"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            26,
+            30
+          ],
+          "surface": "Mary"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            31,
+            33
+          ],
+          "surface": "Jo"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            34,
+            39
+          ],
+          "surface": "Foley"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            40,
+            41
+          ],
+          "surface": "]"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "PUNCT",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-1"
+        },
+        {
+          "category": "ADP",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-2"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-3"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-5"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-7"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-8"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-6"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-9"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-4"
+        },
+        {
+          "category": "utterance",
+          "causes": [
+            "overspecific-semantic-condition"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            21,
+            25
+          ],
+          "category": "ADP",
+          "form": "22586aeb9fe858b05ff6be9fab2d2c6876c0bacb35366babc7f8f996b52027b4",
+          "lexeme": "en:ADP:from"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            0,
+            4
+          ],
+          "kind": "unacquired-surface",
+          "text": "[via"
+        },
+        {
+          "byteSpan": [
+            5,
+            14
+          ],
+          "kind": "unacquired-surface",
+          "text": "Microsoft"
+        },
+        {
+          "byteSpan": [
+            15,
+            20
+          ],
+          "kind": "unacquired-surface",
+          "text": "Watch"
+        },
+        {
+          "byteSpan": [
+            26,
+            30
+          ],
+          "kind": "unacquired-surface",
+          "text": "Mary"
+        },
+        {
+          "byteSpan": [
+            31,
+            33
+          ],
+          "kind": "unacquired-surface",
+          "text": "Jo"
+        },
+        {
+          "byteSpan": [
+            34,
+            39
+          ],
+          "kind": "unacquired-surface",
+          "text": "Foley"
+        },
+        {
+          "byteSpan": [
+            40,
+            41
+          ],
+          "kind": "unacquired-surface",
+          "text": "]"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "unacquired-lexical-form": 2,
+        "unacquired-lexical-identity": 6,
+        "unsupported-compositional-shape": 7
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "28ca27ced8827386965b5a9abb0cfea29106475f0e3bbbf6f988c1cf27120496",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            1,
+            4
+          ],
+          "surface": "And"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            21,
+            28
+          ],
+          "surface": "anybody"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            29,
+            33
+          ],
+          "surface": "else"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            41,
+            47
+          ],
+          "surface": "little"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            48,
+            57
+          ],
+          "surface": "nostalgic"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            66,
+            70
+          ],
+          "surface": "days"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            92,
+            98
+          ],
+          "surface": "thing?"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-1"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-3"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [
+            "unacquired-lexical-form",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-2"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-4"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 8,
+          "node": "token-5"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-7"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-6"
+        },
+        {
+          "category": "AUX",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 4,
+          "node": "token-8"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-10"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-9"
+        },
+        {
+          "category": "ADV",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-11"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 8,
+          "node": "token-12"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-13"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-15"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 8,
+          "node": "token-16"
+        },
+        {
+          "category": "ADV",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-18"
+        },
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 14,
+          "node": "token-19"
+        },
+        {
+          "category": "AUX",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 4,
+          "node": "token-20"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 8,
+          "node": "token-21"
+        },
+        {
+          "category": "ADJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-22"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-23"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-form",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-17"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-24"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-25"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-14"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            87,
+            91
+          ],
+          "category": "ADJ",
+          "form": "a409cd041948ee9d5803fddf4d642e557a952cc7fa20515349c8be6ffea8a178",
+          "lexeme": "en:ADJ:good"
+        },
+        {
+          "byteSpan": [
+            6,
+            8
+          ],
+          "category": "ADP",
+          "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+          "lexeme": "en:ADP:by"
+        },
+        {
+          "byteSpan": [
+            58,
+            61
+          ],
+          "category": "ADP",
+          "form": "a27f0b98c3818a574814a3e1a33de8c25d63603184947528ae9a8d0a4e8fe82d",
+          "lexeme": "en:ADP:for"
+        },
+        {
+          "byteSpan": [
+            34,
+            38
+          ],
+          "category": "ADV",
+          "form": "996fc0c8c97016e7b2af82fab7f904a4a8c2ad4a6ddad457cf577565fd4bf954",
+          "lexeme": "en:ADV:just"
+        },
+        {
+          "byteSpan": [
+            71,
+            75
+          ],
+          "category": "ADV",
+          "form": "3b6255a87bfd7964fcd0bf25ccff389d19e05c3888a30beea32302982faceb66",
+          "lexeme": "en:ADV:when"
+        },
+        {
+          "byteSpan": [
+            18,
+            20
+          ],
+          "category": "AUX",
+          "form": "1c5463ee5d3538e9c2201f1dd5636a179d756a1299b5311fd1d2f7b909d036e1",
+          "lexeme": "en:AUX:be"
+        },
+        {
+          "byteSpan": [
+            81,
+            84
+          ],
+          "category": "AUX",
+          "form": "74f7976ab9a1e97721cfe79b95118d786ac1ba72f189d64f35c6d4eae5bff60b",
+          "lexeme": "en:AUX:be"
+        },
+        {
+          "byteSpan": [
+            39,
+            40
+          ],
+          "category": "DET",
+          "form": "40a050a16f07d687e6a5b266ba1e0369f249e8a51c443a2fa0d73ce97decb748",
+          "lexeme": "en:DET:a"
+        },
+        {
+          "byteSpan": [
+            85,
+            86
+          ],
+          "category": "DET",
+          "form": "40a050a16f07d687e6a5b266ba1e0369f249e8a51c443a2fa0d73ce97decb748",
+          "lexeme": "en:DET:a"
+        },
+        {
+          "byteSpan": [
+            76,
+            80
+          ],
+          "category": "DET",
+          "form": "61db656256961d95c3928921f94fbda928adc0bc7b2d42d19d6e75e57f748f20",
+          "lexeme": "en:DET:that"
+        },
+        {
+          "byteSpan": [
+            9,
+            12
+          ],
+          "category": "DET",
+          "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+          "lexeme": "en:DET:the"
+        },
+        {
+          "byteSpan": [
+            62,
+            65
+          ],
+          "category": "DET",
+          "form": "2c7f8fd2f24194ff447f19ac3ca7420728367e315c0c904d0d755c01f92e14db",
+          "lexeme": "en:DET:the"
+        },
+        {
+          "byteSpan": [
+            13,
+            16
+          ],
+          "category": "NOUN",
+          "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+          "lexeme": "en:NOUN:way"
+        },
+        {
+          "byteSpan": [
+            76,
+            80
+          ],
+          "category": "PRON",
+          "form": "14f98daa97b30ee962df2fd0c55db2aa3557035161dc5ce35e3b6d0c55a0eac2",
+          "lexeme": "en:PRON:that"
+        },
+        {
+          "byteSpan": [
+            76,
+            80
+          ],
+          "category": "PRON",
+          "form": "61db656256961d95c3928921f94fbda928adc0bc7b2d42d19d6e75e57f748f20",
+          "lexeme": "en:PRON:that"
+        },
+        {
+          "byteSpan": [
+            0,
+            1
+          ],
+          "category": "PUNCT",
+          "form": "8235becc528007b743fdee2cdad703365f75c53a780c9a59213df125e407f427",
+          "lexeme": "en:PUNCT:("
+        },
+        {
+          "byteSpan": [
+            98,
+            99
+          ],
+          "category": "PUNCT",
+          "form": "db39964ca18cfd2d56cf34f9119e871b3875b33c12e0ade5481c9bc6e7249e31",
+          "lexeme": "en:PUNCT:)"
+        },
+        {
+          "byteSpan": [
+            4,
+            5
+          ],
+          "category": "PUNCT",
+          "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+          "lexeme": "en:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            16,
+            17
+          ],
+          "category": "PUNCT",
+          "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+          "lexeme": "en:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            58,
+            61
+          ],
+          "category": "SCONJ",
+          "form": "a27f0b98c3818a574814a3e1a33de8c25d63603184947528ae9a8d0a4e8fe82d",
+          "lexeme": "en:SCONJ:for"
+        },
+        {
+          "byteSpan": [
+            76,
+            80
+          ],
+          "category": "SCONJ",
+          "form": "35fd4751790476ea5f3b1d70c245875cc46b9a52167271dbac960bbd005c0658",
+          "lexeme": "en:SCONJ:that"
+        },
+        {
+          "byteSpan": [
+            81,
+            84
+          ],
+          "category": "VERB",
+          "form": "74f7976ab9a1e97721cfe79b95118d786ac1ba72f189d64f35c6d4eae5bff60b",
+          "lexeme": "en:VERB:be"
+        },
+        {
+          "byteSpan": [
+            39,
+            40
+          ],
+          "category": "X",
+          "form": "e6541f37f29fc2cbef155044a26b5d6f230e23ea4f4e159f4cdd0045d6298a50",
+          "lexeme": "en:X:a"
+        },
+        {
+          "byteSpan": [
+            85,
+            86
+          ],
+          "category": "X",
+          "form": "e6541f37f29fc2cbef155044a26b5d6f230e23ea4f4e159f4cdd0045d6298a50",
+          "lexeme": "en:X:a"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            1,
+            4
+          ],
+          "kind": "unacquired-surface",
+          "text": "And"
+        },
+        {
+          "byteSpan": [
+            21,
+            28
+          ],
+          "kind": "unacquired-surface",
+          "text": "anybody"
+        },
+        {
+          "byteSpan": [
+            29,
+            33
+          ],
+          "kind": "unacquired-surface",
+          "text": "else"
+        },
+        {
+          "byteSpan": [
+            41,
+            47
+          ],
+          "kind": "unacquired-surface",
+          "text": "little"
+        },
+        {
+          "byteSpan": [
+            48,
+            57
+          ],
+          "kind": "unacquired-surface",
+          "text": "nostalgic"
+        },
+        {
+          "byteSpan": [
+            66,
+            70
+          ],
+          "kind": "unacquired-surface",
+          "text": "days"
+        },
+        {
+          "byteSpan": [
+            92,
+            98
+          ],
+          "kind": "unacquired-surface",
+          "text": "thing?"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "overspecific-semantic-condition": 1,
+        "unacquired-lexical-form": 1,
+        "unacquired-lexical-identity": 14,
+        "unsupported-compositional-shape": 4,
+        "unsupported-feature-relationship": 1
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "afff57500c20b047f65fdbbc8ee428e77e546d250e5f804929eceada4e98aa76",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            5,
+            16
+          ],
+          "surface": "BuzzMachine"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            17,
+            21
+          ],
+          "surface": "post"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            22,
+            28
+          ],
+          "surface": "argues"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            43,
+            47
+          ],
+          "surface": "rush"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            48,
+            54
+          ],
+          "surface": "toward"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            55,
+            63
+          ],
+          "surface": "ubiquity"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            64,
+            69
+          ],
+          "surface": "might"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            70,
+            78
+          ],
+          "surface": "backfire"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            88,
+            90
+          ],
+          "surface": "we"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            91,
+            93
+          ],
+          "surface": "ve"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            121,
+            133
+          ],
+          "surface": "particularly"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            134,
+            138
+          ],
+          "surface": "well"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            139,
+            142
+          ],
+          "surface": "put"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            151,
+            155
+          ],
+          "surface": "post"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 8,
+          "node": "token-1"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-2"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-feature-relationship"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 2,
+          "node": "token-3"
+        },
+        {
+          "category": "SCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-5"
+        },
+        {
+          "category": "PART",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-7"
+        },
+        {
+          "category": "PROPN",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-6"
+        },
+        {
+          "category": "ADP",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-9"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-10"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-8"
+        },
+        {
+          "category": "AUX",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-11"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-13"
+        },
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 14,
+          "node": "token-14"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 5,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 14,
+          "node": "token-15"
+        },
+        {
+          "category": "AUX",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-16"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-17"
+        },
+        {
+          "category": "ADV",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-19"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-18"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-12"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-20"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-21"
+        },
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 7,
+          "matchingSemanticConditions": 7,
+          "matchingShapes": 14,
+          "node": "token-22"
+        },
+        {
+          "category": "AUX",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 4,
+          "node": "token-23"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-24"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-26"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-25"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-28"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 8,
+          "node": "token-29"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-30"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-27"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-31"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-4"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 6,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            143,
+            145
+          ],
+          "category": "ADP",
+          "form": "e01c5679e6b65340856737dd7e0bb02be9a94e4e7b4eb728500ddd96fbf75a67",
+          "lexeme": "en:ADP:in"
+        },
+        {
+          "byteSpan": [
+            104,
+            110
+          ],
+          "category": "ADV",
+          "form": "4fcb44d26b77dcf09bf8beab785c5741bfb22ca293ba98161491e7ee7191b86b",
+          "lexeme": "en:ADV:before"
+        },
+        {
+          "byteSpan": [
+            40,
+            42
+          ],
+          "category": "AUX",
+          "form": "33aadb7b4dab9443b92040059dc485c512d924b59df0af07b80898644bb65a82",
+          "lexeme": "en:AUX:be"
+        },
+        {
+          "byteSpan": [
+            118,
+            120
+          ],
+          "category": "AUX",
+          "form": "33aadb7b4dab9443b92040059dc485c512d924b59df0af07b80898644bb65a82",
+          "lexeme": "en:AUX:be"
+        },
+        {
+          "byteSpan": [
+            112,
+            115
+          ],
+          "category": "CCONJ",
+          "form": "2a731a4fd9daff15f3ff0588997286e54237e93949fc80d3f355e54b6c0bfc18",
+          "lexeme": "en:CCONJ:but"
+        },
+        {
+          "byteSpan": [
+            94,
+            97
+          ],
+          "category": "DET",
+          "form": "6afcdb5b652fa3cd9cb3cd618d61b523e421a23eeac130041b1afc381d409f87",
+          "lexeme": "en:DET:all"
+        },
+        {
+          "byteSpan": [
+            29,
+            33
+          ],
+          "category": "DET",
+          "form": "61db656256961d95c3928921f94fbda928adc0bc7b2d42d19d6e75e57f748f20",
+          "lexeme": "en:DET:that"
+        },
+        {
+          "byteSpan": [
+            146,
+            150
+          ],
+          "category": "DET",
+          "form": "b7ffa15be0aca9eaa61ce96df09dde09ec7e5b71fb5c253adcb9eeea20fc0cf4",
+          "lexeme": "en:DET:this"
+        },
+        {
+          "byteSpan": [
+            0,
+            4
+          ],
+          "category": "DET",
+          "form": "b84a175af86fa590afcfbb26bae8068892b4c0ce88e36eed21947f018172076f",
+          "lexeme": "en:DET:this"
+        },
+        {
+          "byteSpan": [
+            40,
+            42
+          ],
+          "category": "PART",
+          "form": "1dc4d28494743c550791de872b507815e6ee8d51ef52cd77e907b1537d1feca9",
+          "lexeme": "en:PART:'s"
+        },
+        {
+          "byteSpan": [
+            118,
+            120
+          ],
+          "category": "PART",
+          "form": "1dc4d28494743c550791de872b507815e6ee8d51ef52cd77e907b1537d1feca9",
+          "lexeme": "en:PART:'s"
+        },
+        {
+          "byteSpan": [
+            116,
+            118
+          ],
+          "category": "PRON",
+          "form": "911c681f380d6c82666bf869e02ca975cb3ec4c2fead4faf2eb51a6bf7918cd5",
+          "lexeme": "en:PRON:it"
+        },
+        {
+          "byteSpan": [
+            29,
+            33
+          ],
+          "category": "PRON",
+          "form": "14f98daa97b30ee962df2fd0c55db2aa3557035161dc5ce35e3b6d0c55a0eac2",
+          "lexeme": "en:PRON:that"
+        },
+        {
+          "byteSpan": [
+            29,
+            33
+          ],
+          "category": "PRON",
+          "form": "61db656256961d95c3928921f94fbda928adc0bc7b2d42d19d6e75e57f748f20",
+          "lexeme": "en:PRON:that"
+        },
+        {
+          "byteSpan": [
+            82,
+            87
+          ],
+          "category": "PRON",
+          "form": "de22b61609f56928dfdbbb82ea04440611b73839d3fbcf7cb41129f86553a6f3",
+          "lexeme": "en:PRON:which"
+        },
+        {
+          "byteSpan": [
+            34,
+            40
+          ],
+          "category": "PROPN",
+          "form": "192d07892ba641fbcf929feee2319cbaa0279807da8d17cbc68b0941921b088f",
+          "lexeme": "en:PROPN:Google"
+        },
+        {
+          "byteSpan": [
+            40,
+            41
+          ],
+          "category": "PUNCT",
+          "form": "8f5eab0b6e7d900dae6f1139f4b3b990ce7f36989110663385402bc3b4b3d340",
+          "lexeme": "en:PUNCT:'"
+        },
+        {
+          "byteSpan": [
+            90,
+            91
+          ],
+          "category": "PUNCT",
+          "form": "8f5eab0b6e7d900dae6f1139f4b3b990ce7f36989110663385402bc3b4b3d340",
+          "lexeme": "en:PUNCT:'"
+        },
+        {
+          "byteSpan": [
+            118,
+            119
+          ],
+          "category": "PUNCT",
+          "form": "8f5eab0b6e7d900dae6f1139f4b3b990ce7f36989110663385402bc3b4b3d340",
+          "lexeme": "en:PUNCT:'"
+        },
+        {
+          "byteSpan": [
+            110,
+            111
+          ],
+          "category": "PUNCT",
+          "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+          "lexeme": "en:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            79,
+            80
+          ],
+          "category": "PUNCT",
+          "form": "11b0f8937ed9cb971ce19a23c38d0dcde03cebc3f8d543f34f10e3e43ee70a01",
+          "lexeme": "en:PUNCT:-"
+        },
+        {
+          "byteSpan": [
+            80,
+            81
+          ],
+          "category": "PUNCT",
+          "form": "11b0f8937ed9cb971ce19a23c38d0dcde03cebc3f8d543f34f10e3e43ee70a01",
+          "lexeme": "en:PUNCT:-"
+        },
+        {
+          "byteSpan": [
+            138,
+            139
+          ],
+          "category": "PUNCT",
+          "form": "11b0f8937ed9cb971ce19a23c38d0dcde03cebc3f8d543f34f10e3e43ee70a01",
+          "lexeme": "en:PUNCT:-"
+        },
+        {
+          "byteSpan": [
+            79,
+            81
+          ],
+          "category": "PUNCT",
+          "form": "4b4064b8d48b49d077f24f875cb1811a876dd48883525b9da98c57d79ddcf62f",
+          "lexeme": "en:PUNCT:--"
+        },
+        {
+          "byteSpan": [
+            155,
+            156
+          ],
+          "category": "PUNCT",
+          "form": "cedfff390e0062e2efc7aaa94bf401178cc9975e11fa2462fd45f39444c2f558",
+          "lexeme": "en:PUNCT:."
+        },
+        {
+          "byteSpan": [
+            29,
+            33
+          ],
+          "category": "SCONJ",
+          "form": "35fd4751790476ea5f3b1d70c245875cc46b9a52167271dbac960bbd005c0658",
+          "lexeme": "en:SCONJ:that"
+        },
+        {
+          "byteSpan": [
+            40,
+            42
+          ],
+          "category": "VERB",
+          "form": "33aadb7b4dab9443b92040059dc485c512d924b59df0af07b80898644bb65a82",
+          "lexeme": "en:VERB:be"
+        },
+        {
+          "byteSpan": [
+            118,
+            120
+          ],
+          "category": "VERB",
+          "form": "33aadb7b4dab9443b92040059dc485c512d924b59df0af07b80898644bb65a82",
+          "lexeme": "en:VERB:be"
+        },
+        {
+          "byteSpan": [
+            98,
+            103
+          ],
+          "category": "VERB",
+          "form": "627d937facf93e9ece10bee88bc7856c5c975aa6a5a65a61ed965619ce4d0a0e",
+          "lexeme": "en:VERB:hear"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            5,
+            16
+          ],
+          "kind": "unacquired-surface",
+          "text": "BuzzMachine"
+        },
+        {
+          "byteSpan": [
+            17,
+            21
+          ],
+          "kind": "unacquired-surface",
+          "text": "post"
+        },
+        {
+          "byteSpan": [
+            22,
+            28
+          ],
+          "kind": "unacquired-surface",
+          "text": "argues"
+        },
+        {
+          "byteSpan": [
+            43,
+            47
+          ],
+          "kind": "unacquired-surface",
+          "text": "rush"
+        },
+        {
+          "byteSpan": [
+            48,
+            54
+          ],
+          "kind": "unacquired-surface",
+          "text": "toward"
+        },
+        {
+          "byteSpan": [
+            55,
+            63
+          ],
+          "kind": "unacquired-surface",
+          "text": "ubiquity"
+        },
+        {
+          "byteSpan": [
+            64,
+            69
+          ],
+          "kind": "unacquired-surface",
+          "text": "might"
+        },
+        {
+          "byteSpan": [
+            70,
+            78
+          ],
+          "kind": "unacquired-surface",
+          "text": "backfire"
+        },
+        {
+          "byteSpan": [
+            88,
+            90
+          ],
+          "kind": "unacquired-surface",
+          "text": "we"
+        },
+        {
+          "byteSpan": [
+            91,
+            93
+          ],
+          "kind": "unacquired-surface",
+          "text": "ve"
+        },
+        {
+          "byteSpan": [
+            121,
+            133
+          ],
+          "kind": "unacquired-surface",
+          "text": "particularly"
+        },
+        {
+          "byteSpan": [
+            134,
+            138
+          ],
+          "kind": "unacquired-surface",
+          "text": "well"
+        },
+        {
+          "byteSpan": [
+            139,
+            142
+          ],
+          "kind": "unacquired-surface",
+          "text": "put"
+        },
+        {
+          "byteSpan": [
+            151,
+            155
+          ],
+          "kind": "unacquired-surface",
+          "text": "post"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "unacquired-lexical-identity": 3,
+        "unsupported-compositional-shape": 1
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "3031867c7ab274ba8e15bb7e9ddd351fcfe2215b944ba9e383a88df473807655",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            12,
+            16
+          ],
+          "surface": "nice"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            17,
+            23
+          ],
+          "surface": "search"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            24,
+            30
+          ],
+          "surface": "engine"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "PROPN",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-1"
+        },
+        {
+          "category": "AUX",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 4,
+          "node": "token-2"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 8,
+          "node": "token-3"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-4"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-5"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-7"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-6"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 3,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            7,
+            9
+          ],
+          "category": "AUX",
+          "form": "1c5463ee5d3538e9c2201f1dd5636a179d756a1299b5311fd1d2f7b909d036e1",
+          "lexeme": "en:AUX:be"
+        },
+        {
+          "byteSpan": [
+            10,
+            11
+          ],
+          "category": "DET",
+          "form": "40a050a16f07d687e6a5b266ba1e0369f249e8a51c443a2fa0d73ce97decb748",
+          "lexeme": "en:DET:a"
+        },
+        {
+          "byteSpan": [
+            0,
+            6
+          ],
+          "category": "PROPN",
+          "form": "192d07892ba641fbcf929feee2319cbaa0279807da8d17cbc68b0941921b088f",
+          "lexeme": "en:PROPN:Google"
+        },
+        {
+          "byteSpan": [
+            30,
+            31
+          ],
+          "category": "PUNCT",
+          "form": "cedfff390e0062e2efc7aaa94bf401178cc9975e11fa2462fd45f39444c2f558",
+          "lexeme": "en:PUNCT:."
+        },
+        {
+          "byteSpan": [
+            10,
+            11
+          ],
+          "category": "X",
+          "form": "e6541f37f29fc2cbef155044a26b5d6f230e23ea4f4e159f4cdd0045d6298a50",
+          "lexeme": "en:X:a"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            12,
+            16
+          ],
+          "kind": "unacquired-surface",
+          "text": "nice"
+        },
+        {
+          "byteSpan": [
+            17,
+            23
+          ],
+          "kind": "unacquired-surface",
+          "text": "search"
+        },
+        {
+          "byteSpan": [
+            24,
+            30
+          ],
+          "kind": "unacquired-surface",
+          "text": "engine"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "overspecific-semantic-condition": 1,
+        "unacquired-lexical-form": 1,
+        "unacquired-lexical-identity": 5,
+        "unsupported-compositional-shape": 2
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "2531dd06c0a47b5d5f2fad05c8b9a751d214ffb1d629e8fba6e6470468c89b37",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            0,
+            4
+          ],
+          "surface": "Does"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            5,
+            12
+          ],
+          "surface": "anybody"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            13,
+            16
+          ],
+          "surface": "use"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            24,
+            32
+          ],
+          "surface": "anything"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            33,
+            38
+          ],
+          "surface": "else?"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "AUX",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 4,
+          "node": "token-1"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 14,
+          "node": "token-2"
+        },
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 7,
+          "matchingSemanticConditions": 7,
+          "matchingShapes": 14,
+          "node": "token-4"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-5"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-7"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-6"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-8"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-3"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 6,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            20,
+            23
+          ],
+          "category": "ADP",
+          "form": "a27f0b98c3818a574814a3e1a33de8c25d63603184947528ae9a8d0a4e8fe82d",
+          "lexeme": "en:ADP:for"
+        },
+        {
+          "byteSpan": [
+            17,
+            19
+          ],
+          "category": "PRON",
+          "form": "911c681f380d6c82666bf869e02ca975cb3ec4c2fead4faf2eb51a6bf7918cd5",
+          "lexeme": "en:PRON:it"
+        },
+        {
+          "byteSpan": [
+            20,
+            23
+          ],
+          "category": "SCONJ",
+          "form": "a27f0b98c3818a574814a3e1a33de8c25d63603184947528ae9a8d0a4e8fe82d",
+          "lexeme": "en:SCONJ:for"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            0,
+            4
+          ],
+          "kind": "unacquired-surface",
+          "text": "Does"
+        },
+        {
+          "byteSpan": [
+            5,
+            12
+          ],
+          "kind": "unacquired-surface",
+          "text": "anybody"
+        },
+        {
+          "byteSpan": [
+            13,
+            16
+          ],
+          "kind": "unacquired-surface",
+          "text": "use"
+        },
+        {
+          "byteSpan": [
+            24,
+            32
+          ],
+          "kind": "unacquired-surface",
+          "text": "anything"
+        },
+        {
+          "byteSpan": [
+            33,
+            38
+          ],
+          "kind": "unacquired-surface",
+          "text": "else?"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "unacquired-lexical-identity": 3,
+        "unsupported-compositional-shape": 2
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "6fb1fcbd2072ad4490cd0228e4bc0d419d201508f9a42a2c484c76ab164e013f",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            9,
+            16
+          ],
+          "surface": "blogger"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            21,
+            27
+          ],
+          "surface": "course"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 5,
+          "matchingSemanticConditions": 5,
+          "matchingShapes": 14,
+          "node": "token-1"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-3"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-4"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-6"
+        },
+        {
+          "category": "ADP",
+          "causes": [
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-5"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-7"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-2"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 6,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            5,
+            8
+          ],
+          "category": "ADJ",
+          "form": "ac8b0513f0dc0a91a37d8b5a5ed37bd5329af6109e9ef1c35a9a1900d2dec808",
+          "lexeme": "en:ADJ:own"
+        },
+        {
+          "byteSpan": [
+            18,
+            20
+          ],
+          "category": "ADP",
+          "form": "611e786a1864ae2c1b047a0f8929a7b362fa94a42767caf317a16b011e4317a8",
+          "lexeme": "en:ADP:of"
+        },
+        {
+          "byteSpan": [
+            0,
+            4
+          ],
+          "category": "PRON",
+          "form": "f1ce15a0ed9960f7af23a8982d85fc81cf85c9a6917d553e58cb87e6d35ad78f",
+          "lexeme": "en:PRON:they"
+        },
+        {
+          "byteSpan": [
+            16,
+            17
+          ],
+          "category": "PUNCT",
+          "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+          "lexeme": "en:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            27,
+            28
+          ],
+          "category": "PUNCT",
+          "form": "cedfff390e0062e2efc7aaa94bf401178cc9975e11fa2462fd45f39444c2f558",
+          "lexeme": "en:PUNCT:."
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            9,
+            16
+          ],
+          "kind": "unacquired-surface",
+          "text": "blogger"
+        },
+        {
+          "byteSpan": [
+            21,
+            27
+          ],
+          "kind": "unacquired-surface",
+          "text": "course"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "overspecific-semantic-condition": 6,
+        "unacquired-feature-domain": 1,
+        "unacquired-lexical-form": 2,
+        "unacquired-lexical-identity": 16,
+        "unsupported-compositional-shape": 7,
+        "unsupported-feature-relationship": 1
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "6423a2d25fedc63cbbf915ac65ab12a2920af8c112b49238148e79d41e050ae1",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            0,
+            2
+          ],
+          "surface": "Je"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            3,
+            7
+          ],
+          "surface": "sens"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            17,
+            20
+          ],
+          "surface": "ça"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            28,
+            33
+          ],
+          "surface": "films"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            37,
+            46
+          ],
+          "surface": "médecins"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            50,
+            63
+          ],
+          "surface": "scientifiques"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            64,
+            68
+          ],
+          "surface": "fous"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            73,
+            77
+          ],
+          "surface": "nous"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            78,
+            83
+          ],
+          "surface": "avons"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            84,
+            90
+          ],
+          "surface": "déjà"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            91,
+            94
+          ],
+          "surface": "vus"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            96,
+            100
+          ],
+          "surface": "nous"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            101,
+            110
+          ],
+          "surface": "pourrions"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            111,
+            120
+          ],
+          "surface": "emprunter"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            124,
+            129
+          ],
+          "surface": "autre"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            130,
+            136
+          ],
+          "surface": "chemin"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            144,
+            151
+          ],
+          "surface": "origine"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "PRON",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 14,
+          "node": "token-1"
+        },
+        {
+          "category": "SCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-3"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-4"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-6"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 8,
+          "node": "token-7"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-9"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-11"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-13"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-12"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "token-10"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 14,
+          "node": "token-14"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 14,
+          "node": "token-15"
+        },
+        {
+          "category": "AUX",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 4,
+          "node": "token-16"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-17"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-18"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-form",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-8"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-19"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-5"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 14,
+          "node": "token-20"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 6,
+          "matchingShapes": 8,
+          "node": "token-23"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-24"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-feature-relationship"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "token-25"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-26"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 6,
+          "matchingShapes": 8,
+          "node": "token-27"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "token-28"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-22"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-feature-domain",
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-21"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-29"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-2"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 6,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            34,
+            36
+          ],
+          "category": "ADP",
+          "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+          "lexeme": "fr:ADP:de"
+        },
+        {
+          "byteSpan": [
+            11,
+            16
+          ],
+          "category": "ADP",
+          "form": "67d8b075aff6d5f0278b1b96cf349200b31ecd56df2526d3ad117904b3c86e5f",
+          "lexeme": "fr:ADP:entre"
+        },
+        {
+          "byteSpan": [
+            137,
+            141
+          ],
+          "category": "ADP",
+          "form": "c76c75267dff0a85ef2bb2a7971591c6599b0b8a4186df4005e12233b64f4ec3",
+          "lexeme": "fr:ADP:pour"
+        },
+        {
+          "byteSpan": [
+            21,
+            23
+          ],
+          "category": "CCONJ",
+          "form": "450070fc926477c2dc53ecf03ca68f6d3103b7ea32cc6574f9cb06f9e4295916",
+          "lexeme": "fr:CCONJ:et"
+        },
+        {
+          "byteSpan": [
+            47,
+            49
+          ],
+          "category": "CCONJ",
+          "form": "450070fc926477c2dc53ecf03ca68f6d3103b7ea32cc6574f9cb06f9e4295916",
+          "lexeme": "fr:CCONJ:et"
+        },
+        {
+          "byteSpan": [
+            24,
+            27
+          ],
+          "category": "DET",
+          "form": "ae3e61c41cafbdba9e3f8c6ae4607c58e00628b3d1e4b59c6b116639b79b405f",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            142,
+            144
+          ],
+          "category": "DET",
+          "form": "56830edb7cfdd9517c035ac39d7b0277942f83ce23013073034c2d3f07cacd6e",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            142,
+            144
+          ],
+          "category": "DET",
+          "form": "9f02a6af36a515c78d521c2f5b8a2625cf240055b19033f20cb4ad40ae9860be",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            142,
+            144
+          ],
+          "category": "DET",
+          "form": "717720f81454e736209f28b4876702710ed0db24d0507e31d18e8c881b76d4a6",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            121,
+            123
+          ],
+          "category": "DET",
+          "form": "a3ed37742442800178bf60d69890eaf5a916b5d16b0f36a4863f044622b44f75",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            34,
+            36
+          ],
+          "category": "DET",
+          "form": "13ac749758b3984ef03f7b23696662c97e92082f772a668ac0bb7d15727c3b45",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            94,
+            95
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            151,
+            152
+          ],
+          "category": "PUNCT",
+          "form": "f7f00d6bcf5d6e5e56893a377af9cfb855ed5c6eb77b7e7310cca01e81401475",
+          "lexeme": "fr:PUNCT:."
+        },
+        {
+          "byteSpan": [
+            69,
+            72
+          ],
+          "category": "SCONJ",
+          "form": "6b6d21b86348f5c51f1881077b78448c4997d8923270eadd68a460930ebd4cc9",
+          "lexeme": "fr:SCONJ:que"
+        },
+        {
+          "byteSpan": [
+            8,
+            11
+          ],
+          "category": "SCONJ",
+          "form": "d37f82cc5c76e83c8eae6c2daafdb06b0d2a697c8ef46f16b4a09e0801622f17",
+          "lexeme": "fr:SCONJ:que"
+        },
+        {
+          "byteSpan": [
+            34,
+            36
+          ],
+          "category": "X",
+          "form": "d5a288ab7d81f930e282090b10ccccfb0316283ed3b099837b1163a9eb655e42",
+          "lexeme": "fr:X:de"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            0,
+            2
+          ],
+          "kind": "unacquired-surface",
+          "text": "Je"
+        },
+        {
+          "byteSpan": [
+            3,
+            7
+          ],
+          "kind": "unacquired-surface",
+          "text": "sens"
+        },
+        {
+          "byteSpan": [
+            17,
+            20
+          ],
+          "kind": "unacquired-surface",
+          "text": "ça"
+        },
+        {
+          "byteSpan": [
+            28,
+            33
+          ],
+          "kind": "unacquired-surface",
+          "text": "films"
+        },
+        {
+          "byteSpan": [
+            37,
+            46
+          ],
+          "kind": "unacquired-surface",
+          "text": "médecins"
+        },
+        {
+          "byteSpan": [
+            50,
+            63
+          ],
+          "kind": "unacquired-surface",
+          "text": "scientifiques"
+        },
+        {
+          "byteSpan": [
+            64,
+            68
+          ],
+          "kind": "unacquired-surface",
+          "text": "fous"
+        },
+        {
+          "byteSpan": [
+            73,
+            77
+          ],
+          "kind": "unacquired-surface",
+          "text": "nous"
+        },
+        {
+          "byteSpan": [
+            78,
+            83
+          ],
+          "kind": "unacquired-surface",
+          "text": "avons"
+        },
+        {
+          "byteSpan": [
+            84,
+            90
+          ],
+          "kind": "unacquired-surface",
+          "text": "déjà"
+        },
+        {
+          "byteSpan": [
+            91,
+            94
+          ],
+          "kind": "unacquired-surface",
+          "text": "vus"
+        },
+        {
+          "byteSpan": [
+            96,
+            100
+          ],
+          "kind": "unacquired-surface",
+          "text": "nous"
+        },
+        {
+          "byteSpan": [
+            101,
+            110
+          ],
+          "kind": "unacquired-surface",
+          "text": "pourrions"
+        },
+        {
+          "byteSpan": [
+            111,
+            120
+          ],
+          "kind": "unacquired-surface",
+          "text": "emprunter"
+        },
+        {
+          "byteSpan": [
+            124,
+            129
+          ],
+          "kind": "unacquired-surface",
+          "text": "autre"
+        },
+        {
+          "byteSpan": [
+            130,
+            136
+          ],
+          "kind": "unacquired-surface",
+          "text": "chemin"
+        },
+        {
+          "byteSpan": [
+            144,
+            151
+          ],
+          "kind": "unacquired-surface",
+          "text": "origine"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "overspecific-semantic-condition": 3,
+        "unacquired-lexical-form": 4,
+        "unacquired-lexical-identity": 17,
+        "unsupported-compositional-shape": 8,
+        "unsupported-feature-relationship": 1
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "6fd1376d8c0b6a3d4fdf2781e4c8bba0f01548334c2d9c4f878c4783771d795a",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            0,
+            2
+          ],
+          "surface": "Et"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            3,
+            11
+          ],
+          "surface": "pourtant"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            13,
+            17
+          ],
+          "surface": "lors"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            24,
+            33
+          ],
+          "surface": "première"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            34,
+            40
+          ],
+          "surface": "visite"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            44,
+            51
+          ],
+          "surface": "Afrique"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            52,
+            65
+          ],
+          "surface": "subsaharienne"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            69,
+            74
+          ],
+          "surface": "été"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            75,
+            79
+          ],
+          "surface": "2007"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            81,
+            83
+          ],
+          "surface": "il"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            84,
+            90
+          ],
+          "surface": "montre"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            95,
+            100
+          ],
+          "surface": "dents"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            109,
+            117
+          ],
+          "surface": "discours"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            118,
+            127
+          ],
+          "surface": "humiliant"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            137,
+            146
+          ],
+          "surface": "Africains"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            148,
+            157
+          ],
+          "surface": "prononcé"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            163,
+            174
+          ],
+          "surface": "Université"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            175,
+            181
+          ],
+          "surface": "Cheikh"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            182,
+            186
+          ],
+          "surface": "Anta"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            187,
+            191
+          ],
+          "surface": "Diop"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            195,
+            200
+          ],
+          "surface": "Dakar"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "CCONJ",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-1"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-3"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "token-2"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-5"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 5,
+          "matchingSemanticConditions": 5,
+          "matchingShapes": 8,
+          "node": "token-6"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-7"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-9"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-11"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-10"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-12"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 6,
+          "matchingShapes": 8,
+          "node": "token-13"
+        },
+        {
+          "category": "NUM",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 2,
+          "node": "token-15"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-14"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-16"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-8"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-4"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 9,
+          "matchingSemanticConditions": 9,
+          "matchingShapes": 14,
+          "node": "token-17"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 8,
+          "node": "token-19"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 7,
+          "node": "token-20"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-21"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 6,
+          "matchingShapes": 8,
+          "node": "token-22"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-25"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 8,
+          "node": "token-26"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "token-27"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-feature-relationship"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "token-24"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-28"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-30"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 6,
+          "matchingShapes": 8,
+          "node": "token-31"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-34"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-35"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-33"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-36"
+        },
+        {
+          "category": "PROPN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-37"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-form",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-32"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-29"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-23"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-38"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-18"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 6,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            101,
+            105
+          ],
+          "category": "ADP",
+          "form": "71eea07953bf5d60d1231ee7c60ae85432c3d0b4654c3936f25403ec4041db13",
+          "lexeme": "fr:ADP:dans"
+        },
+        {
+          "byteSpan": [
+            18,
+            20
+          ],
+          "category": "ADP",
+          "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+          "lexeme": "fr:ADP:de"
+        },
+        {
+          "byteSpan": [
+            192,
+            194
+          ],
+          "category": "ADP",
+          "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+          "lexeme": "fr:ADP:de"
+        },
+        {
+          "byteSpan": [
+            41,
+            43
+          ],
+          "category": "ADP",
+          "form": "7b47a1556c501073676d97a56171e7584b7ecdb2835b985b49c8e0951d587194",
+          "lexeme": "fr:ADP:en"
+        },
+        {
+          "byteSpan": [
+            128,
+            132
+          ],
+          "category": "ADP",
+          "form": "c76c75267dff0a85ef2bb2a7971591c6599b0b8a4186df4005e12233b64f4ec3",
+          "lexeme": "fr:ADP:pour"
+        },
+        {
+          "byteSpan": [
+            158,
+            160
+          ],
+          "category": "ADP",
+          "form": "0bb04745219a1ec67792ac96f2c72163894e25ecbb6cb97ca947bf944980e52c",
+          "lexeme": "fr:ADP:à"
+        },
+        {
+          "byteSpan": [
+            91,
+            94
+          ],
+          "category": "DET",
+          "form": "ae3e61c41cafbdba9e3f8c6ae4607c58e00628b3d1e4b59c6b116639b79b405f",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            133,
+            136
+          ],
+          "category": "DET",
+          "form": "ae3e61c41cafbdba9e3f8c6ae4607c58e00628b3d1e4b59c6b116639b79b405f",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            67,
+            69
+          ],
+          "category": "DET",
+          "form": "56830edb7cfdd9517c035ac39d7b0277942f83ce23013073034c2d3f07cacd6e",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            161,
+            163
+          ],
+          "category": "DET",
+          "form": "56830edb7cfdd9517c035ac39d7b0277942f83ce23013073034c2d3f07cacd6e",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            67,
+            69
+          ],
+          "category": "DET",
+          "form": "9f02a6af36a515c78d521c2f5b8a2625cf240055b19033f20cb4ad40ae9860be",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            161,
+            163
+          ],
+          "category": "DET",
+          "form": "9f02a6af36a515c78d521c2f5b8a2625cf240055b19033f20cb4ad40ae9860be",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            67,
+            69
+          ],
+          "category": "DET",
+          "form": "717720f81454e736209f28b4876702710ed0db24d0507e31d18e8c881b76d4a6",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            161,
+            163
+          ],
+          "category": "DET",
+          "form": "717720f81454e736209f28b4876702710ed0db24d0507e31d18e8c881b76d4a6",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            21,
+            23
+          ],
+          "category": "DET",
+          "form": "091d1c8ed7e2058d026713e480610a564376689a23a626d644e2c417da26fe6b",
+          "lexeme": "fr:DET:son"
+        },
+        {
+          "byteSpan": [
+            106,
+            108
+          ],
+          "category": "DET",
+          "form": "a3ed37742442800178bf60d69890eaf5a916b5d16b0f36a4863f044622b44f75",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            18,
+            20
+          ],
+          "category": "DET",
+          "form": "13ac749758b3984ef03f7b23696662c97e92082f772a668ac0bb7d15727c3b45",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            192,
+            194
+          ],
+          "category": "DET",
+          "form": "13ac749758b3984ef03f7b23696662c97e92082f772a668ac0bb7d15727c3b45",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            11,
+            12
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            65,
+            66
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            79,
+            80
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            146,
+            147
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            200,
+            201
+          ],
+          "category": "PUNCT",
+          "form": "f7f00d6bcf5d6e5e56893a377af9cfb855ed5c6eb77b7e7310cca01e81401475",
+          "lexeme": "fr:PUNCT:."
+        },
+        {
+          "byteSpan": [
+            18,
+            20
+          ],
+          "category": "X",
+          "form": "d5a288ab7d81f930e282090b10ccccfb0316283ed3b099837b1163a9eb655e42",
+          "lexeme": "fr:X:de"
+        },
+        {
+          "byteSpan": [
+            192,
+            194
+          ],
+          "category": "X",
+          "form": "d5a288ab7d81f930e282090b10ccccfb0316283ed3b099837b1163a9eb655e42",
+          "lexeme": "fr:X:de"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            0,
+            2
+          ],
+          "kind": "unacquired-surface",
+          "text": "Et"
+        },
+        {
+          "byteSpan": [
+            3,
+            11
+          ],
+          "kind": "unacquired-surface",
+          "text": "pourtant"
+        },
+        {
+          "byteSpan": [
+            13,
+            17
+          ],
+          "kind": "unacquired-surface",
+          "text": "lors"
+        },
+        {
+          "byteSpan": [
+            24,
+            33
+          ],
+          "kind": "unacquired-surface",
+          "text": "première"
+        },
+        {
+          "byteSpan": [
+            34,
+            40
+          ],
+          "kind": "unacquired-surface",
+          "text": "visite"
+        },
+        {
+          "byteSpan": [
+            44,
+            51
+          ],
+          "kind": "unacquired-surface",
+          "text": "Afrique"
+        },
+        {
+          "byteSpan": [
+            52,
+            65
+          ],
+          "kind": "unacquired-surface",
+          "text": "subsaharienne"
+        },
+        {
+          "byteSpan": [
+            69,
+            74
+          ],
+          "kind": "unacquired-surface",
+          "text": "été"
+        },
+        {
+          "byteSpan": [
+            75,
+            79
+          ],
+          "kind": "unacquired-surface",
+          "text": "2007"
+        },
+        {
+          "byteSpan": [
+            81,
+            83
+          ],
+          "kind": "unacquired-surface",
+          "text": "il"
+        },
+        {
+          "byteSpan": [
+            84,
+            90
+          ],
+          "kind": "unacquired-surface",
+          "text": "montre"
+        },
+        {
+          "byteSpan": [
+            95,
+            100
+          ],
+          "kind": "unacquired-surface",
+          "text": "dents"
+        },
+        {
+          "byteSpan": [
+            109,
+            117
+          ],
+          "kind": "unacquired-surface",
+          "text": "discours"
+        },
+        {
+          "byteSpan": [
+            118,
+            127
+          ],
+          "kind": "unacquired-surface",
+          "text": "humiliant"
+        },
+        {
+          "byteSpan": [
+            137,
+            146
+          ],
+          "kind": "unacquired-surface",
+          "text": "Africains"
+        },
+        {
+          "byteSpan": [
+            148,
+            157
+          ],
+          "kind": "unacquired-surface",
+          "text": "prononcé"
+        },
+        {
+          "byteSpan": [
+            163,
+            174
+          ],
+          "kind": "unacquired-surface",
+          "text": "Université"
+        },
+        {
+          "byteSpan": [
+            175,
+            181
+          ],
+          "kind": "unacquired-surface",
+          "text": "Cheikh"
+        },
+        {
+          "byteSpan": [
+            182,
+            186
+          ],
+          "kind": "unacquired-surface",
+          "text": "Anta"
+        },
+        {
+          "byteSpan": [
+            187,
+            191
+          ],
+          "kind": "unacquired-surface",
+          "text": "Diop"
+        },
+        {
+          "byteSpan": [
+            195,
+            200
+          ],
+          "kind": "unacquired-surface",
+          "text": "Dakar"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "overspecific-semantic-condition": 3,
+        "unacquired-feature-domain": 2,
+        "unacquired-lexical-form": 3,
+        "unacquired-lexical-identity": 11,
+        "unsupported-compositional-shape": 5
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "0f0c9eae378a316a863802f1639cdac602f60e3a3c3a0574519c53eccad5c56b",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            0,
+            3
+          ],
+          "surface": "Ils"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            7,
+            13
+          ],
+          "surface": "citent"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            27,
+            32
+          ],
+          "surface": "parce"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            37,
+            43
+          ],
+          "surface": "depuis"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            48,
+            60
+          ],
+          "surface": "institutions"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            61,
+            63
+          ],
+          "surface": "on"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            66,
+            73
+          ],
+          "surface": "attaque"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            81,
+            87
+          ],
+          "surface": "membre"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            94,
+            101
+          ],
+          "surface": "famille"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            102,
+            108
+          ],
+          "surface": "royale"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            124,
+            127
+          ],
+          "surface": "lui"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            131,
+            134
+          ],
+          "surface": "ils"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            140,
+            148
+          ],
+          "surface": "prennent"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 9,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 14,
+          "node": "token-1"
+        },
+        {
+          "category": "ADV",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 4,
+          "node": "token-2"
+        },
+        {
+          "category": "ADV",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 4,
+          "node": "token-4"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 5,
+          "matchingSemanticConditions": 5,
+          "matchingShapes": 8,
+          "node": "token-5"
+        },
+        {
+          "category": "NOUN",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 3,
+          "matchingShapes": 7,
+          "node": "token-6"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-7"
+        },
+        {
+          "category": "SCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-9"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-feature-domain",
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-8"
+        },
+        {
+          "category": "ADP",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-10"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 8,
+          "node": "token-11"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 3,
+          "matchingSemanticConditions": 3,
+          "matchingShapes": 4,
+          "node": "token-12"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 9,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 14,
+          "node": "token-13"
+        },
+        {
+          "category": "ADV",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 4,
+          "node": "token-14"
+        },
+        {
+          "category": "ADV",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 4,
+          "node": "token-16"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 6,
+          "matchingShapes": 8,
+          "node": "token-17"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-19"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 6,
+          "matchingShapes": 8,
+          "node": "token-20"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-22"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 3,
+          "node": "token-21"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 3,
+          "node": "token-18"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-15"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-23"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-24"
+        },
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 3,
+          "matchingSemanticConditions": 3,
+          "matchingShapes": 14,
+          "node": "token-25"
+        },
+        {
+          "category": "AUX",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 4,
+          "node": "token-26"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-27"
+        },
+        {
+          "category": "SCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-29"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 9,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 14,
+          "node": "token-30"
+        },
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 14,
+          "node": "token-31"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 14,
+          "node": "token-32"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-33"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-feature-domain",
+            "unacquired-lexical-form",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-28"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-34"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-3"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 6,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            88,
+            90
+          ],
+          "category": "ADP",
+          "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+          "lexeme": "fr:ADP:de"
+        },
+        {
+          "byteSpan": [
+            137,
+            139
+          ],
+          "category": "ADP",
+          "form": "7b47a1556c501073676d97a56171e7584b7ecdb2835b985b49c8e0951d587194",
+          "lexeme": "fr:ADP:en"
+        },
+        {
+          "byteSpan": [
+            121,
+            123
+          ],
+          "category": "ADP",
+          "form": "0bb04745219a1ec67792ac96f2c72163894e25ecbb6cb97ca947bf944980e52c",
+          "lexeme": "fr:ADP:à"
+        },
+        {
+          "byteSpan": [
+            4,
+            6
+          ],
+          "category": "ADV",
+          "form": "ff0c41ad17f83bffa785135c7873bbc3ffe2f58688d9dad07778afdb878b4647",
+          "lexeme": "fr:ADV:ne"
+        },
+        {
+          "byteSpan": [
+            64,
+            66
+          ],
+          "category": "ADV",
+          "form": "f755e115be49220c1c5d1d9a889b65983b4d6d5647b14aee0e1d052f6a26f551",
+          "lexeme": "fr:ADV:ne"
+        },
+        {
+          "byteSpan": [
+            14,
+            17
+          ],
+          "category": "ADV",
+          "form": "f8fe81eb5750b6b64958f2500f79428ca76712164f47fe0ddef54867c9340078",
+          "lexeme": "fr:ADV:pas"
+        },
+        {
+          "byteSpan": [
+            74,
+            77
+          ],
+          "category": "ADV",
+          "form": "f8fe81eb5750b6b64958f2500f79428ca76712164f47fe0ddef54867c9340078",
+          "lexeme": "fr:ADV:pas"
+        },
+        {
+          "byteSpan": [
+            117,
+            120
+          ],
+          "category": "AUX",
+          "form": "9d60220a799440f6a5a4d7f649e63531f22d596f8ddba976ceaf0166e80da936",
+          "lexeme": "fr:AUX:être"
+        },
+        {
+          "byteSpan": [
+            110,
+            114
+          ],
+          "category": "CCONJ",
+          "form": "cbde2c496854bd4fe2fae3547781bf47495238568699f60720a9c64f551bddaa",
+          "lexeme": "fr:CCONJ:mais"
+        },
+        {
+          "byteSpan": [
+            91,
+            93
+          ],
+          "category": "DET",
+          "form": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            44,
+            47
+          ],
+          "category": "DET",
+          "form": "ae3e61c41cafbdba9e3f8c6ae4607c58e00628b3d1e4b59c6b116639b79b405f",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            18,
+            21
+          ],
+          "category": "DET",
+          "form": "f6b7c31d0379521beba6314a58afceae57d1bb165b256444330ea7921cb14686",
+          "lexeme": "fr:DET:son"
+        },
+        {
+          "byteSpan": [
+            78,
+            80
+          ],
+          "category": "DET",
+          "form": "a3ed37742442800178bf60d69890eaf5a916b5d16b0f36a4863f044622b44f75",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            88,
+            90
+          ],
+          "category": "DET",
+          "form": "13ac749758b3984ef03f7b23696662c97e92082f772a668ac0bb7d15727c3b45",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            22,
+            25
+          ],
+          "category": "NOUN",
+          "form": "662b8b86544b46e06e918ea9e8a436642bb274c96299cf75d3dcf11811147151",
+          "lexeme": "fr:NOUN:nom"
+        },
+        {
+          "byteSpan": [
+            115,
+            117
+          ],
+          "category": "PRON",
+          "form": "10fc5e2cabd45d741ae34e268fc9deb557de9d2b7a144a2f80ae772b95a47a2f",
+          "lexeme": "fr:PRON:ce"
+        },
+        {
+          "byteSpan": [
+            135,
+            137
+          ],
+          "category": "PRON",
+          "form": "f840e688b7455acebe1e1031afe40ba6cec53ed6a39657e764e014850e4a53a2",
+          "lexeme": "fr:PRON:soi"
+        },
+        {
+          "byteSpan": [
+            25,
+            26
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            108,
+            109
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            148,
+            149
+          ],
+          "category": "PUNCT",
+          "form": "f7f00d6bcf5d6e5e56893a377af9cfb855ed5c6eb77b7e7310cca01e81401475",
+          "lexeme": "fr:PUNCT:."
+        },
+        {
+          "byteSpan": [
+            33,
+            36
+          ],
+          "category": "SCONJ",
+          "form": "6b6d21b86348f5c51f1881077b78448c4997d8923270eadd68a460930ebd4cc9",
+          "lexeme": "fr:SCONJ:que"
+        },
+        {
+          "byteSpan": [
+            128,
+            131
+          ],
+          "category": "SCONJ",
+          "form": "d37f82cc5c76e83c8eae6c2daafdb06b0d2a697c8ef46f16b4a09e0801622f17",
+          "lexeme": "fr:SCONJ:que"
+        },
+        {
+          "byteSpan": [
+            88,
+            90
+          ],
+          "category": "X",
+          "form": "d5a288ab7d81f930e282090b10ccccfb0316283ed3b099837b1163a9eb655e42",
+          "lexeme": "fr:X:de"
+        },
+        {
+          "byteSpan": [
+            91,
+            93
+          ],
+          "category": "X",
+          "form": "94db78905ec25c56d6a911ec558e653e1264812a35c3eadd616cff0b3ccf6f55",
+          "lexeme": "fr:X:la"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            0,
+            3
+          ],
+          "kind": "unacquired-surface",
+          "text": "Ils"
+        },
+        {
+          "byteSpan": [
+            7,
+            13
+          ],
+          "kind": "unacquired-surface",
+          "text": "citent"
+        },
+        {
+          "byteSpan": [
+            27,
+            32
+          ],
+          "kind": "unacquired-surface",
+          "text": "parce"
+        },
+        {
+          "byteSpan": [
+            37,
+            43
+          ],
+          "kind": "unacquired-surface",
+          "text": "depuis"
+        },
+        {
+          "byteSpan": [
+            48,
+            60
+          ],
+          "kind": "unacquired-surface",
+          "text": "institutions"
+        },
+        {
+          "byteSpan": [
+            61,
+            63
+          ],
+          "kind": "unacquired-surface",
+          "text": "on"
+        },
+        {
+          "byteSpan": [
+            66,
+            73
+          ],
+          "kind": "unacquired-surface",
+          "text": "attaque"
+        },
+        {
+          "byteSpan": [
+            81,
+            87
+          ],
+          "kind": "unacquired-surface",
+          "text": "membre"
+        },
+        {
+          "byteSpan": [
+            94,
+            101
+          ],
+          "kind": "unacquired-surface",
+          "text": "famille"
+        },
+        {
+          "byteSpan": [
+            102,
+            108
+          ],
+          "kind": "unacquired-surface",
+          "text": "royale"
+        },
+        {
+          "byteSpan": [
+            124,
+            127
+          ],
+          "kind": "unacquired-surface",
+          "text": "lui"
+        },
+        {
+          "byteSpan": [
+            131,
+            134
+          ],
+          "kind": "unacquired-surface",
+          "text": "ils"
+        },
+        {
+          "byteSpan": [
+            140,
+            148
+          ],
+          "kind": "unacquired-surface",
+          "text": "prennent"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    },
+    {
+      "causeCounts": {
+        "overspecific-semantic-condition": 4,
+        "unacquired-feature-domain": 3,
+        "unacquired-lexical-form": 3,
+        "unacquired-lexical-identity": 26,
+        "unsupported-compositional-shape": 15,
+        "unsupported-feature-relationship": 2
+      },
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "b8a63cf014606d28d1841e43488d1d2d7c8107aa57de04abfbb2959ba988f6d0",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            10,
+            13
+          ],
+          "surface": "qui"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            14,
+            21
+          ],
+          "surface": "croient"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            22,
+            30
+          ],
+          "surface": "toujours"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            34,
+            37
+          ],
+          "surface": "ils"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            38,
+            45
+          ],
+          "surface": "peuvent"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            46,
+            51
+          ],
+          "surface": "jouir"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            65,
+            70
+          ],
+          "surface": "toute"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            71,
+            84
+          ],
+          "surface": "tranquillité"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            88,
+            98
+          ],
+          "surface": "conscience"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            102,
+            111
+          ],
+          "surface": "commettre"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            112,
+            117
+          ],
+          "surface": "telle"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            118,
+            120
+          ],
+          "surface": "ou"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            121,
+            126
+          ],
+          "surface": "telle"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            127,
+            141
+          ],
+          "surface": "indélicatesse"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            143,
+            148
+          ],
+          "surface": "telle"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            149,
+            151
+          ],
+          "surface": "ou"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            152,
+            157
+          ],
+          "surface": "telle"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            158,
+            171
+          ],
+          "surface": "grossièreté"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            176,
+            181
+          ],
+          "surface": "toute"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            182,
+            192
+          ],
+          "surface": "sécurité"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            194,
+            199
+          ],
+          "surface": "parce"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            209,
+            214
+          ],
+          "surface": "coeur"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            215,
+            221
+          ],
+          "surface": "serait"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            232,
+            239
+          ],
+          "surface": "montres"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            242,
+            246
+          ],
+          "surface": "100%"
+        },
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            247,
+            257
+          ],
+          "surface": "Waterproof"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "6c421f9addba7f283bbe229ce27419af349a8e5dd353c86e1ef8487e2b87a68d",
+      "nodeFailures": [
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 9,
+          "matchingSemanticConditions": 9,
+          "matchingShapes": 14,
+          "node": "token-1"
+        },
+        {
+          "category": "PRON",
+          "causes": [],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 14,
+          "node": "token-2"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 14,
+          "node": "token-5"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 4,
+          "node": "token-7"
+        },
+        {
+          "category": "SCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-8"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 9,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 14,
+          "node": "token-9"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-12"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 6,
+          "matchingSemanticConditions": 6,
+          "matchingShapes": 8,
+          "node": "token-13"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "overspecific-semantic-condition"
+          ],
+          "matchingFeatureRules": 3,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 4,
+          "node": "token-14"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-15"
+        },
+        {
+          "category": "DET",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 3,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 8,
+          "node": "token-16"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-18"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 2,
+          "matchingSemanticConditions": 2,
+          "matchingShapes": 2,
+          "node": "token-19"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-feature-relationship"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "token-17"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-20"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-23"
+        },
+        {
+          "category": "DET",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-24"
+        },
+        {
+          "category": "DET",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-22"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-26"
+        },
+        {
+          "category": "CCONJ",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-28"
+        },
+        {
+          "category": "DET",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-29"
+        },
+        {
+          "category": "DET",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-27"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-feature-relationship"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 1,
+          "node": "token-30"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-25"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-31"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-32"
+        },
+        {
+          "category": "DET",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 3,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 8,
+          "node": "token-33"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-34"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-21"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-11"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-10"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-35"
+        },
+        {
+          "category": "SCONJ",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-37"
+        },
+        {
+          "category": "ADV",
+          "causes": [
+            "unacquired-feature-domain",
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-36"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 3,
+          "matchingSemanticConditions": 3,
+          "matchingShapes": 8,
+          "node": "token-38"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 3,
+          "matchingSemanticConditions": 3,
+          "matchingShapes": 7,
+          "node": "token-39"
+        },
+        {
+          "category": "AUX",
+          "causes": [
+            "overspecific-semantic-condition",
+            "unacquired-feature-domain",
+            "unacquired-lexical-form"
+          ],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 4,
+          "node": "token-40"
+        },
+        {
+          "category": "ADP",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-41"
+        },
+        {
+          "category": "DET",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 8,
+          "node": "token-42"
+        },
+        {
+          "category": "NOUN",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 3,
+          "matchingSemanticConditions": 3,
+          "matchingShapes": 4,
+          "node": "token-43"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-44"
+        },
+        {
+          "category": "NUM",
+          "causes": [
+            "unacquired-lexical-identity"
+          ],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 2,
+          "node": "token-45"
+        },
+        {
+          "category": "SYM",
+          "causes": [
+            "unacquired-feature-domain",
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-46"
+        },
+        {
+          "category": "ADJ",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-47"
+        },
+        {
+          "category": "PUNCT",
+          "causes": [],
+          "matchingFeatureRules": 1,
+          "matchingSemanticConditions": 1,
+          "matchingShapes": 1,
+          "node": "token-48"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-6"
+        },
+        {
+          "category": "PRON",
+          "causes": [
+            "unacquired-lexical-identity",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-3"
+        },
+        {
+          "category": "VERB",
+          "causes": [
+            "unacquired-lexical-form",
+            "unsupported-compositional-shape"
+          ],
+          "matchingFeatureRules": 0,
+          "matchingSemanticConditions": 0,
+          "matchingShapes": 0,
+          "node": "token-4"
+        },
+        {
+          "category": "utterance",
+          "causes": [],
+          "matchingFeatureRules": 4,
+          "matchingSemanticConditions": 4,
+          "matchingShapes": 6,
+          "node": "utterance"
+        }
+      ],
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            222,
+            227
+          ],
+          "category": "ADP",
+          "form": "bd3cf739ba55f23f84b7010c60ec557b9be3bdcdf016996b239ed5c68f0d7714",
+          "lexeme": "fr:ADP:comme"
+        },
+        {
+          "byteSpan": [
+            52,
+            54
+          ],
+          "category": "ADP",
+          "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+          "lexeme": "fr:ADP:de"
+        },
+        {
+          "byteSpan": [
+            85,
+            87
+          ],
+          "category": "ADP",
+          "form": "01a6cfe1627814f992d91b6fbb52646959adbb4a5f38edc15962729a4f0af86d",
+          "lexeme": "fr:ADP:de"
+        },
+        {
+          "byteSpan": [
+            5,
+            7
+          ],
+          "category": "ADP",
+          "form": "7b47a1556c501073676d97a56171e7584b7ecdb2835b985b49c8e0951d587194",
+          "lexeme": "fr:ADP:en"
+        },
+        {
+          "byteSpan": [
+            62,
+            64
+          ],
+          "category": "ADP",
+          "form": "7b47a1556c501073676d97a56171e7584b7ecdb2835b985b49c8e0951d587194",
+          "lexeme": "fr:ADP:en"
+        },
+        {
+          "byteSpan": [
+            173,
+            175
+          ],
+          "category": "ADP",
+          "form": "7b47a1556c501073676d97a56171e7584b7ecdb2835b985b49c8e0951d587194",
+          "lexeme": "fr:ADP:en"
+        },
+        {
+          "byteSpan": [
+            8,
+            9
+          ],
+          "category": "AUX",
+          "form": "4a7c7286344dab8d5b03ffaae2f222c1f2ec4cd1d713c3c7a631c30563fcabd8",
+          "lexeme": "fr:AUX:avoir"
+        },
+        {
+          "byteSpan": [
+            99,
+            101
+          ],
+          "category": "CCONJ",
+          "form": "450070fc926477c2dc53ecf03ca68f6d3103b7ea32cc6574f9cb06f9e4295916",
+          "lexeme": "fr:CCONJ:et"
+        },
+        {
+          "byteSpan": [
+            55,
+            57
+          ],
+          "category": "DET",
+          "form": "3fb10adb2238186a8e299b19d18c7f5803267c87b4831783c7932c7d7720e5d9",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            228,
+            231
+          ],
+          "category": "DET",
+          "form": "ae3e61c41cafbdba9e3f8c6ae4607c58e00628b3d1e4b59c6b116639b79b405f",
+          "lexeme": "fr:DET:le"
+        },
+        {
+          "byteSpan": [
+            204,
+            208
+          ],
+          "category": "DET",
+          "form": "5998bbb7513e689aac11f43a1636c4d59064b84713f52431ecafe867483ee4f2",
+          "lexeme": "fr:DET:son"
+        },
+        {
+          "byteSpan": [
+            52,
+            54
+          ],
+          "category": "DET",
+          "form": "13ac749758b3984ef03f7b23696662c97e92082f772a668ac0bb7d15727c3b45",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            85,
+            87
+          ],
+          "category": "DET",
+          "form": "13ac749758b3984ef03f7b23696662c97e92082f772a668ac0bb7d15727c3b45",
+          "lexeme": "fr:DET:un"
+        },
+        {
+          "byteSpan": [
+            58,
+            61
+          ],
+          "category": "NOUN",
+          "form": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+          "lexeme": "fr:NOUN:vie"
+        },
+        {
+          "byteSpan": [
+            0,
+            2
+          ],
+          "category": "PRON",
+          "form": "dc1cb493e1974e660c879c0bee573d0a08f0952d529a461ff0b8a58cb6ca15fa",
+          "lexeme": "fr:PRON:lui"
+        },
+        {
+          "byteSpan": [
+            3,
+            4
+          ],
+          "category": "PRON",
+          "form": "df1fd6981fcf4ef12600303184d94c7e77e5c66c3e52620e301d603116ec460d",
+          "lexeme": "fr:PRON:y"
+        },
+        {
+          "byteSpan": [
+            141,
+            142
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            171,
+            172
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            192,
+            193
+          ],
+          "category": "PUNCT",
+          "form": "94c4772e968765c7d1b6ba07c73dfeafcfc2d277002adad105d0a4339e5da059",
+          "lexeme": "fr:PUNCT:,"
+        },
+        {
+          "byteSpan": [
+            257,
+            258
+          ],
+          "category": "PUNCT",
+          "form": "f7f00d6bcf5d6e5e56893a377af9cfb855ed5c6eb77b7e7310cca01e81401475",
+          "lexeme": "fr:PUNCT:."
+        },
+        {
+          "byteSpan": [
+            240,
+            241
+          ],
+          "category": "PUNCT",
+          "form": "433dacdce54e3b6883d4496d92ea05081c7e7445ea1d4ae9ef37d6dc1dc981c0",
+          "lexeme": "fr:PUNCT::"
+        },
+        {
+          "byteSpan": [
+            200,
+            203
+          ],
+          "category": "SCONJ",
+          "form": "6b6d21b86348f5c51f1881077b78448c4997d8923270eadd68a460930ebd4cc9",
+          "lexeme": "fr:SCONJ:que"
+        },
+        {
+          "byteSpan": [
+            31,
+            34
+          ],
+          "category": "SCONJ",
+          "form": "d37f82cc5c76e83c8eae6c2daafdb06b0d2a697c8ef46f16b4a09e0801622f17",
+          "lexeme": "fr:SCONJ:que"
+        },
+        {
+          "byteSpan": [
+            52,
+            54
+          ],
+          "category": "X",
+          "form": "d5a288ab7d81f930e282090b10ccccfb0316283ed3b099837b1163a9eb655e42",
+          "lexeme": "fr:X:de"
+        },
+        {
+          "byteSpan": [
+            85,
+            87
+          ],
+          "category": "X",
+          "form": "d5a288ab7d81f930e282090b10ccccfb0316283ed3b099837b1163a9eb655e42",
+          "lexeme": "fr:X:de"
+        },
+        {
+          "byteSpan": [
+            55,
+            57
+          ],
+          "category": "X",
+          "form": "94db78905ec25c56d6a911ec558e653e1264812a35c3eadd616cff0b3ccf6f55",
+          "lexeme": "fr:X:la"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            10,
+            13
+          ],
+          "kind": "unacquired-surface",
+          "text": "qui"
+        },
+        {
+          "byteSpan": [
+            14,
+            21
+          ],
+          "kind": "unacquired-surface",
+          "text": "croient"
+        },
+        {
+          "byteSpan": [
+            22,
+            30
+          ],
+          "kind": "unacquired-surface",
+          "text": "toujours"
+        },
+        {
+          "byteSpan": [
+            34,
+            37
+          ],
+          "kind": "unacquired-surface",
+          "text": "ils"
+        },
+        {
+          "byteSpan": [
+            38,
+            45
+          ],
+          "kind": "unacquired-surface",
+          "text": "peuvent"
+        },
+        {
+          "byteSpan": [
+            46,
+            51
+          ],
+          "kind": "unacquired-surface",
+          "text": "jouir"
+        },
+        {
+          "byteSpan": [
+            65,
+            70
+          ],
+          "kind": "unacquired-surface",
+          "text": "toute"
+        },
+        {
+          "byteSpan": [
+            71,
+            84
+          ],
+          "kind": "unacquired-surface",
+          "text": "tranquillité"
+        },
+        {
+          "byteSpan": [
+            88,
+            98
+          ],
+          "kind": "unacquired-surface",
+          "text": "conscience"
+        },
+        {
+          "byteSpan": [
+            102,
+            111
+          ],
+          "kind": "unacquired-surface",
+          "text": "commettre"
+        },
+        {
+          "byteSpan": [
+            112,
+            117
+          ],
+          "kind": "unacquired-surface",
+          "text": "telle"
+        },
+        {
+          "byteSpan": [
+            118,
+            120
+          ],
+          "kind": "unacquired-surface",
+          "text": "ou"
+        },
+        {
+          "byteSpan": [
+            121,
+            126
+          ],
+          "kind": "unacquired-surface",
+          "text": "telle"
+        },
+        {
+          "byteSpan": [
+            127,
+            141
+          ],
+          "kind": "unacquired-surface",
+          "text": "indélicatesse"
+        },
+        {
+          "byteSpan": [
+            143,
+            148
+          ],
+          "kind": "unacquired-surface",
+          "text": "telle"
+        },
+        {
+          "byteSpan": [
+            149,
+            151
+          ],
+          "kind": "unacquired-surface",
+          "text": "ou"
+        },
+        {
+          "byteSpan": [
+            152,
+            157
+          ],
+          "kind": "unacquired-surface",
+          "text": "telle"
+        },
+        {
+          "byteSpan": [
+            158,
+            171
+          ],
+          "kind": "unacquired-surface",
+          "text": "grossièreté"
+        },
+        {
+          "byteSpan": [
+            176,
+            181
+          ],
+          "kind": "unacquired-surface",
+          "text": "toute"
+        },
+        {
+          "byteSpan": [
+            182,
+            192
+          ],
+          "kind": "unacquired-surface",
+          "text": "sécurité"
+        },
+        {
+          "byteSpan": [
+            194,
+            199
+          ],
+          "kind": "unacquired-surface",
+          "text": "parce"
+        },
+        {
+          "byteSpan": [
+            209,
+            214
+          ],
+          "kind": "unacquired-surface",
+          "text": "coeur"
+        },
+        {
+          "byteSpan": [
+            215,
+            221
+          ],
+          "kind": "unacquired-surface",
+          "text": "serait"
+        },
+        {
+          "byteSpan": [
+            232,
+            239
+          ],
+          "kind": "unacquired-surface",
+          "text": "montres"
+        },
+        {
+          "byteSpan": [
+            242,
+            246
+          ],
+          "kind": "unacquired-surface",
+          "text": "100%"
+        },
+        {
+          "byteSpan": [
+            247,
+            257
+          ],
+          "kind": "unacquired-surface",
+          "text": "Waterproof"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": true
+    }
+  ],
+  "executionStage": "diagnostic-first-build-before-immutable-checkpoint-replay",
+  "nativeBuild": {
+    "controlSourceRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    },
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "sourceDirtyAtBuild": "true"
+  }
+}

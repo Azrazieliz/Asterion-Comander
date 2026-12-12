@@ -1,0 +1,407 @@
+//! Independent host CPython is a syntax provider and behavioral oracle. It is
+//! never a native engineering solver and has no access to candidate authority.
+use control_intelligence::cognition::{continuation, engineering};
+use serde_json::{json, Value};
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+    sync::atomic::AtomicBool,
+};
+fn parse(source: &str) -> Value {
+    parse_syntax(source, false)
+}
+fn parse_syntax(source: &str, module: bool) -> Value {
+    let script = r#"import ast,json,sys
+source=sys.stdin.read()
+def syntax(v):
+ if isinstance(v,ast.AST):
+  d={'_type':type(v).__name__,**{k:syntax(x) for k,x in ast.iter_fields(v)}}
+  d.update({k:getattr(v,k) for k in ('lineno','col_offset','end_lineno','end_col_offset') if hasattr(v,k)})
+  return d
+ if isinstance(v,list): return [syntax(x) for x in v]
+ if v is Ellipsis: return {'_unsupportedPythonConstant':'ellipsis'}
+ return v
+tree=ast.parse(source)
+print(json.dumps(syntax(tree) if sys.argv[1]=='module' else {n.name:syntax(n) for n in tree.body if isinstance(n,ast.FunctionDef)}))"#;
+    let mut process = Command::new("python3")
+        .args(["-c", script, if module { "module" } else { "definitions" }])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("host CPython syntax provider");
+    process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    let result = process.wait_with_output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+fn import(source: &str, entry: &str) -> Result<Value, String> {
+    engineering::execute_cancelable(
+        &json!({"operation":"cognition.engineering.python.import","source":source,"sourcePath":"isolated/source.py","definitions":parse(source),"entry":entry}),
+        &AtomicBool::new(false),
+    )
+}
+fn run(program: &Value, input: Value) -> Value {
+    let mut checkpoint = continuation::start(program, &input).unwrap();
+    loop {
+        let result = continuation::resume(
+            &checkpoint,
+            &json!({"steps":10000,"primitiveWork":10000000,"memoryBytes":256<<20}),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        if result["state"] == "completed" {
+            return result["result"].clone();
+        }
+        assert_eq!(result["state"], "suspended", "{result}");
+        checkpoint = result["checkpoint"].clone();
+    }
+}
+fn roundtrip(source: &str, entry: &str, cases: &[(Value, Value)]) {
+    let imported = import(source, entry).unwrap();
+    let emitted=engineering::execute_cancelable(&json!({"operation":"cognition.engineering.python.emit","source":source,"binding":imported["binding"],"program":imported["program"]}),&AtomicBool::new(false)).unwrap();
+    let reimported = import(emitted["replacementSource"].as_str().unwrap(), entry).unwrap();
+    for (input, expected) in cases {
+        assert_eq!(
+            run(&imported["program"], input.clone()),
+            *expected,
+            "original input {input}"
+        );
+        assert_eq!(
+            run(&reimported["program"], input.clone()),
+            *expected,
+            "roundtrip input {input}"
+        );
+    }
+}
+#[test]
+fn branches_assignments_keyword_capture_and_local_record_updates_roundtrip() {
+    let source="def record(**fields):\n    return {\"op\": \"record\", \"fields\": fields}\n\ndef build(value, flag):\n    result = {\"value\": value}\n    if flag:\n        result[\"enabled\"] = True\n    return record(payload=result)\n";
+    roundtrip(
+        source,
+        "build",
+        &[
+            (
+                json!({"value":null,"flag":false}),
+                json!({"op":"record","fields":{"payload":{"value":null}}}),
+            ),
+            (
+                json!({"value":[3,7],"flag":1}),
+                json!({"op":"record","fields":{"payload":{"value":[3,7],"enabled":true}}}),
+            ),
+        ],
+    );
+}
+#[test]
+fn comprehension_binding_filtering_and_capture_roundtrip() {
+    let source="def transform(rows, minimum):\n    result = [{\"key\": key, \"adjusted\": value + minimum} for key, value in rows if value > minimum]\n    return result\n";
+    roundtrip(
+        source,
+        "transform",
+        &[
+            (
+                json!({"rows":[["é",8],["x",1],["λ",5]],"minimum":3}),
+                json!([{"key":"é","adjusted":11},{"key":"λ","adjusted":8}]),
+            ),
+            (json!({"rows":[],"minimum":-1}), json!([])),
+        ],
+    );
+}
+#[test]
+fn nested_comprehensions_have_distinct_lexical_scopes() {
+    let source="def pairs(rows):\n    result = [[left, right] for left in rows for right in rows if left < right]\n    return result\n";
+    roundtrip(
+        source,
+        "pairs",
+        &[(json!({"rows":[3,1,2]}), json!([[1, 3], [1, 2], [2, 3]]))],
+    );
+}
+#[test]
+fn collection_loop_carries_state_without_capturing_ordinal() {
+    let source="def total(values, shift):\n    result = shift\n    for index in values:\n        if index > 0:\n            result = result + index\n    return result\n";
+    roundtrip(
+        source,
+        "total",
+        &[
+            (json!({"values":[7,-2,4,0],"shift":3}), json!(14)),
+            (json!({"values":[],"shift":-5}), json!(-5)),
+        ],
+    );
+}
+#[test]
+fn short_circuit_preserves_return_values_and_skips_unavailable_branches() {
+    let source="def choose_value(flag, data):\n    result = (data[-1] if flag else data) or \"empty\"\n    return result\n";
+    roundtrip(
+        source,
+        "choose_value",
+        &[
+            (json!({"flag":false,"data":[]}), json!("empty")),
+            (json!({"flag":true,"data":[2,9]}), json!(9)),
+            (json!({"flag":false,"data":[1]}), json!([1])),
+        ],
+    );
+}
+#[test]
+fn numeric_value_equality_is_not_confused_with_typed_wp09_equality() {
+    let source = "def same(left, right):\n    result = left == right\n    return result\n";
+    roundtrip(
+        source,
+        "same",
+        &[
+            (
+                json!({"left":[true,{"n":1}],"right":[1,{"n":1.0}]}),
+                json!(true),
+            ),
+            (json!({"left":{"k":0},"right":{"k":false}}), json!(true)),
+            (json!({"left":[1,2],"right":[1,3]}), json!(false)),
+            (json!({"left":"\u{0340}","right":"\u{0300}"}), json!(false)),
+            (
+                json!({"left":{"\u{0340}":1},"right":{"\u{0300}":1}}),
+                json!(false),
+            ),
+        ],
+    );
+}
+#[test]
+fn one_expression_python_truth_and_equality_use_full_language_semantics() {
+    roundtrip(
+        "def truth(value):\n    return 'yes' if value else 'no'\n",
+        "truth",
+        &[
+            (json!({"value":[]}), json!("no")),
+            (json!({"value":[0]}), json!("yes")),
+        ],
+    );
+    roundtrip(
+        "def same(left, right):\n    return left == right\n",
+        "same",
+        &[
+            (json!({"left":true,"right":1}), json!(true)),
+            (json!({"left":"\u{0340}","right":"\u{0300}"}), json!(false)),
+        ],
+    );
+    roundtrip(
+        "def take(value, index):\n    return value[index]\n",
+        "take",
+        &[
+            (json!({"value":"a名é","index":-1}), json!("é")),
+            (json!({"value":[3,9],"index":true}), json!(9)),
+        ],
+    );
+}
+#[test]
+fn omitted_ellipsis_and_explicit_null_remain_distinct_through_roundtrip() {
+    let source="def select(value, default=...):\n    result = {'value': value}\n    if default is not ...:\n        result['default'] = default\n    return result\n\ndef use(value):\n    return [select(value), select(value, None), select(value, ...)]\n";
+    roundtrip(
+        source,
+        "use",
+        &[(
+            json!({"value":7}),
+            json!([{"value":7},{"value":7,"default":null},{"value":7}]),
+        )],
+    );
+    let imported = import(source, "select").unwrap();
+    let emitted=engineering::execute_cancelable(&json!({"operation":"cognition.engineering.python.emit","source":source,"binding":imported["binding"],"program":imported["program"]}),&AtomicBool::new(false)).unwrap();
+    let restored = import(emitted["replacementSource"].as_str().unwrap(), "select").unwrap();
+    for (formals, expected) in [
+        (json!({"value":1}), json!({"value":1})),
+        (
+            json!({"value":1,"default":null}),
+            json!({"value":1,"default":null}),
+        ),
+        (
+            json!({"value":1,"default":[false,null]}),
+            json!({"value":1,"default":[false,null]}),
+        ),
+    ] {
+        for lowered in [&imported, &restored] {
+            let bound=engineering::execute_cancelable(&json!({"operation":"cognition.engineering.python.arguments","binding":lowered["binding"],"formals":formals}),&AtomicBool::new(false)).unwrap();
+            assert_eq!(run(&lowered["program"], bound["input"].clone()), expected);
+        }
+    }
+    let repeated = engineering::execute_cancelable(
+        &json!({"operation":"cognition.engineering.python.arguments","binding":imported["binding"],"arguments":{"positional":[1],"keywords":{"value":2}}}),
+        &AtomicBool::new(false),
+    );
+    assert!(repeated.unwrap_err().contains("repeated"));
+}
+#[test]
+fn local_helper_has_late_lexical_binding_and_qualified_call_boundary() {
+    let source="def build(value):\n    shift = 2\n    def adjusted(item):\n        return item + shift\n    shift = 5\n    return adjusted(value)\n";
+    roundtrip(source, "build", &[(json!({"value":7}), json!(12))]);
+    let escaping="def unsafe(value):\n    def first():\n        return value\n    def second(value):\n        return first()\n    return second(99)\n";
+    assert!(import(escaping, "unsafe")
+        .unwrap_err()
+        .contains("defining lexical frame"));
+    let shadowed="def len(value):\n    return 99\n\ndef unsafe(value):\n    result = len(value)\n    len = 2\n    return result\n";
+    assert!(import(shadowed, "unsafe").unwrap_err().contains("shadows"));
+}
+#[test]
+fn arbitrary_recursive_owned_functions_roundtrip() {
+    let source =
+        "def sum_down(n):\n    if n <= 0:\n        return 0\n    return n + sum_down(n - 1)\n";
+    roundtrip(
+        source,
+        "sum_down",
+        &[(json!({"n":0}), json!(0)), (json!({"n":17}), json!(153))],
+    );
+}
+#[test]
+fn borrowed_or_escaped_mutation_is_rejected_instead_of_copied_silently() {
+    for source in ["def unsafe(value):\n    value[\"x\"] = 1\n    return value\n", "def unsafe(value):\n    local = {}\n    escaped = local\n    local[\"x\"] = value\n    return escaped\n"]{assert!(import(source,"unsafe").unwrap_err().contains("unaliased"));}
+}
+#[test]
+fn empty_loop_does_not_invent_an_unbound_name() {
+    let source =
+        "def unsafe(values):\n    for v in values:\n        result = v\n    return result\n";
+    assert!(import(source, "unsafe").unwrap_err().contains("unbound"));
+}
+#[test]
+fn compiler_helper_names_do_not_grant_intrinsic_semantics() {
+    let source="def _asterion_native_0_keys(value):\n    return [\"forged\"]\n\ndef use(value):\n    return _asterion_native_0_keys(value)\n";
+    let imported = import(source, "use").unwrap();
+    assert_eq!(
+        run(&imported["program"], json!({"value":{"actual":17}})),
+        json!(["forged"])
+    );
+}
+fn repository_request(files: &[(&str, &str, &str)], module: &str, symbol: &str) -> Value {
+    json!({"operation":"cognition.engineering.repository.import","snapshot":{"repositoryId":"isolated/source-qualification","revision":"original-fixture-revision","files":files.iter().map(|(path,module,source)|json!({"path":path,"module":module,"source":source,"syntax":parse_syntax(source,true)})).collect::<Vec<_>>()},"entry":{"module":module,"symbol":symbol},"grant":{"memoryBytes":256<<20}})
+}
+#[test]
+fn native_repository_linkage_executes_cross_file_aliases_and_original_constants() {
+    let definitions=[("pkg/policy.py","pkg.policy","FACTOR = 3\ndef adjusted(value):\n    result = value * FACTOR\n    return result\n"),
+        ("pkg/adapter.py","pkg.adapter","from .policy import adjusted as transform\ndef step(value):\n    return transform(value)\n"),
+        ("pkg/entry.py","pkg.entry","import pkg.adapter as support\nfrom missing.unused import absent\ndef total(values):\n    amount = 0\n    for value in values:\n        amount = amount + support.step(value)\n    return amount\n"),
+        ("pkg/unrelated.py","pkg.unrelated","raise RuntimeError('unreached module must never execute')\n")];
+    let result = engineering::execute_cancelable(
+        &repository_request(&definitions, "pkg.entry", "total"),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(result["semanticallyReachedSourceUnits"], 3);
+    assert_eq!(result["providedSourceUnits"], 4);
+    assert_eq!(result["ambientModuleCodeExecuted"], false);
+    assert_eq!(result["semantics"]["lexicallyClosed"], true);
+    assert_eq!(
+        run(&result["program"], json!({"values":[4,-2,7]})),
+        json!(27)
+    );
+    assert_eq!(run(&result["program"], json!({"values":[]})), json!(0));
+}
+#[test]
+fn original_asterion_cross_file_constructor_closure_produces_an_executable() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../shared/asterion-files/asterion/owned");
+    let resolver = std::fs::read_to_string(root.join("resolver_native.py")).unwrap();
+    let construction = std::fs::read_to_string(root.join("construction_native.py")).unwrap();
+    let definitions = [
+        (
+            "asterion/owned/resolver_native.py",
+            "asterion.owned.resolver_native",
+            resolver.as_str(),
+        ),
+        (
+            "asterion/owned/construction_native.py",
+            "asterion.owned.construction_native",
+            construction.as_str(),
+        ),
+    ];
+    let linked = engineering::execute_cancelable(
+        &repository_request(&definitions, "asterion.owned.construction_native", "flat"),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(linked["semanticallyReachedSourceUnits"], 2);
+    let expression = run(
+        &linked["program"],
+        json!({"value":{"op":"input","path":"/rows"}}),
+    );
+    let constructed = json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":expression});
+    assert_eq!(
+        run(&constructed, json!({"rows":[[1,2],[],["λ"],[null,true]]})),
+        json!([1, 2, "λ", null, true])
+    );
+}
+#[test]
+fn repository_snapshot_integrity_and_missing_live_dependencies_are_explicit() {
+    let files = [(
+        "pkg/entry.py",
+        "pkg.entry",
+        "from .missing import actual\ndef entry(value):\n    return actual(value)\n",
+    )];
+    assert!(engineering::execute_cancelable(
+        &repository_request(&files, "pkg.entry", "entry"),
+        &AtomicBool::new(false)
+    )
+    .unwrap_err()
+    .contains("absent from"));
+    let mut request = repository_request(&files, "pkg.entry", "entry");
+    request["snapshot"]["files"][0]["sha256"] = json!("incorrect-source-digest");
+    assert!(
+        engineering::execute_cancelable(&request, &AtomicBool::new(false))
+            .unwrap_err()
+            .starts_with("E_REVISION:")
+    );
+}
+#[test]
+fn repository_snapshot_identity_covers_unused_bytes_and_rebinding_is_rejected() {
+    let files = [
+        ("pkg/main.py", "pkg.main", "def value(x):\n    return x\n"),
+        ("pkg/unused.py", "pkg.unused", "TOKEN = 1\n"),
+    ];
+    let first = engineering::execute_cancelable(
+        &repository_request(&files, "pkg.main", "value"),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let mut changed = repository_request(&files, "pkg.main", "value");
+    changed["snapshot"]["files"][1]["source"] = json!("TOKEN = 2\n");
+    changed["snapshot"]["files"][1]["syntax"] = parse_syntax("TOKEN = 2\n", true);
+    let second = engineering::execute_cancelable(&changed, &AtomicBool::new(false)).unwrap();
+    assert_ne!(first["snapshotDigest"], second["snapshotDigest"]);
+    assert_eq!(first["closureDigest"], second["closureDigest"]);
+    let shadowed = [(
+        "pkg/main.py",
+        "pkg.main",
+        "VALUE = 1\nVALUE = unknown()\ndef value():\n    return VALUE\n",
+    )];
+    let result = engineering::execute_cancelable(
+        &repository_request(&shadowed, "pkg.main", "value"),
+        &AtomicBool::new(false),
+    );
+    assert!(result.unwrap_err().contains("module binding"));
+}
+#[test]
+fn lexical_continuation_lifting_keeps_live_old_values_and_unused_failures() {
+    let source="def preserve(value):\n    prior = {'keep': value}\n    alias = prior\n    prior = {'replacement': value}\n    return [prior, alias]\n";
+    roundtrip(
+        source,
+        "preserve",
+        &[(
+            json!({"value":[3,{"named":"λ"}]}),
+            json!([{"replacement":[3,{"named":"λ"}]},{"keep":[3,{"named":"λ"}]}]),
+        )],
+    );
+    let source = "def checked(value):\n    discarded = value[-1]\n    return 7\n";
+    let imported = import(source, "checked").unwrap();
+    assert_eq!(run(&imported["program"], json!({"value":[9]})), json!(7));
+    let checkpoint = continuation::start(&imported["program"], &json!({"value":[]})).unwrap();
+    let result = continuation::resume(
+        &checkpoint,
+        &json!({"steps":10000,"primitiveWork":100000,"memoryBytes":256<<20}),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(result["state"], "blocked");
+    assert_eq!(result["blocker"]["kind"], "program");
+}

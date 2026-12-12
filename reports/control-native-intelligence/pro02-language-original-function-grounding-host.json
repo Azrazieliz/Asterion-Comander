@@ -1,0 +1,3037 @@
+{
+  "schema": "asterion.control.original-function-language-grounding/1",
+  "kernelSha256": "222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc",
+  "nativeBuild": {
+    "controlSourceRevision": "345e4719c269c56445b2f0f00473d7a265fd62c8",
+    "sourceDirtyAtBuild": "true",
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    }
+  },
+  "originalSource": {
+    "revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "path": "asterion/owned/resolver_native.py",
+    "sha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+    "entry": "get"
+  },
+  "nativeImport": {
+    "binding": {
+      "definitionStartByte": 818,
+      "entry": "get",
+      "expressionEndByte": 997,
+      "expressionStartByte": 857,
+      "optimization": {
+        "lexicalContinuationLifting": true,
+        "liftedContinuations": 2
+      },
+      "originalExpression": "result = {\"op\": \"get\", \"value\": value, \"path\": path}\n    if default is not ...:\n        result[\"default\"] = const(default)\n    return result",
+      "parameters": [
+        "value",
+        "path",
+        "default"
+      ],
+      "parserAuthority": "host CPython AST and source spans; semantic lowering performed natively",
+      "profile": "pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+      "programDigest": "e07aaf0b7f911403bf02e946c5f5a9b4c50bdd5b3e4e165a27e6f9a0567323a9",
+      "replacementKind": "function-statements",
+      "schema": "asterion.control.python-source-binding/1",
+      "signature": {
+        "defaults": {
+          "default": {
+            "kind": "ellipsis"
+          }
+        },
+        "ellipsisParameters": [
+          "default"
+        ],
+        "entryConvention": "input object binds every formal; varargs use arrays; keyword captures use records; Ellipsis-default formals use [present,value] pairs from cognition.engineering.python.arguments",
+        "keywordOnly": [],
+        "kwarg": null,
+        "positional": [
+          "value",
+          "path",
+          "default"
+        ],
+        "positionalOnly": 0,
+        "vararg": null
+      },
+      "sourceAstAuthenticatedByThisOperation": false,
+      "sourcePath": "asterion/owned/resolver_native.py",
+      "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+    },
+    "dependencies": [
+      "const"
+    ],
+    "generalPythonComprehension": false,
+    "limitations": [
+      "no ambient host calls or mutation of borrowed/aliased objects",
+      "entry inputs require complete formal binding",
+      "dictionary iteration order and tuple identity are outside JSON projection semantics",
+      "dynamic argument expansion, generators, exceptions, arbitrary attributes and unbounded-integer arithmetic remain explicit gaps"
+    ],
+    "program": {
+      "body": {
+        "bindings": [
+          {
+            "name": "$python-local:1",
+            "value": {
+              "fields": {
+                "op": {
+                  "op": "const",
+                  "value": "get"
+                },
+                "path": {
+                  "op": "input",
+                  "path": "/path"
+                },
+                "value": {
+                  "op": "input",
+                  "path": "/value"
+                }
+              },
+              "op": "record"
+            }
+          }
+        ],
+        "body": {
+          "args": [
+            {
+              "name": "$python-local:1",
+              "op": "var"
+            }
+          ],
+          "name": "$python-statement-continuation:$python-local:5",
+          "op": "call"
+        },
+        "op": "let"
+      },
+      "functions": {
+        "$python-statement-continuation:$python-local:4": {
+          "body": {
+            "name": "$python-local:3",
+            "op": "var"
+          },
+          "parameters": [
+            "$python-local:3"
+          ]
+        },
+        "$python-statement-continuation:$python-local:5": {
+          "body": {
+            "condition": {
+              "bindings": [
+                {
+                  "name": "$python-truth:operand",
+                  "value": {
+                    "op": "not",
+                    "value": {
+                      "op": "not",
+                      "value": {
+                        "key": {
+                          "op": "const",
+                          "value": 0
+                        },
+                        "op": "at",
+                        "value": {
+                          "op": "input",
+                          "path": "/default"
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "body": {
+                "condition": {
+                  "op": "get",
+                  "path": "/matched",
+                  "value": {
+                    "op": "match",
+                    "pattern": {
+                      "$type": "null",
+                      "$var": "subject"
+                    },
+                    "value": {
+                      "name": "$python-truth:operand",
+                      "op": "var"
+                    }
+                  }
+                },
+                "else": {
+                  "condition": {
+                    "op": "get",
+                    "path": "/matched",
+                    "value": {
+                      "op": "match",
+                      "pattern": {
+                        "$type": "boolean",
+                        "$var": "subject"
+                      },
+                      "value": {
+                        "name": "$python-truth:operand",
+                        "op": "var"
+                      }
+                    }
+                  },
+                  "else": {
+                    "condition": {
+                      "op": "get",
+                      "path": "/matched",
+                      "value": {
+                        "op": "match",
+                        "pattern": {
+                          "$type": "number",
+                          "$var": "subject"
+                        },
+                        "value": {
+                          "name": "$python-truth:operand",
+                          "op": "var"
+                        }
+                      }
+                    },
+                    "else": {
+                      "args": [
+                        {
+                          "op": "length",
+                          "value": {
+                            "name": "$python-truth:operand",
+                            "op": "var"
+                          }
+                        },
+                        {
+                          "op": "const",
+                          "value": 0
+                        }
+                      ],
+                      "numeric": "exact-real",
+                      "op": "compare",
+                      "operator": "gt"
+                    },
+                    "op": "if",
+                    "then": {
+                      "items": [
+                        {
+                          "args": [
+                            {
+                              "name": "$python-truth:operand",
+                              "op": "var"
+                            },
+                            {
+                              "op": "const",
+                              "value": 0
+                            }
+                          ],
+                          "numeric": "exact-real",
+                          "op": "compare",
+                          "operator": "lt"
+                        },
+                        {
+                          "args": [
+                            {
+                              "name": "$python-truth:operand",
+                              "op": "var"
+                            },
+                            {
+                              "op": "const",
+                              "value": 0
+                            }
+                          ],
+                          "numeric": "exact-real",
+                          "op": "compare",
+                          "operator": "gt"
+                        }
+                      ],
+                      "op": "or"
+                    }
+                  },
+                  "op": "if",
+                  "then": {
+                    "name": "$python-truth:operand",
+                    "op": "var"
+                  }
+                },
+                "op": "if",
+                "then": {
+                  "op": "const",
+                  "value": false
+                }
+              },
+              "op": "let"
+            },
+            "else": {
+              "name": "$python-local:1",
+              "op": "var"
+            },
+            "op": "if",
+            "then": {
+              "bindings": [
+                {
+                  "name": "$python-local:3",
+                  "value": {
+                    "args": [
+                      {
+                        "name": "$python-local:1",
+                        "op": "var"
+                      },
+                      {
+                        "entries": {
+                          "items": [
+                            {
+                              "items": [
+                                {
+                                  "op": "const",
+                                  "value": "default"
+                                },
+                                {
+                                  "args": [
+                                    {
+                                      "code": "E_UNSUPPORTED: Python Ellipsis cannot escape the JSON value profile",
+                                      "condition": {
+                                        "key": {
+                                          "op": "const",
+                                          "value": 0
+                                        },
+                                        "op": "at",
+                                        "value": {
+                                          "op": "input",
+                                          "path": "/default"
+                                        }
+                                      },
+                                      "op": "assert",
+                                      "value": {
+                                        "key": {
+                                          "op": "const",
+                                          "value": 1
+                                        },
+                                        "op": "at",
+                                        "value": {
+                                          "op": "input",
+                                          "path": "/default"
+                                        }
+                                      }
+                                    }
+                                  ],
+                                  "name": "const",
+                                  "op": "call"
+                                }
+                              ],
+                              "op": "array"
+                            }
+                          ],
+                          "op": "array"
+                        },
+                        "op": "object"
+                      }
+                    ],
+                    "op": "merge",
+                    "replace": true
+                  }
+                }
+              ],
+              "body": {
+                "args": [
+                  {
+                    "name": "$python-local:3",
+                    "op": "var"
+                  }
+                ],
+                "name": "$python-statement-continuation:$python-local:4",
+                "op": "call"
+              },
+              "op": "let"
+            }
+          },
+          "parameters": [
+            "$python-local:1"
+          ]
+        },
+        "const": {
+          "body": {
+            "fields": {
+              "op": {
+                "op": "const",
+                "value": "const"
+              },
+              "value": {
+                "name": "value",
+                "op": "var"
+              }
+            },
+            "op": "record"
+          },
+          "parameters": [
+            "value"
+          ]
+        }
+      },
+      "numericPolicy": "strict-reference-v1",
+      "schema": "asterion.program/1"
+    },
+    "recognizedCompilerRuntime": {},
+    "sourceProfileComplete": false,
+    "sourceSemanticLoweringPerformed": true,
+    "state": "imported"
+  },
+  "rawContext": "Control uses get.",
+  "contextInvestigation": {
+    "blocker": null,
+    "checkpoint": null,
+    "completeStructuralSearch": true,
+    "diagnosis": {
+      "causeCounts": {},
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "ffe36ac7a9e887a90fd16ab0064c497b72cc223fa1cde27a847538bec54d30fa",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            13,
+            16
+          ],
+          "surface": "get"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "1ec8693671c438425574e469878a5c0c59fa81f6fc6a0d68e88458929f750b24",
+      "nodeFailures": [],
+      "observation": null,
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            0,
+            7
+          ],
+          "category": "entity",
+          "form": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+          "lexeme": "en:entity:control"
+        },
+        {
+          "byteSpan": [
+            8,
+            12
+          ],
+          "category": "utterance",
+          "form": "d6ba667ea3c7ec49cf374bc8edd80a3d69fe59a2e8bd9d1b1c8066844bb01911",
+          "lexeme": "en:predicate:use"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "sourceWork": null,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            13,
+            16
+          ],
+          "kind": "unacquired-surface",
+          "text": "get"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": false
+    },
+    "generalLanguageQualified": false,
+    "hypotheses": [
+      {
+        "cost": 1386,
+        "epistemic": "interpreted-source-assertion-not-world-fact",
+        "evidence": [
+          "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+          "Azrazieliz/Asterion-Comander:OWNER_REQUIREMENTS.md@12a39f23599886aac90057ddeb67ca71d9558f3d",
+          "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+          "control-linguistic-bootstrap:en:developer-annotations/1",
+          "developer-context-for-original-function-identity",
+          "e5d12a48f686bcfa784b0e254612dee23c44171dae4fc7a5081044a5f21ac330"
+        ],
+        "grammarRevision": "cc49c5995150fc40a11dcbb27b69bb10960e602eae53b1b89abf9492aff9a6bd",
+        "lexicalFormReplay": [
+          {
+            "form": "df3dec4d17d4517ac8a0a69c1a4b9cd3cf64faaf7f1a239b3dd63f520120d144",
+            "nativeMorphology": null,
+            "node": "node-0",
+            "sourceLexeme": "investigated:8be8c7d6e030be57ba650332a0d73ccfc8aa10afc340bc9dfe00805d0499df7d",
+            "surface": "get"
+          },
+          {
+            "form": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+            "nativeMorphology": null,
+            "node": "node-1",
+            "sourceLexeme": "en:entity:control",
+            "surface": "Control"
+          },
+          {
+            "form": "d6ba667ea3c7ec49cf374bc8edd80a3d69fe59a2e8bd9d1b1c8066844bb01911",
+            "nativeMorphology": null,
+            "node": "node-2",
+            "sourceLexeme": "en:predicate:use",
+            "surface": "uses"
+          }
+        ],
+        "meaning": {
+          "act": "assert",
+          "atoms": [
+            {
+              "arguments": [
+                "control",
+                {
+                  "actualMeaningKnown": false,
+                  "category": "entity",
+                  "hypothesis": "8be8c7d6e030be57ba650332a0d73ccfc8aa10afc340bc9dfe00805d0499df7d",
+                  "kind": "unresolved-lexical-reference",
+                  "sourceByteSpan": [
+                    13,
+                    16
+                  ],
+                  "surface": "get"
+                }
+              ],
+              "negative": false,
+              "predicate": "use"
+            }
+          ]
+        },
+        "nativeAdmission": {
+          "memoryBytes": 133754636,
+          "observedWork": 8036,
+          "outputBytes": 133754636,
+          "readBytes": 133754636,
+          "retainedEstimateBytes": 287780,
+          "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+          "work": 1000000
+        },
+        "proofGrammarView": {
+          "acquiredLexemes": 38,
+          "acquiredRules": 10,
+          "retainedLexemes": 3,
+          "retainedRules": 2,
+          "scope": "exact-verified-tree-dependencies"
+        },
+        "surfaceReplayed": true,
+        "tree": {
+          "nodes": [
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "df3dec4d17d4517ac8a0a69c1a4b9cd3cf64faaf7f1a239b3dd63f520120d144",
+                "text": "get"
+              },
+              "controlLexicalMeaning": {
+                "actualMeaningKnown": false,
+                "category": "entity",
+                "hypothesis": "8be8c7d6e030be57ba650332a0d73ccfc8aa10afc340bc9dfe00805d0499df7d",
+                "kind": "unresolved-lexical-reference",
+                "sourceByteSpan": [
+                  13,
+                  16
+                ],
+                "surface": "get"
+              },
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-0",
+              "lexeme": "investigated:8be8c7d6e030be57ba650332a0d73ccfc8aa10afc340bc9dfe00805d0499df7d"
+            },
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+                "text": "Control"
+              },
+              "controlLexicalMeaning": "control",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-1",
+              "lexeme": "en:entity:control"
+            },
+            {
+              "category": "utterance",
+              "children": [
+                {
+                  "id": "node-0",
+                  "role": "object"
+                },
+                {
+                  "id": "node-1",
+                  "role": "subject"
+                }
+              ],
+              "controlLexicalForm": {
+                "features": {
+                  "construction": "assert",
+                  "language": "en",
+                  "onset": "vowel"
+                },
+                "id": "d6ba667ea3c7ec49cf374bc8edd80a3d69fe59a2e8bd9d1b1c8066844bb01911",
+                "text": "uses"
+              },
+              "controlLexicalMeaning": "use",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "construction": "assert",
+                "controlSemanticCorrespondence": "45ac1f212f4c7c716c9be3dd55a1985fad7a5b25b5e02e408ece4a42733819ee",
+                "language": "en",
+                "onset": "vowel"
+              },
+              "id": "node-2",
+              "lexeme": "en:predicate:use"
+            }
+          ],
+          "root": "node-2"
+        }
+      }
+    ],
+    "interpretation": "syntactically supported unknown lexical references are acquisition questions, not acquired meanings",
+    "learningObjectives": [
+      {
+        "actualMeaningKnown": false,
+        "kind": "acquire-executable-or-observational-meaning",
+        "lexicalEvidence": {
+          "category": "entity",
+          "features": {
+            "language": "en"
+          },
+          "language": "en",
+          "lemma": "get",
+          "lexeme": "investigated:8be8c7d6e030be57ba650332a0d73ccfc8aa10afc340bc9dfe00805d0499df7d",
+          "lexicalSpan": [
+            13,
+            16
+          ],
+          "sourceRoots": [
+            "e5d12a48f686bcfa784b0e254612dee23c44171dae4fc7a5081044a5f21ac330"
+          ],
+          "sourceWork": "developer-context-for-original-function-identity",
+          "text": "Control uses get."
+        },
+        "requirements": [
+          "attributed original operational evidence",
+          "candidate construction",
+          "source-disjoint evaluation"
+        ],
+        "structurallySupportedCategory": "entity",
+        "surface": "get"
+      }
+    ],
+    "persistentModelChanged": false,
+    "persistentModelRevision": "1ec8693671c438425574e469878a5c0c59fa81f6fc6a0d68e88458929f750b24",
+    "policyBoundary": null,
+    "progress": {
+      "chartEntries": 3,
+      "grantWork": 86,
+      "pendingTransitions": 0,
+      "residentEstimateBytes": 302276,
+      "totalWork": 86,
+      "verificationCursor": 3
+    },
+    "retainedWrapperEstimateBytes": 175312,
+    "sourceRoots": [
+      "e5d12a48f686bcfa784b0e254612dee23c44171dae4fc7a5081044a5f21ac330"
+    ],
+    "sourceWork": "developer-context-for-original-function-identity",
+    "state": "partially-interpreted",
+    "unresolvedMeaningsInstalled": false,
+    "verificationDiagnostic": null,
+    "worldFactsAsserted": false
+  },
+  "fitMeasurements": [
+    {
+      "originalSourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "entry": "get",
+      "formals": {
+        "value": {
+          "op": "input",
+          "path": "/language-fit-a"
+        },
+        "path": "/name"
+      },
+      "output": {
+        "op": "get",
+        "value": {
+          "op": "input",
+          "path": "/language-fit-a"
+        },
+        "path": "/name"
+      },
+      "partition": "fit",
+      "runtime": "isolated-CPython"
+    },
+    {
+      "originalSourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "entry": "get",
+      "formals": {
+        "value": {
+          "op": "input",
+          "path": "/language-fit-b"
+        },
+        "path": "/items/0",
+        "default": 0
+      },
+      "output": {
+        "op": "get",
+        "value": {
+          "op": "input",
+          "path": "/language-fit-b"
+        },
+        "path": "/items/0",
+        "default": {
+          "op": "const",
+          "value": 0
+        }
+      },
+      "partition": "fit",
+      "runtime": "isolated-CPython"
+    },
+    {
+      "originalSourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "entry": "get",
+      "formals": {
+        "value": {
+          "op": "const",
+          "value": {
+            "language-fit-c": []
+          }
+        },
+        "path": "/missing",
+        "default": null
+      },
+      "output": {
+        "op": "get",
+        "value": {
+          "op": "const",
+          "value": {
+            "language-fit-c": []
+          }
+        },
+        "path": "/missing",
+        "default": {
+          "op": "const",
+          "value": null
+        }
+      },
+      "partition": "fit",
+      "runtime": "isolated-CPython"
+    }
+  ],
+  "protectedMeasurements": [
+    {
+      "originalSourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "entry": "get",
+      "formals": {
+        "value": {
+          "op": "input",
+          "path": "/language-held-a"
+        },
+        "path": ""
+      },
+      "output": {
+        "op": "get",
+        "value": {
+          "op": "input",
+          "path": "/language-held-a"
+        },
+        "path": ""
+      },
+      "partition": "evaluation",
+      "runtime": "isolated-CPython"
+    },
+    {
+      "originalSourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "entry": "get",
+      "formals": {
+        "value": {
+          "op": "input",
+          "path": "/language-held-b"
+        },
+        "path": "/a~1b/~0tag",
+        "default": [
+          "fallback",
+          3
+        ]
+      },
+      "output": {
+        "op": "get",
+        "value": {
+          "op": "input",
+          "path": "/language-held-b"
+        },
+        "path": "/a~1b/~0tag",
+        "default": {
+          "op": "const",
+          "value": [
+            "fallback",
+            3
+          ]
+        }
+      },
+      "partition": "evaluation",
+      "runtime": "isolated-CPython"
+    },
+    {
+      "originalSourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "entry": "get",
+      "formals": {
+        "value": {
+          "op": "const",
+          "value": [
+            "language-held-c",
+            5
+          ]
+        },
+        "path": "/1",
+        "default": {
+          "nested": true
+        }
+      },
+      "output": {
+        "op": "get",
+        "value": {
+          "op": "const",
+          "value": [
+            "language-held-c",
+            5
+          ]
+        },
+        "path": "/1",
+        "default": {
+          "op": "const",
+          "value": {
+            "nested": true
+          }
+        }
+      },
+      "partition": "evaluation",
+      "runtime": "isolated-CPython"
+    },
+    {
+      "originalSourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "entry": "get",
+      "formals": {
+        "value": {
+          "op": "input",
+          "path": "/language-held-d"
+        },
+        "path": "/flag",
+        "default": false
+      },
+      "output": {
+        "op": "get",
+        "value": {
+          "op": "input",
+          "path": "/language-held-d"
+        },
+        "path": "/flag",
+        "default": {
+          "op": "const",
+          "value": false
+        }
+      },
+      "partition": "evaluation",
+      "runtime": "isolated-CPython"
+    }
+  ],
+  "grounding": {
+    "attribution": {
+      "callerSupplied": "original lexical forms, candidate programs and attributed observations",
+      "externalDevelopment": "grounding, execution, induction and evaluation algorithms",
+      "nativeConstructed": "behaviorally tested lexical-program relationships and retained competing interpretations"
+    },
+    "blocker": null,
+    "candidateAccess": "only each input, with no expected output or host authority",
+    "candidateResults": [
+      {
+        "candidate": 0,
+        "evaluation": {
+          "activationAuthorized": false,
+          "blocker": null,
+          "checkpoint": {
+            "digest": "3d86ad45395e792ad2539a45a3a670b21d30167ca7270694b5fb926310ca5c5b",
+            "state": {
+              "constructionReceipt": null,
+              "evidenceDigest": "5319e47e79a0872fbb84795ff3719f34f4729095ade0bcdc9562132b43a74eae",
+              "generated": null,
+              "nextCase": 4,
+              "observations": [
+                {
+                  "id": "evaluation-0",
+                  "input": {
+                    "default": [
+                      false,
+                      null
+                    ],
+                    "path": "",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-a"
+                    }
+                  },
+                  "output": {
+                    "op": "get",
+                    "path": "",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-a"
+                    }
+                  },
+                  "partition": "evaluation",
+                  "sourceRoot": "7323ffd75c4246c5bc68c428c4978e590bfdc5945ca06e8c94c3ff41d8715a6f"
+                },
+                {
+                  "id": "evaluation-1",
+                  "input": {
+                    "default": [
+                      true,
+                      [
+                        "fallback",
+                        3
+                      ]
+                    ],
+                    "path": "/a~1b/~0tag",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-b"
+                    }
+                  },
+                  "output": {
+                    "default": {
+                      "op": "const",
+                      "value": [
+                        "fallback",
+                        3
+                      ]
+                    },
+                    "op": "get",
+                    "path": "/a~1b/~0tag",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-b"
+                    }
+                  },
+                  "partition": "evaluation",
+                  "sourceRoot": "333904d798fa0fc5dd8fb01df5e8e52fd85f4e214e107d64f0c05606f8a64fc5"
+                },
+                {
+                  "id": "evaluation-2",
+                  "input": {
+                    "default": [
+                      true,
+                      {
+                        "nested": true
+                      }
+                    ],
+                    "path": "/1",
+                    "value": {
+                      "op": "const",
+                      "value": [
+                        "language-held-c",
+                        5
+                      ]
+                    }
+                  },
+                  "output": {
+                    "default": {
+                      "op": "const",
+                      "value": {
+                        "nested": true
+                      }
+                    },
+                    "op": "get",
+                    "path": "/1",
+                    "value": {
+                      "op": "const",
+                      "value": [
+                        "language-held-c",
+                        5
+                      ]
+                    }
+                  },
+                  "partition": "evaluation",
+                  "sourceRoot": "a0069b6e5f9889d650f07bf74fd077e1d768b09a4cf2a0cbd85dcb601ed19d93"
+                },
+                {
+                  "id": "evaluation-3",
+                  "input": {
+                    "default": [
+                      true,
+                      false
+                    ],
+                    "path": "/flag",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-d"
+                    }
+                  },
+                  "output": {
+                    "default": {
+                      "op": "const",
+                      "value": false
+                    },
+                    "op": "get",
+                    "path": "/flag",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-d"
+                    }
+                  },
+                  "partition": "evaluation",
+                  "sourceRoot": "a00fb7e1e5c65b655e541d8ee5f13ce3c674b6dc7e395520501570a14242febc"
+                }
+              ],
+              "program": {
+                "body": {
+                  "bindings": [
+                    {
+                      "name": "$python-local:1",
+                      "value": {
+                        "fields": {
+                          "op": {
+                            "op": "const",
+                            "value": "get"
+                          },
+                          "path": {
+                            "op": "input",
+                            "path": "/path"
+                          },
+                          "value": {
+                            "op": "input",
+                            "path": "/value"
+                          }
+                        },
+                        "op": "record"
+                      }
+                    }
+                  ],
+                  "body": {
+                    "args": [
+                      {
+                        "name": "$python-local:1",
+                        "op": "var"
+                      }
+                    ],
+                    "name": "$python-statement-continuation:$python-local:5",
+                    "op": "call"
+                  },
+                  "op": "let"
+                },
+                "functions": {
+                  "$python-statement-continuation:$python-local:4": {
+                    "body": {
+                      "name": "$python-local:3",
+                      "op": "var"
+                    },
+                    "parameters": [
+                      "$python-local:3"
+                    ]
+                  },
+                  "$python-statement-continuation:$python-local:5": {
+                    "body": {
+                      "condition": {
+                        "bindings": [
+                          {
+                            "name": "$python-truth:operand",
+                            "value": {
+                              "op": "not",
+                              "value": {
+                                "op": "not",
+                                "value": {
+                                  "key": {
+                                    "op": "const",
+                                    "value": 0
+                                  },
+                                  "op": "at",
+                                  "value": {
+                                    "op": "input",
+                                    "path": "/default"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "body": {
+                          "condition": {
+                            "op": "get",
+                            "path": "/matched",
+                            "value": {
+                              "op": "match",
+                              "pattern": {
+                                "$type": "null",
+                                "$var": "subject"
+                              },
+                              "value": {
+                                "name": "$python-truth:operand",
+                                "op": "var"
+                              }
+                            }
+                          },
+                          "else": {
+                            "condition": {
+                              "op": "get",
+                              "path": "/matched",
+                              "value": {
+                                "op": "match",
+                                "pattern": {
+                                  "$type": "boolean",
+                                  "$var": "subject"
+                                },
+                                "value": {
+                                  "name": "$python-truth:operand",
+                                  "op": "var"
+                                }
+                              }
+                            },
+                            "else": {
+                              "condition": {
+                                "op": "get",
+                                "path": "/matched",
+                                "value": {
+                                  "op": "match",
+                                  "pattern": {
+                                    "$type": "number",
+                                    "$var": "subject"
+                                  },
+                                  "value": {
+                                    "name": "$python-truth:operand",
+                                    "op": "var"
+                                  }
+                                }
+                              },
+                              "else": {
+                                "args": [
+                                  {
+                                    "op": "length",
+                                    "value": {
+                                      "name": "$python-truth:operand",
+                                      "op": "var"
+                                    }
+                                  },
+                                  {
+                                    "op": "const",
+                                    "value": 0
+                                  }
+                                ],
+                                "numeric": "exact-real",
+                                "op": "compare",
+                                "operator": "gt"
+                              },
+                              "op": "if",
+                              "then": {
+                                "items": [
+                                  {
+                                    "args": [
+                                      {
+                                        "name": "$python-truth:operand",
+                                        "op": "var"
+                                      },
+                                      {
+                                        "op": "const",
+                                        "value": 0
+                                      }
+                                    ],
+                                    "numeric": "exact-real",
+                                    "op": "compare",
+                                    "operator": "lt"
+                                  },
+                                  {
+                                    "args": [
+                                      {
+                                        "name": "$python-truth:operand",
+                                        "op": "var"
+                                      },
+                                      {
+                                        "op": "const",
+                                        "value": 0
+                                      }
+                                    ],
+                                    "numeric": "exact-real",
+                                    "op": "compare",
+                                    "operator": "gt"
+                                  }
+                                ],
+                                "op": "or"
+                              }
+                            },
+                            "op": "if",
+                            "then": {
+                              "name": "$python-truth:operand",
+                              "op": "var"
+                            }
+                          },
+                          "op": "if",
+                          "then": {
+                            "op": "const",
+                            "value": false
+                          }
+                        },
+                        "op": "let"
+                      },
+                      "else": {
+                        "name": "$python-local:1",
+                        "op": "var"
+                      },
+                      "op": "if",
+                      "then": {
+                        "bindings": [
+                          {
+                            "name": "$python-local:3",
+                            "value": {
+                              "args": [
+                                {
+                                  "name": "$python-local:1",
+                                  "op": "var"
+                                },
+                                {
+                                  "entries": {
+                                    "items": [
+                                      {
+                                        "items": [
+                                          {
+                                            "op": "const",
+                                            "value": "default"
+                                          },
+                                          {
+                                            "args": [
+                                              {
+                                                "code": "E_UNSUPPORTED: Python Ellipsis cannot escape the JSON value profile",
+                                                "condition": {
+                                                  "key": {
+                                                    "op": "const",
+                                                    "value": 0
+                                                  },
+                                                  "op": "at",
+                                                  "value": {
+                                                    "op": "input",
+                                                    "path": "/default"
+                                                  }
+                                                },
+                                                "op": "assert",
+                                                "value": {
+                                                  "key": {
+                                                    "op": "const",
+                                                    "value": 1
+                                                  },
+                                                  "op": "at",
+                                                  "value": {
+                                                    "op": "input",
+                                                    "path": "/default"
+                                                  }
+                                                }
+                                              }
+                                            ],
+                                            "name": "const",
+                                            "op": "call"
+                                          }
+                                        ],
+                                        "op": "array"
+                                      }
+                                    ],
+                                    "op": "array"
+                                  },
+                                  "op": "object"
+                                }
+                              ],
+                              "op": "merge",
+                              "replace": true
+                            }
+                          }
+                        ],
+                        "body": {
+                          "args": [
+                            {
+                              "name": "$python-local:3",
+                              "op": "var"
+                            }
+                          ],
+                          "name": "$python-statement-continuation:$python-local:4",
+                          "op": "call"
+                        },
+                        "op": "let"
+                      }
+                    },
+                    "parameters": [
+                      "$python-local:1"
+                    ]
+                  },
+                  "const": {
+                    "body": {
+                      "fields": {
+                        "op": {
+                          "op": "const",
+                          "value": "const"
+                        },
+                        "value": {
+                          "name": "value",
+                          "op": "var"
+                        }
+                      },
+                      "op": "record"
+                    },
+                    "parameters": [
+                      "value"
+                    ]
+                  }
+                },
+                "numericPolicy": "strict-reference-v1",
+                "schema": "asterion.program/1"
+              },
+              "programDigest": "e07aaf0b7f911403bf02e946c5f5a9b4c50bdd5b3e4e165a27e6f9a0567323a9",
+              "results": [
+                {
+                  "actual": {
+                    "op": "get",
+                    "path": "",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-a"
+                    }
+                  },
+                  "constructionReceipt": null,
+                  "observation": "evaluation-0",
+                  "partition": "evaluation",
+                  "passed": true,
+                  "receipt": {
+                    "independentProof": false,
+                    "inputDigest": "4bf12188ec93054ab29b977b20a8024e65fee996e63516eb646aab72e97694de",
+                    "lifetimeAllowance": null,
+                    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                    "nativeWorkThisGrant": 1470,
+                    "remainingFrames": 0,
+                    "revision": 1,
+                    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                    "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+                    "stepsThisGrant": 41,
+                    "totalNativeWork": 1470,
+                    "totalSteps": 41,
+                    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+                  },
+                  "sourceRoot": "7323ffd75c4246c5bc68c428c4978e590bfdc5945ca06e8c94c3ff41d8715a6f"
+                },
+                {
+                  "actual": {
+                    "default": {
+                      "op": "const",
+                      "value": [
+                        "fallback",
+                        3
+                      ]
+                    },
+                    "op": "get",
+                    "path": "/a~1b/~0tag",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-b"
+                    }
+                  },
+                  "constructionReceipt": null,
+                  "observation": "evaluation-1",
+                  "partition": "evaluation",
+                  "passed": true,
+                  "receipt": {
+                    "independentProof": false,
+                    "inputDigest": "d746f29ed18e510ee14aff60d08a248d1a0958b4c7de809f022f0143f871801d",
+                    "lifetimeAllowance": null,
+                    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                    "nativeWorkThisGrant": 4092,
+                    "remainingFrames": 0,
+                    "revision": 1,
+                    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                    "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+                    "stepsThisGrant": 77,
+                    "totalNativeWork": 4092,
+                    "totalSteps": 77,
+                    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+                  },
+                  "sourceRoot": "333904d798fa0fc5dd8fb01df5e8e52fd85f4e214e107d64f0c05606f8a64fc5"
+                },
+                {
+                  "actual": {
+                    "default": {
+                      "op": "const",
+                      "value": {
+                        "nested": true
+                      }
+                    },
+                    "op": "get",
+                    "path": "/1",
+                    "value": {
+                      "op": "const",
+                      "value": [
+                        "language-held-c",
+                        5
+                      ]
+                    }
+                  },
+                  "constructionReceipt": null,
+                  "observation": "evaluation-2",
+                  "partition": "evaluation",
+                  "passed": true,
+                  "receipt": {
+                    "independentProof": false,
+                    "inputDigest": "ff1ce6cf5050aeb853f0dca6344ce877069b3782947914b49119fc6de6ef5c34",
+                    "lifetimeAllowance": null,
+                    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                    "nativeWorkThisGrant": 5290,
+                    "remainingFrames": 0,
+                    "revision": 1,
+                    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                    "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+                    "stepsThisGrant": 77,
+                    "totalNativeWork": 5290,
+                    "totalSteps": 77,
+                    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+                  },
+                  "sourceRoot": "a0069b6e5f9889d650f07bf74fd077e1d768b09a4cf2a0cbd85dcb601ed19d93"
+                },
+                {
+                  "actual": {
+                    "default": {
+                      "op": "const",
+                      "value": false
+                    },
+                    "op": "get",
+                    "path": "/flag",
+                    "value": {
+                      "op": "input",
+                      "path": "/language-held-d"
+                    }
+                  },
+                  "constructionReceipt": null,
+                  "observation": "evaluation-3",
+                  "partition": "evaluation",
+                  "passed": true,
+                  "receipt": {
+                    "independentProof": false,
+                    "inputDigest": "9a1e772057c13102a09c1ae70517413e18a86d6e0cd9d0a72e927cbfcd2a72cb",
+                    "lifetimeAllowance": null,
+                    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                    "nativeWorkThisGrant": 4015,
+                    "remainingFrames": 0,
+                    "revision": 1,
+                    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                    "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+                    "stepsThisGrant": 77,
+                    "totalNativeWork": 4015,
+                    "totalSteps": 77,
+                    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+                  },
+                  "sourceRoot": "a00fb7e1e5c65b655e541d8ee5f13ce3c674b6dc7e395520501570a14242febc"
+                }
+              ],
+              "schema": "asterion.control.program-evaluation/1",
+              "totalSteps": 272,
+              "trainingRoots": [
+                "5374f5ed95046cc9ec3937c4a4b0ed75d089392292d127ff816e428b40568e6e",
+                "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+                "9d8330a9ddc43188c1022054041189d01c3af7a72324c22704799f8fcb6ce783",
+                "b4fc77ff862e677cd4c867dee416b491d4a4a2aa79f2454b8cc57aceaefcf6cc"
+              ],
+              "vm": null
+            }
+          },
+          "complete": true,
+          "evaluatorRevision": "345e4719c269c56445b2f0f00473d7a265fd62c8",
+          "evidenceDigest": "5319e47e79a0872fbb84795ff3719f34f4729095ade0bcdc9562132b43a74eae",
+          "evidenceScope": "caller-supplied source-disjoint observations executed by protected native evaluator code",
+          "failedObservations": [],
+          "frontierQualified": false,
+          "independentQualification": false,
+          "passed": true,
+          "programDigest": "e07aaf0b7f911403bf02e946c5f5a9b4c50bdd5b3e4e165a27e6f9a0567323a9",
+          "qualificationAuthority": "host must authenticate this source, evidence and evaluator before promotion",
+          "receipt": {
+            "candidateAccess": "only the selected input; no labels, files, evaluator or host capabilities",
+            "casesCompleted": 4,
+            "casesRequired": 4,
+            "nativeStepsThisGrant": 77,
+            "nativeStepsTotal": 272
+          },
+          "resultDigest": "eccb62cc5c195850a961664803642b4950b6717d5df5604eab6e597766a6e5a4",
+          "results": [
+            {
+              "actual": {
+                "op": "get",
+                "path": "",
+                "value": {
+                  "op": "input",
+                  "path": "/language-held-a"
+                }
+              },
+              "constructionReceipt": null,
+              "observation": "evaluation-0",
+              "partition": "evaluation",
+              "passed": true,
+              "receipt": {
+                "independentProof": false,
+                "inputDigest": "4bf12188ec93054ab29b977b20a8024e65fee996e63516eb646aab72e97694de",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 1470,
+                "remainingFrames": 0,
+                "revision": 1,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+                "stepsThisGrant": 41,
+                "totalNativeWork": 1470,
+                "totalSteps": 41,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "sourceRoot": "7323ffd75c4246c5bc68c428c4978e590bfdc5945ca06e8c94c3ff41d8715a6f"
+            },
+            {
+              "actual": {
+                "default": {
+                  "op": "const",
+                  "value": [
+                    "fallback",
+                    3
+                  ]
+                },
+                "op": "get",
+                "path": "/a~1b/~0tag",
+                "value": {
+                  "op": "input",
+                  "path": "/language-held-b"
+                }
+              },
+              "constructionReceipt": null,
+              "observation": "evaluation-1",
+              "partition": "evaluation",
+              "passed": true,
+              "receipt": {
+                "independentProof": false,
+                "inputDigest": "d746f29ed18e510ee14aff60d08a248d1a0958b4c7de809f022f0143f871801d",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 4092,
+                "remainingFrames": 0,
+                "revision": 1,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+                "stepsThisGrant": 77,
+                "totalNativeWork": 4092,
+                "totalSteps": 77,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "sourceRoot": "333904d798fa0fc5dd8fb01df5e8e52fd85f4e214e107d64f0c05606f8a64fc5"
+            },
+            {
+              "actual": {
+                "default": {
+                  "op": "const",
+                  "value": {
+                    "nested": true
+                  }
+                },
+                "op": "get",
+                "path": "/1",
+                "value": {
+                  "op": "const",
+                  "value": [
+                    "language-held-c",
+                    5
+                  ]
+                }
+              },
+              "constructionReceipt": null,
+              "observation": "evaluation-2",
+              "partition": "evaluation",
+              "passed": true,
+              "receipt": {
+                "independentProof": false,
+                "inputDigest": "ff1ce6cf5050aeb853f0dca6344ce877069b3782947914b49119fc6de6ef5c34",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 5290,
+                "remainingFrames": 0,
+                "revision": 1,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+                "stepsThisGrant": 77,
+                "totalNativeWork": 5290,
+                "totalSteps": 77,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "sourceRoot": "a0069b6e5f9889d650f07bf74fd077e1d768b09a4cf2a0cbd85dcb601ed19d93"
+            },
+            {
+              "actual": {
+                "default": {
+                  "op": "const",
+                  "value": false
+                },
+                "op": "get",
+                "path": "/flag",
+                "value": {
+                  "op": "input",
+                  "path": "/language-held-d"
+                }
+              },
+              "constructionReceipt": null,
+              "observation": "evaluation-3",
+              "partition": "evaluation",
+              "passed": true,
+              "receipt": {
+                "independentProof": false,
+                "inputDigest": "9a1e772057c13102a09c1ae70517413e18a86d6e0cd9d0a72e927cbfcd2a72cb",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 4015,
+                "remainingFrames": 0,
+                "revision": 1,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+                "stepsThisGrant": 77,
+                "totalNativeWork": 4015,
+                "totalSteps": 77,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "sourceRoot": "a00fb7e1e5c65b655e541d8ee5f13ce3c674b6dc7e395520501570a14242febc"
+            }
+          ],
+          "state": "evaluated"
+        },
+        "fitResults": [
+          {
+            "actual": {
+              "op": "get",
+              "path": "/name",
+              "value": {
+                "op": "input",
+                "path": "/language-fit-a"
+              }
+            },
+            "error": null,
+            "observation": "fit-0",
+            "passed": true,
+            "receipt": {
+              "independentProof": false,
+              "inputDigest": "9e8c2f51161d34c5ee42dda26b6905f271dc94807f2cc4ac4a61a5559b1c8ce7",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 1473,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+              "stepsThisGrant": 41,
+              "totalNativeWork": 1473,
+              "totalSteps": 41,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "sourceRoot": "b4fc77ff862e677cd4c867dee416b491d4a4a2aa79f2454b8cc57aceaefcf6cc"
+          },
+          {
+            "actual": {
+              "default": {
+                "op": "const",
+                "value": 0
+              },
+              "op": "get",
+              "path": "/items/0",
+              "value": {
+                "op": "input",
+                "path": "/language-fit-b"
+              }
+            },
+            "error": null,
+            "observation": "fit-1",
+            "passed": true,
+            "receipt": {
+              "independentProof": false,
+              "inputDigest": "a297ecd4bbf7264c89f77b7e348de34c0547b5cca5fd674c9bcb01c7d6342d91",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 4014,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+              "stepsThisGrant": 77,
+              "totalNativeWork": 4014,
+              "totalSteps": 77,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "sourceRoot": "5374f5ed95046cc9ec3937c4a4b0ed75d089392292d127ff816e428b40568e6e"
+          },
+          {
+            "actual": {
+              "default": {
+                "op": "const",
+                "value": null
+              },
+              "op": "get",
+              "path": "/missing",
+              "value": {
+                "op": "const",
+                "value": {
+                  "language-fit-c": []
+                }
+              }
+            },
+            "error": null,
+            "observation": "fit-2",
+            "passed": true,
+            "receipt": {
+              "independentProof": false,
+              "inputDigest": "50bf7cd8e27047e48e713c7e16e1e9d1661df61d444c246f1502da3406a2d69a",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 4456,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+              "stepsThisGrant": 77,
+              "totalNativeWork": 4456,
+              "totalSteps": 77,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "sourceRoot": "9d8330a9ddc43188c1022054041189d01c3af7a72324c22704799f8fcb6ce783"
+          }
+        ],
+        "state": "observationally-supported"
+      }
+    ],
+    "checkpoint": null,
+    "externalEffectsAuthorized": false,
+    "generalConceptualUnderstandingQualified": false,
+    "generalLanguageQualified": false,
+    "predecessorRevision": "1ec8693671c438425574e469878a5c0c59fa81f6fc6a0d68e88458929f750b24",
+    "progress": {
+      "candidatesCompleted": 1,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 467
+    },
+    "selectionUsedToConstructCandidates": false,
+    "state": "grounded-within-observations",
+    "supportedCandidateIndices": [
+      0
+    ]
+  },
+  "groundingGrants": [
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 41
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 118
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 195
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 236
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 313
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 390
+    },
+    {
+      "candidatesCompleted": 1,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 467
+    }
+  ],
+  "newClause": {
+    "checkpoint": null,
+    "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+    "completeSearch": true,
+    "generalLanguageQualified": false,
+    "inputDigest": "c78f5171e7f953bb68aa8635ee90c4489d2c4262ac3a09e6223172de71375f84",
+    "interpretations": [
+      {
+        "cost": 1386,
+        "epistemic": "interpreted-source-assertion-not-world-fact",
+        "evidence": [
+          "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+          "333904d798fa0fc5dd8fb01df5e8e52fd85f4e214e107d64f0c05606f8a64fc5",
+          "5374f5ed95046cc9ec3937c4a4b0ed75d089392292d127ff816e428b40568e6e",
+          "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "7323ffd75c4246c5bc68c428c4978e590bfdc5945ca06e8c94c3ff41d8715a6f",
+          "9d8330a9ddc43188c1022054041189d01c3af7a72324c22704799f8fcb6ce783",
+          "Azrazieliz/Asterion-Comander:OWNER_REQUIREMENTS.md@12a39f23599886aac90057ddeb67ca71d9558f3d",
+          "a0069b6e5f9889d650f07bf74fd077e1d768b09a4cf2a0cbd85dcb601ed19d93",
+          "a00fb7e1e5c65b655e541d8ee5f13ce3c674b6dc7e395520501570a14242febc",
+          "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+          "b4fc77ff862e677cd4c867dee416b491d4a4a2aa79f2454b8cc57aceaefcf6cc",
+          "control-linguistic-bootstrap:en:developer-annotations/1",
+          "developer-context-for-original-function-identity",
+          "e5d12a48f686bcfa784b0e254612dee23c44171dae4fc7a5081044a5f21ac330"
+        ],
+        "grammarRevision": "14d74c2b87fc29e71312e12b2480f77d1faa3a513e89a5ff7cfa57fe0f077e24",
+        "lexicalFormReplay": [
+          {
+            "form": "61281064db0a0acde598c1f42c312f0bee4d48a8f434ad7a0317984702a5d8ae",
+            "nativeMorphology": null,
+            "node": "node-0",
+            "sourceLexeme": "investigated:8be8c7d6e030be57ba650332a0d73ccfc8aa10afc340bc9dfe00805d0499df7d",
+            "surface": "get"
+          },
+          {
+            "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+            "nativeMorphology": null,
+            "node": "node-1",
+            "sourceLexeme": "en:entity:nexus",
+            "surface": "Nexus"
+          },
+          {
+            "form": "5a677217cfce7c8862e871d8cd76948ce6b8b3a385c12137e0a859d7b107a3ef",
+            "nativeMorphology": null,
+            "node": "node-2",
+            "sourceLexeme": "en:predicate:preserve",
+            "surface": "preserves"
+          }
+        ],
+        "meaning": {
+          "act": "assert",
+          "atoms": [
+            {
+              "arguments": [
+                "nexus",
+                {
+                  "evidenceDigest": "47bc3735194833444192968eb26710921bb6edebab4666b491522f8e296ec606",
+                  "kind": "executable-concept",
+                  "program": {
+                    "body": {
+                      "bindings": [
+                        {
+                          "name": "$python-local:1",
+                          "value": {
+                            "fields": {
+                              "op": {
+                                "op": "const",
+                                "value": "get"
+                              },
+                              "path": {
+                                "op": "input",
+                                "path": "/path"
+                              },
+                              "value": {
+                                "op": "input",
+                                "path": "/value"
+                              }
+                            },
+                            "op": "record"
+                          }
+                        }
+                      ],
+                      "body": {
+                        "args": [
+                          {
+                            "name": "$python-local:1",
+                            "op": "var"
+                          }
+                        ],
+                        "name": "$python-statement-continuation:$python-local:5",
+                        "op": "call"
+                      },
+                      "op": "let"
+                    },
+                    "functions": {
+                      "$python-statement-continuation:$python-local:4": {
+                        "body": {
+                          "name": "$python-local:3",
+                          "op": "var"
+                        },
+                        "parameters": [
+                          "$python-local:3"
+                        ]
+                      },
+                      "$python-statement-continuation:$python-local:5": {
+                        "body": {
+                          "condition": {
+                            "bindings": [
+                              {
+                                "name": "$python-truth:operand",
+                                "value": {
+                                  "op": "not",
+                                  "value": {
+                                    "op": "not",
+                                    "value": {
+                                      "key": {
+                                        "op": "const",
+                                        "value": 0
+                                      },
+                                      "op": "at",
+                                      "value": {
+                                        "op": "input",
+                                        "path": "/default"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ],
+                            "body": {
+                              "condition": {
+                                "op": "get",
+                                "path": "/matched",
+                                "value": {
+                                  "op": "match",
+                                  "pattern": {
+                                    "$type": "null",
+                                    "$var": "subject"
+                                  },
+                                  "value": {
+                                    "name": "$python-truth:operand",
+                                    "op": "var"
+                                  }
+                                }
+                              },
+                              "else": {
+                                "condition": {
+                                  "op": "get",
+                                  "path": "/matched",
+                                  "value": {
+                                    "op": "match",
+                                    "pattern": {
+                                      "$type": "boolean",
+                                      "$var": "subject"
+                                    },
+                                    "value": {
+                                      "name": "$python-truth:operand",
+                                      "op": "var"
+                                    }
+                                  }
+                                },
+                                "else": {
+                                  "condition": {
+                                    "op": "get",
+                                    "path": "/matched",
+                                    "value": {
+                                      "op": "match",
+                                      "pattern": {
+                                        "$type": "number",
+                                        "$var": "subject"
+                                      },
+                                      "value": {
+                                        "name": "$python-truth:operand",
+                                        "op": "var"
+                                      }
+                                    }
+                                  },
+                                  "else": {
+                                    "args": [
+                                      {
+                                        "op": "length",
+                                        "value": {
+                                          "name": "$python-truth:operand",
+                                          "op": "var"
+                                        }
+                                      },
+                                      {
+                                        "op": "const",
+                                        "value": 0
+                                      }
+                                    ],
+                                    "numeric": "exact-real",
+                                    "op": "compare",
+                                    "operator": "gt"
+                                  },
+                                  "op": "if",
+                                  "then": {
+                                    "items": [
+                                      {
+                                        "args": [
+                                          {
+                                            "name": "$python-truth:operand",
+                                            "op": "var"
+                                          },
+                                          {
+                                            "op": "const",
+                                            "value": 0
+                                          }
+                                        ],
+                                        "numeric": "exact-real",
+                                        "op": "compare",
+                                        "operator": "lt"
+                                      },
+                                      {
+                                        "args": [
+                                          {
+                                            "name": "$python-truth:operand",
+                                            "op": "var"
+                                          },
+                                          {
+                                            "op": "const",
+                                            "value": 0
+                                          }
+                                        ],
+                                        "numeric": "exact-real",
+                                        "op": "compare",
+                                        "operator": "gt"
+                                      }
+                                    ],
+                                    "op": "or"
+                                  }
+                                },
+                                "op": "if",
+                                "then": {
+                                  "name": "$python-truth:operand",
+                                  "op": "var"
+                                }
+                              },
+                              "op": "if",
+                              "then": {
+                                "op": "const",
+                                "value": false
+                              }
+                            },
+                            "op": "let"
+                          },
+                          "else": {
+                            "name": "$python-local:1",
+                            "op": "var"
+                          },
+                          "op": "if",
+                          "then": {
+                            "bindings": [
+                              {
+                                "name": "$python-local:3",
+                                "value": {
+                                  "args": [
+                                    {
+                                      "name": "$python-local:1",
+                                      "op": "var"
+                                    },
+                                    {
+                                      "entries": {
+                                        "items": [
+                                          {
+                                            "items": [
+                                              {
+                                                "op": "const",
+                                                "value": "default"
+                                              },
+                                              {
+                                                "args": [
+                                                  {
+                                                    "code": "E_UNSUPPORTED: Python Ellipsis cannot escape the JSON value profile",
+                                                    "condition": {
+                                                      "key": {
+                                                        "op": "const",
+                                                        "value": 0
+                                                      },
+                                                      "op": "at",
+                                                      "value": {
+                                                        "op": "input",
+                                                        "path": "/default"
+                                                      }
+                                                    },
+                                                    "op": "assert",
+                                                    "value": {
+                                                      "key": {
+                                                        "op": "const",
+                                                        "value": 1
+                                                      },
+                                                      "op": "at",
+                                                      "value": {
+                                                        "op": "input",
+                                                        "path": "/default"
+                                                      }
+                                                    }
+                                                  }
+                                                ],
+                                                "name": "const",
+                                                "op": "call"
+                                              }
+                                            ],
+                                            "op": "array"
+                                          }
+                                        ],
+                                        "op": "array"
+                                      },
+                                      "op": "object"
+                                    }
+                                  ],
+                                  "op": "merge",
+                                  "replace": true
+                                }
+                              }
+                            ],
+                            "body": {
+                              "args": [
+                                {
+                                  "name": "$python-local:3",
+                                  "op": "var"
+                                }
+                              ],
+                              "name": "$python-statement-continuation:$python-local:4",
+                              "op": "call"
+                            },
+                            "op": "let"
+                          }
+                        },
+                        "parameters": [
+                          "$python-local:1"
+                        ]
+                      },
+                      "const": {
+                        "body": {
+                          "fields": {
+                            "op": {
+                              "op": "const",
+                              "value": "const"
+                            },
+                            "value": {
+                              "name": "value",
+                              "op": "var"
+                            }
+                          },
+                          "op": "record"
+                        },
+                        "parameters": [
+                          "value"
+                        ]
+                      }
+                    },
+                    "numericPolicy": "strict-reference-v1",
+                    "schema": "asterion.program/1"
+                  },
+                  "programDigest": "e07aaf0b7f911403bf02e946c5f5a9b4c50bdd5b3e4e165a27e6f9a0567323a9",
+                  "qualification": "source-disjoint finite observation agreement; unrestricted meaning unqualified"
+                }
+              ],
+              "negative": false,
+              "predicate": "preserve"
+            }
+          ]
+        },
+        "nativeAdmission": {
+          "memoryBytes": 66796500,
+          "observedWork": 15861,
+          "outputBytes": 16777216,
+          "readBytes": 66796500,
+          "retainedEstimateBytes": 312364,
+          "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+          "work": 1000000
+        },
+        "proofGrammarView": {
+          "acquiredLexemes": 28,
+          "acquiredRules": 10,
+          "retainedLexemes": 3,
+          "retainedRules": 2,
+          "scope": "exact-verified-tree-dependencies"
+        },
+        "surfaceReplayed": true,
+        "tree": {
+          "nodes": [
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "61281064db0a0acde598c1f42c312f0bee4d48a8f434ad7a0317984702a5d8ae",
+                "text": "get"
+              },
+              "controlLexicalMeaning": {
+                "evidenceDigest": "47bc3735194833444192968eb26710921bb6edebab4666b491522f8e296ec606",
+                "kind": "executable-concept",
+                "program": {
+                  "body": {
+                    "bindings": [
+                      {
+                        "name": "$python-local:1",
+                        "value": {
+                          "fields": {
+                            "op": {
+                              "op": "const",
+                              "value": "get"
+                            },
+                            "path": {
+                              "op": "input",
+                              "path": "/path"
+                            },
+                            "value": {
+                              "op": "input",
+                              "path": "/value"
+                            }
+                          },
+                          "op": "record"
+                        }
+                      }
+                    ],
+                    "body": {
+                      "args": [
+                        {
+                          "name": "$python-local:1",
+                          "op": "var"
+                        }
+                      ],
+                      "name": "$python-statement-continuation:$python-local:5",
+                      "op": "call"
+                    },
+                    "op": "let"
+                  },
+                  "functions": {
+                    "$python-statement-continuation:$python-local:4": {
+                      "body": {
+                        "name": "$python-local:3",
+                        "op": "var"
+                      },
+                      "parameters": [
+                        "$python-local:3"
+                      ]
+                    },
+                    "$python-statement-continuation:$python-local:5": {
+                      "body": {
+                        "condition": {
+                          "bindings": [
+                            {
+                              "name": "$python-truth:operand",
+                              "value": {
+                                "op": "not",
+                                "value": {
+                                  "op": "not",
+                                  "value": {
+                                    "key": {
+                                      "op": "const",
+                                      "value": 0
+                                    },
+                                    "op": "at",
+                                    "value": {
+                                      "op": "input",
+                                      "path": "/default"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ],
+                          "body": {
+                            "condition": {
+                              "op": "get",
+                              "path": "/matched",
+                              "value": {
+                                "op": "match",
+                                "pattern": {
+                                  "$type": "null",
+                                  "$var": "subject"
+                                },
+                                "value": {
+                                  "name": "$python-truth:operand",
+                                  "op": "var"
+                                }
+                              }
+                            },
+                            "else": {
+                              "condition": {
+                                "op": "get",
+                                "path": "/matched",
+                                "value": {
+                                  "op": "match",
+                                  "pattern": {
+                                    "$type": "boolean",
+                                    "$var": "subject"
+                                  },
+                                  "value": {
+                                    "name": "$python-truth:operand",
+                                    "op": "var"
+                                  }
+                                }
+                              },
+                              "else": {
+                                "condition": {
+                                  "op": "get",
+                                  "path": "/matched",
+                                  "value": {
+                                    "op": "match",
+                                    "pattern": {
+                                      "$type": "number",
+                                      "$var": "subject"
+                                    },
+                                    "value": {
+                                      "name": "$python-truth:operand",
+                                      "op": "var"
+                                    }
+                                  }
+                                },
+                                "else": {
+                                  "args": [
+                                    {
+                                      "op": "length",
+                                      "value": {
+                                        "name": "$python-truth:operand",
+                                        "op": "var"
+                                      }
+                                    },
+                                    {
+                                      "op": "const",
+                                      "value": 0
+                                    }
+                                  ],
+                                  "numeric": "exact-real",
+                                  "op": "compare",
+                                  "operator": "gt"
+                                },
+                                "op": "if",
+                                "then": {
+                                  "items": [
+                                    {
+                                      "args": [
+                                        {
+                                          "name": "$python-truth:operand",
+                                          "op": "var"
+                                        },
+                                        {
+                                          "op": "const",
+                                          "value": 0
+                                        }
+                                      ],
+                                      "numeric": "exact-real",
+                                      "op": "compare",
+                                      "operator": "lt"
+                                    },
+                                    {
+                                      "args": [
+                                        {
+                                          "name": "$python-truth:operand",
+                                          "op": "var"
+                                        },
+                                        {
+                                          "op": "const",
+                                          "value": 0
+                                        }
+                                      ],
+                                      "numeric": "exact-real",
+                                      "op": "compare",
+                                      "operator": "gt"
+                                    }
+                                  ],
+                                  "op": "or"
+                                }
+                              },
+                              "op": "if",
+                              "then": {
+                                "name": "$python-truth:operand",
+                                "op": "var"
+                              }
+                            },
+                            "op": "if",
+                            "then": {
+                              "op": "const",
+                              "value": false
+                            }
+                          },
+                          "op": "let"
+                        },
+                        "else": {
+                          "name": "$python-local:1",
+                          "op": "var"
+                        },
+                        "op": "if",
+                        "then": {
+                          "bindings": [
+                            {
+                              "name": "$python-local:3",
+                              "value": {
+                                "args": [
+                                  {
+                                    "name": "$python-local:1",
+                                    "op": "var"
+                                  },
+                                  {
+                                    "entries": {
+                                      "items": [
+                                        {
+                                          "items": [
+                                            {
+                                              "op": "const",
+                                              "value": "default"
+                                            },
+                                            {
+                                              "args": [
+                                                {
+                                                  "code": "E_UNSUPPORTED: Python Ellipsis cannot escape the JSON value profile",
+                                                  "condition": {
+                                                    "key": {
+                                                      "op": "const",
+                                                      "value": 0
+                                                    },
+                                                    "op": "at",
+                                                    "value": {
+                                                      "op": "input",
+                                                      "path": "/default"
+                                                    }
+                                                  },
+                                                  "op": "assert",
+                                                  "value": {
+                                                    "key": {
+                                                      "op": "const",
+                                                      "value": 1
+                                                    },
+                                                    "op": "at",
+                                                    "value": {
+                                                      "op": "input",
+                                                      "path": "/default"
+                                                    }
+                                                  }
+                                                }
+                                              ],
+                                              "name": "const",
+                                              "op": "call"
+                                            }
+                                          ],
+                                          "op": "array"
+                                        }
+                                      ],
+                                      "op": "array"
+                                    },
+                                    "op": "object"
+                                  }
+                                ],
+                                "op": "merge",
+                                "replace": true
+                              }
+                            }
+                          ],
+                          "body": {
+                            "args": [
+                              {
+                                "name": "$python-local:3",
+                                "op": "var"
+                              }
+                            ],
+                            "name": "$python-statement-continuation:$python-local:4",
+                            "op": "call"
+                          },
+                          "op": "let"
+                        }
+                      },
+                      "parameters": [
+                        "$python-local:1"
+                      ]
+                    },
+                    "const": {
+                      "body": {
+                        "fields": {
+                          "op": {
+                            "op": "const",
+                            "value": "const"
+                          },
+                          "value": {
+                            "name": "value",
+                            "op": "var"
+                          }
+                        },
+                        "op": "record"
+                      },
+                      "parameters": [
+                        "value"
+                      ]
+                    }
+                  },
+                  "numericPolicy": "strict-reference-v1",
+                  "schema": "asterion.program/1"
+                },
+                "programDigest": "e07aaf0b7f911403bf02e946c5f5a9b4c50bdd5b3e4e165a27e6f9a0567323a9",
+                "qualification": "source-disjoint finite observation agreement; unrestricted meaning unqualified"
+              },
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-0",
+              "lexeme": "investigated:8be8c7d6e030be57ba650332a0d73ccfc8aa10afc340bc9dfe00805d0499df7d"
+            },
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                "text": "Nexus"
+              },
+              "controlLexicalMeaning": "nexus",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-1",
+              "lexeme": "en:entity:nexus"
+            },
+            {
+              "category": "utterance",
+              "children": [
+                {
+                  "id": "node-0",
+                  "role": "object"
+                },
+                {
+                  "id": "node-1",
+                  "role": "subject"
+                }
+              ],
+              "controlLexicalForm": {
+                "features": {
+                  "construction": "assert",
+                  "language": "en",
+                  "onset": "consonant"
+                },
+                "id": "5a677217cfce7c8862e871d8cd76948ce6b8b3a385c12137e0a859d7b107a3ef",
+                "text": "preserves"
+              },
+              "controlLexicalMeaning": "preserve",
+              "controlRecipe": 1,
+              "event": null,
+              "features": {
+                "construction": "assert",
+                "controlSemanticCorrespondence": "45ac1f212f4c7c716c9be3dd55a1985fad7a5b25b5e02e408ece4a42733819ee",
+                "language": "en",
+                "onset": "consonant"
+              },
+              "id": "node-2",
+              "lexeme": "en:predicate:preserve"
+            }
+          ],
+          "root": "node-2"
+        }
+      }
+    ],
+    "inverseProfile": "ordered-linear-multisegment; discontinuous child identity retained",
+    "modelRevision": "ac6905446193102f18dcdb27b810a71524736e6de7f86a55037d63689bcdc977",
+    "policyBoundary": null,
+    "progress": {
+      "chartEntries": 3,
+      "grantWork": 86,
+      "pendingTransitions": 0,
+      "residentEstimateBytes": 352492,
+      "totalWork": 86,
+      "verificationCursor": 3
+    },
+    "scanStrategy": "exact-category-and-surface-index",
+    "state": "understood",
+    "suspension": null,
+    "unsupportedDiscontinuousRules": [],
+    "verificationDiagnostic": null,
+    "worldFactsAsserted": false
+  },
+  "unseenFormals": {
+    "value": {
+      "op": "input",
+      "path": "/language-novel"
+    },
+    "path": "/levels/3/value",
+    "default": {
+      "missing": [
+        "owner",
+        99
+      ]
+    }
+  },
+  "actualOperationalResult": {
+    "blocker": null,
+    "checkpoint": {
+      "binding": "d33ab9fadd7786f7bd41a0e6da1b55d35e3dbba8f5dec738e1bdc7f295c16d60",
+      "machine": {
+        "digest": "103409c90dfba2394c5722060835acfb5c6e4b3dc14234560cbe449359e61dec",
+        "digestEncoding": "ordered-json-sha256/1",
+        "state": {
+          "baseBytes": 51671,
+          "collections": {},
+          "frames": [],
+          "input": {
+            "default": [
+              true,
+              {
+                "missing": [
+                  "owner",
+                  99
+                ]
+              }
+            ],
+            "path": "/levels/3/value",
+            "value": {
+              "op": "input",
+              "path": "/language-novel"
+            }
+          },
+          "inputDigest": "60965d72b85905afa909ea0a03e47913b2f6da47cb5cefeaffa4fea929778c0f",
+          "nativeWork": 5340,
+          "nextCollection": 0,
+          "pending": {
+            "state": "empty"
+          },
+          "program": {
+            "body": {
+              "bindings": [
+                {
+                  "name": "$python-local:1",
+                  "value": {
+                    "fields": {
+                      "op": {
+                        "op": "const",
+                        "value": "get"
+                      },
+                      "path": {
+                        "op": "input",
+                        "path": "/path"
+                      },
+                      "value": {
+                        "op": "input",
+                        "path": "/value"
+                      }
+                    },
+                    "op": "record"
+                  }
+                }
+              ],
+              "body": {
+                "args": [
+                  {
+                    "name": "$python-local:1",
+                    "op": "var"
+                  }
+                ],
+                "name": "$python-statement-continuation:$python-local:5",
+                "op": "call"
+              },
+              "op": "let"
+            },
+            "functions": {
+              "$python-statement-continuation:$python-local:4": {
+                "body": {
+                  "name": "$python-local:3",
+                  "op": "var"
+                },
+                "parameters": [
+                  "$python-local:3"
+                ]
+              },
+              "$python-statement-continuation:$python-local:5": {
+                "body": {
+                  "condition": {
+                    "bindings": [
+                      {
+                        "name": "$python-truth:operand",
+                        "value": {
+                          "op": "not",
+                          "value": {
+                            "op": "not",
+                            "value": {
+                              "key": {
+                                "op": "const",
+                                "value": 0
+                              },
+                              "op": "at",
+                              "value": {
+                                "op": "input",
+                                "path": "/default"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "body": {
+                      "condition": {
+                        "op": "get",
+                        "path": "/matched",
+                        "value": {
+                          "op": "match",
+                          "pattern": {
+                            "$type": "null",
+                            "$var": "subject"
+                          },
+                          "value": {
+                            "name": "$python-truth:operand",
+                            "op": "var"
+                          }
+                        }
+                      },
+                      "else": {
+                        "condition": {
+                          "op": "get",
+                          "path": "/matched",
+                          "value": {
+                            "op": "match",
+                            "pattern": {
+                              "$type": "boolean",
+                              "$var": "subject"
+                            },
+                            "value": {
+                              "name": "$python-truth:operand",
+                              "op": "var"
+                            }
+                          }
+                        },
+                        "else": {
+                          "condition": {
+                            "op": "get",
+                            "path": "/matched",
+                            "value": {
+                              "op": "match",
+                              "pattern": {
+                                "$type": "number",
+                                "$var": "subject"
+                              },
+                              "value": {
+                                "name": "$python-truth:operand",
+                                "op": "var"
+                              }
+                            }
+                          },
+                          "else": {
+                            "args": [
+                              {
+                                "op": "length",
+                                "value": {
+                                  "name": "$python-truth:operand",
+                                  "op": "var"
+                                }
+                              },
+                              {
+                                "op": "const",
+                                "value": 0
+                              }
+                            ],
+                            "numeric": "exact-real",
+                            "op": "compare",
+                            "operator": "gt"
+                          },
+                          "op": "if",
+                          "then": {
+                            "items": [
+                              {
+                                "args": [
+                                  {
+                                    "name": "$python-truth:operand",
+                                    "op": "var"
+                                  },
+                                  {
+                                    "op": "const",
+                                    "value": 0
+                                  }
+                                ],
+                                "numeric": "exact-real",
+                                "op": "compare",
+                                "operator": "lt"
+                              },
+                              {
+                                "args": [
+                                  {
+                                    "name": "$python-truth:operand",
+                                    "op": "var"
+                                  },
+                                  {
+                                    "op": "const",
+                                    "value": 0
+                                  }
+                                ],
+                                "numeric": "exact-real",
+                                "op": "compare",
+                                "operator": "gt"
+                              }
+                            ],
+                            "op": "or"
+                          }
+                        },
+                        "op": "if",
+                        "then": {
+                          "name": "$python-truth:operand",
+                          "op": "var"
+                        }
+                      },
+                      "op": "if",
+                      "then": {
+                        "op": "const",
+                        "value": false
+                      }
+                    },
+                    "op": "let"
+                  },
+                  "else": {
+                    "name": "$python-local:1",
+                    "op": "var"
+                  },
+                  "op": "if",
+                  "then": {
+                    "bindings": [
+                      {
+                        "name": "$python-local:3",
+                        "value": {
+                          "args": [
+                            {
+                              "name": "$python-local:1",
+                              "op": "var"
+                            },
+                            {
+                              "entries": {
+                                "items": [
+                                  {
+                                    "items": [
+                                      {
+                                        "op": "const",
+                                        "value": "default"
+                                      },
+                                      {
+                                        "args": [
+                                          {
+                                            "code": "E_UNSUPPORTED: Python Ellipsis cannot escape the JSON value profile",
+                                            "condition": {
+                                              "key": {
+                                                "op": "const",
+                                                "value": 0
+                                              },
+                                              "op": "at",
+                                              "value": {
+                                                "op": "input",
+                                                "path": "/default"
+                                              }
+                                            },
+                                            "op": "assert",
+                                            "value": {
+                                              "key": {
+                                                "op": "const",
+                                                "value": 1
+                                              },
+                                              "op": "at",
+                                              "value": {
+                                                "op": "input",
+                                                "path": "/default"
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "name": "const",
+                                        "op": "call"
+                                      }
+                                    ],
+                                    "op": "array"
+                                  }
+                                ],
+                                "op": "array"
+                              },
+                              "op": "object"
+                            }
+                          ],
+                          "op": "merge",
+                          "replace": true
+                        }
+                      }
+                    ],
+                    "body": {
+                      "args": [
+                        {
+                          "name": "$python-local:3",
+                          "op": "var"
+                        }
+                      ],
+                      "name": "$python-statement-continuation:$python-local:4",
+                      "op": "call"
+                    },
+                    "op": "let"
+                  }
+                },
+                "parameters": [
+                  "$python-local:1"
+                ]
+              },
+              "const": {
+                "body": {
+                  "fields": {
+                    "op": {
+                      "op": "const",
+                      "value": "const"
+                    },
+                    "value": {
+                      "name": "value",
+                      "op": "var"
+                    }
+                  },
+                  "op": "record"
+                },
+                "parameters": [
+                  "value"
+                ]
+              }
+            },
+            "numericPolicy": "strict-reference-v1",
+            "schema": "asterion.program/1"
+          },
+          "programDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+          "result": {
+            "state": "value",
+            "value": {
+              "default": {
+                "op": "const",
+                "value": {
+                  "missing": [
+                    "owner",
+                    99
+                  ]
+                }
+              },
+              "op": "get",
+              "path": "/levels/3/value",
+              "value": {
+                "op": "input",
+                "path": "/language-novel"
+              }
+            }
+          },
+          "revision": 1,
+          "schema": "asterion.control.program-continuation/3",
+          "totalSteps": 77
+        }
+      },
+      "schema": "asterion.control.grounded-application/1"
+    },
+    "externalEffectsAuthorized": false,
+    "programDigest": "e07aaf0b7f911403bf02e946c5f5a9b4c50bdd5b3e4e165a27e6f9a0567323a9",
+    "receipt": {
+      "independentProof": false,
+      "inputDigest": "60965d72b85905afa909ea0a03e47913b2f6da47cb5cefeaffa4fea929778c0f",
+      "lifetimeAllowance": null,
+      "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+      "nativeWorkThisGrant": 5340,
+      "remainingFrames": 0,
+      "revision": 1,
+      "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+      "sourceProgramDigest": "717daba5f9fcd21ff12607c510d6b0338fa0d7b59529a26634ef029399157f5e",
+      "stepsThisGrant": 77,
+      "totalNativeWork": 5340,
+      "totalSteps": 77,
+      "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+    },
+    "result": {
+      "default": {
+        "op": "const",
+        "value": {
+          "missing": [
+            "owner",
+            99
+          ]
+        }
+      },
+      "op": "get",
+      "path": "/levels/3/value",
+      "value": {
+        "op": "input",
+        "path": "/language-novel"
+      }
+    },
+    "sourceEvidence": [
+      "333904d798fa0fc5dd8fb01df5e8e52fd85f4e214e107d64f0c05606f8a64fc5",
+      "5374f5ed95046cc9ec3937c4a4b0ed75d089392292d127ff816e428b40568e6e",
+      "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "7323ffd75c4246c5bc68c428c4978e590bfdc5945ca06e8c94c3ff41d8715a6f",
+      "9d8330a9ddc43188c1022054041189d01c3af7a72324c22704799f8fcb6ce783",
+      "a0069b6e5f9889d650f07bf74fd077e1d768b09a4cf2a0cbd85dcb601ed19d93",
+      "a00fb7e1e5c65b655e541d8ee5f13ce3c674b6dc7e395520501570a14242febc",
+      "b4fc77ff862e677cd4c867dee416b491d4a4a2aa79f2454b8cc57aceaefcf6cc",
+      "developer-context-for-original-function-identity",
+      "e5d12a48f686bcfa784b0e254612dee23c44171dae4fc7a5081044a5f21ac330"
+    ],
+    "state": "completed"
+  },
+  "independentRuntimeExpected": {
+    "op": "get",
+    "value": {
+      "op": "input",
+      "path": "/language-novel"
+    },
+    "path": "/levels/3/value",
+    "default": {
+      "op": "const",
+      "value": {
+        "missing": [
+          "owner",
+          99
+        ]
+      }
+    }
+  },
+  "retainedModelRevision": "ac6905446193102f18dcdb27b810a71524736e6de7f86a55037d63689bcdc977",
+  "retainedModelSerializedSha256": "0289b0f1ba16556236e99c0a614bc07c6d8c9834d2f1949bb0d5dd533c8faa4b",
+  "nativeProcessStarts": 7,
+  "qualification": "fresh-input and independent-runtime conformance to the declared original constructor function",
+  "sharedOriginalSourceForCandidateAndOracle": true,
+  "independentAlgorithmDiscovery": false,
+  "sourceAlgorithmExternallyAuthored": true,
+  "contextAndInputsDeveloperAuthored": true,
+  "nativeAchievements": [
+    "semantic import of original source",
+    "raw-context lexical hypotheses",
+    "observed operational meaning retention",
+    "meaning transfer to a different clause",
+    "actual native application on unseen structured input"
+  ],
+  "generalLanguageQualified": false,
+  "worldKnowledgeQualified": false,
+  "inputAccounting": {
+    "fitExecutions": 3,
+    "distinctFitFormals": 3,
+    "protectedExecutions": 4,
+    "distinctProtectedFormals": 4,
+    "novelApplicationExecutions": 1,
+    "totalDistinctFormals": 8,
+    "repeatedExecutionsCountedAsAdditionalCases": false
+  },
+  "sourceAndEntrySelectedByDeveloper": true,
+  "candidateProgramsSupplied": 1,
+  "independenceBoundary": "measurement identities and input partitions are distinct; candidate and CPython oracle share the same original function. This qualifies original-source conformance, not independent-source corroboration of world meaning.",
+  "operationalObject": "the original get constructor returns an executable-expression record; this test does not execute the constructed lookup expression",
+  "retainedModelArtifact": "native/control-intelligence/evidence/language/original-get-constructor-grounded.json.gz",
+  "retainedModelArtifactSha256": "af424c53c23c9a23d067f5573395958d58667c9b257a2085b42c824484392b2b",
+  "nativeSourceSnapshotSha256": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+  "harnessSha256": "973bb0c677192079f62eb17fa808355a7cd4b302696858b623331f41ab483d99",
+  "publishedNativeSource": {
+    "commit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+    "tree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+    "nativeSourceSnapshotSha256": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+    "relationship": "published native source matches the frozen-source gate; embedded build ancestry remains separately recorded and unchanged"
+  }
+}

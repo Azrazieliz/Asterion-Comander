@@ -36,6 +36,12 @@ fn resumed(p:&Value,i:&Value,steps:u64)->Result<(Value,Value,u64),String>{
 }
 fn parity(body:Value,i:Value){
     let p=program(body);let expected=original(&p,&i).unwrap();
+    // The unused pure function selects the shared explicit-frame public path.
+    // Compare that path with the function-free original evaluator before also
+    // exercising durable grant boundaries. No expected output is substituted.
+    let mut function_profile=p.clone();
+    function_profile["functions"]["unusedParitySentinel"]=json!({"parameters":[],"body":c(Value::Null)});
+    assert_eq!(original(&function_profile,&i).unwrap(),expected,"public frame profile source={p}");
     for grant in [1,11,4096]{let(actual,_,_)=resumed(&p,&i,grant).unwrap();assert_eq!(actual,expected,"source={p}, grant={grant}");}
 }
 

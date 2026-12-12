@@ -9,9 +9,21 @@
     {
       "path": "native/src/native_program.rs",
       "originalSha256": "a37eaea5b9cf8ec8767c3151f6256e83cb7291e09821c56e961ec38a6549abe6",
-      "integratedSha256": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+      "integratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
       "compilerError": "E0106",
-      "correction": "Explicit returned predicate lifetime follows the borrowed error."
+      "correction": "Explicit returned predicate lifetime follows the borrowed error.",
+      "integrationHistory": [
+        {
+          "campaign": "pro02",
+          "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+          "priorIntegratedSha256": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+          "integratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
+          "correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
+          "qualification": "Source implementation checkpoint; execution verification pending."
+        }
+      ],
+      "pro02Correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
+      "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
     },
     {
       "path": "native/src/owned_character_reconstructed_semantics.rs",
@@ -51,9 +63,21 @@
     {
       "path": "native/src/native_linguistic_acquisition.rs",
       "originalSha256": "07cadeaa8f0d067306b38c69cef1b0e4ef78c4054d997c0056bbad8763ff2ee9",
-      "integratedSha256": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+      "integratedSha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba",
       "defect": "Unknown held-out lexical evidence aborted acquisition instead of remaining a failed evaluation; shared selection now retains the exact failure and uses its declared physical scope.",
-      "correctionProducer": "External development session; tested against unchanged original corpus evidence, not attributed to native source authorship."
+      "correctionProducer": "External development session; tested against unchanged original corpus evidence, not attributed to native source authorship.",
+      "integrationHistory": [
+        {
+          "campaign": "pro02",
+          "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+          "priorIntegratedSha256": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+          "integratedSha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba",
+          "correction": "Replace atomic fitting with serializable shared grammar fitting; preserve original fitting and protected evaluation semantics.",
+          "qualification": "Source implementation checkpoint; execution verification pending."
+        }
+      ],
+      "pro02Correction": "Replace atomic fitting with serializable shared grammar fitting; preserve original fitting and protected evaluation semantics.",
+      "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
     },
     {
       "path": "asterion/owned/resolver_native.py",
@@ -66,6 +90,40 @@
       "evidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
       "verificationScope": "193 prior cases retained, 90 newly frozen capture/nested/edge cases, 293 exact Python/native-continuation constructor agreements and original-WP09 generated-program checks, plus five actual motion-emitter contexts. Host qualification only; full spatial verification and general engineering remain unqualified.",
       "legacyConstructorReference": "Direct recursive original-WP09 constructor execution overflowed the default Rust test-thread stack; retained in hygiene-legacy-executor-failure.json/.log. No stack enlargement or original-WP09 constructor parity claim. Production search/evaluation uses the explicit-stack native continuation engine."
+    },
+    {
+      "path": "native/Cargo.toml",
+      "originalSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64",
+      "integrationHistory": [
+        {
+          "campaign": "pro02",
+          "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+          "priorIntegratedSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64",
+          "integratedSha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1",
+          "correction": "Enable serde rc support for borrowed Arc program/scope representation in the shared continuation engine.",
+          "qualification": "Source implementation checkpoint; execution verification pending."
+        }
+      ],
+      "integratedSha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1",
+      "pro02Correction": "Enable serde rc support for borrowed Arc program/scope representation in the shared continuation engine.",
+      "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
+    },
+    {
+      "path": "asterion/owned/perceptual_native.py",
+      "originalSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4",
+      "integrationHistory": [
+        {
+          "campaign": "pro02",
+          "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+          "priorIntegratedSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4",
+          "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+          "correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
+          "qualification": "Source implementation checkpoint; execution verification pending."
+        }
+      ],
+      "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+      "pro02Correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
+      "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
     }
   ],
   "initialCheck": {
@@ -149,5 +207,29 @@
       }
     ],
     "qualification": "Static source integrity only; no new native execution or device qualification."
+  },
+  "pro02Integration": {
+    "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+    "baseTree": "c937dc9a82f22cd4ddc5dea42909d5777a06fdb8",
+    "branch": "pro/control-native-intelligence-02-20261212",
+    "upstreamReferenceUnchanged": true,
+    "priorCombinedReconciliationIsHistorical": true,
+    "qualification": "334 ordinary native tests passed with stable source digests, including shared runtime default-stack, continuation, original-source and language gates. Five actual application/JNI harnesses pass against one pinned library. Independent original corpus and runtime comparison outcomes remain separately scoped; no Android device or release qualification.",
+    "addedFiles": [
+      {
+        "path": "native/src/native_program_continuation.rs",
+        "integratedSha256": "44f7a4c66effae898d0b2c9d62b250dda4635bd820cedd8ff8f62cdec278f3a3",
+        "originalSha256": null,
+        "producer": "External generic mechanism development",
+        "mode": "100644"
+      },
+      {
+        "path": "native/src/native_linguistic_fitting.rs",
+        "integratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
+        "originalSha256": null,
+        "producer": "External generic mechanism development",
+        "mode": "100644"
+      }
+    ]
   }
 }

@@ -58,7 +58,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private JSONObject health=new JSONObject();
     private int workerLimit=Math.max(1,Runtime.getRuntime().availableProcessors()-1);
     private long revision,dispatchTurn;
-    private boolean closed,leaseReleased,executionAvailable;
+    private boolean closed,leaseReleased,executionAvailable,automaticResourceRenewal;
     private String persistenceProblem="";
     private boolean retryableWrite;
     private Runnable storageWake;
@@ -116,6 +116,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public synchronized void setReceiptVerifier(ReceiptVerifier verifier){receiptVerifier=verifier;}
     public synchronized void setRetentionVerifier(RetentionVerifier verifier){retentionVerifier=verifier;}
     public void setMemoryEstimator(MemoryEstimator estimator){memoryEstimator=estimator;}
+    /** Host policy, never a request-supplied permission or task lifetime limit. */
+    public void setAutomaticResourceRenewal(boolean enabled)throws Exception{
+        synchronized(this){ensureOpen();automaticResourceRenewal=enabled;scheduleLocked();}changed();
+    }
     public void start()throws Exception{synchronized(this){ensureOpen();scheduleLocked();}changed();}
     public void setExecutionAvailable(boolean available)throws Exception{
         synchronized(this){
@@ -272,6 +276,84 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public JSONObject renewResourceGrant(String id,JSONObject renewal)throws Exception{
         JSONObject result;synchronized(this){
             ensureOpen();JSONObject task=requireTask(id);
+            applyResourceRenewalLocked(task,renewal,false,null);
+            // Renewal preserves the normal ownership and live device admission.
+            scheduleLocked();result=publicTask(tasks.get(id));
+        }changed();return result;
+    }
+    /** Supply new attributed evidence to an existing intellectual acquisition.
+     * The caller supplies fresh inputs, never a cursor, candidate replacement,
+     * qualification receipt or execution authority. The native stage verifies
+     * the evidence and retains its protected assessment boundary. */
+    public JSONObject advanceAcquisition(String id,JSONObject advance)throws Exception{
+        return advanceAcquisition(id,advance,new JSONObject());
+    }
+    JSONObject advanceAcquisition(String id,JSONObject advance,JSONObject hostEvidence)throws Exception{
+        JSONObject result;synchronized(this){
+            ensureOpen();JSONObject task=requireTask(id);
+            if(advance==null)throw new IllegalArgumentException("acquisition_evidence_required");
+            advance=copy(advance); // Do not retain externally mutable evidence across admission.
+            String action=advance.optString("action");Set<String> fields;
+            switch(action){
+                case "sources":fields=Set.of("action","corpus");break;
+                case "observe":fields=Set.of("action","observations","absoluteTolerances");break;
+                case "assess":fields=Set.of("action","cases");break;
+                case "experiment":fields=Set.of("action","probeInputs");break;
+                case "scientific_models":fields=Set.of("action","measurements","experiments");break;
+                case "alternative":case "reuse":fields=Set.of("action");break;
+                default:throw new IllegalArgumentException("unsupported_acquisition_transition");
+            }
+            for(java.util.Iterator<String> it=advance.keys();it.hasNext();)if(!fields.contains(it.next()))
+                throw new SecurityException("acquisition_transition_cannot_replace_computation_or_authority");
+            JSONObject envelope=task.optJSONObject("checkpoint"),saved=envelope==null?null:envelope.optJSONObject("nativeComputation");
+            JSONObject checkpoint=saved==null?null:saved.optJSONObject("checkpoint"),state=checkpoint==null?null:checkpoint.optJSONObject("state");
+            if(active.containsKey(id)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl").isEmpty()
+                ||!Set.of("blocked","failed").contains(task.optString("status"))||!task.optBoolean("replaySafe",false)
+                ||!task.optString("operation").startsWith("cognition.acquire.")||state==null
+                ||!"asterion.control.intellectual-acquisition/1".equals(state.optString("schema"))
+                ||DELETED_INPUT.equals(task.optString("blockKind")))
+                throw new IllegalStateException("no_retained_acquisition_boundary");
+            String phase=state.optString("phase");boolean allowed;
+            switch(action){
+                case "sources":case "observe":allowed=Set.of("awaiting-assessment","awaiting-observation","needs-evidence").contains(phase);break;
+                case "assess":case "alternative":case "experiment":allowed="awaiting-assessment".equals(phase);break;
+                case "reuse":allowed="assessed".equals(phase)&&state.optJSONObject("assessment")!=null&&state.getJSONObject("assessment").optBoolean("passed",false);break;
+                default:allowed=state.optJSONObject("candidate")!=null;
+            }
+            if(!allowed)throw new IllegalStateException("fresh_evidence_does_not_match_retained_acquisition_phase");
+            requireEvidenceAvailable(task.getJSONObject("request"));requireEvidenceAvailable(envelope);requireEvidenceAvailable(advance);
+            JSONObject request=copy(task.getJSONObject("request"));
+            request.put("operation","cognition.acquire."+action);
+            for(String field:fields)if(!field.equals("action")&&advance.has(field))request.put(field,advance.get(field));
+            // This closure comes from the application's retained source/record
+            // graph, never from the public evidence payload.
+            JSONObject closure=request.optJSONObject("hostEvidenceDependencies");closure=closure==null?new JSONObject():copy(closure);
+            for(String field:new String[]{"source_ids","record_ids"}){
+                Set<String> ids=new java.util.TreeSet<>();
+                JSONArray previous=closure.optJSONArray(field),incoming=hostEvidence.optJSONArray(field);
+                if(previous!=null)for(int i=0;i<previous.length();i++)ids.add(previous.getString(i));
+                if(incoming!=null)for(int i=0;i<incoming.length();i++)ids.add(incoming.getString(i));
+                closure.put(field,new JSONArray(ids));
+            }
+            request.put("hostEvidenceDependencies",closure);requireEvidenceAvailable(request);
+            JSONObject next=copy(request).put("checkpoint",copy(checkpoint)),nextEnvelope=copy(envelope).put("nativeComputation",next);
+            long number=Math.addExact(task.optLong("acquisitionTransitions",0),1),now=System.currentTimeMillis();
+            JSONObject receipt=new JSONObject().put("schema","asterion.control.acquisition-transition/1").put("number",number)
+                .put("fromPhase",phase).put("action",action).put("nativeCheckpointDigest",checkpoint.optString("digest"))
+                .put("freshEvidenceSha256",requestSha256(advance)).put("priorRequestSha256",requestSha256(task.getJSONObject("request")))
+                .put("candidateReplacementAllowed",false).put("nativeContinuationUnchanged",true);
+            mutateLocked(()->{
+                task.put("request",request).put("checkpoint",nextEnvelope).put("operation",request.getString("operation"))
+                    .put("acquisitionTransitions",number).put("acquisitionTransition",receipt)
+                    // Fresh evidence changes the working set, not the native grant.
+                    .put("memoryKnown",false).put("status","queued").put("reason","fresh_acquisition_evidence").put("updatedAt",now).put("cognitiveContinuationPending",true);
+                task.remove("result");task.remove("error");task.remove("objectiveComplete");task.remove("blockKind");task.remove("blockedBy");task.remove("automaticResources");
+            });
+            scheduleLocked();result=publicTask(tasks.get(id));
+        }changed();return result;
+    }
+    private void applyResourceRenewalLocked(JSONObject task,JSONObject renewal,boolean automatic,JSONObject diagnosis)throws Exception{
+            String id=task.getString("id");
             if(renewal==null||!RESOURCE_RENEWAL_SCHEMA.equals(renewal.optString("schema")))
                 throw new IllegalArgumentException("unsupported_resource_renewal_schema");
             for(java.util.Iterator<String> it=renewal.keys();it.hasNext();)
@@ -310,16 +392,14 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 .put("checkpointSha256",hex(MessageDigest.getInstance("SHA-256").digest(checkpoint.toString().getBytes(StandardCharsets.UTF_8))))
                 .put("previousMemoryBytes",priorMemory).put("memoryBytes",memory).put("previousGrant",copy(oldGrant)).put("grant",copy(grant))
                 .put("previousResult",copy(priorResult)).put("renewedAt",now).put("computationInputsUnchanged",true);
+            if(automatic)receipt.put("automatic",true).put("policy","asterion.control.adaptive-resources/1").put("diagnosis",diagnosis);
             mutateLocked(()->{
                 task.put("request",request).put("memoryBytes",memory).put("memoryKnown",true)
                     .put("resourceRenewals",number).put("resourceRenewal",receipt).put("status","queued")
                     .put("reason","physical_grant_renewed").put("requestedControl","").put("updatedAt",now);
+                if(automatic)task.put("automaticResources",diagnosis);else task.remove("automaticResources");
                 task.remove("result");task.remove("objectiveComplete");task.remove("blockKind");task.remove("blockedBy");task.remove("controlTooLate");
             });
-            // This uses exactly the existing dependency, ownership and device
-            // admission path. A renewed reservation is not admission authority.
-            scheduleLocked();result=publicTask(tasks.get(id));
-        }changed();return result;
     }
     private static long positiveResource(Object value,String field){
         if(!(value instanceof Byte||value instanceof Short||value instanceof Integer||value instanceof Long||value instanceof java.math.BigInteger))
@@ -332,6 +412,73 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(!(old instanceof Number))return false;
         try{return new java.math.BigDecimal(old.toString()).compareTo(java.math.BigDecimal.valueOf(value))==0;}
         catch(NumberFormatException invalid){return false;}
+    }
+    private static JSONObject resourceBlocker(JSONObject value){
+        if(value==null)return null;
+        if(Set.of("memory","primitive-grant","native-verification-resource","native-realization-resource").contains(value.optString("kind")))return value;
+        for(String key:new String[]{"blocker","detail","suspension","source","translation"}){
+            JSONObject found=resourceBlocker(value.optJSONObject(key));if(found!=null)return found;
+        }return null;
+    }
+    private static boolean fixedBoundary(JSONObject value){
+        if(value==null)return false;
+        JSONObject boundary=value.optJSONObject("policyBoundary");
+        if(boundary!=null&&Boolean.FALSE.equals(boundary.opt("renewableByPrimitiveGrant")))return true;
+        if(Set.of("interrupted","cancelled","missing-execution-competence","observational-closure").contains(value.optString("kind")))return true;
+        for(String key:new String[]{"blocker","detail","suspension","source","translation"})if(fixedBoundary(value.optJSONObject(key)))return true;
+        return false;
+    }
+    private static long resourceHint(JSONObject value,String field){
+        if(value==null||!value.has(field))return -1;
+        try{return positiveResource(value.get(field),field);}catch(Exception invalid){return -1;}
+    }
+    /** A native resource diagnosis is evidence for an admission proposal, not
+     * permission to change source, evaluator, profile or computational state.
+     * Every retry must increase a resource explicitly identified by the native
+     * blocker. Identical grants and absent/contradictory hints do not retry. */
+    private JSONObject automaticResourceDecision(JSONObject task,long now)throws Exception{
+        JSONObject decision=new JSONObject().put("schema","asterion.control.adaptive-resources/1");
+        JSONObject result=task.optJSONObject("result"),blocked=resourceBlocker(result);
+        if(fixedBoundary(result))return decision.put("state","requires-investigation").put("reason","nonrenewable-native-boundary");
+        if(blocked==null)return decision.put("state","requires-investigation").put("reason","no-actionable-native-resource-diagnosis");
+        JSONObject cursor=task.getJSONObject("checkpoint").optJSONObject("nativeComputation");
+        JSONObject effective=cursor==null?null:cursor.optJSONObject("grant");
+        if(effective==null)effective=task.getJSONObject("request").optJSONObject("grant");
+        if(effective==null)effective=new JSONObject();
+        long reservation=task.optLong("memoryBytes",-1);
+        if(reservation<=0)return decision.put("state","requires-investigation").put("reason","host-reservation-unknown");
+        long oldMemory=effective.optLong("memoryBytes",reservation/4);
+        long wantedMemory=Math.max(resourceHint(blocked,"minimumMemoryBytes"),resourceHint(blocked,"requestedMemoryBytes"));
+        long oldWork=effective.optLong("primitiveWork",1000000),wantedWork=resourceHint(blocked,"requestedPrimitiveWork");
+        JSONObject grant=new JSONObject();
+        if(wantedMemory>oldMemory)grant.put("memoryBytes",wantedMemory);
+        if(wantedWork>oldWork&&!"memory".equals(blocked.optString("kind")))grant.put("primitiveWork",wantedWork);
+        if(grant.length()==0)return decision.put("state","requires-investigation").put("reason","native-diagnosis-does-not-increase-required-resources");
+        if(wantedMemory>Long.MAX_VALUE/4)return decision.put("state","waiting-physical").put("reason","required-memory-outside-exact-host-representation");
+        long proposed=Math.max(reservation,wantedMemory>0?wantedMemory*4:reservation);
+        JSONObject renewal=new JSONObject().put("schema",RESOURCE_RENEWAL_SCHEMA).put("grant",grant).put("memoryBytes",proposed);
+        decision.put("renewal",renewal).put("nativeBlocker",copy(blocked)).put("identicalGrantRetry",false);
+        long observed=health.has("observedAt")?health.optLong("observedAt",0):health.optLong("observed_at_ms",0);
+        if(observed<=0||observed>now+5000||now-observed>120000)
+            return decision.put("state","waiting-telemetry").put("reason","fresh-device-resource-observation-required");
+        JSONObject proposedTask=new JSONObject().put("memoryBytes",proposed);
+        for(String field:new String[]{"effort","difficulty","uncertainty","consequence","foreground"})if(task.has(field))proposedTask.put(field,task.get(field));
+        ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,proposedTask,0,0,workerLimit,now);
+        decision.put("availableMemoryBytes",admission.availableBytes);
+        if(!admission.admitted)return decision.put("state","waiting-physical").put("reason",admission.reason);
+        return decision.put("state","renew").put("reason","larger-native-grant-physically-admissible");
+    }
+    private void automaticallyRenewLocked(JSONObject task,long now)throws Exception{
+        if(!automaticResourceRenewal||active.containsKey(task.getString("id"))||!renewableCognitive(task)
+            ||task.optBoolean("deletionPending",false)||!task.optString("requestedControl").isEmpty())return;
+        JSONObject decision=automaticResourceDecision(task,now);
+        if("renew".equals(decision.optString("state"))){
+            applyResourceRenewalLocked(task,decision.getJSONObject("renewal"),true,decision);
+        }else if(!decision.toString().equals(String.valueOf(task.opt("automaticResources")))){
+            // Waiting retains the exact sealed cursor. Health updates retry
+            // admission without executing the blocked native quantum again.
+            mutateLocked(()->task.put("automaticResources",decision));
+        }
     }
     /** A candidate's retention string alone cannot defeat conversation deletion.
      * The injected verifier must establish separate authority for every exception.
@@ -546,8 +693,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
         return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("tasks",rows).put("running",active.size())
             .put("queued",queued).put("blocked",blocked).put("completed",completed).put("workerLimit",workerLimit)
-            .put("closed",closed).put("executionAvailable",executionAvailable).put("health",copy(health))
-            .put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
+            .put("closed",closed).put("executionAvailable",executionAvailable).put("automaticResourceRenewal",automaticResourceRenewal)
+            .put("health",copy(health)).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
     }
     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
     public void retryPersistence()throws Exception{
@@ -853,6 +1000,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(estimator!=null)try{
             JSONObject toEstimate=copy(task.getJSONObject("request"));
             if(resume!=null)toEstimate.put("checkpoint",copy(resume.getJSONObject("kernelCheckpoint")));
+            else if(cognitivePending(task)&&task.has("acquisitionTransition")&&task.optString("operation").startsWith("cognition.acquire."))
+                toEstimate.put("checkpoint",copy(task.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint")));
             estimate=estimator.estimate(toEstimate);
         }catch(Exception unavailable){}
         if(estimate<0){
@@ -897,6 +1046,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         List<JSONObject> eligible=new ArrayList<>();
         Map<String,String> stoppedBy=new LinkedHashMap<>();
         for(JSONObject task:tasks.values()){
+            automaticallyRenewLocked(task,now);
             String state=task.optString("status");
             if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
             boolean objectiveIncomplete=!runnableContinuation(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
@@ -1106,6 +1256,33 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             &&"resource-admission".equals(result.optString("blockKind"))
             &&result.optBoolean("continuationInTaskCheckpoint",false)&&checkpoint!=null&&checkpoint.length()>0;
     }
+    // A real staged acquisition can accept fresh evidence through work.acquire.advance.
+    // Wait for that input; neither run its dependents nor seal a permanent failure.
+    // A phase label alone is not a continuation: require the matching private native cursor.
+    private static boolean awaitingAcquisitionInput(JSONObject task){
+        if(!task.optString("operation").startsWith("cognition.acquire.")||!Boolean.TRUE.equals(task.opt("replaySafe"))
+            ||!"independent-evidence-or-competence".equals(task.opt("blockKind"))
+            ||!Boolean.FALSE.equals(task.opt("objectiveComplete"))||task.has("deletionPending")
+            ||!task.optString("requestedControl").isEmpty())return false;
+        JSONObject result=task.optJSONObject("result"),envelope=task.optJSONObject("checkpoint");
+        if(result==null||envelope==null||!Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint"))
+            ||!Boolean.TRUE.equals(result.opt("blocked"))||!Boolean.FALSE.equals(result.opt("objectiveComplete"))
+            ||!"asterion.control.host-cognition/1".equals(result.opt("hostSchema")))return false;
+        JSONObject saved=envelope.optJSONObject("nativeComputation");
+        if(saved==null||!"cognition.acquire.resume".equals(saved.opt("operation")))return false;
+        JSONObject cursor=saved.optJSONObject("checkpoint");
+        if(cursor==null||!pin(cursor.opt("digest")))return false;
+        JSONObject state=cursor.optJSONObject("state");
+        if(state==null||!"asterion.control.intellectual-acquisition/1".equals(state.opt("schema"))
+            ||!(state.opt("phase") instanceof String phase)||!phase.equals(result.opt("phase")))return false;
+        if("assessed".equals(phase)){
+            JSONObject assessment=state.optJSONObject("assessment");
+            return "assessed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("computationComplete"))
+                &&assessment!=null&&Boolean.TRUE.equals(assessment.opt("passed"));
+        }
+        return "awaiting-evidence".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("computationComplete"))
+            &&Set.of("needs-evidence","awaiting-assessment","awaiting-observation").contains(phase);
+    }
     private boolean dependenciesReady(JSONObject task,Map<String,String> stoppedBy)throws Exception{
         JSONArray dependencies=task.getJSONArray("dependencies");boolean ready=true;
         for(int i=0;i<dependencies.length();i++){
@@ -1113,7 +1290,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             String status=parent.optString("status"),reason=parent.optString("reason");
             // An ID (including one starting with "failed:") is not a state.
             // Admission, running slices and pending reconciliation can recover.
-            boolean stopped="blocked".equals(status)&&!"reconciliation_required".equals(reason)&&!runnableContinuation(parent)&&!renewableCognitive(parent)
+            boolean stopped="blocked".equals(status)&&!"reconciliation_required".equals(reason)&&!runnableContinuation(parent)&&!renewableCognitive(parent)&&!awaitingAcquisitionInput(parent)
                 &&(Boolean.FALSE.equals(parent.opt("objectiveComplete"))||"dependency_unsatisfied".equals(reason));
             if(stoppedBy.containsKey(id)||stopped||"failed".equals(status)||"cancelled".equals(status)){
                 stoppedBy.put(task.getString("id"),id);return false;

@@ -1,0 +1,1226 @@
+{
+  "schema": "asterion.control.linguistic-corpus-qualification/1",
+  "kernelSha256": "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28",
+  "nativeBuild": {
+    "controlSourceRevision": "d7d19f0654a3c9bd030f00d7c37368d62486bf36",
+    "sourceDirtyAtBuild": "true",
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    }
+  },
+  "baseModelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+  "fitOnlySemanticAbstraction": false,
+  "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+  "sourceDocuments": [
+    {
+      "acceptedSentences": 119,
+      "id": "en-dev.conllu",
+      "partition": "fit",
+      "rejectedSentences": 1,
+      "sourceSha256": "575451a672fd3ff5503d896872ec91aedabfdbb19f174fb31f4f0b493c7f38d9",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+    },
+    {
+      "acceptedSentences": 8,
+      "id": "en-test.conllu",
+      "partition": "selection",
+      "rejectedSentences": 0,
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu"
+    },
+    {
+      "acceptedSentences": 66,
+      "id": "fr-dev.conllu",
+      "partition": "fit",
+      "rejectedSentences": 54,
+      "sourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+    },
+    {
+      "acceptedSentences": 2,
+      "id": "fr-test.conllu",
+      "partition": "selection",
+      "rejectedSentences": 6,
+      "sourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu"
+    }
+  ],
+  "unresolvedSourceAlignments": [
+    {
+      "document": "en-dev.conllu",
+      "originalBlockSha256": "9fbc56204d72726b9c3f0f5e8ede6d5d514ca6ed9c7384371a028e1bec6fe954",
+      "reason": "empty-node-has-no-literal-original-yield",
+      "retainedSourceSha256": "575451a672fd3ff5503d896872ec91aedabfdbb19f174fb31f4f0b493c7f38d9",
+      "sentenceOrdinal": 58
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "757256044a76beb60c2bbae87bdbd6d60e6945d46936c2fb1b77da3d9553534f",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 5
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "ba95c987d00241d31043db68a70ea17b7874d897874a1225b50abd5501700ab3",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 6
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "0726241d8a2f9d905afba427a315fc52ac4974dd3a9fbbbd2d45102397e5a1eb",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 9
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "5c3337cc0996b651c71cfa8c4ffa3a4e243557a2b58eaca27cab25493805a445",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 12
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "03f7ec9c739a5414bd5282f707e30d900a8366f35c2b2c3b2c4d790e1d9f46e1",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 13
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "36f2733f69fd2d60074b7a2dec120e3c30aa74ad04fcf02459ede9b2bafa755c",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 14
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "9c31d3526c7a52e6ec254b3b53d6798d3561de03cd1285061e70afb69726ed34",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 15
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "5edbc674cea45c061af6fe7f942e1d05817a04937c29d68315efbdbe1c2e09da",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 18
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "e22bcc3ceca0fe6eeb8750c2073fa902d90879de86f220e0e429c21ea55d378b",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 24
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "498725284435b36d210d53cf3c0a0e6d60d648d82612553ab6ab8df0e253ee26",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 25
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "1d30047181ec3067238c3f81ab891b45c461b839540be63f1911a5ce4d4a6550",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 27
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "af71c7eff66afb33513e5b5e0a22563b9416ad9d54eafea34c83a5b0317c1738",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 29
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "bf8f2b6d86adb7d7b2da234ac82823be571450f330d4f9b4346035e49f405acb",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 30
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "e0e1306b45d331431baa0c3e3468c17c615f0ff7e50483d419c38a111d538f36",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 35
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "c4bd00e375cfdae4d4348d161c541171e9cabff1561f63fedd40e957cfca851d",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 37
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "2755ede6b7deb3ea0e73bc9211ade1a62538162a7e898bef0754868368c43a13",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 38
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "dcf5394962e81a01c9c647ed80ed10c36ede395e900f97be1e45f711a426c520",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 40
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "3c28a367b879eb527211fa858f0f113df79acef0b04396056d934230b61125a7",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 44
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "1700b7fc8b45f27cdf486749b6fa489fb2d16ebf28e62608c918328471b93af0",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 46
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "8643f057de2c666ce54d85bd130af1469c4431973a7d235d3e6f30abc88aea99",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 47
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "dd510161fe873ccdb6525ff89d6bb73fa3064574e31a56ce2a745e32cf4d3888",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 51
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "9467b21923920818f3b4edfd1e74047a6db97c762a151e236d50a16bfb496c79",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 53
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "4e7cef4e2ff90142653362b0bdbd18479eb0c5b8a406e7e9391a9330013fe992",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 54
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "e7368fc64276c5421d27ed293a3ad940fd41d169f9be66fcb6ae9769496af4d8",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 56
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "58001b89b3c3d4bf4b05d5d60050d2633a203240a304007ff7e69820729a0eb9",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 58
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "a6d23aed24653a7dbd1ea8ff8335e58b9962402fbff00d3c22ca66fcbd7bea9c",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 60
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "895eb37d7747cbde4d29dc2e2b106641acf09987f1be49576c8c0621f800c357",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 64
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "921d1541afe51ad3115327ff3f805bd6c707693a75b7fb8cc6bcbbb7d81d4927",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 66
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "4a343881ec3af40f355713e18615b9e247914ff2dbfd98ea57243b96515f032a",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 71
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "db767f6663e0685d9bf6a58f7bd64cc09bda3bc6100ffa6d2e4f440e72af15ee",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 73
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "de2a28726af8b02251752122af39c5a67d4895f9deedee51fd8731e394bc6e84",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 74
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "f931ddff2c83bfb2e08b2da0bc80e72597b4ccf4daf05258b9a7ffe95097c96d",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 76
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "635b0435906448d00f560b644ee2898cf606347ef2367cada9f1d1a10f027397",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 77
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "ec2ec9e107113a6175fd69d0d7ccc4f6e9d43aa7acdb7251fedc8eeb19dba271",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 79
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "2efe8433a54d180729d9c1f0ac69b487fab7622878cfdf5f0f9eb1aab168e2ae",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 80
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "981c1cfeadcc998eb439f71d735f703f8698a1e2b13b3eb7b64ea4fdbc532cdc",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 84
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "f7d6c5d3f13dd5eb8077bba634e3b247f3aefeaed8d08295deef1373026b2595",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 85
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "1c5fe71dd75ed2a4c07aee5e865bfa550fe2282d14296df688f77c3fa4bc678e",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 87
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "8da7d61ed200ce8c8fdc12a75d2d9587fe4553bde75b65a4cb61a390c8801056",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 90
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "118f0b2beed02a6b46bc18014cf4cdb241245eaf6a27f8c64d435415ea50000a",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 91
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "cf6c43ad8afe712cadc35c70364d5cf1f5c930d39df2397289fc88699ee7b7cc",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 93
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "30744eedb9f47f69796d3eebafc94813296688427657dd428abcc482a136c8c5",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 94
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "1d5057c5fb4b18835a61a8fae7f50cf9abd60622924fc0ca86a5ef4c07a3e80d",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 95
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "9a78dde39f09f3b823bcb631ee12d5e48f3bd0c13b278fa9a908393a4975e395",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 97
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "1b5ea6ba7c0b656b2d47f1f21cb04af4276c7886e4b82694c213b9d3cafe306c",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 99
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "89ed7f410496273a8099f96884529b52e52750475da8ef7f9115c8c1f0a8a989",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 102
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "06c813ae4295d677759653c13a37d473dc52531f890e5f1336baa16147549dcd",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 103
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "30ff51c39776ccc0dc0baa2ef42dc3ea10f585a91460daad21afa6377baf517b",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 104
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "604f34fc8dffccbd690a224def7c23e5689dab775495a6f2561dc20cf48dfc31",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 105
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "3e40f8b7bd2e153fdd9ed1e0a296798d978eed24e6e70105837f7d65923d5544",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 107
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "c858fb69a7091aebb25be04caedcb50a05806f587a89c75462aae630094108e7",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 114
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "e4822da1358c3235e96519e9e9866513ec8483407ef3a8670e06e4a4e957ba79",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 116
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "cd827d0bbccbc63b7b6b9fd65252f08af71545e0d203d7daa191e92c8563b663",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 118
+    },
+    {
+      "document": "fr-dev.conllu",
+      "originalBlockSha256": "b9baaf615d308e0c2dc3d5e49161f0a362033ffd9662d93e6fdb55cb47ef58ca",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "704b9b4033af4313fbb44530ec2dd0183ffc851c8174769500fba5b3c6bd623f",
+      "sentenceOrdinal": 119
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "5c0a9f62c2ca843bd2bd6ed2680f9f5170d6b9c89683254236bee4be871b19ba",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 0
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "b7139217c7fbe384f846cb67d097a4bc0b4cef195c89737ede0b71fc6016e7ab",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 1
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "dc2f30e4cbcbd9089eacdaa259b5b4b6f395f4ddcf9c8f8afc7a523862181910",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 2
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "d113904f606caf31ad99d25e3b6e73040b851ff4f8b0acb28ca900834e404443",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 3
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "204b14d4abbca71526f6062f97543e8e53b7cf55bff5eec82a8ce65c799be147",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 5
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "506f65d65306c3c8f14f029a92fc6f01523d2a45079ee46312d409462b0806c1",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 7
+    }
+  ],
+  "acquisitionState": "unresolved",
+  "constructionProfile": "relational-attachments-v1",
+  "rules": 1308,
+  "lexemes": 1511,
+  "surfaceSelection": [
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0006",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0007",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0001",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0002",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0003",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0004",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: undeclared grammatical feature"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0005",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0006",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00013",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00015",
+      "exact": false,
+      "state": "unresolved",
+      "reason": "unacquired-linguistic-evidence",
+      "diagnostic": "E_SCOPE: unknown acquired lexical paradigm"
+    }
+  ],
+  "unfamiliarInterpretations": [
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0006",
+      "language": "en",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14459834,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "Is that a money maker?",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            1,
+            2
+          ],
+          [
+            20,
+            21
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "9b9d11c345ddd1f500c82f6544bd73e6002a1cfe66070bddb1af9692ffe3c2cd",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0007",
+      "language": "en",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14459884,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "I'm staying away from the stock.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            2,
+            3
+          ],
+          [
+            4,
+            6
+          ],
+          [
+            7,
+            8
+          ],
+          [
+            10,
+            11
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "f8eff32090178bdb2edb7b609171d17412852c9152fe04bf253adcf9e09175c4",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0001",
+      "language": "en",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14460349,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "I doubt the very few who actually read my blog have not come across this yet, but I figured I would put it out there anyways.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            12,
+            16
+          ],
+          [
+            34,
+            36
+          ],
+          [
+            37,
+            38
+          ],
+          [
+            84,
+            91
+          ],
+          [
+            100,
+            103
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "b47a01720dbac989eec89c3c4819ddbbf04e4ac678cda5b75d6d109699e075f8",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0002",
+      "language": "en",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14460304,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "John Donovan from Argghhh! has put out a excellent slide show on what was actually found and fought for in Fallujah.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            9,
+            10
+          ],
+          [
+            19,
+            25
+          ],
+          [
+            31,
+            34
+          ],
+          [
+            41,
+            50
+          ],
+          [
+            51,
+            56
+          ],
+          [
+            83,
+            88
+          ],
+          [
+            93,
+            99
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "1f027041dd608718ef567fe0731e2a283657ca0caa3b65fb11dba6421d5d129f",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0003",
+      "language": "en",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14459834,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "Click here To view it.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            0,
+            5
+          ],
+          [
+            9,
+            10
+          ],
+          [
+            14,
+            18
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "e3ecaff550026f776ce7c4e6ccbe4b69559b07ca0a9d60a68bf8211f51c0b641",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0004",
+      "language": "en",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14459994,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "He makes some good observations on a few of the pic's.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            19,
+            25
+          ],
+          [
+            27,
+            28
+          ],
+          [
+            30,
+            31
+          ],
+          [
+            48,
+            51
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "3bf9170ec6ec57f0f8015a8d124aada28cbe7284faea1c416040e234ac1f86d8",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0005",
+      "language": "en",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14460024,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "One of the pictures shows a flag that was found in Fallujah.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            0,
+            3
+          ],
+          [
+            11,
+            19
+          ],
+          [
+            28,
+            29
+          ],
+          [
+            31,
+            32
+          ],
+          [
+            42,
+            47
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "4f7ef144ad3813a5f1efbb9166ba6f81eac19e005ed9dee3e7fd4036e2e69994",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0006",
+      "language": "en",
+      "sourceSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14460074,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "On the next two pictures he took screenshots of two beheading video's.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            0,
+            2
+          ],
+          [
+            16,
+            24
+          ],
+          [
+            33,
+            44
+          ],
+          [
+            60,
+            61
+          ],
+          [
+            62,
+            67
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "04b6caba1264d72781c333b7c868cb6badf7905637cc9141bcf74afea685f776",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00013",
+      "language": "fr",
+      "sourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14447176,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "Royale donc, cette voie de communication est aussi vouée à être préservée, développée et modernisée.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            0,
+            2
+          ],
+          [
+            19,
+            23
+          ],
+          [
+            27,
+            31
+          ],
+          [
+            33,
+            35
+          ],
+          [
+            36,
+            40
+          ],
+          [
+            51,
+            52
+          ],
+          [
+            54,
+            57
+          ],
+          [
+            61,
+            66
+          ],
+          [
+            67,
+            71
+          ],
+          [
+            73,
+            78
+          ],
+          [
+            81,
+            92
+          ],
+          [
+            100,
+            107
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "59aa2d3bbc25c6f2edbeb24e9c470d4622ebccc350f2029084a11607adcfe44e",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00015",
+      "language": "fr",
+      "sourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "state": "unresolved",
+      "exact": false,
+      "completeSearch": true,
+      "progress": {
+        "chartEntries": 0,
+        "grantWork": 1,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 14447071,
+        "totalWork": 1,
+        "verificationCursor": 0
+      },
+      "continuationSaved": false,
+      "startedFromCommittedWork": 0,
+      "grants": null,
+      "text": "Belle, grande, claire, séduisante à souhait, elle est pourtant déjà à la retraite.",
+      "actualInterpretations": [],
+      "completionProof": {
+        "byteSpans": [
+          [
+            0,
+            1
+          ],
+          [
+            15,
+            16
+          ],
+          [
+            18,
+            21
+          ],
+          [
+            23,
+            26
+          ],
+          [
+            27,
+            29
+          ],
+          [
+            31,
+            34
+          ],
+          [
+            38,
+            39
+          ],
+          [
+            43,
+            45
+          ],
+          [
+            60,
+            61
+          ],
+          [
+            62,
+            64
+          ],
+          [
+            66,
+            69
+          ],
+          [
+            78,
+            79
+          ],
+          [
+            81,
+            82
+          ],
+          [
+            83,
+            86
+          ]
+        ],
+        "expectedMeaningAccessed": false,
+        "kind": "uncovered-acquired-terminal-bytes",
+        "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+      },
+      "nativeResponseSha256": "9ca2773ca7fc05e0fb256d5879ea7f7d6ba7e46d63f8ba9c2b952024fcb5b200",
+      "grantHistoryLocation": "acquisitionGrants",
+      "seconds": null
+    }
+  ],
+  "outcomes": {
+    "unresolved": 10
+  },
+  "exactUnfamiliarInterpretations": 0,
+  "elapsedSeconds": 298.85255824600017,
+  "sourceAnnotationsAuthoredBy": "Universal Dependencies source contributors",
+  "nativeAuthored": [
+    "synchronous grammar induction",
+    "lexical/form inventory construction",
+    "compositional dependency meanings",
+    "inverse parsing attempts"
+  ],
+  "externalDevelopmentAuthored": [
+    "importer",
+    "learning/parser algorithms",
+    "evaluation harness"
+  ],
+  "worldUnderstandingQualified": false,
+  "generalLanguageQualified": false,
+  "selectionUsedToFit": false,
+  "acquisitionMode": "native renewable sources, node/rule fitting, semantic induction and independent selection",
+  "acquisitionGrants": [
+    {
+      "phase": "semantics",
+      "state": "suspended",
+      "suspension": "work",
+      "progress": {
+        "committedInductionSteps": 9323,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 195,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 31135412,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 17000
+      }
+    },
+    {
+      "phase": "done",
+      "state": "unresolved",
+      "suspension": null,
+      "progress": {
+        "committedInductionSteps": 9323,
+        "grammarPhase": null,
+        "grantWork": 609,
+        "importedObservations": 195,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 17009240,
+        "selectionCursor": 10,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 17609
+      }
+    }
+  ],
+  "resumeOrigin": {
+    "totalWork": 16000,
+    "stateDigest": "f38ef93019b80e3233f950697465b9b372d61d58c892877b945fb1ad52491687",
+    "committedInductionSteps": 9323,
+    "checkpointFileSha256": "85ac57a821f57ef6085bed832c99737329292d8f3135402c467f2b220d1149e8"
+  },
+  "executionTimingScope": "this harness invocation; earlier retained work is identified separately when resumed",
+  "inductionBoundary": {
+    "atomic": false,
+    "committedInductionSteps": 9323,
+    "internalInductionCheckpoint": true,
+    "minimumCommitUnit": "one aligned node, rule, or independent surface comparison",
+    "nativeAdmission": {
+      "memoryBytes": 514206948,
+      "observedWork": 42816,
+      "peakWorkspaceBytes": 194437795,
+      "retainedEstimateBytes": 22663964,
+      "source": "renewable native fitting grant",
+      "totalObservedWork": 479710,
+      "work": 50000000
+    },
+    "nativeWork": 479710,
+    "resourceFailureRetainsPriorSourceWork": true,
+    "semanticInductionCheckpoint": true,
+    "workAccounting": "source, grammar-node, semantic-node and selection transitions; native primitive work separately accounted"
+  },
+  "nativeProcessStarts": 2,
+  "evaluationPolicy": {
+    "maximumObservations": 256,
+    "minimumFitWorks": 2,
+    "minimumSelectionWorks": 1,
+    "maximumRules": 8192,
+    "maximumLexemes": 8192,
+    "costScale": 1000,
+    "minimumSelectionExactFraction": 1.0,
+    "grammarLimits": {
+      "maximumNodes": 1024,
+      "maximumStatesPerNode": 4096,
+      "maximumCombinations": 1000000,
+      "maximumSegments": 32,
+      "maximumTextBytes": 65536
+    }
+  },
+  "physicalParseGrant": {
+    "work": 1000,
+    "acquisitionMemoryBytes": 536870912,
+    "childMemoryAdmission": "remaining after retained source/model/selection state"
+  },
+  "continuationAuthority": "controlled native host; --host-continuation",
+  "suspensionsAreFailures": false,
+  "fittingLineageReport": "reports/control-native-intelligence/pro02-language-expanded-fitting-prefix.json",
+  "fittingKernelSha256s": [
+    "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2",
+    "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28"
+  ],
+  "completeOriginalBlocks": 256,
+  "acceptedAlignedObservations": 195,
+  "scope": "native fitting completed; complete fresh original utterances evaluated on pre-form-correction kernel; no general comprehension qualification"
+}

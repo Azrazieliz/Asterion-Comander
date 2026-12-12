@@ -76,93 +76,13 @@ fn source_scope(rows:&[Value],policy:&Value,budget:&mut Budget,c:&AtomicBool)->R
     Ok((fit,selection,roots.into_keys().collect()))
 }
 
+#[path="native_linguistic_fitting.rs"]
+mod fitting;
+pub use fitting::GrammarFit;
 pub fn acquire(rows:&Value,policy:&Value,budget:&mut Budget,c:&AtomicBool)->Result<Value>{
-    let rows=array(rows)?;let(fit,selection,evidence)=source_scope(rows,policy,budget,c)?;
-    let mut rules=BTreeMap::<String,(Value,u64,BTreeSet<String>)>::new();let mut lexemes=BTreeMap::<String,Value>::new();
-    let mut domains=BTreeMap::<String,BTreeSet<String>>::new();let mut categories=BTreeSet::new();let mut rule_total=BTreeMap::<String,u64>::new();
-    let limits=&policy["grammarLimits"];let maximum_nodes=size(&limits["maximumNodes"])?;
-    let maximum_rules=size(&policy["maximumRules"])?;let maximum_lexemes=size(&policy["maximumLexemes"])?;
-    let maximum_text=size(&limits["maximumTextBytes"])?;let scale=size(&policy["costScale"])?;
-    if maximum_nodes==0||maximum_rules==0||maximum_lexemes==0||maximum_text==0||scale==0{return Err("E_RANGE: positive linguistic acquisition profile".into());}
-    for &source in &fit{
-        let row=&rows[source];let literal=text(&row["text"])?;if literal.is_empty()||literal.len()>maximum_text{return Err("E_LIMIT: actual linguistic source text".into());}
-        budget.reserve(literal.len()as u64*4+65536)?;let characters=literal.chars().collect::<Vec<_>>();
-        let nodes=array(&row["tree"]["nodes"])?;if nodes.is_empty()||nodes.len()>maximum_nodes{return Err("E_LIMIT: complete aligned linguistic tree".into());}
-        let mut identities=BTreeSet::new();let mut parents=BTreeMap::<&str,usize>::new();
-        for(index,node)in nodes.iter().enumerate(){budget.charge(1,c)?;let id=name(&node["id"])?;let category=name(&node["category"])?;
-            if !identities.insert(id){return Err("E_IDENTITY: duplicate aligned linguistic node".into());}
-            for edge in array(&node["children"])?{let child=name(&edge["id"])?;if !identities.contains(child)||child==id||parents.insert(child,index).is_some(){return Err("E_SCOPE: actual rooted semantic/syntactic tree".into());}}
-            categories.insert(category.to_owned());features(&node["features"],&mut domains,budget,c)?;
-            let lexical_features=if node["lexeme"].is_null(){json!({})}else{node["lexicalFeatures"].clone()};
-            if !node["lexeme"].is_null(){
-                features(&lexical_features,&mut domains,budget,c)?;let lexeme=name(&node["lexeme"])?;let(a,z)=interval(&node["lexicalSpan"],characters.len())?;
-                let surface=characters[a..z].iter().collect::<String>();
-                let form_shape=json!({"features":lexical_features,"text":surface});let form_id=crate::operative::digest("induced-lexical-form",&form_shape)?;
-                let entry=lexemes.entry(lexeme.to_owned()).or_insert_with(||json!({"id":lexeme,"lemma":node["lemma"],"language":node["language"],"category":category,"forms":[]}));
-                if entry["lemma"]!=node["lemma"]||entry["language"]!=node["language"]||entry["category"]!=category{return Err("E_IDENTITY: lexical identity changed lemma, language or category".into());}
-                let forms=entry["forms"].as_array_mut().ok_or("E_TYPE: induced lexical forms")?;
-                if !forms.iter().any(|f|f["id"]==form_id){let form=json!({"id":form_id,"features":lexical_features,"text":surface,"cost":0});measure(&form,budget)?;forms.push(form);}
-                if lexemes.len()>maximum_lexemes{return Err("E_LIMIT: acquired lexicon extent".into());}
-            }
-            let(requires,children,lexical)=signatures(nodes,index,&lexical_features)?;
-            let shape=json!({"category":category,"requires":requires,"children":children,"lexicalFeatures":lexical,
-                "exports":requires,"segments":yield_rule(nodes,index,&characters,budget,c)?});
-            let id=crate::operative::digest("induced-synchronous-rule",&shape)?;
-            let(_,count,works)=rules.entry(id).or_insert_with(||(shape,0,BTreeSet::new()));
-            // Count a repeated construction at most once per source work.
-            if works.insert(name(&row["sourceWork"])?.to_owned()){
-                *count=count.checked_add(1).ok_or("E_LIMIT: linguistic evidence count")?;
-                let total=rule_total.entry(category.to_owned()).or_default();*total=total.checked_add(1).ok_or("E_LIMIT: linguistic category count")?;
-            }
-            if rules.len()>maximum_rules{return Err("E_LIMIT: acquired grammar extent".into());}budget.reserve(4096)?;
-        }
-        let root=nodes.last().ok_or("E_TYPE: aligned tree")?;
-        if row["tree"]["root"]!=root["id"]||parents.len()+1!=nodes.len()||spans(root,characters.len())?!=vec![(0,characters.len())]{return Err("E_SCOPE: complete connected original linguistic tree".into());}
-    }
-    let mut acquired=Vec::new();
-    for(id,(mut rule,count,works))in rules{let total=*rule_total.get(name(&rule["category"])?).ok_or("E_INVARIANT: acquired linguistic category mass")?;
-        let cost=(-(count as f64/total as f64).ln()*scale as f64).round();
-        if !cost.is_finite()||cost<0.||cost>u64::MAX as f64{return Err("E_NUMERIC: exact grammar cost quantization".into());}
-        rule["id"]=json!(id);rule["cost"]=json!(cost as u64);rule["sourceWorks"]=json!(works);rule["sourceCount"]=json!(count);acquired.push(rule);
-    }
-    let mut grammar=json!({"schema":"asterion.synchronous-grammar/1","limits":limits,"featureDomains":domains,"categories":categories,
-        "lexemes":lexemes.into_values().collect::<Vec<_>>(),"rules":acquired,"evidence":evidence,
-        "source":"native-aligned-tree-induction","independentlyAccepted":false});
-    grammar["revision"]=json!(crate::operative::digest("acquired-synchronous-grammar",&grammar)?);
-    measure(&grammar,budget)?;let mut comparisons=Vec::new();let mut matched=0usize;
-    for index in selection{
-        let row=&rows[index];
-        // Independent selection is expected to contain unfamiliar vocabulary
-        // and feature values. Such a capability miss is an unsuccessful held-
-        // out observation, not a reason to discard the fitted grammar and its
-        // entire evaluation. It remains in the exact-fraction denominator.
-        // Malformed structure and real cancellation/resource failures still
-        // propagate; no selection annotation is admitted as fit evidence.
-        // A completed comparison owns its returned receipt, not the previous
-        // observation's dead chart. Preserve peak/work accounting while
-        // releasing that invocation's scratch on both success and failure.
-        let result=match budget.with_live_scope(|b|super::grammar::realize(&grammar,&row["tree"],&row["events"],b,c)){
-            Ok(result)=>result,
-            Err(error)=>{
-                let diagnostic=error.to_string();
-                let unknown_category=diagnostic=="E_SCOPE: unique semantic tree identity/category"&&
-                    array(&row["tree"]["nodes"])?.iter().any(|node|!categories.contains(node["category"].as_str().unwrap_or("")));
-                if unknown_category||matches!(diagnostic.as_str(),
-                    "E_SCOPE: unknown acquired lexical paradigm"|
-                    "E_SCOPE: undeclared grammatical feature"|
-                    "E_SCOPE: value outside owned grammatical feature domain"){
-                    json!({"state":"unresolved","reason":"unacquired-linguistic-evidence","diagnostic":diagnostic,
-                        "selectionEvidenceFitted":false,"canonicalWrite":false})
-                }else{return Err(error);}
-            }
-        };
-        let exact=result["state"]=="realized"&&result["text"]==row["text"];if exact{matched+=1;}
-        let comparison=json!({"observation":row["id"],"sourceWork":row["sourceWork"],"exactSurface":exact,"result":result});measure(&comparison,budget)?;comparisons.push(comparison);
-    }
-    let minimum=policy["minimumSelectionExactFraction"].as_f64().filter(|x|x.is_finite()&&*x>=0.&&*x<=1.).ok_or("E_RANGE: independent linguistic selection fraction")?;
-    let fraction=matched as f64/comparisons.len()as f64;let accepted=fraction>=minimum;
-    Ok(json!({"state":if accepted{"fitted"}else{"unresolved"},"grammar":grammar,"selection":comparisons,"exactFraction":fraction,
-        "heldoutParametersUpdated":false,"independentSemanticAndEditorialAcceptance":"required","canonicalWrite":false}))
+    let mut state=GrammarFit::start(rows,policy,budget,c)?;
+    state.advance(rows,policy,u64::MAX,budget,c)?;
+    state.result(policy)
 }
 
 /// The longest common contiguous Unicode-character span identifies a stem;

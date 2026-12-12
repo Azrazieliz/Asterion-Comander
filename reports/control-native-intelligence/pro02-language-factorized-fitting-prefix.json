@@ -1,0 +1,381 @@
+{
+  "schema": "asterion.control.language-fitting-prefix/1",
+  "kernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2",
+  "state": "native-source-and-semantic-fitting-complete-independent-selection-pending",
+  "receipts": [
+    {
+      "acquisitionPhase": "induction",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 896,
+        "grammarPhase": "induction",
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 8186360,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 1000
+      }
+    },
+    {
+      "acquisitionPhase": "induction",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 1896,
+        "grammarPhase": "induction",
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 8820080,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 2000
+      }
+    },
+    {
+      "acquisitionPhase": "induction",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 2896,
+        "grammarPhase": "induction",
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 9774740,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 3000
+      }
+    },
+    {
+      "acquisitionPhase": "semantics",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 10468708,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 4000
+      }
+    },
+    {
+      "acquisitionPhase": "semantics",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 11749808,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 5000
+      }
+    },
+    {
+      "acquisitionPhase": "semantics",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 13070536,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 6000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 8760624,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 7000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 9027868,
+        "selectionCursor": 0,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 8000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 8766864,
+        "selectionCursor": 1,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 9000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 9034016,
+        "selectionCursor": 1,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 10000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 8771324,
+        "selectionCursor": 2,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 11000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 9040008,
+        "selectionCursor": 2,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 12000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 8787560,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 13000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 9098476,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 14000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 9331752,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 15000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 9612940,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 16000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 9882284,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 17000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 10091660,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 18000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 10312364,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 19000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 10528628,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 20000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 10693732,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 21000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 10935796,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 22000
+      }
+    },
+    {
+      "acquisitionPhase": "selection",
+      "state": "suspended",
+      "progress": {
+        "committedInductionSteps": 3602,
+        "grammarPhase": null,
+        "grantWork": 1000,
+        "importedObservations": 76,
+        "inductionAttempts": 1,
+        "residentEstimateBytes": 11098928,
+        "selectionCursor": 3,
+        "sourceByteOffset": 0,
+        "sourceCursor": 4,
+        "totalWork": 23000
+      }
+    }
+  ],
+  "checkpointFileSha256": "7ed88b0697bbf148b16656a735506124be7ae930442abfb62f0141a497d5571b",
+  "committedWork": 23000,
+  "committedNativeFittingSteps": 3602,
+  "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+  "hostInterruption": "selection slice changed from1000 to50000; the next invocation resumes this unchanged native checkpoint",
+  "scoreAsserted": false
+}

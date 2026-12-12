@@ -1,0 +1,9 @@
+{
+  "schema": "asterion.control.pro02-host-regression/1",
+  "exitCode": 0,
+  "elapsedSeconds": 2.8198739210001804,
+  "test": "tests/native_control/test_cognitive_resource_renewal.py",
+  "nativeLibrarySha256": "30569d216f6cfa3d35e9e341402ca2111080ac6b17905fc6fd17e6e4083347e9",
+  "log": "reports/control-native-intelligence/pro02-final-renewal-host-regression.log",
+  "androidDeviceExecuted": false
+}
