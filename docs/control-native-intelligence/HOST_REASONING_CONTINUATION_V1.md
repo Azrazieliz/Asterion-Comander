@@ -1,0 +1,52 @@
+# Control host continuation v1
+
+This is the Control host contract for bounded grounded deduction, not a new
+native reasoning architecture. Pro Campaign 01 can extend the native protocol
+independently. The first compatible producer is the native implementation in
+Control checkpoint 42 (`dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3`).
+
+## Two receipts, different meanings
+
+- The native `asterion.control.grounded-reasoning/1` result is either
+  `checkpointed` or `complete`. A checkpoint has its native input digest and
+  ordered derivations; proof replay and the query digest bind it to the native
+  receipt. A checkpoint does not attest a fixed point, task completion,
+  persistence, or success.
+- The host `asterion.control.reasoning-continuation/1` envelope exists only
+  under the admitted durable task's `checkpoint.continuation`. It carries
+  `operation`, `taskId`, exact worker `attempt`, `requestSha256`, `queryDigest`,
+  `completedWork`, and the original `kernelCheckpoint`. The request digest
+  binds the task store's immutable request, not the invocation ID or transient
+  device health. `completedWork` equals the count of verified derivations,
+  not elapsed time, lifetime budget, or a percentage of the objective.
+
+## Lifecycle
+
+The host persists an advancing, unchanged-prefix proof with the same input
+and query bindings before acknowledging continuation. On scheduling it uses
+the original task and parameters plus the last accepted native checkpoint,
+under fresh health and working-memory admission. A new invocation ID must not
+be confused with a new objective. Individual slices may end at a round or
+resource boundary; neither is a lifetime work ceiling.
+
+Pause, cancellation, unavailable execution, and persistence failure are not
+completion. A retained valid checkpoint is kept for authorized recovery.
+Inconsistent proofs and zero progress are visible blockers rather than
+permission to retry the same state repeatedly. At the pinned native revision,
+counterfactual processing can return partial evidence but cannot resume its
+branch reliably; the host reports that limitation without replaying the
+first slice or treating it as success.
+
+Only a replay-verified fixed point, with no pending checkpoint and no
+incomplete-round flag, can close this supported deduction objective. Progress
+may not receive successful affective appraisal. A direct, unscheduled
+checkpoint is shown as unfinished and is not described as durable.
+
+## Integration boundary
+
+Control owns task identity, admission, persistence, lifecycle and presentation.
+Native code owns derivation replay and closure semantics. A changed native
+checkpoint format, supported operation or resume semantics must be checked
+explicitly and integrated with a new contract version when incompatible. A
+host receipt alone does not establish independent competence qualification,
+Android target execution or approval to replace the installed app.

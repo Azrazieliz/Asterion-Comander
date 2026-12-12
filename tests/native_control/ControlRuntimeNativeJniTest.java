@@ -178,10 +178,43 @@ public final class ControlRuntimeNativeJniTest {
         System.out.println("CONTROL_BLIND_JNI_PASS generated="+points.length()+" training="+train.length()+" covered=2 fresh=4 no_prequalification_activation=true challenge="+id);
         return id;
     }
+    private static JSONObject atom(String predicate)throws Exception{
+        return new JSONObject().put("predicate",predicate).put("args",new JSONArray().put("fixture")).put("negative",false);
+    }
+    private static JSONObject groundedContinuation(ControlCognitionRuntime runtime)throws Exception{
+        String[] predicates={"source","parsed","checked","accepted","complete"};
+        JSONArray rules=new JSONArray();
+        for(int i=1;i<predicates.length;i++)rules.put(new JSONObject().put("id","stage-"+i)
+            .put("if",new JSONArray().put(atom(predicates[i-1]))).put("then",atom(predicates[i])));
+        JSONObject logical=request("reasoning.deduce").put("rounds",1)
+            .put("facts",new JSONArray().put(new JSONObject().put("id","grounded-input")
+                .put("atom",atom(predicates[0])).put("source",new JSONObject().put("kind","observation").put("id","jni-fixture"))))
+            .put("rules",rules).put("queries",new JSONArray().put(atom(predicates[4])));
+        JSONObject direct=runtime.execute(new JSONObject(logical.toString()));
+        check("checkpointed".equals(direct.opt("status"))&&Boolean.FALSE.equals(direct.opt("objectiveComplete"))
+            &&!Boolean.TRUE.equals(direct.opt("continuationSaved")),"A direct JNI slice implied a resolved or durably saved objective");
+        check("unknown".equals(direct.getJSONArray("queries").getJSONObject(0).getString("status")),
+            "The held query was claimed before the proof reached it");
+        String id="jni-grounded-continuation";
+        runtime.submit(new JSONObject().put("id",id).put("objective","Continue a four-step proof")
+            .put("request",logical));
+        JSONObject settled=completed(runtime,id),row=task(runtime,id);
+        check(row.getLong("attempts")>1&&row.getLong("attempts")<=6,
+            "One-round native result did not resume under the same bounded task");
+        check("complete".equals(settled.opt("status"))&&
+            "supported".equals(settled.getJSONArray("queries").getJSONObject(0).getString("status"))&&
+            settled.getJSONArray("derivations").length()==rules.length()&&settled.isNull("checkpoint"),
+            "Completed task did not contain the actual native fixed point");
+        check(direct.getJSONObject("verification").getString("input_digest")
+            .equals(settled.getJSONObject("verification").getString("input_digest")),
+            "Continuation lost the immutable native input binding");
+        return new JSONObject().put("id",id).put("attempts",row.getLong("attempts"));
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual native library unavailable");Security.addProvider(new TestProvider());
         Context context=new Context(Files.createTempDirectory("control-runtime-real-jni-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        JSONObject continued=groundedContinuation(runtime);
         JSONObject guardedDescriptor=observeResourceRule(runtime);
         String blindChallenge=testBlindMeasurement(runtime);
         String source="package inspected; class RuntimeImported501 { static long square(long x) { return x * x; } }";
@@ -226,6 +259,14 @@ public final class ControlRuntimeNativeJniTest {
         runtime.detach();java.lang.reflect.Field work=ControlCognitionRuntime.class.getDeclaredField("tasks");work.setAccessible(true);
         ((ControlCognitiveTasks)work.get(runtime)).close();java.lang.reflect.Field singleton=ControlCognitionRuntime.class.getDeclaredField("instance");singleton.setAccessible(true);singleton.set(null,null);
         runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        JSONObject recovered=task(runtime,continued.getString("id"));
+        check(recovered!=null&&"completed".equals(recovered.opt("status"))&&
+            continued.getLong("attempts")==recovered.getLong("attempts")&&
+            "supported".equals(recovered.getJSONObject("result").getJSONArray("queries").getJSONObject(0).getString("status")),
+            "Reopened runtime lost the completed continuation or performed it again");
+        System.out.println("CONTROL_DURABLE_DEDUCTION_PASS attempts="+recovered.getLong("attempts")+
+            " derivations="+recovered.getJSONObject("result").getJSONArray("derivations").length()+
+            " reopened=true host_only=true");
         check(runtime.execute(blindRequest("challenge_status").put("challenge",blindChallenge)).getBoolean("passed"),"Reopened challenge evidence unavailable");
         check(invoke(runtime,blindRequest("invoke"),1603301)==measured(runtime,1603301),"Reopened assessed rule disagreed with fresh host measurement");
         check(invoke(runtime,guardedDescriptor,1048574)==measured(runtime,1048574),"Guarded descriptor failed after restart");

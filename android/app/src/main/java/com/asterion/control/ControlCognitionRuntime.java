@@ -88,7 +88,9 @@ public final class ControlCognitionRuntime {
             execution.checkCancelled();
             if(operation.equals("competence.construct")&&!result.optBoolean("competence_acquired",false))
                 result.put("objectiveComplete",false).put("blocked",true).put("blockKind","independent_evidence");
-            recordExperience(operation,result,request,android.os.SystemClock.elapsedRealtime()-began,!result.has("ok")||result.optBoolean("ok"));
+            // A slice (including a terminally blocked one) is not completion.
+            if(!grounded(operation)||!Boolean.FALSE.equals(result.opt("objectiveComplete")))
+                recordExperience(operation,result,request,android.os.SystemClock.elapsedRealtime()-began,!result.has("ok")||result.optBoolean("ok"));
             if(!result.has("ok"))result.put("ok",true);return result;
         }catch(Exception failure){
             if(execution.cancelled())execution.checkCancelled();
@@ -246,7 +248,96 @@ public final class ControlCognitionRuntime {
         if(operation.startsWith("evolution."))request.put("workspace",skillWorkspace(request).getCanonicalPath());
         if(operation.startsWith("foundation.package."))throw new SecurityException("Package openings require a separately granted native document session");
         if(!operation.startsWith("foundation.")&&!operation.startsWith("reasoning.")&&!operation.startsWith("evolution."))throw new IllegalArgumentException("No acquired native executor for this operation");
-        return nativeCall(request.put("operation",operation));
+        request.put("operation",operation);
+        return grounded(operation)?groundedSlice(request,execution):nativeCall(request);
+    }
+    private static boolean grounded(String operation){
+        return "reasoning.deduce".equals(operation)||"reasoning.counterfactual".equals(operation);
+    }
+    private static JSONObject reasoningBlock(JSONObject result,String kind,String reason)throws Exception{
+        return result.put("objectiveComplete",false).put("blocked",true).put("continuationSaved",false)
+            .put("blockKind",kind).put("reason",reason);
+    }
+    private static JSONObject invalidProof(JSONObject result)throws Exception{
+        return reasoningBlock(result,"reasoning_checkpoint_invalid","reasoning_checkpoint_invalid");
+    }
+    private static boolean proofPin(Object pin){
+        return pin instanceof String&&((String)pin).matches("[0-9a-f]{64}");
+    }
+    // Transport checks only: the native kernel, not Java, replays the proof.
+    // Compare one node at a time; don't stringify an entire long proof twice.
+    private static boolean proofPrefix(JSONArray before,JSONArray after,ControlCognitiveTasks.Execution execution)throws Exception{
+        if(before==null||after==null||before.length()>after.length())return false;
+        for(int i=0;i<before.length();i++){
+            if(execution!=null&&(i&63)==0)execution.checkCancelled();
+            if(!canonical(before.get(i)).equals(canonical(after.get(i))))return false;
+        }
+        return true;
+    }
+    private JSONObject groundedSlice(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{
+        String operation=request.getString("operation");
+        JSONObject progress=execution==null?null:execution.checkpoint();
+        JSONObject saved=progress==null?null:progress.optJSONObject("continuation");
+        // Only the scheduler's admitted copy supplies a continuation. Never
+        // change its original request, invocation identity or resource grants.
+        if(saved!=null)request.put("checkpoint",saved.getJSONObject("kernelCheckpoint"));
+        JSONObject prior=request.optJSONObject("checkpoint"),result;
+        try{result=nativeCall(request);}
+        catch(IllegalStateException failure){
+            if(execution!=null)execution.checkCancelled();
+            String error=failure.getMessage();
+            if(saved==null||error==null)throw failure;
+            if(error.startsWith("E_RESOURCE:"))return reasoningBlock(new JSONObject().put("status","resource_blocked"),
+                "reasoning_resource","reasoning_resource_exhausted");
+            if(error.startsWith("E_CHECKPOINT:")||error.startsWith("E_PROOF:")||error.startsWith("E_VERIFY:"))
+                return invalidProof(new JSONObject().put("status","proof_rejected"));
+            throw failure;
+        }
+        if(execution!=null)execution.checkCancelled();
+        JSONObject verification=result.optJSONObject("verification"),slice=result.optJSONObject("work_slice");
+        JSONArray steps=result.optJSONArray("derivations");
+        if(!"asterion.control.grounded-reasoning/1".equals(result.opt("schema"))||verification==null||slice==null||steps==null
+            ||(result.has("ok")&&!Boolean.TRUE.equals(result.opt("ok")))
+            ||!Boolean.TRUE.equals(verification.opt("proof_replayed"))||!proofPin(verification.opt("input_digest"))
+            ||!proofPin(verification.opt("query_digest")))return invalidProof(result);
+        String input=verification.getString("input_digest"),query=verification.getString("query_digest");
+        if(saved!=null&&!query.equals(saved.opt("queryDigest")))return invalidProof(result);
+        JSONArray previous=prior==null?new JSONArray():prior.optJSONArray("derivations");
+        if(prior!=null&&(!input.equals(prior.opt("input_digest"))||!proofPrefix(previous,steps,execution)))return invalidProof(result);
+        java.util.Set<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<steps.length();i++){
+            if(execution!=null&&(i&63)==0)execution.checkCancelled();
+            JSONObject step=steps.optJSONObject(i);
+            if(step==null||!(step.opt("id") instanceof String)||step.getString("id").isEmpty()||!ids.add(step.getString("id")))
+                return invalidProof(result);
+        }
+        if("complete".equals(result.opt("status"))){
+            if(result.opt("checkpoint")!=JSONObject.NULL||!"fixed_point".equals(slice.opt("stop"))
+                ||!Boolean.FALSE.equals(slice.opt("round_incomplete"))||result.has("blockKind")
+                ||(result.has("blocked")&&!Boolean.FALSE.equals(result.opt("blocked")))
+                ||(result.has("objectiveComplete")&&!Boolean.TRUE.equals(result.opt("objectiveComplete"))))return invalidProof(result);
+            return result;
+        }
+        JSONObject checkpoint=result.optJSONObject("checkpoint");
+        boolean bounded="round_limit".equals(slice.opt("stop"))&&Boolean.FALSE.equals(slice.opt("round_incomplete"));
+        boolean limited="resource_grant".equals(slice.opt("stop"))&&Boolean.TRUE.equals(slice.opt("round_incomplete"));
+        if(!"checkpointed".equals(result.opt("status"))||!(bounded||limited)||checkpoint==null
+            ||!input.equals(checkpoint.opt("input_digest"))||!proofPrefix(steps,checkpoint.optJSONArray("derivations"),execution)
+            ||steps.length()!=checkpoint.getJSONArray("derivations").length())return invalidProof(result);
+        // Current counterfactual evaluation rebuilds the branch from scratch.
+        // Reissuing the same call would only repeat its first slice.
+        if("reasoning.counterfactual".equals(operation))
+            return reasoningBlock(result,"reasoning_resume_unsupported","counterfactual_resume_unsupported");
+        if(checkpoint.has("branch_digest"))return invalidProof(result);
+        if(steps.length()==previous.length())return reasoningBlock(result,"reasoning_no_progress","reasoning_no_progress");
+        result.put("objectiveComplete",false).put("blockKind","reasoning_checkpoint");
+        if(execution==null)return result.put("reason","reasoning_checkpoint_available").put("continuationSaved",false);
+        JSONObject next=new JSONObject().put("schema","asterion.control.reasoning-continuation/1")
+            .put("operation",operation).put("taskId",execution.taskId()).put("attempt",execution.attempt())
+            .put("requestSha256",execution.requestSha256()).put("completedWork",steps.length())
+            .put("queryDigest",query).put("kernelCheckpoint",checkpoint);
+        execution.checkpoint(progress.put("continuation",next));
+        return result.put("reason","reasoning_checkpointed").put("continuationSaved",true);
     }
     public JSONObject executeCancellable(JSONObject request,java.util.function.BooleanSupplier cancelled)throws Exception{
         conversationalCancellation.set(cancelled);try{return execute(request);}finally{conversationalCancellation.remove();}

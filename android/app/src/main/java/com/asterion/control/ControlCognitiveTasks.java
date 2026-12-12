@@ -141,7 +141,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
             // Pausing an objective that already stopped for missing evidence
             // must not turn a later resume into a retry of the same evidence.
-            boolean evidenceBlocked="blocked".equals(task.optString("status"))&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+            boolean evidenceBlocked="blocked".equals(task.optString("status"))&&!pending(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
             // A normal pause/cancel acknowledgement cannot settle an unknown
             // outcome. Preserve the checkpoint for independently verified reconciliation.
             boolean reconciliationBlocked="blocked".equals(task.optString("status"))&&"reconciliation_required".equals(task.optString("reason"));
@@ -259,11 +259,138 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             persistLocked();persistenceProblem="";scheduleLocked();
         }changed();
     }
+    // The request sealed in the task store is the identity. Never hash the
+    // worker's detached copy after it receives requestId or resume metadata.
+    public static String requestSha256(JSONObject request)throws Exception{
+        if(request==null)throw new IllegalArgumentException("typed_request_required");
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");
+        digestValue(digest,request);return hex(digest.digest());
+    }
+    private static void digestValue(MessageDigest digest,Object value)throws Exception{
+        if(value instanceof JSONObject){
+            JSONObject object=(JSONObject)value;List<String> keys=new ArrayList<>();
+            for(java.util.Iterator<String> it=object.keys();it.hasNext();)keys.add(it.next());
+            keys.sort(String::compareTo);digest.update((byte)'{');
+            boolean comma=false;
+            for(String key:keys){
+                if(comma)digest.update((byte)',');comma=true;
+                digestValue(digest,key);digest.update((byte)':');digestValue(digest,object.get(key));
+            }
+            digest.update((byte)'}');
+        }else if(value instanceof JSONArray){
+            JSONArray array=(JSONArray)value;digest.update((byte)'[');
+            for(int i=0;i<array.length();i++){if(i>0)digest.update((byte)',');digestValue(digest,array.get(i));}
+            digest.update((byte)']');
+        }else{
+            String encoded;
+            if(value instanceof String)encoded=JSONObject.quote((String)value);
+            else if(value==JSONObject.NULL)encoded="null";
+            else if(value instanceof Number)encoded=JSONObject.numberToString((Number)value);
+            else if(value instanceof Boolean)encoded=value.toString();
+            else throw new IllegalArgumentException("invalid_request_value");
+            if(!StandardCharsets.UTF_8.newEncoder().canEncode(encoded))throw new IllegalArgumentException("invalid_request_text");
+            digest.update(encoded.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+    private static final String DEDUCE="reasoning.deduce";
+    private static final String CONTINUATION="asterion.control.reasoning-continuation/1";
+    private static final String GROUND="asterion.control.grounded-reasoning/1";
+    private static final class InvalidContinuation extends Exception {
+        final String kind;
+        InvalidContinuation(String kind){super(kind);this.kind=kind;}
+    }
+    private static void valid(boolean condition)throws InvalidContinuation{
+        if(!condition)throw new InvalidContinuation("reasoning_checkpoint_invalid");
+    }
+    private static boolean integer(Object value,long expected){
+        return (value instanceof Integer||value instanceof Long)&&((Number)value).longValue()==expected;
+    }
+    private static boolean pin(Object digest){
+        return digest instanceof String&&((String)digest).matches("[0-9a-f]{64}");
+    }
+    // Exact JSON equality without depending on JSONObject iteration order or
+    // comparing stringified numbers, booleans and strings as the same type.
+    private static boolean same(Object a,Object b)throws Exception{
+        if(a==b)return true;
+        if(a instanceof JSONObject&&b instanceof JSONObject){
+            JSONObject x=(JSONObject)a,y=(JSONObject)b;if(x.length()!=y.length())return false;
+            for(java.util.Iterator<String> it=x.keys();it.hasNext();){
+                String key=it.next();if(!y.has(key)||!same(x.get(key),y.get(key)))return false;
+            }
+            return true;
+        }
+        if(a instanceof JSONArray&&b instanceof JSONArray){
+            JSONArray x=(JSONArray)a,y=(JSONArray)b;if(x.length()!=y.length())return false;
+            for(int i=0;i<x.length();i++)if(!same(x.get(i),y.get(i)))return false;
+            return true;
+        }
+        return a!=null&&b!=null&&a.equals(b);
+    }
+    private static void extendsProof(JSONArray before,JSONArray after,boolean advance)throws Exception{
+        valid(before!=null&&after!=null&&after.length()>=before.length());
+        for(int i=0;i<before.length();i++)valid(same(before.get(i),after.get(i)));
+        if(advance&&before.length()==after.length())throw new InvalidContinuation("reasoning_no_progress");
+    }
+    // Persistence protects the transport. The native operation must still
+    // replay the steps: this boundary does not confer truth or qualification.
+    private static void validateEnvelope(JSONObject task,JSONObject value,long attempt)throws Exception{
+        JSONObject request=task.getJSONObject("request");
+        valid(value!=null&&task.optBoolean("replaySafe",false)&&DEDUCE.equals(task.opt("operation"))
+            &&DEDUCE.equals(request.has("operation")?request.opt("operation"):request.opt("op"))
+            &&(!request.has("op")||DEDUCE.equals(request.opt("op"))));
+        valid(CONTINUATION.equals(value.opt("schema"))&&DEDUCE.equals(value.opt("operation"))
+            &&task.getString("id").equals(value.opt("taskId"))&&attempt>0&&integer(value.opt("attempt"),attempt)
+            &&requestSha256(request).equals(value.opt("requestSha256"))&&pin(value.opt("queryDigest")));
+        JSONObject kernel=value.optJSONObject("kernelCheckpoint");
+        valid(kernel!=null&&pin(kernel.opt("input_digest"))&&!kernel.has("branch_digest"));
+        JSONArray steps=kernel.optJSONArray("derivations");
+        valid(steps!=null&&integer(value.opt("completedWork"),steps.length()));
+        Set<String> ids=new HashSet<>();
+        for(int i=0;i<steps.length();i++){
+            JSONObject row=steps.optJSONObject(i);
+            valid(row!=null&&row.opt("id") instanceof String&&!row.getString("id").isEmpty()&&ids.add(row.getString("id")));
+        }
+        JSONObject seed=request.optJSONObject("checkpoint");
+        if(request.has("checkpoint")){
+            valid(seed!=null&&kernel.getString("input_digest").equals(seed.opt("input_digest")));
+            extendsProof(seed.optJSONArray("derivations"),steps,true);
+        }else if(steps.length()==0)throw new InvalidContinuation("reasoning_no_progress");
+    }
+    private static void validateAdvance(JSONObject task,JSONObject previous,JSONObject next,long attempt)throws Exception{
+        validateEnvelope(task,next,attempt);
+        if(previous==null)return;
+        JSONObject current=next.getJSONObject("kernelCheckpoint"),prior=previous.getJSONObject("kernelCheckpoint");
+        valid(current.getString("input_digest").equals(prior.opt("input_digest"))
+            &&next.getString("queryDigest").equals(previous.opt("queryDigest")));
+        extendsProof(prior.optJSONArray("derivations"),current.optJSONArray("derivations"),true);
+    }
+    private static void validateStored(JSONObject task,JSONObject value)throws Exception{
+        long written=value==null?0:value.optLong("attempt",0);
+        valid(written>0&&written<=task.optLong("attempts",0));
+        validateEnvelope(task,value,written);
+    }
+    private static JSONObject continuation(JSONObject task)throws Exception{
+        return task.getJSONObject("checkpoint").optJSONObject("continuation");
+    }
+    private static boolean pending(JSONObject task){
+        return task.optBoolean("continuationPending",false);
+    }
     public final class Execution{
-        private final String id;private final long attempt;private boolean invoked;
+        private final String id;private final long attempt;private boolean invoked,advanced;
         private Execution(String id,long attempt){this.id=id;this.attempt=attempt;}
         public String taskId(){return id;}public long attempt(){return attempt;}
-        public JSONObject checkpoint()throws Exception{synchronized(ControlCognitiveTasks.this){checkCancelled();return copy(requireTask(id).getJSONObject("checkpoint"));}}
+        public String requestSha256()throws Exception{
+            synchronized(ControlCognitiveTasks.this){
+                checkCancelled();JSONObject task=requireTask(id);requireActive(task,this);
+                return ControlCognitiveTasks.requestSha256(task.getJSONObject("request"));
+            }
+        }
+        public JSONObject checkpoint()throws Exception{
+            synchronized(ControlCognitiveTasks.this){
+                checkCancelled();JSONObject task=requireTask(id);requireActive(task,this);
+                return copy(task.getJSONObject("checkpoint"));
+            }
+        }
         public JSONArray dependencies()throws Exception{
             synchronized(ControlCognitiveTasks.this){
                 JSONArray result=new JSONArray();JSONArray ids=requireTask(id).getJSONArray("dependencies");checkCancelled();
@@ -273,7 +400,17 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
         public void checkpoint(JSONObject value)throws Exception{
             synchronized(ControlCognitiveTasks.this){JSONObject task=requireTask(id);requireActive(task,this);checkCancelled();JSONObject detached=value==null?new JSONObject():copy(value);
-                mutateLocked(()->task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis()));
+                JSONObject prior=continuation(task),next=detached.optJSONObject("continuation");
+                boolean fresh=next!=null&&!same(prior,next);
+                if(detached.has("continuation")||prior!=null)valid(next!=null);
+                if(fresh){
+                    valid(!advanced);validateAdvance(task,prior,next,attempt);
+                }
+                mutateLocked(()->{
+                    task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis());
+                    if(fresh)task.put("continuationPending",true).put("objectiveComplete",false);
+                });
+                if(fresh)advanced=true;
             }changed();checkCancelled();
         }
         public boolean cancelled(){synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);return task==null||!task.optString("requestedControl","").isEmpty()||closed;}}
@@ -295,7 +432,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         for(JSONObject task:tasks.values()){
             String state=task.optString("status");
             if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
-            boolean objectiveIncomplete=task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+            boolean objectiveIncomplete=!pending(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
             if(!objectiveIncomplete&&("queued".equals(state)||("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind")))))eligible.add(task);
         }
         long now=System.currentTimeMillis();eligible.sort(Comparator.comparingDouble((JSONObject value)->ControlAttentionPolicy.priority(value,now)).reversed());
@@ -310,11 +447,28 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             long reserved=0;for(String running:active.keySet()){
                 long need=tasks.get(running).optLong("memoryBytes",0);if(Long.MAX_VALUE-reserved<need){reserved=Long.MAX_VALUE;break;}reserved+=need;
             }
-            if(!task.optBoolean("memoryKnown",task.optLong("memoryBytes",-1)>=0)){
-                MemoryEstimator estimator=memoryEstimator;long estimate=-1;
-                if(estimator!=null)try{estimate=estimator.estimate(copy(task.getJSONObject("request")));}catch(Exception unavailable){}
-                if(estimate>=0){final long allocation=estimate;mutateLocked(()->task.put("memoryBytes",allocation).put("memoryKnown",true));}
-                else{if(!"memory_estimate_required".equals(task.optString("reason")))mutateLocked(()->task.put("status","blocked").put("blockKind","device_admission").put("reason","memory_estimate_required"));continue;}
+            JSONObject resume=continuation(task);
+            if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
+                try{valid(pending(task));validateStored(task,resume);}
+                catch(Exception invalid){
+                    mutateLocked(()->blockInvalid(task,"reasoning_checkpoint_invalid",now));continue;
+                }
+            }
+            MemoryEstimator estimator=memoryEstimator;
+            if(!task.optBoolean("memoryKnown",task.optLong("memoryBytes",-1)>=0)||(resume!=null&&estimator!=null)){
+                long estimate=-1;
+                if(estimator!=null)try{
+                    JSONObject toEstimate=copy(task.getJSONObject("request"));
+                    if(resume!=null)toEstimate.put("checkpoint",copy(resume.getJSONObject("kernelCheckpoint")));
+                    estimate=estimator.estimate(toEstimate);
+                }catch(Exception unavailable){}
+                if(estimate>=0){
+                    // Reserve the larger working set for admission only. Do not
+                    // change the original request's memory_bytes or maximumWork.
+                    final long allocation=Math.max(estimate,task.optLong("memoryBytes",-1));
+                    if(!task.optBoolean("memoryKnown",false)||allocation!=task.optLong("memoryBytes",-1))
+                        mutateLocked(()->task.put("memoryBytes",allocation).put("memoryKnown",true));
+                }else{if(!"memory_estimate_required".equals(task.optString("reason")))mutateLocked(()->task.put("status","blocked").put("blockKind","device_admission").put("reason","memory_estimate_required"));continue;}
             }
             ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,task,reserved,active.size(),workerLimit,now);
             if(!admission.admitted){
@@ -328,21 +482,79 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             try{workers.execute(()->run(execution));}catch(RuntimeException rejected){active.remove(id);mutateLocked(()->task.put("status","queued").put("reason","worker_launch_failed"));throw rejected;}
         }
     }
+    /** Only the explicitly integrated replay-safe Horn operation may yield.
+     * A native checkpoint is not a completion and a generic success flag is
+     * never a request to repeat another operation. */
+    private static boolean yielded(JSONObject task,Execution execution,JSONObject result)throws Exception{
+        boolean checkpoint="checkpointed".equals(result.opt("status"));
+        boolean signal="reasoning_checkpoint".equals(result.opt("blockKind"));
+        if(Boolean.FALSE.equals(result.opt("objectiveComplete"))&&!signal)return false;
+        if(!signal&&!checkpoint&&!DEDUCE.equals(task.opt("operation"))&&!pending(task))return false;
+        valid(DEDUCE.equals(task.opt("operation"))&&GROUND.equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("ok")));
+        JSONObject verification=result.optJSONObject("verification"),slice=result.optJSONObject("work_slice");
+        JSONArray steps=result.optJSONArray("derivations");
+        valid(verification!=null&&Boolean.TRUE.equals(verification.opt("proof_replayed"))&&steps!=null&&slice!=null
+            &&pin(verification.opt("query_digest"))&&pin(verification.opt("input_digest")));
+        JSONObject current=continuation(task);
+        if(current!=null){
+            JSONObject kernel=current.getJSONObject("kernelCheckpoint");
+            valid(kernel.getString("input_digest").equals(verification.opt("input_digest"))
+                &&current.getString("queryDigest").equals(verification.opt("query_digest")));
+            extendsProof(kernel.optJSONArray("derivations"),steps,false);
+        }
+        if(!signal){
+            valid(!execution.advanced&&"complete".equals(result.opt("status"))&&result.opt("checkpoint")==JSONObject.NULL
+                &&"fixed_point".equals(slice.opt("stop"))&&Boolean.FALSE.equals(slice.opt("round_incomplete"))
+                &&(!result.has("objectiveComplete")||Boolean.TRUE.equals(result.opt("objectiveComplete"))));
+            return false;
+        }
+        valid(checkpoint&&Boolean.FALSE.equals(result.opt("objectiveComplete"))
+            &&"reasoning_checkpointed".equals(result.opt("reason")));
+        if(!execution.advanced)throw new InvalidContinuation("reasoning_no_progress");
+        validateEnvelope(task,current,execution.attempt);
+        JSONObject kernel=current.getJSONObject("kernelCheckpoint");
+        valid(same(kernel,result.opt("checkpoint"))&&same(kernel.opt("derivations"),steps));
+        valid(("round_limit".equals(slice.opt("stop"))&&Boolean.FALSE.equals(slice.opt("round_incomplete")))
+           ||("resource_grant".equals(slice.opt("stop"))&&Boolean.TRUE.equals(slice.opt("round_incomplete"))));
+        return true;
+    }
+    private static void blockInvalid(JSONObject task,String kind,long now)throws Exception{
+        task.put("status","blocked").put("objectiveComplete",false).put("blockKind",kind).put("reason",kind).put("updatedAt",now);
+        task.remove("continuationPending");task.remove("completedAt");
+    }
+    private static void settleSlice(JSONObject task,String requested,long now)throws Exception{
+        task.put("objectiveComplete",false).put("continuationPending",true).put("sliceReturnedAt",now);
+        task.remove("result");task.remove("completedAt");task.remove("blockKind");task.remove("controlTooLate");
+        if("cancel".equals(requested))task.put("status","cancelled").put("reason","cancellation_acknowledged");
+        else if("pause".equals(requested))task.put("status","paused").put("reason","checkpoint_paused");
+        else if("suspend".equals(requested))task.put("status","paused").put("reason","host_suspended");
+        else task.put("status","queued").put("reason","reasoning_checkpointed");
+    }
     private void run(Execution execution){
         JSONObject result=null;Throwable failure=null;
         try{
             execution.checkCancelled();JSONObject request;
             synchronized(this){JSONObject task=requireTask(execution.id);requireActive(task,execution);execution.checkCancelled();request=copy(task.getJSONObject("request"));execution.invoked=true;}
             result=handler.execute(request,execution);
-            if(result==null)throw new IllegalStateException("handler_returned_no_result");if(!result.optBoolean("ok",false))throw new ComputationFailed(copy(result));
+            if(result==null)throw new IllegalStateException("handler_returned_no_result");
+            result=copy(result);if(!result.optBoolean("ok",false))throw new ComputationFailed(result);
+            if(result.has("objectiveComplete")&&!(result.opt("objectiveComplete") instanceof Boolean))throw new InvalidContinuation("reasoning_checkpoint_invalid");
         }catch(Throwable error){failure=error;}
-        final JSONObject outcome=result;final Throwable error=failure;
+        final JSONObject outcome=result;
         synchronized(this){JSONObject task=tasks.get(execution.id);if(task==null||active.get(execution.id)!=execution)return;
+            boolean again=false;
+            if(failure==null&&!task.optBoolean("deletionPending",false))try{again=yielded(task,execution,outcome);}
+            catch(InvalidContinuation invalid){failure=invalid;}
+            catch(Exception malformed){failure=new InvalidContinuation("reasoning_checkpoint_invalid");}
+            final boolean continueWork=again;final Throwable error=failure;
             try{mutateLocked(()->{
                 long now=System.currentTimeMillis();String requested=task.optString("requestedControl","");
                 if(task.optBoolean("deletionPending",false)){tasks.remove(execution.id);return;}
-                if(error==null){
-                    task.put("result",copy(outcome));
+                if(continueWork)settleSlice(task,requested,now);
+                else if(error instanceof InvalidContinuation&&task.optBoolean("replaySafe",false)){
+                    blockInvalid(task,((InvalidContinuation)error).kind,now);
+                }else if(error==null){
+                    task.put("result",copy(outcome));task.remove("continuationPending");
                     boolean incomplete=outcome.has("objectiveComplete")&&!outcome.getBoolean("objectiveComplete");
                     if(incomplete){
                         String kind=outcome.optString("blockKind","objective_incomplete");
@@ -350,7 +562,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                         task.put("status","blocked").put("reason",reason).put("blockKind",kind)
                             .put("objectiveComplete",false).put("computationReturnedAt",now);
                         task.remove("completedAt");
-                    }else task.put("status","completed").put("reason","computation_returned").put("completedAt",now);
+                    }else{
+                        task.put("status","completed").put("reason","computation_returned").put("completedAt",now);
+                        if(DEDUCE.equals(task.opt("operation"))){
+                            task.put("objectiveComplete",true);task.getJSONObject("checkpoint").remove("continuation");
+                            task.remove("blockKind");task.remove("suspensionReason");
+                        }
+                    }
                     if(!requested.isEmpty())task.put("controlTooLate",requested);
                 }
                 else if(error instanceof Paused){

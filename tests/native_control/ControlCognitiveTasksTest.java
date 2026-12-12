@@ -25,7 +25,7 @@ public final class ControlCognitiveTasksTest {
             .put("request",new JSONObject().put("operation",operation).put("id",id))
             .put("replaySafe",safe).put("memoryBytes",0).put("resources",new JSONArray(resources));
     }
-    private static ControlCognitiveTasks.Codec codec(){return new ControlCognitiveTasks.Codec(){
+    static ControlCognitiveTasks.Codec codec(){return new ControlCognitiveTasks.Codec(){
         final SecretKeySpec key=new SecretKeySpec(new byte[]{1,4,9,16,25,36,49,64,81,100,121,12,43,76,111,12},"AES");
         public byte[] seal(byte[] plain)throws Exception{
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key);
@@ -37,14 +37,14 @@ public final class ControlCognitiveTasksTest {
             return cipher.doFinal(sealed,12,sealed.length-12);
         }
     };}
-    private static JSONObject health()throws Exception{return new JSONObject().put("observed_at_ms",System.currentTimeMillis()).put("battery_percent",70)
+    static JSONObject health()throws Exception{return new JSONObject().put("observed_at_ms",System.currentTimeMillis()).put("battery_percent",70)
         .put("available_memory_bytes",1L<<30).put("thermal_status",0).put("charging",false);}
-    private static JSONObject awaitState(ControlCognitiveTasks tasks,String id,String target)throws Exception{
+    static JSONObject awaitState(ControlCognitiveTasks tasks,String id,String target)throws Exception{
         long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
         while(System.nanoTime()<end){JSONObject task=tasks.task(id);if(target.equals(task.optString("status")))return task;Thread.sleep(5);}
         throw new AssertionError("Expected "+id+" "+target+"; actual "+tasks.task(id));
     }
-    private static void awaitNoWorkers(ControlCognitiveTasks tasks)throws Exception{
+    static void awaitNoWorkers(ControlCognitiveTasks tasks)throws Exception{
         long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
         while(System.nanoTime()<end){if(tasks.snapshot().getInt("running")==0)return;Thread.sleep(5);}
         throw new AssertionError("Workers did not reach actual stop");

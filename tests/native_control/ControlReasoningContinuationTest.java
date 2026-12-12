@@ -1,0 +1,372 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static com.asterion.control.ControlCognitiveTasksTest.*;
+
+/** Scheduler protocol tests. Synthetic typed slices, real workers, encrypted
+ * task store and JVM restarts. Not a native kernel, phone or cognition claim. */
+public final class ControlReasoningContinuationTest {
+    private static final String OP="reasoning.deduce";
+    private static final String INPUT="1".repeat(64),QUERY="2".repeat(64);
+    private static final String REQUEST="{\"maximumWork\":15000,\"memory_bytes\":256,\"operation\":\"reasoning.deduce\",\"rounds\":1}";
+    private static int checks;
+    private static void check(boolean pass,String message){
+        checks++;if(!pass)throw new AssertionError(message);
+    }
+    private static String hash(String text)throws Exception{
+        byte[] bytes=MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return out.toString();
+    }
+    private static JSONObject specification(String id)throws Exception{
+        return new JSONObject().put("id",id).put("request",new JSONObject(REQUEST))
+            .put("replaySafe",true).put("objective","Finite clock proof").put("memoryBytes",256)
+            .put("resources",new JSONArray().put("fixture:clock"));
+    }
+    private static JSONObject fixture(int count,boolean complete)throws Exception{
+        JSONArray steps=new JSONArray();
+        for(int i=1;i<=count;i++)steps.put(new JSONObject().put("id","tick-"+i)
+            .put("rule","next-"+i).put("hypothetical",false)
+            .put("atom",new JSONObject().put("predicate","time").put("args",new JSONArray().put(""+i)).put("negative",false))
+            .put("premises",new JSONArray().put("tick-"+(i-1))).put("substitution",new JSONObject()));
+        JSONObject kernel=new JSONObject().put("input_digest",INPUT).put("derivations",steps);
+        JSONObject result=new JSONObject().put("ok",true).put("schema","asterion.control.grounded-reasoning/1")
+            .put("status",complete?"complete":"checkpointed").put("checkpoint",complete?JSONObject.NULL:kernel)
+            .put("verification",new JSONObject().put("proof_replayed",true).put("input_digest",INPUT).put("query_digest",QUERY))
+            .put("derivations",steps).put("work_slice",new JSONObject().put("stop",complete?"fixed_point":"round_limit").put("round_incomplete",false))
+            .put("rounds_this_slice",1).put("work_units",420);
+        if(!complete)result.put("objectiveComplete",false).put("blockKind","reasoning_checkpoint").put("reason","reasoning_checkpointed");
+        return result;
+    }
+    private static JSONObject envelope(ControlCognitiveTasks.Execution e,JSONObject result)throws Exception{
+        return new JSONObject().put("schema","asterion.control.reasoning-continuation/1").put("taskId",e.taskId())
+            .put("attempt",e.attempt()).put("operation",OP).put("requestSha256",hash(REQUEST)).put("queryDigest",QUERY)
+            .put("completedWork",result.getJSONArray("derivations").length()).put("kernelCheckpoint",result.getJSONObject("checkpoint"));
+    }
+    private static JSONObject next(ControlCognitiveTasks.Execution e,int n)throws Exception{
+        JSONObject partial=fixture(n,false);
+        e.checkpoint(e.checkpoint().put("continuation",envelope(e,partial)));
+        return partial;
+    }
+    private static JSONObject waitStopped(ControlCognitiveTasks tasks,String id)throws Exception{
+        awaitNoWorkers(tasks);
+        return tasks.task(id);
+    }
+    private static void start(ControlCognitiveTasks tasks)throws Exception{
+        tasks.setWorkerLimit(1);tasks.updateHealth(health());tasks.setExecutionAvailable(true);
+    }
+    private static void noFalseCompletion(File directory)throws Exception{
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            JSONObject part=fixture(1,false);
+            part.remove("objectiveComplete");part.remove("blockKind");part.remove("reason");return part;
+        },codec())){
+            start(tasks);tasks.submit(specification("unclaimed"));
+            JSONObject row=waitStopped(tasks,"unclaimed");
+            check("blocked".equals(row.getString("status"))&&!row.has("completedAt")&&row.optLong("attempts")==1,
+                "Bare checkpoint incorrectly completed or requeued: "+row.optString("status"));
+        }
+    }
+    private static void advancingSlices(File directory)throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            int call=calls.incrementAndGet();
+            JSONObject checkpoint=e.checkpoint();
+            // The runtime records native start metadata on every attempt.
+            e.checkpoint(checkpoint.put("operation",OP).put("last_started_at_ms",call));
+            JSONObject prior=checkpoint.optJSONObject("continuation");
+            int done=prior==null?0:prior.getInt("completedWork");
+            if(call!=done+1||r.has("checkpoint")||r.getLong("memory_bytes")!=256||r.getLong("maximumWork")!=15000)
+                throw new AssertionError("Original request changed or a slice replayed");
+            return done<3?next(e,done+1):fixture(done,true);
+        },codec())){
+            start(tasks);tasks.submit(specification("progress"));
+            JSONObject row=waitStopped(tasks,"progress");
+            check(calls.get()==4&&"completed".equals(row.optString("status")),"Expected 3 durable steps and closure, got "+calls+" "+row.optString("status")+" "+row.optString("reason"));
+            check(row.getJSONObject("result").getJSONArray("derivations").length()==3&&row.getLong("attempts")==4,"Final proof missing");
+            check(!row.getJSONObject("checkpoint").has("continuation")&&row.optBoolean("objectiveComplete",true),"Stale continuation after completion");
+        }
+    }
+    private static void frozenIdentity()throws Exception{
+        JSONObject shuffled=new JSONObject().put("rounds",1).put("memory_bytes",256).put("maximumWork",15000).put("operation",OP);
+        check(ControlCognitiveTasks.requestSha256(shuffled).equals(hash(REQUEST)),"Request identity was insertion-order dependent");
+        JSONObject nested=new JSONObject().put("z",new JSONArray().put(new JSONObject().put("b",false).put("a",2))).put("a",JSONObject.NULL);
+        check(ControlCognitiveTasks.requestSha256(nested).equals(hash("{\"a\":null,\"z\":[{\"a\":2,\"b\":false}]}")),"Nested key order or typed values changed");
+        String before=ControlCognitiveTasks.requestSha256(nested);
+        nested.getJSONArray("z").getJSONObject(0).put("a","2");
+        check(!before.equals(ControlCognitiveTasks.requestSha256(nested)),"Number and string had identical request digests");
+        JSONArray sequence=new JSONArray().put(1).put(2);
+        String first=ControlCognitiveTasks.requestSha256(new JSONObject().put("v",sequence));
+        check(!first.equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("v",new JSONArray().put(2).put(1)))),"Array order lost");
+    }
+    private static void signalAndControl(File directory,String mode)throws Exception{
+        CountDownLatch checkpointed=new CountDownLatch(1),release=new CountDownLatch(1);
+        AtomicInteger calls=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            int call=calls.incrementAndGet();
+            // The runtime's invocation ID and mutation of its local request
+            // cannot change the identity of the originally submitted work.
+            r.put("requestId","work:"+e.taskId()+":"+e.attempt());
+            if(!e.requestSha256().equals(hash(REQUEST)))throw new AssertionError("Wrong immutable request");
+            if(call==1){
+                JSONObject part=next(e,1);
+                checkpointed.countDown();
+                if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Control barrier");
+                // Owner control can arrive even after the last handler check.
+                return part;
+            }
+            if(!e.checkpoint().getJSONObject("continuation").getString("taskId").equals(mode))
+                throw new AssertionError("Missing or crossed task identity");
+            return fixture(1,true);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            start(tasks);tasks.submit(specification(mode));check(checkpointed.await(10,TimeUnit.SECONDS),"No fresh checkpoint");
+            JSONObject live=tasks.task(mode);
+            check(live.getBoolean("workerActive")&&!live.getBoolean("objectiveComplete")&&!live.has("completedAt"),"Premature progress completion");
+            live.getJSONObject("checkpoint").getJSONObject("continuation").put("taskId","other");
+            if(mode.equals("cancel")){tasks.pause(mode);tasks.cancel(mode);}
+            else if(mode.equals("host"))tasks.setExecutionAvailable(false);
+            else if(mode.equals("thermal"))tasks.updateHealth(health().put("thermal_status",4));
+            else tasks.pause(mode);
+            check(tasks.task(mode).getBoolean("workerActive"),"Stop request falsely acknowledged before return");
+            release.countDown();
+            String wanted=mode.equals("cancel")?"cancelled":mode.equals("thermal")?"blocked":"paused";
+            JSONObject stopped=awaitState(tasks,mode,wanted);
+            check(!stopped.getBoolean("workerActive")&&!stopped.has("completedAt")&&calls.get()==1,"Continuation slipped past requested stop");
+            check(stopped.getJSONObject("checkpoint").getJSONObject("continuation").getString("taskId").equals(mode),"Detached snapshot changed state");
+            if(mode.equals("thermal"))check("thermal_critical".equals(stopped.getString("reason")),"Missed readmission health gate");
+        }finally{release.countDown();}
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.start();check(tasks.snapshot().getInt("running")==0&&calls.get()==1,"Reopening granted execution");
+            start(tasks);
+            if(mode.equals("cancel")){
+                tasks.resume(mode);tasks.updateHealth(health());
+                check(tasks.task(mode).getString("status").equals("cancelled")&&calls.get()==1,"Cancellation revived across restart");
+            }else{
+                if(mode.equals("pause")){
+                    check("paused".equals(tasks.task(mode).getString("status"))&&calls.get()==1,"Host availability overrode owner pause");
+                    tasks.resume(mode);
+                }
+                check(awaitState(tasks,mode,"completed").getLong("attempts")==2&&calls.get()==2,"Checkpoint was not resumed once");
+            }
+        }
+    }
+    private static void resourceAdmission(File directory)throws Exception{
+        AtomicInteger estimates=new AtomicInteger(),calls=new AtomicInteger();
+        AtomicReference<ControlCognitiveTasks.Execution> stale=new AtomicReference<>();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            int n=calls.incrementAndGet();
+            if(n==1){stale.set(e);JSONObject first=next(e,1);
+                first.getJSONObject("work_slice").put("stop","resource_grant").put("round_incomplete",true);return first;}
+            if(r.getLong("memory_bytes")!=256||r.getLong("maximumWork")!=15000||r.has("checkpoint"))
+                throw new AssertionError("Scheduler expanded runtime authority");
+            if(!e.requestSha256().equals(hash(REQUEST)))throw new AssertionError("Estimate mutated request identity");
+            if(n==2)return next(e,2);
+            return fixture(2,true);
+        },codec())){
+            tasks.setWorkerLimit(1);tasks.updateHealth(health().put("available_memory_bytes",300));
+            tasks.setMemoryEstimator(augmented->{
+                int size=augmented.getJSONObject("checkpoint").getJSONArray("derivations").length();
+                augmented.put("memory_bytes",98765);augmented.getJSONObject("checkpoint").put("input_digest","bad");
+                return estimates.incrementAndGet()==1?-1:256L+size*128;
+            });
+            tasks.setExecutionAvailable(true);tasks.submit(specification("admit"));
+            JSONObject blocked=awaitState(tasks,"admit","blocked");
+            check("memory_estimate_required".equals(blocked.getString("reason"))&&calls.get()==1,"Unknown augmented memory admitted");
+            tasks.updateHealth(health().put("available_memory_bytes",300));
+            check("memory_pressure".equals(tasks.task("admit").getString("reason"))&&calls.get()==1,"First readmission ignored larger estimate");
+            tasks.pause("admit");check("paused".equals(tasks.task("admit").getString("status")),"Paused admission not durable");
+            tasks.updateHealth(health().put("available_memory_bytes",400));tasks.resume("admit");
+            blocked=awaitState(tasks,"admit","blocked");
+            check(blocked.getLong("memoryBytes")==512&&calls.get()==2,"Second continuation escaped memory admission");
+            check(blocked.getJSONObject("request").getLong("memory_bytes")==256,"Scheduler reservation overwrote grant");
+            boolean denied=false;
+            try{stale.get().checkpoint(new JSONObject());}catch(IllegalStateException expected){denied=true;}
+            check(denied,"Stale worker overwrote later checkpoint");
+            tasks.updateHealth(health().put("available_memory_bytes",700));
+            check(awaitState(tasks,"admit","completed").getLong("attempts")==3&&calls.get()==3,"Admitted continuation failed");
+        }
+    }
+    private static void refusal(File directory,String kind)throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            int n=calls.incrementAndGet();
+            if(n==1)return next(e,1);
+            if(n>2)throw new AssertionError("Repeated a non-progress slice");
+            if(kind.equals("terminal-no-proof"))return new JSONObject().put("ok",true);
+            if(kind.equals("terminal-rewritten")){
+                JSONObject result=fixture(1,true);result.getJSONArray("derivations").getJSONObject(0).put("rule","different");return result;
+            }
+            if(kind.equals("terminal-not-closed")){
+                JSONObject result=fixture(1,true);result.getJSONObject("work_slice").put("stop","round_limit");return result;
+            }
+            if(kind.equals("new-result-only"))return fixture(2,false);
+            if(kind.equals("dropped")){e.checkpoint(new JSONObject());return fixture(2,false);}
+            if(kind.equals("explicit-stop"))return fixture(1,false).put("blockKind","reasoning_no_progress").put("reason","reasoning_no_progress");
+            if(kind.equals("resource-stop"))return new JSONObject().put("ok",true).put("objectiveComplete",false)
+                .put("blockKind","reasoning_resource").put("reason","needs_more_work");
+            JSONObject result=fixture(kind.equals("repeat")?1:2,false),next=envelope(e,result);
+            switch(kind){
+                case "wrong-task": next.put("taskId","other");break;
+                case "wrong-operation":next.put("operation","reasoning.counterfactual");break;
+                case "wrong-request":next.put("requestSha256","d".repeat(64));break;
+                case "wrong-query":next.put("queryDigest","c".repeat(64));break;
+                case "wrong-schema":next.put("schema","asterion.control.reasoning-continuation/2");break;
+                case "wrong-attempt":next.put("attempt",1);break;
+                case "untyped-attempt":next.put("attempt","2");break;
+                case "untyped-count":next.put("completedWork","2");break;
+                case "inflated":next.put("completedWork",5000);break;
+                case "new-input":next.getJSONObject("kernelCheckpoint").put("input_digest","a".repeat(64));break;
+                case "changed-prefix":result.getJSONArray("derivations").getJSONObject(0).put("hypothetical",true);break;
+                case "duplicate-id":result.getJSONArray("derivations").getJSONObject(1).put("id","tick-1");break;
+                case "branch":next.getJSONObject("kernelCheckpoint").put("branch_digest","a".repeat(64));break;
+            }
+            e.checkpoint(e.checkpoint().put("continuation",next));
+            switch(kind){
+                case "not-replayed":result.getJSONObject("verification").put("proof_replayed",false);break;
+                case "inconsistent-stop":result.getJSONObject("work_slice").put("round_incomplete",true);break;
+                case "changed-return":result.getJSONObject("checkpoint").put("input_digest","a".repeat(64));break;
+                case "missing-signal":result.remove("blockKind");result.remove("objectiveComplete");break;
+                case "misreported-terminal":return fixture(2,true);
+            }
+            return result;
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            start(tasks);tasks.submit(specification("reject"));
+            JSONObject stopped=waitStopped(tasks,"reject");
+            check("blocked".equals(stopped.optString("status"))&&!stopped.has("completedAt")&&calls.get()==2,
+                kind+" caused retry or false success: "+stopped);
+            check(!stopped.getBoolean("objectiveComplete")&&stopped.getJSONObject("checkpoint").has("continuation"),kind+" discarded the stored evidence");
+            if(kind.equals("repeat")||kind.equals("explicit-stop"))check("reasoning_no_progress".equals(stopped.optString("blockKind")),"Zero work mislabeled");
+            if(kind.equals("resource-stop"))check("reasoning_resource".equals(stopped.optString("blockKind")),"Grant blocker lost");
+            tasks.pause("reject");tasks.resume("reject");tasks.setExecutionAvailable(false);start(tasks);
+            check(calls.get()==2,"Restarted rejected input via owner controls: "+kind);
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            start(tasks);check(calls.get()==2&&"blocked".equals(tasks.task("reject").optString("status")),"Restart replayed "+kind);
+        }
+    }
+    private static void unsupportedAndUncertain(File directory)throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            calls.incrementAndGet();
+            if("branch".equals(e.taskId()))return fixture(1,false).put("blocked",true)
+                .put("blockKind","reasoning_resume_unsupported").put("reason","counterfactual_resume_unsupported");
+            return next(e,1);
+        },codec())){
+            start(tasks);
+            JSONObject branch=specification("branch");
+            branch.getJSONObject("request").put("operation","reasoning.counterfactual");
+            tasks.submit(branch);
+            JSONObject stopped=waitStopped(tasks,"branch");
+            check("blocked".equals(stopped.getString("status"))&&"counterfactual_resume_unsupported".equals(stopped.getString("reason")),"Counterfactual continued without native support");
+            check(stopped.getJSONObject("result").getJSONObject("checkpoint").has("derivations"),"Unsupported branch evidence lost");
+            tasks.submit(specification("unsafe").put("replaySafe",false));
+            stopped=waitStopped(tasks,"unsafe");
+            check("reconciliation_required".equals(stopped.getString("reason"))&&calls.get()==2,"Unsafe handler auto-continued");
+            tasks.pause("unsafe");tasks.resume("unsafe");tasks.updateHealth(health());
+            check(calls.get()==2,"Control replayed an uncertain effect");
+        }
+    }
+    private static void dependentsAndDeletion(File directory)throws Exception{
+        CountDownLatch second=new CountDownLatch(1),release=new CountDownLatch(1);
+        AtomicInteger dependents=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            if(e.taskId().equals("child")){
+                dependents.incrementAndGet();
+                JSONObject proof=e.dependencies().getJSONObject(0).getJSONObject("result");
+                if(!"complete".equals(proof.optString("status")))throw new AssertionError("Released an incomplete dependency");
+                return new JSONObject().put("ok",true);
+            }
+            if(e.attempt()==1)return next(e,1);
+            second.countDown();if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Continuation barrier");
+            return fixture(1,true);
+        },codec())){
+            tasks.setWorkerLimit(2);tasks.updateHealth(health());
+            tasks.submit(specification("source").put("conversationId","fixture-conversation"));
+            JSONObject child=specification("child").put("dependencies",new JSONArray().put("source")).put("resources",new JSONArray());
+            child.getJSONObject("request").put("operation","reasoning.compose");
+            tasks.submit(child);tasks.setExecutionAvailable(true);
+            check(second.await(10,TimeUnit.SECONDS),"No second invocation");
+            check(dependents.get()==0&&!tasks.task("child").getBoolean("workerActive"),"Child consumed an intermediate result");
+            release.countDown();awaitState(tasks,"child","completed");
+            check(dependents.get()==1,"Child did not receive exactly one final result");
+            check(tasks.discardConversation("fixture-conversation").getJSONArray("deletedTasks").length()==2,"Dependent or continuation escaped deletion");
+        }finally{release.countDown();}
+    }
+    private static void crashChild(File directory)throws Exception{
+        ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            next(e,1);Runtime.getRuntime().halt(75);return fixture(1,true);
+        },codec());
+        start(tasks);tasks.submit(specification("restart"));awaitNoWorkers(tasks);
+        throw new AssertionError("Child did not exit immediately after the sealed checkpoint");
+    }
+    private static void crashRecovery(File directory)throws Exception{
+        String java=new File(System.getProperty("java.home"),"bin/java").toString();
+        Process child=new ProcessBuilder(java,"-cp",System.getProperty("java.class.path"),
+            ControlReasoningContinuationTest.class.getName(),"crash",directory.toString()).redirectErrorStream(true).start();
+        check(child.waitFor(15,TimeUnit.SECONDS)&&child.exitValue()==75,"Unexpected child checkpoint result");
+        AtomicInteger calls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            calls.incrementAndGet();
+            JSONObject c=e.checkpoint().getJSONObject("continuation");
+            if(c.getLong("attempt")!=1||e.attempt()!=2||c.getInt("completedWork")!=1||!e.requestSha256().equals(c.getString("requestSha256")))
+                throw new AssertionError("Restart lost prior typed work");
+            return fixture(1,true);
+        },codec())){
+            check(tasks.task("restart").getString("status").equals("queued")&&calls.get()==0,"Crash recovery started on open");
+            start(tasks);JSONObject row=awaitState(tasks,"restart","completed");
+            check(row.getLong("attempts")==2&&calls.get()==1,"Recovery duplicated prior slice");
+        }
+    }
+    private static void failedCommit(File directory)throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean fail=new java.util.concurrent.atomic.AtomicBoolean();
+        ControlCognitiveTasks.Codec original=codec();
+        ControlCognitiveTasks.Codec faulty=new ControlCognitiveTasks.Codec(){
+            public byte[] seal(byte[] bytes)throws Exception{
+                if(fail.get())throw new java.io.IOException("synthetic_store_outage");
+                return original.seal(bytes);
+            }
+            public byte[] open(byte[] bytes)throws Exception{return original.open(bytes);}
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            if(calls.incrementAndGet()==1){JSONObject p=next(e,1);fail.set(true);return p;}
+            if(e.checkpoint().getJSONObject("continuation").getInt("completedWork")!=1)throw new AssertionError("Lost committed proof on retry");
+            return fixture(1,true);
+        },faulty)){
+            start(tasks);tasks.submit(specification("outage"));JSONObject blocked=waitStopped(tasks,"outage");
+            check("durability_uncertain".equals(blocked.optString("reason"))&&calls.get()==1&&!blocked.has("completedAt"),"Uncommitted handoff began a second invocation");
+            fail.set(false);tasks.retryPersistence();
+            check(awaitState(tasks,"outage","completed").getLong("attempts")==2&&calls.get()==2,"Storage retry duplicated work");
+        }
+    }
+    public static void main(String[] args)throws Exception{
+        if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
+        File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        frozenIdentity();
+        noFalseCompletion(new File(base,"unclaimed"));
+        advancingSlices(new File(base,"progress"));
+        for(String mode:new String[]{"pause","cancel","host","thermal"})signalAndControl(new File(base,mode),mode);
+        resourceAdmission(new File(base,"admission"));
+        for(String kind:new String[]{"terminal-no-proof","terminal-rewritten","terminal-not-closed","new-result-only",
+            "dropped","explicit-stop","resource-stop","repeat","wrong-task","wrong-operation","wrong-request","wrong-query",
+            "wrong-schema","wrong-attempt","untyped-attempt","untyped-count","inflated","new-input","changed-prefix",
+            "duplicate-id","branch","not-replayed","inconsistent-stop","changed-return","missing-signal","misreported-terminal"})
+            refusal(new File(base,"reject-"+kind),kind);
+        unsupportedAndUncertain(new File(base,"unsupported"));
+        dependentsAndDeletion(new File(base,"dependencies"));
+        crashRecovery(new File(base,"crash"));
+        failedCommit(new File(base,"outage"));
+        System.out.println(checks+" scheduler continuation assertions passed; synthetic Horn reports, host only");
+    }
+}

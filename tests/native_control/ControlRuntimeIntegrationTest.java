@@ -57,6 +57,150 @@ public final class ControlRuntimeIntegrationTest {
         long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);while(System.nanoTime()<end){JSONObject task=task(runtime,id);if(task!=null&&target.equals(task.optString("status")))return task;Thread.sleep(5);}
         throw new AssertionError("Expected "+id+" "+target+", observed "+task(runtime,id));
     }
+    // Synthetic JNI responses mirror grounded-reasoning/1. Neither the digests
+    // nor the rule replay are evidence from a running native kernel.
+    private static final String INPUT="a".repeat(64),QUERY="b".repeat(64);
+    private static JSONObject atom(String name)throws Exception{
+        return new JSONObject().put("predicate",name).put("args",new JSONArray()).put("negative",false);
+    }
+    private static JSONObject reasoning(String id)throws Exception{
+        JSONObject spec=specification(id,id.equals("counter")?"reasoning.counterfactual":"reasoning.deduce");
+        JSONObject fact=new JSONObject().put("id","f").put("atom",atom("start"))
+            .put("source",new JSONObject().put("kind","observation").put("id","fixture"));
+        JSONArray rules=new JSONArray();
+        for(int i=1;i<=2;i++)rules.put(new JSONObject().put("id","r"+i)
+            .put("if",new JSONArray().put(atom(i==1?"start":"ready"))).put("then",atom(i==1?"ready":"done")));
+        spec.getJSONObject("request").put("project",id).put("requestId","original:"+id)
+            .put("rounds",id.equals("zero")?0:1).put("maximumWork",65000).put("facts",new JSONArray().put(fact))
+            .put("rules",rules).put("queries",new JSONArray().put(atom("done")));
+        return spec;
+    }
+    private static final class Slices implements NativeControlKernel.ReasoningFixture{
+        final java.util.List<JSONObject> calls=new java.util.concurrent.CopyOnWriteArrayList<>();
+        final java.util.concurrent.CountDownLatch entering=new java.util.concurrent.CountDownLatch(1),release=new java.util.concurrent.CountDownLatch(1);
+        public JSONObject slice(JSONObject request)throws Exception{
+            calls.add(request);
+            String project=request.getString("project");
+            JSONObject prior=request.optJSONObject("checkpoint");
+            int n=prior==null?0:prior.getJSONArray("derivations").length();
+            if(calls.size()>5)throw new AssertionError("Unbounded replay");
+            if(project.equals("pause:slice")&&calls.size()==2){
+                entering.countDown();if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Pause timed out");
+            }
+            if(project.equals("resource")&&n>0)throw new IllegalStateException("E_RESOURCE: grounded reasoning work grant exhausted");
+            if(project.equals("rejected")&&n>0)throw new IllegalStateException("E_CHECKPOINT: facts or rules changed");
+            boolean closed=n==2;
+            int count=project.equals("zero")?0:project.equals("stalled")&&n>0?n:Math.min(2,n+1);
+            JSONArray steps=new JSONArray();
+            for(int i=1;i<=count;i++)steps.put(new JSONObject().put("id","derived:"+i).put("atom",atom(i==1?"ready":"done"))
+                .put("rule","r"+i).put("premises",new JSONArray().put(i==1?"f":"derived:1"))
+                .put("substitution",new JSONObject()).put("hypothetical",false));
+            if(project.equals("diverged")&&n>0)steps.getJSONObject(0).put("id","changed:1");
+            if(project.equals("final-prefix")&&closed)steps.getJSONObject(0).put("hypothetical",true);
+            JSONObject verification=new JSONObject().put("proof_replayed",true).put("nodes",1+count).put("input_digest",INPUT)
+                .put("query_digest",project.equals("query-changed")&&n>0?"c".repeat(64):QUERY)
+                .put("assumptions_are_explicit",true).put("closed_world_assumption",false);
+            if(project.equals("unverified"))verification.put("proof_replayed","true");
+            JSONObject checkpoint=new JSONObject().put("input_digest",project.equals("mismatch")?"0".repeat(64):INPUT)
+                .put("derivations",new JSONArray(steps.toString()));
+            boolean limited=project.equals("resource");
+            JSONObject report=new JSONObject().put("schema","asterion.control.grounded-reasoning/1")
+                .put("status",closed?"complete":"checkpointed").put("checkpoint",closed?JSONObject.NULL:checkpoint)
+                .put("facts",request.getJSONArray("facts")).put("rules",request.getJSONArray("rules"))
+                .put("rounds_this_slice",count==0||limited?0:1).put("work_units",20)
+                .put("work_slice",new JSONObject().put("stop",closed?"fixed_point":limited?"resource_grant":"round_limit")
+                    .put("round_incomplete",limited).put("join_attempts",count))
+                .put("verification",verification).put("derivations",steps)
+                .put("queries",new JSONArray().put(new JSONObject().put("query",atom("done")).put("status",count==2?"supported":"unknown")
+                    .put("support",count==2?new JSONArray().put(new JSONObject().put("proof","derived:2").put("hypothetical",false)):JSONObject.NULL)
+                    .put("opposition",JSONObject.NULL)));
+            if(project.equals("counter"))report.put("counterfactual",new JSONObject().put("isolated",true).put("base_modified",false));
+            if(project.equals("final-stop")&&closed)report.getJSONObject("work_slice").put("round_incomplete",true);
+            if(project.equals("final-typed")&&closed)report.put("objectiveComplete","true");
+            if(project.equals("shape"))checkpoint.getJSONArray("derivations").getJSONObject(0).put("rule","wrong");
+            return report;
+        }
+    }
+    private static int successCount(ControlCognitionRuntime runtime,String project)throws Exception{
+        JSONObject records=runtime.snapshot().getJSONObject("records");int successes=0;
+        for(java.util.Iterator<String> it=records.keys();it.hasNext();){
+            JSONObject row=records.getJSONObject(it.next());
+            if(!project.equals(row.optString("project"))||!"experience".equals(row.optString("category")))continue;
+            if(row.optBoolean("objective_completion_observed")||row.getJSONObject("appraisal").getDouble("progress")>0)successes++;
+        }
+        return successes;
+    }
+    private static void reasoningSlices(ControlCognitionRuntime runtime)throws Exception{
+        Slices probe=new Slices();NativeControlKernel.reasoning=probe;
+        JSONObject direct=runtime.execute(reasoning("direct").getJSONObject("request"));
+        check(Boolean.FALSE.equals(direct.opt("objectiveComplete"))&&direct.getJSONObject("checkpoint").getJSONArray("derivations").length()==1,
+            "Direct checkpoint was presented as a completed objective");
+        check(probe.calls.size()==1&&Boolean.FALSE.equals(direct.opt("continuationSaved"))&&
+            "reasoning_checkpoint_available".equals(direct.opt("reason"))&&"reasoning_checkpoint".equals(direct.opt("blockKind")),
+            "A direct one-slice request silently scheduled or claimed to save more work");
+        JSONObject seeded=reasoning("seeded");
+        seeded.getJSONObject("request").put("checkpoint",direct.getJSONObject("checkpoint"));
+        probe=new Slices();NativeControlKernel.reasoning=probe;runtime.submit(seeded);
+        JSONObject seededDone=awaitState(runtime,"seeded","completed");
+        check(probe.calls.size()==2&&seededDone.getJSONObject("request").getJSONObject("checkpoint").getJSONArray("derivations").length()==1
+            &&seededDone.getJSONObject("result").getJSONArray("derivations").length()==2&&successCount(runtime,"seeded")==1,
+            "Explicit native input prefix was overwritten, restarted or double-appraised");
+        probe=new Slices();NativeControlKernel.reasoning=probe;
+        String id="pause:slice";runtime.submit(reasoning(id));
+        try{
+            check(probe.entering.await(8,TimeUnit.SECONDS),"No second slice after the first verified checkpoint");
+            JSONObject current=task(runtime,id),saved=current.getJSONObject("checkpoint").getJSONObject("continuation");
+            check(!current.has("completedAt")&&successCount(runtime,id)==0,"A partial slice earned a successful appraisal");
+            check(saved.getString("taskId").equals(id)&&saved.getLong("attempt")==1&&saved.getLong("completedWork")==1&&
+                saved.getString("queryDigest").equals(QUERY),"Checkpoint lost its task, progress or query pin");
+            check(!current.getJSONObject("request").has("checkpoint")&&current.getJSONObject("request").getString("requestId").equals("original:"+id),
+                "Continuation modified the admitted request");
+            runtime.taskAction(id,"pause");
+        }finally{probe.release.countDown();}
+        JSONObject paused=awaitState(runtime,id,"paused");
+        check(paused.getJSONObject("checkpoint").getJSONObject("continuation").getLong("completedWork")==1&&
+            NativeControlKernel.cancelledIds.contains("work:"+id+":2"),"Pause advanced or cancelled the wrong slice");
+        runtime.taskAction(id,"resume");
+        JSONObject completed=awaitState(runtime,id,"completed"),result=completed.getJSONObject("result");
+        check(result.getString("status").equals("complete")&&result.isNull("checkpoint")&&
+            result.getJSONArray("derivations").length()==2&&result.getJSONObject("verification").getBoolean("proof_replayed"),
+            "Final proof, closure or verified steps lost");
+        check(!completed.getJSONObject("checkpoint").has("continuation")&&probe.calls.size()==4&&successCount(runtime,id)==1,
+            "Final closure left stale continuation or duplicate success appraisals");
+        int[] prefix={0,1,1,2};
+        for(int i=0;i<probe.calls.size();i++){
+            JSONObject sent=probe.calls.get(i);
+            check(sent.getString("requestId").equals("work:"+id+":"+(i+1))&&sent.getLong("memory_bytes")==probe.calls.get(0).getLong("memory_bytes")
+                &&sent.getLong("maximumWork")==65000&&sent.getInt("rounds")==1,"Invocation identity or grant changed on replay");
+            if(i==0){check(!sent.has("checkpoint"),"Invented an initial checkpoint");continue;}
+            JSONObject cp=sent.getJSONObject("checkpoint");
+            check(cp.getString("input_digest").equals(INPUT)&&cp.getJSONArray("derivations").length()==prefix[i]&&
+                cp.getJSONArray("derivations").getJSONObject(0).getString("id").equals("derived:1"),"Lost exact native prefix or ID");
+        }
+        for(String[] row:new String[][]{
+            {"zero","reasoning_no_progress","1"},{"stalled","reasoning_no_progress","2"},
+            {"counter","reasoning_resume_unsupported","1"},{"resource","reasoning_resource","2"},
+            {"unverified","reasoning_checkpoint_invalid","1"},{"mismatch","reasoning_checkpoint_invalid","1"},
+            {"diverged","reasoning_checkpoint_invalid","2"},{"query-changed","reasoning_checkpoint_invalid","2"},
+            {"rejected","reasoning_checkpoint_invalid","2"},{"shape","reasoning_checkpoint_invalid","1"},
+            {"final-prefix","reasoning_checkpoint_invalid","3"},{"final-stop","reasoning_checkpoint_invalid","3"},
+            {"final-typed","reasoning_checkpoint_invalid","3"}}){
+            String key=row[0];probe=new Slices();NativeControlKernel.reasoning=probe;runtime.submit(reasoning(key));
+            JSONObject blocked=awaitState(runtime,key,"blocked");
+            check(row[1].equals(blocked.optString("blockKind"))&&!blocked.has("completedAt")&&
+                Boolean.FALSE.equals(blocked.opt("objectiveComplete"))&&probe.calls.size()==Integer.parseInt(row[2]),"Unsafe continuation: "+key);
+            check(successCount(runtime,key)==0,"Incomplete proof appraised as successful: "+key);
+            JSONObject detail=blocked.getJSONObject("result");
+            check(Boolean.TRUE.equals(detail.opt("blocked"))&&Boolean.FALSE.equals(detail.opt("continuationSaved")),
+                "A blocked result claimed to advance the durable proof: "+key);
+            if(key.equals("counter"))check(detail.getJSONObject("counterfactual").getBoolean("isolated")&&
+                !detail.getJSONObject("counterfactual").getBoolean("base_modified")&&detail.has("checkpoint"),
+                "Counterfactual branch evidence was discarded");
+            if(probe.calls.size()>1)check(blocked.getJSONObject("checkpoint").getJSONObject("continuation").getLong("completedWork")==probe.calls.size()-1,
+                "A failed continuation erased or advanced the last verified prefix: "+key);
+        }
+        NativeControlKernel.reasoning=null;
+    }
     public static void main(String[] args)throws Exception{
         Security.addProvider(new TestProvider());Context context=new Context(Files.createTempDirectory("control-runtime-integration-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
@@ -116,6 +260,7 @@ public final class ControlRuntimeIntegrationTest {
                 blockedExperienceObserved=true;check(!experience.optBoolean("objective_completion_observed")&&experience.getJSONObject("appraisal").getDouble("progress")==0,
                     "Blocked qualification appraised as successful objective completion");}}
         check(blockedExperienceObserved,"Construction outcome was not connected to actual cognitive experience");
+        reasoningSlices(runtime);
         runtime.detach();
         System.out.println(checks+" runtime integration assertions passed with explicit Android/native doubles; real cognition and scheduler executed; no device/intelligence qualification");
     }
