@@ -1,0 +1,24 @@
+//! Native semantic working cognition over WP09 values. These are Control-specific
+//! working-state contracts, not another package format or source of authority.
+mod terms;
+mod reason;
+mod learning;
+mod causal;
+pub use terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};
+pub use reason::{Belief,Epistemic,Fact,Interval,Rule,ReasonState};
+use serde_json::{json,Value};
+use std::sync::atomic::AtomicBool;
+pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    match q["operation"].as_str().ok_or("E_TYPE: semantic operation")?{
+        "cognition.semantic.reason"|"cognition.semantic.query"|"cognition.semantic.revise"|"cognition.semantic.verify"=>reason::execute(q,cancel),
+        "cognition.semantic.unify"=>{let mut b=q.get("bindings").map(|v|serde_json::from_value(v.clone()).map_err(|e|e.to_string())).transpose()?.unwrap_or_default();
+            let matches=unify(&q["left"],&q["right"],&mut b)?;Ok(json!({"matches":matches,"bindings":b,"epistemic":"structural-computation"}))},
+        "cognition.semantic.generalize"=>{let e=q["examples"].as_array().ok_or("E_TYPE: examples")?;Ok(json!({"pattern":anti_unify(e)?,"epistemic":"hypothesis","independentValidationRequired":true}))},
+        "cognition.semantic.acquire"=>learning::acquire(q),
+        "cognition.semantic.analogy"=>learning::analogy(q),
+        "cognition.semantic.abduce"=>learning::abduce(q,cancel),
+        "cognition.semantic.causal"=>causal::execute(q,cancel),
+        _=>Err("E_UNSUPPORTED: semantic operation".into()),
+    }
+}
+#[cfg(test)]mod regression_tests;

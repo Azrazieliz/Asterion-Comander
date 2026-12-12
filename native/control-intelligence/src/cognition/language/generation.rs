@@ -1,0 +1,320 @@
+//! Semantic goal-directed tree construction. Rules and lexical correspondences
+//! are acquired evidence. An explicit dependency agenda composes new trees;
+//! WP09 alone performs the final grammatical surface realization.
+use super::*;
+use std::collections::{BTreeSet, VecDeque};
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Choice{lexeme:String,features:Features,meaning:Value,evidence:Vec<String>,cost:u64}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Derivation{tree:Value,features:Features,evidence:Vec<String>,cost:u64,nodes:usize}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Goal{category:String,meaning:Value,best:BTreeMap<String,usize>,derivations:Vec<Derivation>,dependents:Vec<usize>}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Plan{goal:usize,rule:usize,recipe:usize,children:Vec<(String,usize)>,lexical:Option<Choice>}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+enum Task{
+    Expand{goal:usize,rule:usize,recipe:usize},
+    Plan{goal:usize,rule:usize,recipe:usize,children:BTreeMap<String,Value>,lexical:Option<Value>,cursor:usize},
+    Product{plan:usize,options:Vec<Vec<usize>>,cursor:Vec<usize>},
+    Compose{plan:usize,choices:Vec<usize>,bindings:Features},
+    Bind{plan:usize,choices:Vec<usize>,bindings:Features,variable:String,values:Vec<String>,cursor:usize},
+    Changed{goal:usize,derivation:usize,cursor:usize,extent:usize},
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct State{schema:String,input_digest:String,model_revision:String,goals:Vec<Goal>,goal_keys:BTreeMap<String,usize>,plans:Vec<Plan>,
+    agenda:VecDeque<Task>,tested:BTreeSet<String>,roots:Vec<usize>,total_work:u64,state_digest:String}
+
+fn match_recipe(recipe:&Value,meaning:&Value,children:&mut BTreeMap<String,Value>,lexical:&mut Option<Value>)->Result<bool,String>{
+    if let Some(object)=recipe.as_object(){
+        if object.len()==1{
+            if let Some(role)=object.get("$child"){
+                let role=role.as_str().ok_or("E_SEMANTIC_RECIPE: child role")?;
+                if let Some(previous)=children.get(role){return Ok(previous==meaning);}children.insert(role.into(),meaning.clone());return Ok(true);
+            }
+            if object.get("$lexical")==Some(&Value::Bool(true)){
+                if let Some(previous)=lexical{return Ok(previous==meaning);}*lexical=Some(meaning.clone());return Ok(true);
+            }
+            if let Some(value)=object.get("$literal"){return Ok(value==meaning);}
+        }
+        let Some(actual)=meaning.as_object()else{return Ok(false);};
+        if object.len()!=actual.len(){return Ok(false);}
+        for(key,part)in object{let Some(value)=actual.get(key)else{return Ok(false);};if !match_recipe(part,value,children,lexical)?{return Ok(false);}}
+        return Ok(true);
+    }
+    if let Some(parts)=recipe.as_array(){
+        let Some(values)=meaning.as_array()else{return Ok(false);};if parts.len()!=values.len(){return Ok(false);}
+        for(part,value)in parts.iter().zip(values){if !match_recipe(part,value,children,lexical)?{return Ok(false);}}return Ok(true);
+    }
+    Ok(recipe==meaning)
+}
+
+fn choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Result<Vec<Choice>,String>{
+    let language=request.get("language").and_then(Value::as_str);let mut out=Vec::new();
+    for lexical in array(&model.grammar,"lexemes")?{
+        cancelled(cancel)?;
+        if language.is_some_and(|l|lexical["language"]!=l){continue;}
+        let id=text(lexical,"id")?;let Some(meanings)=model.lexical_meanings.get(id)else{continue;};
+        let mut forms=array(lexical,"forms")?.clone();
+        if model.grammar["morphology"]["schema"]=="asterion.morphology/1"{
+            let mut used=BTreeSet::new();
+            for rule in array(&model.grammar["morphology"],"rules")?{
+                if rule["category"]!=lexical["category"]||rule["language"]!=lexical["language"]{continue;}
+                let key=digest("generation-morphology-features",&rule["features"])?;
+                if !used.insert(key)||forms.iter().any(|f|f["features"]==rule["features"]){continue;}
+                let applied=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
+                    "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":rule["features"]}}),request,cancel)?;
+                if applied["state"]=="realized"{forms.push(json!({"features":rule["features"],"cost":0}));}
+            }
+        }
+        for form in forms{for meaning in meanings{
+            out.push(Choice{lexeme:id.into(),features:feature_values(&form["features"])?,meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost:form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?});
+        }}
+    }
+    Ok(out)
+}
+
+fn goal_key(category:&str,meaning:&Value)->Result<String,String>{digest("control-language-generation-goal",&json!({"category":category,"meaning":meaning}))}
+fn add_goal(state:&mut State,category:&str,meaning:&Value)->Result<usize,String>{
+    let key=goal_key(category,meaning)?;if let Some(index)=state.goal_keys.get(&key){return Ok(*index);}
+    let index=state.goals.len();state.goals.push(Goal{category:category.into(),meaning:meaning.clone(),best:BTreeMap::new(),derivations:Vec::new(),dependents:Vec::new()});
+    state.goal_keys.insert(key,index);state.agenda.push_back(Task::Expand{goal:index,rule:0,recipe:0});Ok(index)
+}
+fn product(state:&mut State,plan:usize,pivot:Option<(usize,usize)>){
+    let mut options=Vec::new();
+    for(index,(_,goal))in state.plans[plan].children.iter().enumerate(){
+        let values=if let Some((at,value))=pivot.filter(|(at,_)|*at==index){let _=at;vec![value]}else{state.goals[*goal].best.values().copied().collect()};
+        if values.is_empty(){return;}options.push(values);
+    }
+    state.agenda.push_back(Task::Product{plan,cursor:vec![0;options.len()],options});
+}
+fn next_product(cursor:&mut [usize],options:&[Vec<usize>])->bool{
+    for i in (0..cursor.len()).rev(){cursor[i]+=1;if cursor[i]<options[i].len(){return true;}cursor[i]=0;}false
+}
+fn missing(rule:&Value,bindings:&Features,grammar:&Value)->Result<Option<(String,Vec<String>)>,String>{
+    let mut available=BTreeMap::<String,BTreeSet<String>>::new();
+    for pattern in [&rule["requires"],&rule["exports"]]{for(key,value)in pattern.as_object().ok_or("E_LANGUAGE_MODEL: feature map")?{
+        let Some(var)=value.as_str().and_then(|v|v.strip_prefix('$'))else{continue;};if bindings.contains_key(var){continue;}
+        let values=array(&grammar["featureDomains"],key)?.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_LANGUAGE_MODEL: feature domain".into())).collect::<Result<BTreeSet<String>,String>>()?;
+        available.entry(var.into()).and_modify(|old|*old=old.intersection(&values).cloned().collect()).or_insert(values);
+    }}
+    Ok(available.into_iter().next().map(|(key,values)|(key,values.into_iter().collect())))
+}
+
+fn assemble(state:&State,plan:&Plan,selection:&[usize],features:Features,rule:&Value,correspondence:&Correspondence)->Result<Derivation,String>{
+    let mut nodes=Vec::<Value>::new();let mut children=Vec::new();let mut evidence=correspondence.sources.clone();
+    let mut cost=rule["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: grammar cost")?;
+    for((role,goal),choice)in plan.children.iter().zip(selection){
+        let child=state.goals[*goal].derivations.get(*choice).ok_or("E_LANGUAGE_CHECKPOINT: generation choice")?;
+        let mut renamed=BTreeMap::<String,String>::new();
+        for node in array(&child.tree,"nodes")?{
+            let id=format!("node-{}",nodes.len());let old=text(node,"id")?;renamed.insert(old.into(),id.clone());
+            let mut node=node.clone();node["id"]=json!(id);
+            for edge in node["children"].as_array_mut().ok_or("E_LANGUAGE_MODEL: tree children")?{
+                edge["id"]=json!(renamed.get(text(edge,"id")?).ok_or("E_LANGUAGE_MODEL: child tree topology")?);
+            }
+            nodes.push(node);
+        }
+        let root=renamed.get(text(&child.tree,"root")?).ok_or("E_LANGUAGE_MODEL: child tree root")?;
+        children.push(json!({"role":role,"id":root}));evidence.extend(child.evidence.iter().cloned());
+        cost=cost.checked_add(child.cost).ok_or("E_LANGUAGE_RESOURCE: generation cost overflow")?;
+    }
+    if let Some(lexical)=&plan.lexical{cost=cost.checked_add(lexical.cost).ok_or("E_LANGUAGE_RESOURCE: generation cost overflow")?;evidence.extend(lexical.evidence.iter().cloned());}
+    let root=format!("node-{}",nodes.len());
+    let mut pinned_features=features.clone();pinned_features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
+    nodes.push(json!({"id":root,"category":rule["category"],"features":pinned_features,"children":children,"lexeme":plan.lexical.as_ref().map(|l|&l.lexeme),"event":null}));
+    evidence.sort();evidence.dedup();let count=nodes.len();
+    Ok(Derivation{tree:json!({"root":root,"nodes":nodes}),features,evidence,cost,nodes:count})
+}
+
+fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],requested:&Features)->Result<(),String>{
+    let rules=array(&model.grammar,"rules")?;
+    match task{
+        Task::Expand{goal,rule,recipe}=>{
+            let Some(production)=rules.get(rule)else{return Ok(());};
+            if production["category"]!=state.goals[goal].category{state.agenda.push_back(Task::Expand{goal,rule:rule+1,recipe:0});return Ok(());}
+            let Some(recipes)=model.rule_meanings.get(text(production,"id")?)else{state.agenda.push_back(Task::Expand{goal,rule:rule+1,recipe:0});return Ok(());};
+            let Some(correspondence)=recipes.get(recipe)else{state.agenda.push_back(Task::Expand{goal,rule:rule+1,recipe:0});return Ok(());};
+            state.agenda.push_back(Task::Expand{goal,rule,recipe:recipe+1});
+            let mut children=BTreeMap::new();let mut lexical=None;
+            if !match_recipe(&correspondence.value,&state.goals[goal].meaning,&mut children,&mut lexical)?{return Ok(());}
+            if array(production,"children")?.iter().any(|c|!children.contains_key(c["role"].as_str().unwrap_or(""))){return Ok(());}
+            state.agenda.push_back(Task::Plan{goal,rule,recipe,children,lexical,cursor:0});
+        },
+        Task::Plan{goal,rule,recipe,children,lexical,cursor}=>{
+            let production=&rules[rule];
+            let has_lexical=array(production,"segments")?.iter().any(|s|s.as_array().is_some_and(|a|a.iter().any(|a|a["lexical"]==true)));
+            let selected=if has_lexical{
+                let Some(choice)=lexicon.get(cursor)else{return Ok(());};
+                state.agenda.push_back(Task::Plan{goal,rule,recipe,children:children.clone(),lexical:lexical.clone(),cursor:cursor+1});
+                let entry=array(&model.grammar,"lexemes")?.iter().find(|e|e["id"]==choice.lexeme).ok_or("E_LANGUAGE_MODEL: lexical entry")?;
+                if entry["category"]!=production["category"]||lexical.as_ref().is_some_and(|value|value!=&choice.meaning)||lexical.is_none()&&!choice.meaning.is_null(){return Ok(());}
+                Some(choice.clone())
+            }else{if cursor>0||lexical.is_some(){return Ok(());}None};
+            let mut dependencies=Vec::new();
+            for child in array(production,"children")?{
+                let role=text(child,"role")?;let category=text(child,"category")?;
+                let meaning=children.get(role).ok_or("E_LANGUAGE_MODEL: semantic child missing")?;
+                dependencies.push((role.to_owned(),add_goal(state,category,meaning)?));
+            }
+            let index=state.plans.len();state.plans.push(Plan{goal,rule,recipe,children:dependencies.clone(),lexical:selected});
+            for(_,dependency)in dependencies{if !state.goals[dependency].dependents.contains(&index){state.goals[dependency].dependents.push(index);}}
+            product(state,index,None);
+        },
+        Task::Product{plan,options,mut cursor}=>{
+            let selection=options.iter().zip(&cursor).map(|(values,index)|values.get(*index).copied().ok_or("E_LANGUAGE_CHECKPOINT: generation product cursor".into())).collect::<Result<Vec<_>,String>>()?;
+            if next_product(&mut cursor,&options){state.agenda.push_back(Task::Product{plan,options,cursor});}
+            let key=digest("control-language-generation-product",&json!({"plan":plan,"choices":selection}))?;
+            if !state.tested.insert(key){return Ok(());}
+            let construction=&state.plans[plan];let rule=&rules[construction.rule];let mut bindings=Features::new();
+            let correspondence=&model.rule_meanings[text(rule,"id")?][construction.recipe];
+            if !unify_features(&rule["requires"],&correspondence.features,&mut bindings)?{return Ok(());}
+            for pattern in [&rule["requires"],&rule["exports"]]{for(key,wanted)in requested{
+                if let Some(value)=pattern.get(key).and_then(Value::as_str){
+                    if let Some(variable)=value.strip_prefix('$'){if bindings.get(variable).is_some_and(|old|old!=wanted){return Ok(());}bindings.insert(variable.into(),wanted.clone());}
+                    else if value!=wanted{return Ok(());}
+                }
+            }}
+            if let Some(choice)=&construction.lexical{if !unify_features(&rule["lexicalFeatures"],&choice.features,&mut bindings)?{return Ok(());}}
+            for((role,goal),choice)in construction.children.iter().zip(&selection){
+                let features=&state.goals[*goal].derivations[*choice].features;
+                let requirement=array(rule,"children")?.iter().find(|r|r["role"]==*role).ok_or("E_LANGUAGE_MODEL: child role")?;
+                if !unify_features(&requirement["features"],features,&mut bindings)?{return Ok(());}
+            }
+            state.agenda.push_back(Task::Compose{plan,choices:selection,bindings});
+        },
+        Task::Compose{plan,choices,bindings}=>{
+            let construction=&state.plans[plan];let rule=&rules[construction.rule];
+            if let Some((variable,values))=missing(rule,&bindings,&model.grammar)?{
+                state.agenda.push_back(Task::Bind{plan,choices,bindings,variable,values,cursor:0});return Ok(());
+            }
+            let features=resolve_features(&rule["exports"],&bindings)?.ok_or("E_LANGUAGE_MODEL: unbound generation features")?;
+            if requested.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(());}
+            let correspondence=&model.rule_meanings[text(rule,"id")?][construction.recipe];
+            let derivation=assemble(state,construction,&choices,features.clone(),rule,correspondence)?;
+            let key=digest("control-language-generation-features",&json!(features))?;let goal=construction.goal;
+            if let Some(previous)=state.goals[goal].best.get(&key){
+                let previous=&state.goals[goal].derivations[*previous];
+                if (previous.cost,previous.nodes)<= (derivation.cost,derivation.nodes){return Ok(());}
+            }
+            let index=state.goals[goal].derivations.len();state.goals[goal].derivations.push(derivation);state.goals[goal].best.insert(key,index);
+            state.agenda.push_back(Task::Changed{goal,derivation:index,cursor:0,extent:state.goals[goal].dependents.len()});
+        },
+        Task::Bind{plan,choices,bindings,variable,values,cursor}=>{
+            if let Some(value)=values.get(cursor){
+                let mut next=bindings.clone();next.insert(variable.clone(),value.clone());
+                state.agenda.push_back(Task::Compose{plan,choices:choices.clone(),bindings:next});
+                state.agenda.push_back(Task::Bind{plan,choices,bindings,variable,values,cursor:cursor+1});
+            }
+        },
+        Task::Changed{goal,derivation,cursor,extent}=>{
+            if cursor>=extent{return Ok(());}
+            let plan=state.goals[goal].dependents[cursor];state.agenda.push_back(Task::Changed{goal,derivation,cursor:cursor+1,extent});
+            let roles=state.plans[plan].children.iter().enumerate().filter(|(_,(_,g))|*g==goal).map(|(index,_)|index).collect::<Vec<_>>();
+            for index in roles{product(state,plan,Some((index,derivation)));}
+        },
+    }
+    Ok(())
+}
+
+fn seal(state:&mut State)->Result<(),String>{state.state_digest.clear();state.state_digest=digest("control-language-generation-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())}
+
+fn resident_bytes<T:Serialize>(value:&T)->Result<u64,String>{Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(128))}
+
+/// A transition journal copies only the goals that this transition can mutate.
+/// Unchanged goals, completed derivations, agenda entries and evidence are never
+/// cloned or replayed as the search grows. Rejected admission restores the exact
+/// pre-transition cursor and all earlier valid results.
+struct Journal{goals:usize,plans:usize,agenda:usize,changed:BTreeMap<usize,Goal>,new_test:Option<String>}
+impl Journal{
+    fn before(state:&State,task:&Task,model:&LanguageModel)->Result<Self,String>{
+        let mut changed=BTreeMap::new();let mut new_test=None;
+        match task{
+            Task::Plan{rule,children,..}=>{
+                let production=&array(&model.grammar,"rules")?[*rule];
+                for child in array(production,"children")?{
+                    let role=text(child,"role")?;let category=text(child,"category")?;
+                    if let Some(meaning)=children.get(role){let key=goal_key(category,meaning)?;if let Some(index)=state.goal_keys.get(&key){changed.insert(*index,state.goals[*index].clone());}}
+                }
+            },
+            Task::Compose{plan,..}=>{let goal=state.plans[*plan].goal;changed.insert(goal,state.goals[goal].clone());},
+            Task::Product{plan,options,cursor}=>{
+                let selection=options.iter().zip(cursor).map(|(values,index)|values.get(*index).copied().ok_or("E_LANGUAGE_CHECKPOINT: product cursor".into())).collect::<Result<Vec<_>,String>>()?;
+                let key=digest("control-language-generation-product",&json!({"plan":plan,"choices":selection}))?;
+                if !state.tested.contains(&key){new_test=Some(key);}
+            },_=>{}
+        }
+        Ok(Self{goals:state.goals.len(),plans:state.plans.len(),agenda:state.agenda.len(),changed,new_test})
+    }
+    fn delta(&self,state:&State)->Result<i128,String>{
+        let mut delta=0i128;
+        for task in state.agenda.iter().skip(self.agenda){delta+=resident_bytes(task)? as i128;}
+        for goal in state.goals.iter().skip(self.goals){delta+=resident_bytes(goal)? as i128+256;}
+        for plan in state.plans.iter().skip(self.plans){delta+=resident_bytes(plan)? as i128;}
+        for(index,old)in &self.changed{delta+=resident_bytes(&state.goals[*index])? as i128-resident_bytes(old)? as i128;}
+        if self.new_test.as_ref().is_some_and(|key|state.tested.contains(key)){delta+=384;}
+        Ok(delta)
+    }
+    fn rollback(self,state:&mut State){
+        state.goals.truncate(self.goals);state.plans.truncate(self.plans);state.agenda.truncate(self.agenda);
+        state.goal_keys.retain(|_,index|*index<self.goals);
+        for(index,goal)in self.changed{state.goals[index]=goal;}
+        if let Some(key)=self.new_test{state.tested.remove(&key);}
+    }
+}
+
+pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let model=read_model(request)?;let meaning=request.get("meaning").ok_or("E_LANGUAGE_INPUT: grounded meaning")?;
+    let mut requested=request.get("features").map(feature_values).transpose()?.unwrap_or_default();
+    if let Some(language)=request["language"].as_str(){if model.grammar["featureDomains"].get("language").is_some(){requested.insert("language".into(),language.into());}}
+    let roots=if let Some(rows)=request.get("rootCategories"){rows.as_array().ok_or("E_LANGUAGE_INPUT: root categories")?.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_LANGUAGE_INPUT: root category".into())).collect::<Result<Vec<_>,String>>()?}else{model.root_categories.clone()};
+    let input_digest=digest("control-language-generation-input",&json!({"model":model.revision,"meaning":meaning,"language":request["language"],"features":requested,"roots":roots}))?;
+    let mut state=if let Some(checkpoint)=request.get("generationCheckpoint"){
+        let mut state:State=serde_json::from_value(checkpoint.clone()).map_err(|e|format!("E_LANGUAGE_CHECKPOINT: {e}"))?;
+        if state.schema!="asterion.control.language.generate/1"||state.model_revision!=model.revision||state.input_digest!=input_digest{return Err("E_LANGUAGE_CHECKPOINT: changed generation meaning or model".into());}
+        let old=state.state_digest.clone();seal(&mut state)?;if old!=state.state_digest{return Err("E_LANGUAGE_CHECKPOINT: corrupted generation state".into());}state
+    }else{
+        let mut state=State{schema:"asterion.control.language.generate/1".into(),input_digest:input_digest.clone(),model_revision:model.revision.clone(),goals:Vec::new(),goal_keys:BTreeMap::new(),plans:Vec::new(),agenda:VecDeque::new(),tested:BTreeSet::new(),roots:Vec::new(),total_work:0,state_digest:String::new()};
+        for category in roots{let index=add_goal(&mut state,&category,meaning)?;state.roots.push(index);}state
+    };
+    let lexicon=choices(&model,request,cancel)?;
+    let work=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut consumed=0u64;let mut suspended=None;
+    let mut resident=resident_bytes(&state)?.saturating_add(resident_bytes(&model)?).saturating_add(resident_bytes(&lexicon)?);
+    // Admission before every growth transition. A candidate transition is
+    // staged separately and committed only when the granted resident memory
+    // can retain it; the original continuation survives a rejected admission.
+    while !state.agenda.is_empty(){
+        if cancel.load(Ordering::Acquire){suspended=Some("cancelled");break;}
+        if consumed>=work{suspended=Some("work");break;}
+        let task=state.agenda.front().unwrap().clone();
+        let mut staging=resident_bytes(&task)?.saturating_mul(4).saturating_add(4096);
+        if let Task::Compose{plan,choices,..}=&task{
+            let plan=&state.plans[*plan];staging=staging.saturating_add(resident_bytes(&state.goals[plan.goal])?);
+            for((_,goal),choice)in plan.children.iter().zip(choices){staging=staging.saturating_add(resident_bytes(&state.goals[*goal].derivations[*choice])?.saturating_mul(2));}
+        }
+        if resident.saturating_add(staging)>memory{suspended=Some("memory");break;}
+        state.agenda.pop_front();let journal=Journal::before(&state,&task,&model)?;
+        step(&mut state,task.clone(),&model,&lexicon,&requested)?;
+        let next=resident as i128-resident_bytes(&task)? as i128+journal.delta(&state)?;
+        if next<0||next>memory as i128{journal.rollback(&mut state);state.agenda.push_front(task);suspended=Some("memory");break;}
+        resident=next as u64;state.total_work=state.total_work.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: generation progress counter")?;consumed+=1;
+    }
+    let complete=state.agenda.is_empty();let mut candidates=Vec::new();
+    if complete{
+        for root in &state.roots{for index in state.goals[*root].best.values(){
+            let derivation=&state.goals[*root].derivations[*index];
+            let result=native_realize(&model,derivation.tree.clone(),request,cancel)?;
+            if result["state"]=="realized"{candidates.push(json!({"text":result["text"],"meaning":meaning,"tree":derivation.tree,"evidence":derivation.evidence,"cost":derivation.cost,"nativeRealization":result}));}
+        }}
+        candidates.sort_by_key(|c|(c["cost"].as_u64().unwrap_or(u64::MAX),c["text"].as_str().unwrap_or("").to_owned()));
+    }
+    let selected=candidates.first().cloned().unwrap_or(Value::Null);
+    let checkpoint=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
+    Ok(json!({"state":if !complete{"suspended"}else if candidates.is_empty(){"unresolved"}else{"realized"},"text":selected["text"],"meaning":meaning,
+        "selected":selected,"alternatives":candidates,"generationCheckpoint":checkpoint,"suspension":suspended,
+        "progress":{"grantWork":consumed,"totalWork":state.total_work,"semanticGoals":state.goals.len(),"candidatePlans":state.plans.len(),"pendingTransitions":state.agenda.len()},
+        "modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
+        "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
+}

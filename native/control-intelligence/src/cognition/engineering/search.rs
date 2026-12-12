@@ -1,0 +1,418 @@
+//! Incremental source construction and repair. Every grammar alternative,
+//! search node, case cursor and unfinished execution survives a yield.
+use super::{analysis, digest, encode, grammar, observations, program, required, resident_bytes, Grammar, Observation};
+use crate::cognition::continuation;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::atomic::{AtomicBool, Ordering}};
+
+const SCHEMA: &str = "asterion.control.program-search/1";
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct SearchNode {
+    body: Value,
+    derivation: Vec<String>,
+    cost: u64,
+    repair_path: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct Expansion { node: SearchNode, hole: String, kind: String, scope: BTreeMap<String, String>, next_production: usize }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct Trial { node: SearchNode, next_case: usize, vm: Option<Value>, outputs: Vec<Value>, baseline: bool,
+    #[serde(default)] generated: Option<Value>, #[serde(default)] construction_receipt: Option<Value>, #[serde(default)] generated_semantics: Option<Value> }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct Search {
+    schema: String,
+    grammar: Grammar,
+    observations: Vec<Observation>,
+    source: Option<Value>,
+    baseline: Option<Value>,
+    frontier: BTreeMap<u64, VecDeque<SearchNode>>,
+    expanding: Option<Expansion>,
+    expanded_nodes: Vec<SearchNode>,
+    reconsider: VecDeque<Expansion>,
+    trial: Option<Trial>,
+    retest: VecDeque<Trial>,
+    seen: BTreeSet<String>,
+    candidates: Vec<Value>,
+    deferred: Vec<Value>,
+    expanded: u64,
+    executed: u64,
+    rejected: u64,
+    invalid: u64,
+    native_steps: u64,
+    revisions: u64,
+}
+
+fn seal(state: &Search) -> Result<Value, String> {
+    let value = encode(state)?;
+    Ok(json!({"state":value,"digest":digest("control.engineering.search-checkpoint",&value)?}))
+}
+fn open(value: &Value) -> Result<Search, String> {
+    if value["digest"] != digest("control.engineering.search-checkpoint", &value["state"])? {
+        return Err("E_INTEGRITY: engineering continuation digest".into());
+    }
+    let state: Search = serde_json::from_value(value["state"].clone()).map_err(|e| format!("E_CHECKPOINT: engineering search: {e}"))?;
+    if state.schema != SCHEMA { return Err("E_SCHEMA: engineering search version".into()); }
+    state.grammar.validate()?;
+    if state.expanding.as_ref().is_some_and(|e|e.next_production > state.grammar.productions.len()) ||
+        state.trial.as_ref().is_some_and(|t|t.next_case > state.observations.len() || t.outputs.len() != t.next_case) {
+        return Err("E_CHECKPOINT: engineering search cursor".into());
+    }
+    Ok(state)
+}
+fn first_hole(value: &Value) -> Result<Option<(String, String, BTreeMap<String, String>)>, String> {
+    if let Some((id, kind)) = grammar::hole(value) {
+        let scope = value.get("scope").map(|v|serde_json::from_value(v.clone())).transpose()
+            .map_err(|e|format!("E_TYPE: construction lexical scope: {e}"))?.unwrap_or_default();
+        return Ok(Some((id.into(),kind.into(),scope)));
+    }
+    if value["op"] == "const" { return Ok(None); }
+    match value {
+        Value::Array(values) => for v in values { if let Some(h) = first_hole(v)? { return Ok(Some(h)); } },
+        Value::Object(values) => for v in values.values() { if let Some(h) = first_hole(v)? { return Ok(Some(h)); } },
+        _ => {},
+    }
+    Ok(None)
+}
+fn normalize_holes(value: &mut Value, names: &mut BTreeMap<String, String>) {
+    if let Some((id,_)) = grammar::hole(value) {
+        let key = id.to_owned(); let next = format!("h{}",names.len());
+        value["$hole"] = json!(names.entry(key).or_insert(next)); return;
+    }
+    if value["op"] == "const" { return; }
+    match value {
+        Value::Array(values) => for v in values { normalize_holes(v,names); },
+        Value::Object(values) => for v in values.values_mut() { normalize_holes(v,names); },
+        _ => {},
+    }
+}
+fn instantiate(value: &Value, scope: &BTreeMap<String, String>) -> Result<Value, String> {
+    if let Some((id,kind)) = grammar::hole(value) {
+        let mut local = scope.clone();
+        if let Some(bind) = value.get("bind") {
+            let additions:BTreeMap<String,String> = serde_json::from_value(bind.clone()).map_err(|e|format!("E_TYPE: acquired lexical binding: {e}"))?;
+            local.extend(additions);
+        }
+        return Ok(json!({"$hole":format!("insert.{id}"),"type":kind,"scope":local}));
+    }
+    if value["op"] == "const" { return Ok(value.clone()); }
+    Ok(match value {
+        Value::Array(v) => Value::Array(v.iter().map(|x|instantiate(x,scope)).collect::<Result<_,_>>()?),
+        Value::Object(v) => Value::Object(v.iter().map(|(k,x)|Ok((k.clone(),instantiate(x,scope)?))).collect::<Result<_,String>>()?),
+        _ => value.clone(),
+    })
+}
+fn substitute(value: &mut Value, id: &str, replacement: &Value) {
+    if grammar::hole(value).is_some_and(|(key,_)|key==id) { *value=replacement.clone(); return; }
+    if value["op"] == "const" { return; }
+    match value {
+        Value::Array(values)=>for v in values{substitute(v,id,replacement);},
+        Value::Object(values)=>for v in values.values_mut(){substitute(v,id,replacement);},
+        _=>{},
+    }
+}
+fn insert(state:&mut Search,mut node:SearchNode)->Result<bool,String>{
+    normalize_holes(&mut node.body,&mut BTreeMap::new());
+    let identity=digest("control.engineering.partial-program",&node.body)?;
+    if !state.seen.insert(identity){return Ok(false);}
+    state.frontier.entry(node.cost).or_default().push_back(node);Ok(true)
+}
+fn take_frontier(state:&mut Search)->Option<SearchNode>{
+    let key=*state.frontier.first_key_value()?.0;
+    let node=state.frontier.get_mut(&key)?.pop_front();
+    if state.frontier.get(&key).is_some_and(VecDeque::is_empty){state.frontier.remove(&key);}
+    node
+}
+fn emitted_program(state:&Search,body:Value)->Value{
+    let mut emitted=state.source.clone().unwrap_or_else(||program(Value::Null,&state.grammar.functions));
+    emitted["body"]=body;
+    if emitted.get("functions").is_some()||!state.grammar.functions.is_empty(){emitted["functions"]=json!(state.grammar.functions);}
+    emitted
+}
+
+/// Analogical transfer of a source-acquired production into a structurally
+/// corresponding original subtree. Operand holes retain the actual original
+/// expressions; literal syntax and binding declarations come from the acquired
+/// source. No named defect, target path, new identifier, or desired program is
+/// baked into this mechanism. Behavioral evidence selects among alternatives.
+fn transfer(template:&Value,original:&Value,bindings:&mut BTreeMap<String,Value>)->Option<Value>{
+    if let Some((id,_))=grammar::hole(template){
+        if let Some(prior)=bindings.get(id){if prior!=original{return None;}}
+        else{bindings.insert(id.into(),original.clone());}
+        return Some(original.clone());
+    }
+    if template["op"]=="const"{return Some(template.clone());}
+    match(template,original){
+        (Value::Object(left),Value::Object(right))=>{
+            if left.get("op").is_some()&&left.get("op")!=right.get("op"){return None;}
+            let mut result=right.clone();
+            for(key,value)in left{
+                let replacement=match right.get(key){
+                    Some(prior)=>transfer(value,prior,bindings)?,
+                    None if !value.is_object()&&!value.is_array()=>value.clone(),
+                    None=>return None,
+                };
+                result.insert(key.clone(),replacement);
+            }
+            Some(Value::Object(result))
+        },
+        (Value::Array(left),Value::Array(right)) if left.len()==right.len()=>{
+            Some(Value::Array(left.iter().zip(right).map(|(a,b)|transfer(a,b,bindings)).collect::<Option<_>>()?))
+        },
+        (Value::Object(_),_)|(Value::Array(_),_)=>None,
+        _=>Some(template.clone()),
+    }
+}
+
+pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
+    let grammar=Grammar::read(required(request,"grammar")?)?;
+    let observations=observations(required(request,"observations")?,true)?;
+    let mut state=Search{schema:SCHEMA.into(),grammar,observations,source:None,baseline:None,frontier:BTreeMap::new(),expanding:None,
+        expanded_nodes:vec![],reconsider:VecDeque::new(),trial:None,retest:VecDeque::new(),
+        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0};
+    if repair {
+        let source=required(request,"program")?.clone();
+        analysis::pure_closed(&source)?;
+        let (nodes,semantics)=analysis::inspect_nodes(&source,request.get("inputTypes"))?;
+        // Candidate construction retains exact original functions; a grammar
+        // cannot silently change dependencies while replacing an expression.
+        if let Some(functions)=source["functions"].as_object(){for(k,v)in functions{
+            if state.grammar.functions.insert(k.clone(),v.clone()).is_some_and(|prior|prior!=*v){return Err("E_DEPENDENCY: repair grammar changed an exact original function".into());}
+        }}
+        for node in nodes.iter().filter(|n|n.path.starts_with("/body")) {
+            if let Some(scope)=request.get("repairScope").and_then(Value::as_array){
+                if !scope.iter().filter_map(Value::as_str).any(|p|node.path==p||node.path.strip_prefix(p).is_some_and(|tail|tail.starts_with('/'))){continue;}
+            }
+            let mut body=source["body"].clone();let local=&node.path[5..];
+            let target=body.pointer_mut(local).ok_or("E_INVARIANT: repair source subtree")?;
+            let original_target=target.clone();
+            let repair_hole=json!({"$hole":"h0","type":node.result_type,"scope":node.lexical_scope});
+            let replaced=resident_bytes(target)?.div_ceil(1024).max(1);*target=repair_hole;
+            insert(&mut state,SearchNode{body,derivation:vec![],cost:replaced,repair_path:Some(node.path.clone())})?;
+            let priority=if semantics["diagnostics"].as_array().is_some_and(|rows|rows.iter().any(|d|d["path"]==node.path&&d["kind"]=="binding-collision")){0}else{1};
+            let productions=state.grammar.productions.clone();
+            for production in &productions{
+                if production.requires.iter().any(|(name,kind)|
+                    node.lexical_scope.get(name).is_none_or(|bound|!analysis::compatible(kind,bound))){continue;}
+                let mut holes=BTreeMap::new();grammar::holes(&production.template,&mut holes)?;
+                let replacement=if holes.is_empty()&&analysis::compatible(&node.result_type,&production.result_type){production.template.clone()}
+                    else if production.template["op"]==original_target["op"]{
+                        let Some(value)=transfer(&production.template,&original_target,&mut BTreeMap::new())else{continue;};value
+                    }else{continue;};
+                if replacement==original_target{continue;}
+                let mut body=source["body"].clone();*body.pointer_mut(local).ok_or("E_INVARIANT: transferred original source")?=replacement;
+                insert(&mut state,SearchNode{body,derivation:vec![production.id.clone()],cost:priority,repair_path:Some(node.path.clone())})?;
+            }
+        }
+        state.trial=Some(Trial{node:SearchNode{body:source["body"].clone(),derivation:vec![],cost:0,repair_path:None},next_case:0,vm:None,outputs:vec![],baseline:true,generated:None,construction_receipt:None,generated_semantics:None});
+        state.source=Some(source);
+    }else{
+        let body=json!({"$hole":"h0","type":state.grammar.start,"scope":{}});
+        insert(&mut state,SearchNode{body,derivation:vec![],cost:0,repair_path:None})?;
+    }
+    seal(&state)
+}
+
+fn candidate(state:&Search,trial:&Trial)->Result<Value,String>{
+    let emitted=emitted_program(state,trial.node.body.clone());
+    let training_roots:BTreeSet<_>=state.observations.iter().map(|o|o.source_root.clone()).chain(
+        state.grammar.productions.iter().filter(|p|trial.node.derivation.contains(&p.id)).flat_map(|p|p.source_roots.clone())).collect();
+    let mut result=json!({"schema":"asterion.control.constructed-procedure/1","program":emitted,
+        "programDigest":digest("control.engineering.source",&emitted)?,"constructedBy":"native-typed-production-search",
+        "constructionMechanisms":["source-acquired structural correspondence","typed executable composition"],
+        "productionDerivation":trial.node.derivation,"trainingRoots":training_roots,
+        "fit":{"observations":state.observations.iter().map(|o|o.id.clone()).collect::<Vec<_>>(),"outputs":trial.outputs,
+            "allObservedCasesMatched":true},"acquisitionScope":"observational fit within acquired source grammar",
+        "independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false});
+    if let Some(source)=&state.source{
+        let path=trial.node.repair_path.as_deref().ok_or("E_INVARIANT: source candidate repair point")?;
+        let body_patch=json!({"operation":"replace","path":path,"before":source.pointer(path),"after":emitted.pointer(path)});
+        let mut patches=vec![body_patch.clone()];
+        if source.get("functions")!=emitted.get("functions"){
+            patches.push(json!({"operation":if source.get("functions").is_some(){"replace"}else{"add"},"path":"/functions",
+                "before":source.get("functions"),"after":emitted.get("functions")}));
+        }
+        result["sourceProposal"]=json!({"sourceProfile":"asterion.program/1","beforeDigest":digest("control.engineering.source",source)?,
+            "afterDigest":digest("control.engineering.source",&emitted)?,"replacementProgram":emitted,
+            "patch":body_patch,"patches":patches,"dependencyChangesExplicit":true,
+            "baselineObservation":state.baseline,"publicationAuthorized":false,"nativeAuthoredReplacement":true,
+            "scope":"one inferred expression replacement in exact native program source"});
+    }
+    Ok(result)
+}
+
+pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let mut state=open(checkpoint)?;
+    let steps=grant["steps"].as_u64().unwrap_or(4096);
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let vm_steps=grant["executionSteps"].as_u64().unwrap_or(512);
+    let primitive_work=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
+    if steps==0||memory==0||vm_steps==0||primitive_work==0{return Err("E_RESOURCE: positive renewable engineering grants required".into());}
+    let before=state.expanded;let before_native=state.native_steps;let before_tested=state.executed;
+    let mut used=0;let mut status="suspended";let mut reason=json!({"kind":"work-grant"});let mut found=None;
+    let mut resident=resident_bytes(&encode(&state)?)?.saturating_mul(2);
+    loop{
+        if cancel.load(Ordering::Acquire){reason=json!({"kind":"interrupted"});break;}
+        if used>=steps{break;}
+        if resident>memory{reason=json!({"kind":"memory","minimumMemoryBytes":resident});break;}
+        used+=1;
+        if let Some(mut trial)=state.trial.take(){
+            if trial.next_case==state.observations.len(){
+                state.executed=state.executed.checked_add(1).ok_or("E_RESOURCE: engineering execution counter")?;
+                if trial.baseline{
+                    let passed=trial.outputs.iter().all(|v|v["matched"]==true);
+                    state.baseline=Some(json!({"outputs":trial.outputs,"allObservedCasesMatched":passed,
+                        "sourceDigest":digest("control.engineering.source",state.source.as_ref().ok_or("E_INVARIANT: original source")?)?}));
+                    if passed{status="already-satisfies-evidence";reason=Value::Null;break;}
+                    continue;
+                }
+                let produced=candidate(&state,&trial)?;state.candidates.push(produced.clone());found=Some(produced);
+                status="candidate";reason=Value::Null;break;
+            }
+            let observation=&state.observations[trial.next_case];
+            let source=trial.generated.clone().unwrap_or_else(||emitted_program(&state,trial.node.body.clone()));
+            if trial.vm.is_none(){
+                match analysis::pure_closed(&source){
+                    Ok(())=>{},
+                    Err(error)=>{state.invalid+=1;if trial.baseline{return Err(error);}continue;}
+                }
+                let input=if trial.generated.is_some(){observation.execution_input.as_ref().ok_or("E_CHECKPOINT: constructed program context")?}else{&observation.input};
+                trial.vm=Some(continuation::start(&source,input)?);
+            }
+            let vm_grant=json!({"steps":vm_steps,"memoryBytes":memory.saturating_sub(resident/2).max(memory/4),"primitiveWork":primitive_work});
+            let result=continuation::resume(trial.vm.as_ref().unwrap(),&vm_grant,cancel)?;
+            state.native_steps=state.native_steps.checked_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0)).ok_or("E_RESOURCE: engineering execution steps")?;
+            trial.vm=Some(result["checkpoint"].clone());
+            match result["state"].as_str().unwrap_or(""){
+                "suspended"=>{reason=json!({"kind":"execution-grant","program":digest("control.engineering.source",&source)?,"case":observation.id,"detail":result["blocker"]});state.trial=Some(trial);break;},
+                "blocked"=>{
+                    let detail=result["blocker"]["detail"].as_str().unwrap_or("");
+                    if detail.starts_with("E_UNSUPPORTED"){
+                        state.deferred.push(json!({"trial":trial,"blocker":result["blocker"]}));
+                        if state.source.is_some()&&state.baseline.is_none(){status="blocked";reason=result["blocker"].clone();break;}
+                        continue;
+                    }
+                    if trial.baseline{
+                        trial.outputs.push(json!({"observation":observation.id,"matched":false,"executionError":result["blocker"]}));
+                        trial.next_case+=1;trial.vm=None;trial.generated=None;trial.construction_receipt=None;trial.generated_semantics=None;state.trial=Some(trial);
+                    }else{state.rejected+=1;state.executed+=1;}
+                },
+                "completed"=>{
+                    if observation.execution_input.is_some()&&trial.generated.is_none(){
+                        let constructed=if result["result"]["schema"]=="asterion.program/1"{result["result"].clone()}
+                            else{program(result["result"].clone(),&BTreeMap::new())};
+                        match analysis::pure_closed(&constructed){
+                            Ok(())=>{
+                                trial.generated_semantics=Some(analysis::analyze_program(&constructed,None)?);
+                                trial.generated=Some(constructed);trial.construction_receipt=Some(result["receipt"].clone());trial.vm=None;state.trial=Some(trial);continue;
+                            },
+                            Err(error)=>{
+                                if trial.baseline{trial.outputs.push(json!({"observation":observation.id,"matched":false,"constructionError":error}));trial.next_case+=1;trial.vm=None;state.trial=Some(trial);}
+                                else{state.rejected+=1;state.executed+=1;}
+                                continue;
+                            }
+                        }
+                    }
+                    let matched=result["result"]==observation.output;
+                    trial.outputs.push(json!({"observation":observation.id,"actual":result["result"],"matched":matched,
+                        "executionReceipt":result["receipt"],"constructionReceipt":trial.construction_receipt,
+                        "constructedProgramSemantics":trial.generated_semantics}));
+                    trial.next_case+=1;trial.vm=None;trial.generated=None;trial.construction_receipt=None;trial.generated_semantics=None;
+                    if matched||trial.baseline{state.trial=Some(trial);}else{state.rejected+=1;state.executed+=1;}
+                },
+                _=>return Err("E_INVARIANT: unknown native execution state".into()),
+            }
+            continue;
+        }
+        if let Some(mut expansion)=state.expanding.take(){
+            if expansion.next_production==state.grammar.productions.len(){
+                state.expanded+=1;
+                if !state.expanded_nodes.iter().any(|n|n.body==expansion.node.body){state.expanded_nodes.push(expansion.node);}
+                continue;
+            }
+            let production=&state.grammar.productions[expansion.next_production];
+            if !analysis::compatible(&expansion.kind,&production.result_type)||production.requires.iter().any(|(name,kind)|
+                expansion.scope.get(name).is_none_or(|bound|!analysis::compatible(kind,bound))){
+                expansion.next_production+=1;state.expanding=Some(expansion);continue;
+            }
+            let replacement=instantiate(&production.template,&expansion.scope)?;
+            let mut node=expansion.node.clone();substitute(&mut node.body,&expansion.hole,&replacement);
+            node.derivation.push(production.id.clone());node.cost=node.cost.checked_add(1).ok_or("E_RESOURCE: construction complexity")?;
+            let bytes=resident_bytes(&encode(&node)?)?.saturating_mul(2).saturating_add(512);
+            if resident.saturating_add(bytes)>memory{
+                state.expanding=Some(expansion);reason=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(bytes)});break;
+            }
+            if insert(&mut state,node)?{resident=resident.saturating_add(bytes);}
+            expansion.next_production+=1;state.expanding=Some(expansion);continue;
+        }
+        if let Some(trial)=state.retest.pop_front(){state.trial=Some(trial);continue;}
+        if let Some(expansion)=state.reconsider.pop_front(){state.expanding=Some(expansion);continue;}
+        let Some(node)=take_frontier(&mut state)else{
+            status=if state.deferred.is_empty(){"grammar-exhausted"}else{"blocked"};
+            reason=json!({"kind":if state.deferred.is_empty(){"no-further-candidates-in-current-grammar"}else{"runtime-capability-gap"},
+                "objectiveSolved":false,"requires":"additional source productions, evidence, or execution capability"});break;
+        };
+        if let Some((id,kind,scope))=first_hole(&node.body)?{
+            state.expanding=Some(Expansion{node,hole:id,kind,scope,next_production:0});
+        }else{
+            state.trial=Some(Trial{node,next_case:0,vm:None,outputs:vec![],baseline:false,generated:None,construction_receipt:None,generated_semantics:None});
+        }
+    }
+    state.revisions=state.revisions.checked_add(1).ok_or("E_RESOURCE: engineering checkpoint revision")?;
+    let count=state.frontier.values().map(VecDeque::len).sum::<usize>();
+    let mut result=json!({"state":status,"checkpoint":seal(&state)?,"reason":reason,
+        "receipt":{"schedulingStepsThisGrant":used,"expandedThisGrant":state.expanded-before,"expandedTotal":state.expanded,
+            "executedThisGrant":state.executed-before_tested,"executedTotal":state.executed,"rejected":state.rejected,"invalid":state.invalid,
+            "nativeStepsThisGrant":state.native_steps-before_native,"nativeStepsTotal":state.native_steps,"frontierSize":count,
+            "deferred":state.deferred.len(),"revision":state.revisions,"lifetimeAllowance":Value::Null},
+        "objectiveComplete":false,"independentQualification":false,"canonicalWrite":false});
+    if let Some(candidate)=found{result["candidate"]=candidate;}
+    Ok(result)
+}
+
+/// New evidence strengthens the fitting problem. Already disproven programs
+/// stay disproven; previous fits are replayed only against the newly added
+/// cases. Existing search and interpreter cursors are not reset.
+pub(crate) fn refine(request:&Value)->Result<Value,String>{
+    let mut state=open(required(request,"checkpoint")?)?;
+    let added=observations(required(request,"observations")?,true)?;
+    let mut ids:BTreeSet<_>=state.observations.iter().map(|v|v.id.clone()).collect();
+    let old_len=state.observations.len();
+    for row in &added{if !ids.insert(row.id.clone()){return Err("E_EVIDENCE: refinement must add distinct actual observations".into());}}
+    state.observations.extend(added);
+    if let Some(grammar)=request.get("grammar"){
+        let next=Grammar::read(grammar)?;
+        if next.start!=state.grammar.start||next.functions!=state.grammar.functions||next.productions.len()<state.grammar.productions.len()||
+            state.grammar.productions.iter().zip(&next.productions).any(|(p,n)|n.id!=p.id||n.template!=p.template||n.result_type!=p.result_type||n.requires!=p.requires){
+            return Err("E_REVISION: refinement can append productions; source semantics cannot change under a saved search".into());
+        }
+        // Previously exhausted partial terms try only appended productions;
+        // their old branches and completed trials are never replayed.
+        let old_productions=state.grammar.productions.len();
+        for node in &state.expanded_nodes{
+            if let Some((id,kind,scope))=first_hole(&node.body)?{
+                state.reconsider.push_back(Expansion{node:node.clone(),hole:id,kind,scope,next_production:old_productions});
+            }
+        }
+        state.grammar=next;
+    }
+    for candidate in state.candidates.drain(..){
+        let body=candidate["program"]["body"].clone();
+        let derivation=serde_json::from_value(candidate["productionDerivation"].clone()).map_err(|e|e.to_string())?;
+        let node=SearchNode{body,derivation,cost:0,repair_path:candidate["sourceProposal"]["patch"]["path"].as_str().map(str::to_owned)};
+        let outputs=candidate["fit"]["outputs"].as_array().filter(|v|v.len()==old_len).ok_or("E_CHECKPOINT: retained fit observations")?.clone();
+        state.retest.push_back(Trial{node,next_case:old_len,vm:None,outputs,baseline:false,generated:None,construction_receipt:None,generated_semantics:None});
+    }
+    if request["retryBlocked"]==true{
+        for deferred in state.deferred.drain(..){
+            let trial:Trial=serde_json::from_value(deferred["trial"].clone()).map_err(|e|e.to_string())?;
+            if state.trial.is_none(){state.trial=Some(trial);}else{state.frontier.entry(trial.node.cost).or_default().push_back(trial.node);}
+        }
+    }
+    Ok(json!({"state":"suspended","checkpoint":seal(&state)?,"oldObservations":old_len,"observations":state.observations.len(),
+        "previousFitsRequireNewEvidence":true,"independentQualification":false}))
+}

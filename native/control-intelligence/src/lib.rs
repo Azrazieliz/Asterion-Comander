@@ -3,6 +3,7 @@
 pub mod foundation;
 pub mod reasoning;
 pub mod evolution;
+pub mod cognition;
 use serde_json::{json, Value};
 pub fn dispatch(mut request: Value) -> Result<Value, String> {
     if !request.is_object() { return Err("E_TYPE: computation request object required".into()); }
@@ -14,6 +15,7 @@ pub fn dispatch(mut request: Value) -> Result<Value, String> {
         "foundation" => foundation::execute(&request),
         "reasoning" => foundation::with_work(&request,|signal|reasoning::execute_cancelable(&request,signal)),
         "evolution" => foundation::with_work(&request,|signal|evolution::execute_cancel(&request,signal)),
+        "cognition" => foundation::with_work(&request,|signal|cognition::execute_cancelable(&request,signal)),
         _ => Err(format!("E_UNSUPPORTED: native operation {operation}")),
     }
 }

@@ -1,0 +1,32 @@
+//! Connected Control cognition over the existing shared Asterion foundation.
+//! The operation boundary is a trusted host adapter, not a conversational grammar.
+pub mod continuation;
+pub mod engineering;
+pub mod language;
+pub mod science;
+pub mod semantic;
+pub mod planning;
+pub mod workspace;
+
+use serde_json::{json, Value};
+use std::sync::atomic::AtomicBool;
+
+pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
+    if op=="cognition.inspect"{
+        return Ok(json!({"schema":"asterion.control.cognition/1",
+            "wp09Revision":crate::foundation::WP09_REVISION,
+            "continuation":"asterion.control.program-continuation/1",
+            "sharedRuntimeReused":true,"externalIntelligence":false,
+            "generalIntelligenceQualified":false,"targetDeviceQualified":false,
+            "independentRetentionAuthority":"existing host cognition and task stores"}));
+    }
+    if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.language."){return language::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.engineering."){return engineering::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.science."){return science::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.semantic."){return semantic::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.plan."){return planning::execute_cancelable(request,cancel);}
+    if op=="cognition.interact"{return workspace::execute_cancelable(request,cancel);}
+    Err(format!("E_UNSUPPORTED: native cognitive operation {op}"))
+}

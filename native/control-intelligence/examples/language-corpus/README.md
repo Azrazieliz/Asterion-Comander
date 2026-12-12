@@ -1,0 +1,5 @@
+# Original English and French linguistic evidence
+
+These unmodified, contiguous source excerpts retain their original sentence identifiers and annotations. The immutable source URLs, complete original-file hashes, excerpt hashes and original byte ranges are in `manifest.json`. The extracts are deliberately selected by position, not by whether Control succeeds. English EWT and French GSD contributions are attributed to the Universal Dependencies contributors and their recorded original sources. Both corpora are licensed CC BY-SA 4.0; the included license texts apply to these source excerpts and derived corpus annotations.
+
+The native CoNLL-U importer constructs aligned WP09 linguistic observations from real forms, lemmas, morphology and dependency annotations. It explicitly reports contractions/empty nodes/unalignable bytes it cannot yet support. Learned dependency representations are linguistic structures, not evidence that the system understands the corresponding real-world statements. Source-disjoint selection material is never used to fit lexical meanings or grammar rules. The separate developer bootstrap and its tests remain labeled as such.

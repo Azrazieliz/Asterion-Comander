@@ -1,0 +1,201 @@
+use super::*;
+use std::collections::BTreeSet;
+
+fn source_ids(row: &Value) -> Result<Vec<String>, String> {
+    let source = text(row, "sourceWork")?;
+    let roots = array(row, "sourceRoots")?;
+    if roots.is_empty() { return Err("E_LANGUAGE_EVIDENCE: original source roots required".into()); }
+    let mut result = BTreeSet::from([source.to_owned()]);
+    for root in roots { result.insert(root.as_str().filter(|s|!s.is_empty()).ok_or("E_LANGUAGE_EVIDENCE: root identity")?.into()); }
+    Ok(result.into_iter().collect())
+}
+
+fn add(map: &mut BTreeMap<String,Vec<Correspondence>>, key: &str, value: Value, sources: &[String]) {
+    add_conditioned(map,key,value,sources,Features::new());
+}
+fn add_conditioned(map: &mut BTreeMap<String,Vec<Correspondence>>, key: &str, value: Value, sources: &[String], features: Features) {
+    let entries = map.entry(key.into()).or_default();
+    if let Some(existing) = entries.iter_mut().find(|row|row.value == value && row.features == features) {
+        existing.sources.extend(sources.iter().cloned()); existing.sources.sort(); existing.sources.dedup();
+    } else { entries.push(Correspondence { value, sources:sources.to_vec(), features }); }
+}
+
+fn recipe(value: &Value, slots: &[(String,Value)], lexical: Option<&Value>, alignment: &Value, path: &str) -> Result<Value,String> {
+    if let Some(role) = alignment.get(path) {
+        let role = role.as_str().ok_or("E_LANGUAGE_ALIGNMENT: semantic pointer role")?;
+        if role == "$lexical" {
+            if lexical != Some(value) { return Err("E_LANGUAGE_ALIGNMENT: lexical pointer differs from annotated meaning".into()); }
+            return Ok(json!({"$lexical":true}));
+        }
+        if !slots.iter().any(|(name,meaning)|name==role && meaning==value) {
+            return Err("E_LANGUAGE_ALIGNMENT: child pointer differs from annotated meaning".into());
+        }
+        return Ok(json!({"$child":role}));
+    }
+    let matches = slots.iter().filter(|(_,meaning)|meaning==value).collect::<Vec<_>>();
+    if matches.len() + usize::from(lexical==Some(value)) > 1 {
+        return Err(format!("E_LANGUAGE_ALIGNMENT: repeated meaning at {path}; annotate its actual child/lexical role"));
+    }
+    if let Some((role,_)) = matches.first() { return Ok(json!({"$child":role})); }
+    if lexical == Some(value) { return Ok(json!({"$lexical":true})); }
+    match value {
+        Value::Object(object) => {
+            if object.len()==1 && (object.contains_key("$child") || object.contains_key("$lexical") || object.contains_key("$literal")) {
+                return Ok(json!({"$literal":value}));
+            }
+            object.iter().map(|(key,value)| {
+                let escaped=key.replace('~',"~0").replace('/',"~1");
+                Ok((key.clone(),recipe(value,slots,lexical,alignment,&format!("{path}/{escaped}"))?))
+            }).collect::<Result<serde_json::Map<_,_>,String>>().map(Value::Object)
+        },
+        Value::Array(values) => values.iter().enumerate().map(|(i,value)|recipe(value,slots,lexical,alignment,&format!("{path}/{i}")))
+            .collect::<Result<Vec<_>,_>>().map(Value::Array),
+        value => Ok(value.clone()),
+    }
+}
+
+fn spans(node: &Value, chars: &[char]) -> Result<Vec<String>,String> {
+    array(node,"spans")?.iter().map(|span| {
+        let pair=span.as_array().filter(|p|p.len()==2).ok_or("E_LANGUAGE_ALIGNMENT: source span")?;
+        let a=pair[0].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: source span start")? as usize;
+        let z=pair[1].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: source span end")? as usize;
+        Ok(chars.get(a..z).ok_or("E_LANGUAGE_ALIGNMENT: span outside exact source")?.iter().collect())
+    }).collect()
+}
+
+fn matches_rule(rule: &Value, node: &Value, nodes: &[Value], chars: &[char]) -> Result<bool,String> {
+    if rule["category"] != node["category"] { return Ok(false); }
+    let mut bindings=Features::new();
+    if !unify_features(&rule["requires"],&feature_values(&node["features"])?,&mut bindings)? { return Ok(false); }
+    let mut child_yields=BTreeMap::new();
+    if array(rule,"children")?.len()!=array(node,"children")?.len() { return Ok(false); }
+    for requirement in array(rule,"children")? {
+        let role=text(requirement,"role")?;
+        let Some(edge)=array(node,"children")?.iter().find(|edge|edge["role"]==role) else { return Ok(false); };
+        let child=nodes.iter().find(|n|n["id"]==edge["id"]).ok_or("E_LANGUAGE_ALIGNMENT: child identity")?;
+        if requirement["category"]!=child["category"] || !unify_features(&requirement["features"],&feature_values(&child["features"])?,&mut bindings)? { return Ok(false); }
+        child_yields.insert(role,spans(child,chars)?);
+    }
+    let lexical=if node["lexeme"].is_null(){None}else{
+        if !unify_features(&rule["lexicalFeatures"],&feature_values(&node["lexicalFeatures"])?,&mut bindings)? { return Ok(false); }
+        let pair=node["lexicalSpan"].as_array().filter(|p|p.len()==2).ok_or("E_LANGUAGE_ALIGNMENT: lexical span")?;
+        Some(chars.get(pair[0].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: lexical start")? as usize..pair[1].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: lexical end")? as usize)
+            .ok_or("E_LANGUAGE_ALIGNMENT: lexical source range")?.iter().collect::<String>())
+    };
+    let mut surface=Vec::new();let mut used_lexical=false;
+    for segment in array(rule,"segments")? {
+        let mut result=String::new();
+        for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: segment")? {
+            if let Some(literal)=atom["text"].as_str(){result.push_str(literal);}
+            else if let Some(role)=atom["child"].as_str(){
+                let index=atom["segment"].as_u64().ok_or("E_LANGUAGE_MODEL: child segment")? as usize;
+                let Some(segment)=child_yields.get(role).and_then(|v|v.get(index))else{return Ok(false);};result.push_str(segment);
+            }else if atom["lexical"]==true {
+                let Some(lexical)=&lexical else{return Ok(false);};result.push_str(lexical);used_lexical=true;
+            }else{return Err("E_LANGUAGE_MODEL: yield atom".into());}
+        }
+        surface.push(result);
+    }
+    Ok(used_lexical==lexical.is_some() && surface==spans(node,chars)?)
+}
+
+pub(super) fn acquire(request: &Value, cancel: &AtomicBool) -> Result<Value,String> {
+    let rows=array(request,"observations")?;
+    let policy=request.get("policy").ok_or("E_LANGUAGE_INPUT: explicit acquisition policy")?;
+    // WP09 owns induction, exact original spans, source partition exclusion,
+    // feature domains, cost estimation and held-out surface verification.
+    let acquired=native("text.acquire-grammar",json!({"observations":rows,"policy":policy}),request,cancel)?;
+    let grammar=acquired["grammar"].clone();
+    if grammar["schema"]!="asterion.synchronous-grammar/1" { return Err("E_LANGUAGE_ACQUISITION: no native grammar returned".into()); }
+    let mut lexical_meanings=BTreeMap::new();let mut rule_meanings=BTreeMap::new();
+    let mut roots=BTreeSet::new();let mut evidence=BTreeSet::new();let mut works=BTreeSet::new();
+    for row in rows.iter().filter(|r|r["partition"]=="fit") {
+        cancelled(cancel)?;
+        let sources=source_ids(row)?;evidence.extend(sources.iter().cloned());works.insert(text(row,"sourceWork")?.to_owned());
+        let nodes=array(&row["tree"],"nodes")?;
+        let chars=text(row,"text")?.chars().collect::<Vec<_>>();
+        for node in nodes {
+            let meaning=node.get("meaning").ok_or("E_LANGUAGE_ALIGNMENT: every fit node needs grounded semantic annotation")?;
+            let lexical=if node["lexeme"].is_null(){None}else{
+                let value=node.get("lexicalMeaning").ok_or("E_LANGUAGE_ALIGNMENT: lexical meaning evidence")?;
+                add(&mut lexical_meanings,text(node,"lexeme")?,value.clone(),&sources);Some(value)
+            };
+            let slots=array(node,"children")?.iter().map(|edge|{
+                let child=nodes.iter().find(|n|n["id"]==edge["id"]).ok_or("E_LANGUAGE_ALIGNMENT: child meaning")?;
+                Ok((text(edge,"role")?.to_owned(),child.get("meaning").cloned().ok_or("E_LANGUAGE_ALIGNMENT: child meaning")?))
+            }).collect::<Result<Vec<_>,String>>()?;
+            let recipe=recipe(meaning,&slots,lexical,&node["semanticAlignment"],"")?;
+            let mut matched=false;
+            for rule in array(&grammar,"rules")? {
+                if matches_rule(rule,node,nodes,&chars)? {
+                    add_conditioned(&mut rule_meanings,text(rule,"id")?,recipe.clone(),&sources,feature_values(&node["features"])?);matched=true;
+                }
+            }
+            if !matched { return Err("E_LANGUAGE_ALIGNMENT: annotation has no acquired syntactic correspondence".into()); }
+            if node["id"]==row["tree"]["root"] { roots.insert(text(node,"category")?.into()); }
+        }
+    }
+    let model=seal_model(LanguageModel{schema:"asterion.control.language/1".into(),revision:String::new(),grammar,
+        lexical_meanings,rule_meanings,root_categories:roots.into_iter().collect(),evidence:evidence.into_iter().collect(),source_works:works.into_iter().collect()})?;
+    let mut semantic_selection=Vec::new();
+    for row in rows.iter().filter(|r|r["partition"]=="selection") {
+        cancelled(cancel)?;
+        let root=array(&row["tree"],"nodes")?.iter().find(|n|n["id"]==row["tree"]["root"]).ok_or("E_LANGUAGE_ALIGNMENT: selection root")?;
+        if let Some(expected)=root.get("meaning") {
+            let check=super::parse(&json!({"model":model,"text":row["text"],"language":row.get("language").cloned().unwrap_or(Value::Null),
+                "grant":request.get("parseGrant").cloned().unwrap_or(json!({"work":100000,"memoryBytes":67108864}))}),cancel)?;
+            semantic_selection.push(json!({"observation":row["id"],"sourceWork":row["sourceWork"],
+                "exact":check["state"]=="understood" && check["interpretations"][0]["meaning"]==*expected,"result":check}));
+        }
+    }
+    Ok(json!({"state":acquired["state"],"model":model,"surfaceSelection":acquired["selection"],"semanticSelection":semantic_selection,
+        "selectionParametersUpdated":false,"annotationAuthority":"supplied-grounded-evidence-not-world-truth",
+        "generalLanguageQualified":false,"canonicalWrite":false,"wp09Revision":crate::foundation::WP09_REVISION}))
+}
+
+pub(super) fn extend_lexicon(request: &Value,cancel:&AtomicBool)->Result<Value,String>{
+    let mut model=read_model(request)?;
+    let previous=model.revision.clone();
+    for row in array(request,"observations")? {
+        cancelled(cancel)?;let sources=source_ids(row)?;
+        let lexeme=text(row,"lexeme")?;let literal=text(row,"text")?;
+        let pair=row["lexicalSpan"].as_array().filter(|v|v.len()==2).ok_or("E_LANGUAGE_ALIGNMENT: original lexical span")?;
+        let chars=literal.chars().collect::<Vec<_>>();
+        let a=pair[0].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: start")? as usize;let z=pair[1].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: end")? as usize;
+        let surface=chars.get(a..z).filter(|s|!s.is_empty()).ok_or("E_LANGUAGE_ALIGNMENT: actual source lexical form")?.iter().collect::<String>();
+        let category=text(row,"category")?;let language=text(row,"language")?;let lemma=text(row,"lemma")?;
+        let features=feature_values(&row["features"])?;
+        if !array(&model.grammar,"categories")?.iter().any(|c|c==category){return Err("E_LANGUAGE_ACQUISITION: new category requires syntax evidence".into());}
+        for(key,value)in &features{
+            let domain=model.grammar["featureDomains"][key].as_array_mut().ok_or("E_LANGUAGE_ACQUISITION: feature must be declared by syntax evidence")?;
+            if !domain.iter().any(|v|v==value){domain.push(json!(value));}
+        }
+        let form=json!({"id":digest("control-acquired-lexical-form",&json!({"lexeme":lexeme,"surface":surface,"features":features,"sources":sources}))?,
+            "features":features,"text":surface,"cost":0});
+        let lexemes=model.grammar["lexemes"].as_array_mut().ok_or("E_LANGUAGE_MODEL: lexicon")?;
+        if let Some(existing)=lexemes.iter_mut().find(|v|v["id"]==lexeme){
+            if existing["category"]!=category || existing["language"]!=language || existing["lemma"]!=lemma {return Err("E_LANGUAGE_IDENTITY: lexical identity changed".into());}
+            let forms=existing["forms"].as_array_mut().ok_or("E_LANGUAGE_MODEL: lexical forms")?;
+            if !forms.iter().any(|f|f["text"]==form["text"]&&f["features"]==form["features"]){forms.push(form);}
+        }else{lexemes.push(json!({"id":lexeme,"lemma":lemma,"language":language,"category":category,"forms":[form]}));}
+        add(&mut model.lexical_meanings,lexeme,row.get("meaning").cloned().ok_or("E_LANGUAGE_ALIGNMENT: grounded lexical meaning")?,&sources);
+        model.evidence.extend(sources);model.source_works.push(text(row,"sourceWork")?.into());
+    }
+    model.evidence.sort();model.evidence.dedup();model.source_works.sort();model.source_works.dedup();
+    let mut grammar=model.grammar.clone();grammar.as_object_mut().unwrap().remove("revision");
+    model.grammar["revision"]=json!(digest("control-extended-WP09-grammar",&grammar)?);
+    let model=seal_model(model)?;
+    Ok(json!({"state":"acquired","model":model,"predecessorRevision":previous,"scope":"annotated lexical evidence; semantic ambiguity retained",
+        "generalLanguageQualified":false,"canonicalWrite":false}))
+}
+
+pub(super) fn acquire_morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let mut model=read_model(request)?;let predecessor=model.revision.clone();
+    let acquired=native("text.acquire-morphology",json!({"observations":request["observations"],"policy":request["policy"]}),request,cancel)?;
+    model.grammar["morphology"]=acquired["morphology"].clone();
+    let mut grammar=model.grammar.clone();grammar.as_object_mut().unwrap().remove("revision");
+    model.grammar["revision"]=json!(digest("control-WP09-grammar-with-morphology",&grammar)?);
+    let model=seal_model(model)?;
+    Ok(json!({"state":acquired["state"],"model":model,"predecessorRevision":predecessor,"selection":acquired["selection"],
+        "generalLanguageQualified":false,"canonicalWrite":false}))
+}

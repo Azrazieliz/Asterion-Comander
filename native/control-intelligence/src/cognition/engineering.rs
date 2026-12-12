@@ -1,0 +1,138 @@
+//! Evidence-driven construction of ordinary WP09 programs.
+//!
+//! This is a Control-specific acquisition/search mechanism, not a second file
+//! language. Its learned productions contain the existing `asterion.program/1`
+//! AST. Construction cannot execute host effects or promote its own results.
+//! Fit observations, independent experiments, and successor authority remain
+//! distinct. A finite fit is explicitly not a claim of general competence.
+mod analysis;
+mod grammar;
+mod search;
+mod evaluation;
+mod python_source;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, sync::atomic::AtomicBool};
+
+pub use analysis::analyze_program;
+pub use grammar::{acquire_grammar, Grammar, Production};
+pub use search::{start_search, resume_search};
+pub use evaluation::{start_evaluation, resume_evaluation};
+
+pub(crate) fn digest(domain: &str, value: &Value) -> Result<String, String> {
+    asterion_store::operative::digest(domain, value).map_err(|e| e.to_string())
+}
+pub(crate) fn encode<T: Serialize>(value: &T) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|e| e.to_string())
+}
+pub(crate) fn required<'a>(value: &'a Value, key: &str) -> Result<&'a Value, String> {
+    value.get(key).ok_or_else(|| format!("E_INPUT: engineering {key} required"))
+}
+pub(crate) fn nonempty(value: &Value, key: &str) -> Result<String, String> {
+    required(value, key)?.as_str().filter(|v| !v.is_empty()).map(str::to_owned)
+        .ok_or_else(|| format!("E_TYPE: engineering {key} must be nonempty text"))
+}
+pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value {
+    json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1",
+        "functions":functions,"body":body})
+}
+
+/// A conservative live-JSON estimate, independent of serialized byte length.
+/// Transport and state copies require additional room in the trusted host.
+pub(crate) fn resident_bytes(value: &Value) -> Result<u64, String> {
+    fn walk(v: &Value, depth: u64) -> Result<u64, String> {
+        if depth > 256 { return Err("E_RESOURCE: engineering JSON stack admission".into()); }
+        let mut bytes = 64u64;
+        let mut add = |amount: u64| -> Result<(), String> {
+            bytes = bytes.checked_add(amount).ok_or("E_RESOURCE: engineering size overflow")?;
+            Ok(())
+        };
+        match v {
+            Value::String(s) => add(s.capacity() as u64)?,
+            Value::Array(a) => {
+                add((a.capacity() as u64).checked_mul(64).ok_or("E_RESOURCE: engineering array extent")?)?;
+                for child in a { add(walk(child, depth + 1)?)?; }
+            },
+            Value::Object(o) => {
+                add(1024)?;
+                for (key, child) in o { add(256 + key.capacity() as u64)?; add(walk(child, depth + 1)?)?; }
+            },
+            _ => {}
+        }
+        Ok(bytes)
+    }
+    walk(value, 0)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+pub struct Observation {
+    pub id: String,
+    pub source_root: String,
+    pub input: Value,
+    pub output: Value,
+    /// When present, the procedure constructs a WP09 expression/program which
+    /// is then executed on this separately supplied input. The constructor
+    /// cannot inspect this context or its expected output.
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub execution_input: Option<Value>,
+    #[serde(default="fit_partition")]
+    pub partition: String,
+}
+fn fit_partition() -> String { "fit".into() }
+
+pub(crate) fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observation>, String> {
+    let rows: Vec<Observation> = serde_json::from_value(value.clone()).map_err(|e| format!("E_TYPE: engineering observations: {e}"))?;
+    if rows.is_empty() { return Err("E_EVIDENCE: nonempty actual observations required".into()); }
+    let mut ids = std::collections::BTreeSet::new();
+    for row in &rows {
+        if row.id.is_empty() || row.source_root.is_empty() || !ids.insert(&row.id) {
+            return Err("E_EVIDENCE: unique observations with original source roots required".into());
+        }
+        if fit_only && row.partition != "fit" {
+            return Err("E_SCOPE: protected evaluation observations cannot enter construction".into());
+        }
+        if !matches!(row.partition.as_str(), "fit" | "evaluation" | "retention") {
+            return Err("E_TYPE: explicit observation partition required".into());
+        }
+    }
+    Ok(rows)
+}
+
+pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    let operation = request["operation"].as_str().unwrap_or("");
+    match operation {
+        "cognition.engineering.inspect" => Ok(json!({
+            "schema":"asterion.control.engineering.capabilities/1",
+            "programFormat":"asterion.program/1",
+            "mechanisms":["source-grounded typed production acquisition","lexical-scope and control/data-flow analysis",
+                "persistent version-space program construction","type-directed source repair","independent experiment execution",
+                "exact candidate/source provenance","continuation of individual program trials"],
+            "limitations":["search completeness is relative to acquired productions and physical resources",
+                "source profile is WP09 term programs, not arbitrary Rust/Java repositories",
+                "fit and evaluation receipts do not grant publication or successor authority"],
+            "generalEngineeringQualified":false,"generalSelfEvolutionQualified":false
+        })),
+        "cognition.engineering.analyze" => analyze_program(required(request, "program")?, request.get("inputTypes")),
+        "cognition.engineering.acquire" => acquire_grammar(request, cancel),
+        "cognition.engineering.python.import" => python_source::import(request),
+        "cognition.engineering.python.emit" => python_source::emit(request),
+        "cognition.engineering.construct" | "cognition.engineering.repair" => {
+            let state = start_search(request, operation.ends_with("repair"))?;
+            resume_search(&state, request.get("grant").unwrap_or(&Value::Null), cancel)
+        },
+        "cognition.engineering.resume" => resume_search(required(request, "checkpoint")?, request.get("grant").unwrap_or(&Value::Null), cancel),
+        "cognition.engineering.refine" => search::refine(request),
+        "cognition.engineering.evaluate" => {
+            let state = start_evaluation(request)?;
+            resume_evaluation(&state, request.get("grant").unwrap_or(&Value::Null), cancel)
+        },
+        "cognition.engineering.evaluate.resume" => resume_evaluation(required(request, "checkpoint")?, request.get("grant").unwrap_or(&Value::Null), cancel),
+        "cognition.engineering.discriminate" => evaluation::discriminate(request, cancel),
+        _ => Err("E_OPERATION: unknown engineering cognition operation".into())
+    }
+}
+
+#[cfg(test)]
+mod tests;

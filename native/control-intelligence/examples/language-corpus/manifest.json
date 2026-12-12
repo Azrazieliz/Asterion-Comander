@@ -1,0 +1,74 @@
+{
+  "schema": "asterion.control.linguistic-corpus-evidence/1",
+  "sources": [
+    {
+      "file": "en-dev.conllu",
+      "language": "en",
+      "partition": "fit",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu",
+      "sourceUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu",
+      "sourceSha256": "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+      "upstreamCompleteFileSha256": "ebd876f58675824910a380e1c28145739856a0d595fc44851d577d0e7047f356",
+      "upstreamCompleteFileBytes": 1899904,
+      "originalByteRange": [
+        0,
+        66324
+      ],
+      "selection": "first 40 consecutive sentence blocks; no capability-based filtering",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "Universal Dependencies contributors; original sentence and annotation attribution retained in source comments"
+    },
+    {
+      "file": "en-test.conllu",
+      "language": "en",
+      "partition": "selection",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "upstreamCompleteFileSha256": "5b5df91ca23677345b941dc58d81617753e0d2d8bee12094e2a25cead3c18973",
+      "upstreamCompleteFileBytes": 1901339,
+      "originalByteRange": [
+        0,
+        8807
+      ],
+      "selection": "first 8 consecutive sentence blocks; no capability-based filtering",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "Universal Dependencies contributors; original sentence and annotation attribution retained in source comments"
+    },
+    {
+      "file": "fr-dev.conllu",
+      "language": "fr",
+      "partition": "fit",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu",
+      "sourceUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu",
+      "sourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "upstreamCompleteFileSha256": "09ee12adf242a1555fd9034c1002aefeefdf2fc36772d82f1100ec9130c14861",
+      "upstreamCompleteFileBytes": 2595547,
+      "originalByteRange": [
+        0,
+        70176
+      ],
+      "selection": "first 40 consecutive sentence blocks; no capability-based filtering",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "Universal Dependencies contributors; original sentence and annotation attribution retained in source comments"
+    },
+    {
+      "file": "fr-test.conllu",
+      "language": "fr",
+      "partition": "selection",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+      "sourceUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+      "sourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "upstreamCompleteFileSha256": "3c79747e673809587088e2e3f62927aa050b1b7944eb7d6e7ffc2a2f4a0eb6aa",
+      "upstreamCompleteFileBytes": 729227,
+      "originalByteRange": [
+        0,
+        20094
+      ],
+      "selection": "first 8 consecutive sentence blocks; no capability-based filtering",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "Universal Dependencies contributors; original sentence and annotation attribution retained in source comments"
+    }
+  ],
+  "derivation": "Unmodified contiguous excerpts. These corpora supply syntactic annotations; they do not supply pretrained intelligence or grounded world facts."
+}
