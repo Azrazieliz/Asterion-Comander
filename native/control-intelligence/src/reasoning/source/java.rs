@@ -3,6 +3,7 @@
 //! Interval checks happen in Java evaluation order on reachable paths only.
 //! No input is handed to javac, a shell, reflection, or a class loader.
 mod extrema;
+mod helpers;
 use super::{text, Symbol, Token};
 use crate::{
     evolution::{lowering, Domain, Expr, Meter, SAFE},
@@ -92,10 +93,20 @@ enum Op {
     Max,
     ShiftLeft,
 }
+struct Site {
+    line: usize,
+    byte: usize,
+}
+impl Site {
+    fn locate(&self, detail: &str) -> String {
+        format!("{detail} at Java line {} byte {}", self.line, self.byte)
+    }
+}
 enum Form {
     Literal(i64),
     Name(String),
-    Binary(Op, Box<Node>, Box<Node>),
+    Binary(Op, Site, Box<Node>, Box<Node>),
+    Call(std::rc::Rc<helpers::Helper>, Vec<Node>),
 }
 struct Node {
     form: Form,
@@ -110,7 +121,7 @@ impl Node {
             depth: 1,
         }
     }
-    fn binary(op: Op, a: Self, b: Self) -> Result<Self> {
+    fn binary(op: Op, a: Self, b: Self, token: &Token) -> Result<Self> {
         let depth = 1 + a.depth.max(b.depth);
         if depth > MAX_DEPTH {
             return Err("E_RESOURCE: arithmetic syntax nesting".into());
@@ -122,7 +133,15 @@ impl Node {
             } else {
                 a.ty.max(b.ty)
             },
-            form: Form::Binary(op, Box::new(a), Box::new(b)),
+            form: Form::Binary(
+                op,
+                Site {
+                    line: token.line,
+                    byte: token.byte,
+                },
+                Box::new(a),
+                Box::new(b),
+            ),
             depth,
         })
     }
@@ -137,13 +156,16 @@ enum Statement {
     },
     Return(Node),
 }
-struct Parser<'a> {
+struct Parser<'a, 'b> {
+    owner: &'a Symbol,
+    resolver: &'b mut helpers::Resolver<'a>,
+    stack: usize,
     t: &'a [Token],
     at: usize,
     returns: Ty,
     names: BTreeMap<String, Ty>,
 }
-impl<'a> Parser<'a> {
+impl<'a> Parser<'a, '_> {
     fn peek(&self) -> &'a str {
         self.t.get(self.at).map_or("", |t| t.word.as_str())
     }
@@ -224,7 +246,7 @@ impl<'a> Parser<'a> {
         Ok(Node::literal(n, ty))
     }
     fn expr(&mut self, precedence: u8, depth: usize) -> Result<Node> {
-        if depth > MAX_DEPTH {
+        if self.stack + depth > MAX_DEPTH {
             return Err("E_RESOURCE: nested Java expression".into());
         }
         let first = self.take()?;
@@ -234,7 +256,12 @@ impl<'a> Parser<'a> {
                 self.need(")")?;
                 v
             }
-            "-" => Node::binary(Op::Sub, Node::literal(0, Ty::Int), self.expr(3, depth + 1)?)?,
+            "-" => Node::binary(
+                Op::Sub,
+                Node::literal(0, Ty::Int),
+                self.expr(3, depth + 1)?,
+                first,
+            )?,
             "Math" => {
                 self.need(".")?;
                 let op = match self.take()?.word.as_str() {
@@ -250,9 +277,24 @@ impl<'a> Parser<'a> {
                 self.need(",")?;
                 let b = self.expr(0, depth + 1)?;
                 self.need(")")?;
-                Node::binary(op, a, b)?
+                Node::binary(op, a, b, first)?
             }
             _ if first.word.as_bytes()[0].is_ascii_digit() => self.number(first)?,
+            _ if first.identifier && self.peek() == "(" => {
+                self.need("(")?;
+                let mut args = Vec::new();
+                if !self.eat(")") {
+                    loop {
+                        args.push(self.expr(0, depth + 1)?);
+                        if self.eat(")") {
+                            break;
+                        }
+                        self.need(",")?;
+                    }
+                }
+                self.resolver
+                    .call(self.owner, first, args, self.stack + depth + 1)?
+            }
             name if first.identifier => {
                 let ty = *self
                     .names
@@ -284,8 +326,9 @@ impl<'a> Parser<'a> {
             if rank < precedence {
                 break;
             }
+            let site = &self.t[self.at];
             self.at += if matches!(op, Op::ShiftLeft) { 2 } else { 1 };
-            value = Node::binary(op, value, self.expr(rank + 1, depth + 1)?)?;
+            value = Node::binary(op, value, self.expr(rank + 1, depth + 1)?, site)?;
         }
         Ok(value)
     }
@@ -297,21 +340,22 @@ impl<'a> Parser<'a> {
         self.need(";")?;
         Ok(term)
     }
-    fn parse(&mut self) -> Result<(BTreeMap<String, Ty>, Vec<Statement>)> {
+    fn parse(&mut self) -> Result<(Vec<(String, Ty)>, Vec<Statement>)> {
         self.need("(")?;
+        let mut params = Vec::new();
         if !self.eat(")") {
             loop {
                 self.eat("final");
                 let ty = Ty::parse(&self.take()?.word)?;
                 let name = self.take()?.word.clone();
-                self.declare(ty, name)?;
+                self.declare(ty, name.clone())?;
+                params.push((name, ty));
                 if self.eat(")") {
                     break;
                 }
                 self.need(",")?;
             }
         }
-        let params = self.names.clone();
         self.need("{")?;
         let mut body = Vec::new();
         loop {
@@ -416,7 +460,31 @@ impl Context<'_, '_> {
                 }
                 Ok(v)
             }
-            Form::Binary(op, a, b) => {
+            Form::Call(helper, args) => {
+                // Evaluate all arguments in the caller, left to right, even
+                // those unused by the callee. Do not capture caller locals.
+                let mut locals = BTreeMap::new();
+                for (arg, (name, _)) in args.iter().zip(&helper.params) {
+                    locals.insert(name.clone(), self.eval(arg)?);
+                }
+                let previous = std::mem::replace(&mut self.values, locals);
+                for statement in &helper.body {
+                    match statement {
+                        Statement::Local(name, term) => {
+                            let v = self.eval(term)?;
+                            self.values.insert(name.clone(), v);
+                        }
+                        Statement::Return(answer) => {
+                            let value = self.eval(answer);
+                            self.values = previous;
+                            return value;
+                        }
+                        Statement::Guard { .. } => return Err(UNSUPPORTED.into()),
+                    }
+                }
+                Err("E_SOURCE: missing helper return".into())
+            }
+            Form::Binary(op, site, a, b) => {
                 let a = self.eval(a)?;
                 let b = self.eval(b)?;
                 if matches!(op, Op::Min | Op::Max) {
@@ -428,7 +496,7 @@ impl Context<'_, '_> {
                     };
                     let distance = value & if node.ty == Ty::Long { 63 } else { 31 };
                     if distance > 52 {
-                        return Err("E_RANGE: shift scale exceeds WP09 safe integers".into());
+                        return Err(site.locate("E_RANGE: shift scale exceeds WP09 safe integers"));
                     }
                     // Range admission below rejects shifts that would rely
                     // on discarded Java high bits, even for long operands.
@@ -449,17 +517,19 @@ impl Context<'_, '_> {
                     Op::Min | Op::Max => unreachable!("checked above"),
                     Op::Quot => {
                         if !matches!(b.expr, Expr::Const { value } if value > 0) {
-                            return Err(
-                                "E_DOMAIN: require positive constant divisor after specialization"
-                                    .into(),
-                            );
+                            return Err(site.locate(
+                                "E_DOMAIN: require positive constant divisor after specialization",
+                            ));
                         }
                         [al / bl, ah / bl]
                     }
                 };
                 // Even if a later operation widens to long or discards the
                 // local, an int product must first fit its original Java type.
-                let extent = node.ty.check(lo, hi)?;
+                let extent = node
+                    .ty
+                    .check(lo, hi)
+                    .map_err(|detail| site.locate(&detail))?;
                 if matches!(a.expr, Expr::Const { .. }) && matches!(b.expr, Expr::Const { .. }) {
                     return Ok(Evaluated::number(extent[0]));
                 }
@@ -568,44 +638,24 @@ pub(super) fn lower(
     if matches.next().is_some() {
         return Err("E_AMBIGUOUS: target Java method must be unique".into());
     }
-    let i = symbol.index;
-    if i < 2 || tokens[i - 2].word != "static" {
-        return Err("E_UNSUPPORTED: direct static int/long method required".into());
-    }
-    let mut start = i - 2;
-    if start > 0
-        && matches!(
-            tokens[start - 1].word.as_str(),
-            "public" | "private" | "protected"
-        )
-    {
-        start -= 1;
-    }
-    // Even an otherwise arithmetic synchronized method has observable
-    // synchronization semantics. Never silently discard method modifiers.
-    if start > 0 && !matches!(tokens[start - 1].word.as_str(), "{" | "}" | ";") {
-        return Err("E_UNSUPPORTED: method modifier or annotation".into());
-    }
-    let returns = Ty::parse(&tokens[i - 1].word)?;
-    let method = &tokens[i + 1..=symbol.end];
-    if method.windows(2).any(|p| {
-        p[0].end == p[1].byte && p[0].word == p[1].word && matches!(p[0].word.as_str(), "+" | "-")
-    }) {
-        return Err("E_UNSUPPORTED: Java mutation is not pure".into());
-    }
-    if method.iter().any(|t| t.word == "Math")
-        && tokens
-            .iter()
-            .enumerate()
-            .any(|(i, t)| t.word == "Math" && tokens.get(i + 1).is_none_or(|next| next.word != "."))
+    // Do this once per source unit, not once per referenced helper.
+    if tokens
+        .iter()
+        .enumerate()
+        .any(|(i, t)| t.word == "Math" && tokens.get(i + 1).is_none_or(|next| next.word != "."))
     {
         return Err("E_AMBIGUOUS: cannot resolve potentially shadowed Math".into());
     }
+    let (start, returns, method) = helpers::header(tokens, symbol)?;
+    let mut resolver = helpers::Resolver::new(tokens, symbols, symbol);
     let mut meter = Meter::new(grant(q, "maximumWork", 5_000_000)?, cancel)?;
     meter.charge(source.len() as u64)?;
     let mut parser = Parser {
         t: method,
         at: 0,
+        owner: symbol,
+        resolver: &mut resolver,
+        stack: 0,
         returns,
         names: BTreeMap::new(),
     };
@@ -621,7 +671,7 @@ pub(super) fn lower(
     }
     let mut values = BTreeMap::new();
     let mut signature = json!({});
-    for (name, &ty) in &params {
+    for (name, ty) in &params {
         signature[name] = json!(ty.name());
         let v = match (domain.get(name), constants.get(name)) {
             (Some(&[lo, hi]), None) => Evaluated {
@@ -648,9 +698,10 @@ pub(super) fn lower(
     let expr = context.program(body)?;
     let mut result = lowering::check(q, &expr, &domain, &mut meter)?;
     result["sourceFileSha256"] = json!(hash(source.as_bytes()));
-    result["method"] = json!({"name":name,"symbol":symbol.id,"line":tokens[i].line,
+    result["method"] = json!({"name":name,"symbol":symbol.id,"line":tokens[symbol.index].line,
         "byteStart":tokens[start].byte,"byteEnd":tokens[symbol.end].end,"returnType":returns.name()});
     result["parameters"] = signature;
+    result["resolvedCalls"] = Value::Array(resolver.calls);
     result["bindings"] = bindings;
     result["assumptions"]=json!(["Well-formed Java compilation unit; Math resolves to java.lang.Math.",
         "Pure static int/long arithmetic only. No external call resolution, class initialization, or JVM execution."]);

@@ -63,7 +63,7 @@ def test_local_library_filter_only_returns_an_admitted_exact_url_for_row_actions
     assert "new BrowserNavigationPolicy.SavedPageFilter(search.getText().toString())" in rows
     assert 'String url=filter.matchingUrl(entry.optString("url",START),entry.optString("title",""));' in rows
     assert rows.index("if(START.equals(url))continue;") < rows.index("matched++;")
-    assert "openSavedPage(url)" in rows and "editBookmark(url,name)" in rows
+    assert "openSavedPage(url)" in rows and "editBookmarkFromLibrary(url,name,dialog,search,scroll,this)" in rows
     assert "confirmRemoveSavedPage(key,url,name,entry," in rows
     assert "searchPrefix()" not in rows and "navigate(" not in rows
 
@@ -73,7 +73,8 @@ def test_remove_history_confirms_the_exact_route_and_returns_to_the_existing_fil
     rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory()")
     assert "search.setSaveEnabled(false)" in rows
     manage = area(rows, 'TextView manage=control(bookmarks?', "manage.setContentDescription(")
-    assert "if(bookmarks){dialog.dismiss();editBookmark(url,name);}" in manage
+    assert "if(bookmarks)editBookmarkFromLibrary(url,name,dialog,search,scroll,this);" in manage
+    assert "dialog.dismiss()" not in manage.split("else confirmRemoveSavedPage", 1)[0]
     assert "else confirmRemoveSavedPage(key,url,name,entry," in manage
     assert "if(!dialog.isShowing())return;" in manage and "else run();" in manage
     remove = area(source, "private void confirmRemoveSavedPage(", "private static int selectedHistoryVisit(")
@@ -193,6 +194,74 @@ class BookmarkSelection {
         edit.check(new JSONArray().put(first).put(first),C,false);
         first.put("title","Updated elsewhere");
         edit.check(both,C,false);
+    }
+}
+""")
+
+
+def test_edit_returns_focus_and_position_only_to_the_live_unchanged_bookmarks_filter(tmp_path):
+    source = SRC.read_text(encoding="utf-8")
+    editor = area(source, "private void editBookmark(", "private void editBookmarkFromLibrary(")
+    assert 'editBookmark(original,name,null);' in editor
+    assert 'resumeList==null?()->showEntryList("bookmarks","Saved bookmarks"):resumeList' in editor
+    assert 'setNegativeButton("Cancel",(d,w)->refresh.run())' in editor
+    assert 'dialog.setOnCancelListener(ignored->resumeList.run())' in editor
+    assert '"bookmarks",original,name,null,refresh)' in editor
+    assert "refresh.run();" in editor.split('notice("Bookmark updated");', 1)[1]
+    start = source.index("private void editBookmarkFromLibrary(")
+    resume = source[start:source.index("/** Policy changes", start)]
+    assert "browserPrefs" not in resume and "showEntryList(" not in resume
+    run_json_fixture(tmp_path, "BookmarkFocus", """
+class BookmarkFocus {
+    Runnable resume,queued;
+    int redraws=0;
+    String privateProfile;
+    BookmarkFocus current(){return this;}
+    void editBookmark(String url,String title,Runnable done){resume=done;}
+    class AlertDialog {
+        boolean visible=true;
+        boolean isShowing(){return visible;}
+        void dismiss(){visible=false;}
+    }
+    class EditText {
+        String text="reader book";
+        boolean active;
+        int a=2,b=7;
+        String getText(){return text;}
+        boolean hasFocus(){return active;}
+        void requestFocus(){active=true;}
+        int getSelectionStart(){return a;}
+        int getSelectionEnd(){return b;}
+        int length(){return text.length();}
+        void setSelection(int start,int end){a=start;b=end;}
+    }
+    class ScrollView {
+        int y=240;
+        int getScrollY(){return y;}
+        void post(Runnable action){queued=action;}
+        void scrollTo(int x,int value){y=value;}
+    }
+""" + resume + """
+    void check(String mode){
+        AlertDialog dialog=new AlertDialog();EditText input=new EditText();ScrollView scroll=new ScrollView();
+        boolean focused=!mode.equals("passive");input.active=focused;
+        editBookmarkFromLibrary("https://reader.example.test/book","Book",dialog,input,scroll,()->redraws++);
+        input.active=false;input.a=input.b=scroll.y=0;
+        if(mode.equals("closed"))dialog.dismiss();
+        if(mode.equals("private"))privateProfile="private";
+        resume.run();
+        if(mode.equals("retyped"))input.text="new";
+        if(mode.equals("later"))dialog.dismiss();
+        if(queued!=null)queued.run();
+        boolean restore=mode.equals("focused")||mode.equals("passive");
+        boolean detached=mode.equals("private")||mode.equals("closed");
+        if(redraws!=(detached?0:1)||input.active!=(restore&&focused)||input.a!=(restore?2:0)||
+           input.b!=(restore?7:0)||scroll.y!=(restore?240:0)||detached&&dialog.visible)
+            throw new AssertionError(mode);
+    }
+    public static void main(String[] args){
+        for(String mode:new String[]{"focused","passive","closed","private","retyped","later"})
+            new BookmarkFocus().check(mode);
     }
 }
 """)

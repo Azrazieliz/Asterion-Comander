@@ -31,7 +31,7 @@ public class View {
     protected void onDraw(android.graphics.Canvas c){}
 }""",
     "android/graphics/Color.java": "package android.graphics; public class Color {public static final int WHITE=-1;}",
-    "android/graphics/Shader.java": "package android.graphics; public class Shader {public enum TileMode {CLAMP}}",
+    "android/graphics/Shader.java": "package android.graphics; public class Shader {public static int created; public Shader(){created++;} public enum TileMode {CLAMP}}",
     "android/graphics/RadialGradient.java": """package android.graphics;
 public class RadialGradient extends Shader {public RadialGradient(float x,float y,float r,int[] c,float[] p,TileMode t){}}""",
     "android/graphics/LinearGradient.java": """package android.graphics;

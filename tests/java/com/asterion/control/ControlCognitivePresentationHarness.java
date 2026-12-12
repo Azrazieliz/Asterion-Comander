@@ -62,7 +62,66 @@ public final class ControlCognitivePresentationHarness {
         require(ControlCognitivePresentation.render(result).startsWith("Counterfactual scenario"),
             "An isolated branch was presented as the base result");
     }
+    private static void blockedResults()throws Exception{
+        String reason="A withheld source-domain observation is still required";
+        JSONObject task=new JSONObject().put("ok",true).put("blocked",true).put("objectiveComplete",false)
+            .put("blockKind","independent_evidence").put("competence_acquired",false).put("reason",reason)
+            .put("source","retained candidate ".repeat(100))
+            .put("verification",new JSONObject().put("validation_passed",false).put("observed_counterexample",17));
+        String original=task.toString(),text=ControlCognitivePresentation.render(task,1200);
+        require(text!=null&&text.startsWith("Objective blocked")&&text.contains(reason)&&
+            text.indexOf("Observed counterexample: 17")>text.indexOf(reason)&&!text.contains("retained candidate"),
+            "Returned computation obscured the blocker or counterexample");
+        require(original.equals(task.toString()),"Blocked summary mutated retained evidence");
+        String estimate="340282366920938463463374607431768211200";
+        JSONObject nativeResult=new JSONObject().put("schema","asterion.control.induction-result/1")
+            .put("status","resource_blocked").put("candidate_constructed",false)
+            .put("reason","feature-matrix admission exceeds the host memory grant")
+            .put("estimated_matrix_bytes",estimate).put("memory_grant",9007199254740993L);
+        text=ControlCognitivePresentation.render(nativeResult);
+        require(text!=null&&text.startsWith("Computation blocked")&&text.contains("Estimated working memory: "+estimate+" bytes")&&
+            text.contains("Memory grant: 9007199254740993 bytes"),"Estimate or memory grant lost precision");
+        task.remove("verification");
+        task.put("status","qualification_blocked").put("synthesis",nativeResult);
+        text=ControlCognitivePresentation.render(new JSONObject().put("ok",true).put("result",task));
+        require(text.startsWith("Objective blocked")&&text.indexOf("feature-matrix admission")>text.indexOf(reason)&&
+            text.contains(estimate),"Outer blocker or nested reason was lost");
+        task.put("result",new JSONObject().put("schema","asterion.control.exact-linear-result/1").put("status","unique"));
+        require(ControlCognitivePresentation.render(task).startsWith("Objective blocked"),
+            "A nested result superseded its blocked objective");
+        int cutoff=text.indexOf(estimate)+12;
+        String limited=ControlCognitivePresentation.render(task,cutoff);
+        require(limited.length()<=cutoff&&!limited.contains(estimate.substring(0,12))&&limited.contains("complete evidence"),
+            "A clipped byte count was presented as a smaller estimate");
+        nativeResult.remove("estimated_matrix_bytes");
+        nativeResult.put("memory_grant",1.8446744073709552E19);
+        text=ControlCognitivePresentation.render(nativeResult);
+        require(!text.contains("Estimated working memory:")&&text.contains("Memory grant: exact byte count unavailable"),
+            "Absent or floating counters were shown as exact byte counts");
+        nativeResult.put("status","candidate_constructed").put("candidate_constructed",true);
+        require(ControlCognitivePresentation.render(nativeResult)==null,"Unrelated result was treated as blocked");
+        nativeResult.remove("reason");nativeResult.remove("memory_grant");
+        JSONObject checks=new JSONObject().put("validation_passed",false).put("validation_status","unexecuted");
+        nativeResult.put("verification",checks);
+        require(ControlCognitivePresentation.render(task).contains("Validation was not run."),
+            "Missing validation was mistaken for a failed check");
+        nativeResult.put("status","candidate_rejected");checks.put("validation_status","failed");
+        require(ControlCognitivePresentation.render(task).contains("Validation failed."),
+            "A rejected candidate lost its failed validation");
+        task.remove("reason");task.put("status","validated_source_only");
+        nativeResult.put("status","candidate_constructed");
+        checks.put("validation_status","passed").put("validation_passed","true");
+        require(!ControlCognitivePresentation.render(task).contains("passed validation"),
+            "Untyped validation promoted to success");
+        checks.put("validation_passed",true);
+        text=ControlCognitivePresentation.render(task);
+        require(text.startsWith("Objective blocked")&&text.contains("source passed validation")&&
+            text.contains("Independent evidence"),"Source-only validation was lost or treated as acquisition");
+        require(ControlCognitivePresentation.render(new JSONObject().put("ok",false).put("result",task.opt("result")))==null,
+            "A failed response displayed the nested result as successful");
+    }
     public static void main(String[] args)throws Exception{
+        blockedResults();
         hypothesisLabels();
         JSONObject unique=new JSONObject().put("schema","asterion.control.exact-linear-result/1").put("status","unique").put("names",new JSONArray().put("voltage").put("current")).put("particular",new JSONArray().put("31/7").put("-2/9"));
         String text=ControlCognitivePresentation.render(unique);require(text.contains("voltage = 31/7")&&text.contains("current = -2/9"),"Exact values lost their variable identity");require(!text.contains("independently"),"Absent verification was invented");

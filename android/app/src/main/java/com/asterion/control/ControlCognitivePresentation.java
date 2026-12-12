@@ -10,8 +10,14 @@ public final class ControlCognitivePresentation {
     /** Returns null when the caller's general structured presentation is needed. */
     public static String render(Object value,int maxChars){
         if(!(value instanceof JSONObject))return null;JSONObject result=(JSONObject)value;
-        if(result.has("ok")&&result.optJSONObject("result")!=null)result=result.optJSONObject("result");
+        // A task can return successfully while its objective remains blocked.
+        // Do not unwrap a partial payload ahead of the task's own receipt.
+        if(Boolean.TRUE.equals(result.opt("ok"))&&!Boolean.TRUE.equals(result.opt("blocked"))&&
+            result.optJSONObject("result")!=null)result=result.optJSONObject("result");
         String schema=result.optString("schema");int budget=Math.max(0,maxChars);
+        boolean objective=Boolean.TRUE.equals(result.opt("blocked"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&
+            Boolean.FALSE.equals(result.opt("competence_acquired"))&&"independent_evidence".equals(result.opt("blockKind"));
+        if(objective||resourceBlocked(result))return blocked(result,objective,budget);
         if(schema.equals("asterion.control.exact-linear-result/1"))return linear(result,budget);
         if(schema.equals("asterion.control.grounded-reasoning/1"))return reasoning(result,budget);
         if(schema.equals("asterion.control.source-structure/1"))return source(result,Math.max(256,budget));return null;
@@ -20,6 +26,52 @@ public final class ControlCognitivePresentation {
         if(out.length()<=budget)return out.toString();
         if(budget<MORE.length())return budget==0?"":"…";
         return out.substring(0,complete)+MORE;
+    }
+    private static boolean resourceBlocked(JSONObject value){
+        return value!=null&&"asterion.control.induction-result/1".equals(value.opt("schema"))&&
+            "resource_blocked".equals(value.opt("status"))&&Boolean.FALSE.equals(value.opt("candidate_constructed"));
+    }
+    private static String byteCount(JSONObject resource,String field,String label){
+        if(resource==null||resource.isNull(field))return null;
+        Object raw=resource.opt(field);
+        String value=raw instanceof String||raw instanceof Number?raw.toString():"";
+        return label+(value.matches("[0-9]+")?value+" bytes":"exact byte count unavailable");
+    }
+    private static String validationSummary(JSONObject result,JSONObject synthesis){
+        JSONObject checks=synthesis==null?null:synthesis.optJSONObject("verification");
+        if(checks==null)return null;
+        Object passed=checks.opt("validation_passed");
+        if(Boolean.TRUE.equals(passed)&&"validated_source_only".equals(result.opt("status")))
+            return "The source passed validation.";
+        if(Boolean.FALSE.equals(passed)){
+            if("unexecuted".equals(checks.opt("validation_status")))return "Validation was not run.";
+            if("failed".equals(checks.opt("validation_status")))return "Validation failed.";
+        }
+        return null;
+    }
+    private static String blocked(JSONObject result,boolean objective,int budget){
+        JSONObject synthesis=objective?result.optJSONObject("synthesis"):result;
+        JSONObject resource=resourceBlocked(synthesis)?synthesis:null;
+        JSONObject verification=result.optJSONObject("verification");
+        Object example=verification==null?null:verification.opt("observed_counterexample");
+        String[] lines={
+            objective?"Objective blocked. No operational capability was acquired.":"Computation blocked. No candidate was constructed.",
+            result.opt("reason") instanceof String reason&&!reason.isBlank()?reason:
+                objective?"Independent evidence is still required.":null,
+            objective&&resource!=null&&resource.opt("reason") instanceof String cause?cause:null,
+            objective?validationSummary(result,synthesis):null,
+            example instanceof Number||example instanceof String?"Observed counterexample: "+example:null,
+            byteCount(resource,"estimated_matrix_bytes","Estimated working memory: "),
+            byteCount(resource,"memory_grant","Memory grant: ")
+        };
+        StringBuilder out=new StringBuilder();int complete=0;
+        for(String line:lines){
+            if(line==null||line.isBlank())continue;
+            out.append(line).append('\n');
+            if(out.length()<=budget-MORE.length())complete=out.length();
+            if(out.length()>budget)break;
+        }
+        return preview(out,budget,complete);
     }
     private static String linear(JSONObject result,int budget){
         // The caller also trims previews by character count. Never hand it a

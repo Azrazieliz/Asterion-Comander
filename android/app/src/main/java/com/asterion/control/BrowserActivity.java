@@ -2470,7 +2470,7 @@ public final class BrowserActivity extends Activity {
                         View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{dialog.dismiss();openSavedPage(url);});
                         item.addView(open,new LinearLayout.LayoutParams(0,-2,1));
                         TextView manage=control(bookmarks?"Edit":"Remove",()->{
-                            if(bookmarks){dialog.dismiss();editBookmark(url,name);}
+                            if(bookmarks)editBookmarkFromLibrary(url,name,dialog,search,scroll,this);
                             else confirmRemoveSavedPage(key,url,name,entry,()->{
                                 if(!dialog.isShowing())return;
                                 if(current()!=null&&current().privateProfile!=null)dialog.dismiss();else run();
@@ -2555,7 +2555,11 @@ public final class BrowserActivity extends Activity {
         return found;
     }
     private void editBookmark(String original,String name){
+        editBookmark(original,name,null);
+    }
+    private void editBookmark(String original,String name,Runnable resumeList){
         if(current()!=null&&current().privateProfile!=null)return;
+        Runnable refresh=resumeList==null?()->showEntryList("bookmarks","Saved bookmarks"):resumeList;
         LinearLayout fields=browserActionPanel();
         add(fields,label("Bookmark name",13,DesignSystem.MUTED,true));
         EditText title=new EditText(this);title.setSingleLine(true);title.setText(name);add(fields,title);
@@ -2564,8 +2568,9 @@ public final class BrowserActivity extends Activity {
         link.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);add(fields,link);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Edit bookmark").setView(fields)
             .setPositiveButton("Save",null).setNeutralButton("Remove",(d,w)->confirmRemoveSavedPage(
-                "bookmarks",original,name,null,()->showEntryList("bookmarks","Saved bookmarks")))
-            .setNegativeButton("Cancel",(d,w)->showEntryList("bookmarks","Saved bookmarks")).create();
+                "bookmarks",original,name,null,refresh))
+            .setNegativeButton("Cancel",(d,w)->refresh.run()).create();
+        if(resumeList!=null)dialog.setOnCancelListener(ignored->resumeList.run());
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
             String raw=link.getText().toString().strip();
             if(current()!=null&&current().privateProfile!=null){notice("Switch to a regular tab first.");return;}
@@ -2599,10 +2604,30 @@ public final class BrowserActivity extends Activity {
                 if(encoded==null||!browserPrefs.edit().putString("bookmarks",encoded).commit())throw new IllegalStateException();
                 dialog.dismiss();notice("Bookmark updated");
                 if(current()!=null&&START.equals(current().pageUrl))showTab(active);
-                showEntryList("bookmarks","Saved bookmarks");
+                refresh.run();
             }catch(Exception invalid){notice("Unable to update bookmark");}
         }));
         dialog.show();
+    }
+    /** Edit over the existing library. The filter belongs only to that
+     * dialog, never to the browser session or to a later library window. */
+    private void editBookmarkFromLibrary(String url,String name,AlertDialog library,EditText search,
+            ScrollView scroll,Runnable redraw){
+        String filter=search.getText().toString();
+        int anchor=search.getSelectionStart(),extent=search.getSelectionEnd(),position=scroll.getScrollY();
+        boolean focused=search.hasFocus();
+        editBookmark(url,name,()->{
+            if(!library.isShowing())return;
+            if(current()!=null&&current().privateProfile!=null){library.dismiss();return;}
+            redraw.run();
+            scroll.post(()->{
+                if(!library.isShowing()||!filter.contentEquals(search.getText()))return;
+                if(current()!=null&&current().privateProfile!=null){library.dismiss();return;}
+                if(focused)search.requestFocus();
+                if(anchor>=0&&extent>=0)search.setSelection(Math.min(anchor,search.length()),Math.min(extent,search.length()));
+                scroll.scrollTo(0,position);
+            });
+        });
     }
     /** Policy changes must reach existing documents, not just future reloads.
      * Do not reload other tabs (or repeat an outstanding form submission). */

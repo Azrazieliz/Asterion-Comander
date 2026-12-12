@@ -294,3 +294,118 @@ fn eager_arguments_and_java_shift_width_cannot_be_optimized_away() {
     assert!(dispatch(method("return Math.max(x*x,7);", json!({"x":[-10,10]}))).is_err());
     assert!(dispatch(method("return 1<<x;", json!({"x":[0,7]}))).is_err());
 }
+
+#[test]
+fn same_class_static_pure_calls_compose_with_lexical_scope_and_argument_order() {
+    let source = r#"
+    final class Calculator {
+        static long schedule(long now,int interval){
+            long z=9;
+            if(interval<1) return now;
+            return difference(now,period(interval)) + difference(z,period(interval));
+        }
+        private static long difference(long z,long a){return Math.subtractExact(z,a);}
+        private static long period(int z){
+            long now=minutes(z,60000L);
+            return now;
+        }
+        private static long minutes(int z,long a){return z*a;}
+    }"#;
+    let semantic = semantics(target(
+        source,
+        "schedule",
+        json!({"now":[0,999999],"interval":[0,525600]}),
+        json!({}),
+    ));
+    let edges = semantic["resolvedCalls"].as_array().unwrap();
+    // Call sites, not expanded copies of the shared helper body.
+    assert_eq!(edges.len(), 5);
+    assert_eq!(edges.iter().filter(|e| e["method"] == "minutes").count(), 1);
+    assert!(
+        edges
+            .iter()
+            .all(|e| e["resolution"] == "private_static_same_class"
+                && e["line"].as_u64().unwrap() > 0)
+    );
+    for row in semantic["checks"].as_array().unwrap() {
+        let now = row["inputs"]["now"].as_i64().unwrap();
+        let minutes = row["inputs"]["interval"].as_i64().unwrap();
+        let expected = if minutes < 1 {
+            now
+        } else {
+            now - 2 * minutes * 60000 + 9
+        };
+        assert_eq!(row["actual"], expected);
+    }
+    assert_eq!(semantic["evolutionCompatible"], true);
+}
+
+#[test]
+fn helper_arguments_are_eager_but_call_sites_on_dead_paths_are_not() {
+    let code = |body: &str| {
+        format!("class A{{ static long compute(int x){{{body}}} private static long keep(long safe,long unused){{return safe;}} }}")
+    };
+    let domain = json!({"x":[100000,500000]});
+    let bad = target(
+        &code("return keep(0,x*60000);"),
+        "compute",
+        domain.clone(),
+        json!({}),
+    );
+    assert!(dispatch(bad).unwrap_err().contains("E_RANGE"));
+    let good = target(
+        &code("if(x<500001)return 5;return keep(0,x*60000);"),
+        "compute",
+        domain,
+        json!({}),
+    );
+    let semantic = semantics(good);
+    assert!(semantic["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["actual"] == 5));
+}
+
+#[test]
+fn unresolved_dynamic_recursive_and_ill_typed_helpers_fail_closed() {
+    let q = |defs: &str| {
+        target(
+            &format!("class A{{static long compute(int x){{return helper(x);}} {defs} }}"),
+            "compute",
+            json!({"x":[1,3]}),
+            json!({}),
+        )
+    };
+    for defs in [
+        "private long helper(int n){return n;}",
+        "private static long helper(int n,int m){return n;}",
+        "static long helper(int n){return n;}",
+        "private static long helper(int n){return helper(n);}",
+        "private static long helper(int n){return other(n);} private static long other(int x){return helper(x);}",
+        "private static long helper(int n){return n;} private static long helper(long n){return n+1;}",
+        "private static long helper(int n){return x+n;}",
+        "private static long helper(int n){return unknown(n);}",
+        "private static long helper(int n){return n++;}",
+        "private static long helper(int n){return narrow(3L);} private static long narrow(int x){return x;}",
+        "class Other{private static long helper(int n){return n;}}",
+    ]{
+        assert!(dispatch(q(defs)).is_err(),"{defs}");
+    }
+}
+
+#[test]
+fn report_exact_utf8_operator_site_of_a_range_failure_inside_a_called_method() {
+    let source="class Time {\n// échelle 🕓\nstatic long deadline(int x){return convert(x);}\nprivate static long convert(int n){return n*60000;}\n}";
+    let query = |text: &str| target(text, "deadline", json!({"x":[1,525600]}), json!({}));
+    let failure = dispatch(query(source)).unwrap_err();
+    assert!(failure.starts_with("E_RANGE"));
+    assert!(
+        failure.contains(&format!("Java line 4 byte {}", source.find('*').unwrap())),
+        "{failure}"
+    );
+    let fixed = semantics(query(&source.replace("*60000", "*60000L")));
+    for row in fixed["checks"].as_array().unwrap() {
+        assert_eq!(row["actual"], row["inputs"]["x"].as_i64().unwrap() * 60000);
+    }
+}

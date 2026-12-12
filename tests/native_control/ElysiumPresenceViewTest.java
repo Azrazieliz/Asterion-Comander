@@ -2,6 +2,7 @@ package com.asterion.control;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Shader;
 import android.os.SystemClock;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -214,6 +215,24 @@ public final class ElysiumPresenceViewTest {
         check(quiet.equals(draw(view))&&view.delayed==delayed,"quiet keeps placement live without extra animation");
     }
 
+    private static void renderingResources(JSONObject affect) {
+        int initial=Shader.created;
+        ElysiumPresenceView view=new ElysiumPresenceView(new Context());
+        view.bind(affect,false,false);
+        view.onDraw(new Canvas());
+        int first=Shader.created-initial;
+        check(first==3,"expected aura, outfit and face gradients");
+        for(int i=1;i<120;i++){
+            SystemClock.now+=16;
+            view.dragResponse(i,-i,Math.min(56,i),-Math.min(40,i));
+            view.onDraw(new Canvas());
+        }
+        check(Shader.created==initial+first,"120 draws created "+(Shader.created-initial)+" gradients");
+        ElysiumPresenceView second=new ElysiumPresenceView(new Context());
+        second.bind(affect,true,true);second.onDraw(new Canvas());
+        check(Shader.created==initial+2*first,"each surface owns its own shader resources");
+    }
+
     public static void main(String[] args) throws Exception {
         KeyGenerator generator=KeyGenerator.getInstance("AES");
         generator.init(256);
@@ -241,6 +260,7 @@ public final class ElysiumPresenceViewTest {
         temperament(store,directory,key);
         context(affect);
         balance(affect);
+        renderingResources(affect);
         mapping();
         channels(affect);
         lifecycle(snapshot,changed);
