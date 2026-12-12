@@ -50,6 +50,7 @@ public final class ControlCognitionActivity extends Activity {
     private TextView nativeBadge,subtitle,notice;
     private ElysiumPresenceView presence;
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
+    private WorkRows workRows;
     private SeekBar presenceSize;
     private ElysiumPlacement.SizeEdit sizeEdit;
     private boolean deferredPresence;
@@ -111,7 +112,7 @@ public final class ControlCognitionActivity extends Activity {
     @Override protected void onStop(){
         started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
-        presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
+        workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
         state=new JSONObject();memoryMatches=null;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
@@ -187,6 +188,8 @@ public final class ControlCognitionActivity extends Activity {
     }
 
     private MemoryRead memoryRead(){return new MemoryRead(refreshEpoch.get(),memoryInput.submitted(),memoryProject,memoryLimit,memorySearchPending);}
+    private static final String STATE_ERROR="Current cognitive state could not be read.";
+    private static final String SEARCH_ERROR="The memory search could not be completed.";
     private void refresh(){refresh(false);}
 
     private void refresh(boolean searchOnly){
@@ -201,21 +204,23 @@ public final class ControlCognitionActivity extends Activity {
                 next=searchOnly?previous:runtime.snapshot();
                 if(!searchOnly&&(next==null||next.has("error"))){
                     next=null;
-                    error="Current cognitive state could not be read.";
+                    error=STATE_ERROR;
                     matches=new JSONArray();
                 }else if(read.lookup()){
                     JSONObject result=runtime.execute(read.request());
                     if(result==null||result.has("error")||(result.has("ok")&&!result.optBoolean("ok"))){
                         matches=new JSONArray();
-                        error="The memory search could not be completed.";
+                        error=SEARCH_ERROR;
                     }else matches=memoryRows(result);
                 }
             }catch(Exception failure){
-                error=searchOnly?"The memory search could not be completed.":"Current cognitive state could not be read.";
+                error=searchOnly?SEARCH_ERROR:STATE_ERROR;
                 matches=new JSONArray();
             }
             final JSONObject captured=next==null?new JSONObject():next;
-            final ElysiumPresenceView.Frame frame=ElysiumPresenceView.project(captured);
+            JSONArray tasks=captured.optJSONArray("tasks");
+            final WorkRows rows=new WorkRows(tasks==null?0:tasks.length());
+            final ElysiumPresenceView.Frame frame=ElysiumPresenceView.projectWorkspace(captured,rows::index);
             final JSONArray capturedMatches=matches;
             final String issue=error;
             final boolean removed=next==null||MemoryRead.evidenceRemoved(previous,captured);
@@ -229,10 +234,12 @@ public final class ControlCognitionActivity extends Activity {
                 memorySearchPending=false;
                 if(removed)for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();
                 state=captured;memoryMatches=capturedMatches;
-                if(read.manual()||!issue.isEmpty())showNotice(issue);
+                CharSequence message=notice.getText();
+                if(read.manual()||!issue.isEmpty()||STATE_ERROR.contentEquals(message)||SEARCH_ERROR.contentEquals(message))
+                    showNotice(issue);
                 JSONObject nativeState=state.optJSONObject("native");boolean available=nativeState!=null&&nativeState.optBoolean("available");
                 nativeBadge.setText(available?"Native available":"Native unavailable");nativeBadge.setTextColor(available?DesignSystem.TEAL:DesignSystem.WARNING);
-                presenceFrame=frame;subtitle.setText(frame.headline());
+                workRows=rows;presenceFrame=frame;subtitle.setText(frame.headline());
                 bindPresence();
                 if(binding==MemoryRead.Binding.WORKSPACE)renderBody();
                 else if(binding==MemoryRead.Binding.ROWS)renderMemoryRows();
@@ -240,7 +247,31 @@ public final class ControlCognitionActivity extends Activity {
             });
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){refreshing.set(false);}
     }
-    private JSONArray tasks(){JSONArray list=state.optJSONArray("tasks");return list==null?new JSONArray():list;}
+    /** Build three newest-first chains in the existing worker pass. Keep
+     * only row indices: the current snapshot owns every actual task. */
+    static final class WorkRows {
+        private final int[] older;
+        private final int[] newest={-1,-1,-1};
+        private int size,running;
+        WorkRows(int length){older=new int[length];}
+        void index(int row,String status){
+            int group="running".equals(status)?0:terminal(status)?2:1;
+            older[row]=newest[group];newest[group]=row;
+            if(group==0)running++;
+            size++;
+        }
+        int size(){return size;}
+        int nextLimit(int shown){return shown+Math.min(40,size-shown);}
+        int display(int limit,java.util.function.IntConsumer render){
+            int shown=0;limit=Math.max(running,limit);
+            for(int first:newest){
+                for(int row=first;row>=0&&shown<limit;row=older[row]){
+                    render.accept(row);shown++;
+                }
+            }
+            return shown;
+        }
+    }
     private static boolean terminal(String status){return "completed".equals(status)||"succeeded".equals(status)||"failed".equals(status)||"cancelled".equals(status)||"canceled".equals(status);}
     private void bindPresence(){
         if(presence!=null)presence.bindFrame(presenceFrame,
@@ -268,14 +299,26 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void renderWork(){
         LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(14));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));top.addView(button("+ New work",this::newWork));body.addView(top);
-        body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));gap(body,14);JSONArray tasks=tasks();
+        body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));gap(body,14);
+        WorkRows rows=workRows;
+        if(rows==null){card(card(runtime==null?"Work status unavailable":"Loading work",null));return;}
+        JSONArray tasks=state.optJSONArray("tasks");
+        if(tasks==null||(tasks.length()>0&&rows.size()==0)){
+            LinearLayout unavailable=card("Work status unavailable","The current task list could not be loaded.");
+            if(runtime!=null){
+                gap(unavailable,12);unavailable.addView(button("Refresh work",()->{
+                    if(alive&&started&&rows==workRows&&"Work".equals(tab))refresh();
+                }));
+            }
+            card(unavailable);return;
+        }
         if(tasks.length()==0){LinearLayout empty=card("Room to think","Create a native computational task. Its state, evidence and results stay here across conversations.");gap(empty,12);empty.addView(button("Choose a task",this::newWork));card(empty);return;}
-        ArrayList<JSONObject> ordered=new ArrayList<>();int running=0;
-        for(int i=tasks.length()-1;i>=0;i--){JSONObject task=tasks.optJSONObject(i);if(task!=null&&"running".equals(task.optString("status"))){ordered.add(task);running++;}}
-        for(int i=tasks.length()-1;i>=0;i--){JSONObject task=tasks.optJSONObject(i);if(task!=null&&!"running".equals(task.optString("status"))&&!terminal(task.optString("status")))ordered.add(task);}
-        for(int i=tasks.length()-1;i>=0;i--){JSONObject task=tasks.optJSONObject(i);if(task!=null&&terminal(task.optString("status")))ordered.add(task);}
-        int shown=Math.min(ordered.size(),Math.max(tasksVisible,running));for(int i=0;i<shown;i++)renderTask(ordered.get(i));
-        if(ordered.size()>shown)body.addView(button("Show more work ("+(ordered.size()-shown)+")",()->{tasksVisible+=40;renderBody();}));
+        int shown=rows.display(tasksVisible,index->renderTask(tasks.optJSONObject(index)));
+        if(rows.size()>shown)body.addView(button("Show more work ("+(rows.size()-shown)+")",()->{
+            if(!alive||!started||rows!=workRows||!"Work".equals(tab))return;
+            tasksVisible=rows.nextLimit(shown);
+            renderBody();
+        }));
     }
     /** A blocked result is evidence, not necessarily resumable work. Review
      * remains available even when a control would be ignored or lose an

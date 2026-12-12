@@ -16,6 +16,30 @@ public final class AssistantCalculatorTest {
             "```asterion_calculation\nexpression|"+expression+"\n```");
         if(tool==null||tool.ok())throw new AssertionError("Invalid exponent reached tool: "+expression);
     }
+    private static void comparisonBoundaries(){
+        // Different dates and phone numbers can produce the same subtraction.
+        // A comparison must not turn them into a verified arithmetic answer.
+        for(String request:new String[]{"Is 2026-12-04 less than 2026-12-05?",
+                "2026-12-04 = 2026-11-05","2010 = 2026-12-04","04/12/2026 < 05/12/2026",
+                "Is 04 / 12 / 2026 equal to 01 / 03 / 2026?","Is 0 less than 2026\u202f/\u202f12\u202f/\u202f04?",
+                "What is 2026-12-04 and is it equal to 2010?","What's 04-12-2026?",
+                "Is 123-456-7890 equal to 123-455-7891?","0 > 01-23-45-67-89",
+                "Is 01/02/25 equal to 02/04/25?","04-12-26 = 05-12-27"})
+            if(AssistantCalculator.looksDirect(request)||AssistantCalculator.directQuestion(request)!=null)
+                throw new AssertionError("Identifier mistaken for arithmetic: "+request);
+        for(String request:new String[]{"Calculate 2026-12-04 = 2010","Compute 123-456-7890 = -8223",
+                "Evaluate 04/12/2024 > 0","Is (2026-12-04) greater than (2026-12-05)?",
+                "12/3/2 = 2","Is 7200 / 60 / 60 equal to 2?","Is 42-11 greater than 30?",
+                "2026-12/4 = 2023","Is -3 greater than -4?","64/16/02 = 2"}){
+            AssistantCalculator.DirectReceipt receipt=AssistantCalculator.directQuestion(request);
+            if(receipt==null)throw new AssertionError("Arithmetic comparison excluded: "+request);
+            if(request.startsWith("Evaluate ")){
+                if(receipt.verified||!receipt.answer.contains("not certified"))
+                    throw new AssertionError("Rounded division incorrectly certified");
+            }else if(!receipt.verified||!receipt.answer.contains("Yes. "))
+                throw new AssertionError("Arithmetic comparison changed: "+request);
+        }
+    }
     private static void copiedSpacing(char space){
         String question="What’s √64 ÷ 0.125 + 1.11 and is it bigger than 65.9?";
         AssistantCalculator.DirectReceipt plain=AssistantCalculator.directQuestion(question);
@@ -154,6 +178,7 @@ public final class AssistantCalculatorTest {
         rejects("sqrt(-4)");rejects("sqrt 4");rejects("√".repeat(25)+"4");
         AssistantCalculator.DirectReceipt audit=AssistantCalculator.directQuestion("What's √64/0.125+1.11 and is it bigger than 65.9?");
         if(audit==null||!audit.verified||!audit.answer.contains("No. 65.11 < 65.9"))throw new AssertionError("Owner arithmetic regression");
+        comparisonBoundaries();
         copiedSpacing('\u202f');
         copiedSpacing('\u00a0');
         AssistantCalculator.DirectReceipt compare=AssistantCalculator.directQuestion("Is 2^3 greater than or equal to 8?");

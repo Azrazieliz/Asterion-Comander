@@ -61,16 +61,20 @@ public final class ElysiumPresenceView extends View {
         String headline(){return work.headline();}
     }
 
+    @FunctionalInterface interface TaskVisitor {void visit(int index,String status);}
+
     /** The workspace and the spoken accessibility description use the same
      * observed task states, independent of task ordering or quiet mode. */
     record Work(int running,int queued,int blocked,int paused,boolean unknown) {
-        static Work read(JSONArray rows){
+        static Work read(JSONArray rows,TaskVisitor visitor){
             int running=0,queued=0,blocked=0,paused=0;
             boolean unknown=rows==null;
             for(int i=0;rows!=null&&i<rows.length();i++){
                 JSONObject task=rows.optJSONObject(i);
                 if(task==null&&rows.isNull(i))continue; // Retain support for sparse task arrays.
-                switch(task==null?"":task.optString("status")){
+                String status=task==null?"":task.optString("status");
+                if(task!=null&&visitor!=null)visitor.visit(i,status);
+                switch(status){
                     case "running" -> running++;
                     case "queued" -> queued++;
                     case "blocked" -> blocked++;
@@ -99,10 +103,12 @@ public final class ElysiumPresenceView extends View {
         }
     }
 
-    static Frame project(JSONObject snapshot) {
+    static Frame project(JSONObject snapshot) {return projectWorkspace(snapshot,null);}
+
+    static Frame projectWorkspace(JSONObject snapshot,TaskVisitor visitor) {
         if(snapshot!=null&&snapshot.has("error"))snapshot=null;
         JSONArray tasks=snapshot==null?null:snapshot.optJSONArray("tasks");
-        return project(snapshot==null?null:snapshot.optJSONObject("affect"),Work.read(tasks));
+        return project(snapshot==null?null:snapshot.optJSONObject("affect"),Work.read(tasks,visitor));
     }
 
     private static Frame project(JSONObject affect,Work work) {

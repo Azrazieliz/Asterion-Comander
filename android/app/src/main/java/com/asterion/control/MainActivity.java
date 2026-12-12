@@ -3119,7 +3119,7 @@ public final class MainActivity extends Activity {
   private void beginTransferPolling(String id,boolean readOnly,byte[] evidence){
     int generation=++transferPollGeneration;
     transferWindow=new TransferCapacityPolicy.PollWindow(id,readOnly,evidence);
-    pollWifiTransfer(id,0,generation);
+    pollWifiTransfer(id,transferWindow.spentAttempts(),generation);
   }
   private boolean retainedReadEnabled(){
     return prefs!=null&&getSharedPreferences("agent",MODE_PRIVATE)
@@ -3203,6 +3203,7 @@ public final class MainActivity extends Activity {
           runOnUiThread(()->pollWifiTransfer(id,attempts,generation));
           return;
         }
+        window.chargeRead();
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
         TransferReceiptCodec.Batch batch="batch".equals(job.optString("kind"))?TransferReceiptCodec.batch(job):null;
         String batchSummary=batch==null?null:batch.summary();
@@ -3240,7 +3241,8 @@ public final class MainActivity extends Activity {
             handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),Math.min(10000L,1500L+attempts*250L));
             return;
           }
-          int next=observation==TransferCapacityPolicy.Observation.ADVANCED&&retainedReadAllowed(id)?0:attempts+1;
+          int next=window.nextAttempt(attempts,
+            observation==TransferCapacityPolicy.Observation.ADVANCED&&retainedReadAllowed(id));
           if(batchSummary!=null){
             if(retained)prefs.edit().putString("last_batch_id",id).putBoolean("transfer_submission_uncertain",false).apply();
             if(!job.optBoolean("worker_active",false)){

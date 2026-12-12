@@ -237,7 +237,7 @@ class ControlAccessibilityService{
 }
 class PendingVoiceStore{
     enum ReviewRemoval {REPLACED,REMOVED}static class ReviewSnapshot{}
-    static int writes,clears;static boolean fixture,claimed,blockClear;
+    static int writes,clears,clearAttempts;static boolean fixture,claimed,blockClear,clearUnavailable;
     static final String INPUT="synthetic-native-fixture";
     static String restore(Context c){return fixture&&clears==0?INPUT:"";}
     static String restoreLocale(Context c){return fixture?"en-US":"";}
@@ -253,6 +253,7 @@ class PendingVoiceStore{
         claimed=true;return "synthetic-claim";
     }
     static boolean clearClaim(Context c,String claim){
+        clearAttempts++;if(clearUnavailable)throw new IllegalStateException("Synthetic local cleanup unavailable");
         if(blockClear||!claimCurrent(c,claim))return false;
         clears++;claimed=false;return true;
     }
@@ -289,7 +290,8 @@ def dialogue_runner(tmp_path_factory):
         "VoiceNativeAssistant"))
     sources.extend(str(Path(__file__).with_name(name)) for name in
                    ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java",
-                    "VoiceSelfTestIsolationTest.java", "VoiceWakeAfterReplyTest.java"))
+                    "VoiceSelfTestIsolationTest.java", "VoiceWakeAfterReplyTest.java",
+                    "VoiceNativeTerminalTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -389,5 +391,18 @@ def test_local_self_test_isolation(dialogue_runner, case):
 ])
 def test_wake_after_native_reply(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceWakeAfterReplyTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "empty", "blank", "format", "null_text", "missing", "wrong_role", "superseded",
+    "cancelled", "interrupted", "truncated", "unknown", "failed", "ordinary", "review",
+    "quiet_empty", "quiet_review", "manual_empty", "wake_failed", "wake_manual_failed",
+    "blocked_empty", "blocked_review", "blocked_cancelled", "wake_blocked_failed",
+    "blocked_manual_failed", "blocked_throw_failed", "blocked_throw_review", "readback_error",
+])
+def test_native_response_terminal(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceNativeTerminalTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

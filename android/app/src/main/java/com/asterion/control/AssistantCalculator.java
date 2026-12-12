@@ -143,7 +143,18 @@ final class AssistantCalculator {
     // Admit only an unambiguous standalone mathematical request. Never extract
     // an expression from a larger document, coding, action or research prompt.
     private static final String RELATION="greater than or equal to|less than or equal to|bigger than or equal to|smaller than or equal to|greater than|bigger than|larger than|more than|less than|smaller than|lower than|at least|at most|equal to|the same as|not equal to";
-    private static final Pattern ASK=Pattern.compile("(?i)^(?:what(?:'s| is)\\s+|calculate\\s+|compute\\s+|evaluate\\s+)(.+)$");
+    private static final Pattern ASK=Pattern.compile("(?i)^(?:what(?:'s| is)|(calculate|compute|evaluate))\\s+(.+)$");
+    // A comparison alone does not make a date or phone number arithmetic.
+    // Match whole operands with consistent separators; keep 12/3/2 and
+    // 7200/60/60 available, and don't try to interpret the calendar order.
+    private static String dateShapes(String sep){
+        String day="(?:0[1-9]|[12]\\d|3[01])",month="(?:0[1-9]|1[0-2])";
+        return "\\d{4}"+sep+"(?:0?[1-9]|1[0-2])"+sep+"\\d{1,2}"+
+            "|\\d{1,2}"+sep+"\\d{1,2}"+sep+"\\d{4}"+
+            "|(?:"+day+sep+month+"|"+month+sep+day+")"+sep+"\\d{2}";
+    }
+    private static final Pattern DATE_OR_PHONE=Pattern.compile(dateShapes("-")+"|"+dateShapes("\\s*/\\s*")+
+        "|(?:\\+?1-)?\\d{3}-\\d{3}-\\d{4}|(?:\\d{2}-){4}\\d{2}");
     private static final Pattern AND_COMPARE=Pattern.compile("(?i)^(.+?)\\s+and\\s+is\\s+it\\s+("+RELATION+")\\s+(.+)$");
     private static final Pattern IS_COMPARE=Pattern.compile("(?i)^is\\s+(.+?)\\s+("+RELATION+")\\s+(.+)$");
     private static final Pattern SYMBOL_COMPARE=Pattern.compile("^(.+?)\\s*(>=|<=|==|!=|≥|≤|≠|>|<|=)\\s*(.+)$");
@@ -198,22 +209,23 @@ final class AssistantCalculator {
         if(text.endsWith("?"))text=text.substring(0,text.length()-1).strip();
         Matcher ask=ASK.matcher(text);
         boolean explicitlyAsked=ask.matches();
-        String body=explicitlyAsked?ask.group(1).strip():text;
+        boolean arithmeticVerb=explicitlyAsked&&ask.group(1)!=null;
+        String body=explicitlyAsked?ask.group(2).strip():text;
         Matcher cmp=AND_COMPARE.matcher(body);
         if(!cmp.matches())cmp=IS_COMPARE.matcher(body);
         if(!cmp.matches())cmp=SYMBOL_COMPARE.matcher(body);
         if(cmp.matches()){
             String left=cmp.group(1).strip(),right=cmp.group(3).strip();
+            if(!arithmeticVerb&&(DATE_OR_PHONE.matcher(left).matches()||DATE_OR_PHONE.matcher(right).matches()))return null;
             if(expressionShape(left)&&expressionShape(right))return new DirectInput(left,right,relation(cmp.group(2)));
             return null;
         }
         if(!expressionShape(body))return null;
+        if(!arithmeticVerb&&DATE_OR_PHONE.matcher(body).matches())return null;
         // A date, plain number, or bare hyphenated phone-like string is not a
         // standalone calculation unless the owner explicitly asks to calculate.
         if(!explicitlyAsked&&(!body.matches("(?s).*[+*/%^√()].*")||
-            body.matches("\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}")||
-            body.matches("\\d{1,2}\\s*/\\s*\\d{1,2}\\s*/\\s*\\d{4}")||
-            body.matches("\\d{4}\\s*/\\s*(?:0?[1-9]|1[0-2])\\s*/\\s*\\d{1,2}")))return null;
+            body.matches("\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}")))return null;
         return new DirectInput(body,"","");
     }
     static boolean looksDirect(String text){return directInput(text)!=null;}

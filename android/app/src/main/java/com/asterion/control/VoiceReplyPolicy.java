@@ -5,6 +5,12 @@ import java.util.Locale;
 /** Locale-bound spoken preview; full response remains in the canonical conversation. */
 final class VoiceReplyPolicy {
   private VoiceReplyPolicy(){}
+  // Invisible input is neither a spoken prompt nor a recognition result.
+  // Reject it before disturbing an existing turn. Preserve genuine text.
+  static boolean hasSpeechText(String value){
+    return value!=null&&value.codePoints().anyMatch(c->!Character.isWhitespace(c)&&
+        !Character.isSpaceChar(c)&&!Character.isISOControl(c)&&Character.getType(c)!=Character.FORMAT);
+  }
   static boolean englishLocale(String locale){
     return locale!=null&&locale.matches("en(-[A-Z]{2})?");
   }

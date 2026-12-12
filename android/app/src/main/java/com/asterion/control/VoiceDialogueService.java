@@ -168,6 +168,7 @@ public final class VoiceDialogueService extends Service {
   private volatile boolean nativeVoiceBusy=false;
   private SharedPreferences presenceSettings;
   private boolean quietForNativeReply,nativeResponseReviewRequired;
+  private volatile String nativeResponseStatus="none";
   private String nativeReadbackId="",nativeReadbackStatus="none";
   private final SharedPreferences.OnSharedPreferenceChangeListener quietChange=(settings,key)->{
     if((key==null||"quiet".equals(key))&&quietMode())suppressNativeReadback();
@@ -316,12 +317,6 @@ public final class VoiceDialogueService extends Service {
       scheduleAmbient(Math.min(30000L,1000L*(1L<<Math.min(5,ambientErrors))));
     }
   }
-  // Invisible input is neither a spoken prompt nor a recognition result.
-  // Reject it before disturbing an existing turn. Preserve genuine text.
-  private static boolean hasSpeechText(String value){
-    return value!=null&&value.codePoints().anyMatch(c->!Character.isWhitespace(c)&&
-        !Character.isSpaceChar(c)&&!Character.isISOControl(c)&&Character.getType(c)!=Character.FORMAT);
-  }
   private void onAmbientTranscript(String heard,String admittedRoute){
     final long now=android.os.SystemClock.elapsedRealtime();
     VoiceWakeWords.Decision parsed=VoiceWakeWords.decide(
@@ -334,7 +329,7 @@ public final class VoiceDialogueService extends Service {
         state("wake_detected","Asterion heard. Listening for the request.");
       }
     }
-    if(hasSpeechText(parsed.command)){
+    if(VoiceReplyPolicy.hasSpeechText(parsed.command)){
       retainOwnerSpeech(parsed.command,admittedRoute,"recognized_ambient_wake");
     }else if(ambientEnabled){
       state("ambient_ready","");
@@ -719,7 +714,7 @@ public final class VoiceDialogueService extends Service {
     if(active!=this||ownerStopping)throw new IllegalStateException("Enable voice questions from the phone first");
     if(startup.pending()!=null)throw new IllegalStateException("Wait for the foreground audio request to start");
     if(!speakerReady)throw new IllegalStateException("Android speaker not ready");
-    if(text==null||text.length()>700||!hasSpeechText(text))
+    if(text==null||text.length()>700||!VoiceReplyPolicy.hasSpeechText(text))
       throw new IllegalArgumentException("Question must contain 1-700 characters");
     final String languageTag=VoiceReplyPolicy.canonicalLocale(locale);
     if(requestId!=null&&!requestId.isEmpty()&&
@@ -1056,7 +1051,7 @@ public final class VoiceDialogueService extends Service {
           clearDeadline();
           ArrayList<String> phrases=results==null?null:results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
           transcript=phrases==null||phrases.isEmpty()?"":phrases.get(0);
-          if(!hasSpeechText(transcript))transcript="";
+          if(!VoiceReplyPolicy.hasSpeechText(transcript))transcript="";
           if(!transcript.isEmpty()){
             localeRecognitionObserved=true;audioEvent(id,"recognized");
           }
@@ -1182,7 +1177,7 @@ public final class VoiceDialogueService extends Service {
   synchronized JSONObject sayOnly(String text,String locale)throws Exception{
     if(active!=this||ownerStopping||!speakerReady)throw new IllegalStateException("Speaker not ready");
     if(startup.pending()!=null)throw new IllegalStateException("Wait for the foreground audio request to start");
-    if(text==null||text.length()>700||!hasSpeechText(text))
+    if(text==null||text.length()>700||!VoiceReplyPolicy.hasSpeechText(text))
       throw new IllegalArgumentException("Invalid spoken reply");
     final String languageTag=VoiceReplyPolicy.canonicalLocale(locale);
     if(ambientCapture)cancelAmbient();
@@ -1365,7 +1360,6 @@ public final class VoiceDialogueService extends Service {
   }
   private synchronized void presentNativeReply(String text,boolean review,String responseLocale){
     lastVoiceDispatch="native_response_completed";
-    nativeResponseReviewRequired=review;
     if(ownerStopping||active!=this){nativeReadbackStatus="interrupted";return;}
     boolean quiet=quietForNativeReply||quietMode();
     if(!"native_generating".equals(phase)){
@@ -1400,6 +1394,22 @@ public final class VoiceDialogueService extends Service {
   private synchronized void nativeDispatchState(String value,String message){
     if(!explicitSpeakerTurn())state(value,message);
   }
+  // A response and the local claim are different evidence. In either
+  // terminal path, settle only the exact submission, once. Never speak or
+  // retry a response when cleanup is unconfirmed; surface owner review.
+  private synchronized boolean settleNativeResponse(String claim,String result,boolean review){
+    if(active!=this||!PendingVoiceStore.claimCurrent(this,claim))return false;
+    nativeVoiceBusy=false;
+    nativeResponseStatus=result;
+    nativeResponseReviewRequired=review;
+    try{
+      if(PendingVoiceStore.clearClaim(this,claim))return true;
+    }catch(RuntimeException unavailable){/* Same review path as a failed local commit. */}
+    nativeReadbackStatus="blocked_claim";
+    lastVoiceDispatch="native_submission_cleanup_requires_review";
+    nativeDispatchState("failed","Native voice claim cleanup requires review");
+    refreshVoiceNotification();return false;
+  }
   private void dispatchNativeOwnerVoice(){
     if(active!=this||pendingOwnerSpeech.isEmpty()||nativeVoiceBusy)return;
     String spoken=pendingOwnerSpeech;
@@ -1430,34 +1440,28 @@ public final class VoiceDialogueService extends Service {
       }
       final String dispatchClaim=claim;
       nativeVoiceBusy=true;
-      quietForNativeReply=quietMode();nativeResponseReviewRequired=false;nativeReadbackStatus="none";
+      quietForNativeReply=quietMode();nativeResponseReviewRequired=false;
+      nativeResponseStatus="none";nativeReadbackStatus="none";
       nativeDispatchState("native_generating","Native assistant is preparing a response");
       boolean submitted=nativeAssistant.submit(this,spoken,responseLocale,new VoiceNativeAssistant.Listener(){
         public void accepted(){
           if(active!=VoiceDialogueService.this||!PendingVoiceStore.claimCurrent(VoiceDialogueService.this,dispatchClaim))return;
           pendingOwnerSpeech="";pendingRestored=false;transcript="";consumed=true;
           ownerDispatchRetryCount=0;
-          lastVoiceDispatch="native_submitted";
+          nativeResponseStatus="pending";lastVoiceDispatch="native_submitted";
           refreshVoiceNotification();
         }
         public void completed(String text,boolean review){
-          if(active!=VoiceDialogueService.this||!PendingVoiceStore.claimCurrent(VoiceDialogueService.this,dispatchClaim))return;
-          nativeVoiceBusy=false;
-          if(!PendingVoiceStore.clearClaim(VoiceDialogueService.this,dispatchClaim)){
-            nativeResponseReviewRequired=review;nativeReadbackStatus="blocked_claim";
-            lastVoiceDispatch="native_submission_cleanup_requires_review";
-            nativeDispatchState("failed","Native response saved; dispatch claim cleanup requires review");refreshVoiceNotification();return;
-          }
+          if(!settleNativeResponse(dispatchClaim,"completed",review))return;
           presentNativeReply(text,review,responseLocale);
           refreshVoiceNotification();
         }
         public void failed(String reason){
-          if(active!=VoiceDialogueService.this||!PendingVoiceStore.claimCurrent(VoiceDialogueService.this,dispatchClaim))return;
-          nativeVoiceBusy=false;
-          PendingVoiceStore.clearClaim(VoiceDialogueService.this,dispatchClaim);
+          if(!settleNativeResponse(dispatchClaim,reason,false))return;
           lastVoiceDispatch="native_response_"+reason;
+          // state() already schedules an eligible wake. If explicit audio
+          // owns the turn, it must finish before requesting its own retry.
           nativeDispatchState("failed","Native assistant did not complete; review conversation");
-          if(ambientEnabled)scheduleAmbient(800L);
           refreshVoiceNotification();
         }
       });
@@ -1608,6 +1612,7 @@ public final class VoiceDialogueService extends Service {
       .put("voice_control_active",ownerCommandMode||nativeVoiceBusy)
       .put("owner_voice_route",nativeOwnerRoute(this)?"native":"chatgpt")
       .put("native_submission_claimed",PendingVoiceStore.hasNativeClaim(this))
+      .put("native_response_status",nativeResponseStatus)
       .put("native_readback_status",nativeReadbackStatus)
       .put("native_response_review_required",nativeResponseReviewRequired)
       .put("retained_voice_requires_review",PendingVoiceStore.requiresReview(this))

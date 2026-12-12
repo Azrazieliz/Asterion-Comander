@@ -36,12 +36,17 @@ final class VoiceNativeAssistant {
         if(callback==null||target==null)return;
         if(target.revision!=revision){Listener done=callback;detach();done.failed("superseded");return;}
         if(target.running())return;
-        if(target.messages.isEmpty())return;
-        AssistantConversation.Message last=target.messages.get(target.messages.size()-1);
+        AssistantConversation.Message last=target.messages.isEmpty()?null:target.messages.get(target.messages.size()-1);
         Listener done=callback;detach();
-        if(!"assistant".equals(last.role)||!"completed".equals(last.state)||last.text.isBlank()){
-            done.failed(last.state);return;
+        // Never forward arbitrary provider state or label an empty terminal
+        // message "completed". Preserve canonical cancellation/failure reasons.
+        if(last==null){done.failed("missing");return;}
+        if(!"assistant".equals(last.role)){done.failed("invalid_role");return;}
+        if(!"completed".equals(last.state)){
+            boolean known="cancelled".equals(last.state)||"interrupted".equals(last.state)||"truncated".equals(last.state);
+            done.failed(known?last.state:"failed");return;
         }
+        if(!VoiceReplyPolicy.hasSpeechText(last.text)){done.failed("empty");return;}
         // Never speak or execute an assistant action block. The canonical
         // workspace already provides explicit owner review of tool proposals.
         int marker=last.text.indexOf("```asterion_action");

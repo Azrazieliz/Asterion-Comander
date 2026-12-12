@@ -41,6 +41,7 @@ public final class TransferCapacityPolicyTest {
         checkObservationBinding();
         checkBatchIdentity();
         checkSavedEvidence();
+        checkSpentAllowance();
         checkVisibility();
         checkUnconfirmedReceipt();
         System.out.println("Transfer capacity and restart reconciliation: 21 assertions passed; "+
@@ -195,6 +196,39 @@ public final class TransferCapacityPolicyTest {
         if(copy.observe("completed",false,route,reordered,64,64,null)!=TransferCapacityPolicy.Observation.CONFLICT)
             throw new AssertionError("Changed Unicode admission survived recreation");
         System.out.println("Bounded same-ID saved observation checks passed");
+    }
+    private static void checkSpentAllowance(){
+        String id="a".repeat(32),other="b".repeat(32),route="pc_to_phone",sha="f".repeat(64);
+        int limit=TransferCapacityPolicy.PollWindow.IDLE_LIMIT;
+        var source=new TransferCapacityPolicy.PollWindow(id,false);
+        for(int i=0;i<17;i++)source.chargeRead();
+        byte[] outage=source.checkpoint(id);
+        if(outage==null||outage.length!=34||source.checkpoint(other)!=null)
+            throw new AssertionError("Outage debit persisted beyond the current job");
+        var restored=new TransferCapacityPolicy.PollWindow(id,true,outage);
+        if(restored.spentAttempts()!=17||
+           restored.observe("transferring",true,route,null,1,7,sha)!=TransferCapacityPolicy.Observation.CURRENT)
+            throw new AssertionError("Outage lost debit or invented progress");
+        if(restored.nextAttempt(17,false)!=18||restored.spentAttempts()!=17)
+            throw new AssertionError("A queued check was charged before dispatch");
+        restored.chargeRead();
+        byte[] saved=restored.checkpoint(id);
+        if(saved==null||saved.length!=98||new TransferCapacityPolicy.PollWindow(id,true,saved).spentAttempts()!=18||
+           new TransferCapacityPolicy.PollWindow(other,true,saved).spentAttempts()!=0||
+           new TransferCapacityPolicy.PollWindow(id,false,saved).spentAttempts()!=0)
+            throw new AssertionError("Debit crossed owners or blocked an explicit fresh check");
+        saved[saved.length-1]^=1;
+        if(new TransferCapacityPolicy.PollWindow(id,true,saved).spentAttempts()!=0)
+            throw new AssertionError("Altered debit trusted");
+        for(int i=0;i<=limit;i++)restored.chargeRead();
+        var exhausted=new TransferCapacityPolicy.PollWindow(id,true,restored.checkpoint(id));
+        if(exhausted.spentAttempts()!=limit||exhausted.nextAttempt(limit,false)!=limit+1||
+           !exhausted.pauseIfIdle(limit+1)||exhausted.claimPausedCheck(id,id,true)!=limit)
+            throw new AssertionError("Recreation granted fresh polling allowance");
+        if(exhausted.nextAttempt(limit,true)!=0||exhausted.spentAttempts()!=0||
+           new TransferCapacityPolicy.PollWindow(id,true,exhausted.checkpoint(id)).spentAttempts()!=0)
+            throw new AssertionError("Verified progress did not renew the allowance");
+        System.out.println("Same-ID polling debit and fresh manual window checks passed");
     }
     private static void checkVisibility(){
         String id="a".repeat(32),other="b".repeat(32);

@@ -1979,7 +1979,16 @@ public final class BrowserActivity extends Activity {
             target.setMinimumHeight(dp(48));target.setMinimumWidth(dp(48));target.setFocusable(true);
             return target;
         }
+        boolean dismissIfTabChanged(){
+            // The renderer may have been replaced while a submenu was open.
+            // Never consult its retired WebView or apply its choices elsewhere.
+            if(current()==tab)return false;
+            dialog.dismiss();
+            notice("The tab changed. Open the menu again.");
+            return true;
+        }
         void render(BrowserActionSection section){
+            if(dismissIfTabChanged())return;
             panel.removeAllViews();header.removeAllViews();
             String title=section==BrowserActionSection.SETTINGS?"Browser settings":
                 section==BrowserActionSection.RESEARCH?"Research":"Browser actions";
@@ -1989,7 +1998,6 @@ public final class BrowserActivity extends Activity {
             header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
             header.addView(headerAction("Done",dialog::dismiss));
             String url=currentCommittedPageLink();
-            if(current()!=tab)url=null;
             if(section==BrowserActionSection.MAIN)main(url);
             else if(section==BrowserActionSection.SETTINGS)settings(url);
             else research(url);
@@ -1997,7 +2005,10 @@ public final class BrowserActivity extends Activity {
             if(dialog.isShowing())fitContents();
         }
         void run(String icon,String name,String detail,Runnable action){
-            addAction(panel,icon,name,detail,()->{dialog.dismiss();action.run();});
+            addAction(panel,icon,name,detail,()->{
+                if(dismissIfTabChanged())return;
+                dialog.dismiss();action.run();
+            });
         }
         void page(String icon,String name,String detail,String url,Runnable action){
             long epoch=tab.navigationEpoch;

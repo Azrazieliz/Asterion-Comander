@@ -49,19 +49,31 @@ final class TransferCapacityPolicy {
         private boolean readOnly;
         private int pausedAttempts=-1;
 
-        // Saved Activity state carries fixed-size comparison tags only. No
-        // raw IDs, names, SHA values, pairing data, outcomes or permissions.
-        // These are consistency checks, not authentication or proof of delivery.
+        // Saved state carries comparison tags and, if nonzero, a capped
+        // two-byte debit. No IDs, names, raw SHA values, timestamps, pairing
+        // data, outcomes or permissions. None of this authorizes a request.
         private static final int TAG=32;
         private byte[] priorShape,priorDigest;
+        private volatile int spent;
 
         PollWindow(String id,boolean readOnly){this(id,readOnly,null);}
         PollWindow(String id,boolean readOnly,byte[] saved){
             this.id=id;this.readOnly=readOnly;
-            if(!readOnly||saved==null||(saved.length!=2*TAG&&saved.length!=3*TAG)||
-               !id.matches("[a-f0-9]{32}")||!MessageDigest.isEqual(scopeTag(saved),Arrays.copyOf(saved,TAG)))return;
-            priorShape=Arrays.copyOfRange(saved,TAG,2*TAG);
-            if(saved.length==3*TAG)priorDigest=Arrays.copyOfRange(saved,2*TAG,3*TAG);
+            if(!readOnly||saved==null||!id.matches("[a-f0-9]{32}"))return;
+            // Accept the original tag-only shape too. A debit-only record
+            // may limit checks during an outage, but has no file evidence.
+            int tags=switch(saved.length){
+                case TAG+2 -> TAG;
+                case 2*TAG,2*TAG+2 -> 2*TAG;
+                case 3*TAG,3*TAG+2 -> 3*TAG;
+                default -> 0;
+            };
+            if(tags==0||!MessageDigest.isEqual(scopeTag(saved),Arrays.copyOf(saved,TAG)))return;
+            int debit=saved.length==tags?0:ByteBuffer.wrap(saved).getShort(tags);
+            if(debit<0||debit>IDLE_LIMIT)return;
+            spent=debit;
+            if(tags>=2*TAG)priorShape=Arrays.copyOfRange(saved,TAG,2*TAG);
+            if(tags==3*TAG)priorDigest=Arrays.copyOfRange(saved,2*TAG,3*TAG);
         }
         private MessageDigest tag(int domain){
             try{
@@ -97,13 +109,25 @@ final class TransferCapacityPolicy {
         byte[] checkpoint(String retained){
             if(!id.equals(retained)||!id.matches("[a-f0-9]{32}"))return null;
             byte[] shape=total<0?priorShape:shapeTag(direction,total,members);
-            if(shape==null)return null; // No admitted observation yet.
+            int debit=spent;
+            if(shape==null&&debit==0)return null;
             byte[] digest=observedDigest==null?priorDigest:digestTag(observedDigest);
-            byte[] saved=new byte[digest==null?2*TAG:3*TAG];
-            System.arraycopy(shape,0,saved,TAG,TAG);
+            int tags=shape==null?TAG:digest==null?2*TAG:3*TAG;
+            byte[] saved=new byte[tags+(debit==0?0:2)];
+            if(shape!=null)System.arraycopy(shape,0,saved,TAG,TAG);
             if(digest!=null)System.arraycopy(digest,0,saved,2*TAG,TAG);
+            if(debit!=0)ByteBuffer.wrap(saved).putShort(tags,(short)debit);
             System.arraycopy(scopeTag(saved),0,saved,0,TAG);
             return saved;
+        }
+        // One serial GET per window. Charge on dispatch, not when a worker
+        // is merely queued. A rotation may happen before the UI callback.
+        void chargeRead(){spent=Math.min(IDLE_LIMIT,spent+1);}
+        int spentAttempts(){return spent;}
+        int nextAttempt(int attempts,boolean verifiedProgress){
+            if(!verifiedProgress)return attempts+1;
+            spent=0;
+            return 0;
         }
         boolean readOnly(){return readOnly;}
         boolean paused(){return pausedAttempts>=0;}

@@ -57,6 +57,20 @@ def test_restored_selection_tracks_the_last_visible_regular_tab_not_private_tab_
     assert "for(String url:restoredUrls)" in restore
 
 
+def test_browser_action_sheet_retires_before_rendering_or_dispatching_for_a_replaced_tab():
+    source = SRC.read_text(encoding="utf-8")
+    menu = area(source, "private final class BrowserActions{", "private void showLocationPrivacy()")
+    stale = area(menu, "boolean dismissIfTabChanged()", "void render(BrowserActionSection section)")
+    assert stale.index("if(current()==tab)return false;") < stale.index("dialog.dismiss();") < stale.index("return true;")
+    render = area(menu, "void render(BrowserActionSection section)", "void run(String icon,")
+    guard = "if(dismissIfTabChanged())return;"
+    assert render.index(guard) < render.index("currentCommittedPageLink()") < render.index("main(url)")
+    dispatch = area(menu, "void run(String icon,", "void page(String icon,")
+    assert dispatch.index("addAction(") < dispatch.index(guard) < dispatch.index("action.run();")
+    page = area(menu, "void page(String icon,", "void main(String url)")
+    assert page.index("tab.navigationEpoch!=epoch") < page.index("!url.equals(currentCommittedPageLink())") < page.index("action.run();")
+
+
 def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_path):
     """Run the actual toolbar-progress and callback code against offline WebView doubles."""
     import shutil
