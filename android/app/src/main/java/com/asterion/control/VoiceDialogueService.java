@@ -243,6 +243,26 @@ public final class VoiceDialogueService extends Service {
     ambientWakeRefresh=null;
     releaseTimedWake(ambientWakeLock);
   }
+  private static final String RECOGNITION_STOP_UNCONFIRMED="Recognition stop was not confirmed by Android";
+  // Keep one text-free, session-local receipt. Returning from a provider call
+  // is observable; physical microphone release is not established by this API.
+  private record RecognitionCleanup(long generation,String id,boolean cancelRequested,
+      Boolean cancelReturned,Boolean destroyReturned){
+    boolean unconfirmed(){
+      return cancelRequested&&Boolean.FALSE.equals(cancelReturned)&&Boolean.FALSE.equals(destroyReturned);
+    }
+    JSONObject report()throws Exception{
+      return new JSONObject().put("question_id",id).put("pending",destroyReturned==null)
+        .put("cancel_requested",cancelRequested)
+        .put("cancel_returned",cancelReturned==null?JSONObject.NULL:cancelReturned)
+        .put("destroy_returned",destroyReturned==null?JSONObject.NULL:destroyReturned)
+        .put("stop_unconfirmed",unconfirmed());
+    }
+  }
+  private RecognitionCleanup recognizerCleanup;
+  private boolean unconfirmedRecognitionStop(long generation){
+    return recognizerCleanup!=null&&recognizerCleanup.generation()==generation&&recognizerCleanup.unconfirmed();
+  }
   // Invalidate before posting cleanup. A delayed cleanup always closes the
   // captured recognizer, never whichever recognizer was installed later.
   private synchronized long closeRecognizer(boolean cancel){
@@ -251,12 +271,21 @@ public final class VoiceDialogueService extends Service {
     long generation=++recognitionGeneration;
     microphoneActive=false;
     if(old!=null){
+      RecognitionCleanup pending=new RecognitionCleanup(generation,questionId,cancel,null,null);
+      recognizerCleanup=pending;
       Runnable cleanup=()->{
-        try{if(cancel)old.cancel();}catch(RuntimeException ignored){}
-        try{old.destroy();}catch(RuntimeException ignored){}
+        Boolean cancelled=null;
+        if(cancel)try{old.cancel();cancelled=true;}catch(RuntimeException refused){cancelled=false;}
+        boolean destroyed;
+        try{old.destroy();destroyed=true;}catch(RuntimeException refused){destroyed=false;}
+        synchronized(VoiceDialogueService.this){
+          if(recognizerCleanup==pending)
+            recognizerCleanup=new RecognitionCleanup(generation,pending.id(),cancel,cancelled,destroyed);
+        }
       };
       if(Looper.myLooper()==Looper.getMainLooper())cleanup.run();
-      else ui.post(cleanup);
+      else if(!ui.post(cleanup))
+        recognizerCleanup=new RecognitionCleanup(generation,pending.id(),cancel,cancel?Boolean.FALSE:null,false);
     }
     return generation;
   }
@@ -446,23 +475,38 @@ public final class VoiceDialogueService extends Service {
     if(ambientCapture&&ambientEnabled){
       ambientCapture=false;
       ambientErrors=Math.min(6,ambientErrors+1);
-      state("ambient_retry","Recognition session timed out");
+      state("ambient_retry",unconfirmedRecognitionStop(retired)
+          ?"Recognition session timed out; "+RECOGNITION_STOP_UNCONFIRMED:"Recognition session timed out");
       scheduleAmbient(Math.min(20000L,1000L*(1L<<Math.min(4,ambientErrors))));
     }else{
+      String problem=unconfirmedRecognitionStop(retired)
+          ?"Speech exchange timed out; "+RECOGNITION_STOP_UNCONFIRMED:"Speech exchange timed out";
       if("speaking".equals(phase)){
-        finishExplicitPlayback("timed_out","Speaker deadline elapsed");
-        finishNativeReadback("timed_out");
-        stopPlayback();
+        // Preserve the receipt owner before releasing the automatic readback ID.
+        boolean explicit=explicitSpeakerTurn();
+        audioTrace.finish(questionId,android.os.SystemClock.elapsedRealtime(),false);
+        boolean stopped=stopPlayback("timed_out");
+        if(!stopped)problem+="; "+STOP_UNCONFIRMED;
+        if(explicit)finishExplicitPlayback("timed_out",
+            stopped?"Speaker deadline elapsed":"Speaker deadline elapsed; "+STOP_UNCONFIRMED);
       }
       ownerCommandMode=false;speakOnly=false;
-      state("failed","Speech exchange timed out; microphone closed");
+      state("failed",problem);
     }
   }
-  private boolean stopPlayback(){
-    finishNativeReadback("interrupted");
+  private static final String STOP_UNCONFIRMED="Speaker stop was not confirmed by Android";
+  private boolean stopPlayback(String readbackResult){
+    // Retire callbacks first. Only an outstanding utterance handed to Android
+    // needs a stop acknowledgement, not a local queue or completed prompt.
+    boolean submitted="speaking".equals(phase)&&speakerPlaybackSubmitted&&!speakerPlaybackCompleted;
+    boolean automatic=!nativeReadbackId.isEmpty()&&nativeReadbackId.equals(questionId);
+    finishNativeReadback(readbackResult);
     playback.invalidate();
-    try{return speaker!=null&&speaker.stop()==TextToSpeech.SUCCESS;}
-    catch(RuntimeException unavailable){return false;}
+    boolean accepted;
+    try{accepted=speaker!=null&&speaker.stop()==TextToSpeech.SUCCESS;}
+    catch(RuntimeException unavailable){accepted=false;}
+    if(!accepted&&submitted&&automatic)nativeReadbackStatus="stop_unconfirmed";
+    return accepted||!submitted;
   }
   private void acquireAudioFocus() {
     // Never request audio focus: preserve music/media playback during voice control.
@@ -690,16 +734,22 @@ public final class VoiceDialogueService extends Service {
   private synchronized void retireAudio(){
     if(audioRetired)return;
     audioRetired=true;
-    finishExplicitPlayback("interrupted","Voice session stopped");
+    boolean explicit=explicitSpeakerTurn();
     VoiceTransportPolicy.Startup.Attempt pending=cancelVoiceStartup();
+    ambientEnabled=false;ambientCapture=false;ambientAwaitingCommand=false;
+    cancelAmbient();clearDeadline();
+    long retired=closeRecognizer(true);
+    boolean stopped=stopPlayback("interrupted");
+    stopAmbientWake();
+    String failure=unconfirmedRecognitionStop(retired)?RECOGNITION_STOP_UNCONFIRMED:stopped?"":STOP_UNCONFIRMED;
+    if(!failure.isEmpty())error=failure;
+    if(explicit)finishExplicitPlayback(stopped?"interrupted":"stop_unconfirmed",
+        stopped?"Voice session stopped":STOP_UNCONFIRMED);
     if(pending!=null&&pending.kind()==VoiceTransportPolicy.Startup.Kind.TEST)
       testReceipt(pending.testId(),"interrupted","Voice session stopped during test startup");
     else if(!testRequestId.isEmpty()&&questionId.equals(testRequestId)&&
         ("speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase)||"fallback".equals(phase)))
-      testReceipt(questionId,"interrupted","Voice session stopped before the test completed");
-    ambientEnabled=false;ambientCapture=false;ambientAwaitingCommand=false;
-    cancelAmbient();clearDeadline();
-    closeRecognizer(true);stopPlayback();stopAmbientWake();
+      testReceipt(questionId,"interrupted",failure.isEmpty()?"Voice session stopped before the test completed":failure);
     ownerCommandMode=false;speakOnly=false;
     releaseAudioFocus();releaseCpuForExchange();
   }
@@ -838,7 +888,8 @@ public final class VoiceDialogueService extends Service {
     naturalRate=(float)r;naturalPitch=(float)p;
     getSharedPreferences(VOICE_PREFS,MODE_PRIVATE).edit()
       .putFloat("rate",naturalRate).putFloat("pitch",naturalPitch).apply();
-    if(speaker!=null){speaker.setSpeechRate(naturalRate);speaker.setPitch(naturalPitch);}
+    // applyNaturalVoice sets both values after choosing the voice for every
+    // admitted playback. An idle or initializing engine cannot attest a save.
     return voiceSettings();
   }
   /** New exchange only; preserve its own playback proof while listening or
@@ -1416,9 +1467,12 @@ public final class VoiceDialogueService extends Service {
     if(active!=this||ownerStopping)return;
     if(nativeVoiceBusy)quietForNativeReply=true; // Never replay on leaving quiet.
     if(nativeReadbackId.isEmpty()||!nativeReadbackId.equals(questionId)||!speakOnly)return;
-    finishNativeReadback(speakerPlaybackStarted?"interrupted_quiet":"suppressed_quiet");
-    clearDeadline();stopPlayback();speakOnly=false;
-    state("ready","");
+    // Retire local callbacks immediately, but do not claim that Android
+    // stopped an already submitted utterance if the engine refused the stop.
+    clearDeadline();
+    boolean stopped=stopPlayback(speakerPlaybackStarted?"interrupted_quiet":"suppressed_quiet");
+    speakOnly=false;
+    state("ready",stopped?"":STOP_UNCONFIRMED);
     refreshVoiceNotification();
   }
   private synchronized void presentNativeReply(String text,boolean review,String responseLocale){
@@ -1622,16 +1676,6 @@ public final class VoiceDialogueService extends Service {
     return VoiceTransportPolicy.explicitAudioInterruptible(phase,ambientCapture,
         startup.pending()!=null,blocked);
   }
-  private static final String STOP_UNCONFIRMED="Speaker stop was not confirmed by Android";
-  private boolean stopOwnerPlayback(){
-    // Only an outstanding utterance handed to Android needs its stop accepted.
-    // A prior completed prompt is not still playing during its answer window.
-    boolean submitted="speaking".equals(phase)&&speakerPlaybackSubmitted&&!speakerPlaybackCompleted;
-    boolean automatic=!nativeReadbackId.isEmpty()&&nativeReadbackId.equals(questionId);
-    boolean stopped=stopPlayback()||!submitted;
-    if(!stopped&&automatic)nativeReadbackStatus="stop_unconfirmed";
-    return stopped;
-  }
   /** Explicit owner interruption of audio only. No cancellation or replay
    * of an already admitted assistant/remote submission is inferred. */
   synchronized JSONObject interruptAudioFromOwner()throws Exception{
@@ -1644,7 +1688,7 @@ public final class VoiceDialogueService extends Service {
       // Stop only this explicit utterance. Do not touch the recognizer, a
       // protected submission, its dispatch status, or a retained owner request.
       clearDeadline();
-      boolean stopped=stopOwnerPlayback();
+      boolean stopped=stopPlayback("interrupted");
       String detail=stopped?"Playback interrupted by owner":STOP_UNCONFIRMED;
       finishExplicitPlayback(stopped?"interrupted":"stop_unconfirmed",detail);
       questionId="interrupted-"+UUID.randomUUID();question="";speakOnly=false;
@@ -1656,14 +1700,16 @@ public final class VoiceDialogueService extends Service {
     }
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
     ambientRetry=null;ambientCapture=false;ambientAwaitingCommand=false;
-    clearDeadline();closeRecognizer(true);
+    clearDeadline();
+    long retired=closeRecognizer(true);
     // Invalidate all queued recognition, TTS and deadline callbacks before
     // stopping playback, which itself can produce asynchronous callbacks.
     VoiceTransportPolicy.Startup.Attempt cancelled=cancelVoiceStartup();
     if(cancelled!=null&&cancelled.kind()==VoiceTransportPolicy.Startup.Kind.TEST)
       testReceipt(cancelled.testId(),"interrupted","Audio stopped by owner before speaker startup");
-    boolean stopped=stopOwnerPlayback();
-    String detail=stopped?"Audio interrupted by owner":STOP_UNCONFIRMED;
+    boolean stopped=stopPlayback("interrupted");
+    boolean recognitionUnconfirmed=unconfirmedRecognitionStop(retired);
+    String detail=recognitionUnconfirmed?RECOGNITION_STOP_UNCONFIRMED:stopped?"Audio interrupted by owner":STOP_UNCONFIRMED;
     if(questionId.equals(testRequestId))testReceipt(questionId,"interrupted",detail);
     questionId="interrupted-"+UUID.randomUUID();
     // Interrupting a readback, test or question cannot undo a prior submission.
@@ -1674,7 +1720,7 @@ public final class VoiceDialogueService extends Service {
     releaseAudioFocus();releaseCpuForExchange();
     state("interrupted",detail+"; wake preference and dispatched requests were not changed");
     if(wakeMayStart())scheduleAmbient(800L);
-    if(!stopped)throw new IllegalStateException(detail);
+    if(!stopped||recognitionUnconfirmed)throw new IllegalStateException(detail);
     return report();
   }
   private String voiceDispatchStatus(boolean granted){
@@ -1703,6 +1749,7 @@ public final class VoiceDialogueService extends Service {
       .put("phase",ownerStopping?"stopping":phase).put("question_id",questionId)
       .put("question",question).put("transcript",transcript)
       .put("microphone_active",microphoneActive)
+      .put("recognizer_cleanup",recognizerCleanup==null?new JSONObject():recognizerCleanup.report())
       .put("voice_control_active",ownerCommandMode||nativeVoiceBusy)
       .put("owner_voice_route",nativeOwnerRoute(this)?"native":"chatgpt")
       .put("native_submission_claimed",PendingVoiceStore.hasNativeClaim(this))

@@ -350,9 +350,129 @@ public final class ControlReasoningContinuationTest {
             check(awaitState(tasks,"outage","completed").getLong("attempts")==2&&calls.get()==2,"Storage retry duplicated work");
         }
     }
+    /** A task turn is one grant to a real worker, not a sensor sample or elapsed time. */
+    private static void fairness(File directory,boolean restart,boolean twoBusy)throws Exception{
+        java.util.List<String> order=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        CountDownLatch second=new CountDownLatch(1),release=new CountDownLatch(1);
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            String id=e.taskId();order.add(id);
+            if(id.equals("ordinary"))return new JSONObject().put("ok",true);
+            JSONObject prior=e.checkpoint().optJSONObject("continuation");
+            int done=prior==null?0:prior.getInt("completedWork");
+            if(done==7)return fixture(done,true);
+            JSONObject p=next(e,done+1);
+            if(id.equals("interactive")&&done==1){
+                second.countDown();if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Aging barrier");
+            }
+            return p;
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.setWorkerLimit(1);tasks.updateHealth(health().put("available_memory_bytes",256));
+            JSONObject ordinary=specification("ordinary");
+            ordinary.getJSONObject("request").put("operation","reasoning.compose");
+            tasks.submit(ordinary.put("priority",30));
+            // One memory slot plus one overlapping resource. An otherwise ready
+            // waiter must age even when today's worker owns the entire slot.
+            tasks.submit(specification("interactive").put("foreground",true));
+            if(twoBusy)tasks.submit(specification("urgent").put("priority",70));
+            tasks.setExecutionAvailable(true);
+            check(second.await(10,TimeUnit.SECONDS),"No second foreground slice");
+            for(int i=0;i<8;i++){tasks.updateHealth(health().put("available_memory_bytes",256));tasks.start();}
+            check(order.equals(java.util.List.of("interactive","interactive")),"Telemetry consumed a turn or foreground lost initial priority: "+order);
+            if(restart)tasks.setExecutionAvailable(false);
+            release.countDown();
+            if(restart){
+                awaitState(tasks,"interactive","paused");awaitNoWorkers(tasks);
+                check(order.size()==2,"Unavailable host granted another turn");
+            }else{
+                awaitState(tasks,"ordinary","completed");awaitState(tasks,"interactive","completed");
+                if(twoBusy)awaitState(tasks,"urgent","completed");awaitNoWorkers(tasks);
+            }
+        }finally{release.countDown();}
+        if(restart)try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.setWorkerLimit(1);tasks.updateHealth(health().put("available_memory_bytes",256));
+            check(order.size()==2,"Recovered dispatch clock granted authority");
+            tasks.setExecutionAvailable(true);awaitState(tasks,"ordinary","completed");awaitState(tasks,"interactive","completed");
+            if(twoBusy)awaitState(tasks,"urgent","completed");awaitNoWorkers(tasks);
+        }
+        check(order.get(2).equals("interactive"),"Priority overridden before three real grants: "+order);
+        int expected=twoBusy?4:3;
+        check(order.indexOf("ordinary")==expected,"Older ready turn starved behind fresh continuations: "+order);
+        if(twoBusy)check(order.indexOf("urgent")==3,"Equal ready turns lost explicit priority: "+order);
+        check(java.util.Collections.frequency(order,"ordinary")==1&&java.util.Collections.frequency(order,"interactive")==8
+            &&(!twoBusy||java.util.Collections.frequency(order,"urgent")==8),"Fairness dropped or duplicated work: "+order);
+    }
+
+    private static void writeFixture(File directory,JSONArray rows)throws Exception{
+        if(!directory.isDirectory()&&!directory.mkdirs())throw new AssertionError("Fixture directory unavailable");
+        JSONObject state=new JSONObject().put("schema","asterion.control.cognitive-tasks/1").put("revision",9)
+            .put("tasks",rows).put("revokedConversations",new JSONArray());
+        String content=state.toString();
+        JSONObject wrapper=new JSONObject().put("content",content).put("sha256",hash(content));
+        File file=new File(directory,"cognitive-tasks.sealed");
+        Files.write(file.toPath(),codec().seal(wrapper.toString().getBytes(StandardCharsets.UTF_8)),java.nio.file.StandardOpenOption.CREATE_NEW);
+    }
+    private static JSONObject oldRow(String id,String op,boolean complete)throws Exception{
+        JSONObject task=specification(id).put("status","completed").put("reason","computation_returned").put("operation",op)
+            .put("dependencies",new JSONArray()).put("checkpoint",new JSONObject()).put("attempts",1)
+            .put("createdAt",100).put("updatedAt",200).put("completedAt",200).put("requestedControl","");
+        task.getJSONObject("request").put("operation",op);
+        JSONObject report=fixture(1,complete);
+        report.remove("objectiveComplete");report.remove("blockKind");report.remove("reason");
+        return task.put("result",report);
+    }
+    private static void upgrade(File directory)throws Exception{
+        JSONObject waiting=specification("waiting").put("status","queued").put("operation",OP)
+            .put("dependencies",new JSONArray().put("legacy")).put("checkpoint",new JSONObject()).put("attempts",0);
+        writeFixture(directory,new JSONArray().put(oldRow("legacy",OP,false))
+            .put(oldRow("legacy-branch","reasoning.counterfactual",false))
+            .put(oldRow("closed",OP,true)).put(waiting));
+        AtomicInteger calls=new AtomicInteger();
+        for(int pass=0;pass<2;pass++)try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            calls.incrementAndGet();return fixture(2,true);
+        },codec())){
+            for(String id:new String[]{"legacy","legacy-branch"}){
+                JSONObject row=tasks.task(id);
+                check("blocked".equals(row.optString("status"))&&!row.has("completedAt")&&!row.optBoolean("objectiveComplete",true),
+                    "Pre-upgrade checkpoint still counts as complete: "+id);
+                check("legacy_reasoning_checkpoint_requires_review".equals(row.optString("reason"))&&row.optLong("computationReturnedAt")==200,
+                    "Legacy report did not retain its actual return time");
+                check(row.getJSONObject("result").getJSONObject("checkpoint").getJSONArray("derivations").length()==1,
+                    "Historical evidence was erased");
+            }
+            check(tasks.snapshot().getInt("completed")==1&&tasks.task("closed").getLong("completedAt")==200,
+                "Genuine completion was changed by upgrade");
+            start(tasks);tasks.pause("legacy");tasks.resume("legacy");tasks.updateHealth(health());awaitNoWorkers(tasks);
+            check(calls.get()==0&&"queued".equals(tasks.task("waiting").getString("status")),"Historic partial replayed or released dependent");
+        }
+    }
+
+    private static void crossedRestart(File directory)throws Exception{
+        JSONObject row=oldRow("crossed",OP,false);
+        JSONObject kernel=row.getJSONObject("result").getJSONObject("checkpoint");
+        JSONObject continuation=new JSONObject().put("schema","asterion.control.reasoning-continuation/1")
+            .put("operation",OP).put("taskId","crossed").put("attempt",1).put("completedWork",1)
+            .put("requestSha256",hash(REQUEST)).put("queryDigest",QUERY).put("kernelCheckpoint",kernel);
+        row.remove("completedAt");row.remove("result");
+        row.put("status","running").put("continuationPending",true).put("objectiveComplete",false)
+            .put("checkpoint",new JSONObject().put("continuation",continuation));
+        row.getJSONObject("request").put("maximumWork",1000);
+        writeFixture(directory,new JSONArray().put(row));
+        AtomicInteger calls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{calls.incrementAndGet();return fixture(1,true);},codec())){
+            start(tasks);awaitNoWorkers(tasks);JSONObject state=tasks.task("crossed");
+            check("blocked".equals(state.getString("status"))&&calls.get()==0&&!state.has("completedAt"),"Crossed grant was dispatched");
+            check("reasoning_checkpoint_invalid".equals(state.optString("reason")),"Incorrect checkpoint blocker");
+        }
+    }
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        fairness(new File(base,"fair"),false,false);
+        fairness(new File(base,"restored-fair"),true,false);
+        fairness(new File(base,"two-urgent"),false,true);
+        upgrade(new File(base,"upgrade"));
+        crossedRestart(new File(base,"crossed"));
         frozenIdentity();
         noFalseCompletion(new File(base,"unclaimed"));
         advancingSlices(new File(base,"progress"));

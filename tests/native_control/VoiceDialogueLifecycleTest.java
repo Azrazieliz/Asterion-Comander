@@ -101,6 +101,48 @@ public final class VoiceDialogueLifecycleTest {
             }
         }finally{if(!destroyed)service.onDestroy();Handler.flush();}
     }
+    private static void savedStyle(String mode)throws Exception{
+        service.prefs.edit().putBoolean(VoiceDialogueService.MUSIC_SAFE_MIGRATION_PREF,true).apply();
+        service.onCreate();send(new Intent("START"));
+        try{
+            if(!mode.endsWith("initializing"))Handler.flush();
+            if(mode.endsWith("after_playback")){
+                service.sayOnly("before","en-US");Handler.flush();start();done();
+                require(TextToSpeech.queuedRate==0.96f&&TextToSpeech.queuedPitch==1f,"Wrong prior pair");
+            }
+            int before=TextToSpeech.styleChanges,queued=TextToSpeech.queued;
+            if(mode.endsWith("idle"))TextToSpeech.rejectStyle="rate";
+            if(mode.endsWith("initializing"))TextToSpeech.rejectStyle="pitch";
+            JSONObject saved;
+            try{saved=service.configureVoiceSettings(new JSONObject().put("rate",0.93).put("pitch",1.07));}
+            catch(IllegalStateException unavailable){
+                throw new AssertionError("Idle speaker failed a preference update after rate="
+                    +service.prefs.getFloat("rate",0)+" pitch="+service.prefs.getFloat("pitch",0));
+            }
+            require(saved.getBoolean("ok")&&saved.getDouble("rate")==0.93&&saved.getDouble("pitch")==1.07
+                &&service.prefs.getFloat("rate",0)==0.93f&&service.prefs.getFloat("pitch",0)==1.07f,
+                "Saved reply differs from stored pair");
+            Handler.flush();TextToSpeech.rejectStyle="";
+            require(TextToSpeech.styleChanges==before,"A settings update reached the speaker outside playback");
+            if(mode.endsWith("retry")){
+                TextToSpeech.rejectStyle="pitch";
+                service.sayOnly("failed setup","en-US");Handler.flush();
+                require(TextToSpeech.queued==queued&&"failed".equals(service.report().getString("phase")),
+                    "Playback setup failure reached the queue or reported completion");
+                before=TextToSpeech.styleChanges;TextToSpeech.rejectStyle="";
+            }
+            service.sayOnly("after","en-US");
+            boolean cancel=mode.endsWith("stop");
+            if(cancel)stop();
+            Handler.flush();
+            require(TextToSpeech.styleChanges==before+(cancel?0:2)&&TextToSpeech.queued==queued+(cancel?0:1)
+                &&SpeechRecognizer.starts==0,"Speaker configured outside the admitted queue");
+            if(!cancel){
+                require(TextToSpeech.queuedRate==0.93f&&TextToSpeech.queuedPitch==1.07f,"Queue did not receive saved pair");
+                start();done();
+            }
+        }finally{service.onDestroy();Handler.flush();}
+    }
     private static void queuedQuestion()throws Exception{
         service.ask("fixture","fr-FR","host-request");Handler.flush();
     }
@@ -126,6 +168,7 @@ public final class VoiceDialogueLifecycleTest {
             "Permission suspension changed the owner's saved wake decision");
     }
     public static void main(String[] args)throws Exception{
+        if(args[0].startsWith("style_save_")){savedStyle(args[0]);return;}
         if(args[0].startsWith("style_gate_")){styleGate(args[0]);return;}
         create(args[0].startsWith("ambient_")||args[0].equals("speaker_then_ambient")||args[0].equals("blank_ambient")||args[0].equals("wake_release_race"));
         try{

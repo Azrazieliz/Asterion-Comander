@@ -29,7 +29,8 @@ class Backend:
         self.grant="grant-v1";self.revoked=False;self.deny=False;self.bad_range=False
         self.bad_digest=False;self.no_checksum=False;self.registry=False;self.calls=[]
         self.asset={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV,
-            "object_id":42,"size_bytes":len(self.raw),"folder":False,"mime":"image/png",
+            "provider":"terabox","object_id":"42","modified_at_ms":1700000000000,
+            "verification":"provider_metadata_only","size_bytes":len(self.raw),"folder":False,"mime":"image/png",
             "provider_md5":hashlib.md5(self.raw,usedforsecurity=False).hexdigest(),
             "sha256":None,"knowledge":{"knowledge_status":"not_authorized"}}
     def token(self):return "fixture-machine-token"
@@ -49,22 +50,34 @@ class Backend:
                     "knowledge_revision":None,"grant_expires_at":123456789}
         if route=="/v1/list":
             if body["root"]!="/approved":raise HTTPException(403,"outside approved fixture")
-            return {"items":[self.asset,{"account":ACCOUNT,"path":"/approved/sub","folder":True},
-                             {"account":ACCOUNT,"path":"/approved/movie.mp4","folder":False,"mime":"video/mp4"}],
-                    "next_cursor":"signed-cursor","state":"page","knowledge_revision":None}
+            # Pinned remote_corpus v1 live page, not an indexed Knowledge snapshot.
+            rows=[self.asset,dict(self.asset,path="/approved/sub",folder=True,asset_id="terabox:"+ACCOUNT+":43",
+                                 object_id="43",mime=None,size_bytes=0),
+                  dict(self.asset,path="/approved/movie.mp4",asset_id="terabox:"+ACCOUNT+":44",
+                       object_id="44",mime="video/mp4",size_bytes=128)]
+            if body["media"]!="all":
+                rows=[r for r in rows if not r["folder"] and r["mime"].startswith(body["media"]+"/")]
+            return {"version":"1","consistency":"live_page_checked_not_global_snapshot","items":rows,
+                    "next_cursor":"signed-cursor","state":"page","retry_after_seconds":None,
+                    "knowledge_revision":None}
         self.authorize(token,body)
         if any(body.get(k)!=self.asset[k] for k in ("account","asset_id","path","revision")):
             raise HTTPException(409,"identity changed")
         row=dict(self.asset)
         if self.bad_digest:row["provider_md5"]="f"*32
         if self.no_checksum:row["provider_md5"]=None
-        if self.registry:
+        # remote_corpus v1 enriches /asset via Knowledge.asset, not the
+        # fresh provider entry returned alongside bytes by /original.
+        if self.registry and route=="/v1/asset":
             row["sha256"]=hashlib.sha256(self.raw).hexdigest()
+            row["verification"]="existing_verified_remote_sha256"
+            row["verified_at_ms"]=1700000000100
             row["knowledge"]={"knowledge_status":"indexed_binding","knowledge_revision":"actual-fixture-revision",
                 "ratings":{"owner":{"score":0,"source":"fixture.owner"},"status":"rated"},
                 "canonical_tags":[{"tag_id":"fixture-tag","tag_name":"fixture","source":"fixture.owner"}]}
         if route=="/v1/asset":return row
         assert route=="/v1/original"
+        row.pop("knowledge",None)
         offset,length=body["offset"],body["length"]
         return self.raw[offset:offset+length],row,offset+1 if self.bad_range else offset
 
@@ -149,9 +162,94 @@ def test_unknown_checksum_and_knowledge_are_not_fabricated(env):
 def test_real_registry_verification_and_explicit_zero_preserved(env):
     backend,inspector,client=env
     backend.registry=True
-    r=open_original(client).json()
+    response=open_original(client)
+    assert response.status_code==200,response.text
+    r=response.json()
+    assert r["sha256"]==hashlib.sha256(backend.raw).hexdigest() and r["provider_checksum_verified"]
     assert r["registry_checksum_verified"] and r["knowledge"]["ratings"]["owner"]["score"]==0
     assert r["knowledge"]["canonical_tags"][0]["tag_id"]=="fixture-tag"
+
+
+def test_registry_backed_staged_original_requires_whole_verified_readback(env,monkeypatch):
+    backend,inspector,client=env
+    backend.registry=True
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    chunk=len(backend.raw)//2+1
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",chunk)
+    monkeypatch.setattr(n,"STAGED_STEP_BYTES",chunk)
+    body={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}
+    part=client.post("/api/v1/nexus-inspection/open-large",json=body)
+    assert part.status_code==202,part.text
+    pending=part.json()
+    assert not pending["original_ready"] and not pending["registry_checksum_verified"] and pending["sha256"] is None
+    assert inspector.selected is None
+    finish=client.post("/api/v1/nexus-inspection/open-large",json=body)
+    assert finish.status_code==200,finish.text
+    receipt=finish.json()
+    assert receipt["resumed_from_bytes"]==chunk and receipt["registry_checksum_verified"]
+    assert receipt["provider_checksum_verified"] and receipt["sha256"]==hashlib.sha256(backend.raw).hexdigest()
+    got=client.post("/api/v1/nexus-inspection/original-range",json={
+        "inspection_id":receipt["inspection_id"],"offset":0,"length":len(backend.raw)})
+    assert got.status_code==200 and got.content==backend.raw
+    assert [b["offset"] for r,b in backend.calls if r=="/v1/original"]==[0,chunk]
+
+
+@pytest.mark.parametrize("field,value",[
+    ("sha256","b"*64),("verification","unspecified"),("object_id","43"),("modified_at_ms",1700000001000),
+    ("provider_md5","f"*32),("provider","different"),("folder",True),
+])
+def test_registry_backed_original_still_requires_exact_range_receipts(env,monkeypatch,field,value):
+    backend,inspector,client=env
+    backend.registry=True
+    actual=backend.run
+    def changed(token,route,body):
+        result=actual(token,route,body)
+        if route=="/v1/original":result[1][field]=value
+        return result
+    monkeypatch.setattr(backend,"run",changed)
+    failed=open_original(client)
+    assert failed.status_code==502 and failed.json()["detail"]=="Original range identity or extent mismatch"
+    assert inspector.selected is None and inspector.partial is None
+
+
+@pytest.mark.parametrize("field",["sha256","provider_md5"])
+def test_declared_registry_proof_requires_both_pins_before_any_range(env,monkeypatch,field):
+    backend,inspector,client=env
+    backend.registry=True
+    actual=backend.run
+    def incomplete(token,route,body):
+        result=actual(token,route,body)
+        if route=="/v1/asset":result[field]=None
+        return result
+    monkeypatch.setattr(backend,"run",incomplete)
+    failed=open_original(client)
+    assert failed.status_code==502 and [r for r,_ in backend.calls]==["/v1/asset"]
+    assert inspector.selected is None and inspector.partial is None
+
+
+@pytest.mark.parametrize("staged",[False,True])
+def test_registry_sha_mismatch_cannot_be_substituted_by_a_matching_provider_md5(env,monkeypatch,staged):
+    backend,inspector,client=env
+    backend.registry=True
+    actual=backend.run
+    def stale_registry(token,route,body):
+        result=actual(token,route,body)
+        if route=="/v1/asset":result["sha256"]="d"*64
+        return result
+    monkeypatch.setattr(backend,"run",stale_registry)
+    if staged:
+        monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+        monkeypatch.setattr(n,"ORIGINAL_RANGE",len(backend.raw)//2+1)
+        monkeypatch.setattr(n,"STAGED_STEP_BYTES",1)
+        body={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV}
+        assert client.post("/api/v1/nexus-inspection/open-large",json=body).status_code==202
+        raw=inspector.partial["raw"]
+        failed=client.post("/api/v1/nexus-inspection/open-large",json=body)
+        assert raw.file.closed
+    else:
+        failed=open_original(client)
+    assert failed.status_code==502 and failed.json()["detail"]=="Original checksum mismatch"
+    assert inspector.selected is None and inspector.partial is None
 
 
 @pytest.mark.parametrize("change",["revoked","grant","deny"])
@@ -399,6 +497,7 @@ def test_acquisition_above_old_256_mib_ceiling_uses_real_bounded_disk_ranges(env
         response=client.post("/api/v1/nexus-inspection/open-large",json=body)
         assert response.status_code in (200,202),response.text
         row=response.json()
+        assert {k:row[k] for k in body}==body
         if response.status_code==200:break
         assert row["delivery_mode"]=="acquiring" and not row["original_ready"]
         assert row["sha256"] is None and not row["independent_checksum_verified"]
@@ -651,6 +750,100 @@ def test_scopes_require_an_exact_read_permission_not_text_substrings(env,monkeyp
     monkeypatch.setattr(backend,"run",scopes)
     result=client.post("/api/v1/nexus-inspection/scopes")
     assert result.status_code==200 and [row["path"] for row in result.json()["roots"]]==["/approved"]
+
+
+def test_collection_pages_resume_exact_live_filter_then_open_verified_original(env,monkeypatch):
+    backend,_,client=env
+    actual=backend.run
+    def paged(token,route,body):
+        response=actual(token,route,body)
+        if route=="/v1/list":
+            if "cursor" not in body:
+                # A live traversal can consume its provider budget with no matches.
+                response.update(items=[],state="rate_limited",retry_after_seconds=30)
+            else:
+                response.update(next_cursor=None)
+        return response
+    monkeypatch.setattr(backend,"run",paged)
+    query={"account":ACCOUNT,"root":"/approved","recursive":True,"media":"image"}
+    first=client.post("/api/v1/nexus-inspection/list",json={**query,"limit":1})
+    assert first.status_code==200,first.text
+    page=first.json()
+    assert page["scope"]==query and page["consistency"]=="live_page_checked_not_global_snapshot"
+    assert page["items"]==[] and page["state"]=="rate_limited" and page["retry_after_seconds"]==30
+    assert page["next_cursor"]=="signed-cursor" and len(backend.calls)==1
+    resumed={**query,"limit":1,"cursor":page["next_cursor"]}
+    second=client.post("/api/v1/nexus-inspection/list",json=resumed)
+    assert second.status_code==200 and second.headers["cache-control"]=="no-store"
+    page=second.json()
+    assert page["scope"]==query and page["next_cursor"] is None and page["state"]=="page"
+    assert backend.calls==[("/v1/list",{**query,"limit":1,"mode":"live"}),
+                           ("/v1/list",{**resumed,"mode":"live"})]
+    item,=page["items"]
+    assert item["mime"]=="image/png" and "knowledge" not in item and "provider_md5" not in item
+    selection={k:item[k] for k in ("account","asset_id","path","revision")}
+    opened=client.post("/api/v1/nexus-inspection/open",json=selection)
+    assert opened.status_code==200
+    receipt=opened.json()
+    assert {k:receipt[k] for k in selection}==selection and receipt["original_ready"]
+    original=client.post("/api/v1/nexus-inspection/original",json={"inspection_id":receipt["inspection_id"]})
+    assert original.status_code==200 and original.content==backend.raw
+    assert hashlib.sha256(original.content).hexdigest()==receipt["sha256"]
+    assert [r for r,_ in backend.calls]==["/v1/list","/v1/list","/v1/asset","/v1/original"]
+
+
+def test_collection_media_query_preserves_existing_flat_default_and_never_opens_unselected_files(env):
+    backend,_,client=env
+    query={"account":ACCOUNT,"root":"/approved"}
+    all_rows=client.post("/api/v1/nexus-inspection/list",json=query).json()
+    assert all_rows["scope"]=={**query,"media":"all","recursive":False} and len(all_rows["items"])==3
+    videos=client.post("/api/v1/nexus-inspection/list",json={**query,"media":"video"})
+    assert videos.status_code==200
+    item,=videos.json()["items"]
+    assert item["path"]=="/approved/movie.mp4" and item["mime"]=="video/mp4"
+    assert client.post("/api/v1/nexus-inspection/list",json={**query,"media":"audio"}).status_code==422
+    assert [r for r,_ in backend.calls]==["/v1/list","/v1/list"]
+
+
+@pytest.mark.parametrize("fault",["snapshot","missing_rows","missing_cursor","rate_limit_without_cursor",
+                                  "wrong_media","folder","missing_revision"])
+def test_collection_rejects_receipts_not_matching_the_live_query(env,monkeypatch,fault):
+    backend,_,client=env
+    actual=backend.run
+    def inconsistent(token,route,body):
+        response=actual(token,route,body)
+        row=dict(response["items"][0])
+        response["items"]=[row]
+        if fault=="snapshot":response["consistency"]="existing_catalogue_snapshot"
+        if fault=="missing_rows":response.pop("items")
+        if fault=="missing_cursor":response.pop("next_cursor")
+        if fault=="rate_limit_without_cursor":response.update(state="rate_limited",retry_after_seconds=30,next_cursor=None)
+        if fault=="wrong_media":row["mime"]="video/mp4"
+        if fault=="folder":row["folder"]=True
+        if fault=="missing_revision":row.pop("revision")
+        return response
+    monkeypatch.setattr(backend,"run",inconsistent)
+    response=client.post("/api/v1/nexus-inspection/list",json={"account":ACCOUNT,"root":"/approved","media":"image"})
+    assert response.status_code==502 and "items" not in response.json() and "next_cursor" not in response.json()
+    assert [r for r,_ in backend.calls]==["/v1/list"]
+
+
+def test_collection_retains_partial_results_and_does_not_restart_a_stale_cursor(env,monkeypatch):
+    backend,_,client=env
+    actual=backend.run
+    def page(token,route,body):
+        response=actual(token,route,body)
+        if body.get("cursor"):
+            raise HTTPException(409,"cursor_scope_or_revision_changed")
+        response.update(state="rate_limited",retry_after_seconds=30)
+        return response
+    monkeypatch.setattr(backend,"run",page)
+    query={"account":ACCOUNT,"root":"/approved","recursive":True,"media":"image"}
+    first=client.post("/api/v1/nexus-inspection/list",json=query).json()
+    assert first["items"][0]["asset_id"]==ASSET and first["retry_after_seconds"]==30
+    stale=client.post("/api/v1/nexus-inspection/list",json={**query,"cursor":first["next_cursor"]})
+    assert stale.status_code==409 and "items" not in stale.json()
+    assert len(backend.calls)==2 and backend.calls[-1][1]["cursor"]=="signed-cursor"
 
 
 def test_recursive_listing_preserves_non_ascii_paths_and_does_not_expand_flat_pages(env,monkeypatch):

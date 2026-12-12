@@ -36,6 +36,71 @@ public final class VoiceRecognizerProgressTest {
             &&SpeechRecognizer.destroys==1&&r.getString("transcript").isEmpty(),
             "Out-of-order progress hid permission loss");
     }
+    private static void cleanupReplacement(RecognitionListener first)throws Exception{
+        // A prior worker callback posts cleanup to the main queue. A second
+        // admitted turn can finish before the old provider returns from destroy.
+        android.os.Looper.worker=true;
+        try{first.onError(SpeechRecognizer.ERROR_NO_MATCH);}
+        finally{android.os.Looper.worker=false;}
+        SpeechRecognizer.onDestroy=()->{
+            SpeechRecognizer.onDestroy=()->{};
+            try{
+                service.ask("second question","en-US","replacement");play();
+                service.interruptAudioFromOwner();
+            }catch(Exception error){throw new AssertionError(error);}
+        };
+        Handler.flush();first.onReadyForSpeech(null);
+        JSONObject c=service.report().getJSONObject("recognizer_cleanup");
+        require(SpeechRecognizer.destroys==2&&SpeechRecognizer.cancels==1
+            &&"replacement".equals(c.getString("question_id"))&&c.getBoolean("cancel_returned")
+            &&c.getBoolean("destroy_returned")&&!service.report().getBoolean("microphone_active"),
+            "Older provider teardown replaced a newer turn's cleanup result");
+    }
+    private static void cleanup(String mode,RecognitionListener first)throws Exception{
+        String id=service.report().getString("question_id");
+        boolean async=mode.endsWith("async"),failure=mode.endsWith("failure");
+        boolean cancelFails=failure||mode.endsWith("cancel"),destroyFails=failure||mode.endsWith("destroy");
+        SpeechRecognizer.rejectCancel=cancelFails;
+        if(destroyFails)SpeechRecognizer.onDestroy=()->{throw new IllegalStateException("private provider detail");};
+        if(async){
+            android.os.Looper.worker=true;
+            try{first.onError(SpeechRecognizer.ERROR_NO_MATCH);}
+            finally{android.os.Looper.worker=false;}
+            JSONObject pending=service.report().getJSONObject("recognizer_cleanup");
+            require(pending.getBoolean("pending")&&!pending.getBoolean("cancel_requested")
+                &&pending.isNull("cancel_returned")&&pending.isNull("destroy_returned")
+                &&SpeechRecognizer.destroys==0,"A deferred cleanup reported completion too early");
+        }else if(mode.contains("_timeout_"))Handler.advance(mode.startsWith("ambient_")?20000:45000);
+        else if(mode.contains("_stop_worker_")){
+            android.os.Looper.worker=true;
+            try{VoiceDialogueService.stopFromOwnerApi(service);}
+            finally{android.os.Looper.worker=false;}
+        }else if(mode.contains("_stop_"))send("STOP");
+        else{
+            boolean warned=false;
+            try{service.interruptAudioFromOwner();}
+            catch(IllegalStateException warning){warned=warning.getMessage().contains("Recognition stop was not confirmed");}
+            require(warned==failure,"Interrupt did not distinguish a failed stop from local retirement");
+        }
+        Handler.flush();
+        first.onReadyForSpeech(null);SpeechRecognizer.result("stale private transcript");first.onError(7);
+        JSONObject r=service.report();
+        require(!r.getBoolean("microphone_active")&&!r.getBoolean("answer_pending_ack")
+            &&!r.getBoolean("bounded_cpu_wake_held")&&!Handler.waiting(45000)&&SpeechRecognizer.starts==1
+            &&SpeechRecognizer.cancels==(async?0:1)&&SpeechRecognizer.destroys==1
+            &&!r.toString().contains("private provider detail")&&!r.toString().contains("stale private transcript"),
+            "A cleanup exception escaped, left the turn alive, retried it or retained a late transcript");
+        require(!r.getString("error").contains("microphone closed")
+            &&r.getString("error").contains("Recognition stop was not confirmed")==failure,
+            "False recognition stop evidence: "+r.getString("error"));
+        if(mode.startsWith("test_"))require(r.getJSONObject("local_test_receipt").getString("error")
+            .contains("Recognition stop was not confirmed"),"Phone test lost recognition stop warning");
+        JSONObject c=r.getJSONObject("recognizer_cleanup");
+        require(id.equals(c.getString("question_id"))&&!c.getBoolean("pending")
+            &&c.getBoolean("cancel_requested")!=async&&c.getBoolean("destroy_returned")!=destroyFails
+            &&(async?c.isNull("cancel_returned"):c.getBoolean("cancel_returned")!=cancelFails)
+            &&c.getBoolean("stop_unconfirmed")==failure,"Wrong callback ownership or cleanup result");
+    }
     public static void main(String[] args)throws Exception{
         String mode=args[0];
         boolean ambient=mode.startsWith("ambient_"),test=mode.startsWith("test_");
@@ -54,6 +119,8 @@ public final class VoiceRecognizerProgressTest {
             long admitted=SystemClock.now;
             if(mode.equals("ambient_early_partial"))partial(first);
             if(!mode.equals("question_no_ready"))first.onReadyForSpeech(null);
+            if(mode.equals("question_cleanup_replacement")){cleanupReplacement(first);return;}
+            if(mode.contains("_cleanup_")){cleanup(mode,first);return;}
             if(mode.equals("ambient_duplicate_ready")||mode.equals("ambient_early_partial")){
                 if(mode.equals("ambient_duplicate_ready")){partial(first);first.onReadyForSpeech(null);}
                 require("ambient_listening".equals(service.report().getString("phase"))

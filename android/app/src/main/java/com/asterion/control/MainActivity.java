@@ -1342,15 +1342,16 @@ public final class MainActivity extends Activity {
         try{startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));}
         catch(Exception unavailable){toast("Android location settings unavailable.");}
       });
-      page.row("activity","Connection details","Windows link, route and tunnel evidence",()->{page.dialog.dismiss();showVpnConnectionEvidence(tunnel);});
+      page.row("activity","Connection details","Windows link, route and tunnel evidence",()->{page.dialog.dismiss();showVpnConnectionEvidence();});
       page.show();
       Runnable showLatest=new Runnable(){
         @Override public void run(){
           if(destroyed||!page.dialog.isShowing())return;
           if(remoteHostResumed){
-            applyExitSummary(publicStatus,exitEvidence,current,active,full);
+            applyExitSummary(publicStatus,exitEvidence,current,systemVpn||(active&&full));
           }else{
-            publicStatus.setText(current);publicStatus.setTextColor(DesignSystem.TEXT);
+            publicStatus.setText(systemVpn?"Waiting for current VPN status…":current);
+            publicStatus.setTextColor(DesignSystem.TEXT);
             exitEvidence.setVisibility(View.GONE);
           }
           // Revalidate local route and freshness only. Never send another probe from here.
@@ -1411,11 +1412,15 @@ public final class MainActivity extends Activity {
     });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Provider file import is unavailable.");}
   }
 
-  private void applyExitSummary(TextView status,TextView detail,String initial,boolean wasActive,boolean full){
+  private void applyExitSummary(TextView status,TextView detail,String initial,boolean expectsVpnRoute){
     ControlVpnVerification.ExitSummary summary=ControlVpnVerification.currentExitSummary(this);
     if(summary==null){
       String current=initial;
-      if(wasActive&&full&&!activeVpnRoute())current="VPN route unavailable. Public exit not verified.";
+      if(expectsVpnRoute){
+        boolean present;
+        try{present=activeVpnRoute();}catch(RuntimeException unavailable){present=false;}
+        if(!present)current="VPN route unavailable. Public exit not verified.";
+      }
       status.setText(current);status.setTextColor(DesignSystem.TEXT);
       detail.setText("");detail.setVisibility(View.GONE);
       return;
@@ -1435,8 +1440,14 @@ public final class MainActivity extends Activity {
       ". This does not verify how a particular site sees your location.");
     detail.setVisibility(View.VISIBLE);
   }
-  private void showVpnConnectionEvidence(JSONObject tunnel){
+  private void showVpnConnectionEvidence(){
+    // The menu can outlive a disconnect or the Windows return proof.
+    // Read local status once on tap; never initiate a measurement here.
+    JSONObject tunnel;
+    try{tunnel=ControlPrivateVpn.status(this);}
+    catch(Exception unavailable){toast("VPN status unavailable.");return;}
     OwnerWorkspace page=new OwnerWorkspace(this,"VPN connection details");
+    page.add(page.body,page.text("Snapshot when opened. Reopen for the latest status.",13,DesignSystem.MUTED,false));
     boolean active=tunnel.optBoolean("active");
     page.heading("Control access");
     page.add(page.body,page.text(!active?"Not measured with VPN off.":tunnel.optBoolean("control_coexistence_roundtrip_verified")?

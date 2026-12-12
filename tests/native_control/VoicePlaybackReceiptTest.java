@@ -36,6 +36,52 @@ public final class VoicePlaybackReceiptTest {
         require(speech.equals(r.getJSONObject("audio_timing").getString("exchange_id")),"Wrong timing exchange");
         return r;
     }
+    private static void stopBoundary(String mode)throws Exception{
+        boolean automatic=mode.startsWith("pending_"),test=mode.endsWith("_test");
+        boolean timeout=mode.contains("_timeout_"),submitted=!mode.endsWith("_unsent");
+        boolean began=submitted&&!mode.endsWith("_queued");
+        if(automatic){
+            // The newer readback does not own the earlier explicit receipt.
+            submit();start();done();dispatch();
+            AssistantSession.INSTANCE.complete("synthetic auto response");
+        }else if(test)send("TEST");
+        else submit();
+        if(began)start();else if(submitted)Handler.flush();
+        TextToSpeech.stopStatus=-1;TextToSpeech.throwOnStop=mode.endsWith("_throws");
+        if(timeout)Handler.advance(90000);
+        else if(mode.endsWith("_worker")){
+            android.os.Looper.worker=true;
+            try{VoiceDialogueService.stopFromOwnerApi(service);}
+            finally{android.os.Looper.worker=false;}
+        }else send("STOP");
+        Handler.flush();
+        if(submitted){if(!began)start();done();} // Stale callbacks cannot undo local retirement.
+        JSONObject r=service.report();
+        require(TextToSpeech.stops==1&&TextToSpeech.queued==(automatic?2:submitted?1:0)
+            &&SpeechRecognizer.starts==0&&!Handler.waiting(90000)&&!r.getBoolean("bounded_cpu_wake_held")
+            &&!r.getBoolean("speaker_active")&&!r.getBoolean("speaker_finished")&&!r.getBoolean("audio_interruptible"),
+            "Audio outlived local cancellation or a late callback revived it");
+        require((timeout?"failed":"stopping").equals(r.getString("phase"))
+            &&r.getString("error").contains("not confirmed")==submitted&&!r.toString().contains("synthetic backend detail"),
+            "Stop evidence is wrong for submitted="+submitted+": "+r.optString("error"));
+        if(timeout)require(r.getString("error").contains("timed out"),"Stop warning hid the deadline");
+        if(automatic){
+            verify("completed",true,true);
+            require("stop_unconfirmed".equals(r.getString("native_readback_status"))
+                &&"native_response_completed".equals(r.getString("last_voice_dispatch"))
+                &&AssistantSession.INSTANCE.submissions==1&&PendingVoiceStore.clears==1,
+                "Automatic stop lost its warning or changed a completed request");
+        }else if(test){
+            JSONObject receipt=r.getJSONObject("local_test_receipt");
+            require((timeout?"failed":"interrupted").equals(receipt.getString("phase"))
+                &&receipt.getString("error").contains("not confirmed"),"Self-test stop warning lost");
+        }else{
+            JSONObject receipt=verify(timeout?"timed_out":submitted?"stop_unconfirmed":"interrupted",began,false);
+            require(receipt.getString("error").contains("not confirmed")==submitted,"Playback stop warning lost");
+            if(timeout)require(receipt.getJSONObject("audio_timing").getLong("elapsed_ms")==90000,
+                "Terminal speaker timer was extended");
+        }
+    }
     private static void rejectInvisible(boolean ask)throws Exception{
         for(String text:new String[]{"", "  ", "\u00a0\u200b\u202f", "\u200e\u200f\u2060", "\u0001\u007f"}){
             try{
@@ -52,6 +98,7 @@ public final class VoicePlaybackReceiptTest {
             .putBoolean(VoiceDialogueService.ALWAYS_ON_PREF,mode.startsWith("ambient_")).apply();
         service.onCreate();send("START");Handler.flush();
         try{
+            if(mode.contains("boundary_")){stopBoundary(mode);return;}
             switch(mode){
                 case "ambient_empty_question":
                 case "ambient_empty_reply":

@@ -26,7 +26,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 from typing import Literal
 
 from .security import configured_token
@@ -82,6 +82,7 @@ class PageRequest(RequestModel):
     root:str=Field(min_length=1,max_length=2048)
     cursor:str|None=Field(default=None,max_length=65536)
     recursive:bool=False
+    media:Literal["all","image","video"]="all"
     limit:StrictInt=Field(default=30,ge=1,le=50)
 
 
@@ -229,6 +230,29 @@ def preview_kind(mime,size,allow_large=False):
     if mime in AUDIO_MIME:return "audio"
     if mime in VIDEO_MIME:return "video"
     return "attachment"
+
+
+def _matches_original_range(asset,confirmed):
+    """Match the pinned source, not a claim that the range proves the whole file."""
+    if (not isinstance(confirmed,dict) or type(confirmed.get("size_bytes")) is not int or
+        any(confirmed.get(k)!=asset.get(k) for k in (
+            "account","asset_id","path","revision","size_bytes","provider_md5","mime",
+            "provider","object_id","modified_at_ms","folder"))):
+        return False
+    if confirmed.get("sha256")==asset.get("sha256"):
+        return True
+    # In remote_corpus v1, Knowledge.asset enriches /asset with a verified
+    # registry SHA-256. /original instead returns the fresh, un-enriched
+    # provider entry. Only that explicit pair can omit the registry digest
+    # on a range. Keep the pinned SHA-256 AND MD5 for mandatory readback
+    # verification before exposing bytes or claiming checksum verification.
+    return (asset.get("provider")=="terabox" and asset.get("folder") is False and
+            confirmed.get("folder") is False and isinstance(confirmed.get("object_id"),str) and
+            type(confirmed.get("modified_at_ms")) is int and
+            asset.get("verification")=="existing_verified_remote_sha256" and
+            asset.get("sha256") is not None and asset.get("provider_md5") is not None and
+            confirmed.get("verification")=="provider_metadata_only" and
+            "sha256" in confirmed and confirmed["sha256"] is None)
 
 
 class _StagedOriginalChanged(HTTPException):
@@ -441,12 +465,23 @@ class Inspector:
         backend,token,revision=self._enter()
         try:
             body=request.model_dump(exclude_none=True)
-            body.update(media="all",mode="live")
+            # Media filtering belongs to the provider traversal, not a local
+            # post-filter: the gateway binds it to its signed continuation.
+            body["mode"]="live"
             result=self._discovery(backend,token,revision,"/v1/list",body)
-            rows=result.get("items",[])
+            if (not isinstance(result,dict) or result.get("version")!="1" or
+                result.get("consistency")!="live_page_checked_not_global_snapshot"):
+                raise HTTPException(502,"Nexus did not return a checked live page")
+            rows=result.get("items")
             cursor=result.get("next_cursor")
-            if (not isinstance(rows,list) or len(rows)>request.limit or
-                cursor is not None and (not isinstance(cursor,str) or not 1<=len(cursor)<=65536)):
+            state=result.get("state")
+            retry=result.get("retry_after_seconds")
+            # An empty filtered page can have a continuation. A missing cursor
+            # field, or a throttled page without its resume point, is not EOF.
+            if (not isinstance(rows,list) or len(rows)>request.limit or "next_cursor" not in result or
+                cursor is not None and (not isinstance(cursor,str) or not 1<=len(cursor)<=65536) or
+                state not in ("page","rate_limited") or state=="page" and retry is not None or
+                state=="rate_limited" and (cursor is None or type(retry) is not int or retry<=0)):
                 raise HTTPException(502,"Nexus page extent or continuation is invalid")
             # Check only the response against what was requested. Do not
             # reconstruct or widen the gateway's canonical permissions here.
@@ -460,11 +495,23 @@ class Inspector:
                 relative=path[len(prefix):].rstrip("/").split("/")
                 if (not request.recursive and len(relative)!=1) or any(part in ("",".","..") for part in relative):
                     raise HTTPException(502,"Nexus page does not match the requested folder depth")
+                folder,mime=row.get("folder"),row.get("mime")
+                if type(folder) is not bool or request.media!="all" and (
+                        folder or not isinstance(mime,str) or not mime.startswith(request.media+"/")):
+                    raise HTTPException(502,"Nexus page does not match the requested media")
+                if not folder:
+                    # Validate the exact selection the original route accepts.
+                    # Never resolve a missing pin by fetching the latest path.
+                    try:
+                        AssetRequest(**{k:row.get(k) for k in AssetRequest.model_fields})
+                    except ValidationError:
+                        raise HTTPException(502,"Nexus page lacks a pinned source identity") from None
                 item={k:row.get(k) for k in ("account","asset_id","path","revision","size_bytes","mime","folder")}
-                item["preview_kind"]="folder" if row.get("folder") else preview_kind(row.get("mime"),row.get("size_bytes"))
+                item["preview_kind"]="folder" if folder else preview_kind(mime,row.get("size_bytes"))
                 items.append(item)
-            return {"items":items,"next_cursor":cursor,"state":result.get("state"),
-                    "retry_after_seconds":result.get("retry_after_seconds"),"knowledge_revision":result.get("knowledge_revision")}
+            scope=request.model_dump(include={"account","root","recursive","media"})
+            return {"scope":scope,"consistency":result["consistency"],"items":items,"next_cursor":cursor,
+                    "state":state,"retry_after_seconds":retry,"knowledge_revision":result.get("knowledge_revision")}
         except Exception as error:raise _error(error) from None
         finally:self.lock.release()
 
@@ -514,6 +561,9 @@ class Inspector:
                 if digest!=asset.get(key) or digest is not None and (not isinstance(digest,str) or
                         len(digest)!=width or not re.fullmatch(r"[a-f0-9]+",digest)):
                     raise HTTPException(502,"Original checksum declaration is inconsistent")
+            if (asset.get("verification")=="existing_verified_remote_sha256" and
+                (identity.get("sha256") is None or identity.get("provider_md5") is None)):
+                raise HTTPException(502,"Nexus registry proof lacks required checksum declarations")
             if retained is not None and retained["expires"]<=self.clock():
                 raise HTTPException(408,"Original prefix expired during metadata retrieval")
             mime=asset.get("mime")
@@ -563,8 +613,7 @@ class Inspector:
                         keep_partial=True
                     raise error from None
                 if (type(actual) is not int or actual!=offset or not isinstance(data,bytes) or len(data)!=length or
-                    not isinstance(confirmed,dict) or type(confirmed.get("size_bytes")) is not int or
-                    any(confirmed.get(k)!=asset.get(k) for k in ("account","asset_id","path","revision","size_bytes","provider_md5","sha256","mime"))):
+                    not _matches_original_range(asset,confirmed)):
                     raise HTTPException(502,"Original range identity or extent mismatch")
                 if backend.authorize(token,asset)!=grant_revision:
                     raise HTTPException(401,"Nexus grant changed during range retrieval")
@@ -578,6 +627,7 @@ class Inspector:
                         ident=self._retain_partial(body,identity,asset,original,grant_revision,expires,self.clock(),allow_large)
                         keep_partial=True
                         return {"inspection_id":ident,"asset_id":identity["asset_id"],"revision":identity["revision"],
+                            "account":body["account"],"path":body["path"],
                             "bytes":size,"acquired_bytes":len(original),"original_ready":False,
                             "delivery_mode":"acquiring","sha256":None,"provider_checksum_verified":False,
                             "registry_checksum_verified":False,"independent_checksum_verified":False,
@@ -622,8 +672,11 @@ class Inspector:
         ready=raw is not None
         staged=isinstance(raw,OriginalBuffer) and raw.staged
         ttl=STAGED_TTL if staged else TTL
+        # A move can retain both provider ID and revision. Keep the exact
+        # authorized cloud path alongside the content identity in the receipt.
         result={"inspection_id":ident,"asset_id":identity["asset_id"],"revision":identity["revision"],
-                "bytes":identity["size_bytes"],"sha256":digest,"width":w,"height":h,"animated":animated,
+                "account":body["account"],"path":body["path"],"bytes":identity["size_bytes"],
+                "sha256":digest,"width":w,"height":h,"animated":animated,
                 "mime":mime,"preview_kind":kind,"original_ready":ready,
                 "original_limit_bytes":MAX_ORIGINAL,"staged_limit_bytes":None,
                 "staging_space_available_bytes":staging_space() if not ready else None,

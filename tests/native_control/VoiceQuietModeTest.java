@@ -76,6 +76,28 @@ public final class VoiceQuietModeTest {
                     respond();Handler.flush();start();quiet(true);done();
                     require(TextToSpeech.stops==1,"Active automatic readback not stopped");
                     silenced(1,true);break;
+                case "quiet_stop_unsent":
+                    TextToSpeech.stopStatus=-1;respond();quiet(true);silenced(0,false);
+                    require(service.report().getString("error").isEmpty(),"An unsent turn requires no Android stop");break;
+                case "quiet_stop_queued":case "quiet_stop_active":
+                case "quiet_stop_throws":case "quiet_stop_before_notification":{
+                    boolean began=!mode.endsWith("queued");
+                    respond();Handler.flush();if(began)start();
+                    TextToSpeech.stopStatus=-1;TextToSpeech.throwOnStop=mode.endsWith("throws");
+                    if(mode.endsWith("notification"))service.presence.quietBeforeNotification(true);
+                    else quiet(true);
+                    if(!began)start();
+                    done();quiet(false);Handler.flush();
+                    JSONObject r=service.report();
+                    require(TextToSpeech.stops==1&&TextToSpeech.queued==1&&SpeechRecognizer.starts==0
+                        &&!r.getBoolean("speaker_active")&&!r.getBoolean("speaker_finished")
+                        &&r.getBoolean("speaker_started")==began&&!r.getBoolean("bounded_cpu_wake_held")
+                        &&!Handler.waiting(90000),"Quiet did not retire the local turn exactly once");
+                    require("stop_unconfirmed".equals(r.getString("native_readback_status"))
+                        &&r.getString("error").contains("not confirmed")&&!r.toString().contains("synthetic backend detail"),
+                        "Quiet misreported Android stop rejection as "+r.getString("native_readback_status"));
+                    saved();break;
+                }
                 case "quiet_then_explicit":
                     respond();quiet(true);service.sayOnly("manual","en-US");Handler.flush();
                     require(TextToSpeech.queued==1&&"manual".equals(service.report().getString("question")),

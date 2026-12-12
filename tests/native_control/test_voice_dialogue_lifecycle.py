@@ -186,9 +186,16 @@ public class TextToSpeech{
     public Set<Voice> getVoices(){return Set.of(voice);}
     public Voice getVoice(){return voice;}public int setVoice(Voice v){voice=v;return SUCCESS;}
     public static int styleChanges;
-    public void setSpeechRate(float n){styleChanges++;}public void setPitch(float n){styleChanges++;}
+    public static String rejectStyle="";
+    public static float queuedRate,queuedPitch;
+    private float rate,pitch;
+    private void update(String field){styleChanges++;if(field.equals(rejectStyle))throw new IllegalStateException();}
+    public int setSpeechRate(float n){update("rate");rate=n;return SUCCESS;}
+    public int setPitch(float n){update("pitch");pitch=n;return SUCCESS;}
     public int setOnUtteranceProgressListener(UtteranceProgressListener e){events=e;onInstall.run();return SUCCESS;}
-    public int speak(String ignored,int queue,Object extras,String id){queued++;token=id;return SUCCESS;}
+    public int speak(String ignored,int queue,Object extras,String id){
+        queuedRate=rate;queuedPitch=pitch;queued++;token=id;return SUCCESS;
+    }
 }""",
     "android.speech.SpeechRecognizer": """
 import android.content.*;import android.os.*;
@@ -210,7 +217,10 @@ public class SpeechRecognizer{
     public static SpeechRecognizer createOnDeviceSpeechRecognizer(Context c){onFactory.run();return new SpeechRecognizer();}
     public static SpeechRecognizer createSpeechRecognizer(Context c){throw new AssertionError("No external engine allowed");}
     public void setRecognitionListener(RecognitionListener l){events=l;onInstall.run();}
-    public void startListening(Intent request){starts++;onStart.run();}public void cancel(){cancels++;}public void destroy(){destroys++;onDestroy.run();}
+    public static boolean rejectCancel;
+    public void startListening(Intent request){starts++;onStart.run();}
+    public void cancel(){cancels++;if(rejectCancel)throw new IllegalStateException("private provider detail");}
+    public void destroy(){destroys++;onDestroy.run();}
     public static void result(String text){Bundle b=new Bundle();b.phrase=text;events.onResults(b);}
 }""",
     "com.asterion.control.InertBorders": """
@@ -277,6 +287,37 @@ class PendingVoiceStore{
 }
 
 
+# Android-free fallback for the remaining API signatures. When the Android
+# classpath is supplied we continue checking these against that platform.
+# No stub offers a microphone, speaker, network route or live system state.
+PLATFORM_SIGNATURES = {
+    "android.Manifest": """
+public class Manifest{public static class permission{public static final String RECORD_AUDIO="synthetic";}}""",
+    "android.R": """
+public class R{public static class drawable{public static final int ic_btn_speak_now=1,ic_menu_close_clear_cancel=2;}}""",
+    "android.content.pm.PackageManager": "public class PackageManager{public static final int PERMISSION_GRANTED=0;}",
+    "android.content.pm.ServiceInfo": "public class ServiceInfo{public static final int FOREGROUND_SERVICE_TYPE_MICROPHONE=128;}",
+    "android.os.IBinder": "public interface IBinder{}",
+    "android.app.KeyguardManager": "public class KeyguardManager{public boolean isDeviceLocked(){throw new AssertionError();}}",
+    "android.media.AudioFocusRequest": "public class AudioFocusRequest{}",
+    "android.media.AudioManager": """
+public class AudioManager{public int abandonAudioFocusRequest(AudioFocusRequest r){throw new AssertionError();}}""",
+    "android.speech.RecognizerIntent": """
+public class RecognizerIntent{
+    public static final String ACTION_RECOGNIZE_SPEECH="synthetic",EXTRA_LANGUAGE_MODEL="model",
+        LANGUAGE_MODEL_FREE_FORM="free",EXTRA_LANGUAGE="language",EXTRA_MAX_RESULTS="count",
+        EXTRA_PARTIAL_RESULTS="partials",EXTRA_PREFER_OFFLINE="offline";
+}""",
+    "android.speech.RecognitionListener": """
+import android.os.Bundle;
+public interface RecognitionListener{
+    void onReadyForSpeech(Bundle data);void onBeginningOfSpeech();void onRmsChanged(float rms);
+    void onBufferReceived(byte[] bytes);void onEndOfSpeech();void onError(int code);
+    void onResults(Bundle data);void onPartialResults(Bundle data);void onEvent(int type,Bundle data);
+}""",
+}
+
+
 @pytest.fixture(scope="module")
 def dialogue_runner(tmp_path_factory):
     home = os.environ.get("ASTERION_JAVA_HOME", os.environ.get("JAVA_HOME", ""))
@@ -284,11 +325,14 @@ def dialogue_runner(tmp_path_factory):
     java = str(Path(home) / "bin/java") if home else shutil.which("java")
     android = os.environ.get("ASTERION_ANDROID_JAR", "")
     json = os.environ.get("ASTERION_JSON_JAR", "")
-    if not javac or not Path(javac).is_file() or not java or not Path(android).is_file() or not Path(json).is_file():
-        pytest.skip("Set ASTERION_JAVA_HOME, ASTERION_ANDROID_JAR and ASTERION_JSON_JAR for host voice tests")
+    if not javac or not Path(javac).is_file() or not java or not Path(json).is_file():
+        pytest.skip("Set ASTERION_JAVA_HOME and ASTERION_JSON_JAR for host voice tests")
+    if android and not Path(android).is_file():
+        pytest.fail("Configured ASTERION_ANDROID_JAR is missing")
     temp = tmp_path_factory.mktemp("synthetic-voice")
     sources = []
-    for qualified, source in HOST.items():
+    borders = HOST if android else {**HOST, **PLATFORM_SIGNATURES}
+    for qualified, source in borders.items():
         package, name = qualified.rsplit(".", 1)
         file = temp / package.replace(".", "/") / (name + ".java")
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -308,7 +352,7 @@ def dialogue_runner(tmp_path_factory):
                     "VoiceTerminalTimingTest.java", "VoiceRecognizerProgressTest.java",
                     "VoiceWakeFollowupTest.java", "VoiceTalkDispatchTest.java",
                     "VoicePendingOwnershipTest.java"))
-    cp = os.pathsep.join([json, android])
+    cp = os.pathsep.join([json, android]) if android else json
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
 
@@ -320,6 +364,8 @@ def dialogue_runner(tmp_path_factory):
     "style_reject_low", "style_reject_high",
     "style_gate_pending_talk", "style_gate_pending_test", "style_gate_stop", "style_gate_worker_stop",
     "style_gate_destroyed", "style_gate_speaking", "style_gate_listening", "style_gate_processing",
+    "style_save_idle", "style_save_initializing", "style_save_after_playback",
+    "style_save_retry", "style_save_stop", "style_save_normal",
     "speaker_then_ambient", "test_missing_locale", "stop_before_playback", "stop_before_done",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
@@ -361,6 +407,8 @@ def test_voice_lifecycle(dialogue_runner, case):
     "quiet_at_admission", "quiet_during_generation", "quiet_before_completion",
     "quiet_while_queued", "quiet_during_provider_setup", "quiet_after_queue",
     "quiet_while_active", "quiet_then_explicit", "quiet_overlap",
+    "quiet_stop_unsent", "quiet_stop_queued", "quiet_stop_active",
+    "quiet_stop_throws", "quiet_stop_before_notification",
     "native_ordinary", "native_interrupted", "native_stop",
     "native_interrupt_refused", "native_test_interrupt_refused",
     "explicit_talk_interrupt_refused", "explicit_question_interrupt_refused",
@@ -384,6 +432,11 @@ def test_quiet_mode(dialogue_runner, case):
     "playback_interrupted_active", "playback_session_stop",
     "playback_stop_rejected", "playback_stop_throws", "playback_stop_queued", "playback_stop_before_handoff",
     "playback_timeout", "ambient_playback_failed",
+    "boundary_session_active", "boundary_session_queued", "boundary_session_unsent",
+    "boundary_session_throws", "boundary_session_worker", "boundary_session_test",
+    "boundary_timeout_active", "boundary_timeout_queued", "boundary_timeout_unsent",
+    "boundary_timeout_throws", "boundary_timeout_test",
+    "pending_boundary_session_native", "pending_boundary_timeout_native",
     "playback_followed_by_test", "playback_replacement",
     "pending_automatic_after_manual", "pending_manual_interrupt",
     "pending_no_audio", "pending_dispatch_after_start", "pending_failed_cleanup",
@@ -463,6 +516,12 @@ def test_terminal_audio_timing(dialogue_runner, case):
 
 @pytest.mark.parametrize("case", [
     "question_late_ready", "question_no_ready", "question_error", "question_no_endpoint",
+    "question_cleanup_stop_failure", "talk_cleanup_stop_failure", "test_cleanup_stop_failure",
+    "question_cleanup_timeout_failure", "talk_cleanup_timeout_failure", "test_cleanup_timeout_failure",
+    "question_cleanup_interrupt_failure", "talk_cleanup_interrupt_failure", "test_cleanup_interrupt_failure",
+    "question_cleanup_interrupt_cancel", "question_cleanup_interrupt_destroy",
+    "question_cleanup_interrupt_success", "question_cleanup_async",
+    "question_cleanup_stop_worker_failure", "ambient_cleanup_timeout_failure", "question_cleanup_replacement",
     "question_terminal", "question_interrupt", "question_replacement", "question_revoked_ready",
     "question_expired_ready", "test_late_ready", "test_repeat_endpoint", "test_permission_error",
     "talk_late_ready", "ambient_late_ready", "ambient_late_partial", "ambient_duplicate_ready",
